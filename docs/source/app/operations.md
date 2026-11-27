@@ -39,6 +39,7 @@ The SDK needs the API's wandb routes, including `/graphql`, `/files/...` and `/s
 | `FLOCK_S3_WORKERS` | `4` | Worker processes in the `flock-s3` service. Each one uses at most one CPU core, so raise it for heavy upload or download traffic. Each worker also opens up to `FLOCK_S3_POOL_SIZE` database connections plus one, so keep the total under PostgreSQL's `max_connections` (see [Database connections](#database-connections)). |
 | `POSTGRES_SHARED_BUFFERS` | `1GB` | PostgreSQL's shared buffer allocation. |
 | `POSTGRES_EFFECTIVE_CACHE_SIZE` | `3GB` | PostgreSQL's estimate of memory available for caching; it does not allocate that amount. |
+| `POSTGRES_MAX_CONNECTIONS` | `256` | Most connections PostgreSQL accepts. Changing it restarts PostgreSQL. See [Database connections](#database-connections). |
 
 All other API settings in [Settings](configuration#flock-settings) pass through both Compose files, except the database URL and files directory, which are fixed to the Compose database and mounted volume. This includes Google credentials, token lifetimes, Gravatar, cache limits, crash detection, CORS and logging. Optional entries are empty in Compose so their defaults are defined once in the API's `Settings`. With plain Docker or Python, set `FLOCK_DATABASE_URL` and `FLOCK_FILES_DIR` yourself.
 
@@ -208,7 +209,9 @@ Each process keeps a pool of connections. It opens them as requests need them, u
 | Each API replica | `FLOCK_POOL_SIZE` (16) | 16 + 1 = 17 |
 | Each S3 proxy worker | `FLOCK_S3_POOL_SIZE` (4) | 4 + 1 = 5 |
 
-The default stack, one API replica and `FLOCK_S3_WORKERS` (4) proxy workers, uses at most 17 + 4 × 5 = 37 connections. During a [Swarm redeploy](deploy-dokploy) the old and new release run side by side, which doubles it to 74. That fits under PostgreSQL's default `max_connections` of 100, with room for a backup or a `psql` session. If you raise worker counts, replicas or pool sizes, count the overlap too, and raise `max_connections` if needed.
+The default stack, one API replica and `FLOCK_S3_WORKERS` (4) proxy workers, uses at most 17 + 4 × 5 = 37 connections. During a [Swarm redeploy](deploy-dokploy) the old and new release run side by side, which doubles it to 74. The Compose files set PostgreSQL's `max_connections` to 256 (`POSTGRES_MAX_CONNECTIONS`), which leaves room for more workers, a backup and a `psql` session. If you raise worker counts, replicas or pool sizes, count the overlap too, and raise `POSTGRES_MAX_CONNECTIONS` if needed.
+
+Each [S3 edge node](deploy-dokploy#s3-edge-nodes) adds `FLOCK_S3_EDGE_WORKERS` more proxy workers. Edge nodes stop their old task before starting the new one, so their connections don't double during a redeploy. Two edge nodes with 4 workers each add 2 × 4 × 5 = 40 connections, for 114 in all during a redeploy. The proxy caches what it reads, so a smaller `FLOCK_S3_POOL_SIZE`, such as 2, also works when connections are short.
 
 With a pooler such as PgBouncer in transaction mode, which drops `LISTEN`, point `FLOCK_LISTEN_DATABASE_URL` at PostgreSQL directly.
 
