@@ -105,11 +105,12 @@ A full bank eval of the final checkpoint (on H200, using the team scoring settin
 
 ## Known issues
 
-- **Two hub uploads failed:** checkpoints at steps 94,280 and 200,345.
-  - Both stalled on `UploadPart` for the two large files for about 2 h, then failed with S3 error 499 when the next save started.
-  - Both checkpoints are complete on disk.
-  - They can be resumed with `flock models uploads resume <id>`, run inside a Slurm job rather than on the login node.
-  - The upload ids are `01M8EDN3PAMHE2D134Q414Z6QK` and `01M8G9TYQ9J2ESEATGVK1G03FW`.
+- **Two hub uploads stalled during training:** the checkpoints at steps 94,280 and 200,345.
+  - Each upload hung for about 2 h on its two largest files, then failed with S3 error 499 when the next save started.
+  - Training continued, and both checkpoints were complete on disk.
+  - Both were resumed after the run with `flock models uploads resume <id>` in a Slurm job, finishing in about 35 s each.
+  - They are now hub versions `@20` (`checkpoint-94280`) and `@21` (`checkpoint-200345`).
+  - The cause of the stall in the multipart upload path has not been found.
 - **No save on SIGTERM:** a lost node costs up to one save interval, about 1.9 h.
 - **Changed AdamW defaults:** AdamW now defaults to weight decay 0.1 with no decay on embeddings. That changes the proxy and scaffold recipes, and their older checkpoints won't resume.
 - **First launch cancelled:** the first launch, job 866991, ran with one CPU per node and was cancelled. It left an empty W&B run named `canary-11w4`.
