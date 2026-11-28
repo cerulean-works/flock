@@ -171,8 +171,11 @@ def test_snapshot_inlines_curves_of_its_first_and_running_runs(
     # Newest first: d (finished), c (running), b and a (finished). Only a logs "extra".
     for name in "abcd":
         api.create_run("p", name)
-        extra = {"extra": float} if name == "a" else {}
-        api.stream("p", name, history_rows(500, loss=float, **extra))
+        if name == "a":
+            rows = history_rows(500, loss=float, extra=float)
+        else:
+            rows = history_rows(500, loss=float)
+        api.stream("p", name, rows)
         if name != "c":
             api.stream("p", name, complete=0)
     full = api.workspace()
