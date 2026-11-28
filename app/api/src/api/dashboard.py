@@ -62,16 +62,30 @@ class Snapshot:
         limit: int,
         max_points: int,
         system: bool = False,
+        inline: int | None = None,
+        *,
+        points: int | None = None,
+        table: bool = True,
     ) -> bytes:
+        """``inline`` set: curves only for the first ``inline`` runs and the active ones, the
+        others listed as ``pending`` (D238). ``points`` fixes the per-series cap, so curves
+        read later match a snapshot's (D239). ``table`` off: no columns."""
         runs, total = await selection.select(store, project, offset, limit)
-        found = {column.name: column for column in await query.columns(store.db.pool, project.pk)}
+        if table:
+            found = {c.name: c for c in await query.columns(store.db.pool, project.pk)}
+        else:
+            found = {}
         names = list(found)  # sorted
         columns = [
             *(c for c in cls.INFO_COLUMNS if c in found),
             *(c for c in names if c.startswith("config.")),
             *(c for c in names if c.startswith("summary.")),
         ]
-        values = await query.cells(store.db.pool, project.pk, [run.pk for run in runs], columns)
+        if columns:
+            values = await query.cells(store.db.pool, project.pk, [run.pk for run in runs], columns)
+        else:
+            values = {}
+        keep = [inline is None or r < inline or run.active for r, run in enumerate(runs)]
         # The metrics the page's runs logged: they are all a dashboard can plot. The project's
         # other runs (other pages, or filtered out) may log metrics none of these do, which
         # would otherwise make empty charts.
@@ -142,12 +156,16 @@ class Snapshot:
             for h, k, _ in run
             if h and h.series.get(k) is not None
         )
-        points = min(max_points, max(cls.MIN_POINTS, cls.POINT_BUDGET // max(1, present)))
+        if points is None:
+            points = min(max_points, max(cls.MIN_POINTS, cls.POINT_BUDGET // max(1, present)))
         meta = np.zeros((n_runs * n_keys, 6), dtype="<f8")
         meta[:, 5] = -1
         xs: list[np.ndarray] = []
         ys: list[np.ndarray] = []
         x_len = y_len = 0
+        # Per logged metric, the page's runs with points of it, counted for every run: the
+        # page hides a metric none has and orders panels by them, curves sent or not.
+        metric_runs = [0] * len(keys)
         for r, run_curves in enumerate(curves):
             for m, (hist, key, x_key) in enumerate(run_curves):
                 xy = hist.curve(key, x_key) if hist and key in hist.series else None
@@ -155,6 +173,10 @@ class Snapshot:
                     continue
                 x, y = xy
                 n_raw = len(x)
+                if m < len(keys) and n_raw:
+                    metric_runs[m] += 1
+                if not keep[r]:
+                    continue
                 n = min(n_raw, points)
                 # Sample raw indices k_i = (i·(N-1) + (n-1)//2) // (n-1): integer-only, so
                 # clients recompute the same x values for evenly spaced steps.
@@ -185,6 +207,8 @@ class Snapshot:
         axis_values: list[np.ndarray] = []
         axes_len = 0
         for r, run_mappings in enumerate(mappings):
+            if not keep[r]:
+                continue
             for a, (hist, key, x_key) in enumerate(run_mappings):
                 xy = hist.curve(key, x_key) if hist and key in hist.series else None
                 if xy is None:
@@ -218,7 +242,13 @@ class Snapshot:
                 ],
                 "columns": [{"key": n, "kind": k} for n, k in zip(columns, kinds, strict=True)],
                 "metrics": keys,
+                "metric_runs": metric_runs,
                 "system_metrics": system_keys,
+                **(
+                    {"pending": [run.name for run, k in zip(runs, keep, strict=True) if not k]}
+                    if not all(keep)
+                    else {}
+                ),
                 "numeric": numeric,
                 "text": {str(i): values for i, values in text.items()},
                 "points": points,
@@ -280,12 +310,36 @@ async def get_workspace(
     limit: Annotated[int, Query(ge=0, le=500)] = 100,
     max_points: Annotated[int, Query(ge=Snapshot.MIN_POINTS, le=10_000)] = 500,
     system: Annotated[bool, Query(description="also include system metric curves")] = False,
+    inline: Annotated[
+        int | None, Query(ge=0, description="curves only for this many runs and running ones")
+    ] = None,
 ) -> Response:
     """A page of runs with every table column and every metric's curve, as one binary blob.
 
-    ``filter`` and ``running`` select runs as in ``GET /runs``; ``total`` counts the matches."""
+    ``filter`` and ``running`` select runs as in ``GET /runs``; ``total`` counts the matches.
+    With ``inline``, the other runs' curves are left out and listed as ``pending`` (D238)."""
     selection = RunSelection(sort=sort or "-created_at", filter=filter, running=running)
-    body = await Snapshot.build(store, project, selection, offset, limit, max_points, system)
+    body = await Snapshot.build(
+        store, project, selection, offset, limit, max_points, system, inline
+    )
+    return Response(body, media_type="application/octet-stream")
+
+
+@public.get("/projects/{entity}/{project}/workspace/curves")
+async def get_workspace_curves(
+    project: ReadableProjectDep,
+    store: StoreDep,
+    runs: Annotated[str, Query(description="comma separated run IDs")],
+    points: Annotated[int, Query(ge=Snapshot.MIN_POINTS, le=10_000)],
+    system: Annotated[bool, Query(description="also include system metric curves")] = False,
+) -> Response:
+    """The curves and x-axis mappings of some runs, as a snapshot without table columns: the
+    ``pending`` runs of a snapshot read with ``inline``, sampled at its ``points`` (D239)."""
+    ids = list(dict.fromkeys(i for i in (s.strip() for s in runs.split(",")) if i))[:500]
+    selection = RunSelection(filter={"name": {"$in": ids}})
+    body = await Snapshot.build(
+        store, project, selection, 0, len(ids), points, system, points=points, table=False
+    )
     return Response(body, media_type="application/octet-stream")
 
 

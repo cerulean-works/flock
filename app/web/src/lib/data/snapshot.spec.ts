@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { Series } from '#lib/chart/series.ts';
 import { base64ToBytes } from '#lib/utils.ts';
+import { mergeCurves } from './pending.ts';
 import { decodeWorkspace, metricSections } from './snapshot.ts';
 
 const QUERY = {
@@ -37,6 +39,8 @@ function encode(opts: {
 	series: (TestSeries | null)[];
 	/** x-axis mappings, from servers that send them: per run and axis, knots (x, y) or null. */
 	axes?: { keys: string[]; system: string[]; curves: ([number[], number[]] | null)[] };
+	/** More header fields (`pending`, `metric_runs`...). */
+	extra?: Record<string, unknown>;
 }): ArrayBuffer {
 	const numericCols = Object.keys(opts.numeric).map(Number);
 	const meta: number[] = [];
@@ -86,7 +90,8 @@ function encode(opts: {
 			text: opts.text,
 			points: 500,
 			x_len: xs.length,
-			y_len: ys.length
+			y_len: ys.length,
+			...opts.extra
 		})
 	);
 	const start = (8 + header.length + 7) & ~7;
@@ -435,5 +440,91 @@ describe('metric sections', () => {
 			{ key: 'charts', panels: [0] },
 			{ key: 'system', panels: [1, 2, 3] }
 		]);
+	});
+});
+
+describe('curves read after the page (D238, D239)', () => {
+	const RUNS = [
+		{ id: 'a', name: 'run-a', state: 'running', ordinal: 2, lines: 3, system_lines: 0 },
+		{ id: 'b', name: 'run-b', state: 'finished', ordinal: 1, lines: 3, system_lines: 0 }
+	];
+	const AXES = { keys: ['_runtime'], system: [], curves: [] as ([number[], number[]] | null)[] };
+	// The page as rendered: a's curves only; b's are pending, and only b logs `extra`.
+	const partial = () =>
+		decodeWorkspace(
+			encode({
+				runs: RUNS,
+				columns: [{ key: 'state', kind: 'state' }],
+				metrics: ['extra', 'loss'],
+				numeric: {},
+				text: { 0: ['running', 'finished'] },
+				series: [null, { y: [3, 2, 1], x: [0, 1, 2] }, null, null],
+				axes: {
+					...AXES,
+					curves: [
+						[
+							[0, 2],
+							[0, 20]
+						],
+						null
+					]
+				},
+				extra: { pending: ['b'], metric_runs: [1, 2] }
+			}),
+			QUERY
+		);
+	// Flock's curves of b alone: its own metric order, no columns.
+	const rest = () =>
+		decodeWorkspace(
+			encode({
+				runs: [RUNS[1]],
+				columns: [],
+				metrics: ['extra', 'loss'],
+				numeric: {},
+				text: {},
+				series: [
+					{ y: [7, 8], x: [0, 2] },
+					{ y: [9, 8, 7], x: [0, 1, 2] }
+				],
+				axes: {
+					...AXES,
+					curves: [
+						[
+							[0, 2],
+							[0, 40]
+						]
+					]
+				}
+			}),
+			QUERY
+		);
+
+	it('reads the pending runs, and charts metrics only they log', () => {
+		const { meta, page } = partial();
+		expect(page.pending).toEqual(['b']);
+		expect(page.points).toBe(500);
+		expect(meta.panels.map((p) => p.id)).toContain('extra');
+	});
+
+	it('adds the curves by run and metric key, and says which keys changed', () => {
+		const { meta, page } = partial();
+		const touched = mergeCurves(meta, page, rest());
+		expect([...touched].sort()).toEqual(['_runtime', 'extra', 'loss']);
+		const at = (r: number, key: string) =>
+			page.series[r * page.metricCount + meta.metrics.findIndex((m) => m.key === key)];
+		expect([...at(1, 'loss')!.y]).toEqual([9, 8, 7]);
+		expect([...at(1, 'extra')!.x]).toEqual([0, 2]);
+		expect([...at(0, 'loss')!.y]).toEqual([3, 2, 1]); // a's untouched
+		expect([...page.axes[1].history.get('_runtime')!.y]).toEqual([0, 40]);
+	});
+
+	it("keeps a run's live points after its fetched ones", () => {
+		const { meta, page } = partial();
+		const m = meta.metrics.findIndex((x) => x.key === 'loss');
+		const slot = page.metricCount + m;
+		page.series[slot] = new Series(new Float32Array([6]), new Float64Array([3]));
+		mergeCurves(meta, page, rest());
+		expect([...page.series[slot]!.x]).toEqual([0, 1, 2, 3]);
+		expect([...page.series[slot]!.y]).toEqual([9, 8, 7, 6]);
 	});
 });

@@ -49,7 +49,13 @@ interface Header {
 	})[];
 	columns: { key: string; kind: ColumnKind }[];
 	metrics: string[];
+	/** Per logged metric, the page's runs with points of it, sent curves or not (D238). */
+	metric_runs?: number[];
 	system_metrics: string[];
+	/** Runs whose curves were left out, read afterwards (D238, D239). */
+	pending?: string[];
+	/** Most points per series the curves were sampled to. */
+	points?: number;
 	numeric: number[];
 	text: Record<string, unknown[]>;
 	x_len: number;
@@ -302,11 +308,15 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 
 	const columns = header.columns.map((c) => columnDef(c.key, c.kind));
 	// No panel for a metric none of the page's runs has points of (a key the server lists, but
-	// whose every curve came back empty): it would only say "No runs plotted".
+	// whose every curve came back empty): it would only say "No runs plotted". Flock counts them
+	// when it leaves curves out; older Flocks sent every curve, so they're counted here.
 	const hidden = hiddenMetrics(header.metrics, defs);
 	const runs = header.metrics.map((key, m) => {
-		let n = 0;
-		for (let r = 0; r < R; r++) if (series[r * M + m]?.n) n++;
+		let n = header.metric_runs?.[m];
+		if (n === undefined) {
+			n = 0;
+			for (let r = 0; r < R; r++) if (series[r * M + m]?.n) n++;
+		}
 		if (!n) hidden.add(key);
 		return n;
 	});
@@ -343,7 +353,9 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 			num,
 			text,
 			series,
-			axes
+			axes,
+			pending: header.pending ?? [],
+			points: header.points ?? 0
 		}
 	};
 }

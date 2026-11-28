@@ -24,6 +24,7 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { clearRunPages, prefetchRunPage } from '#lib/data/cache.ts';
 	import { LiveConnection, type ProjectEvent } from '#lib/data/live.ts';
+	import { fillPendingCurves } from '#lib/data/pending.ts';
 	import { EvalsView } from '#lib/evals-view.svelte.ts';
 	import { hint } from '#lib/hint.svelte.ts';
 	import type { Crumb } from '#lib/storage.ts';
@@ -140,7 +141,11 @@
 	const live = new LiveConnection(ws, (e) => onproject(e));
 	$effect(() => {
 		live.connect(ws.meta, ws.page);
-		return () => live.close();
+		const stopFill = fillPendingCurves(ws, ws.meta, ws.page);
+		return () => {
+			stopFill();
+			live.close();
+		};
 	});
 
 	// Runs created or removed elsewhere, and metrics first logged, shift the page: it is read

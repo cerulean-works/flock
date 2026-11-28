@@ -15,6 +15,7 @@ The two endpoints a dashboard page is built on: a binary snapshot of the page, a
 | `limit` | `100` | Runs on the page, up to 500. |
 | `max_points` | `500` | Maximum points per curve, from 32 to 10,000. |
 | `system` | `false` | Also include the curves of the system metrics. |
+| `inline` | none | Send curves and mappings only for the first `inline` runs and the active ones. The other runs keep their table cells, and the header lists them in `pending`. Read their curves with [`/workspace/curves`](#curves-of-some-runs). |
 
 ### Layout[[layout]]
 
@@ -47,7 +48,9 @@ Every section starts at a multiple of 8 bytes, so you can read each one as a typ
 | `runs` | The runs on the page, in order. See below. |
 | `columns` | The table's columns, as `{"key", "kind"}` objects. See below. |
 | `metrics` | The names of the metrics the runs on the page logged, sorted. Metrics that only the project's other runs logged aren't listed. Every run on the page has a curve slot for each. |
+| `metric_runs` | For each name in `metrics`, how many runs on the page have points of it, counted for every run even when `inline` leaves its curves out. |
 | `system_metrics` | The names of the system metrics the runs on the page logged, sorted, or an empty list without `system=true`. |
+| `pending` | With `inline`, the IDs of the runs whose curves and mappings were left out, in page order. Absent when none were. |
 | `numeric` | Indices into `columns` of the columns whose cells are in the numeric section, in that section's order. |
 | `text` | The other columns' cells, as an object that maps a column's index (as a string) to a list with one value per run. |
 | `points` | The maximum number of points per curve that applied. See [Point budget](#point-budget). |
@@ -141,6 +144,10 @@ The stream sends the points of `_runtime` and `_timestamp` too, so mappings can 
 ### Point budget[[point-budget]]
 
 A snapshot aims at 2,000,000 points in total, shared between its curves and its mappings. The cap per curve, in the header's `points`, is the smaller of `max_points` and 2,000,000 divided by the number of curves and mappings that have data, but never fewer than 32. Curves with fewer points than the cap are sent whole.
+
+### Curves of some runs[[curves-of-some-runs]]
+
+`GET /workspace/curves?runs={id},{id}…&points={n}` returns the curves and mappings of the named runs of the project, laid out as a snapshot with no table columns. Pass the `points` of the snapshot whose `pending` runs you're reading, so both are sampled alike, and `system=true` if it had system metrics. Its own `metrics` list only what these runs logged, so match curves to a snapshot's slots by name, not by index. IDs of runs the project doesn't have are skipped; up to 500 are read.
 
 ### Decoding a snapshot[[decoding-a-snapshot]]
 

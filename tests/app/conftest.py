@@ -236,9 +236,10 @@ class Client:
         assert resp.status == 200, resp.body
         return resp.json()["series"]
 
-    def workspace(self, project: str = "p", **params: Any) -> dict:
-        """Fetch a dashboard snapshot and decode it as a dashboard would (wire format: docs)."""
-        resp = self.get(f"/api/v1/projects/flock/{project}/workspace", **params)
+    def workspace(self, project: str = "p", path: str = "workspace", **params: Any) -> dict:
+        """Fetch a dashboard snapshot and decode it as a dashboard would (wire format: docs).
+        ``path``: ``workspace/curves`` for the curves of some runs (D239)."""
+        resp = self.get(f"/api/v1/projects/flock/{project}/{path}", **params)
         assert resp.status == 200, resp.body
         body = resp.body
         assert body[:4] == b"FLK2"
