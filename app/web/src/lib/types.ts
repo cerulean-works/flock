@@ -1315,6 +1315,8 @@ export interface RunPage {
 	pending?: string[];
 	/** Most points per series the curves were sampled to, so pending ones match. */
 	points?: number;
+	/** System metrics are named, but their curves are still to be read (D241). */
+	systemPending?: boolean;
 }
 
 export interface WorkspaceData {

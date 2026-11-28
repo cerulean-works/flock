@@ -15,7 +15,9 @@ export async function relaySnapshot(path: string, url: URL): Promise<Response> {
 		sort: flockSort(q),
 		offset: String((q.page - 1) * q.size),
 		limit: String(q.size),
-		system: 'true'
+		system: 'true',
+		// System metrics are named, their curves read once the page is shown (D241).
+		system_curves: 'false'
 	});
 	const filter = flockFilter(q.search, q.filters);
 	if (filter) search.set('filter', JSON.stringify(filter));
@@ -24,13 +26,17 @@ export async function relaySnapshot(path: string, url: URL): Promise<Response> {
 	return relayBinary(await flock(`${path}?${search}`), url);
 }
 
-/** Some runs' curves (D239): the pending runs of a snapshot read with `inline`. */
+/**
+ * Some runs' curves: the pending runs' logged metrics (D239), or with `system=true&history=false`
+ * the page's system metrics (D241).
+ */
 export async function relayCurves(path: string, url: URL): Promise<Response> {
-	const search = new URLSearchParams({
-		runs: url.searchParams.get('runs') ?? '',
-		points: url.searchParams.get('points') ?? '',
-		system: 'true'
-	});
+	const params = url.searchParams;
+	const search = new URLSearchParams({ runs: params.get('runs') ?? '' });
+	for (const key of ['points', 'system', 'history']) {
+		const value = params.get(key);
+		if (value) search.set(key, value);
+	}
 	return relayBinary(await flock(`${path}/curves?${search}`), url);
 }
 

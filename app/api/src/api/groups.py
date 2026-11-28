@@ -481,6 +481,9 @@ async def group_workspace(
     inline: Annotated[
         int | None, Query(ge=0, description="curves only for this many runs and running ones")
     ] = None,
+    system_curves: Annotated[
+        bool, Query(description="with system, also send their curves (else names only)")
+    ] = True,
 ) -> Response:
     """The workspace snapshot (``GET .../workspace``) of the group's runs, so a group's page
     shows them with the Runs page's table and charts: ``filter`` narrows them further, and
@@ -494,7 +497,15 @@ async def group_workspace(
     combined = membership if narrowed is None else {"$and": [membership, narrowed]}
     selection = RunSelection(sort=sort or "-created_at", filter=combined)
     body = await Snapshot.build(
-        store, project, selection, offset, limit, max_points, system, inline
+        store,
+        project,
+        selection,
+        offset,
+        limit,
+        max_points,
+        system,
+        inline,
+        system_curves=system_curves,
     )
     return Response(body, media_type="application/octet-stream")
 

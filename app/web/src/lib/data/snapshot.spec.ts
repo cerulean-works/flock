@@ -17,6 +17,8 @@ interface TestSeries {
 	y: number[];
 	/** Explicit steps; omitted for regular series. */
 	x?: number[];
+	/** A system metric's runtimes as f32 offsets from `base` (D242), in place of `x`. */
+	sysX?: { base: number; offsets: number[] };
 	regular?: { raw: number; x0: number; dx: number };
 }
 
@@ -46,12 +48,19 @@ function encode(opts: {
 	const meta: number[] = [];
 	const xs: number[] = [];
 	const ys: number[] = [];
+	const sysXs: number[] = [];
 	for (const s of opts.series) {
 		if (!s) {
 			meta.push(0, 0, 0, 0, 0, -1);
 			continue;
 		}
 		const r = s.regular;
+		if (s.sysX) {
+			meta.push(ys.length, s.y.length, s.y.length, s.sysX.base, 0, sysXs.length);
+			sysXs.push(...s.sysX.offsets);
+			ys.push(...s.y);
+			continue;
+		}
 		meta.push(
 			ys.length,
 			s.y.length,
@@ -91,12 +100,15 @@ function encode(opts: {
 			points: 500,
 			x_len: xs.length,
 			y_len: ys.length,
+			// Servers from before f32 system runtimes (D242) send none.
+			...(opts.series.some((x) => x?.sysX) && { sys_x_len: sysXs.length }),
 			...opts.extra
 		})
 	);
 	const start = (8 + header.length + 7) & ~7;
 	const R = opts.runs.length;
-	const yEnd = start + (numericCols.length * R + meta.length + xs.length) * 8 + ys.length * 4;
+	const yEnd =
+		start + (numericCols.length * R + meta.length + xs.length) * 8 + (ys.length + sysXs.length) * 4;
 	const axesAt = (yEnd + 7) & ~7;
 	const size = opts.axes ? axesAt + (axisMeta.length + axisValues.length) * 8 : yEnd;
 	const buf = new ArrayBuffer(size);
@@ -114,6 +126,7 @@ function encode(opts: {
 	new Float64Array(buf, pos, xs.length).set(xs);
 	pos += xs.length * 8;
 	new Float32Array(buf, pos, ys.length).set(ys);
+	new Float32Array(buf, pos + ys.length * 4, sysXs.length).set(sysXs);
 	if (opts.axes) {
 		new Float64Array(buf, axesAt, axisMeta.length).set(axisMeta);
 		new Float64Array(buf, axesAt + axisMeta.length * 8, axisValues.length).set(axisValues);
@@ -526,5 +539,72 @@ describe('curves read after the page (D238, D239)', () => {
 		mergeCurves(meta, page, rest());
 		expect([...page.series[slot]!.x]).toEqual([0, 1, 2, 3]);
 		expect([...page.series[slot]!.y]).toEqual([9, 8, 7, 6]);
+	});
+});
+
+describe('system metrics read apart (D241, D242)', () => {
+	const RUNS = [
+		{ id: 'a', name: 'run-a', state: 'running', ordinal: 2, lines: 3, system_lines: 2 },
+		{ id: 'b', name: 'run-b', state: 'finished', ordinal: 1, lines: 3, system_lines: 2 }
+	];
+
+	it('names system metrics without their curves', () => {
+		const { meta, page } = decodeWorkspace(
+			encode({
+				runs: RUNS,
+				columns: [],
+				metrics: ['loss'],
+				systemMetrics: ['system.cpu'],
+				numeric: {},
+				text: {},
+				// Logged slots only: one per run.
+				series: [
+					{ y: [3, 2], x: [0, 1] },
+					{ y: [5, 4], x: [0, 1] }
+				],
+				extra: { system_curves: false }
+			}),
+			QUERY
+		);
+		expect(page.systemPending).toBe(true);
+		expect(page.metricCount).toBe(2);
+		expect([...page.series[0]!.y]).toEqual([3, 2]);
+		expect([...page.series[2]!.y]).toEqual([5, 4]);
+		expect(page.series[1]).toBeNull();
+		expect(meta.sections.at(-1)?.key).toBe('system');
+	});
+
+	it("reads a system metric's f32 runtimes from its base", () => {
+		const { meta, page } = decodeWorkspace(
+			encode({
+				runs: [RUNS[0]],
+				columns: [],
+				metrics: [],
+				systemMetrics: ['system.cpu'],
+				numeric: {},
+				text: {},
+				series: [{ y: [10, 20, 30], sysX: { base: 1_000_000.25, offsets: [0, 1.5, 3.125] } }],
+				extra: { system_curves: true }
+			}),
+			QUERY
+		);
+		expect(page.systemPending).toBe(false);
+		expect([...page.series[0]!.x]).toEqual([1_000_000.25, 1_000_001.75, 1_000_003.375]);
+		// Merged into a page that named it, by key.
+		const named = decodeWorkspace(
+			encode({
+				runs: RUNS,
+				columns: [],
+				metrics: ['loss'],
+				systemMetrics: ['system.cpu'],
+				numeric: {},
+				text: {},
+				series: [null, null],
+				extra: { system_curves: false }
+			}),
+			QUERY
+		);
+		expect([...mergeCurves(named.meta, named.page, { meta, page })]).toEqual(['system.cpu']);
+		expect([...named.page.series[1]!.y]).toEqual([10, 20, 30]);
 	});
 });

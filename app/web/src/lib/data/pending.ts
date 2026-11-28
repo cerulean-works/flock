@@ -5,33 +5,43 @@ import { projectUrl } from './cache.ts';
 import { decodeWorkspace } from './snapshot.ts';
 
 /**
- * The curves a server-rendered page left out (D238): read once the page is shown, from Flock's
- * curves of those runs (D239), and added to the page in place, as live updates are. Curves are
- * matched by run ID and metric key, and each metric that got some is bumped once, so only its
- * panels repaint. Points a run logged live before its curves arrived stay, after the fetched
- * ones. Returns a function that drops an answer still on its way.
+ * The curves a page was read without, read once it's shown and added to it in place, as live
+ * updates are: first the logged metrics of the runs a server-rendered page left out (D238,
+ * D239), then, once those are in, every run's system metrics, which no snapshot carries (D241).
+ * Curves are matched by run ID and metric key, and each metric that got some is bumped once, so
+ * only its panels repaint. Points a run logged live before its curves arrived stay, after the
+ * fetched ones. Returns a function that drops answers still on their way.
  */
 export function fillPendingCurves(ws: Workspace, meta: ProjectMeta, page: RunPage): () => void {
-	const ids = page.pending;
-	if (!ids?.length || !page.points) return () => {};
 	const controller = new AbortController();
-	const search = new URLSearchParams({ runs: ids.join(','), points: String(page.points) });
-	fetch(`${projectUrl(meta.entity, meta.project)}/curves?${search}`, { signal: controller.signal })
-		.then((res) => {
-			if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-			return res.arrayBuffer();
-		})
-		.then((buf) => {
-			if (controller.signal.aborted) return;
-			const touched = mergeCurves(meta, page, decodeWorkspace(buf, page.query));
-			page.pending = [];
-			for (const key of touched) ws.metricVersion.set(key, (ws.metricVersion.get(key) ?? 0) + 1);
-			ws.tableVersion += 1;
-		})
-		.catch((err: unknown) => {
-			// The page keeps the curves it has; shown again, it asks again.
-			if (!controller.signal.aborted) console.error('Reading the rest of the curves failed', err);
+	const read = async (params: Record<string, string>) => {
+		const search = new URLSearchParams(params);
+		const res = await fetch(`${projectUrl(meta.entity, meta.project)}/curves?${search}`, {
+			signal: controller.signal
 		});
+		if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+		const fetched = decodeWorkspace(await res.arrayBuffer(), page.query);
+		if (controller.signal.aborted) return false;
+		const touched = mergeCurves(meta, page, fetched);
+		for (const key of touched) ws.metricVersion.set(key, (ws.metricVersion.get(key) ?? 0) + 1);
+		ws.tableVersion += 1;
+		return true;
+	};
+	void (async () => {
+		const ids = page.pending;
+		if (ids?.length && page.points) {
+			if (!(await read({ runs: ids.join(','), points: String(page.points) }))) return;
+			page.pending = [];
+		}
+		if (page.systemPending && page.runs.length) {
+			const runs = page.runs.map((r) => r.id).join(',');
+			if (!(await read({ runs, system: 'true', history: 'false' }))) return;
+			page.systemPending = false;
+		}
+	})().catch((err: unknown) => {
+		// The page keeps the curves it has; shown again, it asks again.
+		if (!controller.signal.aborted) console.error('Reading the rest of the curves failed', err);
+	});
 	return () => controller.abort();
 }
 

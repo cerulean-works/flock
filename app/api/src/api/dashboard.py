@@ -30,6 +30,8 @@ class Snapshot:
     # Total points per snapshot; per-series resolution shrinks as runs × metrics grows.
     POINT_BUDGET = 2_000_000
     MIN_POINTS = 32
+    # Most points per system metric's series: noisy monitoring, read at a glance (D242).
+    SYSTEM_POINTS = 150
     # Most knots an x-axis mapping of a step metric keeps; they rarely need many (see _knots).
     AXIS_POINTS = 2048
     # Run attributes shown before config.* and summary.*; display_name is the row label.
@@ -66,10 +68,14 @@ class Snapshot:
         *,
         points: int | None = None,
         table: bool = True,
+        history: bool = True,
+        system_curves: bool = True,
     ) -> bytes:
         """``inline`` set: curves only for the first ``inline`` runs and the active ones, the
-        others listed as ``pending`` (D238). ``points`` fixes the per-series cap, so curves
-        read later match a snapshot's (D239). ``table`` off: no columns."""
+        others listed as ``pending`` (D238). ``points`` fixes the logged metrics' per-series
+        cap, so curves read later match a snapshot's (D239). ``table`` off: no columns.
+        ``history`` off: no logged metrics. ``system_curves`` off: system metrics are named
+        but their curves left out, for the page to read later (D241)."""
         runs, total = await selection.select(store, project, offset, limit)
         if table:
             found = {c.name: c for c in await query.columns(store.db.pool, project.pk)}
@@ -89,11 +95,13 @@ class Snapshot:
         # The metrics the page's runs logged: they are all a dashboard can plot. The project's
         # other runs (other pages, or filtered out) may log metrics none of these do, which
         # would otherwise make empty charts.
-        keys = sorted(set().union(*await store.run_keys(runs)))
+        keys = sorted(set().union(*await store.run_keys(runs))) if history else []
         system_keys = sorted(set().union(*await store.run_keys(runs, "system"))) if system else []
         ordinals = await store.ordinals(project, runs)
         runs_total, active = await store.run_counts(project)
-        n_runs, n_keys = len(runs), len(keys) + len(system_keys)
+        send_system = system and system_curves
+        # Series slots per run: logged metrics, then system metrics when their curves are sent.
+        n_runs, n_keys = len(runs), len(keys) + (len(system_keys) if send_system else 0)
 
         # ---- table cells: numeric columns as one f64 block, the rest as JSON
         numeric: list[int] = []
@@ -129,17 +137,18 @@ class Snapshot:
         # ---- x-axis mappings: per run, wandb's times and every step metric its metric
         # definitions name, against _step (system metrics: wall time against _runtime)
         steps = sorted(set().union(*(step_metrics(run.metric_defs) for run in runs)))
-        axes = [*History.TIME_KEYS, *steps]
-        system_axes = ["_timestamp"] if system else []
-        histories = await store.histories(runs, [*keys, "_step", *axes])
-        if system:
+        axes = [*History.TIME_KEYS, *steps] if history else []
+        system_axes = ["_timestamp"] if send_system else []
+        nothing: list[History | None] = [None] * n_runs
+        histories = await store.histories(runs, [*keys, "_step", *axes]) if history else nothing
+        if send_system:
             systems = await store.histories(runs, [*system_keys, *History.TIME_KEYS], "system")
         else:
-            systems = [None] * n_runs
+            systems = nothing
         curves = [
             [
                 *((hist, key, "_step") for key in keys),
-                *((sys, key, "_runtime") for key in system_keys),
+                *((sys, key, "_runtime") for key in (system_keys if send_system else ())),
             ]
             for hist, sys in zip(histories, systems, strict=True)
         ]
@@ -150,19 +159,34 @@ class Snapshot:
             ]
             for hist, sys in zip(histories, systems, strict=True)
         ]
-        present = sum(
-            1
-            for run in (*curves, *mappings)
-            for h, k, _ in run
-            if h and h.series.get(k) is not None
+
+        def present(pairs: Any) -> int:
+            return sum(1 for h, k, _ in pairs if h and h.series.get(k) is not None)
+
+        # Logged and system metrics have budgets of their own: system curves are noisy
+        # monitoring, kept to SYSTEM_POINTS, and read apart from the others (D241, D242).
+        n_logged, n_axes_logged = len(keys), len(axes)
+        logged = sum(
+            present(c[:n_logged]) + present(m[:n_axes_logged])
+            for c, m in zip(curves, mappings, strict=True)
+        )
+        sys_present = sum(
+            present(c[n_logged:]) + present(m[n_axes_logged:])
+            for c, m in zip(curves, mappings, strict=True)
         )
         if points is None:
-            points = min(max_points, max(cls.MIN_POINTS, cls.POINT_BUDGET // max(1, present)))
+            points = min(max_points, max(cls.MIN_POINTS, cls.POINT_BUDGET // max(1, logged)))
+        system_points = min(
+            max_points,
+            cls.SYSTEM_POINTS,
+            max(cls.MIN_POINTS, cls.POINT_BUDGET // max(1, sys_present)),
+        )
         meta = np.zeros((n_runs * n_keys, 6), dtype="<f8")
         meta[:, 5] = -1
         xs: list[np.ndarray] = []
         ys: list[np.ndarray] = []
-        x_len = y_len = 0
+        sys_xs: list[np.ndarray] = []
+        x_len = y_len = sys_x_len = 0
         # Per logged metric, the page's runs with points of it, counted for every run: the
         # page hides a metric none has and orders panels by them, curves sent or not.
         metric_runs = [0] * len(keys)
@@ -173,11 +197,12 @@ class Snapshot:
                     continue
                 x, y = xy
                 n_raw = len(x)
-                if m < len(keys) and n_raw:
+                is_system = m >= n_logged
+                if not is_system and n_raw:
                     metric_runs[m] += 1
                 if not keep[r]:
                     continue
-                n = min(n_raw, points)
+                n = min(n_raw, system_points if is_system else points)
                 # Sample raw indices k_i = (i·(N-1) + (n-1)//2) // (n-1): integer-only, so
                 # clients recompute the same x values for evenly spaced steps.
                 if n >= n_raw:
@@ -192,6 +217,14 @@ class Snapshot:
                 dx = x[1] - x[0] if n_raw > 1 else 0.0
                 if n_raw > 1 and dx > 0 and np.all(np.diff(x) == dx):
                     slot[3], slot[4] = x[0], dx
+                elif is_system:
+                    # Seconds of runtime, as f32 offsets from the first: half the bytes, and
+                    # still sub-second over weeks (D242).
+                    sampled = x[idx]
+                    base = sampled[0] if len(sampled) else 0.0
+                    slot[3], slot[5] = base, sys_x_len
+                    sys_xs.append((sampled - base).astype("<f4"))
+                    sys_x_len += len(idx)
                 else:
                     slot[5] = x_len
                     xs.append(x[idx])
@@ -213,7 +246,8 @@ class Snapshot:
                 xy = hist.curve(key, x_key) if hist and key in hist.series else None
                 if xy is None:
                     continue
-                cap = points if key in History.TIME_KEYS else max(points, cls.AXIS_POINTS)
+                own = system_points if a >= n_axes_logged else points
+                cap = own if key in History.TIME_KEYS else max(own, cls.AXIS_POINTS)
                 x, y = cls._knots(xy[0].astype(np.float64), xy[1], cap)
                 axis_meta[r * n_axes + a] = axes_len, len(x)
                 axis_values += [x, y]
@@ -252,8 +286,11 @@ class Snapshot:
                 "numeric": numeric,
                 "text": {str(i): values for i, values in text.items()},
                 "points": points,
+                "system_points": system_points,
+                "system_curves": send_system,
                 "x_len": x_len,
                 "y_len": y_len,
+                "sys_x_len": sys_x_len,
                 "axes": axes,
                 "system_axes": system_axes,
                 "axes_len": axes_len,
@@ -271,7 +308,8 @@ class Snapshot:
                 meta.tobytes(),
                 *(x.astype("<f8").tobytes() for x in xs),
                 *(y.tobytes() for y in ys),
-                b"\0" * (y_len % 2 * 4),  # back to 8-byte alignment
+                *(x.tobytes() for x in sys_xs),
+                b"\0" * ((y_len + sys_x_len) % 2 * 4),  # back to 8-byte alignment
                 axis_meta.tobytes(),
                 *(v.astype("<f8").tobytes() for v in axis_values),
             ]
@@ -313,6 +351,9 @@ async def get_workspace(
     inline: Annotated[
         int | None, Query(ge=0, description="curves only for this many runs and running ones")
     ] = None,
+    system_curves: Annotated[
+        bool, Query(description="with system, also send their curves (else names only)")
+    ] = True,
 ) -> Response:
     """A page of runs with every table column and every metric's curve, as one binary blob.
 
@@ -320,7 +361,15 @@ async def get_workspace(
     With ``inline``, the other runs' curves are left out and listed as ``pending`` (D238)."""
     selection = RunSelection(sort=sort or "-created_at", filter=filter, running=running)
     body = await Snapshot.build(
-        store, project, selection, offset, limit, max_points, system, inline
+        store,
+        project,
+        selection,
+        offset,
+        limit,
+        max_points,
+        system,
+        inline,
+        system_curves=system_curves,
     )
     return Response(body, media_type="application/octet-stream")
 
@@ -330,15 +379,29 @@ async def get_workspace_curves(
     project: ReadableProjectDep,
     store: StoreDep,
     runs: Annotated[str, Query(description="comma separated run IDs")],
-    points: Annotated[int, Query(ge=Snapshot.MIN_POINTS, le=10_000)],
+    points: Annotated[
+        int | None,
+        Query(ge=Snapshot.MIN_POINTS, le=10_000, description="logged metrics' cap per series"),
+    ] = None,
     system: Annotated[bool, Query(description="also include system metric curves")] = False,
+    history: Annotated[bool, Query(description="include logged metrics' curves")] = True,
 ) -> Response:
     """The curves and x-axis mappings of some runs, as a snapshot without table columns: the
-    ``pending`` runs of a snapshot read with ``inline``, sampled at its ``points`` (D239)."""
+    ``pending`` runs of a snapshot read with ``inline``, sampled at its ``points`` (D239), or
+    with ``history=false&system=true`` the system curves a snapshot left out (D241)."""
     ids = list(dict.fromkeys(i for i in (s.strip() for s in runs.split(",")) if i))[:500]
     selection = RunSelection(filter={"name": {"$in": ids}})
     body = await Snapshot.build(
-        store, project, selection, 0, len(ids), points, system, points=points, table=False
+        store,
+        project,
+        selection,
+        0,
+        len(ids),
+        points or 500,
+        system,
+        points=points,
+        table=False,
+        history=history,
     )
     return Response(body, media_type="application/octet-stream")
 

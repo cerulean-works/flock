@@ -247,7 +247,10 @@ class Client:
         header = orjson.loads(body[8 : 8 + n])
         pos = 8 + n + (-(8 + n)) % 8
         # Each run's curves: history metrics, then system metrics (when requested).
-        runs, metrics = header["runs"], header["metrics"] + header["system_metrics"]
+        # System slots only when their curves were sent (D241).
+        sent_system = header["system_metrics"] if header.get("system_curves", True) else []
+        runs, metrics = header["runs"], header["metrics"] + sent_system
+        n_logged = len(header["metrics"])
         n_num = len(header["numeric"]) * len(runs)
         num = np.frombuffer(body, "<f8", n_num, pos).reshape(len(header["numeric"]), len(runs))
         pos += n_num * 8
@@ -256,7 +259,10 @@ class Client:
         xs = np.frombuffer(body, "<f8", header["x_len"], pos)
         pos += header["x_len"] * 8
         ys = np.frombuffer(body, "<f4", header["y_len"], pos)
-        pos += header["y_len"] * 4 + header["y_len"] % 2 * 4
+        pos += header["y_len"] * 4
+        # System metrics' irregular x: f32 offsets from the slot's base (D242).
+        sys_xs = np.frombuffer(body, "<f4", header["sys_x_len"], pos)
+        pos += header["sys_x_len"] * 4 + (header["y_len"] + header["sys_x_len"]) % 2 * 4
         # Per run, its x-axis mappings: knots (x, y) of each axis against _step, then of each
         # system axis against _runtime.
         axes = header["axes"] + header["system_axes"]
@@ -281,7 +287,12 @@ class Client:
                     continue
                 i = np.arange(count)
                 k = (i * (raw - 1) + (count - 1) // 2) // max(count - 1, 1)
-                x = xs[int(x_off) : int(x_off) + count] if x_off >= 0 else x0 + dx * k
+                if x_off < 0:
+                    x = x0 + dx * k
+                elif m >= n_logged:
+                    x = x0 + sys_xs[int(x_off) : int(x_off) + count].astype(np.float64)
+                else:
+                    x = xs[int(x_off) : int(x_off) + count]
                 y = ys[int(y_off) : int(y_off) + count]
                 curves[(run["id"], key)] = (x.tolist(), y.tolist())
         mappings: dict[tuple[str, str], tuple[list[float], list[float]]] = {}
