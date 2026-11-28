@@ -90,7 +90,38 @@ All step counts are computed in the script from the counted N, as follows:
 | fineweb_zh_hant, bits per byte | 1.206 | 1.054 |
 
 Speed held at about 0.59 s per step, ~110k tokens/s per GPU, with data wait under 0.5% of step time.
-A full bank eval of the final checkpoint (on H200, using the team scoring settings) is in progress.
+### Bank eval of the final checkpoint
+
+The final checkpoint was scored with the bank suite on 2026-11-29:
+- **Checkpoint:** `flock:canary:canary-11w4@checkpoint-235713`, which is version `@19`.
+- **Setup:** flock `f31e7a70`, one H200, BF16, `--batch-tokens 16384`, full splits, no BOS.
+- **Comparability:** all task and suite hashes match the bank's Llama 3.2 1B run. Reference rows come from the Flock project `cerulean-labs/bank-evals`, at flock `1ff03d3`.
+
+| Accuracy (%), higher is better | MMLU | CMMLU | C-Eval | TMMLU+ | TW exams | Basic skills | Easy QA | Avg |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **canary-11w4** | 35.5 | 30.7 | 29.6 | 26.4 | 28.2 | 75.3 | 56.0 | **40.2** |
+| Llama 3.2 1B | 38.3 | 30.9 | 30.1 | 25.1 | 28.3 | 74.5 | 57.4 | 40.7 |
+| OLMo 2 1B | 40.4 | 28.0 | 27.3 | 24.0 | 27.7 | 71.8 | 59.7 | 39.8 |
+
+| Bits per byte, lower is better | TW text | Paloma | Code | Math | MT-MBPP | Avg |
+| --- | --- | --- | --- | --- | --- | --- |
+| **canary-11w4** | 1.034 | 0.865 | 0.498 | 0.521 | 0.455 | **0.674** |
+| Llama 3.2 1B | 1.245 | 0.784 | 0.436 | 0.552 | 0.374 | 0.678 |
+| OLMo 2 1B | 1.688 | 0.818 | 0.575 | 0.516 | 0.478 | 0.815 |
+
+Other bits-per-byte scores: `fineweb_en` 0.664, `fineweb_zh_hant` 1.110, `fineweb_zh_hans` 1.252 and `fineweb_edu` 0.676.
+
+- **Files:** results are in `/work/u4982363/canary/11w4/evals/bank-ckpt235713/results.json`.
+- **Logged:** in the private Flock project `model-evals`, as run `sen4v9fe`.
+
+The column-to-task mapping is assumed, not confirmed against the bank table:
+- **Easy QA** is `base_easy:qa_rc`.
+- **Code** and **Math** are `base_easy:code_bpb` and `base_easy:math_bpb`.
+- **Paloma** is the unweighted mean of its 9 sources.
+
+Two caveats on comparing these numbers:
+- **Attention:** this run scored with FlashAttention 4, which the checkpoint config sets, while the bank used SDPA. On `fineweb_en` the two differ by 2e-6 bits per byte. Even so, `flock eval compare` will refuse to compare this run with the bank's.
+- **Flock versus Hugging Face:** the Flock and Hugging Face model classes have not been checked against each other for Llama 3.2.
 
 ## Code changes on this branch
 
