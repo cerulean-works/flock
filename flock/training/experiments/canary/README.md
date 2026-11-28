@@ -1,0 +1,115 @@
+# canary-11w4
+
+Llama 3.2 1B trained from scratch for 200 tokens per parameter (≈247B tokens, 235,713 steps of ~1M
+tokens) on 16 GB200 GPUs. The run finished on 2026-11-28 after 39 h 04 m.
+
+| Item | Value |
+| --- | --- |
+| Entry point | `train_llama32.py` (all config baked in, no CLI) |
+| Launcher | `train_llama32.sbatch`, with its environment in `train_llama32.env.sh` |
+| Checkpoints | `/work/u4982363/canary/11w4` |
+| Hub | org `cerulean-labs`, project `canary`, model `canary-11w4`, versions tagged `checkpoint-<step>` |
+| W&B | project `canary`, run `canary-11w4` |
+
+## Launch
+
+From the repository root:
+
+```bash
+sbatch flock/training/experiments/canary/train_llama32.sbatch
+```
+
+- **Resources:** 4 nodes × 4 GB200 on the hidden `gb200_72gpu` partition, with every CPU and all memory on each node. The partition rejects `--exclusive`, so the script requests `--cpus-per-task=136 --mem=0` instead. Without that, Slurm gives the job one CPU per node and the data loader starves. `srun` is also passed `--cpus-per-task`, because it doesn't inherit it from `sbatch`.
+- **Process limits:** `srun --propagate=NONE` stops the login node's 2048-process limit from being copied onto the job. The script also raises `ulimit -n` to 65535.
+- **Restarts:** the script resumes from the newest checkpoint in the output dir by itself, and continues the same W&B run. `--requeue` and up to 3 relaunches inside the allocation cover node failures.
+- **Finishing:** a completed run writes `DONE` to the output dir, and any later launch exits at once.
+- **Environment:** the GB200 settings in `train_llama32.env.sh` come from the trainer end-to-end validation:
+  - `ATEN_CPU_CAPABILITY=default`
+  - `NCCL_IB_HCA=mlx5_0,mlx5_1,mlx5_4,mlx5_5`
+  - FA4's kernel cache on a shared directory
+  - an aarch64 venv at `~/experiments/.venvs/canary-11w4-gb200`, built by `uv sync` on the first launch
+
+## Model and data
+
+| Setting | Value |
+| --- | --- |
+| Architecture | `LLAMA32_1B_CONFIG`, tied embeddings, N = 1,235,814,400 parameters |
+| Tokenizer | Llama 3 (128,256 vocab) |
+| Dataset | `/work/harrychang08/pilot-mixes/mix-llama400b-tc10-nohplt-x250-seed0-253`, Lance version 1, `text` column |
+| Dataset size | 455.4M rows; ~352B tokens by `consumed` (~303B English, ~48B Traditional Chinese) |
+| Document length | Truncated at 4,096 tokens; longer documents are not split |
+| Packing | Documents in shuffled order are packed into one row of up to 65,536 tokens per GPU per step, with `cu_seq_lens` for per-document attention and positions |
+| Tokens per step | 16 × 65,536 = 1,048,576 at most; a step falls slightly short when the next document doesn't fit |
+| Total | 200 × N = 247.16B tokens, about 70% of one pass |
+| Precision | BF16 autocast with FP32 master weights, `torch.compile`, FlashAttention |
+
+## Optimizer
+
+Muon trains the hidden 2D matrices. An AdamW companion trains the tied embedding and the RMSNorm
+gains. Following OLMo 2, weight decay is 0.1 on everything except the embedding.
+
+| Parameters | Optimizer | Peak LR | Weight decay | Other |
+| --- | --- | --- | --- | --- |
+| Attention and MLP matrices | Muon | 6e-3 | 0.1 | momentum 0.95, Nesterov, `adjust_lr_fn="original"` |
+| Tied embedding / lm_head | AdamW | 3e-3 | 0 | betas (0.9, 0.99), eps 1e-8 |
+| RMSNorm gains | AdamW | 3e-3 | 0.1 | betas (0.9, 0.99), eps 1e-8 |
+
+Gradients are clipped at a global norm of 1.0, and the seed is 42.
+
+## Learning-rate schedule
+
+The schedule is warmup-stable-decay. Both optimizers share the same multiplier.
+
+| Phase | Steps | LR multiplier |
+| --- | --- | --- |
+| Warmup | 0 → 1,179 (1 token per parameter) | linear 0 → 1 |
+| Stable | 1,179 → 212,141 | 1.0 |
+| Cooldown | 212,141 → 235,713 (final 10%) | 1-sqrt from 1.0 to 0.01 |
+
+The cooldown follows [Hägele et al., 2024](https://arxiv.org/abs/2405.18392):
+`η(x) = η_peak · [0.01 + 0.99 · (1 − √x)]`, where `x` goes from 0 to 1 over the cooldown.
+All step counts are computed in the script from the counted N, as follows:
+
+- `max_steps = round(200 N / 1,048,576)`
+- `warmup = round(N / 1,048,576)`
+- `cooldown_start = floor(0.9 · max_steps)`
+
+## Checkpoints, evals and logging
+
+- **Checkpoints:** saved every 11,785 steps (5% of the run), 20 in total plus the final step, with no retention limit.
+- **Hub uploads:** each checkpoint is uploaded to the hub in the background.
+- **Evals:** each save is followed by `fineweb_en` and `fineweb_zh_hant` bits per byte (limit 500, 16,384 batch tokens). These run inside the trainer, so they are not comparable with a standalone `flock eval run`.
+- **W&B:** the run ID is saved in `wandb_run_id.json` in the output dir and in each checkpoint's `flock.json`. A resumed job continues the same run with `resume="allow"`.
+
+## Results
+
+| Metric | Start of cooldown (step 212,130) | Final (step 235,713) |
+| --- | --- | --- |
+| Train loss | 2.66 | 2.392 |
+| fineweb_en, bits per byte | 0.750 | 0.675 |
+| fineweb_zh_hant, bits per byte | 1.206 | 1.054 |
+
+Speed held at about 0.59 s per step, ~110k tokens/s per GPU, with data wait under 0.5% of step time.
+A full bank eval of the final checkpoint (on H200, using the team scoring settings) is in progress.
+
+## Code changes on this branch
+
+| Commit | Change |
+| --- | --- |
+| `7cbba70e` | Weight decay 0.1 for AdamW and Muon; the embedding goes to the AdamW companion with weight decay 0 |
+| `f8a68daf` | 1-sqrt learning-rate interpolation |
+| `190a10fe` | Token-budget packing for `SafeLanceDataset` text rows |
+| `df57a487` | The W&B run continues when training resumes |
+| `bccfb191` | `train_llama32.py`, env file and sbatch |
+| `fe3302b5` | The sbatch requests all 136 CPUs per node |
+
+## Known issues
+
+- **Two hub uploads failed:** checkpoints at steps 94,280 and 200,345.
+  - Both stalled on `UploadPart` for the two large files for about 2 h, then failed with S3 error 499 when the next save started.
+  - Both checkpoints are complete on disk.
+  - They can be resumed with `flock models uploads resume <id>`, run inside a Slurm job rather than on the login node.
+  - The upload ids are `01M8EDN3PAMHE2D134Q414Z6QK` and `01M8G9TYQ9J2ESEATGVK1G03FW`.
+- **No save on SIGTERM:** a lost node costs up to one save interval, about 1.9 h.
+- **Changed AdamW defaults:** AdamW now defaults to weight decay 0.1 with no decay on embeddings. That changes the proxy and scaffold recipes, and their older checkpoints won't resume.
+- **First launch cancelled:** the first launch, job 866991, ran with one CPU per node and was cancelled. It left an empty W&B run named `canary-11w4`.
