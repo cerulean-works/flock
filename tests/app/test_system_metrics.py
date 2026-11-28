@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pytest
 
+from app.api.src.api.dashboard import Snapshot
 from tests.app.utils import history_rows, sample_runtimes, system_samples
 
 if TYPE_CHECKING:
@@ -87,6 +89,41 @@ def test_snapshot_includes_system_curves_on_request(api: Client) -> None:
         [0.0, 10.0, 20.0, 30.0],
     )
     assert full["curves"][("r1", "loss")] == plain["curves"][("r1", "loss")]
+
+
+def test_snapshot_reads_system_curves_apart(api: Client) -> None:
+    api.create_run("p", "r")
+    samples = system_samples(400, {"system.cpu": float})
+    # Irregular, late runtimes: their x travel as f32 offsets (D242).
+    runtimes = [1_000_000.25 + 1.5 * i + (0.125 if i % 3 else 0.0) for i in range(400)]
+    for sample, runtime in zip(samples, runtimes, strict=True):
+        sample["_runtime"] = runtime
+    api.stream("p", "r", history_rows(300, loss=float), events=samples)
+
+    full = api.workspace(system="true")
+    assert full["system_curves"] is True
+    assert full["points"] == 500 and full["system_points"] == Snapshot.SYSTEM_POINTS
+    x, y = full["curves"][("r", "system.cpu")]
+    assert len(x) == Snapshot.SYSTEM_POINTS
+    idx = (np.arange(150) * 399 + 149 // 2) // 149
+    assert np.allclose(x, np.array(runtimes)[idx], atol=1e-3)
+    assert y == [float(i) for i in idx]
+    assert len(full["curves"][("r", "loss")][0]) == 300  # logged metrics keep their budget
+
+    # Names only (D241): the same logged curves, no system slots or system mappings.
+    names = api.workspace(system="true", system_curves="false")
+    assert names["system_curves"] is False and names["system_metrics"] == ["system.cpu"]
+    assert names["system_axes"] == [] and names["sys_x_len"] == 0
+    assert set(names["curves"]) == {("r", "loss")}
+    assert names["curves"][("r", "loss")] == full["curves"][("r", "loss")]
+
+    rest = api.workspace(path="workspace/curves", runs="r", system="true", history="false")
+    assert rest["metrics"] == [] and rest["system_metrics"] == ["system.cpu"]
+    assert set(rest["curves"]) == {("r", "system.cpu")}
+    assert rest["curves"][("r", "system.cpu")] == full["curves"][("r", "system.cpu")]
+    assert (
+        rest["mappings"][("r", "system:_timestamp")] == full["mappings"][("r", "system:_timestamp")]
+    )
 
 
 def test_stream_replays_then_pushes_system_samples(

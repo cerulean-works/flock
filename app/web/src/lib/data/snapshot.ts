@@ -49,7 +49,17 @@ interface Header {
 	})[];
 	columns: { key: string; kind: ColumnKind }[];
 	metrics: string[];
+	/** Per logged metric, the page's runs with points of it, sent curves or not (D238). */
+	metric_runs?: number[];
 	system_metrics: string[];
+	/** Runs whose curves were left out, read afterwards (D238, D239). */
+	pending?: string[];
+	/** Most points per series the logged metrics' curves were sampled to. */
+	points?: number;
+	/** False: system metrics are named, but their curves are read later (D241). */
+	system_curves?: boolean;
+	/** Length of the f32 x values of system metrics' irregular series (D242). */
+	sys_x_len?: number;
 	numeric: number[];
 	text: Record<string, unknown[]>;
 	x_len: number;
@@ -242,18 +252,23 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 	const jsonLen = view.getUint32(4, true);
 	const header: Header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, jsonLen)));
 	const R = header.runs.length;
-	const M = header.metrics.length + header.system_metrics.length;
+	const L = header.metrics.length;
+	const M = L + header.system_metrics.length;
+	// Series slots per run: system metrics have none when their curves were left out (D241).
+	const S = header.system_curves === false ? L : M;
 	const C = header.columns.length;
 
 	let pos = (8 + jsonLen + 7) & ~7;
 	const numBlock = new Float64Array(buf, pos, header.numeric.length * R);
 	pos += numBlock.byteLength;
-	const seriesMeta = new Float64Array(buf, pos, R * M * 6);
+	const seriesMeta = new Float64Array(buf, pos, R * S * 6);
 	pos += seriesMeta.byteLength;
 	const xs = new Float64Array(buf, pos, header.x_len);
 	pos += xs.byteLength;
 	const ys = new Float32Array(buf, pos, header.y_len);
-	pos = (pos + ys.byteLength + 7) & ~7;
+	pos += ys.byteLength;
+	const sysXs = new Float32Array(buf, pos, header.sys_x_len ?? 0);
+	pos = (pos + sysXs.byteLength + 7) & ~7;
 	const axisKeys = [...(header.axes ?? []), ...(header.system_axes ?? [])];
 	const historyAxes = header.axes?.length ?? 0;
 	const axisMeta =
@@ -270,20 +285,27 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 	for (const [c, values] of Object.entries(header.text)) text[+c] = values;
 
 	const series: (Series | null)[] = new Array(R * M).fill(null);
-	for (let s = 0; s < R * M; s++) {
-		const o = s * 6;
+	for (let i = 0; i < R * S; i++) {
+		const o = i * 6;
 		const n = seriesMeta[o + 1];
 		if (!n) continue;
+		const r = Math.floor(i / S);
+		const m = i % S;
 		const y = ys.subarray(seriesMeta[o], seriesMeta[o] + n);
 		const xOff = seriesMeta[o + 5];
-		series[s] =
-			xOff >= 0
-				? new Series(y, xs.subarray(xOff, xOff + n), { raw: seriesMeta[o + 2], x0: 0, dx: 1 })
-				: new Series(y, null, {
-						raw: seriesMeta[o + 2],
-						x0: seriesMeta[o + 3],
-						dx: seriesMeta[o + 4]
-					});
+		let x: Float64Array | null = null;
+		if (xOff >= 0 && m >= L && header.sys_x_len != null) {
+			// A system metric's runtimes: f32 offsets from the slot's base (D242).
+			const base = seriesMeta[o + 3];
+			x = Float64Array.from(sysXs.subarray(xOff, xOff + n), (v) => base + v);
+		} else if (xOff >= 0) x = xs.subarray(xOff, xOff + n);
+		series[r * M + m] = x
+			? new Series(y, x, { raw: seriesMeta[o + 2], x0: 0, dx: 1 })
+			: new Series(y, null, {
+					raw: seriesMeta[o + 2],
+					x0: seriesMeta[o + 3],
+					dx: seriesMeta[o + 4]
+				});
 	}
 
 	// Copied: live runs grow them.
@@ -302,11 +324,15 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 
 	const columns = header.columns.map((c) => columnDef(c.key, c.kind));
 	// No panel for a metric none of the page's runs has points of (a key the server lists, but
-	// whose every curve came back empty): it would only say "No runs plotted".
+	// whose every curve came back empty): it would only say "No runs plotted". Flock counts them
+	// when it leaves curves out; older Flocks sent every curve, so they're counted here.
 	const hidden = hiddenMetrics(header.metrics, defs);
 	const runs = header.metrics.map((key, m) => {
-		let n = 0;
-		for (let r = 0; r < R; r++) if (series[r * M + m]?.n) n++;
+		let n = header.metric_runs?.[m];
+		if (n === undefined) {
+			n = 0;
+			for (let r = 0; r < R; r++) if (series[r * M + m]?.n) n++;
+		}
 		if (!n) hidden.add(key);
 		return n;
 	});
@@ -343,7 +369,10 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 			num,
 			text,
 			series,
-			axes
+			axes,
+			pending: header.pending ?? [],
+			points: header.points ?? 0,
+			systemPending: header.system_curves === false && header.system_metrics.length > 0
 		}
 	};
 }

@@ -15,6 +15,8 @@ The two endpoints a dashboard page is built on: a binary snapshot of the page, a
 | `limit` | `100` | Runs on the page, up to 500. |
 | `max_points` | `500` | Maximum points per curve, from 32 to 10,000. |
 | `system` | `false` | Also include the curves of the system metrics. |
+| `system_curves` | `true` | With `system=true`, `false` lists the system metrics without their curves or mappings. Read those later with [`/workspace/curves`](#curves-of-some-runs). |
+| `inline` | none | Send curves and mappings only for the first `inline` runs and the active ones. The other runs keep their table cells, and the header lists them in `pending`. Read their curves with [`/workspace/curves`](#curves-of-some-runs). |
 
 ### Layout[[layout]]
 
@@ -27,7 +29,9 @@ header                   JSON, then zero bytes up to a multiple of 8 bytes from 
 f64[numeric × runs]      numeric table cells, column after column (NaN = no value)
 f64[runs × series × 6]   six numbers describing each curve
 f64[x_len]               x values of the curves that aren't evenly spaced
-f32[y_len]               y values of every curve, then 4 zero bytes if y_len is odd
+f32[y_len]               y values of every curve
+f32[sys_x_len]           x values of the system metrics' curves that aren't evenly spaced,
+                         as offsets from their x0; then 4 zero bytes if y_len + sys_x_len is odd
 f64[runs × axes × 2]     two numbers describing each x-axis mapping
 f64[axes_len]            the mappings' knots
 ```
@@ -47,11 +51,15 @@ Every section starts at a multiple of 8 bytes, so you can read each one as a typ
 | `runs` | The runs on the page, in order. See below. |
 | `columns` | The table's columns, as `{"key", "kind"}` objects. See below. |
 | `metrics` | The names of the metrics the runs on the page logged, sorted. Metrics that only the project's other runs logged aren't listed. Every run on the page has a curve slot for each. |
+| `metric_runs` | For each name in `metrics`, how many runs on the page have points of it, counted for every run even when `inline` leaves its curves out. |
 | `system_metrics` | The names of the system metrics the runs on the page logged, sorted, or an empty list without `system=true`. |
+| `pending` | With `inline`, the IDs of the runs whose curves and mappings were left out, in page order. Absent when none were. |
 | `numeric` | Indices into `columns` of the columns whose cells are in the numeric section, in that section's order. |
 | `text` | The other columns' cells, as an object that maps a column's index (as a string) to a list with one value per run. |
-| `points` | The maximum number of points per curve that applied. See [Point budget](#point-budget). |
-| `x_len`, `y_len` | The lengths of the x and y sections, in values. |
+| `points` | The maximum number of points per curve of a logged metric that applied. See [Point budget](#point-budget). |
+| `system_points` | The same for the system metrics' curves. |
+| `system_curves` | `false` when the system metrics are listed without their curves: runs then have no slots for them. |
+| `x_len`, `y_len`, `sys_x_len` | The lengths of the x, y and system x sections, in values. |
 | `axes` | The keys of the x-axis mappings against `_step`: `_runtime`, `_timestamp`, then every step metric the page's runs define, sorted. See [X-axis mappings](#x-axis-mappings). |
 | `system_axes` | The keys of the mappings against `_runtime`: `["_timestamp"]` with `system=true`, else an empty list. |
 | `axes_len` | The length of the knots section, in values. |
@@ -87,7 +95,7 @@ The kind doesn't decide where a column's cells are. Read them from the numeric s
 
 ### Curves[[curves]]
 
-Each run has one curve slot per name in `metrics`, against `_step`, followed by one per name in `system_metrics`, against `_runtime`. Slot `m` of run `r` is described by the six numbers at position `(r × (len(metrics) + len(system_metrics)) + m) × 6` of the series section:
+Each run has one curve slot per name in `metrics`, against `_step`, followed by one per name in `system_metrics`, against `_runtime`, unless `system_curves` is `false`. Slot `m` of run `r` is described by the six numbers at position `(r × slots + m) × 6` of the series section, where `slots` is the number of slots per run:
 
 | Number | Meaning |
 |---|---|
@@ -95,7 +103,7 @@ Each run has one curve slot per name in `metrics`, against `_step`, followed by 
 | `n` | How many points the snapshot holds. `0` means the run never logged this metric. |
 | `N` | How many points the run logged. |
 | `x0`, `dx` | The first x value and the step between x values, when they're evenly spaced. |
-| x offset | Where the curve's x values start in the x section, or `-1` when they're evenly spaced. |
+| x offset | Where the curve's x values start in the x section, or `-1` when they're evenly spaced. A system metric's x values are in the system x section instead, as `f32` offsets from `x0`. |
 
 A curve with more than `n` points is sampled at the raw indices:
 
@@ -140,7 +148,11 @@ The stream sends the points of `_runtime` and `_timestamp` too, so mappings can 
 
 ### Point budget[[point-budget]]
 
-A snapshot aims at 2,000,000 points in total, shared between its curves and its mappings. The cap per curve, in the header's `points`, is the smaller of `max_points` and 2,000,000 divided by the number of curves and mappings that have data, but never fewer than 32. Curves with fewer points than the cap are sent whole.
+A snapshot aims at 2,000,000 points in total for the logged metrics, shared between their curves and mappings. The cap per curve, in the header's `points`, is the smaller of `max_points` and 2,000,000 divided by the number of those curves and mappings that have data, but never fewer than 32. The system metrics have a budget of their own, worked out the same way and capped at 150 points per curve, in `system_points`. Curves with fewer points than the cap are sent whole.
+
+### Curves of some runs[[curves-of-some-runs]]
+
+`GET /workspace/curves?runs={id},{id}…&points={n}` returns the curves and mappings of the named runs of the project, laid out as a snapshot with no table columns. Pass the `points` of the snapshot whose `pending` runs you're reading, so both are sampled alike. With `system=true&history=false` it returns only the runs' system metrics, the curves a snapshot read with `system_curves=false` left out. Its own `metrics` list only what these runs logged, so match curves to a snapshot's slots by name, not by index. IDs of runs the project doesn't have are skipped; up to 500 are read.
 
 ### Decoding a snapshot[[decoding-a-snapshot]]
 
@@ -158,7 +170,9 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
   let pos = 8 + headerLength + ((8 - ((8 + headerLength) % 8)) % 8);
 
   const nRuns: number = header.runs.length;
-  const metrics: string[] = [...header.metrics, ...header.system_metrics];
+  // System metrics have slots only when their curves were sent.
+  const system: string[] = header.system_curves === false ? [] : header.system_metrics;
+  const metrics: string[] = [...header.metrics, ...system];
   // Numeric table cells: one block of nRuns values per column listed in header.numeric.
   const numeric = new Float64Array(buffer, pos, header.numeric.length * nRuns);
   pos += numeric.byteLength;
@@ -168,7 +182,10 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
   const xs = new Float64Array(buffer, pos, header.x_len);
   pos += xs.byteLength;
   const ys = new Float32Array(buffer, pos, header.y_len);
-  pos = Math.ceil((pos + ys.byteLength) / 8) * 8;
+  pos += ys.byteLength;
+  // System metrics' uneven x values, as f32 offsets from the slot's x0.
+  const sysXs = new Float32Array(buffer, pos, header.sys_x_len ?? 0);
+  pos = Math.ceil((pos + sysXs.byteLength) / 8) * 8;
   // Two values per (run, mapping): offset, n. Snapshots without `axes` have none.
   const axes: string[] = [...(header.axes ?? []), ...(header.system_axes ?? [])];
   const axisMeta = new Float64Array(buffer, pos, header.axes ? nRuns * axes.length * 2 : 0);
@@ -191,7 +208,9 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
       const [yOffset, n, raw, x0, dx, xOffset] = meta.subarray(s, s + 6);
       if (n === 0) return;
       let x: Float64Array;
-      if (xOffset >= 0) {
+      if (xOffset >= 0 && m >= header.metrics.length && header.sys_x_len != null) {
+        x = Float64Array.from(sysXs.subarray(xOffset, xOffset + n), (v) => x0 + v);
+      } else if (xOffset >= 0) {
         x = xs.subarray(xOffset, xOffset + n);
       } else {
         // Evenly spaced: x is x0 + dx * k_i, with k_i = (i(N-1) + (n-1)//2) // (n-1).

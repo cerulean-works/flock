@@ -21,9 +21,16 @@ import { decodeWorkspace } from './snapshot.ts';
  * text. SvelteKit inlines text verbatim and the browser decodes it natively in a couple of
  * milliseconds; inlining binary instead goes through a per-byte JS loop that costs hundreds of
  * milliseconds while the JIT is still cold. Every later request fetches raw binary.
+ *
+ * That request also carries only some curves (D238): those of the first `INLINE_RUNS` runs and
+ * of running ones. The page reads the others once it's shown (see #lib/data/pending.ts) and
+ * adds them to the cached page in place, so it's complete when shown again.
  */
 
 type Fetch = typeof fetch;
+
+/** Runs whose curves the server-rendered page carries, besides every running run. */
+export const INLINE_RUNS = 20;
 
 const MAX_PAGES = 6;
 const pages = new Map<string, Promise<WorkspaceData>>();
@@ -73,7 +80,7 @@ export function loadRunPage(
 	hydrating = false;
 	const run = () =>
 		inline
-			? fetchFn(`${url}&enc=b64`)
+			? fetchFn(`${url}&inline=${INLINE_RUNS}&enc=b64`)
 					.then(checked)
 					.then((r) => r.text())
 					.then((text) => decodeWorkspace(base64ToBytes(text).buffer, q))

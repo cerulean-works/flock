@@ -164,6 +164,52 @@ def test_snapshot_point_budget(api: Client, monkeypatch: pytest.MonkeyPatch) -> 
     assert len(snap["curves"][("r", "a")][0]) == 66
 
 
+def test_snapshot_inlines_curves_of_its_first_and_running_runs(
+    api: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Snapshot, "POINT_BUDGET", 400)
+    # Newest first: d (finished), c (running), b and a (finished). Only a logs "extra".
+    for name in "abcd":
+        api.create_run("p", name)
+        if name == "a":
+            rows = history_rows(500, loss=float, extra=float)
+        else:
+            rows = history_rows(500, loss=float)
+        api.stream("p", name, rows)
+        if name != "c":
+            api.stream("p", name, complete=0)
+    full = api.workspace()
+    assert "pending" not in full
+    assert full["metric_runs"] == [1, 4]  # extra, loss
+
+    part = api.workspace(inline=1)
+    assert part["pending"] == ["b", "a"]
+    assert {run for run, _ in part["curves"]} == {"d", "c"}
+    assert {run for run, _ in part["mappings"]} == {"d", "c"}
+    # Everything derived from all of the page's runs is as without inline.
+    for key in ("metrics", "metric_runs", "points", "axes", "total"):
+        assert part[key] == full[key]
+    assert part["cells"] == full["cells"]
+
+    rest = api.workspace(path="workspace/curves", runs="b,a", points=part["points"])
+    assert rest["columns"] == [] and "pending" not in rest
+    assert {r["id"] for r in rest["runs"]} == {"a", "b"}
+    assert rest["metrics"] == ["extra", "loss"]
+    for key in [("a", "extra"), ("a", "loss"), ("b", "loss")]:
+        assert rest["curves"][key] == full["curves"][key]
+    assert rest["mappings"][("a", "_runtime")] == full["mappings"][("a", "_runtime")]
+
+
+def test_workspace_curves_reads_only_the_projects_runs(api: Client) -> None:
+    api.create_run("p", "r")
+    api.stream("p", "r", history_rows(3, loss=float))
+    api.create_run("q", "other")
+    api.stream("q", "other", history_rows(3, loss=float))
+    rest = api.workspace(path="workspace/curves", runs="r,other,missing", points=64)
+    assert [r["id"] for r in rest["runs"]] == ["r"]
+    assert set(rest["curves"]) == {("r", "loss")}
+
+
 def test_unknown_project_and_metric_keys_survive_restart(make_flock: Flocks) -> None:
     server = make_flock()
     api = server.client()

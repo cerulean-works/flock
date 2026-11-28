@@ -189,6 +189,9 @@ export const NEW_PANEL = `${CUSTOM_PREFIX}new`;
 /** Runs a project shows when this browser has no hidden runs saved for it: the newest. */
 export const NEWEST_SHOWN = 10;
 
+/** The section of system metrics (see `metricSections`). */
+export const SYSTEM_SECTION = 'system';
+
 /** Every panel of a section, scrolled rather than paged (Gate 2): as many rows as allowed. */
 const DEFAULT_ROWS = ROWS_MAX;
 
@@ -338,6 +341,8 @@ export class Workspace {
 		this.#members = members;
 		this.#options = options;
 		this.activeRuns = page().active;
+		// Its curves come after everything else (D241): folded until the viewer opens it.
+		if (page().systemPending) this.collapsed.add(SYSTEM_SECTION);
 	}
 
 	get meta() {
@@ -941,7 +946,11 @@ export class Workspace {
 			all = [custom, ...all];
 			if (!saved.includes(CUSTOM_SECTION)) saved = [CUSTOM_SECTION, ...saved];
 		}
-		return arrange(all, (s) => s.key, saved).map((sec) => {
+		const arranged = arrange(all, (s) => s.key, saved);
+		// System metrics always come last, whatever order was saved (D241).
+		const system = arranged.findIndex((s) => s.key === SYSTEM_SECTION);
+		if (system >= 0 && system < arranged.length - 1) arranged.push(...arranged.splice(system, 1));
+		return arranged.map((sec) => {
 			let of = order[sec.key]
 				? arrange(sec.panels, (p) => panels[p].id, this.#orderOf(sec.key))
 				: sec.panels;

@@ -1313,6 +1313,12 @@ export interface RunPage {
 	series: (Series | null)[];
 	/** Per run, its x-axis mappings (see #lib/chart/axes.ts); grown by live updates. */
 	axes: RunAxes[];
+	/** Runs whose curves are still to be read (D238); emptied once they're added. */
+	pending?: string[];
+	/** Most points per series the curves were sampled to, so pending ones match. */
+	points?: number;
+	/** System metrics are named, but their curves are still to be read (D241). */
+	systemPending?: boolean;
 }
 
 export interface WorkspaceData {

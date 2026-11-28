@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { Series } from '#lib/chart/series.ts';
 import { base64ToBytes } from '#lib/utils.ts';
+import { mergeCurves } from './pending.ts';
 import { decodeWorkspace, metricSections } from './snapshot.ts';
 
 const QUERY = {
@@ -15,6 +17,8 @@ interface TestSeries {
 	y: number[];
 	/** Explicit steps; omitted for regular series. */
 	x?: number[];
+	/** A system metric's runtimes as f32 offsets from `base` (D242), in place of `x`. */
+	sysX?: { base: number; offsets: number[] };
 	regular?: { raw: number; x0: number; dx: number };
 }
 
@@ -37,17 +41,26 @@ function encode(opts: {
 	series: (TestSeries | null)[];
 	/** x-axis mappings, from servers that send them: per run and axis, knots (x, y) or null. */
 	axes?: { keys: string[]; system: string[]; curves: ([number[], number[]] | null)[] };
+	/** More header fields (`pending`, `metric_runs`...). */
+	extra?: Record<string, unknown>;
 }): ArrayBuffer {
 	const numericCols = Object.keys(opts.numeric).map(Number);
 	const meta: number[] = [];
 	const xs: number[] = [];
 	const ys: number[] = [];
+	const sysXs: number[] = [];
 	for (const s of opts.series) {
 		if (!s) {
 			meta.push(0, 0, 0, 0, 0, -1);
 			continue;
 		}
 		const r = s.regular;
+		if (s.sysX) {
+			meta.push(ys.length, s.y.length, s.y.length, s.sysX.base, 0, sysXs.length);
+			sysXs.push(...s.sysX.offsets);
+			ys.push(...s.y);
+			continue;
+		}
 		meta.push(
 			ys.length,
 			s.y.length,
@@ -86,12 +99,16 @@ function encode(opts: {
 			text: opts.text,
 			points: 500,
 			x_len: xs.length,
-			y_len: ys.length
+			y_len: ys.length,
+			// Servers from before f32 system runtimes (D242) send none.
+			...(opts.series.some((x) => x?.sysX) && { sys_x_len: sysXs.length }),
+			...opts.extra
 		})
 	);
 	const start = (8 + header.length + 7) & ~7;
 	const R = opts.runs.length;
-	const yEnd = start + (numericCols.length * R + meta.length + xs.length) * 8 + ys.length * 4;
+	const yEnd =
+		start + (numericCols.length * R + meta.length + xs.length) * 8 + (ys.length + sysXs.length) * 4;
 	const axesAt = (yEnd + 7) & ~7;
 	const size = opts.axes ? axesAt + (axisMeta.length + axisValues.length) * 8 : yEnd;
 	const buf = new ArrayBuffer(size);
@@ -109,6 +126,7 @@ function encode(opts: {
 	new Float64Array(buf, pos, xs.length).set(xs);
 	pos += xs.length * 8;
 	new Float32Array(buf, pos, ys.length).set(ys);
+	new Float32Array(buf, pos + ys.length * 4, sysXs.length).set(sysXs);
 	if (opts.axes) {
 		new Float64Array(buf, axesAt, axisMeta.length).set(axisMeta);
 		new Float64Array(buf, axesAt + axisMeta.length * 8, axisValues.length).set(axisValues);
@@ -435,5 +453,158 @@ describe('metric sections', () => {
 			{ key: 'charts', panels: [0] },
 			{ key: 'system', panels: [1, 2, 3] }
 		]);
+	});
+});
+
+describe('curves read after the page (D238, D239)', () => {
+	const RUNS = [
+		{ id: 'a', name: 'run-a', state: 'running', ordinal: 2, lines: 3, system_lines: 0 },
+		{ id: 'b', name: 'run-b', state: 'finished', ordinal: 1, lines: 3, system_lines: 0 }
+	];
+	const AXES = { keys: ['_runtime'], system: [], curves: [] as ([number[], number[]] | null)[] };
+	// The page as rendered: a's curves only; b's are pending, and only b logs `extra`.
+	const partial = () =>
+		decodeWorkspace(
+			encode({
+				runs: RUNS,
+				columns: [{ key: 'state', kind: 'state' }],
+				metrics: ['extra', 'loss'],
+				numeric: {},
+				text: { 0: ['running', 'finished'] },
+				series: [null, { y: [3, 2, 1], x: [0, 1, 2] }, null, null],
+				axes: {
+					...AXES,
+					curves: [
+						[
+							[0, 2],
+							[0, 20]
+						],
+						null
+					]
+				},
+				extra: { pending: ['b'], metric_runs: [1, 2] }
+			}),
+			QUERY
+		);
+	// Flock's curves of b alone: its own metric order, no columns.
+	const rest = () =>
+		decodeWorkspace(
+			encode({
+				runs: [RUNS[1]],
+				columns: [],
+				metrics: ['extra', 'loss'],
+				numeric: {},
+				text: {},
+				series: [
+					{ y: [7, 8], x: [0, 2] },
+					{ y: [9, 8, 7], x: [0, 1, 2] }
+				],
+				axes: {
+					...AXES,
+					curves: [
+						[
+							[0, 2],
+							[0, 40]
+						]
+					]
+				}
+			}),
+			QUERY
+		);
+
+	it('reads the pending runs, and charts metrics only they log', () => {
+		const { meta, page } = partial();
+		expect(page.pending).toEqual(['b']);
+		expect(page.points).toBe(500);
+		expect(meta.panels.map((p) => p.id)).toContain('extra');
+	});
+
+	it('adds the curves by run and metric key, and says which keys changed', () => {
+		const { meta, page } = partial();
+		const touched = mergeCurves(meta, page, rest());
+		expect([...touched].sort()).toEqual(['_runtime', 'extra', 'loss']);
+		const at = (r: number, key: string) =>
+			page.series[r * page.metricCount + meta.metrics.findIndex((m) => m.key === key)];
+		expect([...at(1, 'loss')!.y]).toEqual([9, 8, 7]);
+		expect([...at(1, 'extra')!.x]).toEqual([0, 2]);
+		expect([...at(0, 'loss')!.y]).toEqual([3, 2, 1]); // a's untouched
+		expect([...page.axes[1].history.get('_runtime')!.y]).toEqual([0, 40]);
+	});
+
+	it("keeps a run's live points after its fetched ones", () => {
+		const { meta, page } = partial();
+		const m = meta.metrics.findIndex((x) => x.key === 'loss');
+		const slot = page.metricCount + m;
+		page.series[slot] = new Series(new Float32Array([6]), new Float64Array([3]));
+		mergeCurves(meta, page, rest());
+		expect([...page.series[slot]!.x]).toEqual([0, 1, 2, 3]);
+		expect([...page.series[slot]!.y]).toEqual([9, 8, 7, 6]);
+	});
+});
+
+describe('system metrics read apart (D241, D242)', () => {
+	const RUNS = [
+		{ id: 'a', name: 'run-a', state: 'running', ordinal: 2, lines: 3, system_lines: 2 },
+		{ id: 'b', name: 'run-b', state: 'finished', ordinal: 1, lines: 3, system_lines: 2 }
+	];
+
+	it('names system metrics without their curves', () => {
+		const { meta, page } = decodeWorkspace(
+			encode({
+				runs: RUNS,
+				columns: [],
+				metrics: ['loss'],
+				systemMetrics: ['system.cpu'],
+				numeric: {},
+				text: {},
+				// Logged slots only: one per run.
+				series: [
+					{ y: [3, 2], x: [0, 1] },
+					{ y: [5, 4], x: [0, 1] }
+				],
+				extra: { system_curves: false }
+			}),
+			QUERY
+		);
+		expect(page.systemPending).toBe(true);
+		expect(page.metricCount).toBe(2);
+		expect([...page.series[0]!.y]).toEqual([3, 2]);
+		expect([...page.series[2]!.y]).toEqual([5, 4]);
+		expect(page.series[1]).toBeNull();
+		expect(meta.sections.at(-1)?.key).toBe('system');
+	});
+
+	it("reads a system metric's f32 runtimes from its base", () => {
+		const { meta, page } = decodeWorkspace(
+			encode({
+				runs: [RUNS[0]],
+				columns: [],
+				metrics: [],
+				systemMetrics: ['system.cpu'],
+				numeric: {},
+				text: {},
+				series: [{ y: [10, 20, 30], sysX: { base: 1_000_000.25, offsets: [0, 1.5, 3.125] } }],
+				extra: { system_curves: true }
+			}),
+			QUERY
+		);
+		expect(page.systemPending).toBe(false);
+		expect([...page.series[0]!.x]).toEqual([1_000_000.25, 1_000_001.75, 1_000_003.375]);
+		// Merged into a page that named it, by key.
+		const named = decodeWorkspace(
+			encode({
+				runs: RUNS,
+				columns: [],
+				metrics: ['loss'],
+				systemMetrics: ['system.cpu'],
+				numeric: {},
+				text: {},
+				series: [null, null],
+				extra: { system_curves: false }
+			}),
+			QUERY
+		);
+		expect([...mergeCurves(named.meta, named.page, { meta, page })]).toEqual(['system.cpu']);
+		expect([...named.page.series[1]!.y]).toEqual([10, 20, 30]);
 	});
 });
