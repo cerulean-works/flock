@@ -340,6 +340,10 @@ class TokenBudgetBatchSampler(Sampler[list[int]]):
     next batch, so no document is skipped or repeated. Once a rank's documents run out,
     it yields empty batches, so every rank yields the same number of batches.
 
+    With several epochs, epoch `e` reads the permutation seeded with `seed + e`, so each
+    epoch is reshuffled. A rank's next epoch continues right where its previous one ends,
+    in the same batch if it fits. Within an epoch each document still appears once.
+
     Lengths are measured ahead, in blocks, on a background thread. Since a loader runs
     ahead of training, the sampler keeps each batch's resulting document cursor until
     `document_cursor_after` reads it. Resume with the saved batch and document cursors.
@@ -355,8 +359,9 @@ class TokenBudgetBatchSampler(Sampler[list[int]]):
         world_size (`int`, *optional*, defaults to `1`): Number of ranks.
         batch_cursor (`int`, *optional*, defaults to `0`): Completed batches to skip.
         document_cursor (`int`, *optional*, defaults to `0`): Documents of this rank
-            those batches consumed.
+            those batches consumed, counted over all epochs.
         block_size (`int`, *optional*, defaults to `1024`): Documents measured at once.
+        epochs (`int`, *optional*, defaults to `1`): Passes over the dataset.
     """
 
     def __init__(
@@ -372,9 +377,12 @@ class TokenBudgetBatchSampler(Sampler[list[int]]):
         batch_cursor: int = 0,
         document_cursor: int = 0,
         block_size: int = 1024,
+        epochs: int = 1,
     ) -> None:
         """Validate and store packing settings without consuming the global RNG stream."""
         super().__init__()
+        if epochs < 1:
+            raise ValueError("epochs must be positive")
         if rank < 0 or world_size < 1 or rank >= world_size:
             raise ValueError(f"Invalid rank {rank} for world size {world_size}")
         if max_tokens <= 0 or block_size <= 0 or max_batches < 0:
@@ -391,6 +399,7 @@ class TokenBudgetBatchSampler(Sampler[list[int]]):
         self.batch_cursor = batch_cursor
         self.document_cursor = document_cursor
         self.block_size = block_size
+        self.epochs = epochs
         self._cursors: dict[int, int] = {}
 
     def __len__(self) -> int:
@@ -412,9 +421,20 @@ class TokenBudgetBatchSampler(Sampler[list[int]]):
 
     def __iter__(self) -> Iterator[list[int]]:
         """Yield the packed batches after the configured cursors."""
-        generator = torch.Generator()
-        generator.manual_seed(self.seed)
-        order = torch.randperm(self.dataset_size, generator=generator)[self.rank :: self.world_size]
+        # This rank's documents per epoch; epoch `e` is shuffled with `seed + e`.
+        per_epoch = len(range(self.rank, self.dataset_size, self.world_size))
+        total = per_epoch * self.epochs
+        orders: dict[int, torch.Tensor] = {}
+
+        def epoch_order(epoch: int) -> torch.Tensor:
+            if epoch not in orders:
+                orders.clear()
+                generator = torch.Generator()
+                generator.manual_seed(self.seed + epoch)
+                permutation = torch.randperm(self.dataset_size, generator=generator)
+                orders[epoch] = permutation[self.rank :: self.world_size]
+            return orders[epoch]
+
         self._cursors = {}
         cursor = self.document_cursor
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="flock-packing")
@@ -424,8 +444,11 @@ class TokenBudgetBatchSampler(Sampler[list[int]]):
         def measure_ahead() -> None:
             # Keep two blocks in flight, so the next is ready when this one runs out.
             nonlocal next_block
-            while len(pending) < 2 and next_block < len(order):
-                indices = order[next_block : next_block + self.block_size].tolist()
+            while len(pending) < 2 and next_block < total:
+                # A block ends at its epoch's end, so it reads one permutation.
+                epoch, start = divmod(next_block, per_epoch)
+                end = min(start + self.block_size, per_epoch)
+                indices = epoch_order(epoch)[start:end].tolist()
                 pending.append((indices, executor.submit(self.lengths, indices)))
                 next_block += len(indices)
 

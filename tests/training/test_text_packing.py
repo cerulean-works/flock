@@ -122,6 +122,50 @@ def test_cursor_reads_follow_a_loader_running_ahead() -> None:
         budget.document_cursor_after(1)
 
 
+@pytest.mark.parametrize("world_size", [1, 3])
+def test_epochs_reshuffle_and_continue_where_the_last_one_ends(world_size: int) -> None:
+    rng = random.Random(3)
+    lengths = [rng.randrange(0, 16) for _ in range(100)]
+    for rank in range(world_size):
+        options: dict[str, Any] = {"rank": rank, "world_size": world_size}
+        one, _ = drain(sampler(lengths, **options))
+        two, cursors = drain(sampler(lengths, epochs=2, **options))
+        documents_one = [i for batch in one for i in batch]
+        documents_two = [i for batch in two for i in batch]
+        per_epoch = len(documents_one)
+        # The first epoch is the single-epoch order; the second is the permutation seeded
+        # with seed + 1, read at the same rank's positions.
+        assert documents_two[:per_epoch] == documents_one
+        order = torch.randperm(100, generator=torch.Generator().manual_seed(43))
+        assert documents_two[per_epoch:] == order[rank::world_size].tolist()
+        assert documents_two[per_epoch:] != documents_one
+        assert cursors[-1] == 2 * per_epoch
+        # No batch is cut short at the boundary: each closes only when the next document,
+        # from either epoch, does not fit.
+        nonempty = [batch for batch in two if batch]
+        flat = iter(documents_two)
+        for batch, following in itertools.pairwise(nonempty):
+            assert sum(lengths[i] for i in batch) + lengths[following[0]] > 40
+        assert [next(flat) for batch in nonempty for _ in batch] == documents_two
+
+
+@pytest.mark.parametrize("split", [5, 8, 9, 10, 14])
+def test_resuming_across_the_epoch_boundary_repeats_and_skips_no_document(split: int) -> None:
+    lengths = [10] * 40  # four per batch: rank 1 of 2 has 20 documents, 5 batches per epoch
+    options: dict[str, Any] = {"rank": 1, "world_size": 2, "max_batches": 14, "epochs": 2}
+    reference, cursors = drain(sampler(lengths, **options))
+    assert cursors[4] == 20 and cursors[9] == 40 and not any(reference[10:])
+    resumed, _ = drain(
+        sampler(lengths, batch_cursor=split, document_cursor=cursors[split - 1], **options)
+    )
+    assert reference[:split] + resumed == reference
+
+
+def test_epochs_must_be_positive() -> None:
+    with pytest.raises(ValueError, match="epochs"):
+        sampler([1], epochs=0)
+
+
 def test_document_over_the_budget_is_rejected() -> None:
     with pytest.raises(ValueError, match="over the 4 budget"):
         drain(sampler([2, 5], max_tokens=4))
@@ -279,3 +323,49 @@ def test_packing_settings_are_validated(packed_trainer: Any, tmp_path: Path) -> 
         packed_trainer(tmp_path / "b", batch_size=2)
     with pytest.raises(ValueError, match="model_max_length"):
         packed_trainer(tmp_path / "c", max_tokens_per_device=8)
+
+
+def test_two_epoch_training_resumes_across_the_boundary_like_uninterrupted_training(
+    packed_trainer: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    options: dict[str, Any] = {"epochs": 2, "max_steps": 40, "save_steps": 1}
+    reference = cast(Trainer, packed_trainer(tmp_path / "reference", **options))
+    reference.train()
+    expected_state = reference.state_dict()
+    # Both epochs' 60 documents were trained, and the run plans for two epochs.
+    assert expected_state["rank_states"][0]["data_state"]["document_cursor"] == 120
+    assert expected_state["config"]["epochs"] == 2
+
+    interrupted = cast(Trainer, packed_trainer(tmp_path / "resumed", **options))
+    save = interrupted.checkpoint_manager.save_model
+
+    def save_and_interrupt_after_the_boundary(*args: Any, **kwargs: Any) -> None:
+        save(*args, **kwargs)
+        if interrupted._document_cursor > 60:
+            raise KeyboardInterrupt("in the second epoch")
+
+    monkeypatch.setattr(
+        interrupted.checkpoint_manager, "save_model", save_and_interrupt_after_the_boundary
+    )
+    with pytest.raises(KeyboardInterrupt):
+        interrupted.train()
+    assert 60 < interrupted._document_cursor < 120
+    resumed = cast(Trainer, packed_trainer(tmp_path / "resumed", **options))
+    resumed.train(resume_from_checkpoint=True)
+    resumed_state = resumed.state_dict()
+    assert (
+        resumed_state["rank_states"][0]["data_state"]
+        == expected_state["rank_states"][0]["data_state"]
+    )
+    assert int(resumed.state.total_tokens) == int(reference.state.total_tokens)
+    torch.testing.assert_close(resumed.model.state_dict(), reference.model.state_dict())
+
+    # A one-epoch run does not resume a two-epoch checkpoint.
+    single = cast(Trainer, packed_trainer(tmp_path / "single", max_steps=40, save_steps=1))
+    with pytest.raises(ValueError, match="data"):
+        single.validate_state_dict(resumed_state)
+
+
+def test_epochs_need_packing(packed_trainer: Any, tmp_path: Path) -> None:
+    with pytest.raises(ValidationError, match="epochs needs max_tokens_per_device"):
+        packed_trainer(tmp_path / "a", epochs=2, max_tokens_per_device=None)

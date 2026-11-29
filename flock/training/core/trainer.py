@@ -70,6 +70,10 @@ class TrainerConfig(PydanticBaseModel):
             A document that would exceed the budget starts the next update. Attention and
             positions restart at each document. Not for `TokenChunkDataset`, which packs
             its own rows.
+        epochs (`int`, *optional*, defaults to `1`):
+            Passes over the dataset with `max_tokens_per_device`. Epoch `e` is shuffled with
+            `seed + e`, and each rank's next epoch continues where its last one ends.
+            `max_steps` still sets the run length.
         optimizer_config (`OptimizerConfig`):
             Optimizer settings: `AdamWConfig`, or `MuonConfig` for Muon with a companion.
             The optimizer factory receives the model, so embeddings can be grouped apart.
@@ -139,6 +143,7 @@ class TrainerConfig(PydanticBaseModel):
     batch_size: int = Field(gt=0)
     max_steps: int | None = Field(default=None, gt=0)
     max_tokens_per_device: int | None = Field(default=None, gt=0)
+    epochs: int = Field(default=1, gt=0)
 
     optimizer_config: OptimizerConfig
     lr_scheduler_config: LRSchedulerConfig
@@ -194,6 +199,8 @@ class TrainerConfig(PydanticBaseModel):
                 raise ValueError("max_tokens_per_device requires max_steps, the run length")
             if self.batch_size != 1:
                 raise ValueError("max_tokens_per_device packs one row per update; set batch_size=1")
+        elif self.epochs != 1:
+            raise ValueError("epochs needs max_tokens_per_device")
         return self
 
 
@@ -600,6 +607,7 @@ class Trainer:
             if dataset.manifest["tokenizer"] != digest:
                 raise ValueError("Chunk cache tokenizer does not match Trainer tokenizer")
         self.max_tokens_per_device = config.max_tokens_per_device
+        self.epochs = config.epochs
         if self.max_tokens_per_device is not None:
             if isinstance(dataset, TokenChunkDataset):
                 raise ValueError(
@@ -838,6 +846,7 @@ class Trainer:
                 world_size=self.runtime.world_size,
                 batch_cursor=skip_batches,
                 document_cursor=self._document_cursor,
+                epochs=self.epochs,
             )
             self._packing_sampler = sampler
         else:
@@ -1265,6 +1274,9 @@ class Trainer:
             contract["max_tokens_per_device"] = self.max_tokens_per_device
             contract["document_length"] = self.tokenizer.model_max_length
             contract["tokenizer"] = TokenChunkDataset.tokenizer_fingerprint(self.tokenizer)
+            # Single-pass checkpoints predate this key.
+            if self.epochs != 1:
+                contract["epochs"] = self.epochs
         return contract
 
     def validate_state_dict(
