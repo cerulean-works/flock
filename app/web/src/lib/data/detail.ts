@@ -30,8 +30,8 @@ export interface ZoomCurves {
  *
  * - a zoomed panel's runs, for the range it shows, at about its width in pixels;
  * - the pinned run (or the only one shown), at every point;
- * - every panel's runs at `REFINED_POINTS`, when the page's budget sampled them coarser:
- *   panels on screen first, then the rest one at a time.
+ * - every panel's plotted runs at `REFINED_POINTS`, when the page's budget sampled them
+ *   coarser: panels on screen first, then the rest, two at a time.
  *
  * The last two replace the page's series in place (only ever with finer ones), as live updates
  * do; a zoom's curves are kept apart, by panel, and drawn over the page's in its range.
@@ -42,9 +42,10 @@ export class CurveDetail {
 	#meta: ProjectMeta;
 	#page: RunPage;
 	#controller = new AbortController();
-	/** Runs read at every point, and panels refined or being refined, by id. */
+	/** Runs read at every point, by id. */
 	#full = new Set<string>();
-	#refined = new Set<string>();
+	/** Per panel id, the runs refined or being refined in it, by id. */
+	#refined = new Map<string, Set<string>>();
 	/** Refinements waiting, on-screen panels first; `#running` of them at a time. */
 	#queue: PanelView[] = [];
 	#running = 0;
@@ -126,19 +127,39 @@ export class CurveDetail {
 		return !!cap && cap < REFINED_POINTS;
 	}
 
+	/**
+	 * The runs the charts plot, by id: the page's runs, filtered as it is, without those hidden
+	 * (D250). Only these are refined; showing another refines it then.
+	 */
+	#plotted(): string[] {
+		const runs = this.#page.runs;
+		return this.#ws.lines.flatMap((line) => line.rows.map((row) => runs[row].id));
+	}
+
+	/** The plotted runs `view` hasn't refined yet, if it's sampled coarser than it can be. */
+	#unrefined(view: PanelView): string[] {
+		if (!this.#coarse(view)) return [];
+		const done = this.#refined.get(view.id);
+		return this.#plotted().filter((id) => !done?.has(id));
+	}
+
 	/** Refine `view` before the panels queued in the background: it's on screen. */
 	refine(view: PanelView) {
-		if (this.#refined.has(view.id) || !this.#coarse(view)) return;
+		if (!this.#unrefined(view).length) return;
 		this.#queue = [view, ...this.#queue.filter((v) => v.id !== view.id)];
 		this.#pump();
 	}
 
-	/** Queue every panel not refined yet, after those on screen. */
+	/** The charts plot other runs: refine those too, in every panel (after those on screen). */
+	plottedChanged() {
+		if (this.#ready) this.#background();
+	}
+
+	/** Queue every panel with plotted runs not refined yet, after those on screen. */
 	#background() {
 		const queued = new Set(this.#queue.map((v) => v.id));
 		for (const view of this.#ws.panels) {
-			if (!this.#refined.has(view.id) && !queued.has(view.id) && this.#coarse(view))
-				this.#queue.push(view);
+			if (!queued.has(view.id) && this.#unrefined(view).length) this.#queue.push(view);
 		}
 		this.#pump();
 	}
@@ -147,12 +168,15 @@ export class CurveDetail {
 		// Two at a time: on-screen panels don't wait long behind one slow read.
 		while (this.#ready && this.#running < 2 && this.#queue.length) {
 			const view = this.#queue.shift()!;
-			if (this.#refined.has(view.id)) continue;
-			this.#refined.add(view.id);
+			const runs = this.#unrefined(view);
+			if (!runs.length) continue;
+			let done = this.#refined.get(view.id);
+			if (!done) this.#refined.set(view.id, (done = new Set()));
+			for (const id of runs) done.add(id);
 			this.#running++;
-			void this.#refineNow(view)
+			void this.#refineNow(view, runs)
 				.catch((err: unknown) => {
-					this.#refined.delete(view.id); // asked again next time it's on screen
+					for (const id of runs) done.delete(id); // asked again next time it's on screen
 					this.#failed(`${view.id} in more detail`, err);
 				})
 				.finally(() => {
@@ -162,9 +186,8 @@ export class CurveDetail {
 		}
 	}
 
-	async #refineNow(view: PanelView) {
+	async #refineNow(view: PanelView, runs: string[]) {
 		const keys = view.metrics.map((m) => this.#meta.metrics[m].key);
-		const runs = this.#page.runs.map((r) => r.id);
 		if (!keys.length || !runs.length) return;
 		const params: Record<string, string> = { runs: runs.join(','), keys: keys.join(',') };
 		if (view.stream === 'system')

@@ -636,7 +636,7 @@ class Snapshot:
 # What the Runs page reads when opened with its defaults: the newest PAGE_RUNS runs with the
 # curves of the first INLINE_RUNS, the others' curves, then every run's system curves (D238,
 # D239, D241). Warming reads the same (D247).
-PAGE_RUNS, INLINE_RUNS = 100, 20
+PAGE_RUNS, INLINE_RUNS = 50, 20
 
 
 def header(body: bytes) -> dict[str, Any]:

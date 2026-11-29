@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | implemented (D238 to D242 shipped in #202, D243 in #203), D244 to D250 pending review |
+| Status | implemented (D238 to D242 shipped in #202, D243 in #203), D244 to D251 pending review |
 | Date | 2026-11-29 |
 | Builds on | [018](018-workspace-panels.md) (the workspace snapshot and its panels), [020](020-zero-downtime-deploys.md) (Traefik in front of the stack) |
 | Amends | the snapshot's wire format (header fields, a section of system x values), the point budget, the Runs and group pages' server-side load, the order and default state of the System section |
@@ -113,7 +113,7 @@ The local disk is much faster than the VM's, so the seconds understate the gain 
 
 ### D247. Each replica keeps recently active projects' Runs pages warm
 
-Every `FLOCK_WARM_INTERVAL` seconds (600; the first pass at startup), each API replica builds the snapshots a Runs page opened with its defaults reads (the newest 100 runs with 20 inlined, the pending curves, the system curves) for every project with a run updated in the last `FLOCK_WARM_HOURS` (24). Finished runs' samples come from memory once warm, so a pass costs little; running runs are read each time, which keeps their series in PostgreSQL's memory too. The first pass after a restart reads mostly `series_samples`.
+Every `FLOCK_WARM_INTERVAL` seconds (600; the first pass at startup), each API replica builds the snapshots a Runs page opened with its defaults reads (the newest 50 runs, D251, with 20 inlined, the pending curves, the system curves) for every project with a run updated in the last `FLOCK_WARM_HOURS` (24). Finished runs' samples come from memory once warm, so a pass costs little; running runs are read each time, which keeps their series in PostgreSQL's memory too. The first pass after a restart reads mostly `series_samples`.
 
 A viewer's own sort, filter or page size isn't warmed, but shares the runs' presence rows, and their samples where the cap matches.
 
@@ -136,11 +136,15 @@ That about triples the y bytes of a sampled curve.
 
 Seen on the lab7-sized page of D244: zooming `train/m00` into steps 2,400–2,700 read 14 KB for its 10 plotted runs at 1,142 points; pinning a run read 1.5 MB, all 80 metrics at 5,000 points.
 
-### D250. Panels are read again at 500 points once the page is in
+### D250. Panels read their plotted runs again at 500 points once the page is in
 
-When the page's budget sampled curves coarser than 500 points (D246's 215 on that page), each panel's metrics are read at 500 for every run on the page once the pending and system curves are in: panels on screen first, then every other one, two reads at a time. A finer series replaces the page's; a coarser one, such as a pinned run's full curve, doesn't. The warmer reads these 500-point samples too (D247), so for a warm project they come from memory.
+When the page's budget sampled curves coarser than 500 points (D246's 215 on that page), each panel's metrics are read at 500 once the pending and system curves are in: panels on screen first, then every other one, two reads at a time. Only the runs the charts plot are read: the page's runs as filtered, without those hidden (a project opened for the first time plots its 10 newest). Each panel remembers the runs it has refined, so showing another run, or filtering to other ones, reads just those. A finer series replaces the page's; a coarser one, such as a pinned run's full curve, doesn't. The warmer reads these 500-point samples too (D247), so for a warm project they come from memory.
 
-On that page each logged metric's panel is about 527 KB (100 runs × 500 points, with envelopes), so all 80 come to about 42 MB before compression, read in about 2 s locally after the first paint. A page whose budget already gives 500 points reads nothing more.
+On the lab7-sized page a panel was about 527 KB when it refined all 100 runs (with envelopes), 42 MB for its 80 panels; for the 10 runs plotted by default it's about a tenth of that. A page whose budget already gives 500 points reads nothing more.
+
+### D251. Pages hold 50 runs by default, and the size picked is kept
+
+A page now holds 50 runs unless the URL says another size (25, 50, 100, 250 or 500): half the curves to read and draw for the first paint. The size picked in the pager is kept in a `flock_page_size` cookie for every project in that browser, as the view is (`flock_project_view`), so the server renders the next page at it too. URLs leave the size out when it's the one kept, and keep it otherwise, so a link opens at the size it was shared at. The warmer warms pages of 50 runs.
 
 ### D240. Traefik compresses the UI's responses
 

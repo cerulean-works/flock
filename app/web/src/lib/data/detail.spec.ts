@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Series } from '#lib/chart/series.ts';
 import type { ProjectMeta, RunPage, WorkspaceData } from '#lib/types.ts';
-import { mergeFiner, withZoomed } from './detail.ts';
+import { CurveDetail, mergeFiner, withZoomed } from './detail.ts';
 
 const regular = (y: number[], raw: number, env?: { lo: number[]; hi: number[] }) =>
 	new Series(
@@ -80,5 +80,75 @@ describe('a zoomed panel’s curves (D249)', () => {
 		expect(withZoomed(base, part, 40, 60)).toBe(s); // memoised
 		base.append([110], [1]);
 		expect(withZoomed(base, part, 40, 60)).not.toBe(s); // until the page's line grows
+	});
+});
+
+describe('refining panels (D250)', () => {
+	/** A snapshot with no runs: what the fake Flock answers. */
+	function empty(): ArrayBuffer {
+		const header = new TextEncoder().encode(
+			JSON.stringify({
+				entity: 'acme',
+				project: 'bert',
+				now: 0,
+				total: 0,
+				active: 0,
+				runs: [],
+				columns: [],
+				metrics: [],
+				system_metrics: [],
+				numeric: [],
+				text: {},
+				x_len: 0,
+				y_len: 0
+			})
+		);
+		const buf = new ArrayBuffer((8 + header.length + 7) & ~7);
+		const view = new DataView(buf);
+		view.setUint32(0, 0x324b4c46, true);
+		view.setUint32(4, header.length, true);
+		new Uint8Array(buf, 8).set(header);
+		return buf;
+	}
+
+	it('reads only the runs the charts plot, and those shown later when they are', async () => {
+		const asked: string[][] = [];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (input: string) => {
+				asked.push(new URL(input, 'http://ui.test').searchParams.get('runs')!.split(','));
+				return new Response(empty());
+			})
+		);
+		const view = { id: 'loss', stream: 'history', metrics: [0] };
+		const ws = {
+			lines: [{ row: 0, rows: [0] }],
+			panels: [view],
+			metricVersion: new Map()
+		};
+		const page = {
+			runs: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+			metricCount: 1,
+			series: [null, null, null],
+			points: 215,
+			query: {}
+		};
+		const detail = new CurveDetail(
+			ws as never,
+			{ entity: 'acme', project: 'bert', metrics: [{ key: 'loss', stream: 'history' }] } as never,
+			page as never
+		);
+		detail.ready();
+		await vi.waitFor(() => expect(asked).toEqual([['a']]));
+		ws.lines = [
+			{ row: 0, rows: [0] },
+			{ row: 2, rows: [2] }
+		]; // c shown too
+		detail.plottedChanged();
+		await vi.waitFor(() => expect(asked).toEqual([['a'], ['c']]));
+		detail.refine(view as never); // on screen again: nothing new to read
+		await new Promise((r) => setTimeout(r, 20));
+		expect(asked).toHaveLength(2);
+		vi.unstubAllGlobals();
 	});
 });

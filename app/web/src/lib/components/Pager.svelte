@@ -13,7 +13,7 @@
 	import PagerRange from './PagerRange.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import type { RunQuery } from '#lib/types.ts';
-	import { applyRunQuery, PAGE_SIZES } from '#lib/workspace/url.ts';
+	import { applyRunQuery, PAGE_SIZES, rememberSize } from '#lib/workspace/url.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import PageSizeMenu from './PageSizeMenu.svelte';
 
@@ -28,9 +28,14 @@
 		return ws.href(params);
 	}
 
-	/** A new page size keeps the first run shown on screen: its page at the new size. */
+	/**
+	 * A new page size keeps the first run shown on screen: its page at the new size. Every
+	 * project's pages open at it from now on.
+	 */
 	function resize(size: number) {
-		void goto(href({ size, page: Math.floor(first / size) + 1 }), { reset: false });
+		const to = href({ size, page: Math.floor(first / size) + 1 });
+		rememberSize(size);
+		void goto(to, { reset: false });
 	}
 </script>
 

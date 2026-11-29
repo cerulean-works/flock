@@ -167,6 +167,12 @@
 		};
 	});
 
+	// Runs shown since, or a filter's: refined in every panel too (D250).
+	$effect(() => {
+		void ws.lines;
+		ws.detail?.plottedChanged();
+	});
+
 	// A run focused on alone, pinned or the only one shown, is drawn at every point (D249).
 	$effect(() => {
 		const row = ws.pinned ?? (ws.visible.length === 1 ? ws.visible[0] : null);
