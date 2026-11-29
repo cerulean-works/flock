@@ -19,6 +19,8 @@ interface TestSeries {
 	x?: number[];
 	/** A system metric's runtimes as f32 offsets from `base` (D242), in place of `x`. */
 	sysX?: { base: number; offsets: number[] };
+	/** A logged metric's whole steps as u32 offsets from `base` (D243), in place of `x`. */
+	stepX?: { base: number; offsets: number[] };
 	regular?: { raw: number; x0: number; dx: number };
 }
 
@@ -49,12 +51,19 @@ function encode(opts: {
 	const xs: number[] = [];
 	const ys: number[] = [];
 	const sysXs: number[] = [];
+	const stepXs: number[] = [];
 	for (const s of opts.series) {
 		if (!s) {
 			meta.push(0, 0, 0, 0, 0, -1);
 			continue;
 		}
 		const r = s.regular;
+		if (s.stepX) {
+			meta.push(ys.length, s.y.length, s.y.length, s.stepX.base, 1, stepXs.length);
+			stepXs.push(...s.stepX.offsets);
+			ys.push(...s.y);
+			continue;
+		}
 		if (s.sysX) {
 			meta.push(ys.length, s.y.length, s.y.length, s.sysX.base, 0, sysXs.length);
 			sysXs.push(...s.sysX.offsets);
@@ -102,13 +111,16 @@ function encode(opts: {
 			y_len: ys.length,
 			// Servers from before f32 system runtimes (D242) send none.
 			...(opts.series.some((x) => x?.sysX) && { sys_x_len: sysXs.length }),
+			...(opts.series.some((x) => x?.stepX) && { step_x_len: stepXs.length }),
 			...opts.extra
 		})
 	);
 	const start = (8 + header.length + 7) & ~7;
 	const R = opts.runs.length;
 	const yEnd =
-		start + (numericCols.length * R + meta.length + xs.length) * 8 + (ys.length + sysXs.length) * 4;
+		start +
+		(numericCols.length * R + meta.length + xs.length) * 8 +
+		(stepXs.length + ys.length + sysXs.length) * 4;
 	const axesAt = (yEnd + 7) & ~7;
 	const size = opts.axes ? axesAt + (axisMeta.length + axisValues.length) * 8 : yEnd;
 	const buf = new ArrayBuffer(size);
@@ -125,6 +137,8 @@ function encode(opts: {
 	pos += meta.length * 8;
 	new Float64Array(buf, pos, xs.length).set(xs);
 	pos += xs.length * 8;
+	new Uint32Array(buf, pos, stepXs.length).set(stepXs);
+	pos += stepXs.length * 4;
 	new Float32Array(buf, pos, ys.length).set(ys);
 	new Float32Array(buf, pos + ys.length * 4, sysXs.length).set(sysXs);
 	if (opts.axes) {
@@ -606,5 +620,33 @@ describe('system metrics read apart (D241, D242)', () => {
 		);
 		expect([...mergeCurves(named.meta, named.page, { meta, page })]).toEqual(['system.cpu']);
 		expect([...named.page.series[1]!.y]).toEqual([10, 20, 30]);
+	});
+});
+
+describe('whole steps as u32 offsets (D243)', () => {
+	it("reads a logged metric's steps from its base, beside f64 and system x values", () => {
+		const { page } = decodeWorkspace(
+			encode({
+				runs: [
+					{ id: 'a', name: 'run-a', state: 'finished', ordinal: 1, lines: 3, system_lines: 2 }
+				],
+				columns: [],
+				metrics: ['eval/acc', 'loss'],
+				systemMetrics: ['system.cpu'],
+				numeric: {},
+				text: {},
+				series: [
+					{ y: [0.5, 0.75, 0.875], stepX: { base: 5_000_000_000, offsets: [0, 3, 4_000_000_000] } },
+					{ y: [3, 2], x: [0.5, 7.25] },
+					{ y: [10, 20], sysX: { base: 100, offsets: [0, 1.5] } }
+				],
+				extra: { system_curves: true }
+			}),
+			QUERY
+		);
+		expect([...page.series[0]!.x]).toEqual([5_000_000_000, 5_000_000_003, 9_000_000_000]);
+		expect([...page.series[0]!.y]).toEqual([0.5, 0.75, 0.875]);
+		expect([...page.series[1]!.x]).toEqual([0.5, 7.25]);
+		expect([...page.series[2]!.x]).toEqual([100, 101.5]);
 	});
 });

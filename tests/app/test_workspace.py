@@ -200,6 +200,18 @@ def test_snapshot_inlines_curves_of_its_first_and_running_runs(
     assert rest["mappings"][("a", "_runtime")] == full["mappings"][("a", "_runtime")]
 
 
+def test_snapshot_sends_whole_steps_as_u32_offsets(api: Client) -> None:
+    # Logged at uneven whole steps far from 0: u32 offsets from the first, exact (D243).
+    api.create_run("p", "r")
+    steps = [5_000_000_000 + s for s in (0, 3, 4, 10, 4_000_000_000)]
+    api.stream(
+        "p", "r", [{"_step": s, "_runtime": i, "loss": float(i)} for i, s in enumerate(steps)]
+    )
+    snap = api.workspace()
+    assert snap["curves"][("r", "loss")] == (steps, [0.0, 1.0, 2.0, 3.0, 4.0])
+    assert snap["step_x_len"] == 5 and snap["x_len"] == 0
+
+
 def test_workspace_curves_reads_only_the_projects_runs(api: Client) -> None:
     api.create_run("p", "r")
     api.stream("p", "r", history_rows(3, loss=float))

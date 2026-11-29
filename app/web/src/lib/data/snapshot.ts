@@ -60,6 +60,8 @@ interface Header {
 	system_curves?: boolean;
 	/** Length of the f32 x values of system metrics' irregular series (D242). */
 	sys_x_len?: number;
+	/** Length of the u32 whole steps of logged metrics' irregular series (D243). */
+	step_x_len?: number;
 	numeric: number[];
 	text: Record<string, unknown[]>;
 	x_len: number;
@@ -265,6 +267,8 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 	pos += seriesMeta.byteLength;
 	const xs = new Float64Array(buf, pos, header.x_len);
 	pos += xs.byteLength;
+	const stepXs = new Uint32Array(buf, pos, header.step_x_len ?? 0);
+	pos += stepXs.byteLength;
 	const ys = new Float32Array(buf, pos, header.y_len);
 	pos += ys.byteLength;
 	const sysXs = new Float32Array(buf, pos, header.sys_x_len ?? 0);
@@ -298,6 +302,10 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 			// A system metric's runtimes: f32 offsets from the slot's base (D242).
 			const base = seriesMeta[o + 3];
 			x = Float64Array.from(sysXs.subarray(xOff, xOff + n), (v) => base + v);
+		} else if (xOff >= 0 && m < L && seriesMeta[o + 4] === 1 && header.step_x_len != null) {
+			// A logged metric's whole steps: u32 offsets from the slot's base (D243).
+			const base = seriesMeta[o + 3];
+			x = Float64Array.from(stepXs.subarray(xOff, xOff + n), (v) => base + v);
 		} else if (xOff >= 0) x = xs.subarray(xOff, xOff + n);
 		series[r * M + m] = x
 			? new Series(y, x, { raw: seriesMeta[o + 2], x0: 0, dx: 1 })

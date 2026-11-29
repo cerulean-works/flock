@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | implemented, pending review |
+| Status | implemented (D238 to D242 shipped in #202), D243 pending review |
 | Date | 2026-11-29 |
 | Builds on | [018](018-workspace-panels.md) (the workspace snapshot and its panels), [020](020-zero-downtime-deploys.md) (Traefik in front of the stack) |
 | Amends | the snapshot's wire format (header fields, a section of system x values), the point budget, the Runs and group pages' server-side load, the order and default state of the System section |
@@ -69,6 +69,16 @@ GPU and CPU monitoring is noisy and read at a glance:
 
 Estimated read of the System section for a page of 100 runs: lab7 3.5 MB → about 0.7 MB, scaling-law-pilot 17.7 MB → about 10.3 MB.
 
+### D243. A logged metric's uneven steps travel as u32 offsets
+
+Measured on flock.cerulean.works after D241 and D242 shipped (2026-11-29): the 80 runs lab7's first page reads after hydration came to 14.1 MB, 8.2 MB of it the f64 x values of metrics logged at uneven steps (evals every few hundred steps, metrics that start late). Steps are whole numbers, so:
+
+- A logged metric's uneven x values go in a section of their own, after the f64 x section, as u32 offsets from the series' first step (`x0`). `dx` = 1 marks a slot that uses it; `dx` was always 0 for uneven series, so older snapshots read as before.
+- A series whose steps aren't whole, or span 2³² or more, keeps f64 x values.
+- Decoded back into f64 for the page, exactly.
+
+That halves the x values: about 4 MB less for lab7's late curves, and proportionally less for the curves inlined in the page.
+
 ### D240. Traefik compresses the UI's responses
 
 The `ui` domain in Dokploy goes through a `flock-compress@file` middleware, defined in Traefik's dynamic `middlewares.yml` on `services`. It compresses the HTML, JSON and the binary snapshot before they leave the VM. Event streams (`text/event-stream`, the live updates) are excluded, so their events aren't held back to fill compression blocks. This lives in Dokploy, not in the repo: a Flock deployed elsewhere sets up its own proxy.
@@ -98,3 +108,4 @@ The `ui` domain in Dokploy goes through a `flock-compress@file` middleware, defi
 - A page fetched in the browser carries every run's logged curves at once. Compression shrinks it, but they don't follow in two parts.
 - During a rolling deploy, a UI from before D242 reading a newer Flock's system curves would misread their x values. It lasts until the old UI task stops, seconds with start-first updates.
 - The System section can't be moved from last.
+- A UI from before D243 reading a newer Flock's logged curves would misread uneven steps, for as long as a rolling deploy runs both.

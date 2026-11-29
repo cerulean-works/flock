@@ -258,11 +258,15 @@ class Client:
         pos += meta.size * 8
         xs = np.frombuffer(body, "<f8", header["x_len"], pos)
         pos += header["x_len"] * 8
+        # Logged metrics' whole steps: u32 offsets from the slot's base (D243).
+        step_xs = np.frombuffer(body, "<u4", header["step_x_len"], pos)
+        pos += header["step_x_len"] * 4
         ys = np.frombuffer(body, "<f4", header["y_len"], pos)
         pos += header["y_len"] * 4
         # System metrics' irregular x: f32 offsets from the slot's base (D242).
         sys_xs = np.frombuffer(body, "<f4", header["sys_x_len"], pos)
-        pos += header["sys_x_len"] * 4 + (header["y_len"] + header["sys_x_len"]) % 2 * 4
+        pos += header["sys_x_len"] * 4
+        pos += (header["step_x_len"] + header["y_len"] + header["sys_x_len"]) % 2 * 4
         # Per run, its x-axis mappings: knots (x, y) of each axis against _step, then of each
         # system axis against _runtime.
         axes = header["axes"] + header["system_axes"]
@@ -291,6 +295,8 @@ class Client:
                     x = x0 + dx * k
                 elif m >= n_logged:
                     x = x0 + sys_xs[int(x_off) : int(x_off) + count].astype(np.float64)
+                elif dx == 1:
+                    x = x0 + step_xs[int(x_off) : int(x_off) + count].astype(np.float64)
                 else:
                     x = xs[int(x_off) : int(x_off) + count]
                 y = ys[int(y_off) : int(y_off) + count]
