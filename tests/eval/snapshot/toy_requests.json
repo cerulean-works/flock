@@ -177,6 +177,53 @@
       }
     ]
   },
+  "toy:chinese_mc": {
+    "hash": "7ddc3e8041df1d903883d196accf5192131abed9e8a497d1a861b205ccae1548",
+    "requests": [
+      {
+        "context": "以下是關於常識考試單選題，請選出正確的答案。\n\n問題：臺灣最高的山是哪一座？\nA. 玉山\nB. 雪山\nC. 合歡山\n答案：A\n\n問題：Which gas do plants take in?\nA. oxygen\nB. carbon dioxide\n答案：B\n\n問題：What do bees make?\nA. honey\nB. milk\nC. silk\n答案：",
+        "continuation": "A",
+        "doc": "q-1",
+        "gold": true
+      },
+      {
+        "context": "以下是關於常識考試單選題，請選出正確的答案。\n\n問題：臺灣最高的山是哪一座？\nA. 玉山\nB. 雪山\nC. 合歡山\n答案：A\n\n問題：Which gas do plants take in?\nA. oxygen\nB. carbon dioxide\n答案：B\n\n問題：What do bees make?\nA. honey\nB. milk\nC. silk\n答案：",
+        "continuation": "B",
+        "doc": "q-1",
+        "gold": false
+      },
+      {
+        "context": "以下是關於常識考試單選題，請選出正確的答案。\n\n問題：臺灣最高的山是哪一座？\nA. 玉山\nB. 雪山\nC. 合歡山\n答案：A\n\n問題：Which gas do plants take in?\nA. oxygen\nB. carbon dioxide\n答案：B\n\n問題：What do bees make?\nA. honey\nB. milk\nC. silk\n答案：",
+        "continuation": "C",
+        "doc": "q-1",
+        "gold": false
+      },
+      {
+        "context": "以下是關於常識考試單選題，請選出正確的答案。\n\n問題：臺灣最高的山是哪一座？\nA. 玉山\nB. 雪山\nC. 合歡山\n答案：A\n\n問題：Which gas do plants take in?\nA. oxygen\nB. carbon dioxide\n答案：B\n\n問題：哪一個是水果？\nA. 石頭\nB. 蘋果\nC. 椅子\nD. 雲\n答案：",
+        "continuation": "A",
+        "doc": "q-2",
+        "gold": false
+      },
+      {
+        "context": "以下是關於常識考試單選題，請選出正確的答案。\n\n問題：臺灣最高的山是哪一座？\nA. 玉山\nB. 雪山\nC. 合歡山\n答案：A\n\n問題：Which gas do plants take in?\nA. oxygen\nB. carbon dioxide\n答案：B\n\n問題：哪一個是水果？\nA. 石頭\nB. 蘋果\nC. 椅子\nD. 雲\n答案：",
+        "continuation": "B",
+        "doc": "q-2",
+        "gold": true
+      },
+      {
+        "context": "以下是關於常識考試單選題，請選出正確的答案。\n\n問題：臺灣最高的山是哪一座？\nA. 玉山\nB. 雪山\nC. 合歡山\n答案：A\n\n問題：Which gas do plants take in?\nA. oxygen\nB. carbon dioxide\n答案：B\n\n問題：哪一個是水果？\nA. 石頭\nB. 蘋果\nC. 椅子\nD. 雲\n答案：",
+        "continuation": "C",
+        "doc": "q-2",
+        "gold": false
+      },
+      {
+        "context": "以下是關於常識考試單選題，請選出正確的答案。\n\n問題：臺灣最高的山是哪一座？\nA. 玉山\nB. 雪山\nC. 合歡山\n答案：A\n\n問題：Which gas do plants take in?\nA. oxygen\nB. carbon dioxide\n答案：B\n\n問題：哪一個是水果？\nA. 石頭\nB. 蘋果\nC. 椅子\nD. 雲\n答案：",
+        "continuation": "D",
+        "doc": "q-2",
+        "gold": false
+      }
+    ]
+  },
   "toy:first_rows": {
     "hash": "c7f1679c8de7643f33e16275dd1204efd72ac615692cbdfbccc28f1f621209de",
     "requests": [
@@ -733,6 +780,142 @@
       },
       {
         "context": "Question: 哪一個是水果？\nAnswer:",
+        "continuation": " 雲",
+        "doc": "q-2",
+        "gold": false
+      }
+    ]
+  },
+  "toy_mc": {
+    "hash": "1046f274acc8654a5e2319589d063f62069892ff1208ea7aa271985050780a28",
+    "requests": [
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\n A. 玉山\n B. 雪山\n C. 合歡山\nAnswer: A\n\nQuestion: Which gas do plants take in?\n A. oxygen\n B. carbon dioxide\nAnswer: B\n\nQuestion: What do bees make?\n A. honey\n B. milk\n C. silk\nAnswer:",
+        "continuation": " A",
+        "doc": "q-1",
+        "gold": true
+      },
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\n A. 玉山\n B. 雪山\n C. 合歡山\nAnswer: A\n\nQuestion: Which gas do plants take in?\n A. oxygen\n B. carbon dioxide\nAnswer: B\n\nQuestion: What do bees make?\n A. honey\n B. milk\n C. silk\nAnswer:",
+        "continuation": " B",
+        "doc": "q-1",
+        "gold": false
+      },
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\n A. 玉山\n B. 雪山\n C. 合歡山\nAnswer: A\n\nQuestion: Which gas do plants take in?\n A. oxygen\n B. carbon dioxide\nAnswer: B\n\nQuestion: What do bees make?\n A. honey\n B. milk\n C. silk\nAnswer:",
+        "continuation": " C",
+        "doc": "q-1",
+        "gold": false
+      },
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\n A. 玉山\n B. 雪山\n C. 合歡山\nAnswer: A\n\nQuestion: Which gas do plants take in?\n A. oxygen\n B. carbon dioxide\nAnswer: B\n\nQuestion: 哪一個是水果？\n A. 石頭\n B. 蘋果\n C. 椅子\n D. 雲\nAnswer:",
+        "continuation": " A",
+        "doc": "q-2",
+        "gold": false
+      },
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\n A. 玉山\n B. 雪山\n C. 合歡山\nAnswer: A\n\nQuestion: Which gas do plants take in?\n A. oxygen\n B. carbon dioxide\nAnswer: B\n\nQuestion: 哪一個是水果？\n A. 石頭\n B. 蘋果\n C. 椅子\n D. 雲\nAnswer:",
+        "continuation": " B",
+        "doc": "q-2",
+        "gold": true
+      },
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\n A. 玉山\n B. 雪山\n C. 合歡山\nAnswer: A\n\nQuestion: Which gas do plants take in?\n A. oxygen\n B. carbon dioxide\nAnswer: B\n\nQuestion: 哪一個是水果？\n A. 石頭\n B. 蘋果\n C. 椅子\n D. 雲\nAnswer:",
+        "continuation": " C",
+        "doc": "q-2",
+        "gold": false
+      },
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\n A. 玉山\n B. 雪山\n C. 合歡山\nAnswer: A\n\nQuestion: Which gas do plants take in?\n A. oxygen\n B. carbon dioxide\nAnswer: B\n\nQuestion: 哪一個是水果？\n A. 石頭\n B. 蘋果\n C. 椅子\n D. 雲\nAnswer:",
+        "continuation": " D",
+        "doc": "q-2",
+        "gold": false
+      }
+    ]
+  },
+  "toy_mc_text": {
+    "hash": "4c75e72a45729b6121b2629e501221ca851f757ea8366aaca6728f8ec0461b8b",
+    "requests": [
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\n A. 玉山\n B. 雪山\n C. 合歡山\nAnswer: 玉山\n\nQuestion: Which gas do plants take in?\n A. oxygen\n B. carbon dioxide\nAnswer: carbon dioxide\n\nQuestion: What do bees make?\n A. honey\n B. milk\n C. silk\nAnswer:",
+        "continuation": " honey",
+        "doc": "q-1",
+        "gold": true
+      },
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\n A. 玉山\n B. 雪山\n C. 合歡山\nAnswer: 玉山\n\nQuestion: Which gas do plants take in?\n A. oxygen\n B. carbon dioxide\nAnswer: carbon dioxide\n\nQuestion: What do bees make?\n A. honey\n B. milk\n C. silk\nAnswer:",
+        "continuation": " milk",
+        "doc": "q-1",
+        "gold": false
+      },
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\n A. 玉山\n B. 雪山\n C. 合歡山\nAnswer: 玉山\n\nQuestion: Which gas do plants take in?\n A. oxygen\n B. carbon dioxide\nAnswer: carbon dioxide\n\nQuestion: What do bees make?\n A. honey\n B. milk\n C. silk\nAnswer:",
+        "continuation": " silk",
+        "doc": "q-1",
+        "gold": false
+      },
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\n A. 玉山\n B. 雪山\n C. 合歡山\nAnswer: 玉山\n\nQuestion: Which gas do plants take in?\n A. oxygen\n B. carbon dioxide\nAnswer: carbon dioxide\n\nQuestion: 哪一個是水果？\n A. 石頭\n B. 蘋果\n C. 椅子\n D. 雲\nAnswer:",
+        "continuation": " 石頭",
+        "doc": "q-2",
+        "gold": false
+      },
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\n A. 玉山\n B. 雪山\n C. 合歡山\nAnswer: 玉山\n\nQuestion: Which gas do plants take in?\n A. oxygen\n B. carbon dioxide\nAnswer: carbon dioxide\n\nQuestion: 哪一個是水果？\n A. 石頭\n B. 蘋果\n C. 椅子\n D. 雲\nAnswer:",
+        "continuation": " 蘋果",
+        "doc": "q-2",
+        "gold": true
+      },
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\n A. 玉山\n B. 雪山\n C. 合歡山\nAnswer: 玉山\n\nQuestion: Which gas do plants take in?\n A. oxygen\n B. carbon dioxide\nAnswer: carbon dioxide\n\nQuestion: 哪一個是水果？\n A. 石頭\n B. 蘋果\n C. 椅子\n D. 雲\nAnswer:",
+        "continuation": " 椅子",
+        "doc": "q-2",
+        "gold": false
+      },
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\n A. 玉山\n B. 雪山\n C. 合歡山\nAnswer: 玉山\n\nQuestion: Which gas do plants take in?\n A. oxygen\n B. carbon dioxide\nAnswer: carbon dioxide\n\nQuestion: 哪一個是水果？\n A. 石頭\n B. 蘋果\n C. 椅子\n D. 雲\nAnswer:",
+        "continuation": " 雲",
+        "doc": "q-2",
+        "gold": false
+      },
+      {
+        "context": "Answer:",
+        "continuation": " honey",
+        "doc": "q-1",
+        "gold": true
+      },
+      {
+        "context": "Answer:",
+        "continuation": " milk",
+        "doc": "q-1",
+        "gold": false
+      },
+      {
+        "context": "Answer:",
+        "continuation": " silk",
+        "doc": "q-1",
+        "gold": false
+      },
+      {
+        "context": "Answer:",
+        "continuation": " 石頭",
+        "doc": "q-2",
+        "gold": false
+      },
+      {
+        "context": "Answer:",
+        "continuation": " 蘋果",
+        "doc": "q-2",
+        "gold": true
+      },
+      {
+        "context": "Answer:",
+        "continuation": " 椅子",
+        "doc": "q-2",
+        "gold": false
+      },
+      {
+        "context": "Answer:",
         "continuation": " 雲",
         "doc": "q-2",
         "gold": false

@@ -21,6 +21,7 @@ from flock.eval.tasks import (
     cloze,
 )
 from flock.eval.tasks.arc import arc_doc
+from flock.eval.tasks.options_shown import show_options, shown
 
 # Paloma's row format, as the split "text" of a source with one domain and the split "domains"
 # of a source with two. Longer than one window of `TEXT_TASK`, with multi-byte UTF-8.
@@ -106,6 +107,11 @@ def chinese_doc(row: dict[str, Any], question_prefix: str = CHINESE_QUESTION_PRE
     )
 
 
+def chinese_mc_doc(row: dict[str, Any]) -> MCDoc:
+    """A toy row in the Chinese format with its options shown, scoring the letter, as TMMLU+'s letter form renders it."""
+    return show_options(chinese_doc(row), letters=True, separator="")
+
+
 def not_about_bees(row: dict[str, Any]) -> bool:
     """A `keep` predicate that drops q-1."""
     return "bees" not in row["question"]
@@ -160,6 +166,18 @@ PROMPT_PATHS = (
         to_doc=chinese_doc,
         description="以下是關於常識考試單選題，請選出正確的答案。\n\n",
         unconditional_context=CHINESE_ANSWER_PREFIX,
+    ),
+    # The options shown before the answer, scoring the letter (OLMES's multiple-choice format)
+    # or the answer text, and the letter after `答案：` with no space.
+    shown(TASK, letters=True),
+    shown(TASK, letters=False),
+    dataclasses.replace(
+        TASK,
+        name="toy:chinese_mc",
+        to_doc=chinese_mc_doc,
+        description="以下是關於常識考試單選題，請選出正確的答案。\n\n",
+        primary_metric="acc_raw",
+        unconditional_context=None,
     ),
     # The Simplified prefix of C-Eval and CMMLU, the same format otherwise.
     dataclasses.replace(

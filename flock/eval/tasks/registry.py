@@ -2,9 +2,17 @@
 
 from flock.eval.tasks.arc import ARC_EASY
 from flock.eval.tasks.base_easy import BASE_EASY
+from flock.eval.tasks.belebele import BELEBELE_ZHO_HANT
 from flock.eval.tasks.drcd import DRCD_BPB
 from flock.eval.tasks.fineweb import FINEWEB
 from flock.eval.tasks.fineweb_edu import FINEWEB_EDU
+from flock.eval.tasks.options_shown import (
+    MMLU_MC,
+    MMLU_MC_TEXT,
+    SHOWN_TASKS,
+    TMMLUPLUS_MC,
+    TMMLUPLUS_MC_TEXT,
+)
 from flock.eval.tasks.paloma import PALOMA
 from flock.eval.tasks.suite import Suite, Task, by_name
 from flock.eval.tasks.tc_edu import TC_EDU_ALL, TC_EDU_MANYSHOT_TASKS
@@ -30,6 +38,10 @@ SUITES: dict[str, Suite] = by_name(
         *FINEWEB.suites,
         *TW_TEXT.suites,
         *TW_TEXT_V1.suites,
+        *MMLU_MC.suites,
+        *MMLU_MC_TEXT.suites,
+        *TMMLUPLUS_MC.suites,
+        *TMMLUPLUS_MC_TEXT.suites,
     )
 )
 
@@ -50,5 +62,11 @@ TASKS: dict[str, Task] = by_name(
         *FINEWEB.tasks,
         *TW_TEXT.tasks,
         *TW_TEXT_V1.tasks,
+        BELEBELE_ZHO_HANT,
+        *MMLU_MC.tasks,
+        *MMLU_MC_TEXT.tasks,
+        *TMMLUPLUS_MC.tasks,
+        *TMMLUPLUS_MC_TEXT.tasks,
+        *SHOWN_TASKS,
     )
 )
