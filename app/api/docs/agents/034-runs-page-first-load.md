@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | implemented (D238 to D242 shipped in #202), D243 pending review |
+| Status | implemented (D238 to D242 shipped in #202, D243 in #203), D244 and D245 pending review |
 | Date | 2026-11-29 |
 | Builds on | [018](018-workspace-panels.md) (the workspace snapshot and its panels), [020](020-zero-downtime-deploys.md) (Traefik in front of the stack) |
 | Amends | the snapshot's wire format (header fields, a section of system x values), the point budget, the Runs and group pages' server-side load, the order and default state of the System section |
@@ -33,7 +33,7 @@ Flock and the UI sat near 0% CPU while the browser was still receiving the page:
 
 ### D238. The server-rendered page inlines curves for the first 20 runs and every running run
 
-The page's server-side load asks Flock's `/workspace` for the snapshot with `inline=20`. Flock still reads and samples every run on the page as before, so every number it derives from them stays the same: the metrics, the points per series, the x-axis keys. But it writes curves and x-axis mappings only for the runs in the page's first 20 rows and for any run that is running or preempting. The other runs keep their table cells, with empty series slots.
+The page's server-side load asks Flock's `/workspace` for the snapshot with `inline=20`. Every number Flock derives from the page's runs stays the same: the metrics, the points per series, the x-axis keys. But it writes curves and x-axis mappings only for the runs in the page's first 20 rows and for any run that is running or preempting. The other runs keep their table cells, with empty series slots.
 
 The header gains:
 
@@ -79,6 +79,22 @@ Measured on flock.cerulean.works after D241 and D242 shipped (2026-11-29): the 8
 
 That halves the x values: about 4 MB less for lab7's late curves, and proportionally less for the curves inlined in the page.
 
+### D244. A snapshot reads the series of the runs it sends only
+
+D238 left the first part's numbers the same by reading and sampling every run on the page, then writing curves for 20. On a lab7-sized page (100 runs, 83 series of 5,000 steps each, seeded locally) that read about 330 MB of series from PostgreSQL to send 2 MB, taking 0.7 s warm, and much longer when PostgreSQL has to read those pages from disk. The 80 pending runs were then read again by `/workspace/curves`.
+
+What the numbers need from the runs it leaves out is only which series each one has: the budget counts series, and `metric_runs` counts runs with a metric and `_step`. `Store.series_present` answers that from `series_chunks`' row counts (`n > 0`), without reading their data. Every run on the page is counted that way, sent or not, so `points`, `metric_runs` and the rest stay the same with or without `inline`. The first part of that lab7-sized page now takes 0.21 s. Only the counting changes from D238: a metric logged on lines without `_step`, which wandb never writes, would count where it used to not.
+
+### D245. Finished runs' sampled curves are kept in memory
+
+A finished run's series never change (they only grow, D78, and a resumed run logs more lines), yet every page view read them in full again to sample 500 points or fewer. Each API replica now keeps the curves and x-axis mappings it samples for finished runs in a `SampledCache` on the `Store`, up to `FLOCK_SAMPLED_CACHE_MB` (256 MB by default, least recently used out first).
+
+- An entry's key is the run's pk, the stream and its line count, the series, its x axis and its point cap. Pks aren't reused, and a resumed run's line count names new entries, so an entry is never stale and nothing has to clear it.
+- A run is read only if one of its series is missing from the cache. Running and preempting runs are read every time, as their curves change.
+- Entries hold what the snapshot writes (sampled y as f32, x in its compact form), so one series costs a few KB, and a page of 100 runs like the one above about 30 MB.
+
+On that page, shown again: the first part takes 0.04 s instead of 0.21 s, and the 80 pending runs' curves 0.04 s instead of 0.7 s. The snapshot's bytes are the same as before, checked on seeded projects with and without `inline`. Each replica fills its own cache, and a restart empties it: the first view after a deploy reads as D244 does.
+
 ### D240. Traefik compresses the UI's responses
 
 The `ui` domain in Dokploy goes through a `flock-compress@file` middleware, defined in Traefik's dynamic `middlewares.yml` on `services`. It compresses the HTML, JSON and the binary snapshot before they leave the VM. Event streams (`text/event-stream`, the live updates) are excluded, so their events aren't held back to fill compression blocks. This lives in Dokploy, not in the repo: a Flock deployed elsewhere sets up its own proxy.
@@ -95,7 +111,7 @@ The `ui` domain in Dokploy goes through a `flock-compress@file` middleware, defi
 
 ## 4. How it was actually built
 
-- `Snapshot.build` takes `inline`, `points` and `table`. It still reads and samples every run on the page, then skips writing curves and mappings for the runs it leaves out. So `points`, `metrics`, `axes` and `metric_runs` come out the same with or without `inline`, and a test checks that.
+- `Snapshot.build` takes `inline`, `points` and `table`. It counts every run on the page from its chunks' row counts (D244), and reads and samples only the runs it sends, unless their curves are cached (D245). So `points`, `metrics`, `axes` and `metric_runs` come out the same with or without `inline`, and a test checks that.
 - `/workspace/curves` reuses `Snapshot.build` with a `name $in` filter, `table=False` and the given `points`. A run of another project, or an unknown ID, is skipped.
 - The UI relays `inline` through `relaySnapshot`, and the curves through `relayCurves` at `/api/projects/{entity}/{project}/curves`. `loadRunPage` adds `inline=20` to the request it makes during SSR and replays during hydration.
 - The decoder keeps `pending` and `points` on the `RunPage`, and uses `metric_runs` for hiding and ordering when present. `fillPendingCurves` (in `#lib/data/pending.ts`) runs beside the live connection in `RunView`, and its merge, `mergeCurves`, is unit tested.

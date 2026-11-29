@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from app.api.src.api.dashboard import Snapshot
+from app.api.src.core.history import SampledCache
 from app.api.src.core.live import Subscriber, points_message
 from app.api.src.core.metric_defs import parse_metric_defs
 from tests.app.utils import history_rows, system_samples
@@ -198,6 +199,75 @@ def test_snapshot_inlines_curves_of_its_first_and_running_runs(
     for key in [("a", "extra"), ("a", "loss"), ("b", "loss")]:
         assert rest["curves"][key] == full["curves"][key]
     assert rest["mappings"][("a", "_runtime")] == full["mappings"][("a", "_runtime")]
+
+
+def record_histories(flock: FlockServer, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The names of the runs whose series ``Store.histories`` reads from now on."""
+    read: list[str] = []
+    histories = flock.store.histories
+
+    async def recorded(
+        runs: Sequence[Run], keys: list[str] | None = None, stream: str = "history"
+    ) -> list[History]:
+        read.extend(run.name for run in runs)
+        return await histories(runs, keys, stream)
+
+    monkeypatch.setattr(flock.store, "histories", recorded)
+    return read
+
+
+def test_snapshot_reads_only_the_series_of_runs_it_sends(
+    api: Client, flock: FlockServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in "abc":
+        api.create_run("p", name)
+        api.stream("p", name, history_rows(50, loss=float), complete=0)
+    read = record_histories(flock, monkeypatch)
+    snap = api.workspace(inline=1)
+    assert snap["pending"] == ["b", "a"]
+    assert read == ["c"]  # b and a are counted from their chunks' row counts (D244)
+    assert snap["metric_runs"] == [3]
+
+
+def test_finished_runs_curves_are_kept_once_sampled(
+    api: Client, flock: FlockServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.create_run("p", "done")
+    api.stream("p", "done", history_rows(50, loss=float), complete=0)
+    api.create_run("p", "live")
+    api.stream("p", "live", history_rows(50, loss=float))
+    read = record_histories(flock, monkeypatch)
+    first = api.workspace()
+    assert sorted(read) == ["done", "live"]
+    read.clear()
+    again = api.workspace()
+    assert read == ["live"]  # a running run's curves change, so they're read every time
+    assert again["curves"] == first["curves"] and again["mappings"] == first["mappings"]
+
+    # Another point budget samples again.
+    read.clear()
+    api.workspace(max_points=Snapshot.MIN_POINTS)
+    assert sorted(read) == ["done", "live"]
+
+    # A resumed run logs more lines: its line count names new entries (D245).
+    api.stream("p", "done", history_rows(10, start=50, loss=float), offset=50, complete=0)
+    read.clear()
+    resumed = api.workspace()
+    assert sorted(read) == ["done", "live"]
+    assert resumed["curves"][("done", "loss")][0] == list(range(60))
+
+
+def test_sampled_cache_drops_the_least_recently_used_past_its_size() -> None:
+    cache = SampledCache(max_bytes=100)
+    cache.put(("a",), "A", 40)
+    cache.put(("b",), "B", 40)
+    assert cache.get(("a",)) == "A"  # now b is the least recently used
+    cache.put(("c",), None, 40)  # a series without plottable points is kept too
+    assert cache.get(("b",)) is cache.MISSING
+    assert cache.get(("a",)) == "A" and cache.get(("c",)) is None
+    assert cache.bytes == 80 and len(cache) == 2
+    cache.put(("big",), "X", 101)  # bigger than the whole cache: not kept
+    assert cache.get(("big",)) is cache.MISSING and len(cache) == 2
 
 
 def test_snapshot_sends_whole_steps_as_u32_offsets(api: Client) -> None:

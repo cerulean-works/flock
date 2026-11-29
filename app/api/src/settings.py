@@ -130,6 +130,11 @@ class Settings:
         doc="the bucket on the S3 server deleted datasets wait in (default: <prefix>flock-trash)",
     )
     pool_size: int = field(default=16, doc="maximum number of database connections")
+    sampled_cache_mb: int = field(
+        default=256,
+        doc="memory each API replica keeps finished runs' sampled curves in, in MB, so the "
+        "Runs page shown again needn't read their series (0: off)",
+    )
     s3_pool_size: int = field(
         default=4, doc="maximum number of database connections of each S3 proxy worker"
     )

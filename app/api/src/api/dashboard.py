@@ -1,7 +1,7 @@
 import asyncio
 import time
 from collections.abc import AsyncIterator
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 
 import numpy as np
 import orjson
@@ -18,6 +18,23 @@ from app.api.src.core.store import Project, Store
 
 # The dashboard's reads answer outsiders too, on public projects (D112).
 public = APIRouter(prefix="/api/v1", tags=["dashboard"])
+
+
+class Piece(NamedTuple):
+    """One run's curve of one metric as a snapshot sends it: ``kind`` "even" (x values are
+    ``base + i·dx``, none sent), "sys" (f32 offsets from ``base``), "step" (u32 offsets from
+    ``base``) or "f64"."""
+
+    n_raw: int
+    kind: str
+    base: float
+    dx: float
+    x: np.ndarray | None
+    y: np.ndarray
+
+    @property
+    def nbytes(self) -> int:
+        return self.y.nbytes + (self.x.nbytes if self.x is not None else 0)
 
 
 class Snapshot:
@@ -132,47 +149,47 @@ class Snapshot:
                 kinds.append({"string": "str", "bool": "bool"}.get(column.kind, "json"))
         num = np.concatenate(num_blocks) if num_blocks else np.empty(0)
 
-        # ---- curves: per run, every history metric against _step, then (if requested) every
-        # system metric against _runtime
-        # ---- x-axis mappings: per run, wandb's times and every step metric its metric
-        # definitions name, against _step (system metrics: wall time against _runtime)
         steps = sorted(set().union(*(step_metrics(run.metric_defs) for run in runs)))
         axes = [*History.TIME_KEYS, *steps] if history else []
         system_axes = ["_timestamp"] if send_system else []
-        nothing: list[History | None] = [None] * n_runs
-        histories = await store.histories(runs, [*keys, "_step", *axes]) if history else nothing
+        n_axes = len(axes) + len(system_axes)
+        logged_wanted = [*keys, "_step", *axes]
+        system_wanted = [*system_keys, *History.TIME_KEYS]
+
+        # Which series each run has, from the chunks' row counts alone (D244): the budget and
+        # metric_runs count every run on the page, and their data is only read for the runs
+        # whose curves are sent and aren't cached.
+        has: list[set[str]] = [set() for _ in runs]
+        if history:
+            for r, found in enumerate(await store.series_present(runs, logged_wanted)):
+                has[r] = found
+        sys_has: list[set[str]] = [set() for _ in runs]
         if send_system:
-            systems = await store.histories(runs, [*system_keys, *History.TIME_KEYS], "system")
-        else:
-            systems = nothing
-        curves = [
-            [
-                *((hist, key, "_step") for key in keys),
-                *((sys, key, "_runtime") for key in (system_keys if send_system else ())),
-            ]
-            for hist, sys in zip(histories, systems, strict=True)
+            for r, found in enumerate(await store.series_present(runs, system_wanted, "system")):
+                sys_has[r] = found
+
+        # Per run: (stream, key, x_key) of every curve slot, then of every mapping slot.
+        curve_slots = [
+            *(("history", key, "_step") for key in keys),
+            *(("system", key, "_runtime") for key in (system_keys if send_system else ())),
         ]
-        mappings = [
-            [
-                *((hist, key, "_step") for key in axes),
-                *((sys, key, "_runtime") for key in system_axes),
-            ]
-            for hist, sys in zip(histories, systems, strict=True)
+        mapping_slots = [
+            *(("history", key, "_step") for key in axes),
+            *(("system", key, "_runtime") for key in system_axes),
         ]
 
-        def present(pairs: Any) -> int:
-            return sum(1 for h, k, _ in pairs if h and h.series.get(k) is not None)
+        def present(r: int, stream: str, key: str, x_key: str) -> bool:
+            found = has[r] if stream == "history" else sys_has[r]
+            return key in found and x_key in found
 
         # Logged and system metrics have budgets of their own: system curves are noisy
         # monitoring, kept to SYSTEM_POINTS, and read apart from the others (D241, D242).
-        n_logged, n_axes_logged = len(keys), len(axes)
+        slots = (*curve_slots, *mapping_slots)
         logged = sum(
-            present(c[:n_logged]) + present(m[:n_axes_logged])
-            for c, m in zip(curves, mappings, strict=True)
+            1 for r in range(n_runs) for st, k, _ in slots if st == "history" and k in has[r]
         )
         sys_present = sum(
-            present(c[n_logged:]) + present(m[n_axes_logged:])
-            for c, m in zip(curves, mappings, strict=True)
+            1 for r in range(n_runs) for st, k, _ in slots if st == "system" and k in sys_has[r]
         )
         if points is None:
             points = min(max_points, max(cls.MIN_POINTS, cls.POINT_BUDGET // max(1, logged)))
@@ -181,6 +198,85 @@ class Snapshot:
             cls.SYSTEM_POINTS,
             max(cls.MIN_POINTS, cls.POINT_BUDGET // max(1, sys_present)),
         )
+        # Per logged metric, the page's runs with points of it, counted for every run: the
+        # page hides a metric none has and orders panels by them, curves sent or not.
+        metric_runs = [
+            sum(1 for r in range(n_runs) if present(r, "history", key, "_step")) for key in keys
+        ]
+
+        def curve_cap(stream: str) -> int:
+            return system_points if stream == "system" else points
+
+        def mapping_cap(stream: str, key: str) -> int:
+            own = curve_cap(stream)
+            return own if key in History.TIME_KEYS else max(own, cls.AXIS_POINTS)
+
+        # The sent runs' sampled curves and mappings: from the cache for finished runs, else
+        # read and sampled (and kept, once finished).
+        cache = store.sampled
+        pieces: list[list[Any]] = [[] for _ in runs]
+        knots: list[list[Any]] = [[] for _ in runs]
+        unread: list[int] = []
+        for r, run in enumerate(runs):
+            if not keep[r]:
+                continue
+            if run.active:
+                unread.append(r)
+                continue
+            lines = {"history": run.history_line_count, "system": run.events_line_count}
+            for stream, key, x_key in curve_slots:
+                if not present(r, stream, key, x_key):
+                    pieces[r].append(None)
+                    continue
+                cap = curve_cap(stream)
+                pieces[r].append(cache.get(("c", run.pk, stream, lines[stream], key, x_key, cap)))
+            for stream, key, x_key in mapping_slots:
+                if not present(r, stream, key, x_key):
+                    knots[r].append(None)
+                    continue
+                cap = mapping_cap(stream, key)
+                knots[r].append(cache.get(("m", run.pk, stream, lines[stream], key, x_key, cap)))
+            if any(p is cache.MISSING for p in (*pieces[r], *knots[r])):
+                unread.append(r)
+
+        if unread:
+            read_runs = [runs[r] for r in unread]
+            nothing: list[History | None] = [None] * len(read_runs)
+            hists = await store.histories(read_runs, logged_wanted) if history else nothing
+            if send_system:
+                syss: list[History | None] = list(
+                    await store.histories(read_runs, system_wanted, "system")
+                )
+            else:
+                syss = nothing
+            for r, hist, sys in zip(unread, hists, syss, strict=True):
+                run = runs[r]
+                lines = {"history": run.history_line_count, "system": run.events_line_count}
+                streams = {"history": hist, "system": sys}
+                pieces[r], knots[r] = [], []
+                for stream, key, x_key in curve_slots:
+                    h = streams[stream]
+                    xy = h.curve(key, x_key) if h and key in h.series else None
+                    cap = curve_cap(stream)
+                    piece = cls._piece(xy, cap, stream == "system")
+                    pieces[r].append(piece)
+                    if not run.active:
+                        size = 64 + (piece.nbytes if piece else 0)
+                        cache.put(
+                            ("c", run.pk, stream, lines[stream], key, x_key, cap), piece, size
+                        )
+                for stream, key, x_key in mapping_slots:
+                    h = streams[stream]
+                    xy = h.curve(key, x_key) if h and key in h.series else None
+                    cap = mapping_cap(stream, key)
+                    knot = cls._knots(xy[0].astype(np.float64), xy[1], cap) if xy else None
+                    knots[r].append(knot)
+                    if not run.active:
+                        size = 64 + (knot[0].nbytes + knot[1].nbytes if knot else 0)
+                        cache.put(("m", run.pk, stream, lines[stream], key, x_key, cap), knot, size)
+
+        # ---- curves: per run, every history metric against _step, then (if requested) every
+        # system metric against _runtime
         meta = np.zeros((n_runs * n_keys, 6), dtype="<f8")
         meta[:, 5] = -1
         xs: list[np.ndarray] = []
@@ -188,78 +284,43 @@ class Snapshot:
         sys_xs: list[np.ndarray] = []
         step_xs: list[np.ndarray] = []
         x_len = y_len = sys_x_len = step_x_len = 0
-        # Per logged metric, the page's runs with points of it, counted for every run: the
-        # page hides a metric none has and orders panels by them, curves sent or not.
-        metric_runs = [0] * len(keys)
-        for r, run_curves in enumerate(curves):
-            for m, (hist, key, x_key) in enumerate(run_curves):
-                xy = hist.curve(key, x_key) if hist and key in hist.series else None
-                if xy is None:
+        for r in range(n_runs):
+            if not keep[r]:
+                continue
+            for m, piece in enumerate(pieces[r]):
+                if piece is None:
                     continue
-                x, y = xy
-                n_raw = len(x)
-                is_system = m >= n_logged
-                if not is_system and n_raw:
-                    metric_runs[m] += 1
-                if not keep[r]:
-                    continue
-                n = min(n_raw, system_points if is_system else points)
-                # Sample raw indices k_i = (i·(N-1) + (n-1)//2) // (n-1): integer-only, so
-                # clients recompute the same x values for evenly spaced steps.
-                if n >= n_raw:
-                    idx = np.arange(n_raw, dtype=np.int64)
-                elif n <= 1:
-                    idx = np.zeros(n, dtype=np.int64)
-                else:
-                    idx = (np.arange(n, dtype=np.int64) * (n_raw - 1) + (n - 1) // 2) // (n - 1)
                 slot = meta[r * n_keys + m]
-                slot[0], slot[1], slot[2] = y_len, len(idx), n_raw
-                x = x.astype(np.float64)
-                dx = x[1] - x[0] if n_raw > 1 else 0.0
-                if n_raw > 1 and dx > 0 and np.all(np.diff(x) == dx):
-                    slot[3], slot[4] = x[0], dx
-                elif is_system:
-                    # Seconds of runtime, as f32 offsets from the first: half the bytes, and
-                    # still sub-second over weeks (D242).
-                    sampled = x[idx]
-                    base = sampled[0] if len(sampled) else 0.0
-                    slot[3], slot[5] = base, sys_x_len
-                    sys_xs.append((sampled - base).astype("<f4"))
-                    sys_x_len += len(idx)
-                else:
-                    sampled = x[idx]
-                    base = sampled[0] if len(sampled) else 0.0
-                    span = sampled - base
-                    if np.all(span == np.floor(span)) and (not len(span) or span[-1] < 2**32):
-                        # Whole steps, as u32 offsets from the first: half the bytes of f64,
-                        # and exact (D243). `dx` = 1 says so; 0 (f64 x values) otherwise.
-                        slot[3], slot[4], slot[5] = base, 1, step_x_len
-                        step_xs.append(span.astype("<u4"))
-                        step_x_len += len(idx)
-                    else:
-                        slot[5] = x_len
-                        xs.append(sampled)
-                        x_len += len(idx)
-                # Float32 overflow becomes signed infinity, which the chart skips.
-                with np.errstate(over="ignore"):
-                    ys.append(y[idx].astype("<f4"))
-                y_len += len(idx)
+                slot[0], slot[1], slot[2] = y_len, len(piece.y), piece.n_raw
+                slot[3], slot[4] = piece.base, piece.dx
+                if piece.kind == "sys":
+                    slot[5] = sys_x_len
+                    sys_xs.append(piece.x)
+                    sys_x_len += len(piece.x)
+                elif piece.kind == "step":
+                    slot[5] = step_x_len
+                    step_xs.append(piece.x)
+                    step_x_len += len(piece.x)
+                elif piece.kind == "f64":
+                    slot[5] = x_len
+                    xs.append(piece.x)
+                    x_len += len(piece.x)
+                ys.append(piece.y)
+                y_len += len(piece.y)
 
-        # Mappings keep float64 values (wall times) and their own x values, as knots.
-        n_axes = len(axes) + len(system_axes)
+        # ---- x-axis mappings: per run, wandb's times and every step metric its metric
+        # definitions name, against _step (system metrics: wall time against _runtime). They
+        # keep float64 values (wall times) and their own x values, as knots.
         axis_meta = np.zeros((n_runs * n_axes, 2), dtype="<f8")
         axis_values: list[np.ndarray] = []
         axes_len = 0
-        for r, run_mappings in enumerate(mappings):
+        for r in range(n_runs):
             if not keep[r]:
                 continue
-            for a, (hist, key, x_key) in enumerate(run_mappings):
-                xy = hist.curve(key, x_key) if hist and key in hist.series else None
-                if xy is None:
+            for a, knot in enumerate(knots[r]):
+                if knot is None:
                     continue
-                own = system_points if a >= n_axes_logged else points
-                cap = own if key in History.TIME_KEYS else max(own, cls.AXIS_POINTS)
-                x, y = cls._knots(xy[0].astype(np.float64), xy[1], cap)
+                x, y = knot
                 axis_meta[r * n_axes + a] = axes_len, len(x)
                 axis_values += [x, y]
                 axes_len += 2 * len(x)
@@ -328,6 +389,44 @@ class Snapshot:
                 *(v.astype("<f8").tobytes() for v in axis_values),
             ]
         )
+
+    @classmethod
+    def _piece(
+        cls, xy: tuple[np.ndarray, np.ndarray] | None, cap: int, is_system: bool
+    ) -> Piece | None:
+        """A curve sampled to at most ``cap`` points, its x values in the smallest exact form."""
+        if xy is None:
+            return None
+        x, y = xy
+        n_raw = len(x)
+        n = min(n_raw, cap)
+        # Sample raw indices k_i = (i·(N-1) + (n-1)//2) // (n-1): integer-only, so clients
+        # recompute the same x values for evenly spaced steps.
+        if n >= n_raw:
+            idx = np.arange(n_raw, dtype=np.int64)
+        elif n <= 1:
+            idx = np.zeros(n, dtype=np.int64)
+        else:
+            idx = (np.arange(n, dtype=np.int64) * (n_raw - 1) + (n - 1) // 2) // (n - 1)
+        # Float32 overflow becomes signed infinity, which the chart skips.
+        with np.errstate(over="ignore"):
+            ys = y[idx].astype("<f4")
+        x = x.astype(np.float64)
+        dx = x[1] - x[0] if n_raw > 1 else 0.0
+        if n_raw > 1 and dx > 0 and np.all(np.diff(x) == dx):
+            return Piece(n_raw, "even", float(x[0]), float(dx), None, ys)
+        sampled = x[idx]
+        base = float(sampled[0]) if len(sampled) else 0.0
+        if is_system:
+            # Seconds of runtime, as f32 offsets from the first: half the bytes, and still
+            # sub-second over weeks (D242).
+            return Piece(n_raw, "sys", base, 0.0, (sampled - base).astype("<f4"), ys)
+        span = sampled - base
+        if np.all(span == np.floor(span)) and (not len(span) or span[-1] < 2**32):
+            # Whole steps, as u32 offsets from the first: half the bytes of f64, and exact
+            # (D243). `dx` = 1 says so; 0 (f64 x values) otherwise.
+            return Piece(n_raw, "step", base, 1.0, span.astype("<u4"), ys)
+        return Piece(n_raw, "f64", 0.0, 0.0, sampled.astype("<f8"), ys)
 
     @staticmethod
     def _knots(x: np.ndarray, y: np.ndarray, cap: int) -> tuple[np.ndarray, np.ndarray]:

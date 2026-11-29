@@ -24,7 +24,7 @@ from app.api.src.core.feed import Feed
 from app.api.src.core.files import file_store
 from app.api.src.core.forks import Forks
 from app.api.src.core.hf_imports import HFImports
-from app.api.src.core.history import History, Series, write_chunks
+from app.api.src.core.history import History, SampledCache, Series, write_chunks
 from app.api.src.core.imports import Imports
 from app.api.src.core.live import Hub
 from app.api.src.core.metric_defs import parse_metric_defs
@@ -380,6 +380,7 @@ class Store:
         self._files_swept = -float("inf")  # when orphaned run files were last looked for
         self.draining = False
         self.live = Hub()
+        self.sampled = SampledCache(settings.sampled_cache_mb << 20)  # D245
         self.relay = live.Relay(self.live, None)
         self.secret = b""
         # Notifications from every replica (D79): created first, as the parts below listen.
@@ -2239,6 +2240,22 @@ class Store:
         WHERE run_pk = ANY($1) AND stream = $2 AND key = ANY($3)
         ORDER BY run_pk, key, first_line
     """
+
+    async def series_present(
+        self, runs: Sequence[Run], keys: Iterable[str], stream: str = "history"
+    ) -> list[set[str]]:
+        """Which of ``keys`` each run has points of in ``stream``, from the chunks' row counts
+        alone: their data isn't read (D244)."""
+        found: dict[int, set[str]] = {run.pk: set() for run in runs}
+        for run_pk, key in await self.db.fetch(
+            "SELECT DISTINCT run_pk, key FROM series_chunks "
+            "WHERE run_pk = ANY($1) AND stream = $2 AND key = ANY($3) AND n > 0",
+            list(found),
+            stream,
+            list(dict.fromkeys(keys)),
+        ):
+            found[run_pk].add(key)
+        return [found[run.pk] for run in runs]
 
     async def histories(
         self, runs: Sequence[Run], keys: Iterable[str] | None = None, stream: str = "history"
