@@ -3,8 +3,6 @@ name: Automatic Code Quality Tests
 on:
   pull_request:
 
-# The pytest job runs pull request code on our self-hosted runners (.github/runner/), so every job
-# gets a read-only token. A new push cancels the run still testing the old one, to free the runners.
 permissions:
   contents: read
 
