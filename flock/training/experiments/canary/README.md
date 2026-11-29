@@ -167,6 +167,35 @@ Bank eval of `canary:canary-11w4-mcqa@1`, with the same command as the main run'
 Results are in `/work/u4982363/canary/11w4-mcqa/evals/bank-final/results.json`, logged to
 `model-evals` as run `p2xmfg57`.
 
+## MCQA decay at 10x LR for two epochs: canary-11w4-mcqa-lr10x-2ep
+
+`decay_mcqa_lr10x_2ep.py` is the same decay from the same main-run checkpoint, with 10x the
+starting rates (Muon 2.1213e-4, AdamW 1.0607e-4) and two epochs, the second reshuffled with
+seed 43 (`epochs=2`). A dry run of the sampler gives 663 steps: ranks 0-3 need 662, 661, 660
+and 663 batches, and reach epoch 2 in step 330 (ranks 0 and 2) or 332 (ranks 1 and 3).
+
+- **Run:** job 882850 on 2026-11-29, 11 min. Stable: the loss went from 2.40 (steps 1-10) to 2.17
+  at step 50, 1.84 at step 330, then dropped to 1.72 once epoch 2 began, and ended at 1.56.
+  Grad norm settled at 1.1-2.0.
+- **Forgetting:** in-trainer bits per byte rose to 0.732 (`fineweb_en`) and 1.186 (`fineweb_zh_hant`),
+  against 0.678 and 1.060 for the 1x run.
+- **Hub and W&B:** `canary:canary-11w4-mcqa-lr10x-2ep@1` (primary); W&B run `dj3kub0b`.
+
+| Accuracy (%) | MMLU | CMMLU | C-Eval | TMMLU+ | TW exams | Basic skills | Easy QA | Avg |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| canary-11w4 | 35.5 | 30.7 | 29.6 | 26.4 | 28.2 | 75.3 | 56.0 | 40.2 |
+| canary-11w4-mcqa | 35.1 | 30.7 | 29.3 | 26.4 | 28.2 | 75.3 | 55.7 | 40.1 |
+| **canary-11w4-mcqa-lr10x-2ep** | 36.1 | 30.2 | 29.8 | 27.1 | 29.1 | 73.4 | 55.9 | **40.2** |
+
+| Bits per byte | TW text | Paloma | Code | Math | MT-MBPP | Avg |
+| --- | --- | --- | --- | --- | --- | --- |
+| canary-11w4 | 1.034 | 0.865 | 0.498 | 0.521 | 0.455 | 0.674 |
+| canary-11w4-mcqa | 1.040 | 0.869 | 0.493 | 0.524 | 0.456 | 0.676 |
+| **canary-11w4-mcqa-lr10x-2ep** | 1.159 | 0.935 | 0.603 | 0.665 | 0.559 | **0.784** |
+
+Bank eval at flock `428dd9b7`, task hashes equal to the main run's; results in
+`/work/u4982363/canary/11w4-mcqa-lr10x-2ep/evals/bank-final/results.json`, `model-evals` run `p70s3q4x`.
+
 ## Code changes on this branch
 
 | Commit | Change |
@@ -179,6 +208,8 @@ Results are in `/work/u4982363/canary/11w4-mcqa/evals/bank-final/results.json`, 
 | `fe3302b5` | The sbatch requests all 136 CPUs per node |
 | `78b565be` | `Trainer.train(init_from_checkpoint=...)` |
 | `818cd6e2` | `decay_mcqa.py` and its sbatch |
+| `b2cd1402` | Multi-epoch packing (`epochs`) |
+| `40c99577` | `decay_mcqa_lr10x_2ep.py` and its sbatch |
 
 ## Known issues
 
