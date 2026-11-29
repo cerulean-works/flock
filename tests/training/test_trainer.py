@@ -31,7 +31,12 @@ from flock.training import TokenChunkDataset
 from flock.training.core import trainer as trainer_module
 from flock.training.core.data_utils import LanceBatchCollator
 from flock.training.core.distributed import DistributedRuntime
-from flock.training.core.lr_scheduler import LRSchedulerConfig, LRScheduleSegment, StepLRScheduler
+from flock.training.core.lr_scheduler import (
+    LRSchedulerConfig,
+    LRScheduleSegment,
+    StepLRScheduler,
+    lr_multiplier,
+)
 from flock.training.core.models import BaseModel
 from flock.training.core.models.olmo2 import Olmo2
 from flock.training.core.optimizers import AdamWConfig, MuonConfig, OptimizerInterface
@@ -2856,3 +2861,170 @@ def test_disabled_tracking_keeps_no_run_id_and_an_empty_directory_trains(
     )
     # The kept run ID alone does not make the directory a previous run.
     offline.train()
+
+
+# init_from_checkpoint: a new run from another run's weights and optimizer state.
+# The new run's optimizer differs from MUON only in its settings, not its parameter groups.
+NEW_MUON = MuonConfig(
+    lr=0.004,
+    momentum=0.9,
+    adjust_lr_fn="match_rms_adamw",
+    companion_optimizer_config=AdamWConfig(lr=0.003, betas=(0.8, 0.95)),
+)
+NEW_SCHEDULE = LRSchedulerConfig(
+    schedule=[
+        LRScheduleSegment(start=0, end=1.0, start_ratio=1.0, end_ratio=0.0, interpolation="1-sqrt")
+    ]
+)
+NEW_DATA = [{"text": "d d a"}, {"text": "c"}, {"text": "b a"}, {"text": "a a b b"}]
+INIT_OPTIONS: dict[str, Any] = {"num_workers": 0, "prefetch_factor": None}
+
+
+@pytest.fixture
+def source_checkpoint(trainer_factory: TrainerFactory, tmp_path: Path) -> tuple[Path, Any]:
+    """Train a Muon run for its three updates and return its final checkpoint and state."""
+    source, _, _ = trainer_factory(
+        output_dir=str(tmp_path / "source"), optimizer_config=MUON, save_steps=10, **INIT_OPTIONS
+    )
+    source.train()
+    assert int(source.state.step.item()) == 3
+    weights = copy.deepcopy(source.model.state_dict())
+    optimizer = copy.deepcopy(source.optimizer.state_dict())
+    return source.output_dir / "checkpoint-3", (weights, optimizer)
+
+
+def test_init_carries_weights_and_optimizer_state_and_resets_the_rest(
+    trainer_factory: TrainerFactory,
+    source_checkpoint: tuple[Path, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    checkpoint, (weights, optimizer) = source_checkpoint
+    trainer, run, _ = trainer_factory(
+        dataset=NEW_DATA,
+        output_dir=str(tmp_path / "new"),
+        optimizer_config=NEW_MUON,
+        lr_scheduler_config=NEW_SCHEDULE,
+        save_steps=10,
+        seed=7,
+        **INIT_OPTIONS,
+    )
+    assert torch.any(
+        next(iter(trainer.model.state_dict().values())) != next(iter(weights.values()))
+    )
+    seen: dict[str, Any] = {}
+    loop = trainer._inner_training_loop
+
+    def inspect_then_train(dataloader: Any, start_step: int) -> None:
+        # The state the first update starts from.
+        seen["start_step"] = start_step
+        seen["batches"] = [list(batch) for batch in dataloader.batch_sampler]
+        seen["cursor"] = dataloader.batch_sampler.batch_cursor
+        seen["weights"] = copy.deepcopy(trainer.model.state_dict())
+        seen["optimizer"] = copy.deepcopy(trainer.optimizer.state_dict())
+        seen["step"] = int(trainer.state.step.item())
+        seen["tokens"] = int(trainer.state.total_tokens.item())
+        seen["completed"] = trainer.lr_scheduler.completed_steps
+        seen["groups"] = [
+            {k: v for k, v in group.items() if k != "params"}
+            for group in trainer.optimizer.param_groups
+        ]
+        loop(dataloader, start_step)
+
+    monkeypatch.setattr(trainer, "_inner_training_loop", inspect_then_train)
+    trainer.train(init_from_checkpoint=checkpoint)
+
+    # Weights and every optimizer moment, Muon's and AdamW's, come from the checkpoint.
+    assert_nested_equal(seen["weights"], weights)
+    assert_nested_equal(seen["optimizer"]["state"], optimizer["state"])
+    assert {"momentum_buffer", "exp_avg", "exp_avg_sq", "step"} <= {
+        name for state in seen["optimizer"]["state"].values() for name in state
+    }
+    # Progress, schedule and data start over for the new dataset and seed.
+    assert seen["start_step"] == seen["step"] == seen["tokens"] == seen["completed"] == 0
+    assert seen["cursor"] == 0
+    assert len(seen["batches"]) == trainer.total_steps == 2
+    assert sorted(i for batch in seen["batches"] for i in batch) == [0, 1, 2, 3]
+    # Each group's settings and learning rate are the new run's, not the checkpoint's.
+    assert trainer.lr_scheduler.base_lrs == [0.004, 0.003, 0.003]
+    assert [group["name"] for group in seen["groups"]] == [
+        "muon",
+        "adamw",
+        "adamw_embeddings",
+    ]
+    assert [float(group["lr"]) for group in seen["groups"]] == [0.004, 0.003, 0.003]
+    assert seen["groups"][0]["momentum"] == 0.9
+    assert seen["groups"][1]["betas"] == seen["groups"][2]["betas"] == (0.8, 0.95)
+    assert [group["weight_decay"] for group in seen["groups"]] == [0.1, 0.1, 0.0]
+    assert optimizer["param_groups"][0]["lr"] != 0.004
+    # The schedule runs over the new run, and the new run's tracking is its own.
+    assert trainer.lr_scheduler.completed_steps == 2
+    assert trainer.lr_scheduler.get_last_lr() == pytest.approx(
+        [base * lr_multiplier(2, NEW_SCHEDULE, 2) for base in (0.004, 0.003, 0.003)]
+    )
+    assert int(trainer.state.step.item()) == 2
+    assert [metrics["global_step"] for metrics in run.metrics] == [1, 2]
+    assert run.metrics[0]["train/lr_muon"] == pytest.approx(0.004)
+    assert all("id" not in init and "resume" not in init for init in run.inits)
+    assert (trainer.output_dir / "checkpoint-2").is_dir()
+
+
+def test_init_matches_a_run_that_starts_from_the_loaded_state(
+    trainer_factory: TrainerFactory, source_checkpoint: tuple[Path, Any], tmp_path: Path
+) -> None:
+    """The first update uses the carried moments: it matches copying them in by hand."""
+    checkpoint, (weights, optimizer) = source_checkpoint
+    options = {
+        "dataset": NEW_DATA,
+        "optimizer_config": NEW_MUON,
+        "lr_scheduler_config": NEW_SCHEDULE,
+        **INIT_OPTIONS,
+    }
+    initialized, _, _ = trainer_factory(output_dir=str(tmp_path / "init"), **options)
+    initialized.train(init_from_checkpoint=checkpoint)
+
+    manual, _, _ = trainer_factory(output_dir=str(tmp_path / "manual"), **options)
+    manual.model.load_state_dict(weights)
+    groups = copy.deepcopy(manual.optimizer.state_dict()["param_groups"])
+    manual.optimizer.load_state_dict(optimizer | {"param_groups": groups})
+    manual.train()
+    assert_nested_equal(initialized.model.state_dict(), manual.model.state_dict())
+    assert_nested_equal(initialized.optimizer.state_dict(), manual.optimizer.state_dict())
+
+
+def test_init_refuses_a_checkpoint_without_optimizer_state(
+    trainer_factory: TrainerFactory, source_checkpoint: tuple[Path, Any], tmp_path: Path
+) -> None:
+    checkpoint, _ = source_checkpoint
+    (checkpoint / "training_state" / "optimizer_state_dict.safetensors").unlink()
+    trainer, _, _ = trainer_factory(
+        output_dir=str(tmp_path / "new"), optimizer_config=NEW_MUON, **INIT_OPTIONS
+    )
+    before = copy.deepcopy(trainer.model.state_dict())
+    with pytest.raises(ValueError, match="no optimizer state"):
+        trainer.train(init_from_checkpoint=checkpoint)
+    assert_nested_equal(trainer.model.state_dict(), before)
+
+
+def test_init_refuses_a_different_optimizer_layout_before_loading(
+    trainer_factory: TrainerFactory, source_checkpoint: tuple[Path, Any], tmp_path: Path
+) -> None:
+    checkpoint, _ = source_checkpoint
+    trainer, _, _ = trainer_factory(
+        output_dir=str(tmp_path / "new"),
+        optimizer_config=AdamWConfig(lr=0.01, betas=(0.9, 0.99)),
+        **INIT_OPTIONS,
+    )
+    before = copy.deepcopy(trainer.model.state_dict())
+    with pytest.raises(ValueError, match="parameter groups|parameter group 0"):
+        trainer.train(init_from_checkpoint=checkpoint)
+    assert_nested_equal(trainer.model.state_dict(), before)
+
+
+def test_init_cannot_be_combined_with_resume(
+    trainer_factory: TrainerFactory, source_checkpoint: tuple[Path, Any], tmp_path: Path
+) -> None:
+    checkpoint, _ = source_checkpoint
+    trainer, _, _ = trainer_factory(output_dir=str(tmp_path / "new"), optimizer_config=MUON)
+    with pytest.raises(ValueError, match="cannot be combined"):
+        trainer.train(resume_from_checkpoint=True, init_from_checkpoint=checkpoint)

@@ -1022,7 +1022,12 @@ class Trainer:
             for group in self.optimizer.param_groups
         }
 
-    def train(self, resume_from_checkpoint: bool | str | Path = False) -> None:
+    def train(
+        self,
+        resume_from_checkpoint: bool | str | Path = False,
+        *,
+        init_from_checkpoint: str | Path | None = None,
+    ) -> None:
         """Train one pass or `max_steps` updates, optionally restoring a checkpoint first.
 
         Args:
@@ -1030,9 +1035,14 @@ class Trainer:
                 With `True`, select the checkpoint with the latest `saved_at` in
                 `flock.json`. A path selects a checkpoint folder explicitly.
                 With `False`, reset counters and start from the current model weights.
+            init_from_checkpoint (`str` or `Path`, *optional*):
+                Start a new run from another run's checkpoint folder: see
+                `init_from_checkpoint`. Only for a fresh start, not with
+                `resume_from_checkpoint`.
 
         Raises:
-            `ValueError`: If the dataset is empty or checkpoint settings are incompatible.
+            `ValueError`: If the dataset is empty, checkpoint settings are incompatible, or
+                both `resume_from_checkpoint` and `init_from_checkpoint` are given.
             `RuntimeError`: If fresh training finds a nonempty output directory and
                 `overwrite_output_dir` is false, or checkpoint weights do not match.
             `FileNotFoundError`: If automatic resume finds no checkpoint.
@@ -1047,6 +1057,11 @@ class Trainer:
         """
         if self.total_steps == 0:
             raise ValueError("Training requires at least one batch from the dataloader")
+        if resume_from_checkpoint and init_from_checkpoint is not None:
+            raise ValueError(
+                "init_from_checkpoint starts a new run; it cannot be combined with "
+                "resume_from_checkpoint"
+            )
         self.logger.info("Setting up trainer...")
         # Set random state at beginning of training to ensure reproducibility
         self._set_seed()
@@ -1065,6 +1080,8 @@ class Trainer:
             self.state.reset_global()
             self._document_cursor = 0
             start_step = 0
+            if init_from_checkpoint is not None:
+                self.init_from_checkpoint(init_from_checkpoint)
             self.logger.info("Initializing training dataloader")
             dataloader = self._get_training_dataloader()
             self.logger.info(f"Dataloader with {len(dataloader)} steps loaded")
@@ -1338,3 +1355,85 @@ class Trainer:
                 self.logger.warning(
                     "CUDA is available but no CUDA RNG state was found in the loaded trainer state."
                 )
+
+    def init_from_checkpoint(self, checkpoint: str | Path) -> None:
+        """Load another run's model weights and optimizer state into this fresh run.
+
+        Everything else stays as this run configures it: the step and token counters, the
+        learning-rate schedule, the data order and the tracking run start over. Each
+        optimizer group keeps this run's settings (learning rate, weight decay, betas,
+        momentum and so on); only the per-parameter state, such as AdamW's moments and
+        step count or Muon's momentum buffer, comes from the checkpoint.
+        `train(init_from_checkpoint=...)` calls this after resetting progress.
+
+        Args:
+            checkpoint (`str` or `Path`): Checkpoint folder with an optimizer state.
+
+        Raises:
+            `ValueError`: If the checkpoint has no optimizer state, its parameter groups do
+                not match this run's, or its model does not match. Nothing changes then.
+
+        Call on every rank; each rank reads the checkpoint itself.
+        """
+        optimizer_state = self.checkpoint_manager.load_checkpoint(
+            checkpoint, self.model, validate_state=self._validate_init_state
+        )
+        settings = [
+            {key: value for key, value in group.items() if key != "params"}
+            for group in self.optimizer.param_groups
+        ]
+        self.optimizer.load_state_dict(optimizer_state)
+        # Loading replaces each group's settings with the checkpoint's, its last learning
+        # rate included. Put this run's back; the scheduler's base rates are this run's too.
+        for group, own in zip(self.optimizer.param_groups, settings, strict=True):
+            params = group["params"]
+            group.clear()
+            group.update(own, params=params)
+        self.lr_scheduler.load_state_dict(self.lr_scheduler.state_dict() | {"completed_steps": 0})
+        self.logger.info(
+            "Initialized weights and optimizer state from %s; learning rates %s",
+            checkpoint,
+            self.lr_scheduler.get_last_lr(),
+        )
+
+    def _validate_init_state(self, state: Mapping[str, Any]) -> dict[str, Any]:
+        """Return a checkpoint's optimizer state if it fits this run's optimizer.
+
+        Groups must match in number, name and size, and each state tensor that is not a
+        scalar must have its parameter's shape. Other training state is ignored.
+        """
+        optimizer_state = state.get("optimizer_state_dict")
+        if not optimizer_state:
+            raise ValueError(
+                "Checkpoint has no optimizer state; init_from_checkpoint needs the weights "
+                "and the optimizer state"
+            )
+        saved_groups = optimizer_state["param_groups"]
+        current_groups = self.optimizer.param_groups
+        if len(saved_groups) != len(current_groups):
+            raise ValueError(
+                f"Checkpoint optimizer has {len(saved_groups)} parameter groups, this run "
+                f"has {len(current_groups)}"
+            )
+        saved_state = optimizer_state["state"]
+        for index, (saved, current) in enumerate(zip(saved_groups, current_groups, strict=True)):
+            if saved.get("name") != current.get("name") or len(saved["params"]) != len(
+                current["params"]
+            ):
+                raise ValueError(
+                    f"Checkpoint optimizer parameter group {index} ({saved.get('name')}, "
+                    f"{len(saved['params'])} parameters) does not match this run's "
+                    f"({current.get('name')}, {len(current['params'])} parameters)"
+                )
+            for key, param in zip(saved["params"], current["params"], strict=True):
+                for name, value in saved_state.get(key, {}).items():
+                    if (
+                        isinstance(value, torch.Tensor)
+                        and value.ndim > 0
+                        and value.shape != param.shape
+                    ):
+                        raise ValueError(
+                            f"Checkpoint optimizer state {name} of parameter {key} has shape "
+                            f"{tuple(value.shape)}, but the parameter has {tuple(param.shape)}"
+                        )
+        return dict(optimizer_state)
