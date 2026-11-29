@@ -7,8 +7,8 @@ import pytest
 
 from flock.eval.requests import Request
 from flock.eval.run import score_task
-from flock.eval.tasks import TASKS, Choice, MCDoc, MultipleChoiceTask, Suite, cloze
-from flock.eval.tasks.arc import ARC_CHALLENGE
+from flock.eval.tasks import TASKS, Choice, Fewshot, MCDoc, MultipleChoiceTask, Suite, cloze
+from flock.eval.tasks.arc import ARC_CHALLENGE, arc_doc
 from flock.eval.tasks.belebele import BELEBELE_ZHO_HANT, belebele_doc
 from flock.eval.tasks.mmlu import MMLU
 from flock.eval.tasks.options_shown import (
@@ -42,13 +42,18 @@ def test_letter_form_is_olmes_multiple_choice_prompt_scoring_the_label() -> None
     row = toy.ROWS["test"][0]
     prompt = olmes_mcq_prompt("What do bees make?", ["honey", "milk", "silk"])
 
-    assert arc_mc_doc(row) == MCDoc(
-        "q-1", (Choice(prompt, " A"), Choice(prompt, " B"), Choice(prompt, " C")), 0
-    )
+    letter, text = arc_mc_doc(row), arc_mc_text_doc(row)
+
+    assert letter.choices == (Choice(prompt, " A"), Choice(prompt, " B"), Choice(prompt, " C"))
     # The same prompt, scoring each answer as the cloze doc does.
-    assert arc_mc_text_doc(row) == MCDoc(
-        "q-1", (Choice(prompt, " honey"), Choice(prompt, " milk"), Choice(prompt, " silk")), 0
+    assert text.choices == (
+        Choice(prompt, " honey"),
+        Choice(prompt, " milk"),
+        Choice(prompt, " silk"),
     )
+    # The cloze text stays the key by which another split's repeat of the doc is dropped.
+    for doc in (letter, text):
+        assert (doc.id, doc.gold, doc.repeat_key) == ("q-1", 0, arc_doc(row).example_text)
 
 
 def test_chinese_labels_are_written_as_their_continuations_with_no_space() -> None:
@@ -118,7 +123,21 @@ def test_letter_form_shows_each_example_with_its_options_and_gold_label() -> Non
         " A",
     )
     assert len(built.requests) == 3 + 4  # No unconditional requests.
-    assert built.hash != shown(toy.TASK, letters=False).requests(*task.load()).hash
+    text = shown(toy.TASK, letters=False)
+    assert built.hash != text.requests(*text.load()).hash
+
+
+def test_every_form_drops_the_repeats_the_cloze_task_drops() -> None:
+    # `dev-1` repeats q-1 with its choices reordered, which the options would show differently.
+    cloze = dataclasses.replace(toy.TASK, fewshot=Fewshot("dev", ("dev-1", "dev-2")))
+
+    for task in (cloze, shown(cloze, letters=True), shown(cloze, letters=False)):
+        docs, shots = task.load()
+        built = task.requests(docs, shots)
+        assert [[shots[i].id for i in shown_ids] for shown_ids in built.shown] == [
+            ["dev-2"],
+            ["dev-1", "dev-2"],
+        ]
 
 
 def test_forms_score_end_to_end_on_a_tiny_model(scorer: ScoringModel) -> None:
@@ -172,13 +191,17 @@ def test_belebele_doc_puts_the_passage_first_and_maps_the_answer_number() -> Non
     )
 
 
-def test_belebele_examples_skip_the_doc_itself(
+def test_belebele_scores_no_question_on_an_example_passage(
     rows_by_split: dict[str, list[dict[str, Any]]],
 ) -> None:
+    shot_article = "https://en.wikinews.org/wiki/FBI_recruits_for_%22War_on_Porn%22"
     rows = []
-    for index in range(12):
+    for index in range(10):
+        # Rows 0, 1, 3, 5 and 7 are the examples; row 2 asks about row 1's passage.
+        article = shot_article if index in (1, 2) else f"https://example.org/{index}"
         rows.append(
             {
+                "link": article,
                 "flores_passage": f"文章{index}",
                 "question": f"問題{index}",
                 "mc_answer1": "甲",
@@ -192,7 +215,6 @@ def test_belebele_examples_skip_the_doc_itself(
     rows_by_split["test"] = rows
 
     docs, shots = BELEBELE_ZHO_HANT.load()
-    built = BELEBELE_ZHO_HANT.requests(docs, shots)
 
-    assert [shots[i].id for i in built.shown[0]] == ["1", "3", "5", "7", "9"]
-    assert [shots[i].id for i in built.shown[2]] == ["0", "1", "3", "5", "7"]
+    assert [doc.id for doc in docs] == ["0", "3", "4", "5", "6", "7", "8", "9"]
+    assert [shot.id for shot in shots] == ["0", "1", "3", "5", "7"]

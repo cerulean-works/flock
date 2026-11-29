@@ -49,8 +49,12 @@ def show_options(doc: MCDoc, *, letters: bool, separator: str = " ") -> MCDoc:
     shown = f"{question}\n" + "\n".join(options) + f"\n{answer_prefix}"
 
     continuations = labels if letters else [choice.continuation for choice in doc.choices]
+    # The cloze text stays the repeat key: with the options shown, a repeat with its choices
+    # reordered reads differently, and would be shown to the doc as an answered example.
     return dataclasses.replace(
-        doc, choices=tuple(Choice(shown, continuation) for continuation in continuations)
+        doc,
+        choices=tuple(Choice(shown, continuation) for continuation in continuations),
+        repeat_key=doc.repeat_key or doc.example_text,
     )
 
 
@@ -136,7 +140,9 @@ def shown_suite(cloze: Suite, letters: bool) -> Suite:
             members.append(shown(member, letters))
     suffix = "mc" if letters else "mc_text"
 
-    return Suite(f"{cloze.name}:{suffix}", tuple(members), metric=cloze.metric)
+    return Suite(
+        f"{cloze.name}:{suffix}", tuple(members), metric=cloze.metric, scored=cloze.scored
+    )
 
 
 # Both forms of MMLU, ARC, CommonsenseQA, TMMLU+ and Belebele's Traditional Chinese set.

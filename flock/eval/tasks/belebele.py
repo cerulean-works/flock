@@ -31,6 +31,24 @@ def belebele_doc(row: dict[str, Any]) -> MCDoc:
     )
 
 
+# The article of each few-shot example's passage. A Belebele passage has up to two questions, so
+# another question on an example's passage would be shown that passage with an answer.
+_SHOT_ARTICLES = frozenset(
+    {
+        "https://en.wikinews.org/wiki/Explosion_at_earthquake-damaged_Fukushima_nuclear_power_plant",
+        "https://en.wikinews.org/wiki/Extremely_drug-resistant_tuberculosis_strain_emerges_in_South_Africa",
+        "https://en.wikinews.org/wiki/FAA:_Metroplex_NextGen_project_in_place_in_north_Texas",
+        "https://en.wikinews.org/wiki/FBI_recruits_for_%22War_on_Porn%22",
+        "https://en.wikinews.org/wiki/Fighter_jet_crashes_during_Children%27s_Day_airshow_in_Thailand",
+    }
+)
+
+
+def not_on_a_shot_passage(row: dict[str, Any]) -> bool:
+    """Whether a row's passage comes from none of the few-shot examples' articles, compared by the article's link, which also drops other passages of those articles."""
+    return row["link"] not in _SHOT_ARTICLES
+
+
 # Belebele has no reference cloze task: OLMES has none, and lm-evaluation-harness's `belebele`
 # scores answer letters. The format, PMI after `答案：` and accuracy per character follow TMMLU+'s.
 BELEBELE_ZHO_HANT = MultipleChoiceTask(
@@ -45,8 +63,9 @@ BELEBELE_ZHO_HANT = MultipleChoiceTask(
     ),
     to_doc=belebele_doc,
     primary_metric="acc_per_char",
-    # Belebele has no dev split, so 5 examples come from the scored split as OLMES takes curated
-    # ones, each doc skipping itself: the first question on each of the first six passages.
-    fewshot=Fewshot(split="test", ids=("0", "1", "3", "5", "7", "9"), num_shots=5),
+    # Belebele has no dev split, so the 5 examples are the first question on each of its first
+    # five passages, and every question on those passages is left out of scoring: 890 are scored.
+    fewshot=Fewshot(split="test", ids=("0", "1", "3", "5", "7")),
     unconditional_context=CHINESE_ANSWER_PREFIX,
+    keep=not_on_a_shot_passage,
 )

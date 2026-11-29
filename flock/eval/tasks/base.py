@@ -186,6 +186,8 @@ class MCDoc:
             The doc's text when another doc shows it as a few-shot example. Its gold choice's context and continuation if not set. Only for tasks whose examples read differently from the scored text, such as HumanEval's.
         source (`SourceRow`, *optional*):
             Where the doc comes from in its dataset. [`MultipleChoiceTask.load`] sets it on every scored doc, and `to_doc` leaves it unset.
+        repeat_key (`str`, *optional*):
+            The text by which a row of another split counts as a repeat of this doc and isn't shown to it (see [`MultipleChoiceTask`]'s `fewshot`). `example_text` if not set. Only for a doc that renders a question differently from the task it is compared with, such as one with its options shown, so both drop the same repeats.
 
     Raises:
         `ValueError`: naming the doc, if `choices` is empty, a choice's continuation is empty, `gold` isn't an index into it, or `example` is an empty string.
@@ -196,6 +198,7 @@ class MCDoc:
     gold: int
     example: str | None = None
     source: SourceRow | None = None
+    repeat_key: str | None = None
 
     def __post_init__(self) -> None:
         if not self.choices:
@@ -569,8 +572,8 @@ class MultipleChoiceTask:
         # choices reordered, which would show the doc its own answer. Ids aren't compared there:
         # they are unique within a split only.
         if self.fewshot.split is not None and self.fewshot.split != self.dataset.split:
-            own = doc.example_text
-            shown = [i for i in shown if shots[i].example_text != own]
+            own = doc.repeat_key or doc.example_text
+            shown = [i for i in shown if (shots[i].repeat_key or shots[i].example_text) != own]
         # Examples from the scored split are dropped only by `num_shots`: OLMES shows a curated
         # example even to its own doc. A split's first rows are already cut to `num_shots`.
         if self.fewshot.ids and self.fewshot.num_shots is not None:
