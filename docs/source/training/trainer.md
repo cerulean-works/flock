@@ -320,8 +320,35 @@ rank too. Rank zero scores the tasks and broadcasts completion or an exception.
 Rank zero also owns the W&B run. Check
 `trainer.run is not None` before finishing it, as in the example.
 
-You can tune communication overlap by setting `ddp_bucket_cap_mb` in `TrainerConfig`.
-For example, compare `ddp_bucket_cap_mb=250` with the default using the same number of ranks and tokens per rank.
+### Choose a DDP gradient bucket size
+
+Set `ddp_bucket_cap_mb` in `TrainerConfig` to tune how gradient synchronization overlaps
+with the backward pass. For AdamW on eight H200s, `ddp_bucket_cap_mb=384` is a useful
+starting point across model sizes. It came within 0.76 MFU percentage points of the
+best measured AdamW cap at every size in the sweep.
+
+For a size-specific starting point, use the cap below for your optimizer. Each gain
+is the increase in average model FLOPs utilization (MFU), in percentage points,
+over **that optimizer's** default-cap run at the same size. The default control
+used a 25 MiB bucket.
+
+| OLMo2 parameters | AdamW cap (MiB) | AdamW gain (pp) | Muon cap (MiB) | Muon gain (pp) |
+| ---------------- | --------------: | --------------: | -------------: | -------------: |
+| 100M             |              64 |           +0.35 |            256 |          +0.27 |
+| 250M             |             256 |           +0.42 |            512 |          +0.55 |
+| 400M             |             256 |           +1.15 |             64 |          +1.08 |
+| 550M             |             512 |           +1.11 |            256 |          +0.63 |
+| 700M             |             256 |           +2.81 |            256 |          +2.90 |
+| 850M             |             256 |           +3.23 |            384 |          +2.35 |
+| 1B               |             128 |           +3.17 |            128 |          +2.49 |
+
+The core Trainer used FA4, BF16, and two nodes with four H200s each. Each GPU
+processed eight sequences of 4,096 tokens per update. For each model and optimizer,
+the sweep tested the default, seven explicit caps from 10 to 512 MiB, and one
+intermediate cap. Each score averaged five minutes of training after warmup.
+Finalist repeats did not finish, so treat close scores as provisional. When tuning
+on your hardware, keep the rank count and tokens per rank fixed.
+[Full measurements in the Flock sweep project](https://flock.cerulean.works/cerulean-labs/ddp-bucket-size-sweep).
 
 ### Launch across hosts
 
