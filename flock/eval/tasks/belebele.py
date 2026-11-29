@@ -31,26 +31,22 @@ def belebele_doc(row: dict[str, Any]) -> MCDoc:
     )
 
 
-# The article of each few-shot example's passage. A Belebele passage has up to two questions, so
-# another question on an example's passage would be shown that passage with an answer.
-_SHOT_ARTICLES = frozenset(
-    {
+def not_on_a_shot_passage(row: dict[str, Any]) -> bool:
+    """Whether a row's passage comes from none of the few-shot examples' articles, compared by the article's link, which also drops other passages of those articles."""
+    # A Belebele passage has up to two questions, so another question on an example's passage
+    # would be shown that passage with an answer.
+    return row["link"] not in {
         "https://en.wikinews.org/wiki/Explosion_at_earthquake-damaged_Fukushima_nuclear_power_plant",
         "https://en.wikinews.org/wiki/Extremely_drug-resistant_tuberculosis_strain_emerges_in_South_Africa",
         "https://en.wikinews.org/wiki/FAA:_Metroplex_NextGen_project_in_place_in_north_Texas",
         "https://en.wikinews.org/wiki/FBI_recruits_for_%22War_on_Porn%22",
         "https://en.wikinews.org/wiki/Fighter_jet_crashes_during_Children%27s_Day_airshow_in_Thailand",
     }
-)
 
 
-def not_on_a_shot_passage(row: dict[str, Any]) -> bool:
-    """Whether a row's passage comes from none of the few-shot examples' articles, compared by the article's link, which also drops other passages of those articles."""
-    return row["link"] not in _SHOT_ARTICLES
-
-
-# Belebele has no reference cloze task: OLMES has none, and lm-evaluation-harness's `belebele`
-# scores answer letters. The format, PMI after `答案：` and accuracy per character follow TMMLU+'s.
+# Scored in cloze form, as FineWeb2 scores Belebele for Chinese (2506.20920, Table 7): OLMES has no
+# Belebele task, and lm-evaluation-harness's scores answer letters. The format, PMI after `答案：`
+# and accuracy per character follow TMMLU+'s.
 BELEBELE_ZHO_HANT = MultipleChoiceTask(
     name="belebele_zho_hant",
     dataset=Dataset(
