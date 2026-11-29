@@ -123,6 +123,50 @@ Two caveats on comparing these numbers:
 - **Attention:** this run scored with FlashAttention 4, which the checkpoint config sets, while the bank used SDPA. On `fineweb_en` the two differ by 2e-6 bits per byte. Even so, `flock eval compare` will refuse to compare this run with the bank's.
 - **Flock versus Hugging Face:** the Flock and Hugging Face model classes have not been checked against each other for Llama 3.2.
 
+## MCQA decay: canary-11w4-mcqa
+
+`decay_mcqa.py` and `decay_mcqa.sbatch` continue the final checkpoint for one pass over a
+multiple-choice QA mix. The weights and the optimizer state carry over through
+`Trainer.train(init_from_checkpoint=...)`; the step count, schedule, data order and W&B run
+start over.
+
+| Item | Value |
+| --- | --- |
+| Init | `/work/u4982363/canary/11w4/checkpoint-235713` (`canary:canary-11w4@19`) |
+| Dataset | `/work/harrychang08/pilot-mixes/mcqa-decay-v1`, Lance version 1, 232,481 rows, `text` column |
+| Batch | 4 GB200 × 32,768 packed tokens = 131,072 per step |
+| Length | 332 steps, one pass: the busiest ranks (1 and 3) need 332 batches, ranks 0 and 2 need 330 and run empty for the last two |
+| LR | Muon 6e-5/√8 = 2.1213e-5, AdamW 3e-5/√8 = 1.0607e-5: the main run's final rates scaled for the 8× smaller batch |
+| Schedule | 1-sqrt from 1.0 to 0 over the whole run, no warmup |
+| Output | `/work/u4982363/canary/11w4-mcqa`, one save at step 332 |
+| Hub | `canary:canary-11w4-mcqa@1`, primary |
+| W&B | project `canary`, run `canary-11w4-mcqa` (`m3jg1410`) |
+
+- **Contamination:** before launch, the mix was checked against every multiple-choice eval task
+  flock registers (305 staged, all `tc_edu` tasks unstaged). There were no native-id matches.
+  The only question-text matches were generic stems such as "What does the man mean?" (DREAM and
+  RACE against `tw_mock_exams_english`), and none of them shared two answer choices or a passage
+  with the eval item.
+- **Run:** job 882592 on 2026-11-29 took 10 min 11 s, including 3 min of compilation and a 4.5 min
+  final evaluation and upload. Steps took 0.30 s, with data wait under 0.2%.
+- **Loss:** 2.52 over the first 10 steps, then about 2.25 from step 200 on.
+
+Bank eval of `canary:canary-11w4-mcqa@1`, with the same command as the main run's at flock
+`428dd9b7`. Every task hash matches the main run's eval.
+
+| Accuracy (%) | MMLU | CMMLU | C-Eval | TMMLU+ | TW exams | Basic skills | Easy QA | Avg |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| canary-11w4 | 35.5 | 30.7 | 29.6 | 26.4 | 28.2 | 75.3 | 56.0 | 40.2 |
+| **canary-11w4-mcqa** | 35.1 | 30.7 | 29.3 | 26.4 | 28.2 | 75.3 | 55.7 | **40.1** |
+
+| Bits per byte | TW text | Paloma | Code | Math | MT-MBPP | Avg |
+| --- | --- | --- | --- | --- | --- | --- |
+| canary-11w4 | 1.034 | 0.865 | 0.498 | 0.521 | 0.455 | 0.674 |
+| **canary-11w4-mcqa** | 1.040 | 0.869 | 0.493 | 0.524 | 0.456 | **0.676** |
+
+Results are in `/work/u4982363/canary/11w4-mcqa/evals/bank-final/results.json`, logged to
+`model-evals` as run `p2xmfg57`.
+
 ## Code changes on this branch
 
 | Commit | Change |
@@ -133,6 +177,8 @@ Two caveats on comparing these numbers:
 | `df57a487` | The W&B run continues when training resumes |
 | `bccfb191` | `train_llama32.py`, env file and sbatch |
 | `fe3302b5` | The sbatch requests all 136 CPUs per node |
+| `78b565be` | `Trainer.train(init_from_checkpoint=...)` |
+| `818cd6e2` | `decay_mcqa.py` and its sbatch |
 
 ## Known issues
 
