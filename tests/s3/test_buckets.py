@@ -211,7 +211,8 @@ def test_deleting_a_bucket(
     )
     release = block_purges(env.flock)
 
-    assert env.api("carol").delete(f"{BUCKETS.format(org='flock')}/{name}").status == 204
+    with env.invalidates("s3_buckets"):
+        assert env.api("carol").delete(f"{BUCKETS.format(org='flock')}/{name}").status == 204
     assert name not in buckets_of(env)
     with pytest.raises(ClientError) as error:
         s3.get_object(Bucket=name, Key="x")
@@ -234,7 +235,7 @@ def test_deleting_a_bucket(
     assert '"objects": 1' in kinds[2]["detail"]
 
     # Now the name is free, and the new bucket starts empty.
-    assert env.api("alice").post(BUCKETS.format(org="flock"), {"name": name}).status == 201
+    env.bucket(user="alice", name=name)
     assert s3.list_objects_v2(Bucket=name).get("Contents", []) == []
 
 

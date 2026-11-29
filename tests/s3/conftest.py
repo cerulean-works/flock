@@ -22,7 +22,7 @@ from botocore.credentials import Credentials
 from botocore.exceptions import ClientError
 
 from tests.app.conftest import Client, Flocks, Postgres, S3Flock, User
-from tests.conftest import S3Server
+from tests.conftest import S3Server, watch_notification
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
@@ -93,9 +93,18 @@ class S3Env:
     def bucket(self, org: str = "flock", user: str = "admin", name: str | None = None) -> str:
         """A new bucket of ``org``, created through the API; returns its name."""
         name = name or self.name()
-        created = self.api(user).post(f"/api/v1/orgs/{org}/buckets", {"name": name})
-        assert created.status == 201, created.body
+        # The proxy may hold the org's buckets from an earlier test; wait until it hears of the
+        # new one, or a request right after this could find no such bucket.
+        with self.invalidates("s3_buckets"):
+            created = self.api(user).post(f"/api/v1/orgs/{org}/buckets", {"name": name})
+            assert created.status == 201, created.body
         return name
+
+    def invalidates(self, table: str) -> AbstractContextManager[None]:
+        """Wait, on leaving the block, until the proxy has dropped its cache for a change to
+        ``table`` made inside it."""
+        proxy = self.flock.proxy
+        return watch_notification(proxy.app.state.proxy.bus, proxy.loop, "s3_invalidate", table)
 
     def upstream_name(self, name: str, org: str = "flock") -> str:
         pk = self.flock.call(self.flock.store.org(org)).pk
@@ -189,13 +198,9 @@ def env(make_module_flock: Flocks, s3_server: S3Server) -> S3Env:
 
 
 @pytest.fixture
-def invalidates(
-    env: S3Env, notification: Callable[..., AbstractContextManager[None]]
-) -> Callable[[str], AbstractContextManager[None]]:
+def invalidates(env: S3Env) -> Callable[[str], AbstractContextManager[None]]:
     """Wait for the proxy to receive the mutation's real database notification."""
-    bus = env.flock.proxy.app.state.proxy._directory.bus
-
-    return lambda table: notification(bus, env.flock.proxy.loop, "s3_invalidate", table)
+    return env.invalidates
 
 
 @pytest.fixture
