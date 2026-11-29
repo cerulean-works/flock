@@ -140,9 +140,7 @@ def shown_suite(cloze: Suite, letters: bool) -> Suite:
             members.append(shown(member, letters))
     suffix = "mc" if letters else "mc_text"
 
-    return Suite(
-        f"{cloze.name}:{suffix}", tuple(members), metric=cloze.metric, scored=cloze.scored
-    )
+    return Suite(f"{cloze.name}:{suffix}", tuple(members), metric=cloze.metric, scored=cloze.scored)
 
 
 # Both forms of MMLU, ARC, CommonsenseQA, TMMLU+ and Belebele's Traditional Chinese set.
