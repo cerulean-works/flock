@@ -1339,8 +1339,10 @@
       "members": [
         "tc_edu",
         "tc_edu:jh",
+        "tc_edu:cap",
         "tc_edu:bpb",
-        "tc_edu:jh:bpb"
+        "tc_edu:jh:bpb",
+        "tc_edu:cap:bpb"
       ],
       "metric": null,
       "scored": false
@@ -1356,6 +1358,28 @@
         "tc_edu_jh_arts",
         "tc_edu_jh_health_and_pe",
         "tc_edu_jh_integrative_activities"
+      ],
+      "metric": "bpb",
+      "scored": true
+    },
+    "tc_edu:cap": {
+      "members": [
+        "tc_edu_jh_chinese",
+        "tc_edu_jh_english",
+        "tc_edu_jh_math",
+        "tc_edu_jh_science",
+        "tc_edu_jh_social"
+      ],
+      "metric": null,
+      "scored": true
+    },
+    "tc_edu:cap:bpb": {
+      "members": [
+        "tc_edu_jh_chinese",
+        "tc_edu_jh_english",
+        "tc_edu_jh_math",
+        "tc_edu_jh_science",
+        "tc_edu_jh_social"
       ],
       "metric": "bpb",
       "scored": true

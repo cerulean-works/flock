@@ -107,8 +107,9 @@ A suite's score is the unweighted mean of its members' scores, as OLMES's `macro
 | `tw_mock_exams:all` | `tw_mock_exams`, `tw_mock_exams:bpb` | unscored | none |
 | `tc_edu` | the 9 `tc_edu_<subject>` tasks | each task's primary metric (`acc_per_char`) | none |
 | `tc_edu:jh` | the 8 junior-high `tc_edu_jh_<subject>` tasks | each task's primary metric (`acc_per_char`) | none |
-| `tc_edu:bpb`, `tc_edu:jh:bpb` | the same tasks | `bpb` | none |
-| `tc_edu:all` | `tc_edu`, `tc_edu:jh`, `tc_edu:bpb`, `tc_edu:jh:bpb` | unscored | none |
+| `tc_edu:cap` | `tc_edu_jh_chinese`, `_english`, `_math`, `_science` and `_social`: the five subjects of the 會考 (CAP), Taiwan's junior-high exit exam, other than its writing test. These are mostly publishers' items on the 會考's subjects, not 會考 papers. | each task's primary metric (`acc_per_char`) | none |
+| `tc_edu:bpb`, `tc_edu:jh:bpb`, `tc_edu:cap:bpb` | the same tasks | `bpb` | none |
+| `tc_edu:all` | `tc_edu`, `tc_edu:jh`, `tc_edu:cap` and their `:bpb` suites | unscored | none |
 | `zh_tw` | `tmmluplus`, `tw_mock_exams` | each member suite's score | none |
 | `zh_tw:bpb` | `tmmluplus:bpb`, `drcd_bpb`, `tw_mock_exams:bpb` | `bpb` | none |
 | `ceval`, `cmmlu` | the benchmark's subject tasks | each task's primary metric (`acc_per_char`) | none |
