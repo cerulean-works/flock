@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | implemented (D238 to D242 shipped in #202, D243 in #203), D244 to D247 pending review |
+| Status | implemented (D238 to D242 shipped in #202, D243 in #203), D244 to D250 pending review |
 | Date | 2026-11-29 |
 | Builds on | [018](018-workspace-panels.md) (the workspace snapshot and its panels), [020](020-zero-downtime-deploys.md) (Traefik in front of the stack) |
 | Amends | the snapshot's wire format (header fields, a section of system x values), the point budget, the Runs and group pages' server-side load, the order and default state of the System section |
@@ -116,6 +116,31 @@ The local disk is much faster than the VM's, so the seconds understate the gain 
 Every `FLOCK_WARM_INTERVAL` seconds (600; the first pass at startup), each API replica builds the snapshots a Runs page opened with its defaults reads (the newest 100 runs with 20 inlined, the pending curves, the system curves) for every project with a run updated in the last `FLOCK_WARM_HOURS` (24). Finished runs' samples come from memory once warm, so a pass costs little; running runs are read each time, which keeps their series in PostgreSQL's memory too. The first pass after a restart reads mostly `series_samples`.
 
 A viewer's own sort, filter or page size isn't warmed, but shares the runs' presence rows, and their samples where the cap matches.
+
+### D248. Sampled curves carry each point's least and greatest value
+
+A curve sampled to 215 of 16,000 points showed every 75th step and nothing between: a loss spike or a NaN burst on another step was gone, and zooming in stretched the same points. Each point of a sampled curve now has an envelope: the least and greatest value of the raw points nearer to it than to its neighbors (`np.fmin`/`fmax.reduceat`, so NaN ones are skipped unless all are).
+
+- They travel in two `f32` sections after the mappings, with one `f64` per series slot saying where its envelope starts (`-1` for a curve sent whole), and the header's `env_len`. Last, so older UIs read the rest as before. Kept samples carry them too (a flag in the kind byte).
+- The chart draws a sampled line's raw values through each point's envelope, as a vertical stroke in its pixel column: what drawing every raw point does. Smoothed lines don't; the faded original does. The y range fits the envelopes, so a spike is never off the chart.
+- A live series halved past 4,096 points keeps the envelope of the points it drops, so spikes in long live runs survive too.
+
+That about triples the y bytes of a sampled curve.
+
+### D249. A zoomed chart reads its range, and a run on its own every point
+
+`/workspace/curves` takes `keys`, `x_min` and `x_max` (on `_step`, or `_runtime` for system metrics), `points=0` for every point (capped at 100,000 per series, sampled with its envelope past that) and `system_points`. These reads skip D245 and D246: no page reads those caps.
+
+- A drag-zoom that holds for 200 ms reads the panel's metrics for the runs it draws, within the range shown, at its width in device pixels (at most 4,000 points). The UI keeps them by panel and draws them in place of the page's points in that range, until the zoom is reset. A zoom on a step metric or relative time is mapped back to steps through each run's mapping; on wall time for system metrics, it isn't read again.
+- The pinned run, or the only one shown, is read at every point, logged and system metrics, and replaces the page's curves. A run read this way halves only past twice what it came with.
+
+Seen on the lab7-sized page of D244: zooming `train/m00` into steps 2,400–2,700 read 14 KB for its 10 plotted runs at 1,142 points; pinning a run read 1.5 MB, all 80 metrics at 5,000 points.
+
+### D250. Panels are read again at 500 points once the page is in
+
+When the page's budget sampled curves coarser than 500 points (D246's 215 on that page), each panel's metrics are read at 500 for every run on the page once the pending and system curves are in: panels on screen first, then every other one, two reads at a time. A finer series replaces the page's; a coarser one, such as a pinned run's full curve, doesn't. The warmer reads these 500-point samples too (D247), so for a warm project they come from memory.
+
+On that page each logged metric's panel is about 527 KB (100 runs × 500 points, with envelopes), so all 80 come to about 42 MB before compression, read in about 2 s locally after the first paint. A page whose budget already gives 500 points reads nothing more.
 
 ### D240. Traefik compresses the UI's responses
 

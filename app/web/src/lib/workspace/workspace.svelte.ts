@@ -11,6 +11,7 @@ import {
 	type XAxis
 } from '#lib/chart/axes.ts';
 import type { ChartStyle } from '#lib/chart/grouping.ts';
+import { withZoomed, type CurveDetail, type ZoomCurves } from '#lib/data/detail.ts';
 import { NO_SMOOTHING, slotOf, type Series, type Smoothing } from '#lib/chart/series.ts';
 import type { ResolvedPathname } from '$app/types';
 import {
@@ -285,6 +286,8 @@ export class Workspace {
 
 	/** Bumped when live updates change a run's metric definitions. */
 	defsVersion = $state(0);
+	/** What reads curves in more detail than the page has (D249, D250), while it's shown. */
+	detail = $state.raw<CurveDetail | null>(null);
 	/**
 	 * A panel or section is being moved, or a section resized: plots don't follow the pointer
 	 * (no crosshair, no hover) until it's let go.
@@ -516,10 +519,16 @@ export class Workspace {
 		return Number.isNaN(a) ? b : Number.isNaN(b) ? a : Math.min(a, b);
 	}
 
-	/** Run `row`'s curve of metric `m` on `axis`, or null when it has none there. */
-	lineSeries(row: number, m: number, axis: XAxis): Series | null {
+	/**
+	 * Run `row`'s curve of metric `m` on `axis`, or null when it has none there. With `zoomed`,
+	 * a zoomed panel's curves (D249), the points read for its range replace the page's there.
+	 */
+	lineSeries(row: number, m: number, axis: XAxis, zoomed?: ZoomCurves | null): Series | null {
 		const page = this.page;
-		const s = page.series[slotOf(page.metricCount, row, m)];
+		const slot = slotOf(page.metricCount, row, m);
+		const part = zoomed?.series.get(slot);
+		let s = page.series[slot];
+		if (part) s = withZoomed(s, part, zoomed!.from, zoomed!.to);
 		if (!s || !axis.map) return s;
 		const map = this.#mapping(row, this.meta.metrics[m].stream, axis.map);
 		if (!map) return null;

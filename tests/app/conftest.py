@@ -273,7 +273,13 @@ class Client:
         axis_meta = np.frombuffer(body, "<f8", len(runs) * len(axes) * 2, pos).reshape(-1, 2)
         pos += axis_meta.size * 8
         axis_values = np.frombuffer(body, "<f8", header["axes_len"], pos)
-        assert pos + header["axes_len"] * 8 == len(body)
+        pos += header["axes_len"] * 8
+        # Sampled curves' envelopes (D248): per slot, where its lo and hi start (-1: none).
+        env_meta = np.frombuffer(body, "<f8", len(runs) * len(metrics), pos)
+        pos += env_meta.size * 8
+        los = np.frombuffer(body, "<f4", header["env_len"], pos)
+        his = np.frombuffer(body, "<f4", header["env_len"], pos + header["env_len"] * 4)
+        assert pos + header["env_len"] * 8 == len(body)
 
         columns = [c["key"] for c in header["columns"]]
         cells: dict[str, list] = {}
@@ -283,6 +289,7 @@ class Client:
             cells[columns[int(col)]] = values
 
         curves: dict[tuple[str, str], tuple[list[float], list[float]]] = {}
+        envelopes: dict[tuple[str, str], tuple[list[float], list[float]]] = {}
         for r, run in enumerate(runs):
             for m, key in enumerate(metrics):
                 y_off, count, raw, x0, dx, x_off = meta[r * len(metrics) + m]
@@ -301,6 +308,12 @@ class Client:
                     x = xs[int(x_off) : int(x_off) + count]
                 y = ys[int(y_off) : int(y_off) + count]
                 curves[(run["id"], key)] = (x.tolist(), y.tolist())
+                env = int(env_meta[r * len(metrics) + m])
+                if env >= 0:
+                    envelopes[(run["id"], key)] = (
+                        los[env : env + count].tolist(),
+                        his[env : env + count].tolist(),
+                    )
         mappings: dict[tuple[str, str], tuple[list[float], list[float]]] = {}
         for r, run in enumerate(runs):
             for a, key in enumerate(axes):
@@ -311,7 +324,13 @@ class Client:
                         axis_values[off : off + count].tolist(),
                         axis_values[off + count : off + 2 * count].tolist(),
                     )
-        return {**header, "cells": cells, "curves": curves, "mappings": mappings}
+        return {
+            **header,
+            "cells": cells,
+            "curves": curves,
+            "envelopes": envelopes,
+            "mappings": mappings,
+        }
 
 
 class EventStream:

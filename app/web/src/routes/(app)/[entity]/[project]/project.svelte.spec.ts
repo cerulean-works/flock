@@ -329,8 +329,10 @@ describe('a run’s menu', () => {
 		await field.fill('warmup');
 		await screen.getByRole('button', { name: 'Create · 1 run' }).click();
 
-		await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
-		const [url, init] = fetch.mock.calls[0];
+		// The page's one run is also read at every point (D249): find the group's request.
+		const made = () => fetch.mock.calls.find(([u]) => /\/acme\/bert\/groups$/.test(String(u)));
+		await vi.waitFor(() => expect(made()).toBeDefined());
+		const [url, init] = made()!;
 		expect(String(url)).toMatch(/\/acme\/bert\/groups$/);
 		expect(init?.method).toBe('POST');
 		expect(JSON.parse(String(init?.body))).toEqual({

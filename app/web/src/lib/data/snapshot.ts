@@ -29,6 +29,8 @@ import type {
  *   f64[runs × axes × 2]          per x-axis mapping (`axes` against `_step`, then
  *                                 `system_axes` against `_runtime`): offset, n
  *   f64[...]                      mapping knots: n x values, then n values
+ *   f64[runs × metrics]           per series: where its envelope starts (-1 = none, D248)
+ *   f32[...] f32[...]             envelopes: every series' lows, then every series' highs
  *
  * The mappings came later: a header without `axes` has none, and every axis but `_step`
  * (`_runtime` for system metrics) is then empty.
@@ -56,6 +58,8 @@ interface Header {
 	pending?: string[];
 	/** Most points per series the logged metrics' curves were sampled to. */
 	points?: number;
+	/** The same for the system metrics' curves. */
+	system_points?: number;
 	/** False: system metrics are named, but their curves are read later (D241). */
 	system_curves?: boolean;
 	/** Length of the f32 x values of system metrics' irregular series (D242). */
@@ -69,6 +73,8 @@ interface Header {
 	axes?: string[];
 	system_axes?: string[];
 	axes_len?: number;
+	/** Length of the sampled curves' envelopes, the last section (D248). */
+	env_len?: number;
 }
 
 const INFO_LABELS: Record<string, string> = {
@@ -282,6 +288,16 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 	const axisValues = axisMeta
 		? new Float64Array(buf, pos + axisMeta.byteLength, header.axes_len!)
 		: null;
+	// Sampled series' envelopes come last (D248); snapshots from before have none.
+	let envMeta: Float64Array | null = null;
+	let envLo = new Float32Array(0);
+	let envHi = envLo;
+	if (header.env_len != null) {
+		const at = pos + (axisMeta?.byteLength ?? 0) + (axisValues?.byteLength ?? 0);
+		envMeta = new Float64Array(buf, at, R * S);
+		envLo = new Float32Array(buf, at + envMeta.byteLength, header.env_len);
+		envHi = new Float32Array(buf, envLo.byteOffset + envLo.byteLength, header.env_len);
+	}
 
 	const num: (Float64Array | null)[] = new Array(C).fill(null);
 	header.numeric.forEach((c, i) => (num[c] = numBlock.subarray(i * R, (i + 1) * R)));
@@ -307,13 +323,16 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 			const base = seriesMeta[o + 3];
 			x = Float64Array.from(stepXs.subarray(xOff, xOff + n), (v) => base + v);
 		} else if (xOff >= 0) x = xs.subarray(xOff, xOff + n);
+		const e = envMeta ? envMeta[i] : -1;
+		const envelope = e >= 0 ? { lo: envLo.subarray(e, e + n), hi: envHi.subarray(e, e + n) } : null;
 		series[r * M + m] = x
-			? new Series(y, x, { raw: seriesMeta[o + 2], x0: 0, dx: 1 })
-			: new Series(y, null, {
-					raw: seriesMeta[o + 2],
-					x0: seriesMeta[o + 3],
-					dx: seriesMeta[o + 4]
-				});
+			? new Series(y, x, { raw: seriesMeta[o + 2], x0: 0, dx: 1 }, envelope)
+			: new Series(
+					y,
+					null,
+					{ raw: seriesMeta[o + 2], x0: seriesMeta[o + 3], dx: seriesMeta[o + 4] },
+					envelope
+				);
 	}
 
 	// Copied: live runs grow them.
@@ -380,6 +399,7 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 			axes,
 			pending: header.pending ?? [],
 			points: header.points ?? 0,
+			systemPoints: header.system_points ?? 0,
 			systemPending: header.system_curves === false && header.system_metrics.length > 0
 		}
 	};

@@ -13,7 +13,7 @@ from app.api.src.api.dashboard import Snapshot
 from app.api.src.core.history import SampledCache
 from app.api.src.core.live import Subscriber, points_message
 from app.api.src.core.metric_defs import parse_metric_defs
-from tests.app.utils import history_rows, system_samples
+from tests.app.utils import history_rows, sample_runtimes, system_samples
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -369,6 +369,86 @@ def test_a_replica_warms_recent_projects_at_startup(
     read = record_histories(restarted, monkeypatch)
     restarted.client().workspace(inline=20)
     assert read == []
+
+
+def spiky(step: int) -> float:
+    """1 everywhere but a spike at step 501, and a dip at step 700."""
+    return 100.0 if step == 501 else -5.0 if step == 700 else 1.0
+
+
+def test_sampled_curves_keep_each_points_least_and_greatest_value(
+    api: Client, flock: FlockServer
+) -> None:
+    api.create_run("p", "r")
+    api.stream("p", "r", history_rows(1000, loss=spiky, flat=float), complete=0)
+    snap = api.workspace(max_points=Snapshot.MIN_POINTS)
+    x, y = snap["curves"][("r", "loss")]
+    assert len(x) == 32 and 501 not in x and 700 not in x  # sampling steps over both
+    lo, hi = snap["envelopes"][("r", "loss")]
+    assert max(hi) == 100 and min(lo) == -5  # the envelope doesn't
+    spike = next(i for i, v in enumerate(hi) if v == 100)
+    assert abs(x[spike] - 501) <= 1000 / 32  # on the point nearest to it
+    assert all(a <= b <= c for a, b, c in zip(lo, y, hi, strict=True))
+    assert hi.count(100) == 1 and lo.count(-5) == 1
+
+    # Kept and read back with their envelopes, as after a restart.
+    flock.call(flock.store.flush())
+    flock.store.sampled = SampledCache()
+    again = api.workspace(max_points=Snapshot.MIN_POINTS)
+    assert again["envelopes"] == snap["envelopes"] and again["curves"] == snap["curves"]
+
+    whole = api.workspace(max_points=1000)  # every point fits: nothing to envelope
+    assert len(whole["curves"][("r", "loss")][0]) == 1000 and whole["envelopes"] == {}
+
+
+def test_curves_of_some_metrics_in_an_x_range_or_at_every_point(
+    api: Client, flock: FlockServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.create_run("p", "r")
+    api.stream(
+        "p",
+        "r",
+        history_rows(1000, loss=spiky, acc=float),
+        events=system_samples(400, {"cpu": float}),
+        complete=0,
+    )
+    path = "workspace/curves"
+    some = api.workspace(path=path, runs="r", keys="loss", points=64)
+    assert some["metrics"] == ["loss"] and len(some["curves"][("r", "loss")][0]) == 64
+
+    # A zoomed chart: the points within the range, at its own cap, no mappings.
+    zoomed = api.workspace(path=path, runs="r", keys="loss", points=64, x_min=480, x_max=520)
+    x, y = zoomed["curves"][("r", "loss")]
+    assert x == list(range(480, 521)) and y[x.index(501)] == 100
+    assert zoomed["axes"] == [] and zoomed["mappings"] == {}
+    wide = api.workspace(path=path, runs="r", keys="loss", points=32, x_min=0, x_max=799)
+    assert len(wide["curves"][("r", "loss")][0]) == 32
+    assert max(wide["envelopes"][("r", "loss")][1]) == 100
+
+    # Every point (one run's chart once focused), and the system metrics' own cap.
+    every = api.workspace(path=path, runs="r", keys="loss", points=0)
+    assert every["curves"][("r", "loss")][0] == list(range(1000))
+    sys_part = api.workspace(
+        path=path, runs="r", history="false", system="true", system_points=0, x_max=100.0
+    )
+    sys_x = sys_part["curves"][("r", "cpu")][0]
+    assert (
+        sys_x
+        and max(sys_x) <= 100
+        and len(sys_x) == sum(1 for t in sample_runtimes(range(400)) if t <= 100)
+    )
+
+    # None of these are kept: they're no page's samples.
+    flock.call(flock.store.flush())
+    kept = flock.call(flock.store.db.fetchval("SELECT count(*) FROM series_samples"))
+    read = record_histories(flock, monkeypatch)
+    api.workspace(path=path, runs="r", keys="loss", points=64, x_min=480, x_max=520)
+    assert read == ["r"]  # read again
+    flock.call(flock.store.flush())
+    assert flock.call(flock.store.db.fetchval("SELECT count(*) FROM series_samples")) == kept
+
+    resp = api.get("/api/v1/projects/flock/p/workspace/curves", runs="r", points=10)
+    assert resp.status == 422
 
 
 def test_sampled_cache_drops_the_least_recently_used_past_its_size() -> None:

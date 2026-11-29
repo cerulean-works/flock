@@ -22,6 +22,8 @@ interface TestSeries {
 	/** A logged metric's whole steps as u32 offsets from `base` (D243), in place of `x`. */
 	stepX?: { base: number; offsets: number[] };
 	regular?: { raw: number; x0: number; dx: number };
+	/** A sampled series' envelope (D248): per point, its rows' least and greatest value. */
+	env?: { lo: number[]; hi: number[] };
 }
 
 /** Builds an FLK2 snapshot exactly as app/api/src/api/dashboard.py lays it out. */
@@ -47,6 +49,17 @@ function encode(opts: {
 	extra?: Record<string, unknown>;
 }): ArrayBuffer {
 	const numericCols = Object.keys(opts.numeric).map(Number);
+	// Servers from before envelopes (D248) send none.
+	const withEnv = opts.series.some((s) => s?.env);
+	const envMeta = opts.series.map(() => -1);
+	const envLo: number[] = [];
+	const envHi: number[] = [];
+	opts.series.forEach((s, i) => {
+		if (!s?.env) return;
+		envMeta[i] = envLo.length;
+		envLo.push(...s.env.lo);
+		envHi.push(...s.env.hi);
+	});
 	const meta: number[] = [];
 	const xs: number[] = [];
 	const ys: number[] = [];
@@ -112,6 +125,7 @@ function encode(opts: {
 			// Servers from before f32 system runtimes (D242) send none.
 			...(opts.series.some((x) => x?.sysX) && { sys_x_len: sysXs.length }),
 			...(opts.series.some((x) => x?.stepX) && { step_x_len: stepXs.length }),
+			...(withEnv && { env_len: envLo.length }),
 			...opts.extra
 		})
 	);
@@ -122,7 +136,9 @@ function encode(opts: {
 		(numericCols.length * R + meta.length + xs.length) * 8 +
 		(stepXs.length + ys.length + sysXs.length) * 4;
 	const axesAt = (yEnd + 7) & ~7;
-	const size = opts.axes ? axesAt + (axisMeta.length + axisValues.length) * 8 : yEnd;
+	const axesEnd = axesAt + (axisMeta.length + axisValues.length) * 8;
+	const envAt = axesEnd;
+	const size = withEnv ? envAt + envMeta.length * 8 + envLo.length * 8 : opts.axes ? axesEnd : yEnd;
 	const buf = new ArrayBuffer(size);
 	const view = new DataView(buf);
 	view.setUint32(0, 0x324b4c46, true);
@@ -144,6 +160,12 @@ function encode(opts: {
 	if (opts.axes) {
 		new Float64Array(buf, axesAt, axisMeta.length).set(axisMeta);
 		new Float64Array(buf, axesAt + axisMeta.length * 8, axisValues.length).set(axisValues);
+	}
+	if (withEnv) {
+		new Float64Array(buf, envAt, envMeta.length).set(envMeta);
+		const lo = envAt + envMeta.length * 8;
+		new Float32Array(buf, lo, envLo.length).set(envLo);
+		new Float32Array(buf, lo + envLo.length * 4, envHi.length).set(envHi);
 	}
 	return buf;
 }
@@ -649,4 +671,48 @@ describe('whole steps as u32 offsets (D243)', () => {
 		expect([...page.series[1]!.x]).toEqual([0.5, 7.25]);
 		expect([...page.series[2]!.x]).toEqual([100, 101.5]);
 	});
+});
+
+describe('envelopes of sampled curves (D248)', () => {
+	const run = { id: 'a', name: 'a', state: 'finished', ordinal: 0, lines: 9, system_lines: 0 };
+	const snap = (axes?: boolean) =>
+		encode({
+			runs: [run],
+			columns: [],
+			metrics: ['loss', 'acc'],
+			numeric: {},
+			text: {},
+			series: [
+				{
+					y: [1, 1, 1],
+					regular: { raw: 9, x0: 0, dx: 1 },
+					env: { lo: [1, 0.5, 1], hi: [1, 40, 1] }
+				},
+				{ y: [2, 3], x: [0, 8] }
+			],
+			...(axes && {
+				axes: {
+					keys: ['_runtime'],
+					system: [],
+					curves: [
+						[
+							[0, 8],
+							[0, 4]
+						]
+					]
+				}
+			})
+		});
+
+	for (const axes of [false, true]) {
+		it(`reads each point's least and greatest row value${axes ? ', after the mappings' : ''}`, () => {
+			const { page } = decodeWorkspace(snap(axes), QUERY);
+			const [loss, acc] = page.series;
+			expect(Array.from(loss!.envelope!.hi)).toEqual([1, 40, 1]);
+			expect(Array.from(loss!.envelope!.lo)).toEqual([1, 0.5, 1]);
+			expect([loss!.min, loss!.max]).toEqual([0.5, 40]); // the chart fits the spike
+			expect(acc!.envelope).toBeNull(); // sent whole
+			if (axes) expect(Array.from(page.axes[0].history.get('_runtime')!.y)).toEqual([0, 4]);
+		});
+	}
 });
