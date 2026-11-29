@@ -23,7 +23,7 @@ concurrency:
 jobs:
   publish:
     name: Build, push and deploy
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -38,8 +38,8 @@ jobs:
             exit 1
           fi
 
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@v3.11.1
+      - name: Setup Blacksmith Builder
+        uses: useblacksmith/setup-docker-builder@v1
 
       - name: Sign in to GHCR
         uses: docker/login-action@v3.5.0
@@ -49,17 +49,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push flock-api
-        uses: docker/build-push-action@v6.18.0
+        uses: useblacksmith/build-push-action@v2
         with:
           context: .
           file: app/api/Dockerfile
           push: true
           tags: ghcr.io/${{ github.repository_owner }}/flock-api:${{ github.sha }}
-          cache-from: type=gha,scope=flock-api
-          cache-to: type=gha,mode=max,scope=flock-api
 
       - name: Build and push flock-ui
-        uses: docker/build-push-action@v6.18.0
+        uses: useblacksmith/build-push-action@v2
         with:
           context: app/web
           push: true
@@ -67,8 +65,6 @@ jobs:
           build-args: |
             FLOCK_WEB_URL=${{ vars.FLOCK_WEB_URL }}
           tags: ghcr.io/${{ github.repository_owner }}/flock-ui:${{ github.sha }}
-          cache-from: type=gha,scope=flock-ui
-          cache-to: type=gha,mode=max,scope=flock-ui
 
       # `main` moves only once both images are pushed, so the stack never pulls an API and a
       # dashboard from different commits.
