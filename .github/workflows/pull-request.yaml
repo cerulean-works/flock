@@ -15,7 +15,7 @@ concurrency:
 jobs:
   Lint:
     name: Lint, Format and Type Check
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-8vcpu-ubuntu-2604
 
     steps:
       - uses: actions/checkout@v7.0.1
