@@ -141,9 +141,12 @@ export function computeDomain(lines: readonly PlotSeries[], opts: DomainOptions)
 			if (!s.n) continue;
 			const [i0, i1] = opts.zoom ? inside(s, x0, x1) : [0, s.n - 1];
 			const raw = s.y;
-			// Fit what is drawn: the smoothed line and the faded original, and a band.
+			// Fit what is drawn: the smoothed line and the faded original, a band, and the
+			// original's envelope (D248).
 			const drawn = values.buffer === raw.buffer ? [raw] : [raw, values];
 			if (band) drawn.push(band.lo, band.hi);
+			const env = s.envelope;
+			if (env) drawn.push(env.lo, env.hi);
 			for (const ys of drawn) {
 				const n = Math.min(s.n, ys.length);
 				const at = (i: number) => (opts.log ? (ys[i] > 0 ? Math.log10(ys[i]) : NaN) : ys[i]);
@@ -235,6 +238,13 @@ function trace(
 	const sx = w / (d.x1 - d.x0);
 	const sy = h / (d.y1 - d.y0);
 	const [i0, i1] = window(series, d.x0, d.x1, zoomed);
+	// The raw line of a sampled series also spans each point's envelope (D248), as the rows it
+	// stands for would, drawn: smoothed values have none.
+	const env = values.buffer === series.y.buffer ? series.envelope : null;
+	const toY = (v: number) => {
+		const u = d.log ? (v > 0 ? Math.log10(v) : NaN) : v;
+		return Number.isFinite(u) ? h - (u - d.y0) * sy : NaN;
+	};
 
 	if (n === 1) {
 		const v = d.log ? Math.log10(values[0]) : values[0];
@@ -260,9 +270,18 @@ function trace(
 		const X = (xs[i] - d.x0) * sx;
 		const Y = h - (v - d.y0) * sy;
 		const c = Math.floor(X * dpr);
+		// Top and bottom of what this point stands for: its envelope, else itself.
+		let top = Y;
+		let bottom = Y;
+		if (env) {
+			const a = toY(env.hi[i]);
+			const b = toY(env.lo[i]);
+			if (a < top) top = a;
+			if (b > bottom) bottom = b;
+		}
 		if (pen && c === col) {
-			if (Y < colMin) colMin = Y;
-			if (Y > colMax) colMax = Y;
+			if (top < colMin) colMin = top;
+			if (bottom > colMax) colMax = bottom;
 			lastY = Y;
 			continue;
 		}
@@ -276,7 +295,16 @@ function trace(
 		else ctx.moveTo(X, Y);
 		pen = true;
 		col = c;
-		colMin = colMax = lastY = Y;
+		colMin = top;
+		colMax = bottom;
+		lastY = Y;
+	}
+	// The last column's extremes, which no next column draws.
+	if (pen && colMax - colMin > 0.5) {
+		const cx = col / dpr;
+		ctx.lineTo(cx, colMin);
+		ctx.lineTo(cx, colMax);
+		ctx.lineTo(cx, lastY);
 	}
 }
 

@@ -8,21 +8,49 @@ import { readFilters, writeFilters } from './filters.ts';
 
 export const DEFAULT_SORT = 'created_at';
 export const DEFAULT_ORDER: SortOrder = 'desc';
-/** Runs per table page, unless the URL picks another of `PAGE_SIZES`. */
-export const PAGE_SIZE = 100;
+/** Runs per table page, unless the URL or the size last picked says another of `PAGE_SIZES`. */
+export const PAGE_SIZE = 50;
 /** The page sizes offered; Flock serves at most 500 runs per snapshot. */
 export const PAGE_SIZES = [25, 50, 100, 250, 500] as const;
 
+const isPageSize = (n: number) => (PAGE_SIZES as readonly number[]).includes(n);
+
+/** Holds the page size last picked, on any project, so the server reads pages at it too. */
+export const SIZE_COOKIE = 'flock_page_size';
+
+/** The page size a `SIZE_COOKIE` holds: `PAGE_SIZE` unless it says another offered one. */
+export const cookieSize = (value: string | undefined): number =>
+	isPageSize(Number(value)) ? Number(value) : PAGE_SIZE;
+
+/** The size last picked in this tab; until then the layout's, read from the cookie. */
+let pickedSize: number | null = null;
+
 /**
- * Run-page query from URL search params. Only `page`, `sort`, `order`, `size`, `q` (the search)
- * and `filters` affect data.
+ * Runs per page when the URL doesn't say: the size picked last, on any project. In the browser
+ * the cookie's size is kept from the first call on, so links leave out exactly that size.
  */
-export function readRunQuery(params: URLSearchParams): RunQuery {
+export function lastSize(fromCookie: number): number {
+	if (pickedSize == null && typeof document !== 'undefined') pickedSize = fromCookie;
+	return pickedSize ?? fromCookie;
+}
+
+/** Keep `size` for every project's pages, in this browser. */
+export function rememberSize(size: number) {
+	if (!isPageSize(size)) return;
+	pickedSize = size;
+	document.cookie = `${SIZE_COOKIE}=${size}; path=/; max-age=31536000; samesite=lax`;
+}
+
+/**
+ * Run-page query from URL search params, at `size` runs per page unless they say another.
+ * Only `page`, `sort`, `order`, `size`, `q` (the search) and `filters` affect data.
+ */
+export function readRunQuery(params: URLSearchParams, size = PAGE_SIZE): RunQuery {
 	const page = Math.max(1, Math.floor(Number(params.get('page')) || 1));
 	const sort = params.get('sort') || DEFAULT_SORT;
 	const order: SortOrder = params.get('order') === 'asc' ? 'asc' : 'desc';
 	const asked = Number(params.get('size'));
-	const size = (PAGE_SIZES as readonly number[]).includes(asked) ? asked : PAGE_SIZE;
+	if (isPageSize(asked)) size = asked;
 	const search = params.get('q')?.trim() ?? '';
 	return { page, sort, order, size, search, filters: readFilters(params.get('filters')) };
 }
@@ -51,7 +79,9 @@ export function applyRunQuery(params: URLSearchParams, q: RunQuery) {
 		params.set('sort', q.sort);
 		params.set('order', q.order);
 	}
-	if (q.size === PAGE_SIZE) params.delete('size');
+	// Short URLs at the size picked last; the size goes in once it's another (a link shared
+	// opens at that one).
+	if (q.size === lastSize(PAGE_SIZE)) params.delete('size');
 	else params.set('size', String(q.size));
 	if (q.search) params.set('q', q.search);
 	else params.delete('q');

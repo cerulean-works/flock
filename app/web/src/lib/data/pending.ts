@@ -10,9 +10,15 @@ import { decodeWorkspace } from './snapshot.ts';
  * D239), then, once those are in, every run's system metrics, which no snapshot carries (D241).
  * Curves are matched by run ID and metric key, and each metric that got some is bumped once, so
  * only its panels repaint. Points a run logged live before its curves arrived stay, after the
- * fetched ones. Returns a function that drops answers still on their way.
+ * fetched ones. `done` is called once they're all in. Returns a function that drops answers
+ * still on their way.
  */
-export function fillPendingCurves(ws: Workspace, meta: ProjectMeta, page: RunPage): () => void {
+export function fillPendingCurves(
+	ws: Workspace,
+	meta: ProjectMeta,
+	page: RunPage,
+	done?: () => void
+): () => void {
 	const controller = new AbortController();
 	const read = async (params: Record<string, string>) => {
 		const search = new URLSearchParams(params);
@@ -38,6 +44,7 @@ export function fillPendingCurves(ws: Workspace, meta: ProjectMeta, page: RunPag
 			if (!(await read({ runs, system: 'true', history: 'false' }))) return;
 			page.systemPending = false;
 		}
+		done?.();
 	})().catch((err: unknown) => {
 		// The page keeps the curves it has; shown again, it asks again.
 		if (!controller.signal.aborted) console.error('Reading the rest of the curves failed', err);

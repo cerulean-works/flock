@@ -24,7 +24,7 @@ from app.api.src.core.feed import Feed
 from app.api.src.core.files import file_store
 from app.api.src.core.forks import Forks
 from app.api.src.core.hf_imports import HFImports
-from app.api.src.core.history import History, Series, write_chunks
+from app.api.src.core.history import History, SampledCache, Series, write_chunks
 from app.api.src.core.imports import Imports
 from app.api.src.core.live import Hub
 from app.api.src.core.metric_defs import parse_metric_defs
@@ -380,6 +380,7 @@ class Store:
         self._files_swept = -float("inf")  # when orphaned run files were last looked for
         self.draining = False
         self.live = Hub()
+        self.sampled = SampledCache(settings.sampled_cache_mb << 20)  # D245
         self.relay = live.Relay(self.live, None)
         self.secret = b""
         # Notifications from every replica (D79): created first, as the parts below listen.
@@ -2239,6 +2240,88 @@ class Store:
         WHERE run_pk = ANY($1) AND stream = $2 AND key = ANY($3)
         ORDER BY run_pk, key, first_line
     """
+
+    async def series_present(
+        self, runs: Sequence[Run], keys: Iterable[str] | None, stream: str = "history"
+    ) -> list[set[str]]:
+        """Which of ``keys`` (every series when None) each run has points of in ``stream``,
+        from the chunks' row counts alone: their data isn't read (D244)."""
+        found: dict[int, set[str]] = {run.pk: set() for run in runs}
+        for run_pk, key in await self.db.fetch(
+            "SELECT DISTINCT run_pk, key FROM series_chunks WHERE run_pk = ANY($1) "
+            "AND stream = $2 AND ($3::text[] IS NULL OR key = ANY($3)) AND n > 0",
+            list(found),
+            stream,
+            None if keys is None else list(dict.fromkeys(keys)),
+        ):
+            found[run_pk].add(key)
+        return [found[run.pk] for run in runs]
+
+    async def samples(
+        self,
+        runs: Sequence[Run],
+        streams: Sequence[str],
+        caps: Iterable[int],
+        kinds: Sequence[str] = ("c", "m"),
+    ) -> list[tuple[int, str, str, str, int, int, bytes]]:
+        """The kept samples (``series_samples``, D246) of ``runs`` in ``streams`` at ``caps``:
+        ``(run_pk, stream, kind, key, cap, lines, data)``."""
+        records = await self.db.fetch(
+            "SELECT run_pk, stream, kind, key, cap, lines, data FROM series_samples "
+            "WHERE run_pk = ANY($1) AND stream = ANY($2) AND cap = ANY($3) AND kind = ANY($4)",
+            [run.pk for run in runs],
+            list(streams),
+            sorted(set(caps)),
+            list(kinds),
+        )
+        return [tuple(record) for record in records]
+
+    async def keep_samples(
+        self, rows: Sequence[tuple[int, str, str, str, int, int, bytes]]
+    ) -> None:
+        """Keep samples, ``(run_pk, stream, kind, key, cap, lines, data)``, replacing those of
+        another line count (D246). A run deleted meanwhile is skipped."""
+        if not rows:
+            return
+        columns = list(zip(*rows, strict=True))
+        await self.db.execute(
+            """
+            INSERT INTO series_samples (run_pk, stream, kind, key, cap, lines, data)
+            SELECT t.* FROM unnest($1::bigint[], $2::text[], $3::text[], $4::text[], $5::int[],
+                                   $6::int[], $7::bytea[])
+                AS t(run_pk, stream, kind, key, cap, lines, data)
+            WHERE EXISTS (SELECT 1 FROM runs WHERE pk = t.run_pk)
+            ON CONFLICT (run_pk, stream, cap, kind, key)
+            DO UPDATE SET lines = excluded.lines, data = excluded.data
+            """,
+            *(list(column) for column in columns),
+        )
+
+    def keep_samples_later(
+        self, rows: Sequence[tuple[int, str, str, str, int, int, bytes]]
+    ) -> None:
+        """``keep_samples`` after the response: a page waits for nothing it doesn't show."""
+        if rows:
+            self._background(self._keep_samples_logged(rows))
+
+    async def _keep_samples_logged(
+        self, rows: Sequence[tuple[int, str, str, str, int, int, bytes]]
+    ) -> None:
+        try:
+            await self.keep_samples(rows)
+        except Exception:
+            log.exception("keeping %d sampled series failed", len(rows))
+
+    async def recent_projects(self, hours: float) -> list[Project]:
+        """The projects with a run updated in the last ``hours``."""
+        records = await self.db.fetch(
+            f"SELECT {PROJECT_COLUMNS} FROM projects p JOIN orgs o ON o.pk = p.org_pk "
+            "WHERE o.deleted_at IS NULL AND p.deleted_at IS NULL AND EXISTS ("
+            "SELECT 1 FROM runs r WHERE r.project_pk = p.pk AND r.deleted_at IS NULL "
+            "AND r.updated_at > now() - make_interval(secs => $1)) ORDER BY p.pk",
+            hours * 3600,
+        )
+        return [Project.load(record) for record in records]
 
     async def histories(
         self, runs: Sequence[Run], keys: Iterable[str] | None = None, stream: str = "history"

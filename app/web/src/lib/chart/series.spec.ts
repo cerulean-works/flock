@@ -275,3 +275,39 @@ describe('smoothing methods', () => {
 		expect(smooths({ type: 'gaussian', param: 0.1 })).toBe(true);
 	});
 });
+
+describe('envelopes (D248)', () => {
+	it('gives points logged live their own value as their envelope', () => {
+		const s = new Series(
+			new Float32Array([1, 2]),
+			null,
+			{ x0: 0, dx: 10, raw: 3 },
+			{
+				lo: new Float32Array([0, 2]),
+				hi: new Float32Array([5, 2])
+			}
+		);
+		s.append([30, 40], [7, null]);
+		expect(Array.from(s.envelope!.lo)).toEqual([0, 2, 7, NaN]);
+		expect(Array.from(s.envelope!.hi)).toEqual([5, 2, 7, NaN]);
+		expect([s.min, s.max]).toEqual([0, 7]);
+	});
+
+	it('keeps a spike when halving a long live series', () => {
+		const s = new Series(new Float32Array(0), new Float64Array(0));
+		const n = Series.MAX_POINTS + 1;
+		const steps = Array.from({ length: n }, (_, i) => i);
+		// The spike is on an odd step, which halving drops.
+		const values = steps.map((i) => (i === 1001 ? 99 : i === 2001 ? -9 : 1));
+		s.append(steps, values);
+		expect(s.n).toBeLessThan(n);
+		expect(Array.from(s.y)).not.toContain(99);
+		const env = s.envelope!;
+		expect(Math.max(...env.hi)).toBe(99);
+		expect(Math.min(...env.lo)).toBe(-9);
+		expect(s.max).toBe(99);
+		// On the point kept before it, step 1000.
+		expect(env.hi[s.indexNear(1000)]).toBe(99);
+		expect(s.stepAt(s.indexNear(1000))).toBe(1000);
+	});
+});

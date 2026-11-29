@@ -1,5 +1,6 @@
+from collections import OrderedDict
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 import numpy as np
 
@@ -229,3 +230,44 @@ async def write_chunks(
         [series[key].n for key in keys],
         [series[key].encode(first_line) for key in keys],
     )
+
+
+class SampledCache:
+    """Finished runs' curves as snapshots send them, sampled, so a page shown again needn't
+    read their series (D245).
+
+    Keys name a run's stream at a line count, a series, its x axis and its point cap: series
+    only grow (D78) and run pks aren't reused, so an entry never goes stale; a resumed run
+    logs more lines and gets new ones. Least recently used entries go past ``max_bytes``.
+    """
+
+    def __init__(self, max_bytes: int = 256 << 20) -> None:
+        self.max_bytes = max_bytes
+        self.bytes = 0
+        self._entries: OrderedDict[tuple, tuple[Any, int]] = OrderedDict()
+
+    MISSING: ClassVar[object] = object()
+
+    def get(self, key: tuple) -> Any:
+        """The value kept at ``key`` (None counts: a series with no plottable points), or
+        ``MISSING``."""
+        entry = self._entries.get(key)
+        if entry is None:
+            return self.MISSING
+        self._entries.move_to_end(key)
+        return entry[0]
+
+    def put(self, key: tuple, value: Any, size: int) -> None:
+        if size > self.max_bytes:
+            return
+        old = self._entries.pop(key, None)
+        if old is not None:
+            self.bytes -= old[1]
+        self._entries[key] = (value, size)
+        self.bytes += size
+        while self.bytes > self.max_bytes:
+            _, (_, gone) = self._entries.popitem(last=False)
+            self.bytes -= gone
+
+    def __len__(self) -> int:
+        return len(self._entries)

@@ -37,9 +37,12 @@ f32[sys_x_len]           x values of the system metrics' curves that aren't even
                          step_x_len + y_len + sys_x_len is odd
 f64[runs × axes × 2]     two numbers describing each x-axis mapping
 f64[axes_len]            the mappings' knots
+f64[runs × series]       where each curve's envelope starts, or -1 for none
+f32[env_len]             every envelope's lows
+f32[env_len]             every envelope's highs
 ```
 
-Every section starts at a multiple of 8 bytes, so you can read each one as a typed array without copying. The last two sections came later than the others: a header without `axes` has neither, and older clients can ignore them.
+Every section starts at a multiple of 8 bytes, so you can read each one as a typed array without copying. The mapping sections came later than the others: a header without `axes` has neither, and older clients can ignore them. The envelope sections came last of all: a header without `env_len` has none.
 
 ### Header[[header]]
 
@@ -66,6 +69,7 @@ Every section starts at a multiple of 8 bytes, so you can read each one as a typ
 | `axes` | The keys of the x-axis mappings against `_step`: `_runtime`, `_timestamp`, then every step metric the page's runs define, sorted. See [X-axis mappings](#x-axis-mappings). |
 | `system_axes` | The keys of the mappings against `_runtime`: `["_timestamp"]` with `system=true`, else an empty list. |
 | `axes_len` | The length of the knots section, in values. |
+| `env_len` | The length of each of the two envelope sections, in values. See [Envelopes](#envelopes). |
 
 Each entry of `runs` has:
 
@@ -118,6 +122,12 @@ The formula uses integer division only, so a client computes the same indices as
 
 Values that overflow `f32` are encoded as signed infinity in the snapshot. The [history API](queries#curves) returns the original finite values.
 
+### Envelopes[[envelopes]]
+
+A sampled curve leaves out most of the points the run logged, and with them any spike between two samples. So each sampled curve also has an envelope: for each of its points, the lowest and highest value among the raw points it stands for. Those are the raw points nearer to its index `k_i` than to its neighbors', so every raw point counts toward exactly one envelope point. Raw points that are NaN are skipped, unless they all are.
+
+Curve slot `m` of run `r` has its envelope at the number at position `r × slots + m` of the envelope section: where its `n` lows start in the lows section, and its `n` highs at the same place in the highs section. It's `-1` for a curve sent whole, whose points stand for themselves. To draw a sampled curve as its raw points would look, span each point's envelope in its pixel column.
+
 ### Metric definitions[[metric-definitions]]
 
 A run's `metric_defs` are what its `run.define_metric` calls said about plotting, in the SDK's order. Each is an object with:
@@ -151,18 +161,29 @@ The stream sends the points of `_runtime` and `_timestamp` too, so mappings can 
 
 ### Point budget[[point-budget]]
 
-A snapshot aims at 2,000,000 points in total for the logged metrics, shared between their curves and mappings. The cap per curve, in the header's `points`, is the smaller of `max_points` and 2,000,000 divided by the number of those curves and mappings that have data, but never fewer than 32. The system metrics have a budget of their own, worked out the same way and capped at 150 points per curve, in `system_points`. Curves with fewer points than the cap are sent whole.
+A snapshot aims at 2,000,000 points in total for the logged metrics, shared between their curves and mappings. The cap per curve, in the header's `points`, is `max_points` if 2,000,000 divided by the number of those curves and mappings that have data allows that many. Otherwise it's that share rounded down to the nearest step of a fixed ladder, about 19% apart from 32 up (32, 38, 45, 54, 64, …, 181, 215, 256, …), and never fewer than 32. The steps keep the cap, and the server's cached samples, the same when a page gains or loses a few runs. The system metrics have a budget of their own, worked out the same way and capped at 150 points per curve, in `system_points`. Curves with fewer points than the cap are sent whole.
 
 ### Curves of some runs[[curves-of-some-runs]]
 
 `GET /workspace/curves?runs={id},{id}…&points={n}` returns the curves and mappings of the named runs of the project, laid out as a snapshot with no table columns. Pass the `points` of the snapshot whose `pending` runs you're reading, so both are sampled alike. With `system=true&history=false` it returns only the runs' system metrics, the curves a snapshot read with `system_curves=false` left out. Its own `metrics` list only what these runs logged, so match curves to a snapshot's slots by name, not by index. IDs of runs the project doesn't have are skipped; up to 500 are read.
 
+These parameters read a chart in more detail:
+
+| Parameter | Meaning |
+|---|---|
+| `keys` | Comma-separated metric names: only these metrics' curves. |
+| `points` | The logged metrics' cap per curve, from 32 to 10,000, or `0` for every point. A curve read at every point still stops at 100,000 points, sampled with its envelope. |
+| `system_points` | The same for the system metrics' curves. |
+| `x_min`, `x_max` | Only the points within this range of x, inclusive: `_step` for logged metrics, `_runtime` for system metrics. Sampling, `N` and the envelope count those points only. The response then has no mappings: use those of the snapshot. |
+
+For a zoomed chart, pass its metrics, the range it shows and about its width in pixels as `points`. For one run on its own, pass `points=0`.
+
 ### Decoding a snapshot[[decoding-a-snapshot]]
 
-This TypeScript function decodes a snapshot into its header, its table cells by column, its curves by run and metric, and its x-axis mappings by run and key:
+This TypeScript function decodes a snapshot into its header, its table cells by column, its curves (with their envelopes) by run and metric, and its x-axis mappings by run and key:
 
 ```ts
-type Curve = { x: Float64Array; y: Float32Array };
+type Curve = { x: Float64Array; y: Float32Array; lo?: Float32Array; hi?: Float32Array };
 
 export function decodeSnapshot(buffer: ArrayBuffer) {
   const view = new DataView(buffer);
@@ -197,6 +218,12 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
   const axisMeta = new Float64Array(buffer, pos, header.axes ? nRuns * axes.length * 2 : 0);
   pos += axisMeta.byteLength;
   const knots = new Float64Array(buffer, pos, header.axes_len ?? 0);
+  pos += knots.byteLength;
+  // Per (run, series): where its envelope starts, or -1. Snapshots without `env_len` have none.
+  const envMeta = new Float64Array(buffer, pos, header.env_len != null ? nRuns * metrics.length : 0);
+  pos += envMeta.byteLength;
+  const lows = new Float32Array(buffer, pos, header.env_len ?? 0);
+  const highs = new Float32Array(buffer, pos + lows.byteLength, header.env_len ?? 0);
 
   const cells = new Map<string, unknown[]>();
   header.numeric.forEach((column: number, i: number) => {
@@ -228,7 +255,13 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
           x[i] = x0 + dx * k;
         }
       }
-      curves.set(`${run.id}/${metric}`, { x, y: ys.subarray(yOffset, yOffset + n) });
+      const curve: Curve = { x, y: ys.subarray(yOffset, yOffset + n) };
+      const env = envMeta.length ? envMeta[r * metrics.length + m] : -1;
+      if (env >= 0) {
+        curve.lo = lows.subarray(env, env + n);
+        curve.hi = highs.subarray(env, env + n);
+      }
+      curves.set(`${run.id}/${metric}`, curve);
     });
   });
 

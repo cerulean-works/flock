@@ -1,7 +1,7 @@
 import { error, isHttpError, redirect } from '@sveltejs/kit';
 import { loadRunPage } from '#lib/data/cache.ts';
 import { GROUPS, groupsApi, loadCall, type GroupColumn, type GroupDetail } from '#lib/groups.ts';
-import { loginHref, readRunQuery } from '#lib/workspace/url.ts';
+import { lastSize, loginHref, readRunQuery } from '#lib/workspace/url.ts';
 import type { PageLoad } from './$types';
 
 /**
@@ -28,11 +28,11 @@ export const load: PageLoad = async ({ fetch, params, url, parent, depends }) =>
 	)
 		.then((r) => (Array.isArray(r.keys) ? r.keys.filter((k) => typeof k === 'string') : null))
 		.catch(() => null);
+	// At the page size picked last, on any project, unless the URL says another.
+	const query = readRunQuery(url.searchParams, lastSize((await parent()).shell.pageSize));
 	const [group, { meta, page }, columns] = await Promise.all([
 		loadCall<GroupDetail>(fetch, groupsApi(params.entity, params.project, op)).catch(signIn),
-		loadRunPage(fetch, params.entity, params.project, readRunQuery(url.searchParams), id).catch(
-			signIn
-		),
+		loadRunPage(fetch, params.entity, params.project, query, id).catch(signIn),
 		loadCall<{ columns: GroupColumn[] }>(
 			fetch,
 			groupsApi(params.entity, params.project, `${op}/columns`)

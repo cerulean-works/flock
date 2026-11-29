@@ -137,6 +137,8 @@ reference:
       title: Permissions
     - local: app/logging-behavior
       title: Logging behavior
+    - local: app/point-sampling
+      title: Point sampling in charts
     - local: app/run-management
       title: Project and run mutation rules
     - local: app/wandb-compatibility

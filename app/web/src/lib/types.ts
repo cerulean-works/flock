@@ -1323,6 +1323,8 @@ export interface RunPage {
 	pending?: string[];
 	/** Most points per series the curves were sampled to, so pending ones match. */
 	points?: number;
+	/** The same for system metrics' curves. */
+	systemPoints?: number;
 	/** System metrics are named, but their curves are still to be read (D241). */
 	systemPending?: boolean;
 }

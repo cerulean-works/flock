@@ -2,7 +2,7 @@ import { isHttpError, redirect } from '@sveltejs/kit';
 import { browser } from '$app/env';
 import { loadRunPage } from '#lib/data/cache.ts';
 import { rememberFilters } from '#lib/workspace/remembered.ts';
-import { applyRunQuery, loginHref, readRunQuery } from '#lib/workspace/url.ts';
+import { applyRunQuery, lastSize, loginHref, readRunQuery } from '#lib/workspace/url.ts';
 import type { PageLoad } from './$types';
 
 // One request per page: Flock snapshot carries the column schema, the runs and their
@@ -21,7 +21,8 @@ export const load: PageLoad = async ({ fetch, params, url, parent }) => {
 			redirect(307, `${url.pathname}?${search}`);
 		}
 	}
-	const query = readRunQuery(url.searchParams);
+	// At the page size picked last, on any project, unless the URL says another.
+	const query = readRunQuery(url.searchParams, lastSize((await parent()).shell.pageSize));
 	const { meta, page } = await loadRunPage(fetch, params.entity, params.project, query).catch(
 		async (err: unknown) => {
 			// The session ended since the page was opened: sign in, then come back here. Signed

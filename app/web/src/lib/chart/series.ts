@@ -10,6 +10,12 @@ export class Series {
 	n: number;
 	/** Values; capacity may exceed `n`. */
 	private ys: Float32Array;
+	/**
+	 * Per point, the least and greatest value of the history rows it stands for (D248), when
+	 * the line was sampled or halved; same capacity as `ys`.
+	 */
+	private los: Float32Array | null;
+	private his: Float32Array | null;
 	private xs: Float64Array | null;
 	private readonly x0: number;
 	private readonly dx: number;
@@ -27,15 +33,21 @@ export class Series {
 
 	/** Live series are halved when they grow past this, so memory and draw cost stay bounded. */
 	static MAX_POINTS = 4096;
+	/** This one's limit: twice what it came with, for a line read at every point (D249). */
+	private readonly limit: number;
 
 	constructor(
 		y: Float32Array,
 		x: Float64Array | null,
-		regular: { x0: number; dx: number; raw: number } = { x0: 0, dx: 1, raw: y.length }
+		regular: { x0: number; dx: number; raw: number } = { x0: 0, dx: 1, raw: y.length },
+		envelope: Envelope | null = null
 	) {
 		this.n = y.length;
 		this.ys = y;
 		this.xs = x;
+		this.los = envelope?.lo ?? null;
+		this.his = envelope?.hi ?? null;
+		this.limit = Math.max(Series.MAX_POINTS, 2 * y.length);
 		this.x0 = regular.x0;
 		this.dx = regular.dx;
 		this.raw = regular.raw;
@@ -46,6 +58,12 @@ export class Series {
 	/** Values, as a view of the first `n`. */
 	get y(): Float32Array {
 		return this.ys.subarray(0, this.n);
+	}
+
+	/** Each point's least and greatest row value, as views of the first `n`, if it has them. */
+	get envelope(): Envelope | null {
+		if (!this.los || !this.his) return null;
+		return { lo: this.los.subarray(0, this.n), hi: this.his.subarray(0, this.n) };
 	}
 
 	/** Steps, as a view of the first `n`. */
@@ -121,32 +139,52 @@ export class Series {
 			buf.set(xs);
 			this.ys = ny;
 			this.xs = buf;
+			if (this.los && this.his) {
+				const [lo, hi] = [new Float32Array(cap), new Float32Array(cap)];
+				lo.set(this.los.subarray(0, this.n));
+				hi.set(this.his.subarray(0, this.n));
+				[this.los, this.his] = [lo, hi];
+			}
 		}
 		const from = this.n;
 		for (let i = 0; i < count; i++) {
 			buf[from + i] = steps[start + i];
 			this.ys[from + i] = values[start + i] ?? NaN;
+			// A point logged live stands for its own row.
+			if (this.los && this.his) this.los[from + i] = this.his[from + i] = this.ys[from + i];
 		}
 		this.n = need;
 		this.rows += count;
 		this.extent(from);
-		if (this.n > Series.MAX_POINTS) this.halve();
+		if (this.n > this.limit) this.halve();
 		this.version++;
 		return true;
 	}
 
-	/** Keep every other point (and always the newest), refreshing the extent. */
+	/**
+	 * Keep every other point (and always the newest), refreshing the extent. Each kept point's
+	 * envelope takes in the one dropped after it, so a spike outlives the halving (D248).
+	 */
 	private halve() {
 		const xs = this.xs!;
 		const ys = this.ys;
+		if (!this.los || !this.his) {
+			this.los = Float32Array.from(ys);
+			this.his = Float32Array.from(ys);
+		}
+		const [lo, hi] = [this.los, this.his];
 		let j = 0;
 		for (let i = 0; i < this.n; i += 2, j++) {
 			xs[j] = xs[i];
 			ys[j] = ys[i];
+			lo[j] = i + 1 < this.n ? least(lo[i], lo[i + 1]) : lo[i];
+			hi[j] = i + 1 < this.n ? greatest(hi[i], hi[i + 1]) : hi[i];
 		}
 		if ((this.n - 1) % 2) {
 			xs[j] = xs[this.n - 1];
 			ys[j] = ys[this.n - 1];
+			lo[j] = lo[this.n - 1];
+			hi[j] = hi[this.n - 1];
 			j++;
 		}
 		this.n = j;
@@ -156,16 +194,30 @@ export class Series {
 	}
 
 	private extent(from: number) {
-		const ys = this.ys;
-		for (let i = from; i < this.n; i++) {
-			const v = ys[i];
-			// One inf (a perplexity past float32's range) would leave no finite domain to draw in.
-			if (!Number.isFinite(v)) continue;
-			if (v < this.min) this.min = v;
-			if (v > this.max) this.max = v;
+		// The envelope reaches past the points, and the chart fits it.
+		for (const ys of this.los && this.his ? [this.ys, this.los, this.his] : [this.ys]) {
+			for (let i = from; i < this.n; i++) {
+				const v = ys[i];
+				// One inf (a perplexity past float32's range) would leave no finite domain to draw in.
+				if (!Number.isFinite(v)) continue;
+				if (v < this.min) this.min = v;
+				if (v > this.max) this.max = v;
+			}
 		}
 	}
 }
+
+/** A sampled line's envelope (D248): per point, the least and greatest row value. */
+export interface Envelope {
+	lo: Float32Array;
+	hi: Float32Array;
+}
+
+/** The lesser of two values, skipping a NaN (a gap) unless both are. */
+const least = (a: number, b: number) =>
+	Number.isNaN(a) ? b : Number.isNaN(b) ? a : Math.min(a, b);
+const greatest = (a: number, b: number) =>
+	Number.isNaN(a) ? b : Number.isNaN(b) ? a : Math.max(a, b);
 
 /** Pixels from the cursor within which a point past a line's ends (or a lone one) reads out. */
 export const SNAP_PX = 8;
