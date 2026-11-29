@@ -186,7 +186,8 @@ class Snapshot:
         xs: list[np.ndarray] = []
         ys: list[np.ndarray] = []
         sys_xs: list[np.ndarray] = []
-        x_len = y_len = sys_x_len = 0
+        step_xs: list[np.ndarray] = []
+        x_len = y_len = sys_x_len = step_x_len = 0
         # Per logged metric, the page's runs with points of it, counted for every run: the
         # page hides a metric none has and orders panels by them, curves sent or not.
         metric_runs = [0] * len(keys)
@@ -226,9 +227,19 @@ class Snapshot:
                     sys_xs.append((sampled - base).astype("<f4"))
                     sys_x_len += len(idx)
                 else:
-                    slot[5] = x_len
-                    xs.append(x[idx])
-                    x_len += len(idx)
+                    sampled = x[idx]
+                    base = sampled[0] if len(sampled) else 0.0
+                    span = sampled - base
+                    if np.all(span == np.floor(span)) and (not len(span) or span[-1] < 2**32):
+                        # Whole steps, as u32 offsets from the first: half the bytes of f64,
+                        # and exact (D243). `dx` = 1 says so; 0 (f64 x values) otherwise.
+                        slot[3], slot[4], slot[5] = base, 1, step_x_len
+                        step_xs.append(span.astype("<u4"))
+                        step_x_len += len(idx)
+                    else:
+                        slot[5] = x_len
+                        xs.append(sampled)
+                        x_len += len(idx)
                 # Float32 overflow becomes signed infinity, which the chart skips.
                 with np.errstate(over="ignore"):
                     ys.append(y[idx].astype("<f4"))
@@ -291,6 +302,7 @@ class Snapshot:
                 "x_len": x_len,
                 "y_len": y_len,
                 "sys_x_len": sys_x_len,
+                "step_x_len": step_x_len,
                 "axes": axes,
                 "system_axes": system_axes,
                 "axes_len": axes_len,
@@ -307,9 +319,11 @@ class Snapshot:
                 num.astype("<f8").tobytes(),
                 meta.tobytes(),
                 *(x.astype("<f8").tobytes() for x in xs),
+                *(x.tobytes() for x in step_xs),
                 *(y.tobytes() for y in ys),
                 *(x.tobytes() for x in sys_xs),
-                b"\0" * ((y_len + sys_x_len) % 2 * 4),  # back to 8-byte alignment
+                # back to 8-byte alignment
+                b"\0" * ((step_x_len + y_len + sys_x_len) % 2 * 4),
                 axis_meta.tobytes(),
                 *(v.astype("<f8").tobytes() for v in axis_values),
             ]

@@ -29,9 +29,12 @@ header                   JSON, then zero bytes up to a multiple of 8 bytes from 
 f64[numeric × runs]      numeric table cells, column after column (NaN = no value)
 f64[runs × series × 6]   six numbers describing each curve
 f64[x_len]               x values of the curves that aren't evenly spaced
+u32[step_x_len]          whole-step x values of the logged metrics' curves that aren't evenly
+                         spaced, as offsets from their x0
 f32[y_len]               y values of every curve
 f32[sys_x_len]           x values of the system metrics' curves that aren't evenly spaced,
-                         as offsets from their x0; then 4 zero bytes if y_len + sys_x_len is odd
+                         as offsets from their x0; then 4 zero bytes if
+                         step_x_len + y_len + sys_x_len is odd
 f64[runs × axes × 2]     two numbers describing each x-axis mapping
 f64[axes_len]            the mappings' knots
 ```
@@ -59,7 +62,7 @@ Every section starts at a multiple of 8 bytes, so you can read each one as a typ
 | `points` | The maximum number of points per curve of a logged metric that applied. See [Point budget](#point-budget). |
 | `system_points` | The same for the system metrics' curves. |
 | `system_curves` | `false` when the system metrics are listed without their curves: runs then have no slots for them. |
-| `x_len`, `y_len`, `sys_x_len` | The lengths of the x, y and system x sections, in values. |
+| `x_len`, `y_len`, `sys_x_len`, `step_x_len` | The lengths of the x, y, system x and step x sections, in values. |
 | `axes` | The keys of the x-axis mappings against `_step`: `_runtime`, `_timestamp`, then every step metric the page's runs define, sorted. See [X-axis mappings](#x-axis-mappings). |
 | `system_axes` | The keys of the mappings against `_runtime`: `["_timestamp"]` with `system=true`, else an empty list. |
 | `axes_len` | The length of the knots section, in values. |
@@ -103,7 +106,7 @@ Each run has one curve slot per name in `metrics`, against `_step`, followed by 
 | `n` | How many points the snapshot holds. `0` means the run never logged this metric. |
 | `N` | How many points the run logged. |
 | `x0`, `dx` | The first x value and the step between x values, when they're evenly spaced. |
-| x offset | Where the curve's x values start in the x section, or `-1` when they're evenly spaced. A system metric's x values are in the system x section instead, as `f32` offsets from `x0`. |
+| x offset | Where the curve's x values start in the x section, or `-1` when they're evenly spaced. A system metric's x values are in the system x section instead, as `f32` offsets from `x0`. A logged metric's x values are in the step x section, as `u32` offsets from `x0`, when its `dx` is `1`. |
 
 A curve with more than `n` points is sampled at the raw indices:
 
@@ -181,6 +184,9 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
   pos += meta.byteLength;
   const xs = new Float64Array(buffer, pos, header.x_len);
   pos += xs.byteLength;
+  // Logged metrics' uneven whole steps, as u32 offsets from the slot's x0 (when its dx is 1).
+  const stepXs = new Uint32Array(buffer, pos, header.step_x_len ?? 0);
+  pos += stepXs.byteLength;
   const ys = new Float32Array(buffer, pos, header.y_len);
   pos += ys.byteLength;
   // System metrics' uneven x values, as f32 offsets from the slot's x0.
@@ -210,6 +216,8 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
       let x: Float64Array;
       if (xOffset >= 0 && m >= header.metrics.length && header.sys_x_len != null) {
         x = Float64Array.from(sysXs.subarray(xOffset, xOffset + n), (v) => x0 + v);
+      } else if (xOffset >= 0 && m < header.metrics.length && dx === 1 && header.step_x_len != null) {
+        x = Float64Array.from(stepXs.subarray(xOffset, xOffset + n), (v) => x0 + v);
       } else if (xOffset >= 0) {
         x = xs.subarray(xOffset, xOffset + n);
       } else {
