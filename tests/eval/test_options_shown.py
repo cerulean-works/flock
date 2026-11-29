@@ -194,11 +194,21 @@ def test_belebele_doc_puts_the_passage_first_and_maps_the_answer_number() -> Non
 def test_belebele_scores_no_question_on_an_example_passage(
     rows_by_split: dict[str, list[dict[str, Any]]],
 ) -> None:
-    shot_article = "https://en.wikinews.org/wiki/FBI_recruits_for_%22War_on_Porn%22"
+    wiki = "https://en.wikinews.org/wiki/"
+    shot_articles = {
+        0: wiki + "Explosion_at_earthquake-damaged_Fukushima_nuclear_power_plant",
+        1: wiki + "Extremely_drug-resistant_tuberculosis_strain_emerges_in_South_Africa",
+        3: wiki + "FAA:_Metroplex_NextGen_project_in_place_in_north_Texas",
+        5: wiki + "FBI_recruits_for_%22War_on_Porn%22",
+        7: wiki + "Fighter_jet_crashes_during_Children%27s_Day_airshow_in_Thailand",
+    }
+    # Rows 9, 2, 4, 6 and 8 ask about the passages of examples 0, 1, 3, 5 and 7.
+    siblings = {9: 0, 2: 1, 4: 3, 6: 5, 8: 7}
     rows = []
-    for index in range(10):
-        # Rows 0, 1, 3, 5 and 7 are the examples; row 2 asks about row 1's passage.
-        article = shot_article if index in (1, 2) else f"https://example.org/{index}"
+    for index in range(12):
+        article = shot_articles.get(index, f"https://example.org/{index}")
+        if index in siblings:
+            article = shot_articles[siblings[index]]
         rows.append(
             {
                 "link": article,
@@ -216,5 +226,5 @@ def test_belebele_scores_no_question_on_an_example_passage(
 
     docs, shots = BELEBELE_ZHO_HANT.load()
 
-    assert [doc.id for doc in docs] == ["0", "3", "4", "5", "6", "7", "8", "9"]
+    assert [doc.id for doc in docs] == ["10", "11"]
     assert [shot.id for shot in shots] == ["0", "1", "3", "5", "7"]
