@@ -1,6 +1,8 @@
 import asyncio
+import logging
+import struct
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Annotated, Any, NamedTuple
 
 import numpy as np
@@ -14,10 +16,18 @@ from app.api.src.core import query
 from app.api.src.core.history import History
 from app.api.src.core.live import Hub
 from app.api.src.core.metric_defs import step_metrics
-from app.api.src.core.store import Project, Store
+from app.api.src.core.store import Project, Run, Store
 
 # The dashboard's reads answer outsiders too, on public projects (D112).
 public = APIRouter(prefix="/api/v1", tags=["dashboard"])
+log = logging.getLogger(__name__)
+
+
+# A kept Piece (D246): n_raw, kind, base and dx, then x values (f32, u32 or f64 by kind, none
+# for "even") and y values (f32).
+PIECE_KINDS = ("even", "sys", "step", "f64")
+PIECE_X_DTYPES = {"sys": "<f4", "step": "<u4", "f64": "<f8"}
+PIECE_HEAD = struct.Struct("<qBdd")
 
 
 class Piece(NamedTuple):
@@ -32,9 +42,42 @@ class Piece(NamedTuple):
     x: np.ndarray | None
     y: np.ndarray
 
-    @property
-    def nbytes(self) -> int:
-        return self.y.nbytes + (self.x.nbytes if self.x is not None else 0)
+    @classmethod
+    def encode(cls, piece: Piece | None) -> bytes:
+        """As kept in ``series_samples`` (D246); empty for a series with no plottable points."""
+        if piece is None:
+            return b""
+        head = PIECE_HEAD.pack(piece.n_raw, PIECE_KINDS.index(piece.kind), piece.base, piece.dx)
+        x = piece.x.tobytes() if piece.x is not None else b""
+        return head + x + piece.y.tobytes()
+
+    @classmethod
+    def decode(cls, data: bytes) -> Piece | None:
+        if not data:
+            return None
+        n_raw, kind_code, base, dx = PIECE_HEAD.unpack_from(data)
+        kind = PIECE_KINDS[kind_code]
+        body = memoryview(data)[PIECE_HEAD.size :]
+        x_dtype = PIECE_X_DTYPES.get(kind)
+        n = len(body) // ((np.dtype(x_dtype).itemsize if x_dtype else 0) + 4)  # y: f32
+        x = None
+        if x_dtype:
+            x = np.frombuffer(body, x_dtype, n)
+            body = body[x.nbytes :]
+        return cls(n_raw, kind, base, dx, x, np.frombuffer(body, "<f4", n))
+
+    @staticmethod
+    def encode_knots(knots: tuple[np.ndarray, np.ndarray] | None) -> bytes:
+        if knots is None:
+            return b""
+        return knots[0].astype("<f8").tobytes() + knots[1].astype("<f8").tobytes()
+
+    @staticmethod
+    def decode_knots(data: bytes) -> tuple[np.ndarray, np.ndarray] | None:
+        if not data:
+            return None
+        n = len(data) // 16
+        return np.frombuffer(data, "<f8", n), np.frombuffer(data, "<f8", n, n * 8)
 
 
 class Snapshot:
@@ -159,14 +202,9 @@ class Snapshot:
         # Which series each run has, from the chunks' row counts alone (D244): the budget and
         # metric_runs count every run on the page, and their data is only read for the runs
         # whose curves are sent and aren't cached.
-        has: list[set[str]] = [set() for _ in runs]
-        if history:
-            for r, found in enumerate(await store.series_present(runs, logged_wanted)):
-                has[r] = found
-        sys_has: list[set[str]] = [set() for _ in runs]
-        if send_system:
-            for r, found in enumerate(await store.series_present(runs, system_wanted, "system")):
-                sys_has[r] = found
+        nobody: list[frozenset[str]] = [frozenset()] * n_runs
+        has = await cls._presence(store, runs, "history") if history else nobody
+        sys_has = await cls._presence(store, runs, "system") if send_system else nobody
 
         # Per run: (stream, key, x_key) of every curve slot, then of every mapping slot.
         curve_slots = [
@@ -192,11 +230,9 @@ class Snapshot:
             1 for r in range(n_runs) for st, k, _ in slots if st == "system" and k in sys_has[r]
         )
         if points is None:
-            points = min(max_points, max(cls.MIN_POINTS, cls.POINT_BUDGET // max(1, logged)))
-        system_points = min(
-            max_points,
-            cls.SYSTEM_POINTS,
-            max(cls.MIN_POINTS, cls.POINT_BUDGET // max(1, sys_present)),
+            points = cls._step_down(cls.POINT_BUDGET // max(1, logged), max_points)
+        system_points = cls._step_down(
+            cls.POINT_BUDGET // max(1, sys_present), min(max_points, cls.SYSTEM_POINTS)
         )
         # Per logged metric, the page's runs with points of it, counted for every run: the
         # page hides a metric none has and orders panels by them, curves sent or not.
@@ -211,33 +247,60 @@ class Snapshot:
             own = curve_cap(stream)
             return own if key in History.TIME_KEYS else max(own, cls.AXIS_POINTS)
 
-        # The sent runs' sampled curves and mappings: from the cache for finished runs, else
-        # read and sampled (and kept, once finished).
+        # The sent runs' sampled curves and mappings. Finished runs': from this replica's
+        # memory (D245), else from the samples kept in PostgreSQL (D246), else read, sampled
+        # and kept in both. Active runs' are read every time.
         cache = store.sampled
+        loaded: dict[tuple, Any] = {}  # samples read from PostgreSQL by this build
         pieces: list[list[Any]] = [[] for _ in runs]
         knots: list[list[Any]] = [[] for _ in runs]
-        unread: list[int] = []
-        for r, run in enumerate(runs):
-            if not keep[r]:
-                continue
-            if run.active:
-                unread.append(r)
-                continue
-            lines = {"history": run.history_line_count, "system": run.events_line_count}
-            for stream, key, x_key in curve_slots:
-                if not present(r, stream, key, x_key):
-                    pieces[r].append(None)
-                    continue
-                cap = curve_cap(stream)
-                pieces[r].append(cache.get(("c", run.pk, stream, lines[stream], key, x_key, cap)))
-            for stream, key, x_key in mapping_slots:
-                if not present(r, stream, key, x_key):
-                    knots[r].append(None)
-                    continue
-                cap = mapping_cap(stream, key)
-                knots[r].append(cache.get(("m", run.pk, stream, lines[stream], key, x_key, cap)))
-            if any(p is cache.MISSING for p in (*pieces[r], *knots[r])):
-                unread.append(r)
+
+        def slot_keys(r: int) -> tuple[list[tuple | None], list[tuple | None]]:
+            run = runs[r]
+            curves = [
+                ("c", run.pk, stream, run.lines(stream), key, curve_cap(stream))
+                if present(r, stream, key, x_key)
+                else None
+                for stream, key, x_key in curve_slots
+            ]
+            maps = [
+                ("m", run.pk, stream, run.lines(stream), key, mapping_cap(stream, key))
+                if present(r, stream, key, x_key)
+                else None
+                for stream, key, x_key in mapping_slots
+            ]
+            return curves, maps
+
+        def lookup(name: tuple | None) -> Any:
+            if name is None:
+                return None
+            value = loaded.get(name, cache.MISSING)
+            return cache.get(name) if value is cache.MISSING else value
+
+        def complete(r: int) -> bool:
+            curves, maps = slot_keys(r)
+            pieces[r] = [lookup(name) for name in curves]
+            knots[r] = [lookup(name) for name in maps]
+            return not any(v is cache.MISSING for v in (*pieces[r], *knots[r]))
+
+        sent = [r for r in range(n_runs) if keep[r]]
+        unread = [r for r in sent if runs[r].active]
+        missing = [r for r in sent if not runs[r].active and not complete(r)]
+        if missing:
+            caps = {curve_cap(stream) for stream, _, _ in curve_slots}
+            caps |= {mapping_cap(stream, key) for stream, key, _ in mapping_slots}
+            streams = sorted({stream for stream, _, _ in (*curve_slots, *mapping_slots)})
+            by_pk = {runs[r].pk: runs[r] for r in missing}
+            for run_pk, stream, kind, key, cap, lines, data in await store.samples(
+                list(by_pk.values()), streams, caps
+            ):
+                if lines != by_pk[run_pk].lines(stream):
+                    continue  # sampled before the run logged more
+                name = (kind, run_pk, stream, lines, key, cap)
+                value = Piece.decode(data) if kind == "c" else Piece.decode_knots(data)
+                loaded[name] = value
+                cache.put(name, value, 64 + len(data))
+            unread += [r for r in missing if not complete(r)]
 
         if unread:
             read_runs = [runs[r] for r in unread]
@@ -249,31 +312,35 @@ class Snapshot:
                 )
             else:
                 syss = nothing
+            keep_rows: list[tuple[int, str, str, str, int, int, bytes]] = []
             for r, hist, sys in zip(unread, hists, syss, strict=True):
                 run = runs[r]
-                lines = {"history": run.history_line_count, "system": run.events_line_count}
                 streams = {"history": hist, "system": sys}
-                pieces[r], knots[r] = [], []
-                for stream, key, x_key in curve_slots:
+                curves, maps = slot_keys(r)
+                pieces[r], knots[r] = [None] * len(curve_slots), [None] * len(mapping_slots)
+                kept = not run.active
+                for m, (stream, key, x_key) in enumerate(curve_slots):
                     h = streams[stream]
                     xy = h.curve(key, x_key) if h and key in h.series else None
-                    cap = curve_cap(stream)
-                    piece = cls._piece(xy, cap, stream == "system")
-                    pieces[r].append(piece)
-                    if not run.active:
-                        size = 64 + (piece.nbytes if piece else 0)
-                        cache.put(
-                            ("c", run.pk, stream, lines[stream], key, x_key, cap), piece, size
-                        )
-                for stream, key, x_key in mapping_slots:
+                    name = curves[m]
+                    piece = cls._piece(xy, curve_cap(stream), stream == "system")
+                    pieces[r][m] = piece
+                    if kept and name is not None and lookup(name) is cache.MISSING:
+                        data = Piece.encode(piece)
+                        cache.put(name, piece, 64 + len(data))
+                        keep_rows.append((run.pk, stream, "c", key, name[5], name[3], data))
+                for a, (stream, key, x_key) in enumerate(mapping_slots):
                     h = streams[stream]
                     xy = h.curve(key, x_key) if h and key in h.series else None
+                    name = maps[a]
                     cap = mapping_cap(stream, key)
                     knot = cls._knots(xy[0].astype(np.float64), xy[1], cap) if xy else None
-                    knots[r].append(knot)
-                    if not run.active:
-                        size = 64 + (knot[0].nbytes + knot[1].nbytes if knot else 0)
-                        cache.put(("m", run.pk, stream, lines[stream], key, x_key, cap), knot, size)
+                    knots[r][a] = knot
+                    if kept and name is not None and lookup(name) is cache.MISSING:
+                        data = Piece.encode_knots(knot)
+                        cache.put(name, knot, 64 + len(data))
+                        keep_rows.append((run.pk, stream, "m", key, cap, name[3], data))
+            store.keep_samples_later(keep_rows)
 
         # ---- curves: per run, every history metric against _step, then (if requested) every
         # system metric against _runtime
@@ -390,6 +457,55 @@ class Snapshot:
             ]
         )
 
+    @staticmethod
+    async def _presence(store: Store, runs: Sequence[Run], stream: str) -> list[frozenset[str]]:
+        """The series each run has points of in ``stream``. A finished run's never change:
+        they're kept with its samples (D246), as kind "p", so its chunks are read for them
+        once."""
+        cache = store.sampled
+        # Finished runs' cache keys, by position on the page.
+        names = {
+            r: ("p", run.pk, stream, run.lines(stream), "", 0)
+            for r, run in enumerate(runs)
+            if not run.active
+        }
+        found: list[Any] = [
+            cache.get(names[r]) if r in names else cache.MISSING for r in range(len(runs))
+        ]
+        missing = {runs[r].pk: r for r in names if found[r] is cache.MISSING}
+        if missing:
+            for run_pk, _, _, _, _, lines, data in await store.samples(
+                [runs[r] for r in missing.values()], [stream], [0], kinds=["p"]
+            ):
+                r = missing[run_pk]
+                if lines == runs[r].lines(stream):
+                    found[r] = frozenset(orjson.loads(data))
+                    cache.put(names[r], found[r], 64 + len(data))
+        unread = [r for r, v in enumerate(found) if v is cache.MISSING]
+        if unread:
+            keep_rows = []
+            read = await store.series_present([runs[r] for r in unread], None, stream)
+            for r, keys in zip(unread, read, strict=True):
+                found[r] = frozenset(keys)
+                if r in names:
+                    data = orjson.dumps(sorted(keys))
+                    cache.put(names[r], found[r], 64 + len(data))
+                    keep_rows.append((runs[r].pk, stream, "p", "", 0, runs[r].lines(stream), data))
+            store.keep_samples_later(keep_rows)
+        return found
+
+    # The caps a budget rounds down to, about 19% apart (2^(1/4)): a page whose run count
+    # moves a little keeps its caps, and so its samples (D246).
+    LADDER = tuple(sorted({round(32 * 2 ** (i / 4)) for i in range(36)}))  # from MIN_POINTS
+
+    @classmethod
+    def _step_down(cls, budget: int, top: int) -> int:
+        """Points per series for a share of the budget: ``top`` if it allows that many, else
+        the largest step of ``LADDER`` it allows (at least ``MIN_POINTS``)."""
+        if budget >= top:
+            return top
+        return max([cls.MIN_POINTS, *(n for n in cls.LADDER if n <= budget)])
+
     @classmethod
     def _piece(
         cls, xy: tuple[np.ndarray, np.ndarray] | None, cap: int, is_system: bool
@@ -448,6 +564,71 @@ class Snapshot:
             idx = (np.arange(cap, dtype=np.int64) * (n - 1) + (cap - 1) // 2) // (cap - 1)
             x, y = x[idx], y[idx]
         return x, y
+
+
+# What the Runs page reads when opened with its defaults: the newest PAGE_RUNS runs with the
+# curves of the first INLINE_RUNS, the others' curves, then every run's system curves (D238,
+# D239, D241). Warming reads the same (D247).
+PAGE_RUNS, INLINE_RUNS = 100, 20
+
+
+def header(body: bytes) -> dict[str, Any]:
+    """A snapshot's JSON header."""
+    return orjson.loads(body[8 : 8 + int.from_bytes(body[4:8], "little")])
+
+
+async def warm_project(store: Store, project: Project) -> None:
+    """Build the snapshots the project's Runs page reads first, as it reads them, so that its
+    finished runs' samples are in this replica's memory and kept in PostgreSQL (D247)."""
+    first = header(
+        await Snapshot.build(
+            store,
+            project,
+            RunSelection(sort="-created_at"),
+            0,
+            PAGE_RUNS,
+            500,
+            system=True,
+            inline=INLINE_RUNS,
+            system_curves=False,
+        )
+    )
+    if pending := first.get("pending"):
+        await Snapshot.build(
+            store,
+            project,
+            RunSelection(filter={"name": {"$in": pending}}),
+            0,
+            len(pending),
+            first["points"],
+            points=first["points"],
+            table=False,
+        )
+    ids = [run["id"] for run in first["runs"]]
+    if ids and first["system_metrics"]:
+        await Snapshot.build(
+            store,
+            project,
+            RunSelection(filter={"name": {"$in": ids}}),
+            0,
+            len(ids),
+            500,
+            system=True,
+            table=False,
+            history=False,
+        )
+
+
+async def warm(store: Store, hours: float) -> int:
+    """Warm the Runs page of every project with a run updated in the last ``hours``; returns
+    how many were. One failing doesn't stop the others."""
+    projects = await store.recent_projects(hours)
+    for project in projects:
+        try:
+            await warm_project(store, project)
+        except Exception:
+            log.exception("warming %s/%s failed", project.entity, project.name)
+    return len(projects)
 
 
 @public.get("/projects/{entity}/{project}/workspace")

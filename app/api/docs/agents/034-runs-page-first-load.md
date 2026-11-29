@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | implemented (D238 to D242 shipped in #202, D243 in #203), D244 and D245 pending review |
+| Status | implemented (D238 to D242 shipped in #202, D243 in #203), D244 to D247 pending review |
 | Date | 2026-11-29 |
 | Builds on | [018](018-workspace-panels.md) (the workspace snapshot and its panels), [020](020-zero-downtime-deploys.md) (Traefik in front of the stack) |
 | Amends | the snapshot's wire format (header fields, a section of system x values), the point budget, the Runs and group pages' server-side load, the order and default state of the System section |
@@ -93,7 +93,29 @@ A finished run's series never change (they only grow, D78, and a resumed run log
 - A run is read only if one of its series is missing from the cache. Running and preempting runs are read every time, as their curves change.
 - Entries hold what the snapshot writes (sampled y as f32, x in its compact form), so one series costs a few KB, and a page of 100 runs like the one above about 30 MB.
 
-On that page, shown again: the first part takes 0.04 s instead of 0.21 s, and the 80 pending runs' curves 0.04 s instead of 0.7 s. The snapshot's bytes are the same as before, checked on seeded projects with and without `inline`. Each replica fills its own cache, and a restart empties it: the first view after a deploy reads as D244 does.
+On that page, shown again: the first part takes 0.04 s instead of 0.21 s, and the 80 pending runs' curves 0.04 s instead of 0.7 s. The snapshot's bytes are the same as before, checked on seeded projects with and without `inline`. Each replica fills its own cache, and a restart empties it. D246 and D247 cover the views that find it empty.
+
+### D246. Sampled curves are kept in PostgreSQL too, and the point cap moves in steps
+
+The slow load is the cold one: PostgreSQL reading a page's series from disk, because they were never in memory or were pushed out (a page of lab7's size doesn't fit in 128 MB of shared buffers, so even a second view re-reads them). D245 doesn't help a replica that just started or a project nobody opened lately. Measured locally with PostgreSQL restarted and the OS page cache dropped before each first load, on the page of D244, in MB PostgreSQL read from outside its buffers (`pg_stat_statements`):
+
+| | `main` | samples not kept yet | samples kept |
+| --- | --- | --- | --- |
+| First part (`inline=20`) | 1.17 s, 380 MB | 0.43 s, 104 MB | 0.09 s, 5.4 MB |
+| Pending curves (80 runs) | 0.73 s, 294 MB | 1.09 s, 297 MB | 0.13 s, 6.8 MB |
+
+The local disk is much faster than the VM's, so the seconds understate the gain there; the MB read is what a cold load waits for.
+
+- `series_samples` keeps what D245 keeps in memory: one row per finished run, stream, kind (`c` curve, `m` mapping, `p` the run's series), series and point cap, with the run's line count when sampled. A row whose line count isn't the run's is skipped and rewritten. Rows go with their run (`ON DELETE CASCADE`).
+- A build looks in memory, then in `series_samples`, then reads the series. What it samples for finished runs it puts in both; the rows are written after the response.
+- Which series a finished run has (D244) is kept too, as kind `p`. Counting them from `series_chunks` read a table page per series, as a run's chunks are spread across the table by live writes and compaction: 104 MB for the page above.
+- The cap a budget gives (`points`, `system_points`) rounds down to a ladder of steps about 19% apart, from 32, unless it reaches `max_points`. Without it a page gaining one run would change the cap, and with it every key. Curves get up to 19% fewer points than before: lab7's page, 243 → 215.
+
+### D247. Each replica keeps recently active projects' Runs pages warm
+
+Every `FLOCK_WARM_INTERVAL` seconds (600; the first pass at startup), each API replica builds the snapshots a Runs page opened with its defaults reads (the newest 100 runs with 20 inlined, the pending curves, the system curves) for every project with a run updated in the last `FLOCK_WARM_HOURS` (24). Finished runs' samples come from memory once warm, so a pass costs little; running runs are read each time, which keeps their series in PostgreSQL's memory too. The first pass after a restart reads mostly `series_samples`.
+
+A viewer's own sort, filter or page size isn't warmed, but shares the runs' presence rows, and their samples where the cap matches.
 
 ### D240. Traefik compresses the UI's responses
 

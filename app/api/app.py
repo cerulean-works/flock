@@ -3,6 +3,7 @@ import contextlib
 import logging
 import signal
 import threading
+import time
 from collections.abc import AsyncGenerator, Callable
 from types import FrameType
 
@@ -71,6 +72,21 @@ def create_app(store: Store) -> FastAPI:
         interval = min(30.0, max(store.settings.crash_timeout / 4, 0.05))
         watcher = asyncio.create_task(watch_crashed_runs(interval))
 
+        async def keep_pages_warm(interval: float) -> None:
+            # Each replica fills its own memory; the samples it keeps in PostgreSQL serve
+            # every replica, and the first pass after a restart reads mostly those (D247).
+            while True:
+                started = time.monotonic()
+                try:
+                    count = await dashboard.warm(store, store.settings.warm_hours)
+                    log.info("warmed %d projects in %.1fs", count, time.monotonic() - started)
+                except Exception:
+                    log.exception("warming pages failed")
+                await asyncio.sleep(interval)
+
+        warm_interval = store.settings.warm_interval
+        warmer = asyncio.create_task(keep_pages_warm(warm_interval)) if warm_interval > 0 else None
+
         # The server waits for open responses to finish before shutting the app down, and
         # dashboard streams never finish on their own: end them as soon as a shutdown signal
         # arrives (clients reconnect and replay). Handlers can only be set on the main thread.
@@ -100,9 +116,11 @@ def create_app(store: Store) -> FastAPI:
             for sig, previous in chained.items():
                 signal.signal(sig, previous)
             store.live.close()
-            watcher.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await watcher
+            for task in (watcher, warmer):
+                if task is not None:
+                    task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await task
             await store.close()
 
     app = FastAPI(

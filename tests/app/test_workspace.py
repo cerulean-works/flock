@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
+import time
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 
+from app.api.src.api import dashboard
 from app.api.src.api.dashboard import Snapshot
 from app.api.src.core.history import SampledCache
 from app.api.src.core.live import Subscriber, points_message
@@ -161,8 +164,9 @@ def test_snapshot_point_budget(api: Client, monkeypatch: pytest.MonkeyPatch) -> 
     api.create_run("p", "r")
     api.stream("p", "r", history_rows(1000, a=float, b=float))
     snap = api.workspace()
-    assert snap["points"] == 66  # a, b and the _runtime mapping share the budget
-    assert len(snap["curves"][("r", "a")][0]) == 66
+    # a, b and the _runtime mapping share the budget: 66 each, down to the step below (D246)
+    assert snap["points"] == 64
+    assert len(snap["curves"][("r", "a")][0]) == 64
 
 
 def test_snapshot_inlines_curves_of_its_first_and_running_runs(
@@ -255,6 +259,116 @@ def test_finished_runs_curves_are_kept_once_sampled(
     resumed = api.workspace()
     assert sorted(read) == ["done", "live"]
     assert resumed["curves"][("done", "loss")][0] == list(range(60))
+
+
+def record_presence(flock: FlockServer, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The names of the runs whose chunks ``Store.series_present`` reads from now on."""
+    read: list[str] = []
+    present = flock.store.series_present
+
+    async def recorded(runs: Sequence[Run], keys: Any, stream: str = "history") -> list[set[str]]:
+        read.extend(run.name for run in runs)
+        return await present(runs, keys, stream)
+
+    monkeypatch.setattr(flock.store, "series_present", recorded)
+    return read
+
+
+def test_budget_steps_down_to_its_ladder() -> None:
+    assert Snapshot._step_down(10_000, 500) == 500  # the asked cap, whatever the ladder
+    assert Snapshot._step_down(500, 500) == 500
+    assert Snapshot._step_down(499, 500) == 431
+    assert Snapshot._step_down(243, 500) == 215
+    assert Snapshot._step_down(10, 500) == Snapshot.MIN_POINTS
+    assert Snapshot._step_down(200, 150) == 150  # system metrics' cap
+    steps = Snapshot.LADDER
+    assert steps[0] == Snapshot.MIN_POINTS and all(
+        b / a < 1.25 for a, b in itertools.pairwise(steps)
+    )
+
+
+def test_kept_samples_serve_every_replica_without_reading_series(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    replicas = make_flock.replicas(2)
+    first, second = replicas[0], replicas[1]
+    api = first.client()
+    api.create_run("p", "done")
+    api.stream("p", "done", history_rows(300, loss=float), events=system_samples(5, {"cpu": float}))
+    api.stream("p", "done", complete=0)
+    api.create_run("p", "live")
+    api.stream("p", "live", history_rows(300, loss=float))
+    snap = api.workspace(system=True)
+    first.call(first.store.flush())  # the samples are kept after the response
+
+    other = second.client()
+    histories, presence = (
+        record_histories(second, monkeypatch),
+        record_presence(second, monkeypatch),
+    )
+    again = other.workspace(system=True)
+    assert histories == ["live", "live"]  # history and system: a running run is always read
+    assert presence == ["live", "live"]
+    assert again["curves"] == snap["curves"] and again["mappings"] == snap["mappings"]
+    assert again["metric_runs"] == snap["metric_runs"] and again["points"] == snap["points"]
+
+
+def test_a_resumed_runs_kept_samples_are_replaced(api: Client, flock: FlockServer) -> None:
+    api.create_run("p", "r")
+    api.stream("p", "r", history_rows(50, loss=float), complete=0)
+    api.workspace()
+    api.stream("p", "r", history_rows(10, start=50, loss=float), offset=50, complete=0)
+    snap = api.workspace()
+    flock.call(flock.store.flush())
+    assert snap["curves"][("r", "loss")][0] == list(range(60))
+    rows = flock.call(
+        flock.store.db.fetch("SELECT kind, key, lines FROM series_samples ORDER BY kind, key")
+    )
+    assert {tuple(row) for row in rows} >= {("c", "loss", 60), ("p", "", 60)}
+    assert {row["lines"] for row in rows} == {60}  # none left at 50
+
+    flock.store.sampled = SampledCache()  # as after a restart
+    assert api.workspace()["curves"] == snap["curves"]
+
+
+def test_warming_reads_the_runs_pages_of_recently_updated_projects(
+    api: Client, flock: FlockServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for project in ("recent", "old"):
+        api.create_run(project, "r")
+        api.stream(project, "r", history_rows(30, loss=float), complete=0)
+    flock.call(
+        flock.store.db.execute(
+            "UPDATE runs SET updated_at = now() - interval '2 days' WHERE project_pk = "
+            "(SELECT pk FROM projects WHERE name = 'old')"
+        )
+    )
+    assert flock.call(dashboard.warm(flock.store, 24)) == 1
+    flock.call(flock.store.flush())
+    read = record_histories(flock, monkeypatch)
+    api.workspace("recent", inline=20)
+    assert read == []  # warm
+    api.workspace("old", inline=20)
+    assert read == ["r"]
+
+
+def test_a_replica_warms_recent_projects_at_startup(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = make_flock()
+    api = server.client()
+    api.create_run("p", "r")
+    api.stream("p", "r", history_rows(30, loss=float), complete=0)
+    server.stop()
+
+    restarted = make_flock(reuse=server, warm_interval=3600)
+    deadline = time.monotonic() + 10
+    while not len(restarted.store.sampled) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    restarted.call(restarted.store.flush())
+    read = record_histories(restarted, monkeypatch)
+    restarted.client().workspace(inline=20)
+    assert read == []
 
 
 def test_sampled_cache_drops_the_least_recently_used_past_its_size() -> None:

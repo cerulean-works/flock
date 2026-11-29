@@ -37,6 +37,8 @@ Flock reads its settings from environment variables when it starts. Each setting
 | `FLOCK_CRASH_TIMEOUT` | `600` | Seconds without a heartbeat before an active run is marked `crashed`. See [Crash detection](operations#crash-detection). |
 | `FLOCK_POOL_SIZE` | `16` | Maximum number of database connections of each API replica. See [Database connections](operations#database-connections). |
 | `FLOCK_SAMPLED_CACHE_MB` | `256` | Memory, in MB, each API replica keeps finished runs' sampled curves in, so a Runs page shown again doesn't read their series from the database. `0` turns it off. |
+| `FLOCK_WARM_HOURS` | `24` | Each API replica keeps the first page of runs of every project with a run updated in the last this many hours sampled and in memory, so it opens without reading series from the database. |
+| `FLOCK_WARM_INTERVAL` | `600` | Seconds between those warming passes. The first runs at startup. `0` turns warming off. |
 | `FLOCK_CORS_ORIGINS` | none | Origins allowed to call the API from browsers, comma-separated, such as `https://flock.example.com`. |
 | `FLOCK_LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warning` or `error`. |
 

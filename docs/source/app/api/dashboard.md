@@ -151,7 +151,7 @@ The stream sends the points of `_runtime` and `_timestamp` too, so mappings can 
 
 ### Point budget[[point-budget]]
 
-A snapshot aims at 2,000,000 points in total for the logged metrics, shared between their curves and mappings. The cap per curve, in the header's `points`, is the smaller of `max_points` and 2,000,000 divided by the number of those curves and mappings that have data, but never fewer than 32. The system metrics have a budget of their own, worked out the same way and capped at 150 points per curve, in `system_points`. Curves with fewer points than the cap are sent whole.
+A snapshot aims at 2,000,000 points in total for the logged metrics, shared between their curves and mappings. The cap per curve, in the header's `points`, is `max_points` if 2,000,000 divided by the number of those curves and mappings that have data allows that many. Otherwise it's that share rounded down to the nearest step of a fixed ladder, about 19% apart from 32 up (32, 38, 45, 54, 64, …, 181, 215, 256, …), and never fewer than 32. The steps keep the cap, and the server's cached samples, the same when a page gains or loses a few runs. The system metrics have a budget of their own, worked out the same way and capped at 150 points per curve, in `system_points`. Curves with fewer points than the cap are sent whole.
 
 ### Curves of some runs[[curves-of-some-runs]]
 
