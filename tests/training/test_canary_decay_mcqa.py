@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import math
 from typing import TYPE_CHECKING
 
@@ -95,3 +96,70 @@ def test_pass_count_matches_a_greedy_packing(tokenizer: TokenizersBackend) -> No
         expected.append(batches)
     assert counts == expected
     assert min(counts) > 1
+
+
+def test_lr10x_2ep_variant_changes_only_rates_epochs_length_and_names(tmp_path: Path) -> None:
+    from flock.training.experiments.canary.decay_mcqa_lr10x_2ep import LR10X_2EP as run
+
+    assert (run.epochs, run.lr_scale) == (2, 10.0)
+    # The dry run of the packing sampler over two epochs (world size 4, seed 42).
+    assert run.steps == 663
+    assert (
+        run.muon_lr == pytest.approx(10 * 6e-5 / math.sqrt(8)) == pytest.approx(2.1213e-4, rel=1e-4)
+    )
+    assert (
+        run.adamw_lr
+        == pytest.approx(10 * 3e-5 / math.sqrt(8))
+        == pytest.approx(1.0607e-4, rel=1e-4)
+    )
+    config = recipe.trainer_config(run, resume=False)
+    original = recipe.trainer_config(resume=False)
+    assert config.epochs == 2 and original.epochs == 1
+    assert config.max_steps == config.save_steps == config.validation_steps == 663
+    assert config.run_name == config.wandb_run_name == "canary-11w4-mcqa-lr10x-2ep"
+    assert config.save_to_hub_repo == "canary:canary-11w4-mcqa-lr10x-2ep"
+    assert config.output_dir == "/work/u4982363/canary/11w4-mcqa-lr10x-2ep"
+    optimizer = config.optimizer_config
+    assert isinstance(optimizer, MuonConfig)
+    assert (optimizer.lr, optimizer.companion_optimizer_config.lr) == (run.muon_lr, run.adamw_lr)
+    changed = {"run_name", "wandb_run_name", "max_steps", "save_steps", "validation_steps"}
+    changed |= {"epochs", "optimizer_config", "save_to_hub_repo", "output_dir"}
+    same = config.model_dump().keys() - changed
+    assert {key: getattr(config, key) for key in same} == {
+        key: getattr(original, key) for key in same
+    }
+    assert isinstance(original.optimizer_config, MuonConfig)
+    assert replace_rates(optimizer) == replace_rates(original.optimizer_config)
+    assert config.lr_scheduler_config == recipe.LR_SCHEDULE
+
+
+def replace_rates(config: MuonConfig) -> MuonConfig:
+    return dataclasses.replace(
+        config,
+        lr=0.0,
+        companion_optimizer_config=dataclasses.replace(config.companion_optimizer_config, lr=0.0),
+    )
+
+
+def test_two_epoch_count_matches_a_greedy_packing_of_both_shuffles(
+    tokenizer: TokenizersBackend,
+) -> None:
+    dataset = [{"text": " ".join("abcd"[: 1 + i % 4]) + " a" * (i % 3)} for i in range(21)]
+    tokenizer.model_max_length = 8
+    counts = recipe.count_pass_batches(
+        dataset, tokenizer, world_size=2, max_tokens=8, seed=1, epochs=2
+    )
+    lengths = DocumentLengths(dataset, tokenizer, "text")
+    expected = []
+    for rank in range(2):
+        sizes = []
+        for epoch in range(2):
+            order = torch.randperm(21, generator=torch.Generator().manual_seed(1 + epoch))
+            sizes += lengths(order[rank::2].tolist())
+        batches, used = 0, None
+        for size in sizes:
+            if used is None or used + size > 8:
+                batches, used = batches + 1, 0
+            used += size
+        expected.append(batches)
+    assert counts == expected
