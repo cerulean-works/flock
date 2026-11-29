@@ -114,7 +114,7 @@ Other bits-per-byte scores: `fineweb_en` 0.664, `fineweb_zh_hant` 1.110, `finewe
 - **Files:** results are in `/work/u4982363/canary/11w4/evals/bank-ckpt235713/results.json`.
 - **Logged:** in the private Flock project `model-evals`, as run `sen4v9fe`.
 
-The column-to-task mapping is assumed, not confirmed against the bank table:
+The columns match the Bank Evals Leaderboard's export:
 - **Easy QA** is `base_easy:qa_rc`.
 - **Code** and **Math** are `base_easy:code_bpb` and `base_easy:math_bpb`.
 - **Paloma** is the unweighted mean of its 9 sources.
