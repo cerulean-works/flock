@@ -2,6 +2,7 @@
 
 from flock.eval.tasks.arc import ARC_EASY
 from flock.eval.tasks.base_easy import BASE_EASY
+from flock.eval.tasks.belebele import BELEBELE_ZHO_HANT
 from flock.eval.tasks.drcd import DRCD_BPB
 from flock.eval.tasks.fineweb import FINEWEB
 from flock.eval.tasks.fineweb_edu import FINEWEB_EDU
@@ -43,6 +44,7 @@ TASKS: dict[str, Task] = by_name(
         *TC_EDU_ALL.tasks,
         *TC_EDU_MANYSHOT_TASKS,
         DRCD_BPB,
+        BELEBELE_ZHO_HANT,
         *CEVAL_ALL.tasks,
         *CMMLU_ALL.tasks,
         *PALOMA.tasks,

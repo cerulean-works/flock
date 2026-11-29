@@ -2222,6 +2222,40 @@
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
     },
+    "belebele_zho_hant": {
+      "dataset": {
+        "private": false,
+        "repo": "facebook/belebele",
+        "revision": "7899cdfa4e1e0d733fd77c848e2c273cb1d32be2",
+        "row_index": true,
+        "split": "test",
+        "subset": "zho_Hant"
+      },
+      "description": "",
+      "fewshot": {
+        "ids": [
+          "0",
+          "1",
+          "3",
+          "5",
+          "7"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "test"
+      },
+      "keep": "flock.eval.tasks.belebele.not_on_a_shot_passage",
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "to_doc": "flock.eval.tasks.belebele.belebele_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
     "ceval_accountant": {
       "dataset": {
         "private": false,
