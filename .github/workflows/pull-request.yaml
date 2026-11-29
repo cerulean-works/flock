@@ -15,7 +15,7 @@ concurrency:
 jobs:
   Lint:
     name: Lint, Format and Type Check
-    runs-on: blacksmith-8vcpu-ubuntu-2604
+    runs-on: blacksmith-2vcpu-ubuntu-2604
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -44,7 +44,7 @@ jobs:
 
   Tests:
     name: Run pytest suite
-    runs-on: [self-hosted, flock-ci]
+    runs-on: blacksmith-8vcpu-ubuntu-2604
     timeout-minutes: 30
 
     steps:
