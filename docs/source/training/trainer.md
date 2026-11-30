@@ -323,14 +323,15 @@ Rank zero also owns the W&B run. Check
 ### Choose a DDP gradient bucket size
 
 Set `ddp_bucket_cap_mb` in `TrainerConfig` to tune how gradient synchronization overlaps
-with the backward pass. For AdamW on eight H200s, `ddp_bucket_cap_mb=384` is a useful
-starting point across model sizes. It came within 0.76 MFU percentage points of the
-best measured AdamW cap at every size in the sweep.
+with the backward pass. The default, 256 MiB, is the mean of the best measured caps
+below across both optimizers and all seven sizes. It came within 0.76 MFU percentage
+points of the best cap in every cell where it was measured, and beat PyTorch's
+25 MiB default in all of them. The 1B AdamW run at 256 MiB is excluded: it
+measured 10% MFU, as did two other runs that fell far below their neighbors.
 
-For a size-specific starting point, use the cap below for your optimizer. Each gain
+For a size-specific setting, use the cap below for your optimizer. Each gain
 is the increase in average model FLOPs utilization (MFU), in percentage points,
-over **that optimizer's** default-cap run at the same size. The default control
-used a 25 MiB bucket.
+over **that optimizer's** run with PyTorch's 25 MiB default at the same size.
 
 | OLMo2 parameters | AdamW cap (MiB) | AdamW gain (pp) | Muon cap (MiB) | Muon gain (pp) |
 | ---------------- | --------------: | --------------: | -------------: | -------------: |

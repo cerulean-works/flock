@@ -48,7 +48,7 @@ class TrainerConfig(PydanticBaseModel):
             This is not passed to `wandb.init` as the tracking run's name.
         input_column (`str`): Text column read from each Lance row.
         batch_size (`int`): Positive number of dataset items per rank per optimizer update; chunks when using a token cache, or rows when it packs them.
-        ddp_bucket_cap_mb (`int`, *optional*): Gradient bucket capacity in MiB for DDP. Omit to use PyTorch's default.
+        ddp_bucket_cap_mb (`int`, *optional*, defaults to `256`): Positive gradient bucket capacity in MiB for DDP.
         max_steps (`int`, *optional*):
             Positive cap on optimizer updates. The run ends at the cap, or at the end of
             the pass if that comes first. Fractional schedule times are fractions of the
@@ -116,7 +116,7 @@ class TrainerConfig(PydanticBaseModel):
 
     input_column: str
     batch_size: int = Field(gt=0)
-    ddp_bucket_cap_mb: int | None = Field(default=None, gt=0)
+    ddp_bucket_cap_mb: int = Field(default=256, gt=0)
     max_steps: int | None = Field(default=None, gt=0)
 
     optimizer_config: OptimizerConfig
