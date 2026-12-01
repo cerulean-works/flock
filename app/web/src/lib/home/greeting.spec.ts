@@ -45,6 +45,44 @@ describe('greeting', () => {
 		);
 	});
 
+	it('notices other telltale run names', () => {
+		expect(greeting({ ...base, live: [{ name: 'sft-lr-fix', runtime: 60 }] })).toEqual({
+			text: 'Second time’s the charm, Harry',
+			egg: true
+		});
+		expect(greeting({ ...base, live: [{ name: 'debug-loader', runtime: 60 }] })).toEqual({
+			text: 'Just a quick sanity check',
+			egg: true
+		});
+		expect(greeting({ ...base, live: [{ name: 'qwen-baseline', runtime: 60 }] })).toEqual({
+			text: 'Setting the bar, Harry',
+			egg: true
+		});
+		expect(greeting({ ...base, live: [{ name: 'rope-ablation', runtime: 60 }] })).toEqual({
+			text: 'Seeing what actually matters?',
+			egg: true
+		});
+	});
+
+	it('only shows late-night run lines when something is live', () => {
+		const lateLiveLines = new Set([
+			'Babysitting a run, Harry?',
+			'Just you and the loss curve',
+			'It’ll still be there in the morning, Harry',
+			'Leave it to run, Harry'
+		]);
+		for (let day = 1; day <= 30; day++) {
+			const now = new Date(2026, 10, day, 23, 0);
+			const res = greeting({
+				...base,
+				now,
+				lastVisit: now.getTime() - 86_400_000,
+				live: []
+			});
+			expect(lateLiveLines.has(res.text)).toBe(false);
+		}
+	});
+
 	it('says welcome back after a gap', () => {
 		const away = { ...base, lastVisit: base.now.getTime() - 20 * 86_400_000 };
 		expect(greeting(away).text).toMatch(/^(Been a while, Harry|Harry returns!)$/);
