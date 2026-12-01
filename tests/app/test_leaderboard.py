@@ -298,9 +298,25 @@ def test_eval_steps_read_in_loop_evals_by_global_step() -> None:
     # A row without `global_step` falls back to `_step`; a NaN isn't a score. Each step keeps
     # the `_step` of the row its scores came from.
     assert eval_steps(history) == {
-        10: EvalStep({"t1/acc_raw": 0.25, "suites/a": 0.25}, row=1),
-        20: EvalStep({"t1/acc_raw": 0.5, "suites/a": 0.5}, row=4),
+        10: EvalStep({"t1/acc_raw": 0.25, "suites/a": 0.25}, {"t1/acc_raw": 1, "suites/a": 1}),
+        20: EvalStep({"t1/acc_raw": 0.5, "suites/a": 0.5}, {"t1/acc_raw": 4, "suites/a": 4}),
     }
+
+
+def test_a_step_evaluated_again_dates_from_its_oldest_kept_score() -> None:
+    history = History()
+    history.append_rows(
+        0,
+        [
+            {"_step": 0, "global_step": 500, "eval/t1/acc_raw": 0.4, "eval/t1/bpb": 1.2},
+            # Rewound and evaluated again: the new bits per byte diverged.
+            {"_step": 1, "global_step": 500, "eval/t1/acc_raw": 0.5, "eval/t1/bpb": float("inf")},
+        ],
+    )
+
+    (found,) = eval_steps(history).values()
+    assert found.values == {"t1/acc_raw": 0.5, "t1/bpb": 1.2}
+    assert found.row == 0
 
 
 # Each value is what bits-ui 2.19.5's computeCommandScore, and the web's searchScore over it,
@@ -348,7 +364,7 @@ def test_eval_steps_skip_steps_that_arent_finite() -> None:
     )
 
     # An infinite `global_step` falls back to `_step`; with neither finite, the row is no step.
-    assert eval_steps(history) == {0: EvalStep({"t1/acc_raw": 0.25}, row=0)}
+    assert eval_steps(history) == {0: EvalStep({"t1/acc_raw": 0.25}, {"t1/acc_raw": 0})}
 
 
 def test_validation_counts_only_from_the_history_row_it_was_written_at() -> None:
@@ -375,11 +391,11 @@ def test_validation_counts_only_from_the_history_row_it_was_written_at() -> None
     }
     config = {"validation": validation, "validation_limit": 500, "model_dtype": "torch.float32"}
 
-    after = training_scored(run, config, 400, EvalStep({"t1/acc_raw": 0.5}, row=40))
-    before = training_scored(run, config, 200, EvalStep({"t1/acc_raw": 0.4}, row=20))
+    after = training_scored(run, config, 400, EvalStep({"t1/acc_raw": 0.5}, {"t1/acc_raw": 40}))
+    before = training_scored(run, config, 200, EvalStep({"t1/acc_raw": 0.4}, {"t1/acc_raw": 20}))
     # Resumed from step 300 with new settings: step 500, evaluated before the rewind, is a
     # later step but an earlier row.
-    rewound = training_scored(run, config, 500, EvalStep({"t1/acc_raw": 0.6}, row=29))
+    rewound = training_scored(run, config, 500, EvalStep({"t1/acc_raw": 0.6}, {"t1/acc_raw": 29}))
 
     assert after.verified and after.settings == {
         "limit": 200,
@@ -394,10 +410,12 @@ def test_validation_counts_only_from_the_history_row_it_was_written_at() -> None
         run,
         {"validation": {**validation, "since_row": None}},
         400,
-        EvalStep({"t1/acc_raw": 0.5}, 40),
+        EvalStep({"t1/acc_raw": 0.5}, {"t1/acc_raw": 40}),
     )
     assert not unversioned.verified
-    assert not training_scored(run, config, 400, EvalStep({"t1/acc_raw": 0.5})).verified
+    assert not training_scored(
+        run, config, 400, EvalStep({"t1/acc_raw": 0.5}, {"t1/acc_raw": None})
+    ).verified
 
 
 @pytest.mark.parametrize(("command", "search", "keywords", "expected"), COMMAND_SCORES)

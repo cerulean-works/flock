@@ -115,12 +115,19 @@ def eval_scored(run: Run, config: dict[str, Any], summary: dict[str, Any]) -> Sc
 
 @dataclass
 class EvalStep:
-    """A training run's scores at one eval step, and the history row (wandb's ``_step``) the
-    last of them came from, or None when not logged: a run resumed from an earlier checkpoint
+    """A training run's scores at one eval step, each with the history row (wandb's
+    ``_step``) it came from, None when not logged: a run resumed from an earlier checkpoint
     evaluates a step again, and only the row tells the two apart."""
 
     values: dict[str, float] = field(default_factory=dict)
-    row: int | None = None
+    rows: dict[str, int | None] = field(default_factory=dict)
+
+    @property
+    def row(self) -> int | None:
+        """The earliest row any of its scores came from, or None if one's is unknown: a score
+        kept from before a rewind must not pass for a later one."""
+        rows = list(self.rows.values())
+        return None if not rows or None in rows else min(row for row in rows if row is not None)
 
 
 def training_scored(run: Run, config: dict[str, Any], step: int, found: EvalStep) -> Scored:
@@ -179,8 +186,7 @@ def eval_steps(history: History) -> dict[int, EvalStep]:
                 continue
             found = steps.setdefault(int(x), EvalStep())
             found.values[key.removeprefix("eval/")] = value
-            if math.isfinite(row):
-                found.row = max(int(row), found.row if found.row is not None else int(row))
+            found.rows[key.removeprefix("eval/")] = int(row) if math.isfinite(row) else None
     return dict(sorted(steps.items()))
 
 
