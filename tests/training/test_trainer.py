@@ -73,6 +73,9 @@ class RecordingConfig:
         assert allow_val_change or not values.keys() & self.values.keys()
         self.values.update(values)
 
+    def get(self, key: str) -> Any:
+        return self.values.get(key)
+
 
 @dataclass
 class RecordingRun:
@@ -644,11 +647,21 @@ def test_validation_scores_whole_suites_and_records_what_it_scored(
         "test_trainer_ppl",
     ]
     assert validation["suite_hashes"].keys() == validation["suite_members"].keys()
-    assert {k: validation[k] for k in ("limit", "dtype", "batch_tokens")} == {
+    # Written at the first validation and kept while nothing changes.
+    assert {k: validation[k] for k in ("limit", "dtype", "batch_tokens", "since")} == {
         "limit": 1,
         "dtype": "bfloat16",
         "batch_tokens": 64,
+        "since": 0,
     }
+
+    # A resumed run on another document limit starts a new `since`.
+    trainer.validation_limit = 2
+    trainer._prepared_validation_tasks.clear()
+    trainer.state.step.fill_(2)
+    trainer.evaluate()
+    validation = run.config.values["validation"]
+    assert (validation["limit"], validation["since"]) == (2, 2)
 
 
 @pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float32])

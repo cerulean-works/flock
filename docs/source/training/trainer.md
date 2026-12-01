@@ -727,8 +727,9 @@ is scored at every validation as `flock eval` scores it, and logged as
 
 Validation also writes a `validation` key to the run's config, in the shapes
 [`flock eval log`](../evals/run-evaluation) uses: `task_hashes`, `suite_members`
-and `suite_hashes`, then `limit`, `dtype` and `batch_tokens`. These say which
-documents and settings stand behind the scores. With a `validation_limit`, the
+and `suite_hashes`, then `limit`, `dtype` and `batch_tokens`, and `since`, the
+first step they hold for. These say which documents and settings stand behind the
+scores. A resumed run that changes them starts a new `since`. With a `validation_limit`, the
 hashes cover only those documents, so they differ from a full evaluation's.
 
 Each task is loaded and tokenized on its first validation, then its prepared
