@@ -60,6 +60,66 @@ function hide(owner: Element) {
 	});
 }
 
+function pointerHint(node: Element, label: () => string, delay: number) {
+	const enter = (e: PointerEvent) => {
+		if (e.pointerType === 'touch') return;
+		clearTimeout(timer);
+		if (warm) show(node, label(), e.clientX, e.clientY);
+		else timer = setTimeout(() => show(node, label(), e.clientX, e.clientY), delay);
+	};
+	const move = (e: PointerEvent) => {
+		if (tip.owner === node) {
+			tip.x = e.clientX;
+			tip.y = e.clientY;
+		} else if (e.pointerType !== 'touch' && !warm) {
+			// Still waiting: the hint appears where the pointer has come to rest.
+			clearTimeout(timer);
+			timer = setTimeout(() => show(node, label(), e.clientX, e.clientY), delay);
+		}
+	};
+	return { enter, move };
+}
+
+/** Table cells share listeners. Read the current description on hover so live cells stay current. */
+export function cellHints(node: HTMLElement) {
+	let owner: HTMLElement | null = null;
+	let handlers: ReturnType<typeof pointerHint> | undefined;
+	const leave = () => {
+		if (owner) hide(owner);
+		owner = null;
+		handlers = undefined;
+	};
+	const move = (e: PointerEvent) => {
+		const next =
+			e.target instanceof Element
+				? e.target.closest<HTMLElement>('[data-cell-hint][aria-description]')
+				: null;
+		if (next === owner) {
+			handlers?.move(e);
+			return;
+		}
+		leave();
+		if (next) {
+			owner = next;
+			handlers = pointerHint(next, () => next.getAttribute('aria-description') ?? '', INFO_DELAY);
+			handlers.enter(e);
+		}
+	};
+	node.addEventListener('pointerover', move);
+	node.addEventListener('pointermove', move);
+	node.addEventListener('pointerleave', leave);
+	node.addEventListener('pointerdown', leave);
+	node.addEventListener('scroll', leave);
+	return () => {
+		node.removeEventListener('pointerover', move);
+		node.removeEventListener('pointermove', move);
+		node.removeEventListener('pointerleave', leave);
+		node.removeEventListener('pointerdown', leave);
+		node.removeEventListener('scroll', leave);
+		leave();
+	};
+}
+
 /** A hover hint of `text`; none when it's empty. */
 export function hint(text: string | null | undefined): Attachment<HTMLElement | SVGElement> {
 	return (node) => {
@@ -75,22 +135,7 @@ export function hint(text: string | null | undefined): Attachment<HTMLElement | 
 		const attr = named ? 'aria-description' : 'aria-label';
 		if (!node.hasAttribute(attr)) node.setAttribute(attr, label);
 
-		const enter = (e: PointerEvent) => {
-			if (e.pointerType === 'touch') return;
-			clearTimeout(timer);
-			if (warm) show(node, label, e.clientX, e.clientY);
-			else timer = setTimeout(() => show(node, label, e.clientX, e.clientY), DELAY);
-		};
-		const move = (e: PointerEvent) => {
-			if (tip.owner === node) {
-				tip.x = e.clientX;
-				tip.y = e.clientY;
-			} else if (e.pointerType !== 'touch' && !warm) {
-				// Still waiting: the hint appears where the pointer has come to rest.
-				clearTimeout(timer);
-				timer = setTimeout(() => show(node, label, e.clientX, e.clientY), DELAY);
-			}
-		};
+		const { enter, move } = pointerHint(node, () => label, DELAY);
 		const leave = () => hide(node);
 		const focus = () => {
 			if (!node.matches(':focus-visible')) return;

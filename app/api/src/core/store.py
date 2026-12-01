@@ -675,15 +675,18 @@ class Store:
         )
         return {record[2]: Run.load(record, project) for record in records}
 
-    async def run_keys(self, runs: Sequence[Run], stream: str = "history") -> list[set[str]]:
+    async def run_keys(
+        self, runs: Sequence[Run], stream: str = "history", keys: Sequence[str] | None = None
+    ) -> list[set[str]]:
         """The plottable metrics each run logged to a series stream, without wandb's
         bookkeeping (``_step``, ``_runtime``, ...), which every row carries."""
         found: dict[int, set[str]] = {run.pk: set() for run in runs}
         for run_pk, key in await self.db.fetch(
             "SELECT run_pk, key FROM run_metrics WHERE run_pk = ANY($1) AND stream = $2 "
-            "AND key NOT LIKE '\\_%'",
+            "AND ($3::text[] IS NULL OR key = ANY($3)) AND key NOT LIKE '\\_%'",
             list(found),
             stream,
+            keys,
         ):
             found[run_pk].add(key)
         return [found[run.pk] for run in runs]
@@ -2285,16 +2288,19 @@ class Store:
         streams: Sequence[str],
         caps: Iterable[int],
         kinds: Sequence[str] = ("c", "m"),
+        keys: Sequence[str] | None = None,
     ) -> list[tuple[int, str, str, str, int, int, bytes]]:
         """The kept samples (``series_samples``, D246) of ``runs`` in ``streams`` at ``caps``:
         ``(run_pk, stream, kind, key, cap, lines, data)``."""
         records = await self.db.fetch(
             "SELECT run_pk, stream, kind, key, cap, lines, data FROM series_samples "
-            "WHERE run_pk = ANY($1) AND stream = ANY($2) AND cap = ANY($3) AND kind = ANY($4)",
+            "WHERE run_pk = ANY($1) AND stream = ANY($2) AND cap = ANY($3) AND kind = ANY($4) "
+            "AND ($5::text[] IS NULL OR key = ANY($5))",
             [run.pk for run in runs],
             list(streams),
             sorted(set(caps)),
             list(kinds),
+            keys,
         )
         return [tuple(record) for record in records]
 

@@ -38,8 +38,9 @@
 	import { untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { STATE_DOT } from '#lib/data/run-values.svelte.ts';
-	import { hint } from '#lib/hint.svelte.ts';
+	import { hint, cellHints } from '#lib/hint.svelte.ts';
 	import { page as appPage } from '$app/state';
+	import { showColumns } from '#lib/data/page-reads.ts';
 	import { prefetchRunPage } from '#lib/data/cache.ts';
 	import { columnGroups } from '#lib/data/snapshot.ts';
 	import type { ColumnDef, ColumnGroupSpan, RunQuery, SortOrder } from '#lib/types.ts';
@@ -59,9 +60,9 @@
 		listDrops,
 		nearestGap
 	} from '#lib/workspace/columns.ts';
-	import { columnFilterKind, writeFilters, type RunFilter } from '#lib/workspace/filters.ts';
+	import { writeFilters, type RunFilter } from '#lib/workspace/filters.ts';
 	import { columnFilterProps } from '#lib/workspace/column-filter.ts';
-	import { runValues } from '#lib/data/run-values.svelte.ts';
+	import { columnChoices, runValues } from '#lib/data/run-values.svelte.ts';
 	import { moveKey } from '#lib/workspace/layout.ts';
 	import { DEFAULT_ORDER, DEFAULT_SORT, applyRunQuery, runHref } from '#lib/workspace/url.ts';
 	import { keyboard } from '#lib/keys.svelte.ts';
@@ -163,8 +164,8 @@
 		if (!primaryKeys?.length) return [];
 		const out: number[] = [];
 		for (const key of primaryKeys) {
-			const i = ws.meta.columns.findIndex((c) => c.key === key);
-			if (i !== -1 && !out.includes(i)) out.push(i);
+			const i = ws.columnIndex.get(key);
+			if (i !== undefined && !out.includes(i)) out.push(i);
 		}
 		return out;
 	});
@@ -222,8 +223,14 @@
 	const fitted = $derived.by(() => {
 		const f = fonts;
 		const page = ws.page;
+		void ws.columnsVersion;
 		return columns.map((col, c) => {
-			if (!f || !FITTED.has(col.kind)) return col.width;
+			if (
+				!f ||
+				!FITTED.has(col.kind) ||
+				(page.layout && !page.num[shown[c]] && !page.text[shown[c]])
+			)
+				return col.width;
 			let w = textWidth(labels[c], f.head) ?? col.width;
 			w += ARROW + (best?.key === col.key ? TROPHY : 0);
 			const rows = Math.min(page.runs.length, SAMPLE);
@@ -256,7 +263,7 @@
 	let scrollY = $state(0);
 
 	const OVERSCAN_COLS = 3;
-	const OVERSCAN_ROWS = 8;
+	const OVERSCAN_ROWS = 4;
 
 	/** First column whose right edge is past `x`. */
 	function colAt(x: number) {
@@ -284,6 +291,10 @@
 	);
 
 	const visibleCols = $derived(range(colStart, colEnd));
+	$effect(() => {
+		const indices = visibleCols.map((c) => shown[c]);
+		showColumns(ws, indices);
+	});
 	const visibleRows = $derived(range(rowStart, rowEnd));
 
 	/** Columns run on past the table's right edge: a fade there says so. */
@@ -302,12 +313,14 @@
 	}
 
 	function measure(el: HTMLDivElement) {
-		const style = getComputedStyle(el);
-		fonts = {
-			cell: `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
-			head: `500 12px ${style.fontFamily}`
-		};
 		const ro = new ResizeObserver(() => {
+			if (!fonts) {
+				const style = getComputedStyle(el);
+				fonts = {
+					cell: `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
+					head: `500 12px ${style.fontFamily}`
+				};
+			}
 			viewW = el.clientWidth;
 			viewH = el.clientHeight;
 		});
@@ -425,7 +438,14 @@
 	function hoverSort(key: string) {
 		clearTimeout(intent);
 		intent = setTimeout(
-			() => prefetchRunPage(ws.meta.entity, ws.meta.project, sortQuery(key), ws.group),
+			() =>
+				prefetchRunPage(
+					ws.meta.entity,
+					ws.meta.project,
+					sortQuery(key),
+					ws.group,
+					ws.page.layout === 'evals' ? 'evals' : 'table'
+				),
 			120
 		);
 	}
@@ -435,12 +455,6 @@
 	// Filtering from the headers: each column's funnel adds or replaces that column's condition,
 	// the others stay. Listed columns show their values with how many runs have each.
 
-	const listed = $derived(
-		ws.meta.columns.filter((c) => columnFilterKind(c.key, c.kind) === 'values').map((c) => c.key)
-	);
-	const counted = $derived(
-		wide ? runValues(ws.meta.entity, ws.meta.project, listed, ws.group) : {}
-	);
 	const me = $derived(appPage.data.shell?.me?.id as number | undefined);
 
 	function filterWith(filters: RunFilter[]) {
@@ -450,8 +464,18 @@
 		void goto(ws.href(params), { reset: false });
 	}
 
-	const filterOf = (c: number) =>
-		columnFilterProps(columns[c], labels[c], query.filters, counted, ws.people, me, filterWith);
+	function filterOf(c: number) {
+		const col = columns[c];
+		const props = columnFilterProps(col, labels[c], query.filters, {}, ws.people, me, filterWith);
+		const readValues =
+			props.kind === 'values'
+				? () => {
+						const counts = runValues(ws.meta.entity, ws.meta.project, [col.key], ws.group);
+						return columnChoices(col.kind, counts[col.key], ws.people, me);
+					}
+				: undefined;
+		return { ...props, readValues };
+	}
 
 	// ------------------------------------------------------------------------------------------
 	// Moving columns: a header dragged sideways lands in the gap nearest the pointer. Suggested
@@ -759,6 +783,7 @@
 	{onscroll}
 	onpointermove={() => (cursor = null)}
 	{@attach measure}
+	{@attach cellHints}
 	style:--name-w={compact ? '100%' : `min(${nameW}px, 55vw)`}
 	style:--row-h="{rowH}px"
 >
@@ -845,6 +870,8 @@
 						)}
 						draggable="false"
 						data-sveltekit-preload-data="tap"
+						onfocus={() => hoverSort(col.key)}
+						onblur={leaveSort}
 						onpointerenter={() => hoverSort(col.key)}
 						onpointerleave={leaveSort}
 					>
@@ -1020,7 +1047,9 @@
 							{@const person = id == null ? undefined : ws.people.get(id)}
 							{#if person}
 								<Avatar name={person.name} src={person.avatar_url} class="mr-2 size-4 text-[8px]" />
-								<span class="truncate" {@attach hint(person.email)}>{person.name}</span>
+								<span class="truncate" data-cell-hint aria-description={person.email ?? undefined}
+									>{person.name}</span
+								>
 							{:else if id == null}
 								<span class="text-faint">–</span>
 							{:else}
@@ -1031,9 +1060,14 @@
 							{@const text = cellText(c, r)}
 							<span
 								class={['truncate', text === '–' && 'text-faint']}
-								{@attach hint(
-									col.kind === 'str' ? text : col.kind === 'time' ? timeAt(c, r) : undefined
-								)}>{text}</span
+								data-cell-hint
+								aria-description={text === '–'
+									? undefined
+									: col.kind === 'str'
+										? text
+										: col.kind === 'time'
+											? timeAt(c, r)
+											: undefined}>{text}</span
 							>
 						{/if}
 					</div>

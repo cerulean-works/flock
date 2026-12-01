@@ -18,7 +18,7 @@ describe('relaying curves', () => {
 	it('passes on the pending and system reads, and nothing else', async () => {
 		const url = new URL(
 			'http://ui.test/api/projects/acme/bert/curves?runs=a,b&keys=loss&points=0' +
-				'&system=true&history=false&system_points=900&x_min=10&x_max=20&other=1'
+				'&system=true&history=false&system_points=100&x_min=10&x_max=20&other=1'
 		);
 		const res = await relayCurves('/api/v1/projects/acme/bert/workspace', url);
 		expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
@@ -27,7 +27,9 @@ describe('relaying curves', () => {
 			runs: 'a,b',
 			points: '0',
 			system: 'true',
-			history: 'false'
+			history: 'false',
+			keys: 'loss',
+			system_points: '100'
 		});
 	});
 });

@@ -3,6 +3,12 @@
 import type { SessionUser } from '#lib/server/session.ts';
 import type { Theme } from '#lib/theme.ts';
 
+declare module 'svelte/elements' {
+	interface AriaAttributes {
+		'aria-description'?: string | null;
+	}
+}
+
 declare global {
 	namespace App {
 		interface Error {

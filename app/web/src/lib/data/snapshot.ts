@@ -12,7 +12,8 @@ import type {
 	RunInfo,
 	RunQuery,
 	SectionDef,
-	WorkspaceData
+	WorkspaceData,
+	WorkspaceLayout
 } from '#lib/types.ts';
 
 /**
@@ -39,6 +40,7 @@ import type {
 const MAGIC = 0x324b4c46; // 'FLK2' little-endian
 
 interface Header {
+	layout?: WorkspaceLayout;
 	entity: string;
 	project: string;
 	now: number;
@@ -263,7 +265,7 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 	const L = header.metrics.length;
 	const M = L + header.system_metrics.length;
 	// Series slots per run: system metrics have none when their curves were left out (D241).
-	const S = header.system_curves === false ? L : M;
+	const S = header.layout ? 0 : header.system_curves === false ? L : M;
 	const C = header.columns.length;
 
 	let pos = (8 + jsonLen + 7) & ~7;
@@ -282,7 +284,7 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 	const axisKeys = [...(header.axes ?? []), ...(header.system_axes ?? [])];
 	const historyAxes = header.axes?.length ?? 0;
 	const axisMeta =
-		axisKeys.length && header.axes_len != null
+		!header.layout && axisKeys.length && header.axes_len != null
 			? new Float64Array(buf, pos, R * axisKeys.length * 2)
 			: null;
 	const axisValues = axisMeta
@@ -383,6 +385,8 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 		},
 		page: {
 			query,
+			layout: header.layout,
+			systemPoints: header.system_points,
 			total: header.total,
 			// Flocks from before filters serve no runs_total: every run was on the pages.
 			projectTotal: header.runs_total ?? header.total,

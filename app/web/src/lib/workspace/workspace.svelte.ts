@@ -319,6 +319,7 @@ export class Workspace {
 	readonly metricVersion = new SvelteMap<string, number>();
 	/** Bumped when live updates change table cells or run states. */
 	tableVersion = $state(0);
+	columnsVersion = $state(0);
 	/** Live connection to Flock. */
 	connection = $state<'connecting' | 'live' | 'offline'>('connecting');
 	/** Runs created since this page was loaded. */
@@ -342,7 +343,7 @@ export class Workspace {
 		this.#options = options;
 		this.activeRuns = page().active;
 		// Its curves come after everything else (D241): folded until the viewer opens it.
-		if (page().systemPending) this.collapsed.add(SYSTEM_SECTION);
+		if (page().layout || page().systemPending) this.collapsed.add(SYSTEM_SECTION);
 	}
 
 	get meta() {
@@ -558,11 +559,14 @@ export class Workspace {
 		return this.page.runs[row].name;
 	}
 
+	/** Shared by cell lookups and live updates across this schema. */
+	columnIndex = $derived(new Map(this.meta.columns.map((col, i) => [col.key, i])));
+
 	/** A run's value in a table column (`tags`, `config.lr`, ...), or undefined without one. */
 	cell(row: number, key: string): unknown {
 		void this.tableVersion;
-		const c = this.meta.columns.findIndex((col) => col.key === key);
-		if (c === -1) return undefined;
+		const c = this.columnIndex.get(key);
+		if (c === undefined) return undefined;
 		const nums = this.page.num[c];
 		return nums ? nums[row] : this.page.text[c]?.[row];
 	}

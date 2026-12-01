@@ -22,9 +22,11 @@
 	 * `values`: a checkbox list, several at once. `range`: at least / at most (numbers, or dates
 	 * with `date`). `text`: contains. Changes apply when the popover closes.
 	 */
-	type Props = Omit<ComponentProps<typeof ColumnFilterPanel>, 'onclose' | 'onback'>;
+	type Props = Omit<ComponentProps<typeof ColumnFilterPanel>, 'onclose' | 'onback'> & {
+		readValues?: () => FilterValue[];
+	};
 
-	let props: Props = $props();
+	let { readValues, ...props }: Props = $props();
 	let open = $state(false);
 </script>
 
@@ -55,6 +57,10 @@
 		{/snippet}
 	</Popover.Trigger>
 	<Popover.Content align="start" class="w-64 gap-0 p-0 text-[13px] font-normal text-foreground">
-		<ColumnFilterPanel {...props} onclose={() => (open = false)} />
+		<ColumnFilterPanel
+			{...props}
+			values={readValues?.() ?? props.values}
+			onclose={() => (open = false)}
+		/>
 	</Popover.Content>
 </Popover.Root>

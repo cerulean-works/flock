@@ -103,6 +103,8 @@ def test_built_web_enforces_caller_identity_across_pages_data_and_relays(
         httpx.Client(base_url=web, cookies=sessions[0]) as inside,
         httpx.Client(base_url=web, cookies=sessions[1]) as outside,
     ):
+        cells = {"columns": ["config.secret_note"], "literal_columns": True}
+        assert anon.post("/api/projects/flock/p/runs/query", json=cells).status_code == 404
         for path in (
             "/api/projects/flock/p/runs",
             "/api/datasets/flock/rows?path=private",
@@ -159,6 +161,8 @@ def test_built_web_enforces_caller_identity_across_pages_data_and_relays(
             assert response.status_code == 404
         assert api.patch("/api/v1/projects/flock/p", {"visibility": "public"}).status == 200
         for client in (anon, outside, inside):
+            result = client.post("/api/projects/flock/p/runs/query", json=cells)
+            assert result.status_code == 200 and result.json()["data"]["config.secret_note"] == ["private-run-146"]
             response = client.get("/flock/p")
             assert response.status_code == 200, response.text
             assert response.headers["cache-control"] == "private, no-store"

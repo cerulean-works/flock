@@ -1,9 +1,10 @@
 import asyncio
 import logging
+import re
 import struct
 import time
 from collections.abc import AsyncIterator, Sequence
-from typing import Annotated, Any, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 
 import asyncpg
 import numpy as np
@@ -97,6 +98,14 @@ class Piece(NamedTuple):
         return np.frombuffer(data, "<f8", n), np.frombuffer(data, "<f8", n, n * 8)
 
 
+WorkspaceLayout = Literal["table", "charts", "evals", "group"]
+# Columns consumed by the Evals preset for rankings, task units and comparable settings.
+EVAL_COLUMN = re.compile(
+    r"^(?:summary\.suites/|summary\..*/(?:bpb|bits_per_byte|loss_per_token|perplexity|acc[^/]*)$"
+    r"|config\.suite_(?:members|hashes)\.|config\.(?:dtype|attention|sdpa_backend|batch_tokens|add_bos|device|model)$)"
+)
+
+
 class Snapshot:
     """A page of the runs table with every column and every metric's curve, as one binary blob.
 
@@ -147,6 +156,9 @@ class Snapshot:
         table: bool = True,
         history: bool = True,
         system_curves: bool = True,
+        layout: WorkspaceLayout | None = None,
+        metric_keys: Sequence[str] | None = None,
+        system_cap: int | None = None,
     ) -> bytes:
         """``inline`` set: curves only for the first ``inline`` runs and the active ones, the
         others listed as ``pending`` (D238). ``points`` fixes the logged metrics' per-series
@@ -164,19 +176,51 @@ class Snapshot:
             *(c for c in names if c.startswith("config.")),
             *(c for c in names if c.startswith("summary.")),
         ]
-        if columns:
-            values = await query.cells(store.db.pool, project.pk, [run.pk for run in runs], columns)
+        projected = columns
+        if layout:
+            # A laptop viewport plus the table's overscan. Keep the full schema for scrolling.
+            wanted = set(columns[:15])
+            if layout in ("evals", "group"):
+                wanted.update(key for key in columns if EVAL_COLUMN.match(key))
+            projected = [key for key in columns if key in wanted]
+        if projected:
+            values = await query.cells(
+                store.db.pool, project.pk, [run.pk for run in runs], projected
+            )
         else:
             values = {}
-        keep = [inline is None or r < inline or run.active for r, run in enumerate(runs)]
+        if layout:
+            charts = layout == "charts" or (
+                layout == "group"
+                and not any(
+                    any(type(v) in (float, int) for v in cells)
+                    for key, cells in values.items()
+                    if key.startswith("summary.suites/")
+                )
+            )
+            if layout == "group":
+                layout = "charts" if charts else "evals"
+            history = system = charts
+        keep = [
+            not layout and (inline is None or r < inline or run.active)
+            for r, run in enumerate(runs)
+        ]
         # The metrics the page's runs logged: they are all a dashboard can plot. The project's
         # other runs (other pages, or filtered out) may log metrics none of these do, which
         # would otherwise make empty charts.
-        keys = sorted(set().union(*await store.run_keys(runs))) if history else []
-        system_keys = sorted(set().union(*await store.run_keys(runs, "system"))) if system else []
+        keys = (
+            sorted(set().union(*await store.run_keys(runs, "history", metric_keys)))
+            if history
+            else []
+        )
+        system_keys = (
+            sorted(set().union(*await store.run_keys(runs, "system", metric_keys)))
+            if system
+            else []
+        )
         ordinals = await store.ordinals(project, runs)
         runs_total, active = await store.run_counts(project)
-        send_system = system and system_curves
+        send_system = system and system_curves and not layout
         # Series slots per run: logged metrics, then system metrics when their curves are sent.
         n_runs, n_keys = len(runs), len(keys) + (len(system_keys) if send_system else 0)
 
@@ -187,12 +231,12 @@ class Snapshot:
         kinds: list[str] = []
         for i, name in enumerate(columns):
             column = found.get(name)
-            if column is not None and column.objs == 0:
+            if name in values and column is not None and column.objs == 0:
                 numeric.append(i)
                 num_blocks.append(
                     np.array([np.nan if v is None else v for v in values[name]], dtype=np.float64)
                 )
-            else:
+            elif name in values:
                 text[i] = values[name]
             # Display type: state, time, duration, user, num, str, bool or json.
             if name == "state":
@@ -209,7 +253,9 @@ class Snapshot:
                 kinds.append({"string": "str", "bool": "bool"}.get(column.kind, "json"))
         num = np.concatenate(num_blocks) if num_blocks else np.empty(0)
 
-        steps = sorted(set().union(*(step_metrics(run.metric_defs) for run in runs)))
+        steps = (
+            sorted(set().union(*(step_metrics(run.metric_defs) for run in runs))) if history else []
+        )
         axes = [*History.TIME_KEYS, *steps] if history else []
         system_axes = ["_timestamp"] if send_system else []
         n_axes = len(axes) + len(system_axes)
@@ -221,7 +267,11 @@ class Snapshot:
         # whose curves are sent and aren't cached.
         nobody: list[frozenset[str]] = [frozenset()] * n_runs
         has = await cls._presence(store, runs, "history") if history else nobody
-        sys_has = await cls._presence(store, runs, "system") if send_system else nobody
+        sys_has = (
+            await cls._presence(store, runs, "system")
+            if send_system or (layout and system)
+            else nobody
+        )
 
         # Per run: (stream, key, x_key) of every curve slot, then of every mapping slot.
         curve_slots = [
@@ -248,14 +298,25 @@ class Snapshot:
         )
         if points is None:
             points = cls._step_down(cls.POINT_BUDGET // max(1, logged), max_points)
-        system_points = cls._step_down(
+        system_points = system_cap or cls._step_down(
             cls.POINT_BUDGET // max(1, sys_present), min(max_points, cls.SYSTEM_POINTS)
         )
+        if layout and system:
+            budget_keys = {*system_keys, "_timestamp"}
+            count = sum(len(p & budget_keys) for p in sys_has)
+            system_points = cls._step_down(
+                cls.POINT_BUDGET // max(1, count), min(max_points, cls.SYSTEM_POINTS)
+            )
         # Per logged metric, the page's runs with points of it, counted for every run: the
         # page hides a metric none has and orders panels by them, curves sent or not.
         metric_runs = [
             sum(1 for r in range(n_runs) if present(r, "history", key, "_step")) for key in keys
         ]
+
+        if layout:
+            # A catalogue has names, presence counts and sampling caps, with no curve slots on wire.
+            n_keys = n_axes = 0
+            system_axes = ["_timestamp"] if system else []
 
         def curve_cap(stream: str) -> int:
             return system_points if stream == "system" else points
@@ -309,7 +370,10 @@ class Snapshot:
             streams = sorted({stream for stream, _, _ in (*curve_slots, *mapping_slots)})
             by_pk = {runs[r].pk: runs[r] for r in missing}
             for run_pk, stream, kind, key, cap, lines, data in await store.samples(
-                list(by_pk.values()), streams, caps
+                list(by_pk.values()),
+                streams,
+                caps,
+                keys=sorted({key for _, key, _ in slots}) if metric_keys is not None else None,
             ):
                 if lines != by_pk[run_pk].lines(stream):
                     continue  # sampled before the run logged more
@@ -449,17 +513,18 @@ class Snapshot:
                         "ordinal": ordinal,
                         "lines": run.history_line_count,
                         "system_lines": run.events_line_count,
-                        "metric_defs": run.metric_defs,
+                        "metric_defs": run.metric_defs if not layout or history or system else [],
                     }
                     for run, ordinal in zip(runs, ordinals, strict=True)
                 ],
                 "columns": [{"key": n, "kind": k} for n, k in zip(columns, kinds, strict=True)],
+                **({"layout": layout} if layout else {}),
                 "metrics": keys,
                 "metric_runs": metric_runs,
                 "system_metrics": system_keys,
                 **(
                     {"pending": [run.name for run, k in zip(runs, keep, strict=True) if not k]}
-                    if not all(keep)
+                    if not layout and not all(keep)
                     else {}
                 ),
                 "numeric": numeric,
@@ -735,6 +800,7 @@ async def get_workspace(
     inline: Annotated[
         int | None, Query(ge=0, description="curves only for this many runs and running ones")
     ] = None,
+    layout: WorkspaceLayout | None = None,
     system_curves: Annotated[
         bool, Query(description="with system, also send their curves (else names only)")
     ] = True,
@@ -754,6 +820,7 @@ async def get_workspace(
         system,
         inline,
         system_curves=system_curves,
+        layout=layout,
     )
     return Response(body, media_type="application/octet-stream")
 
@@ -768,6 +835,10 @@ async def get_workspace_curves(
         Query(ge=Snapshot.MIN_POINTS, le=10_000, description="logged metrics' cap per series"),
     ] = None,
     system: Annotated[bool, Query(description="also include system metric curves")] = False,
+    keys: Annotated[list[str] | None, Query(description="metric keys to include")] = None,
+    system_points: Annotated[
+        int | None, Query(ge=Snapshot.MIN_POINTS, le=Snapshot.SYSTEM_POINTS)
+    ] = None,
     history: Annotated[bool, Query(description="include logged metrics' curves")] = True,
 ) -> Response:
     """The curves and x-axis mappings of some runs, as a snapshot without table columns: the
@@ -786,6 +857,8 @@ async def get_workspace_curves(
         points=points,
         table=False,
         history=history,
+        metric_keys=keys,
+        system_cap=system_points,
     )
     return Response(body, media_type="application/octet-stream")
 
@@ -798,6 +871,7 @@ async def stream(
     viewer: ViewerDep,
     runs: Annotated[str, Query(description="runs to watch: id:lines[:system_lines],...")] = "",
     system: Annotated[bool, Query(description="also stream system metric samples")] = False,
+    history: Annotated[bool, Query(description="stream training metric samples")] = True,
     ping_seconds: Annotated[
         float, Query(ge=1, le=300, description="keep-alive interval for idle streams")
     ] = 15.0,
@@ -825,7 +899,7 @@ async def stream(
     # replay and the stream overlap rather than leave a gap. Clients drop points they already
     # have by line number.
     outsider = store.accounts.access(viewer, project) == "public"
-    sub = store.live.subscribe(project.pk, cursors, system, outsider)
+    sub = store.live.subscribe(project.pk, cursors, system, outsider, history)
     # A membership or visibility change before subscribing reached no subscriber. Recheck
     # both now; later changes close this subscription through the live event bus.
     current_viewer = await store.accounts.user(viewer.pk) if viewer is not None else None
@@ -859,7 +933,7 @@ async def stream(
                 },
             )
             for run in watched:
-                replays = [("history", "_step", cursors[run.name][0])]
+                replays = [("history", "_step", cursors[run.name][0])] if history else []
                 if system:
                     replays.append(("system", "_runtime", cursors[run.name][1]))
                 for series_stream, x_key, since in replays:

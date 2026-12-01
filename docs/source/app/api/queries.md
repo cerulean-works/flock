@@ -37,6 +37,7 @@ Lists the columns, sorted by name:
 | `filter` | none | A [filter](#filters). In `GET`, a JSON string. |
 | `sort` | newest first | [Sort keys](#sorting). |
 | `columns` | `display_name`, `state`, `created_at`, `updated_at`, `tags`, `group` | Column names, or patterns with `*`, `?` and `[...]`, such as `config.*` or `summary.*loss*`. In `GET`, comma-separated. |
+| `literal_columns` | `false` | In `POST /runs/query`, read column names exactly as given, including any pattern characters. |
 | `limit` | `100` | Runs per page, up to 100,000. |
 | `offset` | `0` | Runs to skip. |
 | `all_ids` | `false` | Also return the ids of every matching run, not only this page's. |

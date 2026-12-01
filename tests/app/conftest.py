@@ -250,6 +250,8 @@ class Client:
         # System slots only when their curves were sent (D241).
         sent_system = header["system_metrics"] if header.get("system_curves", True) else []
         runs, metrics = header["runs"], header["metrics"] + sent_system
+        if header.get("layout"):
+            metrics = []
         n_logged = len(header["metrics"])
         n_num = len(header["numeric"]) * len(runs)
         num = np.frombuffer(body, "<f8", n_num, pos).reshape(len(header["numeric"]), len(runs))
@@ -269,7 +271,7 @@ class Client:
         pos += (header["step_x_len"] + header["y_len"] + header["sys_x_len"]) % 2 * 4
         # Per run, its x-axis mappings: knots (x, y) of each axis against _step, then of each
         # system axis against _runtime.
-        axes = header["axes"] + header["system_axes"]
+        axes = [] if header.get("layout") else header["axes"] + header["system_axes"]
         axis_meta = np.frombuffer(body, "<f8", len(runs) * len(axes) * 2, pos).reshape(-1, 2)
         pos += axis_meta.size * 8
         axis_values = np.frombuffer(body, "<f8", header["axes_len"], pos)
@@ -951,11 +953,18 @@ def events(request: pytest.FixtureRequest) -> Iterator[Callable[..., EventStream
     streams: list[EventStream] = []
 
     def open_stream(
-        project: str, runs: str, system: bool = False, client: Client | None = None
+        project: str,
+        runs: str,
+        system: bool = False,
+        client: Client | None = None,
+        history: bool = True,
     ) -> EventStream:
         client = client or request.getfixturevalue("api")
         path = f"/api/v1/projects/flock/{project}/stream?runs={runs}"
-        stream = EventStream(client, path + ("&system=true" if system else ""))
+        stream = EventStream(
+            client,
+            path + ("&system=true" if system else "") + ("" if history else "&history=false"),
+        )
         assert stream.resp.status == 200
         assert (stream.resp.getheader("content-type") or "").startswith("text/event-stream")
         streams.append(stream)

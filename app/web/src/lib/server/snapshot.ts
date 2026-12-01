@@ -1,6 +1,16 @@
+import type { Cookies } from '@sveltejs/kit';
+import { cookieView, VIEW_COOKIE } from '#lib/workspace/project-view.svelte.ts';
 import { flockFilter } from '#lib/workspace/filters.ts';
-import { flockSort, readRunQuery } from '#lib/workspace/url.ts';
+import { cookieSize, flockSort, readRunQuery, SIZE_COOKIE } from '#lib/workspace/url.ts';
 import { flock } from './flock.ts';
+
+// Read independently of the sidebar so the workspace request can start alongside its data.
+export function workspacePreferences({ cookies }: { cookies: Cookies }) {
+	return {
+		pageSize: cookieSize(cookies.get(SIZE_COOKIE)),
+		projectView: cookieView(cookies.get(VIEW_COOKIE))
+	};
+}
 
 /**
  * One page of runs as Flock's binary workspace snapshot (`path`: a project's `/workspace`, or a
@@ -21,6 +31,8 @@ export async function relaySnapshot(path: string, url: URL): Promise<Response> {
 	});
 	const filter = flockFilter(q.search, q.filters);
 	if (filter) search.set('filter', JSON.stringify(filter));
+	const layout = url.searchParams.get('layout');
+	if (layout) search.set('layout', layout);
 	const inline = url.searchParams.get('inline');
 	if (inline && /^\d+$/.test(inline)) search.set('inline', inline);
 	return relayBinary(await flock(`${path}?${search}`), url);
@@ -33,7 +45,8 @@ export async function relaySnapshot(path: string, url: URL): Promise<Response> {
 export async function relayCurves(path: string, url: URL): Promise<Response> {
 	const params = url.searchParams;
 	const search = new URLSearchParams({ runs: params.get('runs') ?? '' });
-	for (const key of ['points', 'system', 'history']) {
+	for (const metric of params.getAll('keys')) search.append('keys', metric);
+	for (const key of ['points', 'system_points', 'system', 'history']) {
 		const value = params.get(key);
 		if (value) search.set(key, value);
 	}

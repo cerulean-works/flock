@@ -87,6 +87,7 @@
 </svelte:head>
 
 <RunView
+	chartUI={data.chartUI}
 	title="Runs"
 	subtitleTitle={description ?? undefined}
 	badges={visibility === 'public' ? publicBadge : undefined}

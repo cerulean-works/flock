@@ -114,6 +114,9 @@ class RunSelection(BaseModel):
 
 
 class RunsQuery(RunSelection):
+    literal_columns: bool = Field(
+        False, description="match exact column names, including glob characters"
+    )
     columns: list[str] = Field(
         default_factory=lambda: [
             "display_name",
@@ -276,7 +279,7 @@ async def query_runs(project: ReadableProjectDep, body: RunsQuery, store: StoreD
     selection = body.selection()
     pool = store.db.pool
     names = body.columns
-    patterns = any(ch in name for name in names for ch in "*?[")
+    patterns = not body.literal_columns and any(ch in name for name in names for ch in "*?[")
     # The project's columns (to expand patterns) are read alongside the runs.
     selected, found = await asyncio.gather(
         selection.runs(pool, project.pk, *(() if body.all_ids else (body.offset, body.limit))),
@@ -287,7 +290,11 @@ async def query_runs(project: ReadableProjectDep, body: RunsQuery, store: StoreD
         page = records[body.offset : body.offset + body.limit]
     else:
         page, total = selected
-    names = query.select_columns([column.name for column in found], names)
+    names = (
+        list(dict.fromkeys(names))
+        if body.literal_columns
+        else query.select_columns([column.name for column in found], names)
+    )
     data = await query.cells(store.db.pool, project.pk, [record[0] for record in page], names)
     out: dict[str, Any] = {
         "total": total,

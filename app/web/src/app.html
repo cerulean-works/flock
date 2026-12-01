@@ -6,10 +6,19 @@
 		<meta name="text-scale" content="scale" />
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<!-- Paint the workspace with its fallback font while the web fonts load. -->
 		<link
 			rel="stylesheet"
+			media="print"
+			onload="this.media='all'"
 			href="https://fonts.googleapis.com/css2?family=Geist:wght@400..600&family=Host+Grotesk:ital,wght@0,300..800;1,300..800&display=swap"
 		/>
+		<noscript>
+			<link
+				rel="stylesheet"
+				href="https://fonts.googleapis.com/css2?family=Geist:wght@400..600&family=Host+Grotesk:ital,wght@0,300..800;1,300..800&display=swap"
+			/>
+		</noscript>
 		<script>
 			// `system` resolves here, before the body paints, and follows the OS while the page is
 			// open. The server already set the class for an explicit light or dark (#lib/theme.ts).
