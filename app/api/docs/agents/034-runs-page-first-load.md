@@ -2,10 +2,12 @@
 
 | | |
 | --- | --- |
-| Status | implemented (D238 to D242 shipped in #202, D243 in #203), D244 to D251 pending review |
+| Status | **partly rolled back: D247, D249 and D250 were faulty** (see below). D238 to D242 shipped in #202, D243 in #203, D244 to D246, D248 and D251 in #206 and stay |
 | Date | 2026-11-29 |
 | Builds on | [018](018-workspace-panels.md) (the workspace snapshot and its panels), [020](020-zero-downtime-deploys.md) (Traefik in front of the stack) |
 | Amends | the snapshot's wire format (header fields, a section of system x values), the point budget, the Runs and group pages' server-side load, the order and default state of the System section |
+
+> **Rolled back (2026-12-01): D247, D249 and D250 were faulty.** From 2026-11-29, after #206 shipped, the API on `services` stopped answering `/healthz` for 30 seconds or more, repeatedly. Swarm marked the task unhealthy and restarted it, and Flock was out until the new task was up and its caches had filled again. The decisions here sample curves in `Snapshot.build` on the event loop, and these three added the most of that work: D247 rebuilt every recently active project's Runs pages every 10 minutes and at each startup, D249 read whole series (up to 100,000 points each) for a zoom or a focused run, and D250 had every panel read its runs again at 500 points after every page load. Their code and settings (`FLOCK_WARM_HOURS`, `FLOCK_WARM_INTERVAL`, and `keys`, `x_min`, `x_max`, `points=0` and `system_points` on `/workspace/curves`) are gone. D248's envelopes stay: they cost little to compute. The sections below are kept as written, marked where rolled back. Don't build on them without moving the sampling off the event loop first.
 
 ## 1. Goal
 
@@ -111,7 +113,9 @@ The local disk is much faster than the VM's, so the seconds understate the gain 
 - Which series a finished run has (D244) is kept too, as kind `p`. Counting them from `series_chunks` read a table page per series, as a run's chunks are spread across the table by live writes and compaction: 104 MB for the page above.
 - The cap a budget gives (`points`, `system_points`) rounds down to a ladder of steps about 19% apart, from 32, unless it reaches `max_points`. Without it a page gaining one run would change the cap, and with it every key. Curves get up to 19% fewer points than before: lab7's page, 243 → 215.
 
-### D247. Each replica keeps recently active projects' Runs pages warm
+### D247. Each replica keeps recently active projects' Runs pages warm (rolled back: faulty)
+
+**Rolled back on 2026-12-01.** See the note at the top.
 
 Every `FLOCK_WARM_INTERVAL` seconds (600; the first pass at startup), each API replica builds the snapshots a Runs page opened with its defaults reads (the newest 50 runs, D251, with 20 inlined, the pending curves, the system curves) for every project with a run updated in the last `FLOCK_WARM_HOURS` (24). Finished runs' samples come from memory once warm, so a pass costs little; running runs are read each time, which keeps their series in PostgreSQL's memory too. The first pass after a restart reads mostly `series_samples`.
 
@@ -127,7 +131,9 @@ A curve sampled to 215 of 16,000 points showed every 75th step and nothing betwe
 
 That about triples the y bytes of a sampled curve.
 
-### D249. A zoomed chart reads its range, and a run on its own every point
+### D249. A zoomed chart reads its range, and a run on its own every point (rolled back: faulty)
+
+**Rolled back on 2026-12-01.** See the note at the top.
 
 `/workspace/curves` takes `keys`, `x_min` and `x_max` (on `_step`, or `_runtime` for system metrics), `points=0` for every point (capped at 100,000 per series, sampled with its envelope past that) and `system_points`. These reads skip D245 and D246: no page reads those caps.
 
@@ -136,7 +142,9 @@ That about triples the y bytes of a sampled curve.
 
 Seen on the lab7-sized page of D244: zooming `train/m00` into steps 2,400–2,700 read 14 KB for its 10 plotted runs at 1,142 points; pinning a run read 1.5 MB, all 80 metrics at 5,000 points.
 
-### D250. Panels read their plotted runs again at 500 points once the page is in
+### D250. Panels read their plotted runs again at 500 points once the page is in (rolled back: faulty)
+
+**Rolled back on 2026-12-01.** See the note at the top.
 
 When the page's budget sampled curves coarser than 500 points (D246's 215 on that page), each panel's metrics are read at 500 once the pending and system curves are in: panels on screen first, then every other one, two reads at a time. Only the runs the charts plot are read: the page's runs as filtered, without those hidden (a project opened for the first time plots its 10 newest). Each panel remembers the runs it has refined, so showing another run, or filtering to other ones, reads just those. A finer series replaces the page's; a coarser one, such as a pinned run's full curve, doesn't. The warmer reads these 500-point samples too (D247), so for a warm project they come from memory.
 

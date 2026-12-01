@@ -135,14 +135,6 @@ class Settings:
         doc="memory each API replica keeps finished runs' sampled curves in, in MB, so the "
         "Runs page shown again needn't read their series (0: off)",
     )
-    warm_hours: float = field(
-        default=24.0,
-        doc="each API replica keeps the first Runs page of projects with a run updated in the "
-        "last this many hours sampled and in memory, so it opens warm",
-    )
-    warm_interval: float = field(
-        default=600.0, doc="seconds between those warming passes, the first at startup (0: off)"
-    )
     s3_pool_size: int = field(
         default=4, doc="maximum number of database connections of each S3 proxy worker"
     )

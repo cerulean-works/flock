@@ -1,6 +1,6 @@
 # Point sampling in charts
 
-A run can log hundreds of thousands of steps per metric, and a Runs page charts dozens of metrics for dozens of runs. Flock doesn't send every point. This page explains how many points a chart gets, which ones, and how you get more: by zooming, by focusing on one run, or by waiting a moment after the page appears.
+A run can log hundreds of thousands of steps per metric, and a Runs page charts dozens of metrics for dozens of runs. Flock doesn't send every point. This page explains how many points a chart gets and which ones.
 
 ## Points per curve
 
@@ -41,38 +41,17 @@ The chart draws a sampled line through each point's envelope, as a vertical stro
 
 The envelope format is in the [snapshot reference](api/dashboard#envelopes).
 
-## More detail after the page appears
+## After the page appears
 
 The page appears with the curves of its first 20 runs and its running ones. Then the rest come, in this order:
 
 1. The other runs' curves, sampled like the first ones.
 2. Every run's system metrics, which no snapshot carries. The **System** section stays folded until they arrive.
-3. If the page's budget sampled the curves below 500 points, each panel reads its metrics again at 500 points. Panels on screen go first, then the others, two at a time.
 
-Step 3 reads only the runs the charts plot: the page's runs as filtered, without those you hid. A project you open for the first time plots its 10 newest runs. Showing another run, or filtering to others, reads just those. A finer curve replaces the page's one in place. A coarser one never does.
-
-## Zooming in
-
-When you drag to zoom a chart and stop for 200 milliseconds, it reads its metrics again for the runs it plots, but only the points within the range you zoomed to. It reads about as many points as the chart is wide in screen pixels, at most 4,000 per curve. Those points replace the page's ones within the range, until you reset the zoom.
-
-A zoom on a step metric or on relative time is mapped back to each run's steps first. A zoom on wall time in a system metric's chart keeps the page's points.
-
-## Focusing on one run
-
-When you pin a run (click its line, or its name in a full-screen chart), or hide every run but one, the Runs page reads that run's logged and system metrics at every point. A curve longer than 100,000 points is sampled to 100,000, with envelopes.
-
-A run's own page reads each metric at up to 2,000 points, through the [history API](api/queries#curves).
+Zooming a chart stretches the points the page has; it doesn't read more. A run's own page reads each metric at up to 2,000 points, through the [history API](api/queries#curves).
 
 ## Kept samples
 
 Sampling a finished run's curve means reading all of its points, which is slow when PostgreSQL has to read them from disk. So Flock keeps what it samples for finished runs: in each API replica's memory, and in PostgreSQL, where every replica and every restart finds it. A page then reads a few kilobytes per curve instead of the whole series. A run that resumes and logs more lines gets new samples.
 
-Each API replica also keeps the default Runs page of recently active projects ready: the newest 50 runs, their system metrics and their 500-point curves. These settings control the memory and the warming:
-
-| Setting | Default | Meaning |
-|---|---|---|
-| `FLOCK_SAMPLED_CACHE_MB` | `256` | Memory each API replica keeps sampled curves in. `0` turns it off. |
-| `FLOCK_WARM_HOURS` | `24` | Projects with a run updated within this many hours are kept warm. |
-| `FLOCK_WARM_INTERVAL` | `600` | Seconds between warming passes. The first runs at startup. `0` turns warming off. |
-
-See [Settings](configuration) for every setting. Zoomed reads and reads of every point aren't kept: they come from the series each time.
+`FLOCK_SAMPLED_CACHE_MB` (default `256`) sets the memory each API replica keeps sampled curves in. `0` turns it off. See [Settings](configuration) for every setting.

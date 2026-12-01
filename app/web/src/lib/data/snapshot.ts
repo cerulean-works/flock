@@ -399,7 +399,6 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 			axes,
 			pending: header.pending ?? [],
 			points: header.points ?? 0,
-			systemPoints: header.system_points ?? 0,
 			systemPending: header.system_curves === false && header.system_metrics.length > 0
 		}
 	};

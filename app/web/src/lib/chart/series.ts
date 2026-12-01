@@ -33,8 +33,6 @@ export class Series {
 
 	/** Live series are halved when they grow past this, so memory and draw cost stay bounded. */
 	static MAX_POINTS = 4096;
-	/** This one's limit: twice what it came with, for a line read at every point (D249). */
-	private readonly limit: number;
 
 	constructor(
 		y: Float32Array,
@@ -47,7 +45,6 @@ export class Series {
 		this.xs = x;
 		this.los = envelope?.lo ?? null;
 		this.his = envelope?.hi ?? null;
-		this.limit = Math.max(Series.MAX_POINTS, 2 * y.length);
 		this.x0 = regular.x0;
 		this.dx = regular.dx;
 		this.raw = regular.raw;
@@ -156,7 +153,7 @@ export class Series {
 		this.n = need;
 		this.rows += count;
 		this.extent(from);
-		if (this.n > this.limit) this.halve();
+		if (this.n > Series.MAX_POINTS) this.halve();
 		this.version++;
 		return true;
 	}
