@@ -23,8 +23,9 @@ from transformers import TokenizersBackend
 from wandb import Run
 
 from flock.eval.model import DEFAULT_BATCH_TOKENS, FlockCausalLM, ScoringModel
-from flock.eval.run import PreparedTask, prepare_task, score_prepared
-from flock.eval.tasks import TASKS
+from flock.eval.run import PreparedTask, prepare_task, score_prepared, score_suites
+from flock.eval.tasks import SUITES, TASKS
+from flock.eval.tasks.suite import by_name
 from flock.training.core.checkpoint import CheckpointManager
 from flock.training.core.chunks import TokenChunkDataset
 from flock.training.core.compilation import compile_if_enabled
@@ -647,6 +648,13 @@ class Trainer:
         self.validation_limit = config.validation_limit
         self.validation_batch_tokens = config.validation_batch_tokens
         self._prepared_validation_tasks: dict[str, PreparedTask] = {}
+        # The registry's suites whose tasks are all validated, each after its members, scored
+        # at every validation as `flock eval` scores them.
+        suites = []
+        for suite in SUITES.values():
+            if {task.name for task in suite.tasks} <= set(self.validation_tasks):
+                suites.extend(suite.suites)
+        self.validation_suites = list(by_name(suites).values())
 
         self.output_dir: Path = (
             Path(config.output_dir)
@@ -951,7 +959,10 @@ class Trainer:
 
         In distributed runs, call this method on every rank. Rank zero scores
         tasks and broadcasts completion or an exception. Metrics use
-        `eval/<task>/<metric>` keys. No scores are returned.
+        `eval/<task>/<metric>` keys, and each registered suite whose tasks are all
+        validated is scored as `flock eval` scores it, under `eval/suites/<suite>`.
+        The run config's `validation` key records the task and suite hashes, the
+        document limit, dtype and batch tokens. No scores are returned.
         """
         if not self.validation_tasks:
             return
@@ -981,6 +992,7 @@ class Trainer:
                     task: score_prepared(scorer, self._prepared_validation_tasks[task])
                     for task in self.validation_tasks
                 }
+            suites = score_suites(self.validation_suites, results.values())
         except (FileExistsError, KeyError) as e:
             self.logger.error(f"Error during evaluation, skipping: {e}")
             return
@@ -992,7 +1004,23 @@ class Trainer:
         for task_key, score_dict in results.items():
             for metric_key, score in score_dict.metrics.items():
                 log_dict[f"eval/{task_key}/{metric_key}"] = score
+        for suite in suites:
+            if suite.score is not None:
+                log_dict[f"eval/suites/{suite.suite}"] = suite.score
 
+        # What the scores were taken on, in the shapes `flock eval log` uses, so a reader can
+        # tell which docs and settings stand behind them. Written at every validation: a resumed
+        # run may have changed them.
+        if self.run is not None:
+            validation = {
+                "task_hashes": {task: result.task_hash for task, result in results.items()},
+                "suite_members": {suite.suite: suite.members for suite in suites},
+                "suite_hashes": {suite.suite: suite.suite_hash for suite in suites},
+                "limit": self.validation_limit,
+                "dtype": str(self.model_dtype).removeprefix("torch."),
+                "batch_tokens": self.validation_batch_tokens,
+            }
+            self.run.config.update({"validation": validation}, allow_val_change=True)
         self._log_metrics(log_dict)
 
     @master_only
