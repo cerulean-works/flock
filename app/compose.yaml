@@ -133,6 +133,8 @@ services:
       - -c
       - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
       - -c
+      - max_connections=${POSTGRES_MAX_CONNECTIONS:-256}
+      - -c
       - max_wal_size=4GB
     volumes:
       - postgres-data:/var/lib/postgresql
