@@ -434,15 +434,20 @@ class Postgres:
         asyncio.run(run())
 
     def prepare_template(self) -> None:
-        self._admin(f"DROP DATABASE IF EXISTS {self.template}", f"CREATE DATABASE {self.template}")
+        # The Timescale image installs its extension in template1. Its scheduler would
+        # connect to our migrated template and race CREATE DATABASE copying it.
+        self._admin(
+            f"DROP DATABASE IF EXISTS {self.template}",
+            f"CREATE DATABASE {self.template} TEMPLATE template0",
+        )
         self.created.append(self.template)
         asyncio.run(Migrations().apply(self.url(self.template)))
 
     def create(self, migrated: bool = True) -> str:
         """A new empty database (migrated: cloned from the migrated template); returns its URL."""
         name = f"flock_test_{os.getpid()}_{next(self._counter)}"
-        template = f" TEMPLATE {self.template}" if migrated else ""
-        self._admin(f"CREATE DATABASE {name}{template}")
+        template = self.template if migrated else "template0"
+        self._admin(f"CREATE DATABASE {name} TEMPLATE {template}")
         self.created.append(name)
         return self.url(name)
 

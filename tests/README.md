@@ -36,6 +36,8 @@ Run latency benchmarks serially:
 uv run --no-sync python -m pytest -q tests -m latency -n 0
 ```
 
+The [curve storage comparison](../app/api/docs/agents/035-curve-storage.md) measures long training histories on local Docker volumes. It covers packed chunks, a PostgreSQL point table, a TimescaleDB rowstore and a TimescaleDB layout with continuous aggregates and columnstore.
+
 Run GPU tests on a CUDA machine:
 
 ```sh

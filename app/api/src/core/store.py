@@ -13,7 +13,7 @@ from typing import Any, ClassVar, Self
 import asyncpg
 import orjson
 
-from app.api.src.core import gpus, live, values
+from app.api.src.core import gpus, live, metric_points, metric_rollups, values
 from app.api.src.core.accounts import Accounts, User
 from app.api.src.core.avatars import Avatars
 from app.api.src.core.budgets import Budgets
@@ -371,6 +371,8 @@ class Store:
         self.db = Database(
             settings.database_url, max_size=settings.pool_size, migrations=self.migrations
         )
+        self.point_storage = False
+        self.rollup_storage = False
         self.instance: Instance | None = None
         self._contracts: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
@@ -425,6 +427,9 @@ class Store:
         try:
             self.instance = Instance(self.db.pool, "api", self.migrations)
             await self.instance.start()
+            layout = await metric_points.layout(self.db.pool)
+            self.point_storage = layout is not None
+            self.rollup_storage = layout == "timescale_native"
             secret = await self.db.fetchval("SELECT value FROM meta WHERE key = 'upload_secret'")
             self.secret = bytes.fromhex(secret)
             self.relay.start(self.db.pool)
@@ -1121,6 +1126,7 @@ class Store:
             # points, so chunks never overlap (D78). Each metric's are one chunk per stream.
             fresh: dict[str, int] = {}
             chunk_rows = []
+            point_streams: dict[str, dict[str, Series]] = {}
             for stream, offset, lines, stored in (
                 ("history", h_off, h_lines, old_history),
                 ("system", e_off, e_lines, old_events),
@@ -1131,10 +1137,17 @@ class Store:
                     hist.append_rows(new_from, parse_rows(lines[new_from - offset :]))
                     if hist.series:
                         fresh[stream] = new_from
-                        for key, series in hist.series.items():
-                            chunk_rows.append(
-                                (stream, key, new_from, series.n, series.encode(new_from))
+                        if self.rollup_storage:
+                            point_streams[stream] = hist.series
+                        elif self.point_storage:
+                            await metric_points.write(conn, pk, {stream: hist.series})
+                        else:
+                            chunk_rows.extend(
+                                (stream, key, new_from, s.n, s.encode(new_from))
+                                for key, s in hist.series.items()
                             )
+            if point_streams:
+                await metric_points.write(conn, pk, point_streams)
             accrued = self.budgets.accrual(old_heartbeat, now)
             previous = (
                 await self._prefixed(conn, pk, "summary.") if summary_data is not None else {}
@@ -1731,7 +1744,10 @@ class Store:
                         columns=("run_pk", "line", "data"),
                     )
             for stream, hist in series.items():
-                await write_chunks(conn, pk, stream, 0, hist.series)
+                if self.point_storage:
+                    await metric_points.write(conn, pk, {stream: hist.series})
+                else:
+                    await write_chunks(conn, pk, stream, 0, hist.series)
             runtime = sum(seconds for _, seconds in ledger)
             imported = {
                 "name": data.name,
@@ -2247,9 +2263,15 @@ class Store:
         """Which of ``keys`` (every series when None) each run has points of in ``stream``,
         from the chunks' row counts alone: their data isn't read (D244)."""
         found: dict[int, set[str]] = {run.pk: set() for run in runs}
+        source = "run_metrics" if self.point_storage else "series_chunks"
+        nonempty = (
+            "EXISTS (SELECT FROM metric_points p WHERE p.series_id=run_metrics.series_id)"
+            if self.point_storage
+            else "n > 0"
+        )
         for run_pk, key in await self.db.fetch(
-            "SELECT DISTINCT run_pk, key FROM series_chunks WHERE run_pk = ANY($1) "
-            "AND stream = $2 AND ($3::text[] IS NULL OR key = ANY($3)) AND n > 0",
+            f"SELECT DISTINCT run_pk, key FROM {source} WHERE run_pk = ANY($1) "
+            f"AND stream = $2 AND ($3::text[] IS NULL OR key = ANY($3)) AND {nonempty}",
             list(found),
             stream,
             None if keys is None else list(dict.fromkeys(keys)),
@@ -2319,6 +2341,11 @@ class Store:
         (every metric when None), from their chunks in one query (D78)."""
         if stream not in self.STREAMS:
             raise ValueError(f"unknown series stream {stream!r}")
+        if self.point_storage:
+            wanted = list(keys) if keys is not None else None
+            if self.rollup_storage and wanted != []:
+                return await metric_rollups.histories(self.db, runs, wanted, stream)
+            return await metric_points.histories(self.db, runs, wanted, stream)
         wanted = None if keys is None else list(dict.fromkeys(keys))
         pks = [run.pk for run in runs]
         if wanted:  # only these: the other metrics' names aren't needed
@@ -2418,7 +2445,7 @@ class Store:
             "VACUUM (ANALYZE) project_key_changes, project_keys, runs, run_values, gpu_usage"
         )
 
-    async def work(self, sweep_files: bool = False) -> None:
+    async def work(self, sweep_files: bool = False, *, wait_for_rollups: bool = False) -> None:
         """One round of background work (D81), until there is none left: fold column count
         changes, compact chunks, purge deletes and remove expired rows (and, now and then or
         with ``sweep_files``, orphaned run files)."""
@@ -2431,6 +2458,8 @@ class Store:
             pass
         while await self.purge():
             pass
+        if self.rollup_storage:
+            await metric_rollups.maintain(self.db.pool, wait=wait_for_rollups)
         await self._cleanup()
         if sweep_files or time.monotonic() - self._files_swept > self.FILE_SWEEP_INTERVAL:
             self._files_swept = time.monotonic()
@@ -2456,4 +2485,4 @@ class Store:
             await asyncio.gather(*tasks, return_exceptions=True)
             self._tasks.difference_update(tasks)
         await self.accounts.flush()
-        await self.work(sweep_files=True)
+        await self.work(sweep_files=True, wait_for_rollups=True)

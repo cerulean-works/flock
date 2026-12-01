@@ -40,6 +40,7 @@ from app.api.src.core import query
 from app.api.src.core.accounts import User
 from app.api.src.core.errors import NotFound
 from app.api.src.core.evals import PairFiles, token_texts
+from app.api.src.core.history import History
 from app.api.src.core.store import RUN_COLUMNS, Project, Run, Store
 from flock.eval.diff import check_instrument, diff
 from flock.eval.items import CELLS, RANKED, Item, items
@@ -354,17 +355,31 @@ async def query_history(
         selected = (await body.select(store, project, limit=body.limit))[0]
     x = body.x_axis
     histories = await store.histories(selected, [*body.keys, x], body.stream)
-    out = []
-    for run, hist in zip(selected, histories, strict=True):
-        series = {}
-        for key in body.keys:
-            xy = hist.curve(key, x, body.max_points)
-            if xy is not None:
-                series[key] = {"x": xy[0], "y": xy[1]}
-        out.append(
-            {"id": run.name, "display_name": run.display_name, "state": run.state, "series": series}
-        )
-    return JSONResponse({"stream": body.stream, "x": x, "keys": body.keys, "runs": out})
+
+    def response() -> Response:
+        out = []
+        for run, hist in zip(selected, histories, strict=True):
+            series = _curve_values(hist, body.keys, x, body.max_points)
+            out.append(
+                {
+                    "id": run.name,
+                    "display_name": run.display_name,
+                    "state": run.state,
+                    "series": series,
+                }
+            )
+        return JSONResponse({"stream": body.stream, "x": x, "keys": body.keys, "runs": out})
+
+    return await asyncio.to_thread(response) if store.point_storage else response()
+
+
+def _curve_values(hist: History, keys: list[str], axis: str, cap: int) -> dict:
+    series = {}
+    for key in keys:
+        xy = hist.curve(key, axis, cap)
+        if xy is not None:
+            series[key] = {"x": xy[0], "y": xy[1]}
+    return series
 
 
 # ---------------------------------------------------------------------- run changes
@@ -514,12 +529,12 @@ async def get_run_history(
     x = x or ("_step" if stream == "history" else "_runtime")  # system samples have no _step
     names = [key.strip() for key in (keys or "").split(",") if key.strip()]
     (hist,) = await store.histories([run], [*names, x] if names else None, stream)
-    series = {}
-    for key in names or hist.keys():
-        xy = hist.curve(key, x, max_points)
-        if xy is not None:
-            series[key] = {"x": xy[0], "y": xy[1]}
-    return JSONResponse({"id": run.name, "stream": stream, "x": x, "series": series})
+
+    def response() -> Response:
+        series = _curve_values(hist, names or hist.keys(), x, max_points)
+        return JSONResponse({"id": run.name, "stream": stream, "x": x, "series": series})
+
+    return await asyncio.to_thread(response) if store.point_storage else response()
 
 
 @public.get("/projects/{entity}/{project}/runs/{run}/logs")

@@ -54,7 +54,8 @@ import numpy as np
 import orjson
 from argon2 import PasswordHasher
 
-from app.api.src.core import gpus
+from app.api.src.core import gpus, metric_points
+from app.api.src.core.history import Series
 from app.api.src.core.names import ADJECTIVES, NOUNS
 from app.api.src.db.backfill import backfill
 from app.api.src.db.migrate import Migrations
@@ -836,6 +837,7 @@ class Writer:
 
     async def write(self) -> dict[str, Any]:
         conn, plan = self.conn, self.plan
+        self.point_storage = bool(await metric_points.layout(conn))
         avatars = {p.avatar for p in plan.people if p.avatar} | {
             o.avatar for o in plan.orgs if o.avatar
         }
@@ -990,7 +992,16 @@ class Writer:
                     history += [(plan.pk, i, line) for i, line in enumerate(sent.history)]
                     events += [(plan.pk, i, line) for i, line in enumerate(sent.events)]
                     logs += [(plan.pk, i, line) for i, line in enumerate(sent.logs)]
-                    columns += [(plan.pk, *column) for column in sent.columns]
+                    if self.point_storage:
+                        for stream in ("history", "system"):
+                            series = {
+                                key: Series.decode(blob, n)
+                                for st, key, n, blob in sent.columns
+                                if st == stream
+                            }
+                            await metric_points.write(conn, plan.pk, {stream: series})
+                    else:
+                        columns += [(plan.pk, *column) for column in sent.columns]
                     self.stats["runs"] += 1
                     self.stats["history_lines"] += len(sent.history)
                     self.stats["system_samples"] += len(sent.events)
