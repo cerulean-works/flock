@@ -199,14 +199,13 @@ A new node runs nothing yet, because no service is placed on unlabelled nodes. I
 Under the stack's **Environment** in Dokploy, add:
 
 ```dotenv
-# The S3 domain, and any other names the certificate should cover.
+# The domain the edge nodes serve, and get their certificate for.
 FLOCK_S3_EDGE_DOMAIN=s3.flock.example.com
-FLOCK_S3_EDGE_SANS=s3-test.flock.example.com
 FLOCK_S3_EDGE_ACME_EMAIL=ops@example.com
 FLOCK_S3_EDGE_CLOUDFLARE_TOKEN=replace-with-the-cloudflare-token
 ```
 
-Then deploy the stack. Each node's Traefik asks for its certificate when the proxy on its node first starts, and renews it by itself. It keeps it on the node, so a restarted Traefik doesn't ask again.
+Then deploy the stack. Each node's Traefik asks for its certificate when it starts, and renews it by itself. It keeps it on the node, so a restarted Traefik doesn't ask again.
 
 ### 4. Label the nodes
 
@@ -234,12 +233,20 @@ curl --fail --resolve s3.flock.example.com:443:203.0.113.10 https://s3.flock.exa
 | Variable | Default | Meaning |
 |---|---|---|
 | `FLOCK_S3_EDGE_WORKERS` | `4` | Worker processes on each edge node. Each one uses at most one CPU core. |
-| `FLOCK_S3_EDGE_DOMAIN` | none | The domain the edge nodes' certificate is for. |
-| `FLOCK_S3_EDGE_SANS` | none | Other names the certificate covers, separated by commas. |
+| `FLOCK_S3_EDGE_DOMAIN` | none | The domain the edge nodes get their certificate for. See [Change the domain](#change-the-edge-domain). |
 | `FLOCK_S3_EDGE_ACME_EMAIL` | none | The email Traefik registers with Let's Encrypt. Required for a certificate. |
 | `FLOCK_S3_EDGE_CLOUDFLARE_TOKEN` | none | The Cloudflare API token Traefik creates the DNS records with. |
 
 Each edge worker opens database connections like any proxy worker, so count them in [Database connections](operations#database-connections).
+
+### Change the domain[[change-the-edge-domain]]
+
+The edge nodes serve whatever domain a client asks for, so only their certificate depends on `FLOCK_S3_EDGE_DOMAIN`. To move them to another domain, for example from a test domain to the real one:
+
+1. If the manager is one of the load balancer's addresses, add the new domain to `flock-s3` under **Domains**.
+2. Set `FLOCK_S3_EDGE_DOMAIN` to the new domain, and deploy. Each node's Traefik restarts, one node at a time, and gets a certificate for the new domain. A node refuses connections for a few seconds while its Traefik restarts, which only affects the old domain's clients, since the new domain doesn't point at the nodes yet.
+3. Check each node with the new domain, as in [step 4](#4-label-the-nodes).
+4. Point the new domain at the load balancer, and remove the old one.
 
 ### Redeploys
 
@@ -248,7 +255,7 @@ A deploy that changes the proxy doesn't interrupt S3 on any node:
 2. After watching the new task for 30 seconds, Swarm stops the old one. It fails `/healthz` for 5 seconds while it keeps serving, so Traefik, which checks every second, stops sending it requests first.
 3. The old task then stops taking connections, and gets 2 minutes for open downloads, like `flock-s3`.
 
-Port 443 stays open throughout, so the load balancer sees no change. Traefik's own tag is fixed, so it only restarts when its settings in the stack file change. It holds port 443, so it stops before its new task starts, and the node refuses connections for a few seconds.
+Port 443 stays open throughout, so the load balancer sees no change. Traefik's own tag is fixed, so it only restarts when its settings in the stack file or `FLOCK_S3_EDGE_DOMAIN` change. It holds port 443, so it stops before its new task starts, and the node refuses connections for a few seconds.
 
 ## Move from Compose[[move-from-compose]]
 

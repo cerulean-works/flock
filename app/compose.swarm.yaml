@@ -180,16 +180,13 @@ services:
       - edge
     environment: *s3-environment
     # Container labels, which only the Traefik on the same node reads. Dokploy's Traefik reads
-    # service labels, under deploy, so it ignores these. Its health check drops a draining task
-    # within a second or two.
+    # service labels, under deploy, so it ignores these. They only describe the backend, and stay
+    # the same across releases: Traefik drops a route whose containers disagree, which an old and
+    # a new task would during an update. Its health check drops a draining task within a second
+    # or two.
     labels:
       - traefik.enable=true
       - flock.s3-edge=true
-      - traefik.http.routers.flock-s3-edge.rule=PathPrefix(`/`)
-      - traefik.http.routers.flock-s3-edge.entrypoints=websecure
-      - traefik.http.routers.flock-s3-edge.tls.certresolver=cloudflare
-      - traefik.http.routers.flock-s3-edge.tls.domains[0].main=${FLOCK_S3_EDGE_DOMAIN:-}
-      - traefik.http.routers.flock-s3-edge.tls.domains[0].sans=${FLOCK_S3_EDGE_SANS:-}
       - traefik.http.services.flock-s3-edge.loadbalancer.server.port=8090
       - traefik.http.services.flock-s3-edge.loadbalancer.healthcheck.path=/healthz
       - traefik.http.services.flock-s3-edge.loadbalancer.healthcheck.interval=1s
@@ -239,6 +236,16 @@ services:
       - --ping=true
     environment:
       CF_DNS_API_TOKEN: ${FLOCK_S3_EDGE_CLOUDFLARE_TOKEN:-}
+    # The route lives on Traefik's own container, so changing the domain restarts Traefik, not the
+    # proxies. It takes every request on port 443, whatever its host, to the proxy on this node.
+    labels:
+      - traefik.enable=true
+      - flock.s3-edge=true
+      - traefik.http.routers.flock-s3-edge.rule=PathPrefix(`/`)
+      - traefik.http.routers.flock-s3-edge.entrypoints=websecure
+      - traefik.http.routers.flock-s3-edge.service=flock-s3-edge
+      - traefik.http.routers.flock-s3-edge.tls.certresolver=cloudflare
+      - traefik.http.routers.flock-s3-edge.tls.domains[0].main=${FLOCK_S3_EDGE_DOMAIN:-}
     networks:
       - edge
     # Published on the node itself, not through Swarm's routing mesh, which would forward
