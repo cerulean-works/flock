@@ -66,6 +66,11 @@ class Settings:
         default=None,
         doc="Google callback URL (default: <web_url, else api_public_url>/api/v1/auth/google/callback)",
     )
+    group_suggestions: bool = field(
+        default=False,
+        doc="suggest run groups from clusters of similar configs (D219); off by default: "
+        "clustering a project's runs blocks the API for as long as it takes",
+    )
     gravatar: bool = field(
         default=True,
         doc="fetch new accounts' avatars from Gravatar (sends the SHA-256 of their email)",
