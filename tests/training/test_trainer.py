@@ -670,10 +670,13 @@ def test_validation_scores_whole_suites_and_records_what_it_scored(
     trainer.evaluate()
     validation = run.config.values["validation"]
     assert (validation["limit"], validation["since"], validation["since_row"]) == (2, 0, 2)
-    # A config written without a row boundary is written again, even unchanged.
+    # A config written without a row boundary, or with an odd one, is written again.
     del validation["since_row"]
     trainer.evaluate()
     assert run.config.values["validation"]["since_row"] == 3
+    run.config.values["validation"]["since_row"] = True
+    trainer.evaluate()
+    assert run.config.values["validation"]["since_row"] == 4
 
 
 @pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float32])
