@@ -8,8 +8,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from app.api.src.core.history import History
-from app.api.src.core.leaderboard import Scored, eval_steps, leaderboard
+from app.api.src.core.leaderboard import Scored, eval_steps, leaderboard, training_scored
 from app.api.src.core.search import command_score, search_score
+from app.api.src.core.store import Org, Project, Run
 
 if TYPE_CHECKING:
     from tests.app.conftest import Client, FlockServer
@@ -329,6 +330,60 @@ SEARCH_SCORES = [
 ]
 
 
+def test_eval_steps_skip_steps_that_arent_finite() -> None:
+    history = History()
+    history.append_rows(
+        0,
+        [
+            {"_step": 0, "global_step": float("inf"), "eval/t1/acc_raw": 0.25},
+            {"_step": float("inf"), "global_step": float("-inf"), "eval/t1/acc_raw": 0.5},
+        ],
+    )
+
+    # An infinite `global_step` falls back to `_step`; with neither finite, the row is no step.
+    assert eval_steps(history) == {0: {"t1/acc_raw": 0.25}}
+
+
+def test_validation_counts_only_from_the_step_it_was_written_at() -> None:
+    run = Run(
+        pk=1,
+        project=Project(1, Org(1, "flock"), "p"),
+        name="r",
+        display_name=None,
+        state="finished",
+        created_at=0.0,
+        updated_at=0.0,
+        heartbeat_at=0.0,
+        tags=[],
+    )
+    validation = {
+        "task_hashes": {"t1": "h1"},
+        "suite_members": {},
+        "suite_hashes": {},
+        "limit": 200,
+        "dtype": "bfloat16",
+        "batch_tokens": 4096,
+        "since": 300,
+    }
+    config = {"validation": validation, "validation_limit": 500, "model_dtype": "torch.float32"}
+
+    after = training_scored(run, config, 400, {"t1/acc_raw": 0.5})
+    before = training_scored(run, config, 200, {"t1/acc_raw": 0.4})
+
+    assert after.verified and after.settings == {
+        "limit": 200,
+        "dtype": "bfloat16",
+        "batch_tokens": 4096,
+    }
+    # A step before a resume changed the settings doesn't claim them.
+    assert not before.verified and before.settings["limit"] == 500
+    assert before.settings["dtype"] == "float32"
+    unversioned = training_scored(
+        run, {"validation": {**validation, "since": None}}, 400, {"t1/acc_raw": 0.5}
+    )
+    assert not unversioned.verified
+
+
 @pytest.mark.parametrize(("command", "search", "keywords", "expected"), COMMAND_SCORES)
 def test_command_score_is_bits_uis(
     command: str, search: str, keywords: list[str], expected: float
@@ -395,6 +450,7 @@ def test_pin_an_eval_and_a_training_run_and_read_the_leaderboard_back(
         "limit": 500,
         "dtype": "bfloat16",
         "batch_tokens": 16384,
+        "since": 100,
     }
     log_training_run(api, "train", "t1run", {"validation": validation})
     log_training_run(
@@ -409,6 +465,13 @@ def test_pin_an_eval_and_a_training_run_and_read_the_leaderboard_back(
     )
     api.create_run("train", "noeval")
     api.stream("train", "noeval", history=[{"train/loss": 1.0}], complete=0)
+    # Eval keys with no finite value, and a flock eval log run with an empty summary.
+    api.create_run("train", "nan", config={"validation": True})
+    api.stream("train", "nan", history=['{"global_step": 1, "eval/t1/acc_raw": NaN}'], complete=0)
+    api.create_run("bank", "empty", config={"task_hashes": {"t1": "h1"}})
+    api.stream("bank", "empty", summary={}, complete=0)
+    # Odd values where the provenance goes: the row is unverified, the board still reads.
+    log_training_run(api, "train", "odd", {"validation": True, "suite_hashes": [1]})
     member = flock.add_user("m@x.io").api
 
     assert member.request("PUT", f"{ORG}/leaderboard/runs/bank/e1").status == 200
@@ -416,8 +479,10 @@ def test_pin_an_eval_and_a_training_run_and_read_the_leaderboard_back(
     pinned = member.request("PUT", f"{ORG}/leaderboard/runs/train/t1run", body={"step": 100})
     assert pinned.status == 200 and pinned.json()["source"] == "training"
     assert member.request("PUT", f"{ORG}/leaderboard/runs/train/canary").status == 200
-    refused = member.request("PUT", f"{ORG}/leaderboard/runs/train/noeval")
-    assert refused.status == 409 and "no eval scores" in refused.json()["error"]
+    for run in ("train/noeval", "train/nan", "bank/empty"):
+        refused = member.request("PUT", f"{ORG}/leaderboard/runs/{run}")
+        assert refused.status == 409 and "no eval scores" in refused.json()["error"], run
+    assert member.request("PUT", f"{ORG}/leaderboard/runs/train/odd").status == 200
     assert (
         member.request("PUT", f"{ORG}/leaderboard/runs/train/t1run", body={"step": 150}).status
         == 409
@@ -427,14 +492,17 @@ def test_pin_an_eval_and_a_training_run_and_read_the_leaderboard_back(
 
     board = member.get(f"{ORG}/leaderboard").json()
     rows = rows_by_run(board)
-    assert set(rows) == {"e1", "e2", "t1run", "canary"}
+    assert set(rows) == {"e1", "e2", "t1run", "canary", "odd"}
+    assert not rows["odd"]["verified"] and rows["odd"]["settings"]["limit"] is None
     assert rows["t1run"]["step"] == 100 and rows["t1run"]["verified"]
     assert rows["t1run"]["values"]["suites/a"] == 0.3
     assert rows["canary"]["step"] == 200 and not rows["canary"]["verified"]
     assert rows["canary"]["settings"] == {"limit": 500, "dtype": "bfloat16", "batch_tokens": 16384}
     assert rows["e1"]["pinned_by"]["name"] == "m"
     # Canary ranks 2 and 1, so mean 1.5: in-loop rows rank beside eval runs (E11).
-    assert [row["run"] for row in board["rows"]] == ["canary", "e2", "e1", "t1run"]
+    # (`odd` logged canary's scores, so they tie.)
+    order = [row["run"] for row in board["rows"]]
+    assert set(order[:2]) == {"canary", "odd"} and order[2:] == ["e2", "e1", "t1run"]
 
     # Pinning again moves the pin; unpinning drops the row.
     assert (

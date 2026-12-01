@@ -11,9 +11,6 @@ from app.api.src.core.store import Org, Run, Store
 from app.api.src.utils import loads_lenient
 from flock.eval.results import scale as metric_scale
 
-# How a column's score reads: an accuracy (higher is better), or anything else, which is lower
-# is better: a suite's mean bits per byte, loss per token or perplexity, or a task's metric.
-SUITE_SCALES = ("bpb", "loss_per_token", "perplexity")
 # The settings an eval run was scored under that make it one instrument with others (D212).
 INSTRUMENT = ("dtype", "attention", "sdpa_backend", "batch_tokens")
 
@@ -55,9 +52,6 @@ class Scored:
                 return False
         return bool(self.scores)
 
-    def value(self, key: str) -> float | None:
-        return self.scores.get(key)
-
     def hash_of(self, column: str) -> str | None:
         """The hash its value in ``column`` was scored under: a suite's, or a task's."""
         if "/" in column:
@@ -68,20 +62,23 @@ class Scored:
         return self.scores.get(column if "/" in column else f"suites/{column}")
 
 
-def unwrapped(config: Mapping[str, Any]) -> dict[str, Any]:
-    """A wandb config without its ``{"value": ...}`` wrappers and ``_wandb``."""
-    return {
-        key: item["value"] if isinstance(item, dict) and "value" in item else item
-        for key, item in config.items()
-        if key != "_wandb"
-    }
-
-
-def finite(value: Any) -> float | None:
-    """A score as the leaderboard takes it: a finite number, bools aside."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value) if math.isfinite(value) else None
+def provenance(config: Mapping[str, Any]) -> tuple[dict, dict, dict]:
+    """A config's ``suite_members``, ``suite_hashes`` and ``task_hashes`` as ``flock eval log``
+    writes them, keeping only entries of their shape: a run's config is anything its script
+    logged, and one odd value must leave the row unverified, not the leaderboard unreadable."""
+    members, suite_hashes, task_hashes = {}, {}, {}
+    found = config.get("suite_members")
+    for suite, names in found.items() if isinstance(found, dict) else []:
+        if isinstance(names, list) and all(isinstance(name, str) for name in names):
+            members[suite] = names
+    for found, kept in (
+        (config.get("suite_hashes"), suite_hashes),
+        (config.get("task_hashes"), task_hashes),
+    ):
+        for name, value in found.items() if isinstance(found, dict) else []:
+            if isinstance(value, str):
+                kept[name] = value
+    return members, suite_hashes, task_hashes
 
 
 def eval_scored(run: Run, config: dict[str, Any], summary: dict[str, Any]) -> Scored:
@@ -89,9 +86,10 @@ def eval_scored(run: Run, config: dict[str, Any], summary: dict[str, Any]) -> Sc
     ``suites/<suite>`` of its summary, and its config's hashes and settings."""
     scores = {}
     for key, value in summary.items():
-        number = finite(value)
-        if "/" in key and not key.startswith("_") and number is not None:
-            scores[key] = number
+        # Finite numbers only: a written file holds a diverged score as null.
+        number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if "/" in key and not key.startswith("_") and number and math.isfinite(value):
+            scores[key] = float(value)
     # The model ref and its digest when the run names one (E10): checkpoints of one model are
     # different weights.
     ref = config.get("model")
@@ -99,6 +97,7 @@ def eval_scored(run: Run, config: dict[str, Any], summary: dict[str, Any]) -> Sc
         ref = f"{config['model_org']}/{config['model_project']}/{config['model_path']}"
     digest = config.get("model_digest")
     settings_keys = (*INSTRUMENT, "device", "add_bos", "max_length", "model")
+    members, suite_hashes, task_hashes = provenance(config)
     return Scored(
         project=run.project.name,
         run=run.name,
@@ -107,9 +106,9 @@ def eval_scored(run: Run, config: dict[str, Any], summary: dict[str, Any]) -> Sc
         source="eval",
         model=f"{ref}@{digest}" if digest else str(ref or f"run:{run.path}"),
         scores=scores,
-        members=dict(config.get("suite_members") or {}),
-        suite_hashes=dict(config.get("suite_hashes") or {}),
-        task_hashes=dict(config.get("task_hashes") or {}),
+        members=members,
+        suite_hashes=suite_hashes,
+        task_hashes=task_hashes,
         settings={key: config[key] for key in settings_keys if key in config},
     )
 
@@ -118,10 +117,15 @@ def training_scored(
     run: Run, config: dict[str, Any], step: int, values: dict[str, float]
 ) -> Scored:
     """A training run's in-loop evals at ``step`` (E2): ``eval/<task>/<metric>`` read as
-    ``<task>/<metric>``, with the ``validation`` config the Trainer writes (E3). An older run
-    has none: its limit, dtype and batch tokens come from its Trainer config, unverified."""
-    validation = config.get("validation") or {}
+    ``<task>/<metric>``, with the ``validation`` config the Trainer writes (E3) when it holds
+    from ``since`` on through ``step``. Without one, as on older runs or steps before a resume
+    changed it, its limit, dtype and batch tokens come from its Trainer config, unverified."""
+    found = config.get("validation")
+    since = found.get("since") if isinstance(found, dict) else None
+    holds = isinstance(since, int) and not isinstance(since, bool) and since <= step
+    validation: dict[str, Any] = found if holds and isinstance(found, dict) else {}
     dtype = validation.get("dtype", config.get("model_dtype"))
+    members, suite_hashes, task_hashes = provenance(validation)
     return Scored(
         project=run.project.name,
         run=run.name,
@@ -130,9 +134,9 @@ def training_scored(
         source="training",
         model=f"run:{run.path}",
         scores=values,
-        members=dict(validation.get("suite_members") or {}),
-        suite_hashes=dict(validation.get("suite_hashes") or {}),
-        task_hashes=dict(validation.get("task_hashes") or {}),
+        members=members,
+        suite_hashes=suite_hashes,
+        task_hashes=task_hashes,
         settings={
             "limit": validation.get("limit", config.get("validation_limit")),
             "dtype": dtype.removeprefix("torch.") if isinstance(dtype, str) else dtype,
@@ -154,9 +158,10 @@ def eval_steps(history: History) -> dict[int, dict[str, float]]:
             continue
         xs = history.x_at("global_step", series.rows)
         fallback = history.x_at("_step", series.rows)
-        xs = np.where(np.isnan(xs), fallback, xs)
+        # History keeps infinities too: a step that isn't finite is no step.
+        xs = np.where(np.isfinite(xs), xs, fallback)
         for x, value in zip(xs.tolist(), series.vals.tolist(), strict=True):
-            if math.isnan(x) or not math.isfinite(value):
+            if not math.isfinite(x) or not math.isfinite(value):
                 continue
             steps.setdefault(int(x), {})[key.removeprefix("eval/")] = value
     return dict(sorted(steps.items()))
@@ -204,9 +209,13 @@ class SuiteScales:
     has no scale."""
 
     ACCURACY: ClassVar[re.Pattern[str]] = re.compile(r"^(.+)/(acc[^/]*)$")
+    # The scales other than accuracy a suite's mean can be on, lower is better.
+    LOWER: ClassVar[tuple[str, ...]] = ("bpb", "loss_per_token", "perplexity")
 
     def __init__(self) -> None:
         self.known: dict[tuple[int, str], str | None] = {}
+        # Each entry's accuracies by task (`acc_raw`, `acc_per_char`, ...), read once.
+        self.accuracies: dict[int, dict[str, dict[str, float]]] = {}
 
     def of(self, entry: Scored, suite: str) -> str | None:
         memo = (id(entry), suite)
@@ -215,7 +224,7 @@ class SuiteScales:
             return self.known[memo]
         self.known[memo] = None
         members = entry.members.get(suite)
-        score = entry.value(f"suites/{suite}")
+        score = entry.scores.get(f"suites/{suite}")
         if not isinstance(members, list) or not members or score is None:
             return None
 
@@ -224,19 +233,19 @@ class SuiteScales:
             return low - slack <= score <= high + slack
 
         fits = []
-        for suite_scale in SUITE_SCALES:
+        for suite_scale in self.LOWER:
             values = []
             for member in members:
                 if member in entry.members:
                     same = self.of(entry, member) == suite_scale
-                    values.append(entry.value(f"suites/{member}") if same else None)
+                    values.append(entry.scores.get(f"suites/{member}") if same else None)
                 elif suite_scale == "bpb":
-                    bpb = entry.value(f"{member}/bpb")
+                    bpb = entry.scores.get(f"{member}/bpb")
                     values.append(
-                        bpb if bpb is not None else entry.value(f"{member}/bits_per_byte")
+                        bpb if bpb is not None else entry.scores.get(f"{member}/bits_per_byte")
                     )
                 else:
-                    values.append(entry.value(f"{member}/{suite_scale}"))
+                    values.append(entry.scores.get(f"{member}/{suite_scale}"))
             if values and all(v is not None for v in values):
                 mean = sum(v for v in values if v is not None) / len(values)
                 if near(mean, mean):
@@ -244,19 +253,21 @@ class SuiteScales:
 
         # Each member's accuracies by metric; a member accuracy suite's score stands for any
         # metric (`*`). A member with none leaves accuracy out.
+        if id(entry) not in self.accuracies:
+            by_task: dict[str, dict[str, float]] = {}
+            for key, value in entry.scores.items():
+                match = self.ACCURACY.match(key)
+                if match:
+                    by_task.setdefault(match[1], {})[match[2]] = value
+            self.accuracies[id(entry)] = by_task
         by_member: list[dict[str, float]] = []
         for member in members:
             if member in entry.members:
-                value = entry.value(f"suites/{member}")
+                value = entry.scores.get(f"suites/{member}")
                 is_accuracy = self.of(entry, member) == "accuracy"
                 by_member.append({"*": value} if is_accuracy and value is not None else {})
-                continue
-            accuracies = {}
-            for key, value in entry.scores.items():
-                match = self.ACCURACY.match(key)
-                if match and match[1] == member:
-                    accuracies[match[2]] = value
-            by_member.append(accuracies)
+            else:
+                by_member.append(self.accuracies[id(entry)].get(member, {}))
         if all(by_member):
             exact = False
             for name in {name for metrics in by_member for name in metrics}:
@@ -488,13 +499,12 @@ class Leaderboard:
 
     async def source(self, run: Run) -> Literal["eval", "training"] | None:
         """What a pin of ``run`` reads (D253): an eval run's summary, when ``flock eval log``
-        logged it (its config's ``task_hashes``), else in-loop evals, when it logged
-        ``eval/*`` history; None for a run with no eval scores."""
-        config = await self.store.read_config(run)
-        if "task_hashes" in config:
-            return "eval"
-        (keys,) = await self.store.run_keys([run])
-        return "training" if any(key.startswith("eval/") for key in keys) else None
+        logged it (its config's ``task_hashes``), else in-loop evals at their steps; None for a
+        run with no score the leaderboard can read."""
+        if "task_hashes" in await self.store.read_config(run):
+            entry = eval_scored(run, {}, await self.store.read_summary(run))
+            return "eval" if entry.scores else None
+        return "training" if await self.steps(run) else None
 
     async def steps(self, run: Run) -> dict[int, dict[str, float]]:
         """A training run's in-loop evals by step, as ``eval_steps`` reads them."""
@@ -553,7 +563,11 @@ class Leaderboard:
             run = await store.project_run(project, run_name) if project is not None else None
             if run is None:
                 continue
-            settings = unwrapped(loads_lenient(config) if config else {})
+            # wandb keeps each config entry as {"value": ...}.
+            settings = {
+                key: item["value"] if isinstance(item, dict) and "value" in item else item
+                for key, item in (loads_lenient(config) if config else {}).items()
+            }
             if "task_hashes" in settings:
                 entry = eval_scored(run, settings, loads_lenient(summary) if summary else {})
             else:
