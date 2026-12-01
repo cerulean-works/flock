@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { hint } from '#lib/hint.svelte.ts';
 	import {
 		computeDomain,
@@ -70,9 +69,6 @@
 	const showOriginal = $derived(config.showOriginal ?? ws.showOriginal);
 	const ignoreOutliers = $derived(config.ignoreOutliers ?? ws.ignoreOutliers);
 
-	/** The curves read for the panel's zoom (D249), drawn over the page's in their range. */
-	const zoomed = $derived(ws.detail?.zoomed.get(view.id) ?? null);
-
 	// Rebuilt whenever live points arrive for the panel's metrics (its version changes), which
 	// also gives the base layer new inputs to repaint with.
 	const series = $derived.by((): Line[] => {
@@ -84,13 +80,13 @@
 				const color = ws.lineColor(view, row, k);
 				if (rows.length > 1) {
 					const curves = rows
-						.map((r) => ws.lineSeries(r, metric, axis, zoomed))
+						.map((r) => ws.lineSeries(r, metric, axis))
 						.filter((s): s is Series => !!s?.n);
 					if (!curves.length) return;
 					out.push({ row, rows, label, metric, color, ...meanLine(curves, smoothing, band) });
 					return;
 				}
-				const s = ws.lineSeries(row, metric, axis, zoomed);
+				const s = ws.lineSeries(row, metric, axis);
 				if (!s?.n) return;
 				out.push({ row, metric, color, series: s, values: smoothed(s, smoothing) });
 			});
@@ -240,19 +236,6 @@
 	}
 
 	const lineWidth = $derived(config.lineWidth ?? (surface === 'grid' ? 1.25 : 1.5));
-
-	// More detail (D249, D250): a panel on screen is read at a chart's width once the page is in,
-	// and a zoom that holds is read for its range at about the plot's width in pixels.
-	$effect(() => {
-		if (active && onScreen) ws.detail?.refine(view);
-	});
-	$effect(() => {
-		const detail = ws.detail;
-		if (!detail) return;
-		const rows = ws.lines.flatMap((l) => l.rows);
-		const px = untrack(() => w * dpr) || 1000;
-		detail.zoom(view, axis, zoom, rows, px);
-	});
 
 	const key = {};
 	/** Inputs of the last painted base layer; identical inputs never repaint. */

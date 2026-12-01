@@ -27,14 +27,13 @@ export async function relaySnapshot(path: string, url: URL): Promise<Response> {
 }
 
 /**
- * Some runs' curves: the pending runs' logged metrics (D239), with `system=true&history=false`
- * the page's system metrics (D241), or some metrics' (`keys`) in more detail: within a zoom's
- * range (`x_min`, `x_max`) or at every point (`points=0`, D249).
+ * Some runs' curves: the pending runs' logged metrics (D239), or with `system=true&history=false`
+ * the page's system metrics (D241).
  */
 export async function relayCurves(path: string, url: URL): Promise<Response> {
 	const params = url.searchParams;
 	const search = new URLSearchParams({ runs: params.get('runs') ?? '' });
-	for (const key of ['points', 'system', 'history', 'system_points', 'keys', 'x_min', 'x_max']) {
+	for (const key of ['points', 'system', 'history']) {
 		const value = params.get(key);
 		if (value) search.set(key, value);
 	}

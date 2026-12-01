@@ -2312,17 +2312,6 @@ class Store:
         except Exception:
             log.exception("keeping %d sampled series failed", len(rows))
 
-    async def recent_projects(self, hours: float) -> list[Project]:
-        """The projects with a run updated in the last ``hours``."""
-        records = await self.db.fetch(
-            f"SELECT {PROJECT_COLUMNS} FROM projects p JOIN orgs o ON o.pk = p.org_pk "
-            "WHERE o.deleted_at IS NULL AND p.deleted_at IS NULL AND EXISTS ("
-            "SELECT 1 FROM runs r WHERE r.project_pk = p.pk AND r.deleted_at IS NULL "
-            "AND r.updated_at > now() - make_interval(secs => $1)) ORDER BY p.pk",
-            hours * 3600,
-        )
-        return [Project.load(record) for record in records]
-
     async def histories(
         self, runs: Sequence[Run], keys: Iterable[str] | None = None, stream: str = "history"
     ) -> list[History]:

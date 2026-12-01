@@ -470,7 +470,6 @@ class FlockServer:
         self.api_key = api_key  # the super admin's wandb key, for the wandb SDK
         self.token = token  # and CLI token, for the REST API
         settings.setdefault("gravatar", False)  # tests needing it use a fake Gravatar
-        settings.setdefault("warm_interval", 0)  # tests warming pages turn it on
         self.store = Store(Settings(database_url=database_url, files_dir=files_dir, **settings))
         sock = socket.socket()
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

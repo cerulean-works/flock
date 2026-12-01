@@ -15,7 +15,7 @@ describe('relaying curves', () => {
 		asked.length = 0;
 	});
 
-	it('passes on what a zoomed or refined panel asks for (D249, D250)', async () => {
+	it('passes on the pending and system reads, and nothing else', async () => {
 		const url = new URL(
 			'http://ui.test/api/projects/acme/bert/curves?runs=a,b&keys=loss&points=0' +
 				'&system=true&history=false&system_points=900&x_min=10&x_max=20&other=1'
@@ -27,11 +27,7 @@ describe('relaying curves', () => {
 			runs: 'a,b',
 			points: '0',
 			system: 'true',
-			history: 'false',
-			system_points: '900',
-			keys: 'loss',
-			x_min: '10',
-			x_max: '20'
+			history: 'false'
 		});
 	});
 });

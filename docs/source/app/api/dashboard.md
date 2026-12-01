@@ -167,17 +167,6 @@ A snapshot aims at 2,000,000 points in total for the logged metrics, shared betw
 
 `GET /workspace/curves?runs={id},{id}…&points={n}` returns the curves and mappings of the named runs of the project, laid out as a snapshot with no table columns. Pass the `points` of the snapshot whose `pending` runs you're reading, so both are sampled alike. With `system=true&history=false` it returns only the runs' system metrics, the curves a snapshot read with `system_curves=false` left out. Its own `metrics` list only what these runs logged, so match curves to a snapshot's slots by name, not by index. IDs of runs the project doesn't have are skipped; up to 500 are read.
 
-These parameters read a chart in more detail:
-
-| Parameter | Meaning |
-|---|---|
-| `keys` | Comma-separated metric names: only these metrics' curves. |
-| `points` | The logged metrics' cap per curve, from 32 to 10,000, or `0` for every point. A curve read at every point still stops at 100,000 points, sampled with its envelope. |
-| `system_points` | The same for the system metrics' curves. |
-| `x_min`, `x_max` | Only the points within this range of x, inclusive: `_step` for logged metrics, `_runtime` for system metrics. Sampling, `N` and the envelope count those points only. The response then has no mappings: use those of the snapshot. |
-
-For a zoomed chart, pass its metrics, the range it shows and about its width in pixels as `points`. For one run on its own, pass `points=0`.
-
 ### Decoding a snapshot[[decoding-a-snapshot]]
 
 This TypeScript function decodes a snapshot into its header, its table cells by column, its curves (with their envelopes) by run and metric, and its x-axis mappings by run and key:

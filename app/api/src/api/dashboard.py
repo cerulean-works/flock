@@ -2,7 +2,7 @@ import asyncio
 import logging
 import struct
 import time
-from collections.abc import AsyncIterator, Collection, Sequence
+from collections.abc import AsyncIterator, Sequence
 from typing import Annotated, Any, NamedTuple
 
 import numpy as np
@@ -146,19 +146,12 @@ class Snapshot:
         table: bool = True,
         history: bool = True,
         system_curves: bool = True,
-        system_points: int | None = None,
-        only: Collection[str] | None = None,
-        x_range: tuple[float, float] | None = None,
     ) -> bytes:
         """``inline`` set: curves only for the first ``inline`` runs and the active ones, the
         others listed as ``pending`` (D238). ``points`` fixes the logged metrics' per-series
-        cap, so curves read later match a snapshot's (D239); 0 sends every point, up to
-        ``ALL_POINTS`` (D249). ``system_points`` fixes the system metrics' cap the same way.
-        ``table`` off: no columns. ``history`` off: no logged metrics. ``system_curves`` off:
-        system metrics are named but their curves left out, for the page to read later
-        (D241). ``only``: just these metrics. ``x_range``: curves of the points within it on
-        their own x axis (``_step``, or ``_runtime`` for system metrics) and no mappings, for a
-        zoomed chart (D249)."""
+        cap, so curves read later match a snapshot's (D239). ``table`` off: no columns.
+        ``history`` off: no logged metrics. ``system_curves`` off: system metrics are named
+        but their curves left out, for the page to read later (D241)."""
         runs, total = await selection.select(store, project, offset, limit)
         if table:
             found = {c.name: c for c in await query.columns(store.db.pool, project.pk)}
@@ -180,9 +173,6 @@ class Snapshot:
         # would otherwise make empty charts.
         keys = sorted(set().union(*await store.run_keys(runs))) if history else []
         system_keys = sorted(set().union(*await store.run_keys(runs, "system"))) if system else []
-        if only is not None:
-            keys = [key for key in keys if key in only]
-            system_keys = [key for key in system_keys if key in only]
         ordinals = await store.ordinals(project, runs)
         runs_total, active = await store.run_counts(project)
         send_system = system and system_curves
@@ -219,8 +209,8 @@ class Snapshot:
         num = np.concatenate(num_blocks) if num_blocks else np.empty(0)
 
         steps = sorted(set().union(*(step_metrics(run.metric_defs) for run in runs)))
-        axes = [*History.TIME_KEYS, *steps] if history and x_range is None else []
-        system_axes = ["_timestamp"] if send_system and x_range is None else []
+        axes = [*History.TIME_KEYS, *steps] if history else []
+        system_axes = ["_timestamp"] if send_system else []
         n_axes = len(axes) + len(system_axes)
         logged_wanted = [*keys, "_step", *axes]
         system_wanted = [*system_keys, *History.TIME_KEYS]
@@ -257,14 +247,9 @@ class Snapshot:
         )
         if points is None:
             points = cls._step_down(cls.POINT_BUDGET // max(1, logged), max_points)
-        if system_points is None:
-            system_points = cls._step_down(
-                cls.POINT_BUDGET // max(1, sys_present), min(max_points, cls.SYSTEM_POINTS)
-            )
-        # Every point (0) has a cap all the same, so one huge series can't exhaust memory.
-        points, system_points = points or cls.ALL_POINTS, system_points or cls.ALL_POINTS
-        # Samples are kept only of whole curves at the caps pages use (D245, D246).
-        cacheable = x_range is None and max(points, system_points) <= cls.CACHED_POINTS
+        system_points = cls._step_down(
+            cls.POINT_BUDGET // max(1, sys_present), min(max_points, cls.SYSTEM_POINTS)
+        )
         # Per logged metric, the page's runs with points of it, counted for every run: the
         # page hides a metric none has and orders panels by them, curves sent or not.
         metric_runs = [
@@ -315,8 +300,8 @@ class Snapshot:
             return not any(v is cache.MISSING for v in (*pieces[r], *knots[r]))
 
         sent = [r for r in range(n_runs) if keep[r]]
-        unread = [r for r in sent if runs[r].active or not cacheable]
-        missing = [r for r in sent if r not in unread and not complete(r)]
+        unread = [r for r in sent if runs[r].active]
+        missing = [r for r in sent if not runs[r].active and not complete(r)]
         if missing:
             caps = {curve_cap(stream) for stream, _, _ in curve_slots}
             caps |= {mapping_cap(stream, key) for stream, key, _ in mapping_slots}
@@ -349,13 +334,10 @@ class Snapshot:
                 streams = {"history": hist, "system": sys}
                 curves, maps = slot_keys(r)
                 pieces[r], knots[r] = [None] * len(curve_slots), [None] * len(mapping_slots)
-                kept = cacheable and not run.active
+                kept = not run.active
                 for m, (stream, key, x_key) in enumerate(curve_slots):
                     h = streams[stream]
                     xy = h.curve(key, x_key) if h and key in h.series else None
-                    if xy is not None and x_range is not None:
-                        within = (xy[0] >= x_range[0]) & (xy[0] <= x_range[1])
-                        xy = (xy[0][within], xy[1][within]) if within.any() else None
                     name = curves[m]
                     piece = cls._piece(xy, curve_cap(stream), stream == "system")
                     pieces[r][m] = piece
@@ -543,11 +525,6 @@ class Snapshot:
             store.keep_samples_later(keep_rows)
         return found
 
-    # Most points per series of a request for every point (D249), and the largest cap whose
-    # samples are kept (D245, D246): what pages ask for, not a zoomed chart's.
-    ALL_POINTS = 100_000
-    CACHED_POINTS = 500
-
     # The caps a budget rounds down to, about 19% apart (2^(1/4)): a page whose run count
     # moves a little keeps its caps, and so its samples (D246).
     LADDER = tuple(sorted({round(32 * 2 ** (i / 4)) for i in range(36)}))  # from MIN_POINTS
@@ -633,92 +610,6 @@ class Snapshot:
         return x, y
 
 
-# What the Runs page reads when opened with its defaults: the newest PAGE_RUNS runs with the
-# curves of the first INLINE_RUNS, the others' curves, then every run's system curves (D238,
-# D239, D241). Warming reads the same (D247).
-PAGE_RUNS, INLINE_RUNS = 50, 20
-
-
-def header(body: bytes) -> dict[str, Any]:
-    """A snapshot's JSON header."""
-    return orjson.loads(body[8 : 8 + int.from_bytes(body[4:8], "little")])
-
-
-async def warm_project(store: Store, project: Project) -> None:
-    """Build the snapshots the project's Runs page reads first, as it reads them, so that its
-    finished runs' samples are in this replica's memory and kept in PostgreSQL (D247)."""
-    first = header(
-        await Snapshot.build(
-            store,
-            project,
-            RunSelection(sort="-created_at"),
-            0,
-            PAGE_RUNS,
-            500,
-            system=True,
-            inline=INLINE_RUNS,
-            system_curves=False,
-        )
-    )
-    if pending := first.get("pending"):
-        await Snapshot.build(
-            store,
-            project,
-            RunSelection(filter={"name": {"$in": pending}}),
-            0,
-            len(pending),
-            first["points"],
-            points=first["points"],
-            table=False,
-        )
-    ids = [run["id"] for run in first["runs"]]
-    if ids and first["system_metrics"]:
-        system = header(
-            await Snapshot.build(
-                store,
-                project,
-                RunSelection(filter={"name": {"$in": ids}}),
-                0,
-                len(ids),
-                500,
-                system=True,
-                table=False,
-                history=False,
-            )
-        )
-    else:
-        system = {"system_points": Snapshot.CACHED_POINTS}
-    # Then the page reads its panels at REFINED_POINTS, when the budget sampled them coarser
-    # (D250): those samples are kept too.
-    refined = Snapshot.CACHED_POINTS
-    if ids and (first["points"] < refined or system["system_points"] < refined):
-        await Snapshot.build(
-            store,
-            project,
-            RunSelection(filter={"name": {"$in": ids}}),
-            0,
-            len(ids),
-            refined,
-            system=system["system_points"] < refined,
-            points=refined,
-            table=False,
-            history=first["points"] < refined,
-            system_points=refined,
-        )
-
-
-async def warm(store: Store, hours: float) -> int:
-    """Warm the Runs page of every project with a run updated in the last ``hours``; returns
-    how many were. One failing doesn't stop the others."""
-    projects = await store.recent_projects(hours)
-    for project in projects:
-        try:
-            await warm_project(store, project)
-        except Exception:
-            log.exception("warming %s/%s failed", project.entity, project.name)
-    return len(projects)
-
-
 @public.get("/projects/{entity}/{project}/workspace")
 async def get_workspace(
     project: ReadableProjectDep,
@@ -763,32 +654,15 @@ async def get_workspace_curves(
     runs: Annotated[str, Query(description="comma separated run IDs")],
     points: Annotated[
         int | None,
-        Query(ge=0, le=10_000, description="logged metrics' cap per series; 0: every point"),
+        Query(ge=Snapshot.MIN_POINTS, le=10_000, description="logged metrics' cap per series"),
     ] = None,
     system: Annotated[bool, Query(description="also include system metric curves")] = False,
     history: Annotated[bool, Query(description="include logged metrics' curves")] = True,
-    system_points: Annotated[
-        int | None,
-        Query(ge=0, le=10_000, description="system metrics' cap per series; 0: every point"),
-    ] = None,
-    keys: Annotated[str | None, Query(description="comma separated metrics (default: all)")] = None,
-    x_min: Annotated[float | None, Query(description="only points from this x on")] = None,
-    x_max: Annotated[float | None, Query(description="only points up to this x")] = None,
 ) -> Response:
     """The curves and x-axis mappings of some runs, as a snapshot without table columns: the
     ``pending`` runs of a snapshot read with ``inline``, sampled at its ``points`` (D239), or
-    with ``history=false&system=true`` the system curves a snapshot left out (D241).
-
-    ``keys``, ``x_min`` and ``x_max`` read a chart's metrics, or the part of them a zoomed
-    chart shows (x is ``_step``, or ``_runtime`` for system metrics; no mappings then), and
-    ``points=0`` every point of them (D249)."""
+    with ``history=false&system=true`` the system curves a snapshot left out (D241)."""
     ids = list(dict.fromkeys(i for i in (s.strip() for s in runs.split(",")) if i))[:500]
-    for cap in (points, system_points):
-        if cap is not None and 0 < cap < Snapshot.MIN_POINTS:
-            raise APIError(422, f"a cap is 0 (every point) or at least {Snapshot.MIN_POINTS}")
-    only = {k for k in (s.strip() for s in keys.split(",")) if k} if keys is not None else None
-    ranged = x_min is not None or x_max is not None
-    x_range = (-np.inf if x_min is None else x_min, np.inf if x_max is None else x_max)
     selection = RunSelection(filter={"name": {"$in": ids}})
     body = await Snapshot.build(
         store,
@@ -801,9 +675,6 @@ async def get_workspace_curves(
         points=points,
         table=False,
         history=history,
-        system_points=system_points,
-        only=only,
-        x_range=x_range if ranged else None,
     )
     return Response(body, media_type="application/octet-stream")
 

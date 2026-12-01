@@ -29,7 +29,6 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { clearRunPages, prefetchRunPage } from '#lib/data/cache.ts';
 	import { LiveConnection, type ProjectEvent } from '#lib/data/live.ts';
-	import { CurveDetail } from '#lib/data/detail.ts';
 	import { fillPendingCurves } from '#lib/data/pending.ts';
 	import { EvalsView } from '#lib/evals-view.svelte.ts';
 	import { hint } from '#lib/hint.svelte.ts';
@@ -155,29 +154,11 @@
 	const live = new LiveConnection(ws, (e) => onproject(e));
 	$effect(() => {
 		live.connect(ws.meta, ws.page);
-		// Once the page's own curves are in, more detail follows (D249, D250).
-		const detail = new CurveDetail(ws, ws.meta, ws.page);
-		ws.detail = detail;
-		const stopFill = fillPendingCurves(ws, ws.meta, ws.page, () => detail.ready());
+		const stopFill = fillPendingCurves(ws, ws.meta, ws.page);
 		return () => {
 			stopFill();
-			detail.stop();
-			if (ws.detail === detail) ws.detail = null;
 			live.close();
 		};
-	});
-
-	// Runs shown since, or a filter's: refined in every panel too (D250).
-	$effect(() => {
-		void ws.lines;
-		ws.detail?.plottedChanged();
-	});
-
-	// A run focused on alone, pinned or the only one shown, is drawn at every point (D249).
-	$effect(() => {
-		const row = ws.pinned ?? (ws.visible.length === 1 ? ws.visible[0] : null);
-		const id = row == null ? null : ws.page.runs[row]?.id;
-		if (id) ws.detail?.readAll(id);
 	});
 
 	// Runs created or removed elsewhere, and metrics first logged, shift the page: it is read
