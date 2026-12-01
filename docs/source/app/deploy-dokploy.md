@@ -158,9 +158,9 @@ Check that a run survives a redeploy before relying on it:
 
 ## Run the S3 proxy on separate nodes[[s3-edge-nodes]]
 
-Every byte read or written through S3 passes through the proxy twice: once between the client and the proxy, and once between the proxy and the S3 server. On one server, that traffic competes with the API and the dashboard for its network. The stack's `flock-s3-edge` service moves it to worker nodes of their own:
-- One task runs on each node labelled `flock-s3=true`. Without such a node the service runs nothing, so it costs nothing on a one-node stack.
-- Each task serves HTTPS on its node's port 443 itself. Traffic doesn't pass through Dokploy's Traefik or the manager node.
+Every byte read or written through S3 passes through the proxy twice: once between the client and the proxy, and once between the proxy and the S3 server. On one server, that traffic competes with the API and the dashboard for its network. The stack's `flock-s3-edge` services move it to worker nodes of their own:
+- Each node labelled `flock-s3=true` runs two tasks: a Traefik (`flock-s3-edge-traefik`) on the node's port 443, and the proxy (`flock-s3-edge`) behind it. Without such a node, neither runs anything, so they cost nothing on a one-node stack.
+- Each Traefik only sends requests to the proxy on its own node, and gets its own certificate from Let's Encrypt. Traffic doesn't pass through Dokploy's Traefik or the manager node.
 - A DNS load balancer in front of the nodes sends each client to a healthy one.
 - Only PostgreSQL traffic, which is small, crosses between the nodes.
 
@@ -168,7 +168,7 @@ Every byte read or written through S3 passes through the proxy twice: once betwe
 
 - One server per edge node, on the same private network as the manager. Each needs a public IP that clients reach.
 - A DNS load balancer that checks each node's health and answers only with healthy ones, such as Cloudflare Load Balancing. Keep it DNS-only. A proxying load balancer would carry all the traffic itself, and may limit upload sizes.
-- A certificate for the S3 domain on every edge node, from Let's Encrypt with a DNS challenge, for example. An HTTP challenge fails, because the load balancer sends it to any node.
+- The S3 domain's DNS on Cloudflare, and a Cloudflare API token with the **Zone / DNS / Edit** permission for its zone. Traefik proves to Let's Encrypt that it controls the domain with a DNS record, which works whichever node the load balancer names. A challenge over HTTP would fail, because it reaches any node.
 
 ### 1. Open the ports
 
@@ -178,7 +178,7 @@ Allow these between the manager and the edge nodes, on the private network, in e
 |---|---|---|
 | TCP 2377 | the manager | joining the Swarm |
 | TCP and UDP 7946 | every node | Swarm's node-to-node messages |
-| UDP 4789 | every node | the overlay network that reaches PostgreSQL |
+| UDP 4789 | every node | the overlay networks: to PostgreSQL, and between each Traefik and its proxy |
 
 Then open TCP 443 to clients on the edge nodes.
 
@@ -194,21 +194,19 @@ Run it on each edge node, with `--advertise-addr` set to the node's private addr
 
 A new node runs nothing yet, because no service is placed on unlabelled nodes. If GHCR's packages are private and a task on the node later stays stuck pulling the image, sign in to `ghcr.io` on that node with the token from [step 2](#2-publish-the-images).
 
-### 3. Add the certificate
+### 3. Set the certificate's settings
 
-On each edge node, put the certificate chain and its key in `/etc/flock/s3-tls`. The proxy runs as user `10001`, so the key must be readable by it:
+Under the stack's **Environment** in Dokploy, add:
 
-```bash
-sudo install -d /etc/flock/s3-tls
-sudo install -m 644 fullchain.pem /etc/flock/s3-tls/fullchain.pem
-sudo install -m 600 -o 10001 privkey.pem /etc/flock/s3-tls/privkey.pem
+```dotenv
+# The S3 domain, and any other names the certificate should cover.
+FLOCK_S3_EDGE_DOMAIN=s3.flock.example.com
+FLOCK_S3_EDGE_SANS=s3-test.flock.example.com
+FLOCK_S3_EDGE_ACME_EMAIL=ops@example.com
+FLOCK_S3_EDGE_CLOUDFLARE_TOKEN=replace-with-the-cloudflare-token
 ```
 
-The proxy reads the files when it starts. After renewing them on every node, restart the service, which goes one node at a time:
-
-```bash
-docker service update --force flock-stack-abc123_flock-s3-edge
-```
+Then deploy the stack. Each node's Traefik asks for its certificate when the proxy on its node first starts, and renews it by itself. It keeps it on the node, so a restarted Traefik doesn't ask again.
 
 ### 4. Label the nodes
 
@@ -218,10 +216,10 @@ On the manager, label each edge node:
 docker node update --label-add flock-s3=true flock-s3-1
 ```
 
-Swarm starts a task on the node within seconds. Check that it runs, and that the node answers for the S3 domain:
+Swarm starts both tasks on the node within seconds. Check that they run, and that the node answers for the S3 domain with a trusted certificate. Getting the first certificate can take a minute:
 
 ```bash
-docker service ps flock-stack-abc123_flock-s3-edge
+docker service ps flock-stack-abc123_flock-s3-edge flock-stack-abc123_flock-s3-edge-traefik
 curl --fail --resolve s3.flock.example.com:443:203.0.113.10 https://s3.flock.example.com/healthz
 ```
 
@@ -229,22 +227,28 @@ curl --fail --resolve s3.flock.example.com:443:203.0.113.10 https://s3.flock.exa
 
 1. In the load balancer, add the nodes' public IPs, with a health check of `GET /healthz` on port 443 that sends the S3 domain as its `Host` header. Make the S3 domain answer with the load balancer, with a short TTL such as 30 seconds.
 2. Keep `FLOCK_S3_PUBLIC_URL` as it is. Clients keep the same address.
-3. Once the old DNS answers have expired, remove the S3 domain from `flock-s3` under **Domains**. `flock-s3` keeps running on the manager, so you can keep its address as the load balancer's fallback.
+3. Keep the S3 domain on `flock-s3` under **Domains** if the manager stays one of the load balancer's addresses. Remove it once the manager no longer serves S3.
 
 ### Settings
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `FLOCK_S3_EDGE_WORKERS` | `4` | Worker processes on each edge node. Each one uses at most one CPU core. |
-| `FLOCK_S3_EDGE_TLS_DIR` | `/etc/flock/s3-tls` | Folder on each edge node holding `fullchain.pem` and `privkey.pem`. |
+| `FLOCK_S3_EDGE_DOMAIN` | none | The domain the edge nodes' certificate is for. |
+| `FLOCK_S3_EDGE_SANS` | none | Other names the certificate covers, separated by commas. |
+| `FLOCK_S3_EDGE_ACME_EMAIL` | none | The email Traefik registers with Let's Encrypt. Required for a certificate. |
+| `FLOCK_S3_EDGE_CLOUDFLARE_TOKEN` | none | The Cloudflare API token Traefik creates the DNS records with. |
 
 Each edge worker opens database connections like any proxy worker, so count them in [Database connections](operations#database-connections).
 
 ### Redeploys
 
-A new task can't bind port 443 while the old one holds it, so each node stops its old task before starting the new one. Swarm updates one node at a time and waits 30 seconds between them, so the other nodes keep serving. The old task stops taking connections and gets 2 minutes for open downloads, like `flock-s3`.
+A deploy that changes the proxy doesn't interrupt S3 on any node:
+1. On one node at a time, Swarm starts a new proxy task next to the old one. The node's Traefik sends it requests once it's healthy.
+2. After watching the new task for 30 seconds, Swarm stops the old one. It fails `/healthz` for 5 seconds while it keeps serving, so Traefik, which checks every second, stops sending it requests first.
+3. The old task then stops taking connections, and gets 2 minutes for open downloads, like `flock-s3`.
 
-While a node restarts, connecting to it is refused. Clients that got several addresses from DNS try the next one at once, and the load balancer's health check takes the node out of its answers until it's back.
+Port 443 stays open throughout, so the load balancer sees no change. Traefik's own tag is fixed, so it only restarts when its settings in the stack file change. It holds port 443, so it stops before its new task starts, and the node refuses connections for a few seconds.
 
 ## Move from Compose[[move-from-compose]]
 
@@ -277,6 +281,7 @@ The old and new release share the database for a minute or more while the new on
 | The workflow fails at **Deploy to Dokploy** with `Dokploy answered 301` | Dokploy's branch check failed. Check that the service's branch is `main`. |
 | The workflow fails at **Deploy to Dokploy** with `Dokploy answered 400` | **Autodeploy** is off for the service. |
 | The API refuses to start with `database has contract migrations this release doesn't know` | A release older than the database's schema was deployed. Deploy `main`, or a later commit. |
-| A `flock-s3-edge` task is rejected with `bind source path does not exist` | The node has no `/etc/flock/s3-tls`, or `FLOCK_S3_EDGE_TLS_DIR` names another folder. [Add the certificate](#3-add-the-certificate) on that node. |
-| A `flock-s3-edge` task keeps restarting and its logs show a permission error on `privkey.pem` | The key isn't readable by user `10001`. Install it as shown in [step 3](#3-add-the-certificate). |
+| An edge node answers with Traefik's default certificate, `TRAEFIK DEFAULT CERT` | Its Traefik couldn't get a certificate. Read why with `docker service logs flock-stack-abc123_flock-s3-edge-traefik`. Check the settings from [step 3](#3-set-the-certificates-settings), and that the Cloudflare token can edit the zone's DNS. |
+| An edge node answers 404 | Its Traefik has no healthy proxy on the same node. Check the node's `flock-s3-edge` task with `docker service ps`. |
+| A `flock-s3-edge-traefik` task stays pending with `host-mode port already in use` | Something else holds port 443 on the node, such as the Traefik that Dokploy's **Setup Server** starts. Stop it. |
 | A `flock-s3-edge` task can't reach PostgreSQL | UDP 4789 or port 7946 is closed between the node and the manager. Check the firewalls and security groups from [step 1](#1-open-the-ports). |

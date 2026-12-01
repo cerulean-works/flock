@@ -211,7 +211,7 @@ Each process keeps a pool of connections. It opens them as requests need them, u
 
 The default stack, one API replica and `FLOCK_S3_WORKERS` (4) proxy workers, uses at most 17 + 4 × 5 = 37 connections. During a [Swarm redeploy](deploy-dokploy) the old and new release run side by side, which doubles it to 74. The Compose files set PostgreSQL's `max_connections` to 256 (`POSTGRES_MAX_CONNECTIONS`), which leaves room for more workers, a backup and a `psql` session. If you raise worker counts, replicas or pool sizes, count the overlap too, and raise `POSTGRES_MAX_CONNECTIONS` if needed.
 
-Each [S3 edge node](deploy-dokploy#s3-edge-nodes) adds `FLOCK_S3_EDGE_WORKERS` more proxy workers. Edge nodes stop their old task before starting the new one, so their connections don't double during a redeploy. Two edge nodes with 4 workers each add 2 × 4 × 5 = 40 connections, for 114 in all during a redeploy. The proxy caches what it reads, so a smaller `FLOCK_S3_POOL_SIZE`, such as 2, also works when connections are short.
+Each [S3 edge node](deploy-dokploy#s3-edge-nodes) adds `FLOCK_S3_EDGE_WORKERS` more proxy workers. Like `flock-s3`, an edge node starts its new task before stopping the old one, so its connections double during a redeploy. Two edge nodes with 4 workers each add 2 × 4 × 5 = 40 connections, and 80 during a redeploy, for 154 in all. The proxy caches what it reads, so a smaller `FLOCK_S3_POOL_SIZE`, such as 2, also works when connections are short.
 
 With a pooler such as PgBouncer in transaction mode, which drops `LISTEN`, point `FLOCK_LISTEN_DATABASE_URL` at PostgreSQL directly.
 
