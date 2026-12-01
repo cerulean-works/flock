@@ -25,6 +25,7 @@ Flock reads its settings from environment variables when it starts. Each setting
 | `FLOCK_GOOGLE_CLIENT_ID` | none | OAuth client ID. With the secret, it turns on Sign in with Google. See [Setting up Sign in with Google](authentication#google-sign-in). |
 | `FLOCK_GOOGLE_CLIENT_SECRET` | none | That OAuth client's secret. |
 | `FLOCK_GOOGLE_REDIRECT_URL` | `<FLOCK_WEB_URL>/api/v1/auth/google/callback` | Callback URL registered with Google. Without `FLOCK_WEB_URL`, the default uses `FLOCK_API_PUBLIC_URL`, else the address of the request. |
+| `FLOCK_GROUP_SUGGESTIONS` | `false` | Suggest run groups from W&B groups and from clusters of runs with similar configs. Off for now: clustering a large project's runs can block the API long enough to fail its health check. |
 | `FLOCK_GRAVATAR` | `true` | Fetch each new account's avatar from Gravatar. The request sends Gravatar the SHA-256 hash of the account's email. See [Avatars](authentication#avatars). |
 | `FLOCK_GRAVATAR_URL` | `https://gravatar.com/avatar/` | Where avatars are fetched from: the URL that the email's hash is appended to. A Libravatar-compatible server works too. |
 | `FLOCK_WANDB_BASE_URL` | `https://api.wandb.ai` | The W&B server that [imports](import-behavior) read from, when an import doesn't name one. Set it for W&B Dedicated Cloud or a self-managed W&B server. |

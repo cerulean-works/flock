@@ -529,6 +529,11 @@ class Groups:
         `runs.updated_at`, which moves with every logged step of a running run, though
         suggestions only read configs: a config changed mid-run shows on the next run change.
         """
+        # Clustering runs on the event loop and grows with the square of the free runs: on a
+        # large project it held the loop past the health check and Swarm restarted the API
+        # over and over (2026-12-01). Off until it runs off the loop.
+        if not self.store.settings.group_suggestions:
+            return []
         key = await self.pool.fetchrow(
             """
             SELECT (SELECT created_at FROM projects WHERE pk = $1),

@@ -385,6 +385,13 @@ def test_compare(api: Client) -> None:
 # ---------------------------------------------------------------------- suggestions (D219)
 
 
+def test_suggestions_are_off_unless_turned_on(make_flock: Flocks) -> None:
+    api = make_flock(group_suggestions=False).client()
+    log(api, "w1", {"lr": 0.1}, group="pretrain-1b")
+    log(api, "w2", {"lr": 0.2}, group="pretrain-1b")
+    assert api.get(f"{G}/suggestions").json() == {"suggestions": []}
+
+
 def test_suggestions_from_wandb_groups_and_config_differences(api: Client) -> None:
     log(api, "w1", {"lr": 0.1, "model": "a"}, group="pretrain-1b")
     log(api, "w2", {"lr": 0.2, "model": "b"}, group="pretrain-1b")
