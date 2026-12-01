@@ -962,8 +962,8 @@ class Trainer:
         `eval/<task>/<metric>` keys, and each registered suite whose tasks are all
         validated is scored as `flock eval` scores it, under `eval/suites/<suite>`.
         The run config's `validation` key records the task and suite hashes, the
-        document limit, dtype and batch tokens, and `since`, the first step they
-        hold for. No scores are returned.
+        document limit, dtype and batch tokens, and `since` and `since_row`, the
+        first step and history row they hold for. No scores are returned.
         """
         if not self.validation_tasks:
             return
@@ -1010,8 +1010,10 @@ class Trainer:
                 log_dict[f"eval/suites/{suite.suite}"] = suite.score
 
         # What the scores were taken on, in the shapes `flock eval log` uses, so a reader can
-        # tell which docs and settings stand behind them, from the step in `since` on. A resumed
-        # run that changed them starts a new `since`, so earlier steps no longer claim them.
+        # tell which docs and settings stand behind them: from this step (`since`) and this
+        # history row (`since_row`, the `_step` the log below gets) on. A run resumed from an
+        # earlier checkpoint logs a step again, so only the row tells its two scores apart.
+        # Rewritten only when they change, so the boundary stays where they began.
         if self.run is not None:
             validation = {
                 "task_hashes": {task: result.task_hash for task, result in results.items()},
@@ -1022,12 +1024,16 @@ class Trainer:
                 "batch_tokens": self.validation_batch_tokens,
             }
             logged = self.run.config.get("validation")
-            if not isinstance(logged, dict) or {**logged, "since": None} != {
-                **validation,
-                "since": None,
-            }:
+            unchanged = (
+                isinstance(logged, dict)
+                and isinstance(logged.get("since_row"), int)
+                and {k: v for k, v in logged.items() if k not in ("since", "since_row")}
+                == validation
+            )
+            if not unchanged:
+                boundary = {"since": step, "since_row": self.run.step}
                 self.run.config.update(
-                    {"validation": {**validation, "since": step}}, allow_val_change=True
+                    {"validation": {**validation, **boundary}}, allow_val_change=True
                 )
         self._log_metrics(log_dict)
 
