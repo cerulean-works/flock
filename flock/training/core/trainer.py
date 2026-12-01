@@ -962,7 +962,8 @@ class Trainer:
         `eval/<task>/<metric>` keys, and each registered suite whose tasks are all
         validated is scored as `flock eval` scores it, under `eval/suites/<suite>`.
         The run config's `validation` key records the task and suite hashes, the
-        document limit, dtype and batch tokens. No scores are returned.
+        document limit, dtype and batch tokens, and `since`, the first step they
+        hold for. No scores are returned.
         """
         if not self.validation_tasks:
             return
@@ -1009,8 +1010,8 @@ class Trainer:
                 log_dict[f"eval/suites/{suite.suite}"] = suite.score
 
         # What the scores were taken on, in the shapes `flock eval log` uses, so a reader can
-        # tell which docs and settings stand behind them. Written at every validation: a resumed
-        # run may have changed them.
+        # tell which docs and settings stand behind them, from the step in `since` on. A resumed
+        # run that changed them starts a new `since`, so earlier steps no longer claim them.
         if self.run is not None:
             validation = {
                 "task_hashes": {task: result.task_hash for task, result in results.items()},
@@ -1020,7 +1021,14 @@ class Trainer:
                 "dtype": str(self.model_dtype).removeprefix("torch."),
                 "batch_tokens": self.validation_batch_tokens,
             }
-            self.run.config.update({"validation": validation}, allow_val_change=True)
+            logged = self.run.config.get("validation")
+            if not isinstance(logged, dict) or {**logged, "since": None} != {
+                **validation,
+                "since": None,
+            }:
+                self.run.config.update(
+                    {"validation": {**validation, "since": step}}, allow_val_change=True
+                )
         self._log_metrics(log_dict)
 
     @master_only
