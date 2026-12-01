@@ -1026,7 +1026,7 @@ class Trainer:
             logged = self.run.config.get("validation")
             unchanged = (
                 isinstance(logged, dict)
-                and isinstance(logged.get("since_row"), int)
+                and type(logged.get("since_row")) is int
                 and {k: v for k, v in logged.items() if k not in ("since", "since_row")}
                 == validation
             )
