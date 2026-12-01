@@ -57,6 +57,7 @@ A training row is always ranked, even though it was scored on fewer documents an
 
 | Endpoint | Does |
 |---|---|
+| `GET /orgs/{org}/leaderboard/runs` | The pinned runs without their scores, oldest pin first: `{"runs": [{"project", "run", "step"}]}`. |
 | `PUT /orgs/{org}/leaderboard/runs/{project}/{run}` | Pins a run of the organization, and answers `{"project", "run", "source", "step"}`. The optional body `{"step"}` pins a training run at that eval step; without it, its last. Pinning again moves the pin. |
 | `DELETE /orgs/{org}/leaderboard/runs/{project}/{run}` | Unpins it (204). Unpinning again does nothing. |
 

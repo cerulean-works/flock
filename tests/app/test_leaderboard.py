@@ -547,6 +547,15 @@ def test_pin_an_eval_and_a_training_run_and_read_the_leaderboard_back(
     assert member.request("DELETE", f"{ORG}/leaderboard/runs/bank/e1").status == 204
     rows = rows_by_run(member.get(f"{ORG}/leaderboard").json())
     assert rows["t1run"]["step"] == 200 and "e1" not in rows
+    # The pins alone, for a run's menu: oldest pin first, a moved pin at its new step.
+    assert member.get(f"{ORG}/leaderboard/runs").json() == {
+        "runs": [
+            {"project": "bank", "run": "e2", "step": None},
+            {"project": "train", "run": "t1run", "step": 200},
+            {"project": "train", "run": "canary", "step": None},
+            {"project": "train", "run": "odd", "step": None},
+        ]
+    }
 
     steps = member.get("/api/v1/projects/flock/train/runs/t1run/eval-steps").json()
     assert steps == {"steps": [100, 200]}
