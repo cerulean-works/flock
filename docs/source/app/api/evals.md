@@ -28,7 +28,7 @@ A row is one model at its newest run on the usual settings. Its other pinned run
 | `model`, `name`, `project`, `run`, `created_at` | The model and the run that stands for it. |
 | `source` | `eval`, or `training` for in-loop evals. |
 | `step` | A training row's eval step; `null` for an eval run. |
-| `verified` | Whether every task and suite behind its values has a hash. A training run logged before the Trainer wrote its `validation` config has none, and neither has a step before the one its `validation` holds from. |
+| `verified` | Whether every task and suite behind its values has a hash. A training run logged before the Trainer wrote its `validation` config has none, and neither have scores logged before the history row its `validation` holds from. |
 | `settings` | An eval run's `dtype`, `attention`, `sdpa_backend`, `batch_tokens`, `device`, `add_bos`, `max_length` and `model`. A training run's `limit` (documents per task), `dtype` and `batch_tokens`. |
 | `differs` | The instrument settings an eval run doesn't share with the leaderboard's. |
 | `values` | Every score it holds, by `<task>/<metric>` and `suites/<suite>`. |

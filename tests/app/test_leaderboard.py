@@ -8,7 +8,13 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from app.api.src.core.history import History
-from app.api.src.core.leaderboard import Scored, eval_steps, leaderboard, training_scored
+from app.api.src.core.leaderboard import (
+    EvalStep,
+    Scored,
+    eval_steps,
+    leaderboard,
+    training_scored,
+)
 from app.api.src.core.search import command_score, search_score
 from app.api.src.core.store import Org, Project, Run
 
@@ -289,10 +295,11 @@ def test_eval_steps_read_in_loop_evals_by_global_step() -> None:
         ],
     )
 
-    # A row without `global_step` falls back to `_step`; a NaN isn't a score.
+    # A row without `global_step` falls back to `_step`; a NaN isn't a score. Each step keeps
+    # the `_step` of the row its scores came from.
     assert eval_steps(history) == {
-        10: {"t1/acc_raw": 0.25, "suites/a": 0.25},
-        20: {"t1/acc_raw": 0.5, "suites/a": 0.5},
+        10: EvalStep({"t1/acc_raw": 0.25, "suites/a": 0.25}, row=1),
+        20: EvalStep({"t1/acc_raw": 0.5, "suites/a": 0.5}, row=4),
     }
 
 
@@ -341,10 +348,10 @@ def test_eval_steps_skip_steps_that_arent_finite() -> None:
     )
 
     # An infinite `global_step` falls back to `_step`; with neither finite, the row is no step.
-    assert eval_steps(history) == {0: {"t1/acc_raw": 0.25}}
+    assert eval_steps(history) == {0: EvalStep({"t1/acc_raw": 0.25}, row=0)}
 
 
-def test_validation_counts_only_from_the_step_it_was_written_at() -> None:
+def test_validation_counts_only_from_the_history_row_it_was_written_at() -> None:
     run = Run(
         pk=1,
         project=Project(1, Org(1, "flock"), "p"),
@@ -364,11 +371,15 @@ def test_validation_counts_only_from_the_step_it_was_written_at() -> None:
         "dtype": "bfloat16",
         "batch_tokens": 4096,
         "since": 300,
+        "since_row": 30,
     }
     config = {"validation": validation, "validation_limit": 500, "model_dtype": "torch.float32"}
 
-    after = training_scored(run, config, 400, {"t1/acc_raw": 0.5})
-    before = training_scored(run, config, 200, {"t1/acc_raw": 0.4})
+    after = training_scored(run, config, 400, EvalStep({"t1/acc_raw": 0.5}, row=40))
+    before = training_scored(run, config, 200, EvalStep({"t1/acc_raw": 0.4}, row=20))
+    # Resumed from step 300 with new settings: step 500, evaluated before the rewind, is a
+    # later step but an earlier row.
+    rewound = training_scored(run, config, 500, EvalStep({"t1/acc_raw": 0.6}, row=29))
 
     assert after.verified and after.settings == {
         "limit": 200,
@@ -378,10 +389,15 @@ def test_validation_counts_only_from_the_step_it_was_written_at() -> None:
     # A step before a resume changed the settings doesn't claim them.
     assert not before.verified and before.settings["limit"] == 500
     assert before.settings["dtype"] == "float32"
+    assert not rewound.verified
     unversioned = training_scored(
-        run, {"validation": {**validation, "since": None}}, 400, {"t1/acc_raw": 0.5}
+        run,
+        {"validation": {**validation, "since_row": None}},
+        400,
+        EvalStep({"t1/acc_raw": 0.5}, 40),
     )
     assert not unversioned.verified
+    assert not training_scored(run, config, 400, EvalStep({"t1/acc_raw": 0.5})).verified
 
 
 @pytest.mark.parametrize(("command", "search", "keywords", "expected"), COMMAND_SCORES)
@@ -451,6 +467,7 @@ def test_pin_an_eval_and_a_training_run_and_read_the_leaderboard_back(
         "dtype": "bfloat16",
         "batch_tokens": 16384,
         "since": 100,
+        "since_row": 1,
     }
     log_training_run(api, "train", "t1run", {"validation": validation})
     log_training_run(
