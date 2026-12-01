@@ -1,0 +1,506 @@
+"""The org leaderboard (035): pinned eval and training runs ranked by suite, the headline
+columns, a training run's eval steps, and org-wide run search."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from app.api.src.core.history import History
+from app.api.src.core.leaderboard import Scored, eval_steps, leaderboard
+from app.api.src.core.search import command_score, search_score
+
+if TYPE_CHECKING:
+    from tests.app.conftest import Client, FlockServer
+
+BF16 = {"dtype": "bfloat16", "attention": "sdpa", "sdpa_backend": "flash", "batch_tokens": 16384}
+
+
+def scored(
+    run: str,
+    scores: dict[str, float],
+    *,
+    created_at: float = 0.0,
+    source: str = "eval",
+    model: str | None = None,
+    hashes: dict[str, str] | None = None,
+    members: dict[str, list[str]] | None = None,
+    settings: dict[str, Any] | None = None,
+    task_hashes: dict[str, str] | None = None,
+    step: int | None = None,
+) -> Scored:
+    """An entry with suite `a` (accuracy over tasks t1, t2) and `b` (bits per byte over u1)."""
+    tasks = {key.split("/")[0] for key in scores if not key.startswith("suites/")}
+    return Scored(
+        project="p",
+        run=run,
+        name=run,
+        created_at=created_at,
+        source=source,  # ty: ignore[invalid-argument-type]
+        model=model or f"m-{run}",
+        scores=scores,
+        members=members if members is not None else {"a": ["t1", "t2"], "b": ["u1"]},
+        suite_hashes=hashes if hashes is not None else {"a": "ha", "b": "hb"},
+        task_hashes=task_hashes if task_hashes is not None else {t: f"h{t}" for t in tasks},
+        settings=BF16 if settings is None else settings,
+        step=step,
+    )
+
+
+def suite_scores(acc: float, bpb: float) -> dict[str, float]:
+    """Suite `a` as the mean of two tasks' `acc_raw`, and `b` as one task's bits per byte."""
+    return {
+        "t1/acc_raw": acc,
+        "t2/acc_raw": acc,
+        "u1/bpb": bpb,
+        "suites/a": acc,
+        "suites/b": bpb,
+    }
+
+
+def rows_by_run(board: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {row["run"]: row for row in board["rows"]}
+
+
+def test_columns_are_top_suites_with_their_scales_accuracy_first() -> None:
+    members = {"a": ["t1", "t2"], "b": ["u1"], "all_bpb": ["b"]}
+    hashes = {"a": "ha", "b": "hb", "all_bpb": "hall"}
+    scores = {**suite_scores(0.5, 1.2), "suites/all_bpb": 1.2}
+    board = leaderboard([scored("r1", scores, members=members, hashes=hashes)], None)
+
+    assert [column["key"] for column in board["columns"]] == ["a", "all_bpb"]
+    assert board["columns"][0] == {"key": "a", "scale": "accuracy", "hash": "ha", "children": []}
+    assert board["suites"]["all_bpb"] == {"scale": "bpb", "hash": "hall", "children": ["b"]}
+    assert board["suites"]["b"]["scale"] == "bpb"
+    assert board["headline"] is None
+
+
+def test_competition_ranks_ties_and_mean_rank_order() -> None:
+    board = leaderboard(
+        [
+            scored("x", suite_scores(0.6, 1.0)),
+            scored("y", suite_scores(0.6, 1.4)),
+            scored("z", suite_scores(0.4, 1.2)),
+        ],
+        None,
+    )
+    rows = rows_by_run(board)
+
+    # Equal accuracies share the better rank; lower bits per byte is better.
+    assert [rows[r]["cells"]["a"]["rank"] for r in "xyz"] == [1, 1, 3]
+    assert [rows[r]["cells"]["b"]["rank"] for r in "xyz"] == [1, 3, 2]
+    assert [rows[r]["mean_rank"] for r in "xyz"] == [1.0, 2.0, 2.5]
+    assert [row["run"] for row in board["rows"]] == ["x", "y", "z"]
+    assert rows["x"]["cells"]["b"]["heat"] == 1.0
+    assert rows["y"]["cells"]["b"]["heat"] == 0.0
+
+
+def test_one_row_per_model_at_its_newest_comparable_run() -> None:
+    board = leaderboard(
+        [
+            scored("old", suite_scores(0.5, 1.0), model="m", created_at=1),
+            scored("new", suite_scores(0.7, 1.0), model="m", created_at=2),
+            scored(
+                "fp32",
+                suite_scores(0.9, 1.0),
+                model="m",
+                created_at=3,
+                settings={**BF16, "dtype": "float32"},
+            ),
+            scored("other", suite_scores(0.6, 1.0), created_at=1),
+        ],
+        None,
+    )
+    rows = rows_by_run(board)
+
+    # The newest run on the usual settings stands for the model; the others nest, unranked.
+    assert set(rows) == {"new", "other"}
+    assert [entry["run"] for entry in rows["new"]["older"]] == ["fp32", "old"]
+    assert all(cell["rank"] is None for cell in rows["new"]["older"][0]["cells"].values())
+    assert rows["new"]["older"][0]["differs"] == ["dtype"]
+    assert board["other_settings"] == []
+    assert board["settings"] == BF16
+
+
+def test_eval_runs_on_other_settings_are_hidden_and_unranked() -> None:
+    board = leaderboard(
+        [
+            scored("a1", suite_scores(0.5, 1.0), created_at=1),
+            scored("a2", suite_scores(0.6, 0.9), created_at=2),
+            scored("fp32", suite_scores(0.9, 0.5), settings={**BF16, "dtype": "float32"}),
+        ],
+        None,
+    )
+
+    assert [row["run"] for row in board["rows"]] == ["a2", "a1"]
+    (hidden,) = board["other_settings"]
+    assert hidden["run"] == "fp32" and hidden["differs"] == ["dtype"]
+    assert hidden["mean_rank"] is None
+    assert all(cell["rank"] is None for cell in hidden["cells"].values())
+    # The hidden run's better scores don't take the best ranks.
+    assert rows_by_run(board)["a2"]["cells"]["a"]["rank"] == 1
+
+
+def test_another_suite_hash_shows_a_dash_and_a_missing_hash_is_unranked() -> None:
+    board = leaderboard(
+        [
+            scored("r1", suite_scores(0.5, 1.0)),
+            scored("r2", suite_scores(0.6, 1.0)),
+            scored("r3", suite_scores(0.9, 1.0), hashes={"a": "other", "b": "hb"}),
+            scored("r4", suite_scores(0.8, 1.0), hashes={"b": "hb"}),
+        ],
+        None,
+    )
+    rows = rows_by_run(board)
+
+    assert rows["r3"]["cells"]["a"] == {
+        "value": 0.9,
+        "other_hash": "other",
+        "rank": None,
+        "heat": None,
+    }
+    assert rows["r4"]["cells"]["a"]["rank"] is None
+    assert rows["r4"]["cells"]["a"]["other_hash"] is None
+    assert rows["r2"]["cells"]["a"]["rank"] == 1
+
+
+def test_in_loop_rows_are_ranked_whatever_their_settings_and_hashes() -> None:
+    training = scored(
+        "train",
+        suite_scores(0.55, 1.3),
+        source="training",
+        model="run:flock/p/train",
+        hashes={"a": "limited-a", "b": "limited-b"},
+        settings={"limit": 500, "dtype": "bfloat16", "batch_tokens": 16384},
+        step=900,
+    )
+    board = leaderboard(
+        [scored("e1", suite_scores(0.5, 1.0)), scored("e2", suite_scores(0.6, 1.2)), training],
+        None,
+    )
+    row = rows_by_run(board)["train"]
+
+    # Ranked beside the eval runs, marked so a page can say how it differs (E11).
+    assert row["source"] == "training" and row["step"] == 900
+    assert row["settings"] == {"limit": 500, "dtype": "bfloat16", "batch_tokens": 16384}
+    assert row["differs"] == []
+    assert row["cells"]["a"]["rank"] == 2
+    assert row["cells"]["a"]["other_hash"] == "limited-a"
+    assert row["cells"]["b"]["rank"] == 3
+    assert row["mean_rank"] == 2.5
+    # The columns stay the eval runs': in-loop hashes don't vote.
+    assert board["columns"][0]["hash"] == "ha"
+    assert board["settings"] == BF16
+
+
+def test_a_suite_only_an_in_loop_row_scored_leaves_the_mean_rank_alone() -> None:
+    training = scored(
+        "train",
+        {**suite_scores(0.55, 1.3), "v1/bits_per_byte": 3.0, "suites/fineweb": 3.0},
+        source="training",
+        members={"a": ["t1", "t2"], "b": ["u1"], "fineweb": ["v1"]},
+        hashes={"a": "la", "b": "lb", "fineweb": "lf"},
+        step=200,
+    )
+    board = leaderboard(
+        [scored("e1", suite_scores(0.5, 1.0)), scored("e2", suite_scores(0.6, 1.2)), training],
+        None,
+    )
+    rows = rows_by_run(board)
+
+    # The suite is a column, and the in-loop row is ranked in it, but the mean counts only the
+    # columns the eval runs are ranked in.
+    assert "fineweb" in [column["key"] for column in board["columns"]]
+    assert rows["train"]["cells"]["fineweb"]["rank"] == 1
+    assert board["mean_over"] == ["a", "b"]
+    assert rows["e1"]["mean_rank"] == 2.0 and rows["train"]["mean_rank"] == 2.5
+    # With no eval run pinned, the in-loop rows' columns count.
+    assert leaderboard([training], None)["mean_over"] == ["a", "b", "fineweb"]
+
+
+def test_an_older_training_run_without_hashes_is_unverified_but_ranked() -> None:
+    canary = scored(
+        "canary",
+        {"fineweb_en/bits_per_byte": 0.9, "fineweb_zh_hant/bits_per_byte": 1.1},
+        source="training",
+        members={},
+        hashes={},
+        task_hashes={},
+        settings={"limit": 500, "dtype": "bfloat16", "batch_tokens": 16384},
+        step=11785,
+    )
+    bank = scored(
+        "bank",
+        {"fineweb_en/bits_per_byte": 0.8, "fineweb_zh_hant/bits_per_byte": 1.3},
+        members={},
+        hashes={},
+    )
+    headline = ["fineweb_en/bits_per_byte", "fineweb_zh_hant/bits_per_byte"]
+    board = leaderboard([canary, bank], headline)
+    rows = rows_by_run(board)
+
+    assert not rows["canary"]["verified"] and rows["bank"]["verified"]
+    # A task's metric as a headline column (D255), lower is better for bits per byte.
+    assert board["columns"][0] == {
+        "key": "fineweb_en/bits_per_byte",
+        "scale": "bits_per_byte",
+        "hash": "hfineweb_en",
+        "children": [],
+    }
+    assert rows["canary"]["cells"]["fineweb_en/bits_per_byte"]["rank"] == 2
+    assert rows["canary"]["cells"]["fineweb_zh_hant/bits_per_byte"]["rank"] == 1
+    assert rows["canary"]["mean_rank"] == rows["bank"]["mean_rank"] == 1.5
+
+
+def test_the_mean_rank_counts_only_the_headline_columns() -> None:
+    entries = [scored("x", suite_scores(0.6, 1.4)), scored("y", suite_scores(0.5, 1.0))]
+    top = leaderboard(entries, None)
+    headline = leaderboard(entries, ["a"])
+
+    assert top["mean_over"] == ["a", "b"]
+    assert rows_by_run(top)["x"]["mean_rank"] == 1.5
+    assert headline["mean_over"] == ["a"]
+    assert [column["key"] for column in headline["columns"]] == ["a"]
+    assert rows_by_run(headline)["x"]["mean_rank"] == 1.0
+    assert [row["run"] for row in headline["rows"]] == ["x", "y"]
+    # Every scored suite still has its cells, for a column opened beside it.
+    assert rows_by_run(headline)["x"]["cells"]["b"]["rank"] == 2
+
+
+def test_a_headline_column_no_run_scored_is_listed_empty() -> None:
+    board = leaderboard([scored("x", suite_scores(0.6, 1.4))], ["a", "missing"])
+
+    assert board["columns"][1] == {"key": "missing", "scale": None, "hash": None, "children": []}
+    assert board["mean_over"] == ["a"]
+
+
+def test_eval_steps_read_in_loop_evals_by_global_step() -> None:
+    history = History()
+    history.append_rows(
+        0,
+        [
+            {"_step": 0, "global_step": 10, "train/loss": 3.0},
+            {"_step": 1, "global_step": 10, "eval/t1/acc_raw": 0.25, "eval/suites/a": 0.25},
+            {"_step": 2, "global_step": 20, "train/loss": 2.0},
+            {"_step": 3, "eval/t1/acc_raw": float("nan")},
+            {"_step": 4, "global_step": 20, "eval/t1/acc_raw": 0.5, "eval/suites/a": 0.5},
+        ],
+    )
+
+    # A row without `global_step` falls back to `_step`; a NaN isn't a score.
+    assert eval_steps(history) == {
+        10: {"t1/acc_raw": 0.25, "suites/a": 0.25},
+        20: {"t1/acc_raw": 0.5, "suites/a": 0.5},
+    }
+
+
+# Each value is what bits-ui 2.19.5's computeCommandScore, and the web's searchScore over it,
+# return for the case, run under Node 22 on 2026-12-01.
+COMMAND_SCORES = [
+    ("bank-eval", "bank-eval", [], 1),
+    ("bank-eval", "bank", [], 0.99),
+    ("bank-eval", "be", [], 0.891),
+    ("Bank", "bank", [], 0.9999),
+    ("bank", "xyz", [], 0),
+    ("bank-eval", "bnak", [], 0.099),
+    ("canary-11w4", "c11", [], 0.891),
+    ("proxy_76m/s0", "p76", [], 0.792),
+    ("abc", "acb", [], 0.1),
+    ("olmo bank eval", "bank", ["r2", "beta"], 0.891),
+    ("zli7myil", "zli7", ["canary"], 0.99),
+    ("Llama-3.2-1B", "llama 1b", [], 0.8997300269991001),
+    ("a.b#c", "bc", [], 0.6400000000000001),
+    ("aab", "ab", [], 0.17),
+]
+SEARCH_SCORES = [
+    ("eval bank", "bank-eval", [], 0.8495351670178228),
+    ("bankeval", "bank-eval", [], 0.9),
+    ("bnak", "bank-eval", [], 0.099),
+    ('"eval bank"', "bank-eval", [], 0),
+    ('"bank eval"', "bank-eval", [], 0.9),
+    ("zzz", "bank-eval", ["abc123", "proj"], 0),
+    ("abc123", "bank-eval", ["abc123", "proj"], 0.891),
+    ("olmo canary", "canary-11w4", ["zli7myil", "canary", "allenai/olmo"], 0.8009494366063317),
+    ("11w4 canry", "canary-11w4", ["zli7myil"], 0.3483422587154766),
+    ('"bank', "bank-eval", [], 0.9),
+    ("  ", "x", [], 1),
+    ("evals-api", "evals-api-test run", ["r", "p"], 0.99),
+]
+
+
+@pytest.mark.parametrize(("command", "search", "keywords", "expected"), COMMAND_SCORES)
+def test_command_score_is_bits_uis(
+    command: str, search: str, keywords: list[str], expected: float
+) -> None:
+    assert command_score(command, search, keywords) == expected
+
+
+@pytest.mark.parametrize(("search", "label", "keywords", "expected"), SEARCH_SCORES)
+def test_search_score_is_the_webs(
+    search: str, label: str, keywords: list[str], expected: float
+) -> None:
+    assert search_score(search, label, keywords) == expected
+
+
+ORG = "/api/v1/orgs/flock"
+
+
+def log_eval_run(api: Client, project: str, run: str, acc: float, created: str = "") -> None:
+    config = {
+        "model": f"org/model-{run}",
+        "model_digest": None,
+        **BF16,
+        "device": "NVIDIA H200",
+        "task_hashes": {"t1": "h1", "t2": "h2", "u1": "hu"},
+        "suite_members": {"a": ["t1", "t2"], "b": ["u1"]},
+        "suite_hashes": {"a": "ha", "b": "hb"},
+    }
+    api.create_run(project, run, config=config)
+    api.patch(f"/api/v1/projects/flock/{project}/runs/{run}", {"job_type": "eval"})
+    api.stream(project, run, summary=suite_scores(acc, 1.0 + acc), complete=0)
+
+
+def log_training_run(api: Client, project: str, run: str, config: dict[str, Any]) -> None:
+    api.create_run(project, run, config=config)
+    api.stream(
+        project,
+        run,
+        history=[
+            {"_step": 0, "global_step": 100, "train/loss": 3.0},
+            {
+                "_step": 1,
+                "global_step": 100,
+                **{f"eval/{k}": v for k, v in suite_scores(0.3, 1.9).items()},
+            },
+            {
+                "_step": 2,
+                "global_step": 200,
+                **{f"eval/{k}": v for k, v in suite_scores(0.55, 1.4).items()},
+            },
+        ],
+        complete=0,
+    )
+
+
+def test_pin_an_eval_and_a_training_run_and_read_the_leaderboard_back(
+    flock: FlockServer, api: Client
+) -> None:
+    log_eval_run(api, "bank", "e1", 0.5)
+    log_eval_run(api, "bank", "e2", 0.6)
+    validation = {
+        "task_hashes": {"t1": "l1", "t2": "l2", "u1": "lu"},
+        "suite_members": {"a": ["t1", "t2"], "b": ["u1"]},
+        "suite_hashes": {"a": "la", "b": "lb"},
+        "limit": 500,
+        "dtype": "bfloat16",
+        "batch_tokens": 16384,
+    }
+    log_training_run(api, "train", "t1run", {"validation": validation})
+    log_training_run(
+        api,
+        "train",
+        "canary",
+        {
+            "model_dtype": "torch.bfloat16",
+            "validation_limit": 500,
+            "validation_batch_tokens": 16384,
+        },
+    )
+    api.create_run("train", "noeval")
+    api.stream("train", "noeval", history=[{"train/loss": 1.0}], complete=0)
+    member = flock.add_user("m@x.io").api
+
+    assert member.request("PUT", f"{ORG}/leaderboard/runs/bank/e1").status == 200
+    assert member.request("PUT", f"{ORG}/leaderboard/runs/bank/e2").status == 200
+    pinned = member.request("PUT", f"{ORG}/leaderboard/runs/train/t1run", body={"step": 100})
+    assert pinned.status == 200 and pinned.json()["source"] == "training"
+    assert member.request("PUT", f"{ORG}/leaderboard/runs/train/canary").status == 200
+    refused = member.request("PUT", f"{ORG}/leaderboard/runs/train/noeval")
+    assert refused.status == 409 and "no eval scores" in refused.json()["error"]
+    assert (
+        member.request("PUT", f"{ORG}/leaderboard/runs/train/t1run", body={"step": 150}).status
+        == 409
+    )
+    assert member.request("PUT", f"{ORG}/leaderboard/runs/bank/e1", body={"step": 1}).status == 409
+    assert member.request("PUT", f"{ORG}/leaderboard/runs/bank/nope").status == 404
+
+    board = member.get(f"{ORG}/leaderboard").json()
+    rows = rows_by_run(board)
+    assert set(rows) == {"e1", "e2", "t1run", "canary"}
+    assert rows["t1run"]["step"] == 100 and rows["t1run"]["verified"]
+    assert rows["t1run"]["values"]["suites/a"] == 0.3
+    assert rows["canary"]["step"] == 200 and not rows["canary"]["verified"]
+    assert rows["canary"]["settings"] == {"limit": 500, "dtype": "bfloat16", "batch_tokens": 16384}
+    assert rows["e1"]["pinned_by"]["name"] == "m"
+    # Canary ranks 2 and 1, so mean 1.5: in-loop rows rank beside eval runs (E11).
+    assert [row["run"] for row in board["rows"]] == ["canary", "e2", "e1", "t1run"]
+
+    # Pinning again moves the pin; unpinning drops the row.
+    assert (
+        member.request("PUT", f"{ORG}/leaderboard/runs/train/t1run", body={"step": 200}).status
+        == 200
+    )
+    assert member.request("DELETE", f"{ORG}/leaderboard/runs/bank/e1").status == 204
+    rows = rows_by_run(member.get(f"{ORG}/leaderboard").json())
+    assert rows["t1run"]["step"] == 200 and "e1" not in rows
+
+    steps = member.get("/api/v1/projects/flock/train/runs/t1run/eval-steps").json()
+    assert steps == {"steps": [100, 200]}
+    at = member.get("/api/v1/projects/flock/train/runs/t1run/eval-steps", step=200).json()
+    assert at["values"]["suites/a"] == 0.55
+    assert member.get("/api/v1/projects/flock/train/runs/t1run/eval-steps", step=7).status == 404
+
+
+def test_headline_columns_are_an_org_setting(flock: FlockServer, api: Client) -> None:
+    member = flock.add_user("m@x.io").api
+
+    assert member.get(f"{ORG}/leaderboard/suites").json() == {"suites": None}
+    put = member.request("PUT", f"{ORG}/leaderboard/suites", body={"suites": ["b", "t1/acc_raw"]})
+    assert put.json() == {"suites": ["b", "t1/acc_raw"]}
+    assert api.get(f"{ORG}/leaderboard/suites").json() == {"suites": ["b", "t1/acc_raw"]}
+    assert api.get(f"{ORG}/leaderboard").json()["headline"] == ["b", "t1/acc_raw"]
+    assert (
+        member.request("PUT", f"{ORG}/leaderboard/suites", body={"suites": ["b", "b"]}).status
+        == 422
+    )
+    assert (
+        member.request("PUT", f"{ORG}/leaderboard/suites", body={"suites": ["a b"]}).status == 422
+    )
+    assert member.request("PUT", f"{ORG}/leaderboard/suites", body={"suites": []}).json() == {
+        "suites": None
+    }
+
+
+def test_leaderboard_routes_are_for_members_only(flock: FlockServer, api: Client) -> None:
+    assert api.post("/api/v1/orgs", {"name": "lab"}).status == 201
+    log_eval_run(api, "bank", "e1", 0.5)
+    outsider = flock.add_user("o@x.io", org="lab").api
+
+    assert outsider.get(f"{ORG}/leaderboard").status == 404
+    assert outsider.request("PUT", f"{ORG}/leaderboard/runs/bank/e1").status == 404
+    assert outsider.get(f"{ORG}/runs/search", q="e1").status == 404
+    assert outsider.get("/api/v1/projects/flock/bank/runs/e1/eval-steps").status == 404
+    assert flock.anonymous().get(f"{ORG}/leaderboard").status == 401
+
+
+def test_run_search_ranks_runs_across_the_orgs_projects(flock: FlockServer, api: Client) -> None:
+    api.create_run("alpha", "r1", display_name="bank-eval-olmo", config={"model": "allenai/olmo"})
+    api.create_run("beta", "r2", display_name="olmo bank eval")
+    api.create_run("beta", "r3", display_name="canary-11w4")
+    api.patch("/api/v1/projects/flock/beta/runs/r3", {"job_type": "train"})
+
+    newest = api.get(f"{ORG}/runs/search").json()["runs"]
+    assert [run["id"] for run in newest] == ["r3", "r2", "r1"]
+    assert newest[0]["project"] == "beta" and newest[0]["job_type"] == "train"
+
+    found = api.get(f"{ORG}/runs/search", q="eval bank").json()["runs"]
+    assert {run["id"] for run in found} == {"r1", "r2"}
+    # Typed in the name's own order, `r1` ranks first; separators don't count.
+    assert [run["id"] for run in api.get(f"{ORG}/runs/search", q="bankeval").json()["runs"]] == [
+        "r1",
+        "r2",
+    ]
+    assert [run["id"] for run in api.get(f"{ORG}/runs/search", q="r3").json()["runs"]] == ["r3"]
+    assert api.get(f"{ORG}/runs/search", q="canary", limit=1).json()["runs"][0]["id"] == "r3"
+    assert found[0]["model"] in ("allenai/olmo", None)
