@@ -113,17 +113,31 @@ def eval_scored(run: Run, config: dict[str, Any], summary: dict[str, Any]) -> Sc
     )
 
 
-def training_scored(
-    run: Run, config: dict[str, Any], step: int, values: dict[str, float]
-) -> Scored:
+@dataclass
+class EvalStep:
+    """A training run's scores at one eval step, and the history row (wandb's ``_step``) the
+    last of them came from, or None when not logged: a run resumed from an earlier checkpoint
+    evaluates a step again, and only the row tells the two apart."""
+
+    values: dict[str, float] = field(default_factory=dict)
+    row: int | None = None
+
+
+def training_scored(run: Run, config: dict[str, Any], step: int, found: EvalStep) -> Scored:
     """A training run's in-loop evals at ``step`` (E2): ``eval/<task>/<metric>`` read as
-    ``<task>/<metric>``, with the ``validation`` config the Trainer writes (E3) when it holds
-    from ``since`` on through ``step``. Without one, as on older runs or steps before a resume
-    changed it, its limit, dtype and batch tokens come from its Trainer config, unverified."""
-    found = config.get("validation")
-    since = found.get("since") if isinstance(found, dict) else None
-    holds = isinstance(since, int) and not isinstance(since, bool) and since <= step
-    validation: dict[str, Any] = found if holds and isinstance(found, dict) else {}
+    ``<task>/<metric>``, with the ``validation`` config the Trainer writes (E3) when the
+    scores' row is at or after its ``since_row``. Without one, as on older runs or scores
+    logged before a resume changed it, its limit, dtype and batch tokens come from its Trainer
+    config, unverified."""
+    logged = config.get("validation")
+    since_row = logged.get("since_row") if isinstance(logged, dict) else None
+    holds = (
+        isinstance(since_row, int)
+        and not isinstance(since_row, bool)
+        and found.row is not None
+        and found.row >= since_row
+    )
+    validation: dict[str, Any] = logged if holds and isinstance(logged, dict) else {}
     dtype = validation.get("dtype", config.get("model_dtype"))
     members, suite_hashes, task_hashes = provenance(validation)
     return Scored(
@@ -133,7 +147,7 @@ def training_scored(
         created_at=run.created_at,
         source="training",
         model=f"run:{run.path}",
-        scores=values,
+        scores=found.values,
         members=members,
         suite_hashes=suite_hashes,
         task_hashes=task_hashes,
@@ -146,24 +160,27 @@ def training_scored(
     )
 
 
-def eval_steps(history: History) -> dict[int, dict[str, float]]:
+def eval_steps(history: History) -> dict[int, EvalStep]:
     """The values a training run logged under ``eval/`` by step, read as ``<task>/<metric>``
     and ``suites/<suite>`` (E4). A step is the row's ``global_step``, as the Trainer logs it
     beside its evals, else its ``_step``; a step logged twice keeps its last values."""
-    steps: dict[int, dict[str, float]] = {}
+    steps: dict[int, EvalStep] = {}
     keys = history.keys()
     for key in keys:
         series = history.get(key) if key.startswith("eval/") else None
         if series is None or series.n == 0:
             continue
+        rows = history.x_at("_step", series.rows)
         xs = history.x_at("global_step", series.rows)
-        fallback = history.x_at("_step", series.rows)
         # History keeps infinities too: a step that isn't finite is no step.
-        xs = np.where(np.isfinite(xs), xs, fallback)
-        for x, value in zip(xs.tolist(), series.vals.tolist(), strict=True):
+        xs = np.where(np.isfinite(xs), xs, rows)
+        for x, row, value in zip(xs.tolist(), rows.tolist(), series.vals.tolist(), strict=True):
             if not math.isfinite(x) or not math.isfinite(value):
                 continue
-            steps.setdefault(int(x), {})[key.removeprefix("eval/")] = value
+            found = steps.setdefault(int(x), EvalStep())
+            found.values[key.removeprefix("eval/")] = value
+            if math.isfinite(row):
+                found.row = max(int(row), found.row if found.row is not None else int(row))
     return dict(sorted(steps.items()))
 
 
@@ -497,16 +514,19 @@ class Leaderboard:
     def __init__(self, store: Store) -> None:
         self.store = store
 
-    async def source(self, run: Run) -> Literal["eval", "training"] | None:
-        """What a pin of ``run`` reads (D253): an eval run's summary, when ``flock eval log``
-        logged it (its config's ``task_hashes``), else in-loop evals at their steps; None for a
-        run with no score the leaderboard can read."""
+    async def source(
+        self, run: Run
+    ) -> tuple[Literal["eval", "training"] | None, dict[int, EvalStep]]:
+        """What a pin of ``run`` reads (D253), with a training run's eval steps: an eval run's
+        summary, when ``flock eval log`` logged it (its config's ``task_hashes``), else in-loop
+        evals at their steps; None for a run with no finite score to read."""
         if "task_hashes" in await self.store.read_config(run):
             entry = eval_scored(run, {}, await self.store.read_summary(run))
-            return "eval" if entry.scores else None
-        return "training" if await self.steps(run) else None
+            return ("eval" if entry.scores else None), {}
+        steps = await self.steps(run)
+        return ("training" if steps else None), steps
 
-    async def steps(self, run: Run) -> dict[int, dict[str, float]]:
+    async def steps(self, run: Run) -> dict[int, EvalStep]:
         """A training run's in-loop evals by step, as ``eval_steps`` reads them."""
         (keys,) = await self.store.run_keys([run])
         wanted = [key for key in keys if key.startswith("eval/")]

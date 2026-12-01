@@ -74,18 +74,14 @@ async def pin_run(
         raise APIError(404, f"project {org.name}/{project} not found")
     pinned = await find_run(store, found, run)
     board = Leaderboard(store)
-    source = await board.source(pinned)
+    source, steps = await board.source(pinned)
     if source is None:
-        raise APIError(
-            409,
-            f"run {run} has no eval scores: it logged no eval/* metrics and isn't a flock eval log run",
-        )
+        raise APIError(409, f"run {run} has no eval scores: no finite eval/* or summary score")
     step = body.step if body is not None else None
-    if step is not None:
-        if source == "eval":
-            raise APIError(409, f"run {run} is an eval run: it has no steps to pin")
-        if step not in await board.steps(pinned):
-            raise APIError(409, f"run {run} logged no evals at step {step}")
+    if step is not None and source == "eval":
+        raise APIError(409, f"run {run} is an eval run: it has no steps to pin")
+    if step is not None and step not in steps:
+        raise APIError(409, f"run {run} logged no evals at step {step}")
     await board.pin(org, pinned, step, user.pk)
     return JSONResponse({"project": project, "run": run, "source": source, "step": step})
 
@@ -145,4 +141,4 @@ async def eval_steps(
         return JSONResponse({"steps": list(steps)})
     if step not in steps:
         raise APIError(404, f"run {run.name} logged no evals at step {step}")
-    return JSONResponse({"steps": list(steps), "step": step, "values": steps[step]})
+    return JSONResponse({"steps": list(steps), "step": step, "values": steps[step].values})
