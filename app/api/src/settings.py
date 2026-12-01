@@ -36,6 +36,9 @@ class Settings:
         default=True,
         doc="apply pending migrations on startup; when off, refuse to start on an old schema",
     )
+    timescale: bool = field(
+        default=False, doc="start the verified TimescaleDB curve migration (enabled in Compose)"
+    )
     api_public_url: str | None = field(
         default=None, doc="public API base URL for SDK file uploads; request URL when unset"
     )

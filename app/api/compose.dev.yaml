@@ -16,6 +16,7 @@ services:
       FLOCK_FILES_BUCKET: ${FLOCK_FILES_BUCKET:-}
       FLOCK_WEB_URL: ${FLOCK_WEB_URL:-http://localhost:5173}
       FLOCK_API_PUBLIC_URL: ${FLOCK_API_PUBLIC_URL:-http://localhost:8080}
+      FLOCK_TIMESCALE: ${FLOCK_TIMESCALE:-true}
       FLOCK_MIGRATE_ON_STARTUP: ${FLOCK_MIGRATE_ON_STARTUP:-}
       FLOCK_CONTRACT_DELAY: ${FLOCK_CONTRACT_DELAY:-}
       FLOCK_JWT_SECRET: ${FLOCK_JWT_SECRET:-}
@@ -100,13 +101,16 @@ services:
     restart: unless-stopped
 
   postgres:
-    image: postgres:18.4
+    image: flock-postgres:18.7-ts2.32.1
+    build: ../postgres
     environment:
       POSTGRES_USER: flock
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flock}
       POSTGRES_DB: flock
     command:
       - postgres
+      - -c
+      - shared_preload_libraries=timescaledb
       - -c
       - shared_buffers=${POSTGRES_SHARED_BUFFERS:-1GB}
       - -c

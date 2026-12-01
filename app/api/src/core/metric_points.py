@@ -1,4 +1,4 @@
-"""Point-per-row history storage for the local PostgreSQL/TimescaleDB comparison."""
+"""Point-per-row metric history and its TimescaleDB schema."""
 
 import asyncio
 from collections.abc import Iterable, Sequence
@@ -22,48 +22,53 @@ async def install(conn: asyncpg.Connection, *, hypertable: bool, rollups: bool =
             "SELECT EXISTS (SELECT FROM runs) OR EXISTS (SELECT FROM flock_instances)"
         ):
             raise ValueError("the point storage experiment needs a fresh, offline database")
-        await conn.execute("""
-            ALTER TABLE run_metrics ADD COLUMN series_id bigint GENERATED ALWAYS AS IDENTITY UNIQUE;
-            CREATE TABLE metric_points (
-                series_id bigint NOT NULL,
-                line int NOT NULL, value float8 NOT NULL, PRIMARY KEY (series_id, line)
-            )
-        """)
-        if hypertable or rollups:
-            await conn.execute("CREATE EXTENSION IF NOT EXISTS timescaledb")
-            await conn.execute(
-                "SELECT create_hypertable('metric_points', by_range('line', 65536), "
-                "create_default_indexes => false)"
-            )
-        # Creating a Timescale chunk with an outgoing FK takes a strong lock on its parent.
-        # Concurrent first writers already hold row-exclusive locks on run_metrics, causing
-        # a lock-upgrade deadlock. Writers resolve IDs inside the run transaction; remove
-        # points here when the regular run FK cascades to its metric catalog.
-        await conn.execute("""
-            CREATE FUNCTION delete_metric_points() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN
-                DELETE FROM metric_points p USING removed m WHERE p.series_id=m.series_id;
-                RETURN NULL;
-            END $$;
-            CREATE TRIGGER remove_points AFTER DELETE ON run_metrics
-                REFERENCING OLD TABLE AS removed FOR EACH STATEMENT
-                EXECUTE FUNCTION delete_metric_points();
-            CREATE FUNCTION truncate_metric_points() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN
-                TRUNCATE metric_points;
-                RETURN NULL;
-            END $$;
-            CREATE TRIGGER truncate_points AFTER TRUNCATE ON run_metrics
-                FOR EACH STATEMENT EXECUTE FUNCTION truncate_metric_points()
-        """)
-        if rollups:
-            from app.api.src.core import metric_rollups
-
-            await metric_rollups.install(conn)
+        await create_schema(conn, hypertable=hypertable, rollups=rollups)
         await conn.execute(
             "INSERT INTO meta (key, value) VALUES ('experiment_metric_points', $1)",
             "timescale_native" if rollups else "timescale" if hypertable else "points",
         )
+
+
+async def create_schema(conn: asyncpg.Connection, *, hypertable: bool, rollups: bool) -> None:
+    if hypertable or rollups:
+        await conn.execute("CREATE EXTENSION IF NOT EXISTS timescaledb")
+    await conn.execute("""
+        ALTER TABLE run_metrics ADD COLUMN series_id bigint GENERATED ALWAYS AS IDENTITY UNIQUE;
+        CREATE TABLE metric_points (
+            series_id bigint NOT NULL,
+            line int NOT NULL, value float8 NOT NULL, PRIMARY KEY (series_id, line)
+        )
+    """)
+    if hypertable or rollups:
+        await conn.execute(
+            "SELECT create_hypertable('metric_points', by_range('line', 65536), "
+            "create_default_indexes => false)"
+        )
+    # Creating a Timescale chunk with an outgoing FK takes a strong lock on its parent.
+    # Concurrent first writers already hold row-exclusive locks on run_metrics, causing
+    # a lock-upgrade deadlock. Writers resolve IDs inside the run transaction; remove
+    # points here when the regular run FK cascades to its metric catalog.
+    await conn.execute("""
+        CREATE FUNCTION delete_metric_points() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            DELETE FROM metric_points p USING removed m WHERE p.series_id=m.series_id;
+            RETURN NULL;
+        END $$;
+        CREATE TRIGGER remove_points AFTER DELETE ON run_metrics
+            REFERENCING OLD TABLE AS removed FOR EACH STATEMENT
+            EXECUTE FUNCTION delete_metric_points();
+        CREATE FUNCTION truncate_metric_points() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            TRUNCATE metric_points;
+            RETURN NULL;
+        END $$;
+        CREATE TRIGGER truncate_points AFTER TRUNCATE ON run_metrics
+            FOR EACH STATEMENT EXECUTE FUNCTION truncate_metric_points()
+    """)
+    if rollups:
+        from app.api.src.core import metric_rollups
+
+        await metric_rollups.install(conn)
 
 
 async def layout(conn: asyncpg.Connection | asyncpg.Pool) -> str | None:

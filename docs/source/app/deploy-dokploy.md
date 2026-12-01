@@ -1,6 +1,6 @@
 # Deploy on Dokploy with Docker Swarm
 
-Run Flock on a Dokploy server as a Docker Swarm stack, so a redeploy never interrupts runs that are logging or reading from S3. Every merge to `main` builds new images and redeploys them by itself.
+Run Flock on a Dokploy server as a Docker Swarm stack. API and S3 services use rolling updates. Updating the database image briefly interrupts database connections. Every merge to `main` builds new images and redeploys them by itself.
 
 With Compose, a redeploy stops the old API before the new one is healthy, and Traefik answers 404 in between. The wandb SDK doesn't retry a 404, so runs logging at that moment crash. A stack starts each new task first, waits until its health check passes and watches it for 30 seconds. Only then does it stop the old one. If the new task never becomes healthy, Swarm rolls the service back and the old one keeps serving.
 
@@ -36,7 +36,7 @@ It should print `overlay attachable=true`.
 
 A stack can't build images, so GitHub Actions builds them. The `Publish images` workflow (`.github/workflows/publish-images.yaml`) runs on every push to `main`:
 
-1. It builds `flock-api` and `flock-ui` from the latest commit. A new push cancels a run that's still building an older commit, so only the newest one is published.
+1. It publishes the pinned PostgreSQL/TimescaleDB image to `ghcr.io/<owner>/flock-postgres` if that version is missing. It builds `flock-api` and `flock-ui` from the latest commit. A new push cancels a run that's still building an older commit, so only the newest one is published.
 2. It pushes them to GHCR as `ghcr.io/<owner>/flock-api` and `ghcr.io/<owner>/flock-ui`, tagged with the commit SHA.
 3. Once both are pushed, it moves their `main` tag to them, so the stack never runs an API and a dashboard from different commits.
 4. It calls Dokploy's deploy webhook, if it's set ([step 6](#6-turn-on-deploys-from-github)).
@@ -47,7 +47,7 @@ The dashboard's public origin is built into its image. In the repository's **Set
 |---|---|
 | `FLOCK_WEB_URL` | The dashboard's public origin, such as `https://flock.example.com`, with no path. |
 
-Run the workflow once from the **Actions** tab (**Publish images**, then **Run workflow** on `main`), and check that both packages appear under the owner's **Packages**. The workflow stops before building if `FLOCK_WEB_URL` isn't set.
+Run the workflow once from the **Actions** tab (**Publish images**, then **Run workflow** on `main`), and check that all three packages appear under the owner's **Packages**. The workflow stops before building if `FLOCK_WEB_URL` isn't set.
 
 If the packages are private, Dokploy needs to sign in to pull them. Create a GitHub token with the `read:packages` scope, and add it in Dokploy under **Registry** with the registry URL `ghcr.io` and your GitHub username.
 
@@ -138,7 +138,7 @@ Open the dashboard, [create the first account](deploy#create-the-first-account),
 
 From now on, every merge to `main` publishes new images and redeploys the stack. Each deploy resolves `main` to the image it points at, so Swarm sees a moved tag as a change and updates only the services whose image changed. A rollback returns to the image that ran before.
 
-If the service takes its Compose file from GitHub, Dokploy also deploys on the push itself, before the images are built. That deploy finds `main` unchanged, and changes nothing.
+If the service takes its Compose file from GitHub, Dokploy also deploys on the push itself, before the images are built. The application tags still point to the previous release during that deploy. On the first TimescaleDB rollout the database service may wait for its new fixed tag to be published. The workflow deploys again once the images are available. The database restarts on its existing volume and the API migrates curves automatically. [Migrating metric curves](operations#migrating-metric-curves)
 
 ## 7. Test a redeploy
 

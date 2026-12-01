@@ -31,9 +31,10 @@ from app.api.src.core.metric_defs import parse_metric_defs
 from app.api.src.core.models import Models
 from app.api.src.core.names import ADJECTIVES, NOUNS
 from app.api.src.core.s3 import S3
+from app.api.src.db import curve_migration
 from app.api.src.db.database import Database
 from app.api.src.db.instances import Instance
-from app.api.src.db.migrate import Migrations
+from app.api.src.db.migrate import Migrations, SchemaError
 from app.api.src.settings import Settings
 from app.api.src.utils import encode_id, loads_lenient, parse_rows
 
@@ -371,6 +372,7 @@ class Store:
         self.db = Database(
             settings.database_url, max_size=settings.pool_size, migrations=self.migrations
         )
+        self.mirror_curves = False
         self.point_storage = False
         self.rollup_storage = False
         self.instance: Instance | None = None
@@ -430,6 +432,18 @@ class Store:
             layout = await metric_points.layout(self.db.pool)
             self.point_storage = layout is not None
             self.rollup_storage = layout == "timescale_native"
+            state = await self.db.fetchval(curve_migration.STATE)
+            if self.settings.timescale and state is None:
+                if layout:
+                    raise SchemaError(
+                        "TimescaleDB migration requires the production packed-chunk layout"
+                    )
+                if not self.settings.migrate_on_startup:
+                    raise SchemaError("run the migration job to install TimescaleDB")
+            self.mirror_curves = state is not None
+            if self.mirror_curves:
+                await self._register_curve_writer()
+                self.point_storage = self.rollup_storage = state == "active"
             secret = await self.db.fetchval("SELECT value FROM meta WHERE key = 'upload_secret'")
             self.secret = bytes.fromhex(secret)
             self.relay.start(self.db.pool)
@@ -454,6 +468,13 @@ class Store:
             await self.db.close()
             await self.files.close()
             raise
+
+    async def _register_curve_writer(self) -> None:
+        if self.instance is not None:
+            await self.db.execute(
+                "UPDATE flock_instances SET mirrors_curves=true WHERE id=$1 AND NOT mirrors_curves",
+                self.instance.id,
+            )
 
     async def close(self) -> None:
         await self.forks.close()
@@ -1140,16 +1161,16 @@ class Store:
                     hist.append_rows(new_from, parse_rows(lines[new_from - offset :]))
                     if hist.series:
                         fresh[stream] = new_from
-                        if self.rollup_storage:
+                        if self.point_storage or self.mirror_curves:
                             point_streams[stream] = hist.series
-                        elif self.point_storage:
-                            await metric_points.write(conn, pk, {stream: hist.series})
-                        else:
+                        if self.mirror_curves or not self.point_storage:
                             chunk_rows.extend(
                                 (stream, key, new_from, s.n, s.encode(new_from))
                                 for key, s in hist.series.items()
                             )
             if point_streams:
+                if self.mirror_curves:
+                    await conn.execute(curve_migration.MIRRORED)
                 await metric_points.write(conn, pk, point_streams)
             accrued = self.budgets.accrual(old_heartbeat, now)
             previous = (
@@ -1746,10 +1767,12 @@ class Store:
                         records=[(pk, i, line) for i, line in enumerate(lines)],
                         columns=("run_pk", "line", "data"),
                     )
+            if self.mirror_curves:
+                await conn.execute(curve_migration.MIRRORED)
             for stream, hist in series.items():
-                if self.point_storage:
+                if self.point_storage or self.mirror_curves:
                     await metric_points.write(conn, pk, {stream: hist.series})
-                else:
+                if self.mirror_curves or not self.point_storage:
                     await write_chunks(conn, pk, stream, 0, hist.series)
             runtime = sum(seconds for _, seconds in ledger)
             imported = {
@@ -2410,6 +2433,8 @@ class Store:
             merged = [(stream, key, parts) for (stream, key), parts in groups.items()]
             merged = [item for item in merged if len(item[2]) > 1]
             if merged:
+                if self.mirror_curves:
+                    await conn.execute("SET LOCAL flock.compacting_curves = 'on'")
                 series = [Series.concat([part for _, part in parts]) for *_, parts in merged]
                 firsts = [parts[0][0] for *_, parts in merged]
                 streams, keys = [stream for stream, _, _ in merged], [key for _, key, _ in merged]
@@ -2464,13 +2489,30 @@ class Store:
             pass
         while await self.purge():
             pass
-        if self.rollup_storage:
-            await metric_rollups.maintain(self.db.pool, wait=wait_for_rollups)
         await self._cleanup()
         if sweep_files or time.monotonic() - self._files_swept > self.FILE_SWEEP_INTERVAL:
             self._files_swept = time.monotonic()
             if removed := await self._sweep_files():
                 log.info("removed files of %d deleted runs", removed)
+
+        if not self.mirror_curves and not self.point_storage:
+            state = await self.db.fetchval(curve_migration.STATE)
+            if state is None and self.settings.timescale:
+                # Swarm updates the database and API independently. Continue serving packed
+                # data and retry on the next round if the database image is still rolling.
+                async with self.db.pool.acquire() as conn:
+                    state = await curve_migration.install(conn)
+            self.mirror_curves = state is not None
+        if self.mirror_curves and not self.rollup_storage:
+            await self._register_curve_writer()
+            deadline = time.monotonic() + self.WORK_INTERVAL
+            while (state := await curve_migration.advance(self.db.pool)) == "progress":
+                if not wait_for_rollups and time.monotonic() >= deadline:
+                    self._work_wanted.set()
+                    break
+            self.point_storage = self.rollup_storage = state == "active"
+        if self.rollup_storage:
+            await metric_rollups.maintain(self.db.pool, wait=wait_for_rollups)
 
     async def _work_loop(self) -> None:
         """Every replica does background work every ``WORK_INTERVAL``, or sooner when one of

@@ -151,6 +151,32 @@ ALTER TABLE projects DROP COLUMN legacy_note;
 
 Say in the pull request that the deploy has a short window in which the old release can see errors.
 
+### Migrating metric curves
+
+Compose and Swarm deploy PostgreSQL 18 with TimescaleDB preloaded. On an existing PostgreSQL 18 Flock volume, rebuild the stack with `docker compose up -d --build` or deploy the updated Swarm stack. The database restarts on the same volume. The first API replica installs the hypertable and starts the migration automatically. A standalone deployment can enable this with `FLOCK_TIMESCALE=true`, the extension installed on its database server and a database role allowed to create it. With startup migrations disabled, set the same variable on the migration job.
+
+Allow disk space for both layouts, their indexes and WAL. During the copy, dashboards read the existing packed chunks. Each worker transaction copies up to 65,536 line positions for one metric, verifies the line numbers and binary floating-point values, and commits its position. Replicas resume at the last committed position after a restart. A mismatch leaves reads on the packed chunks and logs the run, stream, metric and line. Writes from replicas still running the previous release are queued for verification.
+
+Inspect progress in the Flock database:
+
+```sql
+SELECT value AS mode FROM meta WHERE key = 'curve_storage';
+SELECT count(*) AS pending_series FROM curve_migration_pending;
+```
+
+Once the queue is empty and the older API replicas have drained, Flock takes a short write barrier and automatically publishes `active`. Each API replica then serves curves from TimescaleDB. New writes also update the packed chunks in the same transaction so a rollback can include points logged after cutover.
+
+To return to packed reads, stop all API replicas and other curve writers, keep the Timescale-enabled database image, and run this transaction before restarting the API. The `paused` mode also permits the previous release to write packed chunks.
+
+```sql
+BEGIN;
+UPDATE meta SET value = 'paused' WHERE key = 'curve_storage';
+TRUNCATE metric_rollup_progress;
+COMMIT;
+```
+
+To resume, deploy the migration-aware API and change `paused` to `copying` in the same row. Its worker verifies changes accumulated during the pause and activates TimescaleDB again.
+
 ### Updating an existing installation
 
 Server and dashboard settings now use the `FLOCK_` prefix. Before restarting, set

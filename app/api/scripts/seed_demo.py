@@ -57,6 +57,7 @@ from argon2 import PasswordHasher
 from app.api.src.core import gpus, metric_points
 from app.api.src.core.history import Series
 from app.api.src.core.names import ADJECTIVES, NOUNS
+from app.api.src.db import curve_migration
 from app.api.src.db.backfill import backfill
 from app.api.src.db.migrate import Migrations
 from app.api.src.settings import Settings
@@ -837,7 +838,10 @@ class Writer:
 
     async def write(self) -> dict[str, Any]:
         conn, plan = self.conn, self.plan
-        self.point_storage = bool(await metric_points.layout(conn))
+        self.mirror_curves = bool(await conn.fetchval(curve_migration.STATE))
+        self.point_storage = self.mirror_curves or bool(await metric_points.layout(conn))
+        if self.mirror_curves:
+            await conn.execute(curve_migration.MIRRORED)
         avatars = {p.avatar for p in plan.people if p.avatar} | {
             o.avatar for o in plan.orgs if o.avatar
         }
@@ -1000,7 +1004,7 @@ class Writer:
                                 if st == stream
                             }
                             await metric_points.write(conn, plan.pk, {stream: series})
-                    else:
+                    if self.mirror_curves or not self.point_storage:
                         columns += [(plan.pk, *column) for column in sent.columns]
                     self.stats["runs"] += 1
                     self.stats["history_lines"] += len(sent.history)

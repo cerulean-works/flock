@@ -4,7 +4,7 @@ The experiment measures how Flock reads and writes training and system metrics f
 
 ## Continuous aggregates and columnstore
 
-**Keep packed chunks as the default for the interactive workspace.** The native TimescaleDB layout brings a million-line regular workspace down from the rowstore experiment's 4.04 s to 215 ms p95. The paired packed-chunk control was still faster at 169 ms. With eight regular runs the corresponding p95s were 337 ms and 200 ms. The native layout is a candidate when reconnect latency, WAL volume or disk capacity drive the deployment decision.
+**Packed chunks had the lowest workspace p95 in this comparison.** The native TimescaleDB layout brings a million-line regular workspace down from the rowstore experiment's 4.04 s to 215 ms p95. The paired packed-chunk control was still faster at 169 ms. With eight regular runs the corresponding p95s were 337 ms and 200 ms. The deployment now selects the native layout after a verified migration. During the rollback window it also writes packed chunks, which adds storage and write work beyond the isolated native benchmark.
 
 The native experiment repeats the packed-chunk control on the same host for both regular and irregular histories. Each combination of workload, data profile and layout gets three rounds. The PostgreSQL image, resource limits, application routes, sample counts and cache procedure match the original experiment. The native curve size includes the raw hypertable and indexes, materialized hypertable and indexes, catalog, refresh progress and cleanup queue.
 
@@ -175,7 +175,9 @@ The JSON Lines output includes each read duration and the `EXPLAIN (ANALYZE, BUF
 
 ## Moving an existing installation
 
-The comparison installs each point layout in an empty database. A deployment on an existing self-hosted database would need a separate migration and a rehearsal on a restored copy sized like production.
+The comparison installs each point layout in an empty database. The shipped online upgrade from packed chunks is documented in [Migrating metric curves](../../../../docs/source/app/operations.md#migrating-metric-curves). The benchmark results above are for isolated layouts. The deployment also maintains packed chunks during its rollback window.
+
+A local upgrade rehearsal on 2026-12-02 started on a PostgreSQL 18.4 volume with eight irregular runs of 35,000 history lines each, generated through the benchmark file-stream client. On the same volume, PostgreSQL 18.7 with TimescaleDB 2.32.1 and the new API verified 1,139,688 metric points. Measured from API process startup, the API served requests after 0.70 s and activated TimescaleDB after 13.26 s. The 24 workspace curves, 24 axis mappings and envelopes matched across the upgrade, and the next 100 lines were accepted. These timings exclude the database container restart. The regression suite also upgrades an actual pre-0030 volume in CI.
 
 1. Take and restore a backup. Install the matching PostgreSQL extension binaries on the primary and replicas. Create the point schema alongside the existing chunks, with enough free space for both layouts, WAL and indexes.
 2. Roll out transactional dual writes while reads continue using chunks. Backfill the retained chunk values in bounded batches, with a restartable per-series cursor. Reading the chunks preserves the plotted values of overwritten W&B lines. Handle concurrent appends and purges under the same run lock as live writes.
