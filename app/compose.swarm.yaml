@@ -167,35 +167,105 @@ services:
 
   # The S3 proxy on worker nodes of their own, so S3 traffic skips the manager and its Traefik.
   # One task runs on each node labelled flock-s3=true, and none without such a node, so the
-  # service is idle on a one-node stack. Each serves HTTPS on the node's port 443 itself, with
-  # the certificate in FLOCK_S3_EDGE_TLS_DIR on that node, and a DNS load balancer in front of
-  # the nodes picks one. Only PostgreSQL traffic crosses the overlay network.
+  # service is idle on a one-node stack. A DNS load balancer in front of the nodes picks one, and
+  # the flock-s3-edge-traefik on that node passes requests to the proxy on the same node. Only
+  # PostgreSQL traffic crosses the overlay network.
   flock-s3-edge:
     image: ${FLOCK_IMAGE_PREFIX:-ghcr.io/cerulean-works}/flock-api:${FLOCK_VERSION:-main}
-    command: ["uvicorn", "app.api.src.s3_proxy.app:app", "--host", "0.0.0.0", "--port", "8090", "--workers", "${FLOCK_S3_EDGE_WORKERS:-4}", "--ssl-certfile", "/run/flock-s3-tls/fullchain.pem", "--ssl-keyfile", "/run/flock-s3-tls/privkey.pem"]
+    # On SIGTERM it fails /healthz for 5 seconds while it keeps serving, so the node's Traefik
+    # stops sending it requests before it stops taking connections.
+    command: ["python", "-m", "app.api.src.s3_proxy.drain", "5", "uvicorn", "app.api.src.s3_proxy.app:app", "--host", "0.0.0.0", "--port", "8090", "--workers", "${FLOCK_S3_EDGE_WORKERS:-4}"]
     networks:
       - internal
+      - edge
+    environment: *s3-environment
+    # Container labels, which only the Traefik on the same node reads. Dokploy's Traefik reads
+    # service labels, under deploy, so it ignores these. They only describe the backend, and stay
+    # the same across releases: Traefik drops a route whose containers disagree, which an old and
+    # a new task would during an update. Its health check drops a draining task within a second
+    # or two.
+    labels:
+      - traefik.enable=true
+      - flock.s3-edge=true
+      - traefik.http.services.flock-s3-edge.loadbalancer.server.port=8090
+      - traefik.http.services.flock-s3-edge.loadbalancer.healthcheck.path=/healthz
+      - traefik.http.services.flock-s3-edge.loadbalancer.healthcheck.interval=1s
+      - traefik.http.services.flock-s3-edge.loadbalancer.healthcheck.timeout=1s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+    # The 5 second drain, then 2 minutes for open downloads (D142).
+    stop_grace_period: 125s
+    # Like flock-s3: the new task starts, and the old one drains once the new one is healthy.
+    deploy:
+      mode: global
+      placement:
+        constraints: [node.labels.flock-s3 == true]
+      update_config:
+        order: start-first
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        monitor: 30s
+      rollback_config:
+        order: start-first
+        parallelism: 1
+      restart_policy:
+        condition: any
+
+  # Traefik on each edge node. It serves HTTPS on the node's port 443, with a Let's Encrypt
+  # certificate it gets through Cloudflare's DNS, which works whichever node a DNS answer names.
+  # It only sees the containers on its own node, so it never sends a request to another node.
+  # Its tag is fixed, so a redeploy leaves it running unless this spec changes.
+  flock-s3-edge-traefik:
+    image: traefik:v3.6.7
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedByDefault=false
+      - --providers.docker.network=flock-s3-edge
+      - --providers.docker.constraints=Label(`flock.s3-edge`,`true`)
+      - --entrypoints.websecure.address=:443
+      # No limit on reading a request: the default of 60 seconds would cut large uploads.
+      - --entrypoints.websecure.transport.respondingTimeouts.readTimeout=0
+      - --entrypoints.websecure.transport.lifeCycle.graceTimeOut=110s
+      - --certificatesresolvers.cloudflare.acme.email=${FLOCK_S3_EDGE_ACME_EMAIL:-}
+      - --certificatesresolvers.cloudflare.acme.storage=/data/acme.json
+      - --certificatesresolvers.cloudflare.acme.dnschallenge.provider=cloudflare
+      - --ping=true
+    environment:
+      CF_DNS_API_TOKEN: ${FLOCK_S3_EDGE_CLOUDFLARE_TOKEN:-}
+    # The route lives on Traefik's own container, so changing the domain restarts Traefik, not the
+    # proxies. It takes every request on port 443, whatever its host, to the proxy on this node.
+    labels:
+      - traefik.enable=true
+      - flock.s3-edge=true
+      - traefik.http.routers.flock-s3-edge.rule=PathPrefix(`/`)
+      - traefik.http.routers.flock-s3-edge.entrypoints=websecure
+      - traefik.http.routers.flock-s3-edge.service=flock-s3-edge
+      - traefik.http.routers.flock-s3-edge.tls.certresolver=cloudflare
+      - traefik.http.routers.flock-s3-edge.tls.domains[0].main=${FLOCK_S3_EDGE_DOMAIN:-}
+    networks:
+      - edge
     # Published on the node itself, not through Swarm's routing mesh, which would forward
     # requests between nodes.
     ports:
-      - target: 8090
+      - target: 443
         published: 443
         protocol: tcp
         mode: host
     volumes:
-      - type: bind
-        source: ${FLOCK_S3_EDGE_TLS_DIR:-/etc/flock/s3-tls}
-        target: /run/flock-s3-tls
-        read_only: true
-    environment: *s3-environment
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - edge-acme:/data
     healthcheck:
-      test: ["CMD", "python", "-c", "import ssl, urllib.request; urllib.request.urlopen('https://127.0.0.1:8090/healthz', timeout=2, context=ssl._create_unverified_context())"]
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
       interval: 10s
       timeout: 3s
       start_period: 10s
     stop_grace_period: 120s
     # A new task can't bind port 443 while the old one holds it, so each node stops its old task
-    # first. One node at a time, so the others keep serving while the load balancer moves off it.
+    # first, one node at a time.
     deploy:
       mode: global
       placement:
@@ -256,6 +326,11 @@ networks:
   # The stack's own network, the only one PostgreSQL is on.
   internal:
     driver: overlay
+  # Between each edge node's Traefik and the proxy beside it. Named, so Traefik can be told which
+  # network to reach the proxy on.
+  edge:
+    driver: overlay
+    name: flock-s3-edge
 
 # A stack prefixes volume names with its own name, which isn't the Compose project's. So both
 # volumes are external, named after the ones the Compose deployment created, such as
@@ -267,3 +342,6 @@ volumes:
   files:
     external: true
     name: ${FLOCK_FILES_VOLUME:?set FLOCK_FILES_VOLUME to the existing run files volume}
+  # Each edge node's certificates, kept on that node, so a restarted Traefik doesn't ask Let's
+  # Encrypt again.
+  edge-acme:
