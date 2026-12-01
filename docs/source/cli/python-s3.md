@@ -14,6 +14,16 @@
 
 The helper needs httpx. boto3 and other client libraries are imported only when used. [Credential resolution](credentials) determines the Flock token and host; [S3 behavior](../app/s3-behavior#keys) determines server-side lifetimes and revocation.
 
+## Spreading load over proxies
+
+When the S3 endpoint's name resolves to several addresses, one per proxy, the client decides which proxy each connection reaches:
+
+| Client | Connections |
+|---|---|
+| `boto3_client()` | Each new connection tries the addresses in a random order, so one process spreads its connections over every proxy. |
+| Lance | Does the same by default (object_store's `randomize_addresses`). |
+| `env()`, `fsspec_options()` and other tools | Usually connect to the first address. A node's DNS cache keeps that order for the record's TTL, so the whole node uses one proxy at a time. |
+
 ## Native renewal from Python
 
 Call `get_process` before constructing Lance datasets, boto3 sessions or other AWS clients:
