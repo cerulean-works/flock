@@ -18,6 +18,7 @@
 				[']', 'Hide or show the properties'],
 				['G then H', 'Go to Home'],
 				['G then R', 'Go to Runs'],
+				['G then E', 'Go to Evals'],
 				...(s3
 					? ([
 							['G then D', 'Go to Datasets'],

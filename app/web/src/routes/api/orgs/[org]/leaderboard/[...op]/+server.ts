@@ -1,0 +1,31 @@
+import { error } from '@sveltejs/kit';
+import { flockAnswer } from '#lib/server/flock.ts';
+import type { RequestHandler } from './$types';
+
+/**
+ * The org leaderboard's routes the browser may reach (035): the board itself (no `op`), its pins
+ * (`runs`, and `runs/{project}/{run}` to pin or unpin) and its headline columns (`suites`).
+ */
+const ROUTES = /^(|runs|runs\/[^/]+\/[^/]+|suites)$/;
+
+const relay: RequestHandler = async ({ params, request }) => {
+	if (!ROUTES.test(params.op)) error(404, 'Not found');
+	const op = params.op.split('/').map(encodeURIComponent).join('/');
+	const body =
+		request.method === 'GET' || request.method === 'DELETE' ? undefined : await request.text();
+	const res = await flockAnswer(
+		`/api/v1/orgs/${encodeURIComponent(params.org)}/leaderboard${op ? `/${op}` : ''}`,
+		{
+			method: request.method,
+			...(body ? { body, headers: { 'content-type': 'application/json' } } : {})
+		}
+	);
+	return new Response(res.status === 204 ? null : res.body, {
+		status: res.status,
+		headers: res.status === 204 ? {} : { 'content-type': 'application/json' }
+	});
+};
+
+export const GET = relay;
+export const PUT = relay;
+export const DELETE = relay;

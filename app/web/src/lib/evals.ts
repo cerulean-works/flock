@@ -1,5 +1,5 @@
+import { evalsCompareHref } from '#lib/leaderboard.ts';
 import { formatNumber } from './utils.ts';
-import { resolve } from '$app/paths';
 import type {
 	EvalResults,
 	EvalRow,
@@ -149,12 +149,12 @@ export const NOT_COMPARED: Record<string, string> = {
 };
 
 /**
- * The page comparing run A doc by doc with run B, given as `entity/project/id` (025 D185). With
- * no B, the page has A only and asks for B.
+ * The compare page for run A, and B as `entity/project/id` when picked (E26: in the org's Evals,
+ * `/evals/{org}/compare?a=project/run&b=project/run`). Without B, its picker opens.
  */
 export function compareHref(entity: string, project: string, run: string, other = '') {
-	const page = resolve('/(app)/[entity]/[project]/runs/[run]/compare', { entity, project, run });
-	return other ? `${page}?with=${encodeURIComponent(other)}` : page;
+	const [, p, r] = other.split('/');
+	return evalsCompareHref(entity, { project, run }, p && r ? { project: p, run: r } : null);
 }
 
 /** The items list's state as a link holds it (028), on the compare page and the Results tab. */

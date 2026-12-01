@@ -9,6 +9,8 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import ActivityIcon from '@lucide/svelte/icons/activity';
+	import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
+	import { evalsHref } from '#lib/leaderboard.ts';
 	import LogInIcon from '@lucide/svelte/icons/log-in';
 	import { untrack } from 'svelte';
 	import LayersIcon from '@lucide/svelte/icons/layers';
@@ -96,6 +98,7 @@
 		!!page.route.id?.startsWith('/(app)/[entity]') ||
 			!!page.route.id?.startsWith('/(app)/orgs/') ||
 			!!page.route.id?.startsWith('/(app)/datasets/') ||
+			!!page.route.id?.startsWith('/(app)/evals/') ||
 			!!page.route.id?.startsWith('/(app)/models/') ||
 			!!page.route.id?.startsWith('/(app)/storage/')
 	);
@@ -429,6 +432,14 @@
 						{@attach hint('Go to Runs  G then R')}
 					>
 						<ActivityIcon /> Runs
+					</a>
+					<a
+						class={ITEM}
+						href={evalsHref(org)}
+						aria-current={route?.startsWith('/(app)/evals/') ? 'page' : undefined}
+						{@attach hint('Go to Evals  G then E')}
+					>
+						<FlaskConicalIcon /> Evals
 					</a>
 					{#if s3}
 						<a

@@ -21,7 +21,7 @@
 	interface Props {
 		/** `A` or `B`, on the trigger and in labels. */
 		side: string;
-		/** The run on this side now. */
+		/** The run on this side now. `project` empty: the org's runs, from every project. */
 		entity: string;
 		project: string;
 		run: string;
@@ -31,7 +31,18 @@
 		/** The other side's run, `entity/project/id`: left out, a run isn't compared with itself. */
 		exclude?: string;
 		/** The field's content: the run on this side, which the whole field opens the list from. */
-		children: Snippet;
+		children?: Snippet;
+		/** In place of the field, another trigger (a button), given the trigger's props. */
+		trigger?: Snippet<[Record<string, unknown>]>;
+		/**
+		 * Runs ticked in the list, in place of the run on this side: a picker that stays open
+		 * (`stay`) to tick several, as Add runs… does on the leaderboard.
+		 */
+		ticked?: (choice: RunChoice) => boolean;
+		/** Stays open after a pick. */
+		stay?: boolean;
+		/** The list's label in place of `Search runs for {side}`. */
+		label?: string;
 	}
 
 	let {
@@ -42,7 +53,11 @@
 		open = $bindable(false),
 		onpick,
 		exclude,
-		children
+		children,
+		trigger,
+		ticked,
+		stay = false,
+		label
 	}: Props = $props();
 
 	const id = $props.id();
@@ -74,11 +89,15 @@
 		const timer = setTimeout(
 			async () => {
 				try {
+					// No project: Flock's search over the whole org (D257).
 					const res = await fetch(
-						`/api/projects/${encodeURIComponent(e)}/${encodeURIComponent(p)}/run-choices?${new URLSearchParams({ q })}`,
+						p
+							? `/api/projects/${encodeURIComponent(e)}/${encodeURIComponent(p)}/run-choices?${new URLSearchParams({ q })}`
+							: `/api/orgs/${encodeURIComponent(e)}/run-choices?${new URLSearchParams({ q })}`,
 						{ signal: controller.signal }
 					);
-					if (!res.ok) throw new Error(`Couldn’t list the runs of ${e}/${p} (${res.status})`);
+					if (!res.ok)
+						throw new Error(`Couldn’t list the runs of ${p ? `${e}/${p}` : e} (${res.status})`);
 					const got = ((await res.json()) as { runs: RunChoice[] }).runs;
 					runs = got.filter((c) => `${c.entity}/${c.project}/${c.id}` !== exclude);
 					failed = null;
@@ -148,7 +167,7 @@
 	}
 
 	function pick(choice: RunChoice) {
-		open = false;
+		if (!stay) open = false;
 		onpick(choice.entity, choice.project, choice.id);
 	}
 
@@ -183,19 +202,23 @@
 <Popover.Root bind:open>
 	<Popover.Trigger>
 		{#snippet child({ props })}
-			<!-- A quiet control in the view bar: the side's letter, the run, a caret. -->
-			<button
-				{...props}
-				type="button"
-				{@attach hint(`Change run ${side}  ${side}`)}
-				class="group/field flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-[13px] text-subtle transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-[state=open]:bg-muted data-[state=open]:text-foreground"
-			>
-				<span class="flex-none text-muted-foreground">{side}</span>
-				<span class="min-w-0 truncate">{@render children()}</span>
-				<ChevronDownIcon
-					class="size-3.5 flex-none text-muted-foreground transition-transform group-data-[state=open]/field:rotate-180"
-				/>
-			</button>
+			{#if trigger}
+				{@render trigger(props)}
+			{:else}
+				<!-- A quiet control in the view bar: the side's letter, the run, a caret. -->
+				<button
+					{...props}
+					type="button"
+					{@attach hint(`Change run ${side}  ${side}`)}
+					class="group/field flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-[13px] text-subtle transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-[state=open]:bg-muted data-[state=open]:text-foreground"
+				>
+					<span class="flex-none text-muted-foreground">{side}</span>
+					<span class="min-w-0 truncate">{@render children?.()}</span>
+					<ChevronDownIcon
+						class="size-3.5 flex-none text-muted-foreground transition-transform group-data-[state=open]/field:rotate-180"
+					/>
+				</button>
+			{/if}
 		{/snippet}
 	</Popover.Trigger>
 	<Popover.Content
@@ -213,7 +236,7 @@
 			aria-expanded="true"
 			aria-controls="{id}-list"
 			aria-activedescendant={count ? `${id}-${mode}-${active}` : undefined}
-			label={mode === 'runs' ? `Search runs for ${side}` : 'Search projects'}
+			label={mode === 'runs' ? (label ?? `Search runs for ${side}`) : 'Search projects'}
 			placeholder={mode === 'runs' ? 'Search runs…' : 'Search projects…'}
 			bind:value={query}
 			oninput={() => (active = 0)}
@@ -232,13 +255,15 @@
 						type="button"
 						class="inline-flex max-w-40 flex-none items-center gap-1 rounded bg-secondary px-1.5 py-0.5 text-xs hover:bg-accent"
 						{@attach hint(
-							`Runs of ${scope.entity}/${scope.project}: click, or Backspace, to change project`
+							scope.project
+								? `Runs of ${scope.entity}/${scope.project}: click, or Backspace, to change project`
+								: 'Runs of every project: click, or Backspace, to pick one'
 						)}
 						onclick={toProjects}
 					>
 						<FolderIcon class="size-3 flex-none text-muted-foreground" />
-						<span class="truncate">{scope.project}</span>
-						<XIcon class="size-3 flex-none text-muted-foreground" />
+						<span class="truncate">{scope.project || 'All projects'}</span>
+						{#if scope.project}<XIcon class="size-3 flex-none text-muted-foreground" />{/if}
 					</button>
 				{:else}
 					<button
@@ -263,7 +288,9 @@
 					<Skeleton shape="lines" class="px-2" />
 				{/if}
 				{#each runs ?? [] as r, i (`${r.entity}/${r.project}/${r.id}`)}
-					{@const current = r.entity === entity && r.project === project && r.id === run}
+					{@const current = ticked
+						? ticked(r)
+						: r.entity === entity && r.project === project && r.id === run}
 					{@const away = r.entity !== scope.entity || r.project !== scope.project}
 					<!-- svelte-ignore a11y_click_events_have_key_events -->
 					<div
@@ -294,7 +321,7 @@
 				{:else}
 					{#if runs}
 						<p class="px-2 py-2 text-xs text-muted-foreground">
-							No runs {query.trim() ? 'match' : 'in this project'}.
+							No runs {query.trim() ? 'match' : scope.project ? 'in this project' : 'yet'}.
 						</p>
 					{/if}
 				{/each}
