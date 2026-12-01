@@ -1,4 +1,5 @@
 from flock.eval.tasks import SUITES, TASKS, Choice, MCDoc, MultipleChoiceTask
+from flock.eval.tasks.gsm8k import GSM8K_BPB, gsm8k_doc
 from flock.eval.tasks.humaneval import HUMANEVAL, humaneval_doc
 from flock.eval.tasks.mbpp import LANGUAGES, MT_MBPP_TASKS, mbpp_doc, mt_mbpp_doc
 from flock.eval.tasks.minerva_math import MINERVA_MATH_TASKS, SUBJECTS, minerva_doc
@@ -34,6 +35,55 @@ def test_minerva_shots_are_olmes_literal_problems() -> None:
         "I hope it is correct.\n\nProblem:\nFind $x$.\n\nSolution:"
     )
     assert built.requests[0].continuation == " $x=1$."
+
+
+def test_gsm8k_scores_the_solution_without_calculator_marks() -> None:
+    # OLMES's own example in `normalize_answer_str`, as the test split holds it.
+    row = {
+        "index": 0,
+        "question": "How much does Janet make?",
+        "answer": (
+            "Janet sells 16 - 3 - 4 = <<16-3-4=9>>9 duck eggs a day. She makes "
+            "9 * 2 = $<<9*2=18>>18 every day.\n#### 18"
+        ),
+    }
+    solution = (
+        " Janet sells 16 - 3 - 4 = 9 duck eggs a day. She makes 9 * 2 = $18 every day."
+        " So the answer is 18."
+    )
+    assert gsm8k_doc(row) == MCDoc(
+        "0",
+        (Choice("Question: How much does Janet make?\nAnswer:", solution),),
+        0,
+        example=f"Question: How much does Janet make?\nAnswer: {row['answer']}",
+    )
+
+
+def test_gsm8k_spaces_operators_as_olmes_does() -> None:
+    row = {"index": 1, "question": "q", "answer": "she has 48/2=<<48/2=24>>24\n\n#### -24"}
+
+    # Capitalized, closed with a period, and every operator spaced, the answer's sign included.
+    assert gsm8k_doc(row).choices[0].continuation == " She has 48 / 2 = 24. So the answer is - 24."
+
+
+def test_gsm8k_shows_olmes_eight_examples_as_written() -> None:
+    doc = gsm8k_doc({"index": 2, "question": "What is 1 + 1?", "answer": "1 + 1 = 2\n#### 2"})
+    assert GSM8K_BPB.fewshot is not None
+    shots = [gsm8k_doc(row) for row in GSM8K_BPB.fewshot.rows]
+
+    request = GSM8K_BPB.requests([doc], shots).requests[0]
+    assert len(shots) == 8
+    assert request.context.startswith(
+        "Question: There are 15 trees in the grove. Grove workers will plant trees in the grove "
+        "today. After they are done, there will be 21 trees. How many trees did the grove workers "
+        "plant today?\nAnswer: There are 15 trees originally."
+    )
+    # The examples' answers are shown as written, not rewritten as the scored solution is.
+    assert request.context.endswith(
+        "So she has 23 - 15 dollars left. 23 - 15 is 8. So the answer is 8.\n\n"
+        "Question: What is 1 + 1?\nAnswer:"
+    )
+    assert request.continuation == " 1 + 1 = 2. So the answer is 2."
 
 
 def test_humaneval_shows_examples_with_olmes_extra_space() -> None:
