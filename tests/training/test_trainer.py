@@ -87,6 +87,11 @@ class RecordingRun:
     perf: list = field(default_factory=list)
     config: RecordingConfig = field(default_factory=RecordingConfig)
 
+    @property
+    def step(self) -> int:
+        # wandb's `_step` of the next log: one per logged row.
+        return len(self.metrics)
+
     def define_metric(self, *args: Any, **kwargs: Any) -> None:
         self.definitions.append((args, kwargs))
 
@@ -648,20 +653,27 @@ def test_validation_scores_whole_suites_and_records_what_it_scored(
     ]
     assert validation["suite_hashes"].keys() == validation["suite_members"].keys()
     # Written at the first validation and kept while nothing changes.
-    assert {k: validation[k] for k in ("limit", "dtype", "batch_tokens", "since")} == {
+    keys = ("limit", "dtype", "batch_tokens", "since", "since_row")
+    assert {k: validation[k] for k in keys} == {
         "limit": 1,
         "dtype": "bfloat16",
         "batch_tokens": 64,
         "since": 0,
+        "since_row": 0,
     }
 
-    # A resumed run on another document limit starts a new `since`.
+    # Resumed from step 0 on another document limit: the boundary moves to this history row,
+    # since the step alone repeats.
     trainer.validation_limit = 2
     trainer._prepared_validation_tasks.clear()
-    trainer.state.step.fill_(2)
+    trainer.state.step.fill_(0)
     trainer.evaluate()
     validation = run.config.values["validation"]
-    assert (validation["limit"], validation["since"]) == (2, 2)
+    assert (validation["limit"], validation["since"], validation["since_row"]) == (2, 0, 2)
+    # A config written without a row boundary is written again, even unchanged.
+    del validation["since_row"]
+    trainer.evaluate()
+    assert run.config.values["validation"]["since_row"] == 3
 
 
 @pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float32])
