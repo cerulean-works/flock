@@ -721,6 +721,16 @@ Use `validation_limit` for a document prefix and `validation_batch_tokens` to
 control padded scoring batch sizes. A single request can exceed that budget.
 The [configuration reference](python-api#configuration) lists defaults.
 
+Each registered [suite](../evals/tasks) whose tasks are all in `validation_tasks`
+is scored at every validation as `flock eval` scores it, and logged as
+`eval/suites/<suite>`. A suite that only groups others has no score.
+
+Validation also writes a `validation` key to the run's config, in the shapes
+[`flock eval log`](../evals/run-evaluation) uses: `task_hashes`, `suite_members`
+and `suite_hashes`, then `limit`, `dtype` and `batch_tokens`. These say which
+documents and settings stand behind the scores. With a `validation_limit`, the
+hashes cover only those documents, so they differ from a full evaluation's.
+
 Each task is loaded and tokenized on its first validation, then its prepared
 requests are reused for later steps. Disabled validation does not load tasks.
 Keep the task list, document limit and tokenizer unchanged while reusing a trainer.

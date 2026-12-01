@@ -47,4 +47,6 @@ Scoring disables gradients, then restores the modules' previous training modes a
 
 `score_task` loads the task's docs and tokenizes them at every call. To score the same task at many steps, call [`~eval.run.prepare_task`] once at startup and [`~eval.run.score_prepared`] at each step instead. The result is the same, and only the forward passes repeat. Keep the tokenizer object you prepared with: a `ScoringModel` built around another one is refused. [Scoring the FineWeb-Edu dev set](fineweb-edu#log-evalloss-while-training) shows the pattern.
 
+To score suites from the same results, pass the suites, each after the suites it holds (a `Suite`'s `suites`), and the task results to [`~eval.run.score_suites`]. It gives the scores and hashes `flock eval` would. The [Trainer](../training/trainer#validate-during-training) does this for you.
+
 `score_task` returns metrics in memory: a mean over docs for a multiple-choice metric, and a ratio of sums over all docs for a perplexity task's metrics (see [Metrics](metrics#perplexity)). With `out`, it writes predictions only, not `results.json`; give each checkpoint its own output path. See [Results](results).
