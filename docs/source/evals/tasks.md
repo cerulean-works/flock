@@ -29,6 +29,7 @@ A task is a [`~eval.tasks.MultipleChoiceTask`] or a [`~eval.tasks.PerplexityTask
 | `medqa_en` | [MedQA](https://huggingface.co/datasets/davidheineman/medqa-en) (English) | `test` | 1273 | 5 from `train` | `acc_per_char`, no PMI |
 | `lambada` | [LAMBADA](https://huggingface.co/datasets/EleutherAI/lambada_openai) | `test` | 5153 | none | `acc_greedy`, greedy match of the last word |
 | `minerva_math_<subject>` | [MATH](https://huggingface.co/datasets/EleutherAI/hendrycks_math), one of 7 subjects | `test` | 5000 in all | 4, OLMES's fixed Minerva examples | `bpb` of the solution |
+| `gsm8k_bpb` | [GSM8K](https://huggingface.co/datasets/openai/gsm8k) `main` | `test` | 1319 | 8, OLMES's fixed chain-of-thought examples | `bpb` of the solution |
 | `humaneval` | [HumanEval](https://huggingface.co/datasets/openai/openai_humaneval) | `test` | 164 | 3, from `test`, never the doc itself | `bpb` of the solution |
 | `mbpp` | [MBPP](https://huggingface.co/datasets/google-research-datasets/mbpp) | `test` | 500 | 3, from `prompt` | `bpb` of the code |
 | `mt_mbpp_<language>` | [Multilingual MBPP](https://huggingface.co/datasets/allenai/multilingual_mbpp), one of 17 languages | `test` | 500 each | 3, from `prompt` | `bpb` of the code |
@@ -53,6 +54,8 @@ A few behaviours follow OLMES for parity and are worth knowing:
 - **Qasper, SciRIFF and LAB-Bench show some docs their own answer.** OLMES draws their examples from the split it scores and keeps the doc itself, so 3 to 5 docs per task are shown their own question and answer.
 - **Basic skills shuffles each doc's choices** with a generator seeded by the doc's id, as OLMES does, so the order is fixed per doc. Its primary metric is `acc_per_token`; OLMES's own `acc_per_token` equals its `acc_raw`, so compare with OLMES's numbers on `acc_raw`.
 - **LAMBADA is one task for two OLMES tasks.** OLMES's `lambada` reports greedy match and `lambada:bpb` reports `bpb`, on the same requests. Our `lambada` reports both: `acc_greedy` is 1 when every token of the last word is the model's most likely next token. `base_easy:qa_rc` reads `acc_greedy` and `base_easy:qa_bpb` reads `bpb`.
+
+`gsm8k_bpb` scores grade-school math word problems by the bits per byte of the human-written solution, since `flock eval` does not generate the up to 512 tokens a GSM8K answer needs. Its requests are identical to OLMES's `gsm8k::olmes` with `compute_gold_bpb` set: `Question: <question>\nAnswer:` after OLMES's 8 fixed examples, then the solution with its calculator marks (`<<48/2=24>>`) and `#### <answer>` line removed, ending `So the answer is <answer>.`, with one space around each operator. The examples show their answers as written. It is in no suite.
 
 `drcd_bpb` scores Traditional Chinese reading comprehension as OLMo 3 scores SQuAD and DROP: the bits per byte of the gold answer after the passage and the question. It reads `cerulean-works/drcd`, a parquet mirror of DRCD's GitHub release in SQuAD's schema. A request is `文章：<passage>\n問題：<question>\n答案：` and the first of the two annotated answers, with no space before it, after one example from `validation`. There is no title line, since many DRCD titles are Wikipedia page names in Simplified script. OLMES has no DRCD task, so the reference its requests and float32 scores match is lm-evaluation-harness v0.4.3 rendering this format, as for TMMLU+. OLMo 3 shows SQuAD five examples; DRCD shows one, so that every request fits in 2,048 tokens under OLMo 2's and Qwen 2.5's tokenizers.
 
@@ -110,8 +113,9 @@ A suite's score is the unweighted mean of its members' scores, as OLMES's `macro
 | `tw_mock_exams:all` | `tw_mock_exams`, `tw_mock_exams:bpb` | unscored | none |
 | `tc_edu` | the 9 `tc_edu_<subject>` tasks | each task's primary metric (`acc_per_char`) | none |
 | `tc_edu:jh` | the 8 junior-high `tc_edu_jh_<subject>` tasks | each task's primary metric (`acc_per_char`) | none |
-| `tc_edu:bpb`, `tc_edu:jh:bpb` | the same tasks | `bpb` | none |
-| `tc_edu:all` | `tc_edu`, `tc_edu:jh`, `tc_edu:bpb`, `tc_edu:jh:bpb` | unscored | none |
+| `tc_edu:cap` | `tc_edu_jh_chinese`, `_english`, `_math`, `_science` and `_social`: the five subjects of the 會考 (CAP), Taiwan's junior-high exit exam, other than its writing test. These are mostly publishers' items on the 會考's subjects, not 會考 papers. | each task's primary metric (`acc_per_char`) | none |
+| `tc_edu:bpb`, `tc_edu:jh:bpb`, `tc_edu:cap:bpb` | the same tasks | `bpb` | none |
+| `tc_edu:all` | `tc_edu`, `tc_edu:jh`, `tc_edu:cap` and their `:bpb` suites | unscored | none |
 | `zh_tw` | `tmmluplus`, `tw_mock_exams` | each member suite's score | none |
 | `zh_tw:bpb` | `tmmluplus:bpb`, `drcd_bpb`, `tw_mock_exams:bpb` | `bpb` | none |
 | `ceval`, `cmmlu` | the benchmark's subject tasks | each task's primary metric (`acc_per_char`) | none |

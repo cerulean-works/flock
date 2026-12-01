@@ -1339,8 +1339,10 @@
       "members": [
         "tc_edu",
         "tc_edu:jh",
+        "tc_edu:cap",
         "tc_edu:bpb",
-        "tc_edu:jh:bpb"
+        "tc_edu:jh:bpb",
+        "tc_edu:cap:bpb"
       ],
       "metric": null,
       "scored": false
@@ -1356,6 +1358,28 @@
         "tc_edu_jh_arts",
         "tc_edu_jh_health_and_pe",
         "tc_edu_jh_integrative_activities"
+      ],
+      "metric": "bpb",
+      "scored": true
+    },
+    "tc_edu:cap": {
+      "members": [
+        "tc_edu_jh_chinese",
+        "tc_edu_jh_english",
+        "tc_edu_jh_math",
+        "tc_edu_jh_science",
+        "tc_edu_jh_social"
+      ],
+      "metric": null,
+      "scored": true
+    },
+    "tc_edu:cap:bpb": {
+      "members": [
+        "tc_edu_jh_chinese",
+        "tc_edu_jh_english",
+        "tc_edu_jh_math",
+        "tc_edu_jh_science",
+        "tc_edu_jh_social"
       ],
       "metric": "bpb",
       "scored": true
@@ -6477,6 +6501,39 @@
       "primary_metric": "perplexity",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
+    },
+    "gsm8k_bpb": {
+      "dataset": {
+        "private": false,
+        "repo": "openai/gsm8k",
+        "revision": "740312add88f781978c0658806c59bc2815b9866",
+        "row_index": true,
+        "split": "test",
+        "subset": "main"
+      },
+      "description": "",
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 8,
+          "sha256": "0d4170ee0859cc421c184e8e505384ee9075fc6b7102b8b07421106b06c3f1c8"
+        },
+        "split": null
+      },
+      "keep": null,
+      "metrics": [
+        "bpb"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "to_doc": "flock.eval.tasks.gsm8k.gsm8k_doc",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
     },
     "hellaswag": {
       "dataset": {

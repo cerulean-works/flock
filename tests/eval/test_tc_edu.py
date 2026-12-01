@@ -64,6 +64,24 @@ def test_nine_subjects_in_two_suites_read_one_pinned_repo() -> None:
         assert task.keep is None
 
 
+def test_cap_suites_hold_the_five_exam_subjects_and_add_no_task() -> None:
+    names = [
+        "tc_edu_jh_chinese",
+        "tc_edu_jh_english",
+        "tc_edu_jh_math",
+        "tc_edu_jh_science",
+        "tc_edu_jh_social",
+    ]
+
+    for name, metric in (("tc_edu:cap", None), ("tc_edu:cap:bpb", "bpb")):
+        suite = SUITES[name]
+        assert [task.name for task in suite.tasks] == names
+        assert suite.metric == metric
+        # The same task objects `tc_edu:jh` scores, so a cap score reuses its predictions.
+        assert all(task is TASKS[task.name] for task in suite.tasks)
+        assert suite in SUITES["tc_edu:all"].members
+
+
 def test_english_alone_takes_olmes_english_format() -> None:
     for task in TC_EDU.tasks:
         assert isinstance(task, MultipleChoiceTask)
