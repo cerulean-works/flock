@@ -9,13 +9,14 @@ import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Never, cast
+from typing import TYPE_CHECKING, Never, Self, cast
 
 import lance
 import pyarrow as pa
 import pytest
 import torch
 import torch._functorch.config as functorch_config
+import wandb
 from lance.torch.data import SafeLanceDataset
 from pydantic import ValidationError
 from tokenizers.models import WordLevel
@@ -81,6 +82,10 @@ class RecordingRun:
     entity: str = "flock"
     project: str = "pretrain"
     id: str = "run123"
+    # The row a `resume_from` rewind continues at.
+    start: int = 0
+    # Keyword arguments of each `wandb.init` call that returned this run.
+    inits: list = field(default_factory=list)
     definitions: list = field(default_factory=list)
     metrics: list = field(default_factory=list)
     perf: list = field(default_factory=list)
@@ -89,7 +94,15 @@ class RecordingRun:
     @property
     def step(self) -> int:
         # wandb's `_step` of the next log: one per logged row.
-        return len(self.metrics)
+        return self.start + len(self.metrics)
+
+    def init(self, **kwargs: Any) -> Self:
+        """Stand in for `wandb.init`, which returns this run, rewound as `resume_from` asks."""
+        self.inits.append(kwargs)
+        if moment := kwargs.get("resume_from"):
+            self.id, _, step = moment.partition("?_step=")
+            self.start = int(step) + 1
+        return self
 
     def define_metric(self, *args: Any, **kwargs: Any) -> None:
         self.definitions.append((args, kwargs))
@@ -98,6 +111,11 @@ class RecordingRun:
         # Timings differ between otherwise identical runs, so `perf/` keys are kept apart.
         self.metrics.append({k: v for k, v in metrics.items() if not k.startswith("perf/")})
         self.perf.append({k: v for k, v in metrics.items() if k.startswith("perf/")})
+
+
+def resumes(init: dict[str, Any]) -> dict[str, Any]:
+    """The arguments of a `wandb.init` call that pick a run to continue."""
+    return {k: v for k, v in init.items() if k in ("id", "resume", "resume_from")}
 
 
 type TrainerBundle = tuple[Trainer, RecordingRun, list[dict[str, Any]]]
@@ -123,7 +141,7 @@ def trainer_factory(
     ) -> TrainerBundle:
         run = RecordingRun()
         module_logs = []
-        monkeypatch.setattr("flock.training.core.trainer.wandb.init", lambda **kwargs: run)
+        monkeypatch.setattr("flock.training.core.trainer.wandb.init", run.init)
         # Keep this separate from run.log: routing the tail window through the global
         # W&B run is a regression, rather than something the fake should conceal.
         monkeypatch.setattr("flock.training.core.trainer.wandb.log", module_logs.append)
@@ -182,12 +200,59 @@ def test_trainer_initializes_schedule_and_metric_step(
     assert trainer.device == torch.device("cpu")
     assert trainer.total_steps == 3  # Five rows include a final partial batch.
     assert trainer.lr_scheduler.total_steps == 3
+    # The run starts with training, so a resume can continue the checkpoint's run.
+    assert trainer.run is None
+    trainer.train()
+    assert [resumes(init) for init in run.inits] == [{}]
     assert run.definitions == [
         (("global_step",), {}),
         (("train/*",), {"step_metric": "global_step"}),
         (("perf/*",), {"step_metric": "global_step"}),
         (("eval/*",), {"step_metric": "global_step"}),
     ]
+
+
+def test_resume_continues_the_checkpoints_wandb_run(trainer_factory: TrainerFactory) -> None:
+    interrupted, first_run, _ = trainer_factory(max_steps=2, save_steps=1)
+    first_run.id = "crashed-run"
+    interrupted.train()
+    assert interrupted.checkpoint_manager.run is first_run
+
+    # The run logged a row at both updates before the latest checkpoint.
+    resumed, second_run, _ = trainer_factory(max_steps=2, save_steps=1)
+    resumed.train(resume_from_checkpoint=True)
+    assert [resumes(init) for init in second_run.inits] == [{"resume_from": "crashed-run?_step=1"}]
+
+
+def test_resume_starts_a_new_run_when_the_old_one_cannot_be_rewound(
+    trainer_factory: TrainerFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    interrupted, _, _ = trainer_factory(max_steps=1, save_steps=1)
+    interrupted.train()
+
+    resumed, run, _ = trainer_factory(max_steps=1, save_steps=1)
+
+    def init(**kwargs: Any) -> RecordingRun:
+        run.inits.append(kwargs)
+        if "resume_from" in kwargs:
+            raise wandb.errors.CommError("failed to rewind run: run not found")
+        return run
+
+    monkeypatch.setattr("flock.training.core.trainer.wandb.init", init)
+    resumed.train(resume_from_checkpoint=True)
+    assert [resumes(init) for init in run.inits] == [{"resume_from": "run123?_step=0"}, {}]
+    assert resumed.run is run
+
+
+def test_checkpoints_without_a_wandb_run_start_a_new_one(trainer_factory: TrainerFactory) -> None:
+    trainer, _, _ = trainer_factory(max_steps=1, save_steps=1)
+    trainer.train()
+    # Checkpoints saved before run ids were recorded have no such file.
+    (trainer.output_dir / "checkpoint-1/training_state/wandb_run_id.safetensors").unlink()
+
+    resumed, run, _ = trainer_factory(max_steps=1, save_steps=1)
+    resumed.train(resume_from_checkpoint=True)
+    assert [resumes(init) for init in run.inits] == [{}]
 
 
 def test_training_logs_throughput(trainer_factory: TrainerFactory) -> None:
@@ -412,7 +477,8 @@ def test_evaluation_scores_real_tasks_and_logs_at_training_step(
     for parameter in trainer.model.parameters():
         parameter.grad = torch.full_like(parameter, 0.125)
     weights = copy.deepcopy(trainer.model.state_dict())
-    state = copy.deepcopy(trainer.state_dict())
+    # Evaluating opens the run, which a later checkpoint records.
+    state = copy.deepcopy(trainer.state_dict()) | {"wandb_run_id": run.id, "wandb_run_step": 1}
     calls = []
     score_prepared = trainer_module.score_prepared
 
@@ -507,7 +573,11 @@ def test_validation_preserves_training_updates(
         reference_run.metrics
     )
     assert_nested_equal(trainer.model.state_dict(), reference.model.state_dict())
-    assert_nested_equal(trainer.state_dict(), expected_state)
+    # Evaluation logs rows of its own, which a resume rewinds to as well.
+    state = trainer.state_dict()
+    assert state.pop("wandb_run_step") == len(run.metrics)
+    expected_state.pop("wandb_run_step")
+    assert_nested_equal(state, expected_state)
 
 
 def test_unexpected_validation_error_is_not_silenced(
@@ -1209,6 +1279,7 @@ def test_checkpoint_upload_uses_complete_local_folder(
         return pending
 
     monkeypatch.setattr("flock.training.core.checkpoint.save_to_hub", upload)
+    trainer._init_wandb_tracker()  # Training would have started the run.
     save_checkpoint(trainer)
     trainer.checkpoint_manager.finish_checkpoint_uploads()
     assert uploads == [

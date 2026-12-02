@@ -75,7 +75,9 @@ class TrainerConfig(PydanticBaseModel):
         validation_limit (`int`, *optional*): Positive document limit per task.
         validation_batch_tokens (`int`, *optional*, defaults to `32768`):
             Positive padded-token budget per scoring batch. One request can exceed it.
-        wandb_project (`str`): Project passed to `wandb.init` during construction on rank zero.
+        wandb_project (`str`): Project passed to `wandb.init` on rank zero when training or
+            evaluation starts. Resuming a checkpoint rewinds the run it was saved from to the
+            save and continues it.
         wandb_mode (`str`, *optional*, defaults to `"online"`):
             Tracking mode: `"online"`, `"offline"`, `"disabled"` or `"shared"`.
         output_dir (`str`, *optional*):
@@ -183,7 +185,8 @@ class Trainer:
     the optimizer and scheduler, and creates the output directory. Each batch
     produces one optimizer update, including a final partial batch. In a
     distributed run, construct the trainer on every rank. Rank zero owns the W&B
-    run. Call `trainer.run.finish()` after training or evaluation if the run exists.
+    run, which starts with the first call to `train()` or `evaluate()`. Call
+    `trainer.run.finish()` after training or evaluation if the run exists.
 
     Args:
         config ([`training.TrainerConfig`]): Validated training and persistence settings.
@@ -216,7 +219,7 @@ class Trainer:
         dataset: SafeLanceDataset,
         runtime: DistributedRuntime | None = None,
     ) -> None:
-        """Initialize tracking, device placement, optimization and checkpoint storage."""
+        """Initialize device placement, optimization and checkpoint storage."""
         # SDPA turns a packed row into a dense [length, length] mask and attends over all
         # of it, which costs more than padding the batch.
         if config.pack_sequences and getattr(model.config, "attn_implementation", None) == "sdpa":
@@ -243,8 +246,13 @@ class Trainer:
             datefmt="%m-%d %H:%M:%S",
         )
         self.logger = logging.getLogger(__name__)
+        # Started by `train()` or `evaluate()`, so a resume can continue the checkpoint's run.
         self.run: Run | None = None
-        self._init_wandb_tracker(config)
+        # The run to continue, restored from a checkpoint; rank zero's run once it starts.
+        self.wandb_run_id: str | None = None
+        # History rows the restored run had logged when the checkpoint was saved.
+        self.wandb_run_step: int | None = None
+        self.config = config
 
         self.model = model.to(self.device)
         self.training_model = (
@@ -329,7 +337,6 @@ class Trainer:
             save_to_hub_repo=self.save_to_hub_repo,
             save_total_limit=self.save_total_limit,
             overwrite_output_dir=self.overwrite_output_dir,
-            run=self.run,
             logger=self.logger,
         )
         if self.runtime.is_master:
@@ -339,11 +346,48 @@ class Trainer:
         if self.runtime.is_master:
             self.logger.info("Trainer initialized on %s", self.device)
 
-    @master_broadcast
-    def _init_wandb_tracker(self, config: TrainerConfig) -> None:
-        self.run = wandb.init(
-            project=config.wandb_project, mode=config.wandb_mode, config=config.model_dump()
+    @master_only
+    def _init_wandb_tracker(self) -> None:
+        """Start the W&B run on rank zero, or rewind the restored one; keep an open run.
+
+        A restored run is rewound to the checkpoint, dropping what it logged after the save,
+        so the resumed updates replace it. If it can't be rewound, a new run starts.
+        """
+        run_id, step = self.wandb_run_id, self.wandb_run_step
+
+        if self.run is not None:
+            if run_id is not None and run_id != self.run.id:
+                self.logger.warning(
+                    "Checkpoint was logged to W&B run %s; continuing open run %s",
+                    run_id,
+                    self.run.id,
+                )
+
+            self.wandb_run_id = self.run.id
+            return
+
+        start = functools.partial(
+            wandb.init,
+            project=self.config.wandb_project,
+            mode=self.config.wandb_mode,
+            config=self.config.model_dump(),
         )
+        if run_id is not None:
+            try:
+                # Keep rows up to the last one logged before the save.
+                self.run = (
+                    start(resume_from=f"{run_id}?_step={step - 1}")
+                    if step is not None
+                    else start(id=run_id, resume="allow")
+                )
+            except wandb.Error:
+                self.logger.exception("Could not continue W&B run %s; starting a new run", run_id)
+        if self.run is None:
+            self.run = start()
+
+        self.wandb_run_id = self.run.id
+        # Checkpoint provenance and Hub uploads point at this run.
+        self.checkpoint_manager.run = self.run
         self.run.define_metric("global_step")
         self.run.define_metric("train/*", step_metric="global_step")
         self.run.define_metric("perf/*", step_metric="global_step")
@@ -536,6 +580,8 @@ class Trainer:
                 With `True`, select the checkpoint with the latest `saved_at` in
                 `flock.json`. A path selects a checkpoint folder explicitly.
                 With `False`, reset counters and start from the current model weights.
+                A restored checkpoint continues the W&B run it was saved from, rewound
+                to the save, so metrics logged after it are replaced rather than repeated.
 
         Raises:
             `ValueError`: If the dataset is empty or checkpoint settings are incompatible.
@@ -569,6 +615,7 @@ class Trainer:
                 )
             self.state.reset_global()
             start_step = 0
+            self.wandb_run_id = self.wandb_run_step = None
             self.logger.info("Initializing training dataloader")
             dataloader = self._get_training_dataloader()
             self.logger.info(f"Dataloader with {len(dataloader)} steps loaded")
@@ -588,6 +635,7 @@ class Trainer:
             self.logger.info(
                 f"Resuming from step {start_step}, with {self.total_steps - start_step} steps remaining"
             )
+        self._init_wandb_tracker()
 
         training_completed: bool = False
         try:
@@ -675,6 +723,7 @@ class Trainer:
         # history row (`since_row`, the `_step` the log below gets) on. A run resumed from an
         # earlier checkpoint logs a step again, so only the row tells its two scores apart.
         # Rewritten only when they change, so the boundary stays where they began.
+        self._init_wandb_tracker()
         if self.run is not None:
             validation = {
                 "task_hashes": {task: result.task_hash for task, result in results.items()},
@@ -746,6 +795,9 @@ class Trainer:
             "trainer_state_dict": self.state.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
             "lr_scheduler_state_dict": self.lr_scheduler.state_dict(),
+            # Rank zero's run and its next history row, which a resume rewinds it to.
+            "wandb_run_id": self.wandb_run_id,
+            "wandb_run_step": self.run.step if self.run is not None else self.wandb_run_step,
             "rank_states": {
                 self.runtime.rank: {
                     "cpu_rng_state": torch.get_rng_state(),
@@ -844,6 +896,8 @@ class Trainer:
         self.state.load_state_dict(checkpoint.trainer_state_dict.model_dump())
         self.optimizer.load_state_dict(checkpoint.optimizer_state_dict)
         self.lr_scheduler.load_state_dict(checkpoint.lr_scheduler_state_dict.model_dump())
+        self.wandb_run_id = checkpoint.wandb_run_id
+        self.wandb_run_step = checkpoint.wandb_run_step
 
         rank_state = checkpoint.rank_states[self.runtime.rank]
         torch.set_rng_state(rank_state.cpu_rng_state)

@@ -231,6 +231,7 @@ class Run:
     """Stands in for a wandb run."""
 
     entity, project, id = "flock", "pretrain", "run123"
+    step = 0  # wandb's `_step` of the next log
 
     def define_metric(self, *args: Any, **kwargs: Any) -> None:
         pass

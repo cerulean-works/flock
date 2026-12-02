@@ -4,7 +4,7 @@ from typing import Any, Self
 
 import torch
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import ConfigDict, ValidationInfo, field_validator, model_validator
+from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
 from torch import nn
 
 from flock.training.core.lr_scheduler import LRSchedulerState
@@ -129,6 +129,10 @@ class TrainerCheckpoint(PydanticBaseModel):
         trainer_state_dict (`CheckpointTrainerState`): Metric buffers and counters.
         optimizer_state_dict (`dict[str, Any]`): Optimizer groups and parameter state.
         lr_scheduler_state_dict (`LRSchedulerState`): Schedule and progress.
+        wandb_run_id (`str`, *optional*): W&B run the checkpoint was logged to, which a
+            resume continues. Absent from checkpoints saved before runs were recorded.
+        wandb_run_step (`int`, *optional*): History rows the run had logged at the save; a
+            resume rewinds the run to them.
         rank_states (`dict[int, CheckpointRankState]`): Per-rank RNG and data state.
         config (`dict[str, int | str | None]`): Settings defining the sampler contract.
 
@@ -144,6 +148,8 @@ class TrainerCheckpoint(PydanticBaseModel):
     trainer_state_dict: CheckpointTrainerState
     optimizer_state_dict: dict[str, Any]
     lr_scheduler_state_dict: LRSchedulerState
+    wandb_run_id: str | None = None
+    wandb_run_step: int | None = Field(default=None, ge=0)
     rank_states: dict[int, CheckpointRankState]
     config: dict[str, int | str | None]
 

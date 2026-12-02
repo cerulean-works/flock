@@ -422,6 +422,9 @@ def _check_distributed_resume(
                 "window_flops",
             ):
                 local_state["trainer_state_dict"][name] = getattr(saved.trainer_state_dict, name)
+            # Only rank zero opens the W&B run; every rank restores it.
+            local_state["wandb_run_id"] = saved.wandb_run_id
+            local_state["wandb_run_step"] = saved.wandb_run_step
         assert_nested_equal(resumed.state_dict(), local_state)
 
         # Both world sizes have two updates here: the partition itself must be checked.
@@ -441,6 +444,10 @@ def _check_distributed_resume(
             resumed.train(resume_from_checkpoint=True)
         assert reads.call_count == 1
         assert_nested_equal(resumed.model.state_dict(), expected_weights)
+        # The resume continues the interrupted run, not the reference's.
+        assert resumed.wandb_run_id == saved.wandb_run_id is not None
+        expected_state["wandb_run_id"] = saved.wandb_run_id
+        expected_state["wandb_run_step"] = saved.wandb_run_step
         assert_nested_equal(resumed.state_dict(), expected_state)
         assert_nested_equal(first_batches + later_batches, expected_batches)
         assert random.random() == expected_python
