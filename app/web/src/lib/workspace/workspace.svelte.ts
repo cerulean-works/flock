@@ -541,8 +541,16 @@ export class Workspace {
 	 * row means the same to every axis, whatever its step metric is called.
 	 */
 	historyStepAt(row: number, axis: XAxis, x: number): number {
+		return this.ownXAt(row, 'history', axis, x);
+	}
+
+	/**
+	 * Run `row`'s own x in `stream` (`_step`, or `_runtime` for system metrics) at `x` on
+	 * `axis`, or NaN where the run has no x values on it: where a zoom reads (D264).
+	 */
+	ownXAt(row: number, stream: PanelView['stream'], axis: XAxis, x: number): number {
 		if (!axis.map) return x;
-		const map = this.#mapping(row, 'history', axis.map);
+		const map = this.#mapping(row, stream, axis.map);
 		if (!map?.n) return NaN;
 		return unmapAt(map, x, axis.relative ? -this.#startOf(row) : 0);
 	}

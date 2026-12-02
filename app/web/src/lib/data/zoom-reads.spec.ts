@@ -19,13 +19,19 @@ const meta = {
 	]
 } as unknown as ProjectMeta;
 
+/** A curve of `raw` points from 0, sampled to 101: what a page holds of a long run. */
+const sampled = (raw: number) =>
+	new Series(new Float32Array(101), null, { x0: 0, dx: (raw - 1) / 100, raw: 101 });
+
+/** Runs a and b, each with loss and acc over steps 0..10,000 and cpu over 1,000 s. */
 const page = {
 	runs: [{ id: 'a' }, { id: 'b' }],
 	metricCount: 3,
 	points: 120,
 	systemPoints: 150,
-	series: []
+	series: [0, 1].flatMap(() => [sampled(10_001), sampled(10_001), sampled(1001)])
 } as unknown as RunPage;
+for (const s of page.series) s!.rows = 10_001;
 
 const STEP: XAxis = { id: '_step', kind: 'step', label: 'Step', map: null, relative: false };
 const GLOBAL: XAxis = { ...STEP, id: 'global', label: 'global', map: 'global' };
@@ -53,12 +59,24 @@ describe('a zoom’s request (D264)', () => {
 	});
 
 	it('leaves an open end of a set range open', () => {
-		const req = zoomRequest(meta, page, loss, STEP, [500, Infinity], [0], noMap)!;
+		const req = zoomRequest(meta, page, loss, STEP, [9000, Infinity], [0], noMap)!;
 		expect(zoomParams(req, req.keys).has('x_max')).toBe(false);
-		expect(zoomParams(req, req.keys).get('x_min')).toBe('500');
+		expect(zoomParams(req, req.keys).get('x_min')).toBe('9000');
 	});
 
-	it('reads system metrics on their own runtime only', () => {
+	it('reads nothing where it would add little detail (D267)', () => {
+		// Most of the page's span: the page's points are nearly as dense.
+		expect(zoomRequest(meta, page, loss, STEP, [1000, 9000], [0, 1], noMap)).toBeNull();
+		expect(zoomRequest(meta, page, loss, STEP, [4000, Infinity], [0], noMap)).toBeNull();
+		expect(zoomRequest(meta, page, loss, STEP, [2000, 6000], [0], noMap)).not.toBeNull();
+		// Past every curve's end.
+		expect(zoomRequest(meta, page, loss, STEP, [20_000, 30_000], [0], noMap)).toBeNull();
+		// The page has every point already.
+		const whole = { ...page, series: [new Series(new Float32Array(50), null)] } as RunPage;
+		expect(zoomRequest(meta, whole, loss, STEP, [10, 20], [0], noMap)).toBeNull();
+	});
+
+	it('reads system metrics on their runtime, mapping wall time back to it', () => {
 		const cpu = { stream: 'system' as const, metrics: [2] };
 		const RUNTIME: XAxis = { ...STEP, id: '_runtime', kind: 'duration' };
 		const req = zoomRequest(meta, page, cpu, RUNTIME, [10, 20], [0], noMap)!;
@@ -66,7 +84,11 @@ describe('a zoom’s request (D264)', () => {
 			'runs=a&system=true&history=false&system_points=150&keys=cpu&x_min=10&x_max=20'
 		);
 		const WALL: XAxis = { ...STEP, id: '_timestamp', kind: 'time', map: '_timestamp' };
-		expect(zoomRequest(meta, page, cpu, WALL, [10, 20], [0], () => 1)).toBeNull();
+		// The run started at 1.79e9: its runtime is the wall time less that.
+		const runtime = (_: number, __: XAxis, x: number) => x - 1.79e9;
+		const wall = zoomRequest(meta, page, cpu, WALL, [1.79e9 + 10.5, 1.79e9 + 20.5], [0], runtime)!;
+		expect([wall.from, wall.to]).toEqual([10, 21]);
+		expect(wall.axis).toBe('_timestamp');
 	});
 
 	it('reads nothing without runs or metrics', () => {

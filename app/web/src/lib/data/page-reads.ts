@@ -205,7 +205,7 @@ export function showZoom(
 	}
 	const rows = ws.lines.flatMap((line) => line.rows);
 	const req = range
-		? zoomRequest(meta, page, view, axis, range, rows, (r, a, x) => ws.historyStepAt(r, a, x))
+		? zoomRequest(meta, page, view, axis, range, rows, (r, a, x) => ws.ownXAt(r, view.stream, a, x))
 		: null;
 	reads.show(id, req);
 }

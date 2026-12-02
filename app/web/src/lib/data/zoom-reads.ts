@@ -4,6 +4,11 @@ import type { MetricStream, ProjectMeta, RunPage, WorkspaceData } from '#lib/typ
 
 /** How long a zoom has to hold before its range is read, so typing a range reads it once. */
 export const ZOOM_WAIT_MS = 200;
+/**
+ * A range spanning more than this share of what the page's curves span gets too little more
+ * detail to be worth a read (D267): the page's points are drawn.
+ */
+export const WIDE_SHARE = 0.5;
 
 /** A zoomed panel's curves: the points within its range, sampled at the page's cap (D264). */
 export interface ZoomCurves {
@@ -34,8 +39,10 @@ export interface ZoomRequest {
 /**
  * What showing `range` on `axis` reads for a panel of `metrics` in `stream`, plotting the
  * page's runs `rows`; null when there is nothing to read. A range on a step metric or a
- * time axis is mapped back to `_step` with `stepAt`, over every run drawn: each run maps it
- * to steps of its own. System metrics are read on `_runtime` only.
+ * time axis is mapped back to the curves' own x (`_step`, or `_runtime` for system metrics)
+ * with `ownXAt`, over every run drawn: each run maps it to its own. Null too when the read
+ * wouldn't add detail (D267): the page has these curves at every point, or the range spans
+ * more than `WIDE_SHARE` of them.
  */
 export function zoomRequest(
 	meta: ProjectMeta,
@@ -44,19 +51,18 @@ export function zoomRequest(
 	axis: XAxis,
 	[a, b]: readonly [number, number],
 	rows: readonly number[],
-	stepAt: (row: number, axis: XAxis, x: number) => number
+	ownXAt: (row: number, axis: XAxis, x: number) => number
 ): ZoomRequest | null {
 	if (!rows.length || !panel.metrics.length) return null;
 	let from = a;
 	let to = b;
 	if (axis.map) {
-		if (panel.stream === 'system') return null; // system metrics' wall times aren't mapped back
 		const mapped = (x: number, pick: (u: number, v: number) => number, start: number) => {
 			if (!Number.isFinite(x)) return x;
 			let out = start;
 			for (const row of rows) {
-				const step = stepAt(row, axis, x);
-				if (!Number.isNaN(step)) out = pick(out, step);
+				const own = ownXAt(row, axis, x);
+				if (!Number.isNaN(own)) out = pick(out, own);
 			}
 			return out;
 		};
@@ -64,6 +70,20 @@ export function zoomRequest(
 		to = Math.ceil(mapped(b, Math.max, -Infinity));
 		if (!(from <= to) || from === Infinity || to === -Infinity) return null;
 	}
+	let lo = Infinity;
+	let hi = -Infinity;
+	let sampled = false;
+	for (const row of rows) {
+		for (const m of panel.metrics) {
+			const s = page.series[slotOf(page.metricCount, row, m)];
+			if (!s?.n) continue;
+			lo = Math.min(lo, s.firstStep);
+			hi = Math.max(hi, s.lastStep);
+			if (s.rows > s.n) sampled = true;
+		}
+	}
+	const span = Math.min(to, hi) - Math.max(from, lo);
+	if (!sampled || !(span >= 0) || span > WIDE_SHARE * (hi - lo)) return null;
 	const runs = [...new Set(rows.map((r) => page.runs[r]?.id).filter((id) => id !== undefined))];
 	const keys = panel.metrics.map((m) => meta.metrics[m].key);
 	const points = (panel.stream === 'system' ? page.systemPoints : page.points) || null;
