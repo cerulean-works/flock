@@ -20,9 +20,9 @@ class Batch(TypedDict, closed=True):
             count from each row's first real token, so left padding does not shift
             them, and restart at zero in each document of a packed batch.
         cu_seq_lens (`torch.Tensor`, *optional*): int32 document boundaries in the
-            flattened `[batch * sequence]` axis, from 0 to `batch * sequence`. They
-            cover every position, and each row's padding is one more document.
-            Present only in packed batches.
+            flattened `[batch * sequence]` axis, from 0 to `batch * sequence`, covering
+            every position. Present only in packed batches, which the collator builds
+            as one row with no padding.
     """
 
     input_ids: torch.Tensor

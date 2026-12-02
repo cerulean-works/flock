@@ -142,7 +142,9 @@ class BaseModel(nn.Module, ABC):
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None]:
         """Validate a collated batch and return the inputs `_forward` takes.
 
-        Position IDs and `cu_seq_lens` pass through unchecked, as the collator builds them.
+        A packed batch's document lengths, from `cu_seq_lens`, are checked on the device
+        without waiting for it, so a bad one fails at the next sync instead. Position IDs
+        pass through unchecked, as the collator builds them.
 
         Args:
             batch (`Batch`): Token IDs, a matching mask and position IDs, shaped
@@ -155,18 +157,31 @@ class BaseModel(nn.Module, ABC):
             packed.
 
         Raises:
-            `ValueError`: If IDs are not rank two, length is outside the configured
-                range, or the attention mask shape differs from the IDs.
+            `ValueError`: If IDs are not rank two or have no positions, an unpacked row is
+                longer than `max_position_embeddings`, or the attention mask shape differs
+                from the IDs.
+            `RuntimeError`: If a packed document is empty or longer than
+                `max_position_embeddings`. On CUDA, this is a device-side assert raised at
+                the next sync.
         """
         input_ids = batch["input_ids"]
         attention_mask = batch["attention_mask"]
 
         if input_ids.ndim != 2:
             raise ValueError("input_ids must have shape [batch, sequence]")
+        if input_ids.shape[1] == 0:
+            raise ValueError("input_ids must have at least one position")
 
-        seq_len = input_ids.shape[1]
-        if not 0 < seq_len <= self.max_position_embeddings:
-            raise ValueError("sequence length must be between 1 and max_position_embeddings")
+        if "cu_seq_lens" in batch:
+            indiv_lengths = batch["cu_seq_lens"].diff()
+            torch._assert_async(
+                ((indiv_lengths > 0) & (indiv_lengths <= self.max_position_embeddings)).all(),
+                "each packed document must be between 1 and max_position_embeddings long",
+            )
+        else:
+            seq_len = input_ids.shape[1]
+            if seq_len > self.max_position_embeddings:
+                raise ValueError("sequence length must be at most max_position_embeddings")
 
         if attention_mask.shape != input_ids.shape:
             raise ValueError("attention_mask must have the same shape as input_ids")
@@ -190,9 +205,13 @@ class BaseModel(nn.Module, ABC):
             `torch.Tensor`: Logits shaped `[batch, sequence, vocabulary]`.
 
         Raises:
-            `ValueError`: If IDs are not rank two, length is outside the configured
-                range, the attention mask shape differs from the IDs, or the batch is
-                packed and the model or its attention implementation does not support it.
+            `ValueError`: If IDs are not rank two or have no positions, an unpacked row is
+                longer than `max_position_embeddings`, the attention mask shape differs
+                from the IDs, or the batch is packed and the model or its attention
+                implementation does not support it.
+            `RuntimeError`: If a packed document is empty or longer than
+                `max_position_embeddings`. On CUDA, this is a device-side assert raised at
+                the next sync.
         """
         input_ids, attention_mask, position_ids, cu_seq_lens = self._check_batch(batch)
         return self._forward(input_ids, attention_mask, position_ids, cu_seq_lens=cu_seq_lens)

@@ -36,7 +36,6 @@ from flock.eval.tasks.perplexity import _docs_by_domain
 from flock.eval.tasks.suite import Suite
 from flock.hub.models import upload as hub_upload
 from flock.hub.models.files import write_training_state
-from flock.training import TokenChunkDataset
 from flock.training.core import trainer as trainer_module
 from flock.training.core.datasets.collators import LanceBatchCollator
 from flock.training.core.distributed import DistributedRuntime
@@ -116,7 +115,7 @@ def trainer_factory(
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
 
     def make(
-        dataset: list[dict[str, str]] | SafeLanceDataset | TokenChunkDataset | None = None,
+        dataset: list[dict[str, str]] | SafeLanceDataset | None = None,
         logging_steps: int = 1,
         num_workers: int = 1,
         prefetch_factor: int | None = 1,
@@ -2578,169 +2577,3 @@ def test_checkpoint_manager_preserves_step_listing_and_selects_by_save_time(
         "checkpoint-2",
     ]
     assert trainer.checkpoint_manager.latest_checkpoint() == trainer.output_dir / "checkpoint-1"
-
-
-def test_chunk_training_resumes_weights_targets_and_sampler(
-    trainer_factory: TrainerFactory,
-    tokenizer: TokenizersBackend,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source = tmp_path / "chunk-source.lance"
-    texts = ["a b c d " * 6, "b c d " * 5, "a b"]
-    lance.write_dataset(pa.table({"text": texts}), str(source))
-    chunks = TokenChunkDataset.prepare(
-        dataset=SafeLanceDataset(str(source), dataset_options={"version": 1}),
-        tokenizer=tokenizer,
-        input_column="text",
-        cache_dir=tmp_path / "tokens",
-        chunk_length=4,
-    )
-    reference, _, _ = trainer_factory(
-        dataset=chunks,
-        batch_size=8,
-        num_workers=0,
-        prefetch_factor=None,
-        output_dir=str(tmp_path / "reference"),
-    )
-    reference.train()
-    assert reference.total_steps == math.ceil(len(chunks) / 8)
-    assert int(reference.state.total_tokens) == sum(
-        len(ids) - 1 for ids in tokenizer(texts, truncation=False)["input_ids"]
-    )
-    interrupted, _, _ = trainer_factory(
-        dataset=chunks,
-        batch_size=8,
-        num_workers=0,
-        prefetch_factor=None,
-        output_dir=str(tmp_path / "interrupted"),
-        save_steps=1,
-    )
-    save = interrupted.checkpoint_manager.save_model
-
-    def save_and_interrupt(*args: Any, **kwargs: Any) -> None:
-        save(*args, **kwargs)
-        if int(interrupted.state.step) == 1:
-            raise KeyboardInterrupt("completed first chunk batch")
-
-    monkeypatch.setattr(interrupted.checkpoint_manager, "save_model", save_and_interrupt)
-    with pytest.raises(KeyboardInterrupt):
-        interrupted.train()
-    resumed, _, _ = trainer_factory(
-        dataset=TokenChunkDataset(cache_dir=tmp_path / "tokens", chunk_length=4),
-        batch_size=8,
-        num_workers=0,
-        prefetch_factor=None,
-        output_dir=str(interrupted.output_dir),
-    )
-    resumed.train(resume_from_checkpoint=True)
-    assert_nested_equal(resumed.model.state_dict(), reference.model.state_dict())
-    assert_nested_equal(resumed.state_dict(), reference.state_dict())
-    # Length alone cannot detect a changed context when both runs have the same batches.
-    changed, _, _ = trainer_factory(
-        dataset=TokenChunkDataset(cache_dir=tmp_path / "tokens", chunk_length=5),
-        batch_size=8,
-        num_workers=0,
-        prefetch_factor=None,
-        output_dir=str(tmp_path / "changed"),
-    )
-    with pytest.raises(ValueError, match="data"):
-        changed.validate_state_dict(resumed.state_dict())
-
-
-def test_chunk_cache_rejects_changed_special_token_policy(
-    trainer_factory: TrainerFactory,
-    tokenizer: TokenizersBackend,
-    tmp_path: Path,
-) -> None:
-    source = tmp_path / "special-source.lance"
-    lance.write_dataset(pa.table({"text": ["a [EOS]"]}), str(source))
-    chunks = TokenChunkDataset.prepare(
-        dataset=SafeLanceDataset(str(source), dataset_options={"version": 1}),
-        tokenizer=tokenizer,
-        input_column="text",
-        cache_dir=tmp_path / "original",
-        chunk_length=8,
-    )
-    reference, _, _ = trainer_factory(dataset=chunks)
-    checkpoint = reference.state_dict()
-    digest = chunks.manifest["tokenizer"]
-    tokenizer(["a", "a b c d"], padding=True, truncation=True, max_length=3)
-    assert TokenChunkDataset.tokenizer_fingerprint(tokenizer) == digest
-
-    tokenizer.split_special_tokens = True
-    with pytest.raises(ValueError, match="tokenizer"):
-        trainer_factory(dataset=chunks)
-    changed = TokenChunkDataset.prepare(
-        dataset=SafeLanceDataset(str(source), dataset_options={"version": 1}),
-        tokenizer=tokenizer,
-        input_column="text",
-        cache_dir=tmp_path / "changed",
-        chunk_length=8,
-    )
-    assert len(changed) == len(chunks)
-    assert changed[0]["_flock_chunk_ids"] != chunks[0]["_flock_chunk_ids"]
-    assert changed.fingerprint != chunks.fingerprint
-    resumed, _, _ = trainer_factory(dataset=changed)
-    with pytest.raises(ValueError, match="data"):
-        resumed.validate_state_dict(checkpoint)
-
-
-def test_packed_chunk_training_trains_every_target_once_and_resumes(
-    trainer_factory: TrainerFactory,
-    tokenizer: TokenizersBackend,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source = tmp_path / "packed-source.lance"
-    texts = ["a b c d a b c d a b [EOS]", "b c [EOS]", "d [EOS]", "a b [EOS]", "c d a [EOS]"]
-    lance.write_dataset(pa.table({"text": texts}), str(source))
-    chunks = TokenChunkDataset.prepare(
-        dataset=SafeLanceDataset(str(source), dataset_options={"version": 1}),
-        tokenizer=tokenizer,
-        input_column="text",
-        cache_dir=tmp_path / "tokens",
-        chunk_length=8,
-    )
-    packed = TokenChunkDataset(cache_dir=tmp_path / "tokens", chunk_length=8, packing=True)
-    assert len(packed) < len(chunks)
-    options: dict[str, Any] = {"batch_size": 2, "num_workers": 0, "prefetch_factor": None}
-    reference, _, _ = trainer_factory(
-        dataset=packed, output_dir=str(tmp_path / "reference"), **options
-    )
-    reference.train()
-    assert reference.total_steps == math.ceil(len(packed) / 2)
-    # Every original next-token target trains once, and padding adds none.
-    assert int(reference.state.total_tokens) == sum(
-        len(ids) - 1 for ids in tokenizer(texts, truncation=False)["input_ids"]
-    )
-
-    interrupted, _, _ = trainer_factory(
-        dataset=packed, output_dir=str(tmp_path / "interrupted"), save_steps=1, **options
-    )
-    save = interrupted.checkpoint_manager.save_model
-
-    def save_and_interrupt(*args: Any, **kwargs: Any) -> None:
-        save(*args, **kwargs)
-        if int(interrupted.state.step) == 1:
-            raise KeyboardInterrupt("completed first packed batch")
-
-    monkeypatch.setattr(interrupted.checkpoint_manager, "save_model", save_and_interrupt)
-    with pytest.raises(KeyboardInterrupt):
-        interrupted.train()
-    # Reopening the cache packs the same rows, so the resumed sampler replays the same suffix.
-    resumed, _, _ = trainer_factory(
-        dataset=TokenChunkDataset(cache_dir=tmp_path / "tokens", chunk_length=8, packing=True),
-        output_dir=str(interrupted.output_dir),
-        **options,
-    )
-    resumed.train(resume_from_checkpoint=True)
-    assert_nested_equal(resumed.model.state_dict(), reference.model.state_dict())
-    assert_nested_equal(resumed.state_dict(), reference.state_dict())
-
-    # Packed rows are different data, so a packed checkpoint must not resume unpacked.
-    unpacked, _, _ = trainer_factory(
-        dataset=chunks, output_dir=str(tmp_path / "unpacked"), **options
-    )
-    with pytest.raises(ValueError, match="data"):
-        unpacked.validate_state_dict(resumed.state_dict())

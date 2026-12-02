@@ -167,7 +167,7 @@ class TrainerCheckpoint(PydanticBaseModel):
         if info.context is not None:
             if self.config != info.context["config"]:
                 raise ValueError(
-                    "Checkpoint dataset size, chunk cache, batch size, seed, input column or world size changed"
+                    "Checkpoint dataset size, batch size, seed, input column or world size changed"
                 )
             if schedule.total_steps != info.context["total_steps"]:
                 raise ValueError(

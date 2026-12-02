@@ -147,92 +147,31 @@ when either the input or target position is padding. Loss is summed cross-entrop
 over valid targets divided by their count; an all-ignored batch has zero loss.
 Supply text that produces at least two tokens per row for useful training.
 
-## Keep long documents as chunks
+## Pack documents into one row[[pack-sequences]]
 
-Prepare a local token cache before constructing the model or trainer. The cache keeps
-source columns and tokenizes each document once without truncation. Your tokenizer's
-special-token policy applies once per document; no BOS or EOS is inserted at chunk
-boundaries. Configure the tokenizer to add EOS at document ends if your corpus needs it.
+`TrainerConfig.pack_sequences` defaults to `True`. Each batch then becomes one row with
+no padding: the collator tokenizes and truncates the rows as for a padded batch, then
+removes the padding and lays the documents end to end. `batch_size` still counts dataset
+rows, so the number of positions in an update follows the documents' lengths.
 
-```python
-from flock.training import TokenChunkDataset
-
-chunks = TokenChunkDataset.prepare(
-    dataset=dataset,
-    tokenizer=tokenizer,
-    input_column="text",
-    cache_dir=".training-cache/documents",
-    chunk_length=4096,
-)
-trainer = Trainer(config=config, model=model, tokenizer=tokenizer, dataset=chunks)
-```
-
-Here `batch_size=8` means eight chunks per rank per update. The sampler shuffles chunks independently,
-including chunks from the same document. The schedule counts chunk batches, so
-retaining long documents increases the number of updates in a complete pass.
-Choose the learning-rate schedule for that new count.
-
-Each item holds at most 4096 token IDs, yielding at most 4095 next-token targets.
-Adjacent chunks overlap by one context token. Every original next-token target appears
-exactly once, including a final tail with only one target. Documents with fewer than two
-tokens produce no items. Short documents remain separate unless you
-[pack them](#pack-chunks).
-Apply document exclusions and deduplication before preparing the cache. Each chunk
-keeps its document metadata and adds its document index and chunk index.
-
-Keep this cache private like its source: it contains the source text and tokens.
-Preparation refuses an existing path. Reopen the completed cache to resume, or use a
-different chunk length without tokenizing again:
-
-```python
-chunks = TokenChunkDataset(cache_dir=".training-cache/documents", chunk_length=4096)
-```
-
-The cache pins its first Lance version. Do not modify it. Resume checks its source URI
-and version, tokenizer rules, chunk length and packing in addition to the normal sampler
-settings. Changing any of those requires a fresh training run. The trainer also checks
-the cache's text column and tokenizer against the supplied configuration. Chunk length
-must not exceed the tokenizer's model limit.
-
-### Pack short documents into rows[[pack-chunks]]
-
-Without packing, each chunk takes its own row, and a batch pads every row to its longest
-chunk. Short documents then leave most positions as padding. Pass `packing=True` to put
-several chunks in one row:
-
-```python
-chunks = TokenChunkDataset(cache_dir=".training-cache/documents", chunk_length=4096, packing=True)
-```
-
-When you open the cache, it groups the chunks into rows of `chunk_length - 1` positions
-with best-fit decreasing: chunks go in by decreasing size, each into the row with the
-least space that still fits it. A chunk of N token IDs takes N - 1 positions, so the
-longest chunk fills a row on its own. Packing never splits a chunk. Each item is then a
-row: `len(chunks)` counts rows, and `batch_size` counts rows per rank per update.
-
-Each chunk in a row is its own document:
+Each document in the row stays separate:
 
 - **Targets** shift within the document, so a document's last token never predicts the
   next document's first token.
 - **Positions** restart at zero in each document.
-- **Attention** stays inside each document. The collator builds the document boundaries
-  on the CPU and passes them as `Batch["cu_seq_lens"]`, so the forward never waits on
-  the GPU to find them.
-- **Padding** fills the end of a row after its last document and has no targets. The
-  collator pads each batch to its longest row.
+- **Attention** stays inside each document. The collator passes the document boundaries
+  as `Batch["cu_seq_lens"]`, built on the CPU, so the forward never waits on the GPU to
+  find them.
 
-Packed batches need a model that keeps attention inside documents. `Olmo2` and `Llama32`
-support them with `sdpa`, `flash_attention_3` and `flash_attention_4`. FlashAttention passes the
-boundaries to its variable-length kernel and skips attention across documents. SDPA
-builds a dense mask with one block per document. `HFCompatibleModel` refuses packed
-batches, because `transformers` would see only the padding mask and attend across
-documents.
+Documents with fewer than two tokens have no targets and are left out. Packing doesn't
+keep the tail of a long document: rows are truncated to the tokenizer's limit first.
 
-Packing depends only on the cache and the chunk length, so reopening the cache gives the
-same rows and resume replays the same batches. The sampler still shuffles the rows.
-Resume a packed run with `packing=True`: packing changes the data the checkpoint
-records. Packing runs once in each process that opens the dataset, before training
-starts.
+Packing needs a model whose attention reads the boundaries without a dense mask, so use
+`flash_attention_3` or `flash_attention_4`. Building a `Trainer` with
+`pack_sequences=True` for a model running `sdpa` raises an error, because SDPA would build
+a mask over the whole packed row and attend over all of it, which costs more than padding.
+`HFCompatibleModel` refuses packed batches, because `transformers` would see only the
+padding mask and attend across documents. For either, set `pack_sequences=False`.
 
 ## Launch distributed training
 
@@ -441,7 +380,7 @@ the architecture. `repo` can also be a local folder.
 - **Attention** uses `attn_implementation`, which defaults to `"sdpa"`.
   `"flash_attention_2"` works when it's installed. The setting is part of the config,
   so a resumed checkpoint keeps it.
-- **[Packed batches](#pack-chunks)** are refused, because `transformers` would see only
+- **[Packed batches](#pack-sequences)** are refused, because `transformers` would see only
   the padding mask and attend across documents.
 
 To build one from a config you already have, pass an `HFCompatibleConfig`:
@@ -576,7 +515,7 @@ page apply to OLMo 2 only: `HFCompatibleConfig.attn_implementation` names a
 Pass a `[batch, sequence]` padding mask in `Batch["attention_mask"]`, with True/1
 for real tokens, and each input's position in `Batch["position_ids"]`. Positions count
 from the row's first real token, or restart at zero in each document of a
-[packed batch](#pack-chunks), which also carries `Batch["cu_seq_lens"]`. The collator
+[packed batch](#pack-sequences), which also carries `Batch["cu_seq_lens"]`. The collator
 builds all of them. OLMo 2 handles causality and prepares the backend's mask for you.
 
 ### Use FlashAttention-3 or FlashAttention-4
@@ -603,13 +542,12 @@ config = replace(OLMO2_1B_CONFIG, attn_implementation="flash_attention_4")
 - **Padded batches** reuse one `VarlenMetadata`, built once per forward, and each
   layer packs the real tokens into one `varlen_attn` call. Unpadded batches use one
   batched SDPA call per layer.
-- **[Packed batches](#pack-chunks)** reuse one `VarlenMetadata` built from
+- **[Packed batches](#pack-sequences)** reuse one `VarlenMetadata` built from
   `Batch["cu_seq_lens"]`. Their documents cover every position, so each layer reshapes
   the batch instead of gathering real tokens, then makes one `varlen_attn` call.
 
 An unsupported GPU or input raises an error; there is no fallback. In a padded batch,
-outputs at padding positions are zero, so final logits there can differ from SDPA. In a
-packed batch, each row's padding is its own document, so both backends attend within it.
+outputs at padding positions are zero, so final logits there can differ from SDPA.
 Compare real-token outputs; the trainer's collator already excludes padding from the loss.
 
 Activating FA3 or FA4 replaces PyTorch's Flash backend for the whole process, so
@@ -637,7 +575,7 @@ causal restriction.
 
 A preparer takes a boolean 2D `padding_mask` (or `None`) and keyword-only
 `is_causal`, and returns the metadata its attention function reads. To accept
-[packed batches](#pack-chunks), also pass `packed_preparer` to `register`. It takes the
+[packed batches](#pack-sequences), also pass `packed_preparer` to `register`. It takes the
 int32 `cu_seq_lens` and keyword-only `batch_size`, `seq_len` and `is_causal`, and
 returns the same kind of metadata. A packed batch on a backend without one raises an
 error. The model calls one of the two once per forward, depending on whether the batch

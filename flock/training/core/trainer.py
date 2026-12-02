@@ -27,9 +27,8 @@ from flock.eval.tasks import SUITES, TASKS
 from flock.eval.tasks.suite import by_name
 from flock.training.core.checkpoint import CheckpointManager
 from flock.training.core.compilation import compile_if_enabled
-from flock.training.core.datasets.chunks import TokenChunkDataset
 from flock.training.core.datasets.collators import LanceBatchCollator
-from flock.training.core.datasets.samplers import ResumableBatchDataSampler
+from flock.training.core.datasets.samplers import BasicBatchSampler
 from flock.training.core.datasets.utils import Batch
 from flock.training.core.distributed import DistributedRuntime, master_broadcast, master_only
 from flock.training.core.lr_scheduler import LRSchedulerConfig, StepLRScheduler
@@ -50,13 +49,17 @@ class TrainerConfig(PydanticBaseModel):
             Name used for the default checkpoint directory and evaluation labels.
             This is not passed to `wandb.init` as the tracking run's name.
         input_column (`str`): Text column read from each Lance row.
-        batch_size (`int`): Positive number of dataset items per rank per optimizer update; chunks when using a token cache, or rows when it packs them.
+        batch_size (`int`): Positive number of dataset rows per rank per optimizer update.
         ddp_bucket_cap_mb (`int`, *optional*, defaults to `256`): Positive gradient bucket capacity in MiB for DDP.
         max_steps (`int`, *optional*):
             Positive cap on optimizer updates. The run ends at the cap, or at the end of
             the pass if that comes first. Fractional schedule times are fractions of the
             capped run; a schedule whose update counts exceed it is rejected when the
             trainer is built.
+        pack_sequences (`bool`, *optional*, defaults to `True`): Lay each batch's
+            documents end to end in one row instead of padding them, with attention
+            kept inside each document. Needs a varlen attention implementation such as
+            `flash_attention_3`; models running `sdpa` must set it to `False`.
         optimizer_config (`OptimizerConfig`):
             Optimizer settings. Only `AdamWConfig` is currently implemented.
         lr_scheduler_config (`LRSchedulerConfig`): Learning-rate timeframes and interpolation.
@@ -121,6 +124,7 @@ class TrainerConfig(PydanticBaseModel):
     batch_size: int = Field(gt=0)
     ddp_bucket_cap_mb: int = Field(default=256, gt=0)
     max_steps: int | None = Field(default=None, gt=0)
+    pack_sequences: bool = Field(default=True)
 
     optimizer_config: OptimizerConfig
     lr_scheduler_config: LRSchedulerConfig
@@ -189,7 +193,7 @@ class Trainer:
         tokenizer (`TokenizersBackend`):
             Tokenizer configured with a padding token, padding side and maximum
             length. The collator applies padding, truncation and target shifting.
-        dataset (`SafeLanceDataset` or `TokenChunkDataset`): Finite, indexable text rows, cached token chunks or packed rows of chunks.
+        dataset (`SafeLanceDataset`): Finite, indexable text rows.
         runtime ([`training.core.distributed.DistributedRuntime`] or `None`, *optional*):
             Distributed runtime. If `None`, detect ranks and device from the environment.
             For multiple ranks, initialize the process group with `distributed_run()`
@@ -197,7 +201,8 @@ class Trainer:
 
     Raises:
         `NotImplementedError`: If the optimizer configuration selects Muon.
-        `ValueError`: If the learning-rate schedule does not fit the planned updates.
+        `ValueError`: If the learning-rate schedule does not fit the planned updates,
+            or `pack_sequences` is set for a model running SDPA attention.
 
     There is no gradient accumulation or automatic dtype
     conversion. Use a main-module guard when starting spawned loader workers.
@@ -209,18 +214,17 @@ class Trainer:
         config: TrainerConfig,
         model: BaseModel,
         tokenizer: TokenizersBackend,
-        dataset: SafeLanceDataset | TokenChunkDataset,
+        dataset: SafeLanceDataset,
         runtime: DistributedRuntime | None = None,
     ) -> None:
         """Initialize tracking, device placement, optimization and checkpoint storage."""
-        if isinstance(dataset, TokenChunkDataset):
-            if dataset.chunk_length > tokenizer.model_max_length:
-                raise ValueError("chunk_length exceeds tokenizer model_max_length")
-            if dataset.manifest["input_column"] != config.input_column:
-                raise ValueError("Chunk cache input column does not match Trainer config")
-            digest = TokenChunkDataset.tokenizer_fingerprint(tokenizer)
-            if dataset.manifest["tokenizer"] != digest:
-                raise ValueError("Chunk cache tokenizer does not match Trainer tokenizer")
+        # SDPA turns a packed row into a dense [length, length] mask and attends over all
+        # of it, which costs more than padding the batch.
+        if config.pack_sequences and getattr(model.config, "attn_implementation", None) == "sdpa":
+            raise ValueError(
+                "pack_sequences needs a varlen attention implementation such as "
+                "flash_attention_3; with sdpa, set pack_sequences=False"
+            )
         self.run_name = config.run_name
         self.seed = config.seed
 
@@ -258,6 +262,7 @@ class Trainer:
         self.dataset = dataset
         self.ds_input_column = config.input_column
         self.batch_size = config.batch_size
+        self.pack_sequences = config.pack_sequences
 
         self.dataloader_prefetch_factor = config.dataloader_prefetch_factor
         self.dataloader_num_workers = config.dataloader_num_workers
@@ -347,11 +352,9 @@ class Trainer:
     def _get_training_dataloader(self, skip_batches: int = 0) -> DataLoader:
         """Build a seeded, resumable loader with spawned workers and CUDA pinning."""
         collator = LanceBatchCollator(
-            self.tokenizer,
-            self.ds_input_column,
-            token_chunks=isinstance(self.dataset, TokenChunkDataset),
+            self.tokenizer, self.ds_input_column, pack_sequences=self.pack_sequences
         )
-        sampler = ResumableBatchDataSampler(
+        sampler = BasicBatchSampler(
             batch_size=self.batch_size,
             dataset_size=len(self.dataset),
             shuffle=True,
@@ -450,8 +453,13 @@ class Trainer:
         update_start = fetch_start = perf_counter()
         for step, batch in enumerate(dataloader, start=start_step + 1):
             data_wait = perf_counter() - fetch_start
-            padded_tokens = batch["input_ids"].numel()
-            flops = self.flops_per_token(batch["input_ids"].shape[1]) * padded_tokens
+            rows, width = batch["input_ids"].shape
+            padded_tokens = rows * width
+            # Attention spans one document of a packed row, or one whole padded row.
+            spans = (
+                batch["cu_seq_lens"].diff().tolist() if "cu_seq_lens" in batch else [width] * rows
+            )
+            flops = sum(self.flops_per_token(span) * span for span in spans)
             # Mark the step begin for CUDA Graphs if torch.compile is enabled.
             if self.torch_compile:
                 torch.compiler.cudagraph_mark_step_begin()
@@ -749,11 +757,6 @@ class Trainer:
                 }
             },
             "config": {
-                "chunk_fingerprint": (
-                    self.dataset.fingerprint
-                    if isinstance(self.dataset, TokenChunkDataset)
-                    else None
-                ),
                 "dataset_size": len(self.dataset),
                 "batch_size": self.batch_size,
                 "seed": self.seed,
@@ -782,11 +785,6 @@ class Trainer:
             state,
             context={
                 "config": {
-                    "chunk_fingerprint": (
-                        self.dataset.fingerprint
-                        if isinstance(self.dataset, TokenChunkDataset)
-                        else None
-                    ),
                     "dataset_size": len(self.dataset),
                     "batch_size": self.batch_size,
                     "seed": self.seed,

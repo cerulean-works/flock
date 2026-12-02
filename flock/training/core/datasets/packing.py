@@ -1,4 +1,4 @@
-import numpy as np
+from itertools import accumulate
 
 
 class _OpenSpaces:
@@ -38,7 +38,7 @@ class _OpenSpaces:
         return position + 1 if position < self.capacity else None
 
 
-def _best_fit_decreasing(sizes: np.ndarray, *, capacity: int) -> tuple[np.ndarray, np.ndarray]:
+def best_fit_decreasing(sizes: list[int], *, capacity: int) -> tuple[list[int], list[int]]:
     """Pack items into rows of `capacity` with best-fit decreasing, deterministically.
 
     Items go in decreasing size, ties by index, each into the open row with the
@@ -46,15 +46,16 @@ def _best_fit_decreasing(sizes: np.ndarray, *, capacity: int) -> tuple[np.ndarra
     OBFD and TRL's `bfd`: no item is split across rows, and rows have little padding.
 
     Returns:
-        `tuple[numpy.ndarray, numpy.ndarray]`: Row offsets, starting at 0, into the
+        `tuple[list[int], list[int]]`: Row offsets, starting at 0, into the
         item indices of every row, concatenated in row order.
     """
     rows: list[list[int]] = []
     spaces = _OpenSpaces(capacity)
+
     # Rows that are still open, by their remaining space.
     open_rows: list[list[int]] = [[] for _ in range(capacity + 1)]
-    for item in np.argsort(-sizes, kind="stable").tolist():
-        size = int(sizes[item])
+    for item in sorted(range(len(sizes)), key=lambda item: -sizes[item]):
+        size = sizes[item]
         space = spaces.smallest_at_least(size) if size < capacity else None
         if space is None:
             row, remaining = len(rows), capacity - size
@@ -66,7 +67,5 @@ def _best_fit_decreasing(sizes: np.ndarray, *, capacity: int) -> tuple[np.ndarra
         if remaining:
             open_rows[remaining].append(row)
             spaces.add(remaining, 1)
-    offsets = np.zeros(len(rows) + 1, dtype=np.int64)
-    np.cumsum([len(row) for row in rows], out=offsets[1:])
-    items = np.fromiter((item for row in rows for item in row), dtype=np.int64, count=len(sizes))
-    return offsets, items
+    offsets = list(accumulate((len(row) for row in rows), initial=0))
+    return offsets, [item for row in rows for item in row]

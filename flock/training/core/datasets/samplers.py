@@ -5,7 +5,7 @@ import torch
 from torch.utils.data import Sampler
 
 
-class ResumableBatchDataSampler(Sampler[list[int]]):
+class BasicBatchSampler(Sampler[list[int]]):
     """Yield deterministic index batches while skipping a saved batch prefix.
 
     Each iteration reconstructs the same permutation with a private generator.

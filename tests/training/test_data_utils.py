@@ -7,7 +7,7 @@ import torch
 
 from flock.training.core.datasets import utils as data_utils
 from flock.training.core.datasets.collators import LanceBatchCollator
-from flock.training.core.datasets.samplers import ResumableBatchDataSampler
+from flock.training.core.datasets.samplers import BasicBatchSampler
 from flock.training.core.datasets.utils import DatasetConfig
 
 if TYPE_CHECKING:
@@ -97,7 +97,7 @@ def test_sampler_keeps_complete_batches_and_handles_rank_tails(
     expected: list[list[list[int]]],
 ) -> None:
     for rank in range(world_size):
-        sampler = ResumableBatchDataSampler(
+        sampler = BasicBatchSampler(
             batch_size=2,
             dataset_size=dataset_size,
             shuffle=False,
@@ -117,7 +117,7 @@ def test_sampler_shards_one_permutation_and_resumes_each_rank(
     rng_state = torch.get_rng_state().clone()
     batches = []
     for rank in range(3):
-        sampler = ResumableBatchDataSampler(
+        sampler = BasicBatchSampler(
             batch_size=2,
             dataset_size=13,
             shuffle=shuffle,
@@ -214,8 +214,8 @@ def test_dataset_factory_propagates_process_setup_failure(monkeypatch: pytest.Mo
 def test_sampler_cap_keeps_the_seeded_order(
     skip_batches: int, max_batches: int | None, expected: list[int]
 ) -> None:
-    full = list(ResumableBatchDataSampler(batch_size=2, dataset_size=5))
-    sampler = ResumableBatchDataSampler(
+    full = list(BasicBatchSampler(batch_size=2, dataset_size=5))
+    sampler = BasicBatchSampler(
         batch_size=2, dataset_size=5, batch_cursor=skip_batches, max_batches=max_batches
     )
     assert len(sampler) == (3 if max_batches is None else min(3, max_batches))

@@ -36,9 +36,10 @@ evaluation task names. With zero workers, set `dataloader_prefetch_factor=None`.
 |---|---|---|
 | `run_name` | Required | Default checkpoint folder name and evaluation label. Does not set the W&B run name. |
 | `input_column` | Required | Text column in each dataset row. |
-| `batch_size` | Required | Positive rows or cached chunks per rank per optimizer update. |
+| `batch_size` | Required | Positive dataset rows per rank per optimizer update. |
 | `ddp_bucket_cap_mb` | `256` | Positive gradient bucket capacity in MiB for distributed training. See [measured caps by model size and optimizer](trainer#choose-a-ddp-gradient-bucket-size). |
 | `max_steps` | `None` | Positive cap on optimizer updates; schedules plan over the capped run. `None` trains the full pass. |
+| `pack_sequences` | `True` | Lay each batch's documents end to end in one row instead of padding them. Needs `flash_attention_3` or `flash_attention_4`; see [packing](trainer#pack-sequences). |
 | `optimizer_config` | Required | `AdamWConfig` for AdamW or `MuonConfig` for Muon with a companion optimizer. |
 | `lr_scheduler_config` | Required | `LRSchedulerConfig` containing learning-rate segments. |
 | `wandb_project` | Required | Tracking project started during construction on rank zero. |
@@ -149,7 +150,7 @@ The batch, collator and sampler live in `flock.training.core.datasets`.
 
 [[autodoc]] training.core.datasets.collators.LanceBatchCollator
 
-[[autodoc]] training.core.datasets.samplers.ResumableBatchDataSampler
+[[autodoc]] training.core.datasets.samplers.BasicBatchSampler
 
 ## Models
 
@@ -260,8 +261,3 @@ through the Hub requires a supported Flock model and frozen config dataclass.
     - load_checkpoint
     - checkpoints
     - latest_checkpoint
-
-## Token chunks
-
-[[autodoc]] training.TokenChunkDataset
-    - prepare
