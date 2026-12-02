@@ -334,6 +334,7 @@
 </svelte:head>
 
 <RunView
+	chartUI={data.chartUI}
 	title={group.name}
 	initialView={evalGroup ? 'table' : 'visualize'}
 	evalPreset

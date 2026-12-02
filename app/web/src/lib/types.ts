@@ -1301,7 +1301,12 @@ export interface RunInfo {
 }
 
 /** One page of runs. Live updates mutate it in place (see #lib/data/live.ts). */
+export type WorkspaceLayout = 'table' | 'charts' | 'evals' | 'group';
+
 export interface RunPage {
+	/** A projected page holds the schema plus only those cells already requested. */
+	layout?: WorkspaceLayout;
+	systemPoints?: number;
 	query: RunQuery;
 	/** Runs matching the page's search and filters: all of the project's without them. */
 	total: number;

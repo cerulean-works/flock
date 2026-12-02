@@ -11,8 +11,7 @@ import {
 	TABLE_H,
 	TABLE_W
 } from '#lib/widths.ts';
-import { cookieView, VIEW_COOKIE } from '#lib/workspace/project-view.svelte.ts';
-import { cookieSize, SIZE_COOKIE } from '#lib/workspace/url.ts';
+import { workspacePreferences } from '#lib/server/snapshot.ts';
 import type { LayoutServerLoad } from './$types';
 
 async function listProjects(org: string) {
@@ -128,10 +127,7 @@ export const load: LayoutServerLoad = async ({ params, cookies, locals }) => {
 			stacked: cookies.get(STACKED_COOKIE) === '1',
 			tableH: readWidth(TABLE_H, cookies.get(TABLE_H.cookie)),
 			assistantW: readWidth(ASSISTANT_W, cookies.get(ASSISTANT_W.cookie)),
-			/** The view projects open in, the one last picked: in a cookie for the same reason. */
-			projectView: cookieView(cookies.get(VIEW_COOKIE)),
-			/** Runs per page, the size last picked on any project: in a cookie for the same reason. */
-			pageSize: cookieSize(cookies.get(SIZE_COOKIE))
+			...workspacePreferences({ cookies })
 		}
 	};
 };

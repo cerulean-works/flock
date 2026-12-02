@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Series } from '#lib/chart/series.ts';
 import { base64ToBytes } from '#lib/utils.ts';
+import { loadColumns, releasePageReads, rememberCell } from './page-reads.ts';
 import { mergeCurves } from './pending.ts';
 import { decodeWorkspace, metricSections } from './snapshot.ts';
 
@@ -497,6 +498,44 @@ describe('curves read after the page (D238, D239)', () => {
 		{ id: 'a', name: 'run-a', state: 'running', ordinal: 2, lines: 3, system_lines: 0 },
 		{ id: 'b', name: 'run-b', state: 'finished', ordinal: 1, lines: 3, system_lines: 0 }
 	];
+
+	it('loads missing literal columns once, aligns rows by ID and preserves concurrent live values', async () => {
+		const data = decodeWorkspace(
+			encode({
+				runs: RUNS,
+				columns: [{ key: 'config.x[1]', kind: 'num' }],
+				metrics: [],
+				series: [],
+				numeric: {},
+				text: {},
+				extra: { layout: 'table' }
+			}),
+			QUERY
+		);
+		let resolve!: (r: Response) => void;
+		let count = 0;
+		const fetchFn: typeof fetch = async (url, init) => {
+			count++;
+			expect(String(url)).toMatch(/\/groups\/42\/runs\/query$/);
+			expect(JSON.parse(String(init?.body))).toMatchObject({
+				literal_columns: true,
+				columns: ['config.x[1]'],
+				filter: { name: { $in: ['a', 'b'] } }
+			});
+			return new Promise<Response>((done) => {
+				resolve = done;
+			});
+		};
+		const a = loadColumns(fetchFn, data, [0], 42);
+		const b = loadColumns(fetchFn, data, [0], 42);
+		rememberCell(data.page, 0, 0, 12);
+		resolve(Response.json({ ids: ['b', 'a'], data: { 'config.x[1]': [3, 4] } }));
+		await Promise.all([a, b]);
+		await loadColumns(fetchFn, data, [0], 42);
+		expect(count).toBe(1);
+		expect(Array.from(data.page.num[0]!)).toEqual([12, 3]);
+		releasePageReads(data.page);
+	});
 	const AXES = { keys: ['_runtime'], system: [], curves: [] as ([number[], number[]] | null)[] };
 	// The page as rendered: a's curves only; b's are pending, and only b logs `extra`.
 	const partial = () =>

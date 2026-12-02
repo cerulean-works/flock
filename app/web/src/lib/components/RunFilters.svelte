@@ -262,8 +262,13 @@
 		known.filter((c) => columnFilterKind(c.key, c.kind) === 'values').map((c) => c.key)
 	);
 	const counted = $derived(
-		open && page.params.entity && page.params.project
-			? runValues(page.params.entity, page.params.project, listed, ws?.group)
+		open && field && page.params.entity && page.params.project
+			? runValues(
+					page.params.entity,
+					page.params.project,
+					listed.includes(field) ? [field] : [],
+					ws?.group
+				)
 			: {}
 	);
 	const fieldProps = (key: string) =>
@@ -287,7 +292,12 @@
 			columns: () => known.map((c) => ({ key: c.key, label: fieldName(c), kind: c.kind })),
 			props: (key) => {
 				const c = known.find((k) => k.key === key) ?? { key };
-				const values = runValues(w.meta.entity, w.meta.project, listed, w.group);
+				const values = runValues(
+					w.meta.entity,
+					w.meta.project,
+					listed.includes(key) ? [key] : [],
+					w.group
+				);
 				return columnFilterProps(c, fieldName(c), applied, values, people, me, show);
 			},
 			active: () => applied.length > 0,

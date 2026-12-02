@@ -136,6 +136,10 @@ class History:
             return np.full(len(rows), np.nan)
         if int(xs.rows[-1]) == xs.n - 1 and int(rows[-1]) < xs.n:
             return xs.vals[rows]  # dense x (``_step``, ``_runtime``, ...): row == position
+        if xs.rows[0] > 0:
+            pos = np.searchsorted(xs.rows, rows)
+            pos = np.minimum(pos, xs.n - 1)
+            return np.where(xs.rows[pos] == rows, xs.vals[pos], np.nan)
         # Chunks can be newer than the run metadata read before them, and the axis may
         # extend past this metric's last row. Include both series when sizing the lookup.
         dense = np.full(max(self.n_rows, int(xs.rows[-1]) + 1, int(rows[-1]) + 1), np.nan)

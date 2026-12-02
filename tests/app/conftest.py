@@ -250,6 +250,8 @@ class Client:
         # System slots only when their curves were sent (D241).
         sent_system = header["system_metrics"] if header.get("system_curves", True) else []
         runs, metrics = header["runs"], header["metrics"] + sent_system
+        if header.get("layout"):
+            metrics = []
         n_logged = len(header["metrics"])
         n_num = len(header["numeric"]) * len(runs)
         num = np.frombuffer(body, "<f8", n_num, pos).reshape(len(header["numeric"]), len(runs))
@@ -269,7 +271,7 @@ class Client:
         pos += (header["step_x_len"] + header["y_len"] + header["sys_x_len"]) % 2 * 4
         # Per run, its x-axis mappings: knots (x, y) of each axis against _step, then of each
         # system axis against _runtime.
-        axes = header["axes"] + header["system_axes"]
+        axes = [] if header.get("layout") else header["axes"] + header["system_axes"]
         axis_meta = np.frombuffer(body, "<f8", len(runs) * len(axes) * 2, pos).reshape(-1, 2)
         pos += axis_meta.size * 8
         axis_values = np.frombuffer(body, "<f8", header["axes_len"], pos)
@@ -434,15 +436,20 @@ class Postgres:
         asyncio.run(run())
 
     def prepare_template(self) -> None:
-        self._admin(f"DROP DATABASE IF EXISTS {self.template}", f"CREATE DATABASE {self.template}")
+        # The Timescale image installs its extension in template1. Its scheduler would
+        # connect to our migrated template and race CREATE DATABASE copying it.
+        self._admin(
+            f"DROP DATABASE IF EXISTS {self.template}",
+            f"CREATE DATABASE {self.template} TEMPLATE template0",
+        )
         self.created.append(self.template)
         asyncio.run(Migrations().apply(self.url(self.template)))
 
     def create(self, migrated: bool = True) -> str:
         """A new empty database (migrated: cloned from the migrated template); returns its URL."""
         name = f"flock_test_{os.getpid()}_{next(self._counter)}"
-        template = f" TEMPLATE {self.template}" if migrated else ""
-        self._admin(f"CREATE DATABASE {name}{template}")
+        template = self.template if migrated else "template0"
+        self._admin(f"CREATE DATABASE {name} TEMPLATE {template}")
         self.created.append(name)
         return self.url(name)
 
@@ -946,11 +953,18 @@ def events(request: pytest.FixtureRequest) -> Iterator[Callable[..., EventStream
     streams: list[EventStream] = []
 
     def open_stream(
-        project: str, runs: str, system: bool = False, client: Client | None = None
+        project: str,
+        runs: str,
+        system: bool = False,
+        client: Client | None = None,
+        history: bool = True,
     ) -> EventStream:
         client = client or request.getfixturevalue("api")
         path = f"/api/v1/projects/flock/{project}/stream?runs={runs}"
-        stream = EventStream(client, path + ("&system=true" if system else ""))
+        stream = EventStream(
+            client,
+            path + ("&system=true" if system else "") + ("" if history else "&history=false"),
+        )
         assert stream.resp.status == 200
         assert (stream.resp.getheader("content-type") or "").startswith("text/event-stream")
         streams.append(stream)

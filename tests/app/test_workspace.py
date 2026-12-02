@@ -689,3 +689,54 @@ def test_wandb_sdk_points_reach_a_dashboard_stream(
         if proc.poll() is None:
             proc.kill()
     assert api.workspace("live")["runs"][0]["state"] == "finished"
+
+
+def test_projected_workspace_keeps_schema_and_reads_selected_curves(api: Client) -> None:
+    api.create_run("p", "r", config={f"param{i:02}": i for i in range(40)})
+    rows = history_rows(240, loss=lambda s: s % 23, other=lambda s: -s)
+    api.stream(
+        "p",
+        "r",
+        rows,
+        summary={"suites/benchmark": 0.9},
+        events=system_samples(32, {"system.cpu": float, "system.ram": float}),
+    )
+    full = api.workspace(max_points=32)
+    for layout in ("table", "charts", "evals"):
+        snap = api.workspace(layout=layout, max_points=32)
+        assert snap["runs"][0]["id"] == "r"
+        assert snap["columns"] == full["columns"]
+        assert "config.param39" not in snap["cells"]
+        assert snap["curves"] == {} and snap["mappings"] == {}
+        assert snap["metrics"] == (full["metrics"] if layout == "charts" else [])
+        assert ("summary.suites/benchmark" in snap["cells"]) == (layout == "evals")
+    selected = api.workspace(path="workspace/curves", runs="r", keys="loss", points=32)
+    assert selected["metrics"] == ["loss"]
+    assert selected["curves"]["r", "loss"] == full["curves"]["r", "loss"]
+    assert selected["envelopes"]["r", "loss"] == full["envelopes"]["r", "loss"]
+    assert selected["mappings"] == full["mappings"]
+    catalog = api.workspace(layout="charts", system=True, max_points=32)
+    assert "system.cpu" in catalog["system_metrics"]
+    system = api.workspace(
+        path="workspace/curves",
+        runs="r",
+        keys="system.cpu",
+        system=True,
+        history=False,
+        system_points=32,
+    )
+    assert system["system_metrics"] == ["system.cpu"] and system["metrics"] == []
+    full_system = api.workspace(system=True, max_points=32)
+    assert system["curves"]["r", "system.cpu"] == full_system["curves"]["r", "system.cpu"]
+
+
+def test_table_stream_keeps_run_events_without_metric_replay(
+    api: Client, events: Callable[..., EventStream]
+) -> None:
+    api.create_run("p", "active")
+    api.stream("p", "active", history_rows(2, loss=lambda s: 4 - s))
+    stream = events("p", runs="active:0:0", history=False)
+    assert stream.next()[0] == "hello"
+    api.stream("p", "active", history_rows(2, loss=lambda s: s), offset=2, summary={"loss": 1})
+    kind, body = stream.next()
+    assert kind == "run" and body["summary"]["summary.loss"] == 1

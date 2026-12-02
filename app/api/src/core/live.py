@@ -64,13 +64,20 @@ async def publish(conn: asyncpg.Connection, messages: Sequence[str]) -> None:
 class Subscriber:
     """One dashboard connection: the runs it shows and a bounded queue of encoded events."""
 
-    __slots__ = ("closed", "outsider", "queue", "runs", "system")
+    __slots__ = ("closed", "history", "outsider", "queue", "runs", "system")
 
     # Events a subscriber may fall behind by before it is disconnected (and reconnects).
     QUEUE_SIZE = 512
 
-    def __init__(self, runs: Iterable[str], system: bool = False, outsider: bool = False) -> None:
+    def __init__(
+        self,
+        runs: Iterable[str],
+        system: bool = False,
+        outsider: bool = False,
+        history: bool = True,
+    ) -> None:
         self.runs = frozenset(runs)
+        self.history = history
         self.system = system  # also wants system metric samples
         self.outsider = outsider  # reads the project only because it's public (D111)
         self.queue: asyncio.Queue[bytes | None] = asyncio.Queue(self.QUEUE_SIZE)
@@ -129,10 +136,15 @@ class Hub:
         return Hub.event(stream, {"run": run, "lines": lines, "series": series})
 
     def subscribe(
-        self, project: int, runs: Iterable[str], system: bool = False, outsider: bool = False
+        self,
+        project: int,
+        runs: Iterable[str],
+        system: bool = False,
+        outsider: bool = False,
+        history: bool = True,
     ) -> Subscriber:
         """Subscribe to runs of the project with primary key ``project``."""
-        sub = Subscriber(runs, system, outsider)
+        sub = Subscriber(runs, system, outsider, history)
         self._subscribers.setdefault(project, set()).add(sub)
         return sub
 
@@ -247,8 +259,7 @@ class Relay:
     async def _points(self, project: int, message: dict[str, Any]) -> None:
         stream, name, start, end = message["s"], message["r"], message["f"], message["t"]
         subs = self.hub.watching(project, name)
-        if stream != "history":
-            subs = [sub for sub in subs if sub.system]
+        subs = [sub for sub in subs if (sub.history if stream == "history" else sub.system)]
         if not subs:
             return
         table, x_key = self.STREAMS[stream]

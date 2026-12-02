@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { showCurves } from '#lib/data/page-reads.ts';
 	import { hint } from '#lib/hint.svelte.ts';
 	import {
 		computeDomain,
@@ -124,6 +125,12 @@
 	let h = $state(0);
 	let dpr = $state(1);
 	let onScreen = $state(false);
+	$effect(() => {
+		if (!active || !onScreen) return;
+		// A metric chosen as the x axis may have no visible panel of its own.
+		const x = axis.map ? ws.metricOf(view.stream, axis.map) : undefined;
+		showCurves(ws, x === undefined ? view.metrics : [...view.metrics, x]);
+	});
 
 	// Grid cards use fixed tick counts so server and client render identical axes; the larger
 	// plots scale their ticks with their measured size.
@@ -241,7 +248,8 @@
 	/** Inputs of the last painted base layer; identical inputs never repaint. */
 	let painted: unknown[] = [];
 	$effect(() => {
-		const inputs = [series, forecasts, domain, w, h, dpr, smoothes, showOriginal, lineWidth];
+		if (ws.page.layout && (!active || !onScreen)) return;
+		const inputs = [base, series, forecasts, domain, w, h, dpr, smoothes, showOriginal, lineWidth];
 		const priority = active && onScreen ? 'urgent' : 'idle';
 		if (!base || !w || !h || sameItems(inputs, painted)) return;
 		const canvas = base;
@@ -631,6 +639,7 @@
 		{#each yTicks as tick (tick.t)}
 			<div class="absolute inset-x-0 h-px bg-divider" style:top="{tick.top}%"></div>
 		{/each}
+		{#if !ws.page.layout || (active && onScreen)}
 		<canvas
 			class={[
 				'absolute inset-0 size-full transition-opacity duration-100 ease-out',
@@ -649,6 +658,7 @@
 			{ondblclick}
 			aria-label="{view.title} line chart, {runs} {runs === 1 ? 'run' : 'runs'}"
 		></canvas>
+		{/if}
 		{#if !series.length}
 			<div
 				class="pointer-events-none absolute inset-0 grid place-items-center text-[13px] text-faint"

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from app.api.src.api.dashboard import Snapshot
+from app.api.src.api.dashboard import Snapshot, WorkspaceLayout
 from app.api.src.api.deps import (
     APIError,
     JSONResponse,
@@ -481,6 +481,7 @@ async def group_workspace(
     inline: Annotated[
         int | None, Query(ge=0, description="curves only for this many runs and running ones")
     ] = None,
+    layout: WorkspaceLayout | None = None,
     system_curves: Annotated[
         bool, Query(description="with system, also send their curves (else names only)")
     ] = True,
@@ -506,6 +507,7 @@ async def group_workspace(
         system,
         inline,
         system_curves=system_curves,
+        layout=layout,
     )
     return Response(body, media_type="application/octet-stream")
 

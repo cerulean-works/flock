@@ -17,6 +17,9 @@ The two endpoints a dashboard page is built on: a binary snapshot of the page, a
 | `system` | `false` | Also include the curves of the system metrics. |
 | `system_curves` | `true` | With `system=true`, `false` lists the system metrics without their curves or mappings. Read those later with [`/workspace/curves`](#curves-of-some-runs). |
 | `inline` | none | Send curves and mappings only for the first `inline` runs and the active ones. The other runs keep their table cells, and the header lists them in `pending`. Read their curves with [`/workspace/curves`](#curves-of-some-runs). |
+| `layout` | none | `table` returns the column catalog and initial cells. `evals` includes the cells used to rank suites. `charts` adds metric names, counts and sampling caps. `group` selects Evals for pages with suite scores and charts otherwise. |
+
+A response with a `layout` header contains zero series and mapping slots. The axis names describe mappings to load with curves. Only column indexes in `numeric` and `text` have loaded values. To fill other columns, post the page's run IDs as a `name` filter to `/runs/query` with the desired `columns` and `literal_columns: true`. Match the returned values by run ID.
 
 ### Layout[[layout]]
 
@@ -167,6 +170,8 @@ A snapshot aims at 2,000,000 points in total for the logged metrics, shared betw
 
 `GET /workspace/curves?runs={id},{id}…&points={n}` returns the curves and mappings of the named runs of the project, laid out as a snapshot with no table columns. Pass the `points` of the snapshot whose `pending` runs you're reading, so both are sampled alike. With `system=true&history=false` it returns only the runs' system metrics, the curves a snapshot read with `system_curves=false` left out. Its own `metrics` list only what these runs logged, so match curves to a snapshot's slots by name, not by index. IDs of runs the project doesn't have are skipped; up to 500 are read.
 
+Pass a repeated `keys` parameter to read specific metric names, including names containing commas. Pass `points` for training curves or `system_points` for system curves to use the catalog’s original resolution. The response includes the associated X-axis mappings.
+
 ### Decoding a snapshot[[decoding-a-snapshot]]
 
 This TypeScript function decodes a snapshot into its header, its table cells by column, its curves (with their envelopes) by run and metric, and its x-axis mappings by run and key:
@@ -185,7 +190,7 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
   const nRuns: number = header.runs.length;
   // System metrics have slots only when their curves were sent.
   const system: string[] = header.system_curves === false ? [] : header.system_metrics;
-  const metrics: string[] = [...header.metrics, ...system];
+  const metrics: string[] = header.layout ? [] : [...header.metrics, ...system];
   // Numeric table cells: one block of nRuns values per column listed in header.numeric.
   const numeric = new Float64Array(buffer, pos, header.numeric.length * nRuns);
   pos += numeric.byteLength;
@@ -203,7 +208,7 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
   const sysXs = new Float32Array(buffer, pos, header.sys_x_len ?? 0);
   pos = Math.ceil((pos + sysXs.byteLength) / 8) * 8;
   // Two values per (run, mapping): offset, n. Snapshots without `axes` have none.
-  const axes: string[] = [...(header.axes ?? []), ...(header.system_axes ?? [])];
+  const axes: string[] = header.layout ? [] : [...(header.axes ?? []), ...(header.system_axes ?? [])];
   const axisMeta = new Float64Array(buffer, pos, header.axes ? nRuns * axes.length * 2 : 0);
   pos += axisMeta.byteLength;
   const knots = new Float64Array(buffer, pos, header.axes_len ?? 0);
@@ -279,6 +284,7 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
 |---|---|---|
 | `runs` | none | The runs to watch, comma-separated, each as `<id>`, `<id>:<lines>` or `<id>:<lines>:<system_lines>`. |
 | `system` | `false` | Also send system metric samples. |
+| `history` | `true` | Send training metric points, including replay. Set both `history` and `system` to `false` to receive run and project events only. |
 | `ping_seconds` | `15` | Seconds of silence after which Flock sends a keep-alive comment, from 1 to 300. |
 
 `lines` and `system_lines` are cursors: the line counts the snapshot reported. For each run with a cursor, the stream first replays the points logged after it. A run without a cursor is watched without a replay, and unknown run ids are ignored.

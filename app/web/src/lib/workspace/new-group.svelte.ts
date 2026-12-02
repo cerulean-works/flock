@@ -1,3 +1,5 @@
+import { loadColumns } from '#lib/data/page-reads.ts';
+import { toast } from 'svelte-sonner';
 import { groupName } from '#lib/groups.ts';
 import type { Workspace } from './workspace.svelte.ts';
 
@@ -15,7 +17,7 @@ export const newGroup = $state<{
 }>({ open: false, anchor: null, ids: [], name: '' });
 
 /** Opens the form for some page rows, from the menu open now. */
-export function openNewGroup(
+export async function openNewGroup(
 	ws: Workspace,
 	rows: readonly number[],
 	anchor: HTMLElement | null,
@@ -23,13 +25,26 @@ export function openNewGroup(
 	typed?: string
 ) {
 	// The runs' config cells, as the group editor reads runs.
-	const keys = ws.meta.columns.map((c) => c.key).filter((k) => k.startsWith('config.'));
-	const configs = rows.map((r) => Object.fromEntries(keys.map((k) => [k, ws.cell(r, k)])));
-	newGroup.ids = rows.map((r) => ws.page.runs[r].id);
-	// What varies, when that makes a name ("lr × steps"); runs apart in many ways, or alike
-	// (named by their count, which the button already says), get none.
-	const name = groupName(configs, []);
-	newGroup.name = typed?.trim() || (/ more$|created_at|command|^\d+ runs?$/.test(name) ? '' : name);
+	const page = ws.page;
+	let name = typed?.trim() ?? '';
+	if (!name) {
+		const indices = ws.meta.columns.flatMap((col, i) => (col.group === 'config' ? [i] : []));
+		try {
+			await loadColumns(fetch, { meta: ws.meta, page }, indices, ws.group);
+		} catch (err) {
+			if (page === ws.page && !(err instanceof DOMException && err.name === 'AbortError'))
+				toast.error('Could not read run configurations');
+			return;
+		}
+		if (ws.page !== page) return;
+		const keys = indices.map((i) => ws.meta.columns[i].key);
+		const configs = rows.map((r) => Object.fromEntries(keys.map((k) => [k, ws.cell(r, k)])));
+		const suggestion = groupName(configs, []);
+		// Only use a setting as the name when it distinguishes the selected runs.
+		if (!/ more$|created_at|command|^\d+ runs?$/.test(suggestion)) name = suggestion;
+	}
+	newGroup.ids = rows.map((r) => page.runs[r].id);
+	newGroup.name = name;
 	newGroup.anchor = anchor;
 	newGroup.open = true;
 }

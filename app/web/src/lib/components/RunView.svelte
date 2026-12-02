@@ -27,9 +27,9 @@
 	import type { ResolvedPathname } from '$app/types';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import { clearRunPages, prefetchRunPage } from '#lib/data/cache.ts';
+	import { clearRunPages } from '#lib/data/cache.ts';
 	import { LiveConnection, type ProjectEvent } from '#lib/data/live.ts';
-	import { fillPendingCurves } from '#lib/data/pending.ts';
+	import { releasePageReads } from '#lib/data/page-reads.ts';
 	import { EvalsView } from '#lib/evals-view.svelte.ts';
 	import { hint } from '#lib/hint.svelte.ts';
 	import type { Crumb } from '#lib/storage.ts';
@@ -54,18 +54,15 @@
 	} from '#lib/workspace/project-view.svelte.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import { MediaQuery } from 'svelte/reactivity';
-	import ChartsPane from './ChartsPane.svelte';
 	import ViewSettings, { type DisplaySetting } from './ViewSettings.svelte';
 	import DeleteRunsDialog from './DeleteRunsDialog.svelte';
 	import EditRunDialog from './EditRunDialog.svelte';
 	import EmptyState from './EmptyState.svelte';
 	import EvalsTable from './EvalsTable.svelte';
-	import FullscreenPanel from './FullscreenPanel.svelte';
 	import MoveRunsDialog from './MoveRunsDialog.svelte';
 	import Page from './Page.svelte';
 	import PageHeader from './PageHeader.svelte';
 	import Pager from './Pager.svelte';
-	import PanelEditor from './PanelEditor.svelte';
 	import ResizeHandle from './ResizeHandle.svelte';
 	import RunFilters from './RunFilters.svelte';
 	import RunSearch from './RunSearch.svelte';
@@ -78,6 +75,7 @@
 	 * makes the workspace (`setWorkspace`) with where its runs come from, and gives the header.
 	 */
 	interface Props {
+		chartUI?: typeof import('./chart-view.ts') | null;
 		title: string;
 		/** The header's steps between the project and the title (see PageHeader). */
 		trail?: Crumb[];
@@ -123,6 +121,7 @@
 	}
 
 	let {
+		chartUI,
 		title,
 		trail,
 		subtitleTitle,
@@ -153,12 +152,16 @@
 
 	const live = new LiveConnection(ws, (e) => onproject(e));
 	$effect(() => {
-		live.connect(ws.meta, ws.page);
-		const stopFill = fillPendingCurves(ws, ws.meta, ws.page);
-		return () => {
-			stopFill();
-			live.close();
-		};
+		const current = ws.page;
+		return () => releasePageReads(current);
+	});
+	$effect(() => {
+		live.connect(
+			ws.meta,
+			ws.page,
+			ws.page.layout ? ws.page.layout === 'charts' : chartsShown || fullscreen != null
+		);
+		return () => live.close();
 	});
 
 	// Runs created or removed elsewhere, and metrics first logged, shift the page: it is read
@@ -229,7 +232,7 @@
 	const tableHCss = $derived(`min(${tableH}px, max(${TABLE_H.min}px, 100% - ${CHARTS_MIN}px))`);
 
 	// URL is the source of truth for view and full-screen panel, so both survive reloads and
-	// are server-rendered. Neither is read by a load function, so changing them never fetches.
+	// are server-rendered. The route loads a matching snapshot when the view changes.
 	// Optimistic overrides make the switch land on the same frame as the click.
 	let viewOverride = $state<ProjectView | null>(null);
 	let panelOverride = $state<number | null | undefined>(undefined);
@@ -494,21 +497,6 @@
 		};
 	});
 
-	// Keep the neighbouring pages warm so paging is instant. Runs in idle time after hydration
-	// and after every page change; the cache dedupes and keeps a handful of pages.
-	$effect(() => {
-		const q = ws.page.query;
-		const pages = Math.ceil(ws.page.total / ws.meta.pageSize);
-		const { entity, project } = ws.meta;
-		const group = ws.group;
-		const ric = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 200));
-		const id = ric(() => {
-			if (q.page < pages) prefetchRunPage(entity, project, { ...q, page: q.page + 1 }, group);
-			if (q.page > 1) prefetchRunPage(entity, project, { ...q, page: q.page - 1 }, group);
-		});
-		return () => (window.cancelIdleCallback ?? clearTimeout)(id);
-	});
-
 	let table = $state<RunsTable>();
 
 	/** The runs shown are a search's or a filter's, not all of the page's. */
@@ -563,7 +551,6 @@
 
 	const tableShown = $derived(view !== 'charts');
 	const chartsShown = $derived(view !== 'table');
-	/** Runs are picked in the table: the toolbar is their actions'. */
 	/** Where the charts start: past the names, or past the table beside them. */
 	/** A phone: Visualize always stacks, and Charts takes the whole width, without the names. */
 	const phone = new MediaQuery('(max-width: 639px)');
@@ -771,14 +758,16 @@
 				/>
 			</div>
 		{/if}
-		<ChartsPane
-			shown={chartsShown}
-			active={chartsShown && fullscreen == null}
-			{panelHref}
-			onfullscreen={openPanel}
-			{below}
-			pack={false}
-		/>
+		{#if chartsShown && chartUI}
+			<chartUI.ChartsPane
+				shown={chartsShown}
+				active={chartsShown && fullscreen == null}
+				{panelHref}
+				onfullscreen={openPanel}
+				{below}
+				pack={false}
+			/>
+		{/if}
 		{#if ws.page.total === 0 && narrowed}
 			<EmptyState
 				variant="onboarding"
@@ -847,8 +836,8 @@
 	</main>
 </Page>
 
-{#if fullscreen != null}
-	<FullscreenPanel
+{#if fullscreen != null && chartUI}
+	<chartUI.FullscreenPanel
 		panel={fullscreen}
 		closeHref={hrefWith({ panel: null })}
 		prevHref={neighbours.prev != null ? panelHref(neighbours.prev) : null}
@@ -857,7 +846,9 @@
 	/>
 {/if}
 
-<PanelEditor />
+{#if ws.editing != null}
+	{#await import('./PanelEditor.svelte') then editor}<editor.default />{/await}
+{/if}
 {#if !readonly}
 	<EditRunDialog />
 	<MoveRunsDialog />
