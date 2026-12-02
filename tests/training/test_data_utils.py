@@ -5,12 +5,10 @@ from typing import TYPE_CHECKING, Never
 import pytest
 import torch
 
-from flock.training.core import data_utils
-from flock.training.core.data_utils import (
-    DatasetConfig,
-    LanceBatchCollator,
-    ResumableBatchDataSampler,
-)
+from flock.training.core.datasets import utils as data_utils
+from flock.training.core.datasets.collators import LanceBatchCollator
+from flock.training.core.datasets.samplers import ResumableBatchDataSampler
+from flock.training.core.datasets.utils import DatasetConfig
 
 if TYPE_CHECKING:
     from typing import Any

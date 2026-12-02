@@ -11,7 +11,8 @@ from huggingface_hub import constants
 from torch.nn import functional as F
 
 from flock.training.core.attention import AttentionInterface, prepare_sdpa_mask, sdpa_attention
-from flock.training.core.data_utils import Batch, LanceBatchCollator
+from flock.training.core.datasets.collators import LanceBatchCollator
+from flock.training.core.datasets.utils import Batch
 from flock.training.core.models.olmo2 import OLMO2_1B_CONFIG, OLMO2_7B_CONFIG, Olmo2
 from tests.training._reference import olmo2_training_parity
 

@@ -139,17 +139,17 @@ API are incompatible with this format.
 ## Data
 
 `DatasetConfig` and `get_dataset` are public exports from `flock.training`.
-The batch, collator and sampler live in `flock.training.core.data_utils`.
+The batch, collator and sampler live in `flock.training.core.datasets`.
 
 [[autodoc]] training.DatasetConfig
 
 [[autodoc]] training.get_dataset
 
-[[autodoc]] training.core.data_utils.Batch
+[[autodoc]] training.core.datasets.utils.Batch
 
-[[autodoc]] training.core.data_utils.LanceBatchCollator
+[[autodoc]] training.core.datasets.collators.LanceBatchCollator
 
-[[autodoc]] training.core.data_utils.ResumableBatchDataSampler
+[[autodoc]] training.core.datasets.samplers.ResumableBatchDataSampler
 
 ## Models
 
@@ -209,18 +209,18 @@ training-state entry. See the
 These schemas and metric buffers are implementation-level APIs under
 `flock.training.core`.
 
-[[autodoc]] training.core.trainer.TrainerState
+[[autodoc]] training.core.trainer_state.TrainerState
 
-[[autodoc]] training.core.trainer.CheckpointTrainerState
+[[autodoc]] training.core.trainer_state.CheckpointTrainerState
     - none
 
-[[autodoc]] training.core.trainer.CheckpointRankState
+[[autodoc]] training.core.trainer_state.CheckpointRankState
     - none
 
 [[autodoc]] training.core.lr_scheduler.LRSchedulerState
     - none
 
-[[autodoc]] training.core.trainer.TrainerCheckpoint
+[[autodoc]] training.core.trainer_state.TrainerCheckpoint
     - none
 
 ## Checkpoint persistence

@@ -38,7 +38,7 @@ from flock.hub.models import upload as hub_upload
 from flock.hub.models.files import write_training_state
 from flock.training import TokenChunkDataset
 from flock.training.core import trainer as trainer_module
-from flock.training.core.data_utils import LanceBatchCollator
+from flock.training.core.datasets.collators import LanceBatchCollator
 from flock.training.core.distributed import DistributedRuntime
 from flock.training.core.lr_scheduler import LRSchedulerConfig, LRScheduleSegment, StepLRScheduler
 from flock.training.core.models import BaseModel
@@ -60,7 +60,7 @@ if TYPE_CHECKING:
     from flock.eval.tasks import Task
     from flock.hub.models._common import ModelVersion, Ref
     from flock.hub.models.upload import PendingUpload
-    from flock.training.core.data_utils import Batch
+    from flock.training.core.datasets.utils import Batch
     from flock.training.core.models.olmo2 import Olmo2Config
 
 

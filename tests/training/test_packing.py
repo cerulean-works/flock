@@ -17,8 +17,9 @@ from torch.utils.data import DataLoader
 from transformers import TokenizersBackend
 
 from flock.training import TokenChunkDataset
-from flock.training.core.chunks import _best_fit_decreasing
-from flock.training.core.data_utils import LanceBatchCollator, ResumableBatchDataSampler
+from flock.training.core.datasets.collators import LanceBatchCollator
+from flock.training.core.datasets.packing import _best_fit_decreasing
+from flock.training.core.datasets.samplers import ResumableBatchDataSampler
 
 
 def reference_fills(sizes: list[int], capacity: int) -> list[int]:

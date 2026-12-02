@@ -10,7 +10,8 @@ from torch.utils.data import DataLoader
 from transformers import TokenizersBackend
 
 from flock.training import TokenChunkDataset
-from flock.training.core.data_utils import LanceBatchCollator, ResumableBatchDataSampler
+from flock.training.core.datasets.collators import LanceBatchCollator
+from flock.training.core.datasets.samplers import ResumableBatchDataSampler
 
 
 @pytest.mark.parametrize("context", [2, 4, 2048, 4096])

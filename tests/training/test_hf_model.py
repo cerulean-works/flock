@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from lance.torch.data import SafeLanceDataset
     from transformers import PretrainedConfig, PreTrainedModel, TokenizersBackend
 
-    from flock.training.core.data_utils import Batch
+    from flock.training.core.datasets.utils import Batch
 
 SIZES: dict[str, Any] = {
     "vocab_size": 32,

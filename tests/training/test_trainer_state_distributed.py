@@ -17,7 +17,7 @@ import torch.multiprocessing as mp
 from torch.nn import functional as F
 from torch.nn.parallel import DistributedDataParallel as DDP
 
-from flock.training.core.data_utils import LanceBatchCollator
+from flock.training.core.datasets.collators import LanceBatchCollator
 from flock.training.core.distributed import DistributedRuntime
 from flock.training.core.lr_scheduler import LRSchedulerConfig, LRScheduleSegment
 from flock.training.core.models.olmo2 import Olmo2

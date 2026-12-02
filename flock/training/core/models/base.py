@@ -9,7 +9,7 @@ from huggingface_hub import try_to_load_from_cache
 from torch import nn
 from transformers import AutoTokenizer, PreTrainedTokenizerBase, TokenizersBackend
 
-from flock.training.core.data_utils import Batch
+from flock.training.core.datasets.utils import Batch
 
 
 def _converted_from_sentencepiece(repo: str, tokenizer: PreTrainedTokenizerBase) -> bool:

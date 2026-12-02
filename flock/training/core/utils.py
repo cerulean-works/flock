@@ -1,7 +1,7 @@
 import torch
 
 
-def get_device_peak_flops(device: torch.device, dtype: torch.dtype) -> float | None:
+def get_compute_device_peak_flops(device: torch.device, dtype: torch.dtype) -> float | None:
     """Return a GPU's dense 16-bit tensor-core peak, or `None` when MFU has no peak to use.
 
     Values follow torchtitan's, per GPU and without sparsity. There is no peak for the
