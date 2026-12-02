@@ -1,0 +1,608 @@
+import math
+import re
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, ClassVar, Literal
+
+import numpy as np
+
+from app.api.src.core.history import History
+from app.api.src.core.store import Org, Run, Store
+from app.api.src.utils import loads_lenient
+from flock.eval.results import scale as metric_scale
+
+# The settings an eval run was scored under that make it one instrument with others (D212).
+INSTRUMENT = ("dtype", "attention", "sdpa_backend", "batch_tokens")
+
+
+@dataclass
+class Scored:
+    """One pinned run's eval scores as the leaderboard reads them (D253): an eval run's summary
+    and config as ``flock eval log`` writes them, or a training run's in-loop evals at one step,
+    with ``eval/`` dropped from their keys and its ``validation`` config in their place.
+
+    ``scores`` holds ``<task>/<metric>`` and ``suites/<suite>``, finite values only.
+    """
+
+    project: str
+    run: str
+    name: str
+    created_at: float
+    source: Literal["eval", "training"]
+    # The model the run scored (E10): an eval run's model ref, or the training run itself.
+    model: str
+    scores: dict[str, float]
+    members: dict[str, list[str]]
+    suite_hashes: dict[str, str]
+    task_hashes: dict[str, str]
+    settings: dict[str, Any]
+    step: int | None = None
+    pinned_by: dict[str, Any] | None = None
+    pinned_at: float = 0.0
+
+    @property
+    def verified(self) -> bool:
+        """Whether every task and suite behind its scores names the docs it was scored on: a
+        hash of each (D254). Older training runs logged none."""
+        for key in self.scores:
+            kind, _, name = key.rpartition("/")
+            if kind == "suites" and name not in self.suite_hashes:
+                return False
+            if kind != "suites" and kind not in self.task_hashes:
+                return False
+        return bool(self.scores)
+
+    def hash_of(self, column: str) -> str | None:
+        """The hash its value in ``column`` was scored under: a suite's, or a task's."""
+        if "/" in column:
+            return self.task_hashes.get(column.rpartition("/")[0])
+        return self.suite_hashes.get(column)
+
+    def column_value(self, column: str) -> float | None:
+        return self.scores.get(column if "/" in column else f"suites/{column}")
+
+
+def provenance(config: Mapping[str, Any]) -> tuple[dict, dict, dict]:
+    """A config's ``suite_members``, ``suite_hashes`` and ``task_hashes`` as ``flock eval log``
+    writes them, keeping only entries of their shape: a run's config is anything its script
+    logged, and one odd value must leave the row unverified, not the leaderboard unreadable."""
+    members, suite_hashes, task_hashes = {}, {}, {}
+    found = config.get("suite_members")
+    for suite, names in found.items() if isinstance(found, dict) else []:
+        if isinstance(names, list) and all(isinstance(name, str) for name in names):
+            members[suite] = names
+    for found, kept in (
+        (config.get("suite_hashes"), suite_hashes),
+        (config.get("task_hashes"), task_hashes),
+    ):
+        for name, value in found.items() if isinstance(found, dict) else []:
+            if isinstance(value, str):
+                kept[name] = value
+    return members, suite_hashes, task_hashes
+
+
+def eval_scored(run: Run, config: dict[str, Any], summary: dict[str, Any]) -> Scored:
+    """An eval run's scores as ``flock eval log`` logged them: every ``<task>/<metric>`` and
+    ``suites/<suite>`` of its summary, and its config's hashes and settings."""
+    scores = {}
+    for key, value in summary.items():
+        # Finite numbers only: a written file holds a diverged score as null.
+        number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if "/" in key and not key.startswith("_") and number and math.isfinite(value):
+            scores[key] = float(value)
+    # The model ref and its digest when the run names one (E10): checkpoints of one model are
+    # different weights.
+    ref = config.get("model")
+    if config.get("model_org") and config.get("model_project") and config.get("model_path"):
+        ref = f"{config['model_org']}/{config['model_project']}/{config['model_path']}"
+    digest = config.get("model_digest")
+    settings_keys = (*INSTRUMENT, "device", "add_bos", "max_length", "model")
+    members, suite_hashes, task_hashes = provenance(config)
+    return Scored(
+        project=run.project.name,
+        run=run.name,
+        name=str(config.get("model") or run.display_name or run.name),
+        created_at=run.created_at,
+        source="eval",
+        model=f"{ref}@{digest}" if digest else str(ref or f"run:{run.path}"),
+        scores=scores,
+        members=members,
+        suite_hashes=suite_hashes,
+        task_hashes=task_hashes,
+        settings={key: config[key] for key in settings_keys if key in config},
+    )
+
+
+@dataclass
+class EvalStep:
+    """A training run's scores at one eval step, each with the history row (wandb's
+    ``_step``) it came from, None when not logged: a run resumed from an earlier checkpoint
+    evaluates a step again, and only the row tells the two apart."""
+
+    values: dict[str, float] = field(default_factory=dict)
+    rows: dict[str, int | None] = field(default_factory=dict)
+
+    @property
+    def row(self) -> int | None:
+        """The earliest row any of its scores came from, or None if one's is unknown: a score
+        kept from before a rewind must not pass for a later one."""
+        rows = list(self.rows.values())
+        return None if not rows or None in rows else min(row for row in rows if row is not None)
+
+
+def training_scored(run: Run, config: dict[str, Any], step: int, found: EvalStep) -> Scored:
+    """A training run's in-loop evals at ``step`` (E2): ``eval/<task>/<metric>`` read as
+    ``<task>/<metric>``, with the ``validation`` config the Trainer writes (E3) when the
+    scores' row is at or after its ``since_row``. Without one, as on older runs or scores
+    logged before a resume changed it, its limit, dtype and batch tokens come from its Trainer
+    config, unverified."""
+    logged = config.get("validation")
+    since_row = logged.get("since_row") if isinstance(logged, dict) else None
+    holds = (
+        isinstance(since_row, int)
+        and not isinstance(since_row, bool)
+        and found.row is not None
+        and found.row >= since_row
+    )
+    validation: dict[str, Any] = logged if holds and isinstance(logged, dict) else {}
+    dtype = validation.get("dtype", config.get("model_dtype"))
+    members, suite_hashes, task_hashes = provenance(validation)
+    return Scored(
+        project=run.project.name,
+        run=run.name,
+        name=run.display_name or run.name,
+        created_at=run.created_at,
+        source="training",
+        model=f"run:{run.path}",
+        scores=found.values,
+        members=members,
+        suite_hashes=suite_hashes,
+        task_hashes=task_hashes,
+        settings={
+            "limit": validation.get("limit", config.get("validation_limit")),
+            "dtype": dtype.removeprefix("torch.") if isinstance(dtype, str) else dtype,
+            "batch_tokens": validation.get("batch_tokens", config.get("validation_batch_tokens")),
+        },
+        step=step,
+    )
+
+
+def eval_steps(history: History) -> dict[int, EvalStep]:
+    """The values a training run logged under ``eval/`` by step, read as ``<task>/<metric>``
+    and ``suites/<suite>`` (E4). A step is the row's ``global_step``, as the Trainer logs it
+    beside its evals, else its ``_step``; a step logged twice keeps its last values."""
+    steps: dict[int, EvalStep] = {}
+    keys = history.keys()
+    for key in keys:
+        series = history.get(key) if key.startswith("eval/") else None
+        if series is None or series.n == 0:
+            continue
+        rows = history.x_at("_step", series.rows)
+        xs = history.x_at("global_step", series.rows)
+        # History keeps infinities too: a step that isn't finite is no step.
+        xs = np.where(np.isfinite(xs), xs, rows)
+        for x, row, value in zip(xs.tolist(), rows.tolist(), series.vals.tolist(), strict=True):
+            if not math.isfinite(x) or not math.isfinite(value):
+                continue
+            found = steps.setdefault(int(x), EvalStep())
+            found.values[key.removeprefix("eval/")] = value
+            found.rows[key.removeprefix("eval/")] = int(row) if math.isfinite(row) else None
+    return dict(sorted(steps.items()))
+
+
+@dataclass
+class Column:
+    key: str
+    scale: str | None
+    hash: str | None
+    children: list[str] = field(default_factory=list)
+
+    @property
+    def lower(self) -> bool:
+        return self.scale != "accuracy"
+
+
+def most_common(entries: Iterable[Scored], value_of: Callable[[Scored], Any]) -> Any:
+    """The value most entries hold, None aside; a tie goes to the oldest entry's (D212)."""
+    counts: dict[Any, tuple[int, float]] = {}
+    for entry in entries:
+        value = value_of(entry)
+        if value is None:
+            continue
+        n, oldest = counts.get(value, (0, entry.created_at))
+        counts[value] = (n + 1, min(oldest, entry.created_at))
+    best = None
+    for value, (n, oldest) in counts.items():
+        if (
+            best is None
+            or n > counts[best][0]
+            or (n == counts[best][0] and oldest < counts[best][1])
+        ):
+            best = value
+    return best
+
+
+class SuiteScales:
+    """The scale of each suite's score on each entry, read from its members as the Evals preset
+    reads it (D211): a scale fits exactly when the score is the mean of the members' values of
+    its metric (a member suite's score when its scale is the same), up to float rounding; for
+    accuracy, one ``acc_*`` metric for every member task. Exactly one exact fit decides. With
+    none, the score reads as accuracy when it lies within what the means of the members'
+    accuracies allow, since a task's primary accuracy isn't logged. A suite that holds itself
+    has no scale."""
+
+    ACCURACY: ClassVar[re.Pattern[str]] = re.compile(r"^(.+)/(acc[^/]*)$")
+    # The scales other than accuracy a suite's mean can be on, lower is better.
+    LOWER: ClassVar[tuple[str, ...]] = ("bpb", "loss_per_token", "perplexity")
+
+    def __init__(self) -> None:
+        self.known: dict[tuple[int, str], str | None] = {}
+        # Each entry's accuracies by task (`acc_raw`, `acc_per_char`, ...), read once.
+        self.accuracies: dict[int, dict[str, dict[str, float]]] = {}
+
+    def of(self, entry: Scored, suite: str) -> str | None:
+        memo = (id(entry), suite)
+        # A suite met again while its own scale is being read lists itself: no scale.
+        if memo in self.known:
+            return self.known[memo]
+        self.known[memo] = None
+        members = entry.members.get(suite)
+        score = entry.scores.get(f"suites/{suite}")
+        if not isinstance(members, list) or not members or score is None:
+            return None
+
+        def near(low: float, high: float) -> bool:
+            slack = 1e-9 * max(1.0, abs(score))
+            return low - slack <= score <= high + slack
+
+        fits = []
+        for suite_scale in self.LOWER:
+            values = []
+            for member in members:
+                if member in entry.members:
+                    same = self.of(entry, member) == suite_scale
+                    values.append(entry.scores.get(f"suites/{member}") if same else None)
+                elif suite_scale == "bpb":
+                    bpb = entry.scores.get(f"{member}/bpb")
+                    values.append(
+                        bpb if bpb is not None else entry.scores.get(f"{member}/bits_per_byte")
+                    )
+                else:
+                    values.append(entry.scores.get(f"{member}/{suite_scale}"))
+            if values and all(v is not None for v in values):
+                mean = sum(v for v in values if v is not None) / len(values)
+                if near(mean, mean):
+                    fits.append(suite_scale)
+
+        # Each member's accuracies by metric; a member accuracy suite's score stands for any
+        # metric (`*`). A member with none leaves accuracy out.
+        if id(entry) not in self.accuracies:
+            by_task: dict[str, dict[str, float]] = {}
+            for key, value in entry.scores.items():
+                match = self.ACCURACY.match(key)
+                if match:
+                    by_task.setdefault(match[1], {})[match[2]] = value
+            self.accuracies[id(entry)] = by_task
+        by_member: list[dict[str, float]] = []
+        for member in members:
+            if member in entry.members:
+                value = entry.scores.get(f"suites/{member}")
+                is_accuracy = self.of(entry, member) == "accuracy"
+                by_member.append({"*": value} if is_accuracy and value is not None else {})
+            else:
+                by_member.append(self.accuracies[id(entry)].get(member, {}))
+        if all(by_member):
+            exact = False
+            for name in {name for metrics in by_member for name in metrics}:
+                values = [metrics.get(name, metrics.get("*")) for metrics in by_member]
+                if all(v is not None for v in values):
+                    mean = sum(v for v in values if v is not None) / len(values)
+                    exact = exact or near(mean, mean)
+            # Bounds only where nothing fits exactly: they are wide, and bits per byte can lie
+            # in them.
+            low = sum(min(metrics.values()) for metrics in by_member) / len(members)
+            high = sum(max(metrics.values()) for metrics in by_member) / len(members)
+            if exact or (not fits and near(low, high)):
+                fits.append("accuracy")
+
+        found = fits[0] if len(fits) == 1 else None
+        self.known[memo] = found
+        return found
+
+
+def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, Any]:
+    """The org leaderboard over its pinned runs (D252 to D256), ready to send: one row per
+    model at its newest comparable run, its older runs nested; columns, ranks and mean ranks as
+    the Evals preset makes them (D211 to D213); in-loop rows always ranked (E11); eval runs on
+    other settings hidden and unranked (D212)."""
+    # One instrument: the settings most eval runs share, taken whole. In-loop rows are exempt
+    # and carry their own settings instead.
+    evals = [entry for entry in entries if entry.source == "eval"]
+
+    def settings_of(entry: Scored) -> tuple[str, ...]:
+        return tuple(repr(entry.settings.get(key)) for key in INSTRUMENT)
+
+    usual = most_common(evals, settings_of)
+    usual_entry = next((entry for entry in evals if settings_of(entry) == usual), None)
+    differs: dict[int, list[str]] = {}
+    for entry in entries:
+        settings = settings_of(entry)
+        differs[id(entry)] = (
+            [key for key, a, b in zip(INSTRUMENT, settings, usual, strict=True) if a != b]
+            if entry.source == "eval" and usual is not None
+            else []
+        )
+
+    # One row per model (E10): its newest run on the usual settings, else its newest; the
+    # others nest under it, unranked.
+    by_model: dict[str, list[Scored]] = {}
+    for entry in entries:
+        by_model.setdefault(entry.model, []).append(entry)
+    rows: list[Scored] = []
+    older: dict[int, list[Scored]] = {}
+    for runs in by_model.values():
+        runs.sort(key=lambda e: e.created_at, reverse=True)
+        like = [entry for entry in runs if not differs[id(entry)]]
+        head = like[0] if like else runs[0]
+        rows.append(head)
+        older[id(head)] = [entry for entry in runs if entry is not head]
+    ranked_rows = [row for row in rows if not differs[id(row)]]
+    comparable = [row for row in ranked_rows if row.source == "eval"]
+
+    scales = SuiteScales()
+    suites = set()
+    for row in rows:
+        for key in row.scores:
+            if key.startswith("suites/"):
+                suites.add(key.removeprefix("suites/"))
+    tasks = [key for key in headline or [] if "/" in key]
+
+    columns: dict[str, Column] = {}
+    held = set()
+    for key in [*sorted(suites), *tasks]:
+        scored = [row for row in rows if row.column_value(key) is not None]
+        voters = [row for row in comparable if row.column_value(key) is not None] or scored
+        column_hash = most_common(voters, lambda row, key=key: row.hash_of(key))
+        under = [
+            row for row in voters if column_hash is not None and row.hash_of(key) == column_hash
+        ]
+        if "/" in key:
+            columns[key] = Column(key, metric_scale(key.rpartition("/")[2]), column_hash)
+            continue
+        # Every run under the column's hash must read the same scale, or the scale is unknown.
+        read = {scales.of(row, key) for row in under}
+        members = next(
+            (row.members[key] for row in under or scored if isinstance(row.members.get(key), list)),
+            [],
+        )
+        held.update(members)
+        children = [member for member in members if member in suites]
+        columns[key] = Column(
+            key, next(iter(read)) if len(read) == 1 else None, column_hash, children
+        )
+
+    # Suites that hold each other with no top suite above them get one top column, the first by
+    # name among those no other unreached suite leads to from outside their group.
+    def below(suite: str, out: set[str] | None = None) -> set[str]:
+        out = set() if out is None else out
+        for child in columns[suite].children:
+            if child not in out:
+                out.add(child)
+                below(child, out)
+        return out
+
+    roots = [suite for suite in suites if suite not in held]
+    reached = set(roots)
+    for suite in roots:
+        reached |= below(suite)
+    for suite in sorted(suites):
+        if suite in reached:
+            continue
+        fed = any(
+            other not in reached and suite in below(other) and other not in below(suite)
+            for other in suites
+        )
+        if fed:
+            continue
+        roots.append(suite)
+        reached |= {suite, *below(suite)}
+    top = sorted(roots, key=lambda suite: (columns[suite].scale != "accuracy", suite))
+    shown = list(headline) if headline else top
+
+    # Cells: ranked under the column's hash on the usual settings, and in-loop rows always
+    # (E11), when the column's scale is known.
+    cells: dict[int, dict[str, dict[str, Any]]] = {id(row): {} for row in rows}
+    for row in rows:
+        for entry in older[id(row)]:
+            cells[id(entry)] = {}
+    for key, column in columns.items():
+        ranked: list[dict[str, Any]] = []
+        for row in rows:
+            for entry in [row, *older[id(row)]]:
+                value = entry.column_value(key)
+                scored_as = entry.hash_of(key)
+                other = (
+                    scored_as
+                    if value is not None and scored_as and column.hash and scored_as != column.hash
+                    else None
+                )
+                cell = {"value": value, "other_hash": other, "rank": None, "heat": None}
+                cells[id(entry)][key] = cell
+                if entry is not row or value is None or column.scale is None:
+                    continue
+                if row.source == "training" or (
+                    not differs[id(row)] and column.hash is not None and scored_as == column.hash
+                ):
+                    ranked.append(cell)
+        values = [cell["value"] for cell in ranked]
+        if not values:
+            continue
+        best, worst = (min(values), max(values)) if column.lower else (max(values), min(values))
+        for cell in ranked:
+            # Competition ranks: equal scores share the better rank (D213).
+            better = [
+                v for v in values if (v < cell["value"] if column.lower else v > cell["value"])
+            ]
+            cell["rank"] = 1 + len(better)
+            cell["heat"] = None if best == worst else (cell["value"] - worst) / (best - worst)
+
+    # One mean rank, a reading order no claim cites (D213), over the shown columns the eval
+    # runs are ranked in: a suite only an in-loop row scored would take every eval run's mean
+    # rank away (D256). With no eval run, over the in-loop rows' columns.
+    anchors = comparable or rows
+    mean_over = [
+        key
+        for key in shown
+        if key in columns and any(cells[id(row)][key]["rank"] is not None for row in anchors)
+    ]
+
+    def described(entry: Scored) -> dict[str, Any]:
+        return {
+            "project": entry.project,
+            "run": entry.run,
+            "name": entry.name,
+            "source": entry.source,
+            "step": entry.step,
+            "created_at": entry.created_at,
+            "verified": entry.verified,
+            "settings": entry.settings,
+            "differs": differs[id(entry)],
+            "values": entry.scores,
+            "cells": cells[id(entry)],
+            "pinned_by": entry.pinned_by,
+            "pinned_at": entry.pinned_at,
+        }
+
+    out_rows, hidden = [], []
+    for row in rows:
+        ranks = [cells[id(row)][key]["rank"] for key in mean_over]
+        mean = sum(ranks) / len(ranks) if ranks and None not in ranks else None
+        described_row = {
+            "model": row.model,
+            **described(row),
+            "mean_rank": None if differs[id(row)] else mean,
+            "older": [described(entry) for entry in older[id(row)]],
+        }
+        (hidden if differs[id(row)] else out_rows).append(described_row)
+    out_rows.sort(key=lambda row: (row["mean_rank"] is None, row["mean_rank"] or 0, row["name"]))
+    return {
+        "columns": [
+            {
+                "key": key,
+                "scale": columns[key].scale,
+                "hash": columns[key].hash,
+                "children": columns[key].children,
+            }
+            if key in columns
+            else {"key": key, "scale": None, "hash": None, "children": []}
+            for key in shown
+        ],
+        "suites": {
+            key: {"scale": column.scale, "hash": column.hash, "children": column.children}
+            for key, column in columns.items()
+            if "/" not in key
+        },
+        "headline": headline,
+        "mean_over": mean_over,
+        # The instrument the eval rows are ranked under, as one of them holds it.
+        "settings": {key: usual_entry.settings.get(key) for key in INSTRUMENT}
+        if usual_entry is not None
+        else None,
+        "rows": out_rows,
+        "other_settings": hidden,
+    }
+
+
+class Leaderboard:
+    """An org's leaderboard (035): its pinned runs and its headline columns, kept in
+    ``leaderboard_pins`` and ``orgs.leaderboard_columns``."""
+
+    def __init__(self, store: Store) -> None:
+        self.store = store
+
+    async def source(
+        self, run: Run
+    ) -> tuple[Literal["eval", "training"] | None, dict[int, EvalStep]]:
+        """What a pin of ``run`` reads (D253), with a training run's eval steps: an eval run's
+        summary, when ``flock eval log`` logged it (its config's ``task_hashes``), else in-loop
+        evals at their steps; None for a run with no finite score to read."""
+        if "task_hashes" in await self.store.read_config(run):
+            entry = eval_scored(run, {}, await self.store.read_summary(run))
+            return ("eval" if entry.scores else None), {}
+        steps = await self.steps(run)
+        return ("training" if steps else None), steps
+
+    async def steps(self, run: Run) -> dict[int, EvalStep]:
+        """A training run's in-loop evals by step, as ``eval_steps`` reads them."""
+        (keys,) = await self.store.run_keys([run])
+        wanted = [key for key in keys if key.startswith("eval/")]
+        if not wanted:
+            return {}
+        (history,) = await self.store.histories([run], [*wanted, "global_step", "_step"])
+        return eval_steps(history)
+
+    async def pin(self, org: Org, run: Run, step: int | None, user_pk: int) -> None:
+        """Pin ``run`` at ``step`` (None: its last eval step), or move its pin there."""
+        await self.store.db.execute(
+            "INSERT INTO leaderboard_pins (org_pk, run_pk, step, added_by) "
+            "VALUES ($1, $2, $3, $4) ON CONFLICT (org_pk, run_pk) DO UPDATE SET step = $3",
+            org.pk,
+            run.pk,
+            step,
+            user_pk,
+        )
+
+    async def unpin(self, org: Org, run: Run) -> None:
+        await self.store.db.execute(
+            "DELETE FROM leaderboard_pins WHERE org_pk = $1 AND run_pk = $2", org.pk, run.pk
+        )
+
+    async def headline(self, org: Org) -> list[str] | None:
+        return await self.store.db.fetchval(
+            "SELECT leaderboard_columns FROM orgs WHERE pk = $1", org.pk
+        )
+
+    async def set_headline(self, org: Org, columns: list[str] | None) -> None:
+        await self.store.db.execute(
+            "UPDATE orgs SET leaderboard_columns = $2 WHERE pk = $1", org.pk, columns or None
+        )
+
+    async def scored(self, org: Org) -> list[Scored]:
+        """Every pinned run of ``org`` still there, as the leaderboard reads it; a training
+        run pinned at a step it no longer has, or with no eval step at all, is left out."""
+        store = self.store
+        records = await store.db.fetch(
+            "SELECT p.run_pk, p.step, p.added_by, extract(epoch FROM p.added_at)::float8, "
+            "pr.name, r.name, r.config, r.summary FROM leaderboard_pins p "
+            "JOIN runs r ON r.pk = p.run_pk JOIN projects pr ON pr.pk = r.project_pk "
+            "WHERE p.org_pk = $1 AND r.deleted_at IS NULL AND pr.deleted_at IS NULL "
+            "ORDER BY p.added_at, p.run_pk",
+            org.pk,
+        )
+        users = await store.accounts.briefs(record[2] for record in records)
+        projects = {}
+        out = []
+        for _, step, added_by, added_at, project_name, run_name, config, summary in records:
+            if project_name not in projects:
+                projects[project_name] = await store.project(org.name, project_name)
+            project = projects[project_name]
+            run = await store.project_run(project, run_name) if project is not None else None
+            if run is None:
+                continue
+            # wandb keeps each config entry as {"value": ...}.
+            settings = {
+                key: item["value"] if isinstance(item, dict) and "value" in item else item
+                for key, item in (loads_lenient(config) if config else {}).items()
+            }
+            if "task_hashes" in settings:
+                entry = eval_scored(run, settings, loads_lenient(summary) if summary else {})
+            else:
+                steps = await self.steps(run)
+                at = step if step is not None else max(steps, default=None)
+                if at is None or at not in steps:
+                    continue
+                entry = training_scored(run, settings, at, steps[at])
+            entry.pinned_by = users.get(added_by)
+            entry.pinned_at = added_at
+            out.append(entry)
+        return out

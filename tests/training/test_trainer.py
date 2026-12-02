@@ -23,8 +23,17 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader
 from torch.utils.data.dataloader import _MultiProcessingDataLoaderIter
 
-from flock.eval.tasks import TASKS, Choice, Dataset, MCDoc, MultipleChoiceTask, PerplexityTask
+from flock.eval.tasks import (
+    SUITES,
+    TASKS,
+    Choice,
+    Dataset,
+    MCDoc,
+    MultipleChoiceTask,
+    PerplexityTask,
+)
 from flock.eval.tasks.perplexity import _docs_by_domain
+from flock.eval.tasks.suite import Suite
 from flock.hub.models import upload as hub_upload
 from flock.hub.models.files import write_training_state
 from flock.training import TokenChunkDataset
@@ -47,12 +56,25 @@ if TYPE_CHECKING:
 
     from flock.eval.model import ScoringModel
     from flock.eval.results import TaskResult
-    from flock.eval.run import PreparedTask
+    from flock.eval.run import PreparedMultipleChoice, PreparedPerplexity, PreparedTask
     from flock.eval.tasks import Task
     from flock.hub.models._common import ModelVersion, Ref
     from flock.hub.models.upload import PendingUpload
     from flock.training.core.data_utils import Batch
     from flock.training.core.models.olmo2 import Olmo2Config
+
+
+@dataclass
+class RecordingConfig:
+    values: dict = field(default_factory=dict)
+
+    def update(self, values: dict[str, Any], allow_val_change: bool = False) -> None:
+        # wandb refuses to change a key without `allow_val_change`.
+        assert allow_val_change or not values.keys() & self.values.keys()
+        self.values.update(values)
+
+    def get(self, key: str) -> Any:
+        return self.values.get(key)
 
 
 @dataclass
@@ -63,6 +85,12 @@ class RecordingRun:
     definitions: list = field(default_factory=list)
     metrics: list = field(default_factory=list)
     perf: list = field(default_factory=list)
+    config: RecordingConfig = field(default_factory=RecordingConfig)
+
+    @property
+    def step(self) -> int:
+        # wandb's `_step` of the next log: one per logged row.
+        return len(self.metrics)
 
     def define_metric(self, *args: Any, **kwargs: Any) -> None:
         self.definitions.append((args, kwargs))
@@ -568,6 +596,87 @@ def test_validation_reuses_loaded_and_tokenized_tasks_with_limits(
     assert batch_sizes and max(batch_sizes) <= 4
     assert [metrics["global_step"] for metrics in run.metrics] == [0, 1]
     assert run.metrics[1]["eval/test_trainer_text/loss_per_token"] == pytest.approx(math.log(32))
+
+
+def test_validation_scores_whole_suites_and_records_what_it_scored(
+    trainer_factory: TrainerFactory,
+    validation_tasks: list[PerplexityTask | MultipleChoiceTask],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    text, choices = validation_tasks
+    choice_suite = Suite("test_trainer_mc", (choices,))
+    outer = Suite("test_trainer_outer", (choice_suite,))
+    text_suite = Suite("test_trainer_ppl", (text,), metric="bits_per_byte")
+    grouped = Suite("test_trainer_all", (outer, text_suite), scored=False)
+    other = PerplexityTask("test_trainer_other", text.dataset, window=8)
+    partial = Suite("test_trainer_partial", (text, other), metric="bits_per_byte")
+    for suite in [choice_suite, outer, text_suite, grouped, partial]:
+        monkeypatch.setitem(SUITES, suite.name, suite)
+    trainer, run, _ = trainer_factory(
+        num_workers=0,
+        prefetch_factor=None,
+        validation_tasks=[text.name, choices.name],
+        validation_limit=1,
+        validation_batch_tokens=64,
+    )
+
+    trainer.evaluate()
+    trainer.state.step.fill_(1)
+    trainer.evaluate()
+
+    logged = run.metrics[1]
+    assert logged["eval/suites/test_trainer_mc"] == logged["eval/test_trainer_choices/acc_raw"]
+    assert logged["eval/suites/test_trainer_outer"] == logged["eval/test_trainer_choices/acc_raw"]
+    assert logged["eval/suites/test_trainer_ppl"] == pytest.approx(
+        logged["eval/test_trainer_text/bits_per_byte"]
+    )
+    # An unscored suite has no score, and one with a task not validated isn't scored at all.
+    assert "eval/suites/test_trainer_all" not in logged
+    assert "eval/suites/test_trainer_partial" not in logged
+
+    validation = run.config.values["validation"]
+    prepared = trainer._prepared_validation_tasks
+    assert validation["task_hashes"] == {
+        text.name: cast("PreparedPerplexity", prepared[text.name]).task_hash,
+        choices.name: cast("PreparedMultipleChoice", prepared[choices.name]).requests.hash,
+    }
+    # Members first, as `flock eval log` lists them.
+    assert list(validation["suite_members"]) == [
+        "test_trainer_mc",
+        "test_trainer_outer",
+        "test_trainer_ppl",
+        "test_trainer_all",
+    ]
+    assert validation["suite_members"]["test_trainer_all"] == [
+        "test_trainer_outer",
+        "test_trainer_ppl",
+    ]
+    assert validation["suite_hashes"].keys() == validation["suite_members"].keys()
+    # Written at the first validation and kept while nothing changes.
+    keys = ("limit", "dtype", "batch_tokens", "since", "since_row")
+    assert {k: validation[k] for k in keys} == {
+        "limit": 1,
+        "dtype": "bfloat16",
+        "batch_tokens": 64,
+        "since": 0,
+        "since_row": 0,
+    }
+
+    # Resumed from step 0 on another document limit: the boundary moves to this history row,
+    # since the step alone repeats.
+    trainer.validation_limit = 2
+    trainer._prepared_validation_tasks.clear()
+    trainer.state.step.fill_(0)
+    trainer.evaluate()
+    validation = run.config.values["validation"]
+    assert (validation["limit"], validation["since"], validation["since_row"]) == (2, 0, 2)
+    # A config written without a row boundary, or with an odd one, is written again.
+    del validation["since_row"]
+    trainer.evaluate()
+    assert run.config.values["validation"]["since_row"] == 3
+    run.config.values["validation"]["since_row"] = True
+    trainer.evaluate()
+    assert run.config.values["validation"]["since_row"] == 4
 
 
 @pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float32])
