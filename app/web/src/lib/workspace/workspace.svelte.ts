@@ -325,6 +325,8 @@ export class Workspace {
 	 * can then be read in detail (D264), which it couldn't before its curves were in.
 	 */
 	curvesRead = $state(0);
+	/** Bumped when a read of panels' curves ends, read or failed: panels then stop showing it as loading. */
+	curvesSettled = $state(0);
 	/** Bumped when live updates change table cells or run states. */
 	tableVersion = $state(0);
 	columnsVersion = $state(0);

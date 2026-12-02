@@ -8,6 +8,8 @@ import { curvesRead, historyRead, ZoomReads, zoomRequest } from './zoom-reads.ts
 
 const sessions = new WeakMap<RunPage, AbortController>();
 const completed = new WeakMap<RunPage, Set<number>>();
+/** Metrics whose last read failed; showing their panel again reads them again. */
+const failedReads = new WeakMap<RunPage, Set<number>>();
 const columnReads = new WeakMap<RunPage, Map<number, Promise<void>>>();
 const pendingChanges = new WeakMap<RunPage, Map<number, Map<number, unknown>>>();
 
@@ -118,6 +120,28 @@ const curveQueue = new WeakMap<RunPage, CurveQueue>();
 const readOnShow = (meta: ProjectMeta, page: RunPage, m: number) =>
 	!!page.layout || (!!page.systemPending && meta.metrics[m]?.stream === 'system');
 
+/**
+ * Where a panel's curves are: still to be read or being read (`loading`), last read failed
+ * (`failed`), or in (`ready`), when its runs simply logged none of them.
+ */
+export function curvesState(
+	ws: Workspace,
+	metrics: readonly number[]
+): 'loading' | 'failed' | 'ready' {
+	void ws.curvesSettled; // asked again when a read ends
+	const page = ws.page;
+	if (!(page.layout || page.systemPending) || !page.runs.length) return 'ready';
+	const done = completed.get(page);
+	const failed = failedReads.get(page);
+	let state: 'ready' | 'failed' = 'ready';
+	for (const m of metrics) {
+		if (!readOnShow(ws.meta, page, m) || done?.has(m)) continue;
+		if (!failed?.has(m)) return 'loading';
+		state = 'failed';
+	}
+	return state;
+}
+
 /** Coalesce panels becoming visible in the same frame; remember empty series as well. */
 export function showCurves(ws: Workspace, metrics: readonly number[]) {
 	const page = ws.page;
@@ -140,7 +164,13 @@ export function showCurves(ws: Workspace, metrics: readonly number[]) {
 		if (signal.aborted) return;
 		const batch = [...state.pending];
 		state.pending.clear();
-		for (const m of batch) state.reading.add(m);
+		let failed = failedReads.get(page);
+		if (!failed) failedReads.set(page, (failed = new Set()));
+		const failures = failed;
+		for (const m of batch) {
+			state.reading.add(m);
+			failures.delete(m);
+		}
 		for (const stream of ['history', 'system'] as const) {
 			const indices = batch.filter((m) => meta.metrics[m].stream === stream);
 			if (!indices.length) continue;
@@ -157,10 +187,13 @@ export function showCurves(ws: Workspace, metrics: readonly number[]) {
 					if (keys.size) ws.curvesRead++;
 				})
 				.catch((err) => {
-					if (!signal.aborted) console.error('Reading panel curves failed', err);
+					if (signal.aborted) return;
+					console.error('Reading panel curves failed', err);
+					for (const m of indices) failures.add(m);
 				})
 				.finally(() => {
 					for (const m of indices) state.reading.delete(m);
+					if (!signal.aborted) ws.curvesSettled++;
 				});
 		}
 	});

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Series, slotOf } from '#lib/chart/series.ts';
 import type { RunDetail, RunHistory, WorkspaceData } from '#lib/types.ts';
 import { SYSTEM_SECTION, Workspace } from '#lib/workspace/workspace.svelte.ts';
-import { releasePageReads, showCurves } from './page-reads.ts';
+import { curvesState, releasePageReads, showCurves } from './page-reads.ts';
 import { PAIR_POINTS, RUN_POINTS, pairWorkspace, runWorkspace, toSeries } from './run.ts';
 
 const run = (id: string) =>
@@ -182,6 +182,33 @@ describe('system curves, read once the System section is shown (D269)', () => {
 		// Live points after the read extend the same line.
 		expect(s.append([50], [6])).toBe(true);
 		expect(s.n).toBe(6);
+		releasePageReads(data.page);
+	});
+
+	it('shows a panel as loading until its curves are read, and says when a read failed', async () => {
+		const data = runWorkspace(gpu('r'), sampled, 0);
+		const ws = workspaceOf(data);
+		const [cpu, gpuMetric] = systemMetrics(data);
+		// Logged metrics came with the page.
+		expect(curvesState(ws, [0])).toBe('ready');
+		expect(curvesState(ws, [cpu])).toBe('loading');
+		showCurves(ws, [cpu]);
+		expect(curvesState(ws, [cpu])).toBe('loading');
+		await settled();
+		expect(curvesState(ws, [cpu])).toBe('ready');
+		expect(ws.curvesSettled).toBe(1);
+		// A failed read isn't loading forever; showing the panel again reads it again.
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response('nope', { status: 502 }))
+		);
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		showCurves(ws, [gpuMetric]);
+		await settled();
+		expect(curvesState(ws, [gpuMetric])).toBe('failed');
+		expect(curvesState(ws, [cpu, gpuMetric])).toBe('failed');
+		showCurves(ws, [gpuMetric]);
+		expect(curvesState(ws, [gpuMetric])).toBe('loading');
 		releasePageReads(data.page);
 	});
 

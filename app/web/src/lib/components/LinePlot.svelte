@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { showCurves, showZoom } from '#lib/data/page-reads.ts';
+	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
+	import { curvesState, showCurves, showZoom } from '#lib/data/page-reads.ts';
 	import { hint } from '#lib/hint.svelte.ts';
 	import {
 		computeDomain,
@@ -139,6 +140,9 @@
 		const x = axis.map ? ws.metricOf(view.stream, axis.map) : undefined;
 		showCurves(ws, x === undefined ? view.metrics : [...view.metrics, x]);
 	});
+
+	/** Whether this panel's curves are still on their way (#215, D241, D269). */
+	const curves = $derived(curvesState(ws, view.metrics));
 
 	/**
 	 * The range to read in more detail (D264): the drag-zoom, else the panel's set range on
@@ -690,7 +694,15 @@
 			<div
 				class="pointer-events-none absolute inset-0 grid place-items-center text-[13px] text-faint"
 			>
-				No runs plotted
+				{#if curves === 'loading'}
+					<span class="flex items-center gap-1.5" role="status">
+						<LoaderCircleIcon class="size-3.5 animate-spin" /> Loading…
+					</span>
+				{:else if curves === 'failed'}
+					Couldn't load these curves
+				{:else}
+					No runs plotted
+				{/if}
 			</div>
 		{/if}
 	</div>
