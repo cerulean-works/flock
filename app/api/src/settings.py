@@ -138,6 +138,21 @@ class Settings:
         doc="the bucket on the S3 server deleted datasets wait in (default: <prefix>flock-trash)",
     )
     pool_size: int = field(default=16, doc="maximum number of database connections")
+    pool_acquire_timeout: float = field(
+        default=10.0,
+        doc="seconds a request waits for a database connection before it is answered 503 "
+        "(0: no limit)",
+    )
+    statement_timeout: float = field(
+        default=60.0,
+        doc="seconds a request's database statement may run before PostgreSQL cancels it "
+        "(0: no limit); migrations and background work aren't limited",
+    )
+    write_connections: int = field(
+        default=6,
+        doc="most database connections that run logging (wandb file_stream) holds at once, so "
+        "a burst of writes leaves the rest to reads; always fewer than pool_size",
+    )
     sampled_cache_mb: int = field(
         default=256,
         doc="memory each API replica keeps finished runs' sampled curves in, in MB, so the "

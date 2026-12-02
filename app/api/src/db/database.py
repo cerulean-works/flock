@@ -1,9 +1,31 @@
 from typing import Any
 
 import asyncpg
+from asyncpg.pool import PoolAcquireContext
 
 from app.api.src.db import backfill
 from app.api.src.db.migrate import Migrations, SchemaError
+
+
+class PoolTimeout(Exception):
+    """No connection came free within the pool's acquire timeout."""
+
+
+class TimedPool(asyncpg.Pool):
+    """A pool whose every acquire, the ones ``fetch`` and ``execute`` make included, waits at
+    most ``acquire_timeout`` seconds for a connection: a request that can't get one
+    fails instead of joining a queue with no end."""
+
+    acquire_timeout: float | None = None
+
+    def acquire(self, *, timeout: float | None = None) -> PoolAcquireContext:
+        return super().acquire(timeout=self.acquire_timeout if timeout is None else timeout)
+
+    async def _acquire(self, timeout: float | None) -> Any:
+        try:
+            return await super()._acquire(timeout)
+        except TimeoutError:
+            raise PoolTimeout(f"no database connection came free in {timeout:g}s") from None
 
 
 class Database:
@@ -16,8 +38,15 @@ class Database:
         min_size: int = 2,
         max_size: int = 16,
         migrations: Migrations | None = None,
+        acquire_timeout: float | None = None,
+        statement_timeout: float | None = None,
     ) -> None:
+        """``acquire_timeout``: seconds a query waits for a pool connection. ``statement_timeout``:
+        seconds a statement on a pool connection may run; migrations and backfills use
+        connections of their own, and background work lifts it with ``SET LOCAL``."""
         self.dsn = dsn
+        self.acquire_timeout = acquire_timeout
+        self.statement_timeout = statement_timeout
         self.migrations = migrations or Migrations()
         self.min_size = min_size
         self.max_size = max_size
@@ -52,9 +81,22 @@ class Database:
                 )
         finally:
             await conn.close()
-        self._pool = await asyncpg.create_pool(
-            self.dsn, min_size=self.min_size, max_size=self.max_size
+        server_settings = {}
+        if self.statement_timeout:
+            server_settings["statement_timeout"] = f"{round(self.statement_timeout * 1000)}ms"
+        pool = TimedPool(
+            self.dsn,
+            min_size=self.min_size,
+            max_size=self.max_size,
+            max_queries=50000,
+            max_inactive_connection_lifetime=300.0,
+            loop=None,
+            connection_class=asyncpg.Connection,
+            record_class=asyncpg.Record,
+            server_settings=server_settings,
         )
+        pool.acquire_timeout = self.acquire_timeout or None
+        self._pool = await pool
 
     async def close(self) -> None:
         if self._pool is not None:

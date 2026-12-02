@@ -740,3 +740,40 @@ def test_table_stream_keeps_run_events_without_metric_replay(
     api.stream("p", "active", history_rows(2, loss=lambda s: s), offset=2, summary={"loss": 1})
     kind, body = stream.next()
     assert kind == "run" and body["summary"]["summary.loss"] == 1
+
+
+def test_snapshot_lets_other_requests_run_while_it_samples(
+    api: Client, flock: FlockServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sampling a page's curves is CPU work on the event loop: it gives the loop back between
+    runs, so the health check and other requests aren't held for the whole page."""
+    for i in range(12):
+        api.create_run("p", f"r{i}")
+        api.stream("p", f"r{i}", history_rows(50, loss=float, acc=float))
+    ticks = [0]
+    seen: list[int] = []
+    piece = Snapshot._piece
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        seen.append(ticks[0])
+        return piece(*args, **kwargs)
+
+    monkeypatch.setattr(Snapshot, "_piece", counted)
+
+    async def tick() -> None:
+        while True:
+            ticks[0] += 1
+            await asyncio.sleep(0)
+
+    async def start() -> asyncio.Task:
+        return asyncio.create_task(tick())
+
+    ticker = flock.call(start())
+    try:
+        snap = api.workspace()
+    finally:
+        flock.loop.call_soon_threadsafe(ticker.cancel)
+    assert len(snap["runs"]) == 12
+    # 12 runs × 2 metrics sampled, and the ticker ran between every run's.
+    assert len(seen) == 24
+    assert len(set(seen)) == 12

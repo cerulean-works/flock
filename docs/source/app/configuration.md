@@ -38,6 +38,9 @@ Flock reads its settings from environment variables when it starts. Each setting
 | `FLOCK_OPENAI_PROPOSAL_MODEL` | `gpt-6.2-sol` | Default OpenAI model that proposes groups on the **Auto** tab of **New group**, through the Responses API. An organization admin can pick another model, and a faster service tier, for their organization. It needs `FLOCK_OPENAI_API_KEY` and the org's assistant setting, like the assistant. |
 | `FLOCK_CRASH_TIMEOUT` | `600` | Seconds without a heartbeat before an active run is marked `crashed`. See [Crash detection](operations#crash-detection). |
 | `FLOCK_POOL_SIZE` | `16` | Maximum number of database connections of each API replica. See [Database connections](operations#database-connections). |
+| `FLOCK_POOL_ACQUIRE_TIMEOUT` | `10` | Seconds a request waits for one of the replica's database connections. Past it, the request is answered `503`, rather than queuing for as long as the database is busy. `0` waits without limit. |
+| `FLOCK_STATEMENT_TIMEOUT` | `60` | Seconds a request's database statement may run before PostgreSQL cancels it, and the request is answered `503`. Migrations, backfills and background work such as compaction and purging aren't limited. `0` turns it off. |
+| `FLOCK_WRITE_CONNECTIONS` | `6` | Most database connections that runs logging to the replica hold at once. More writers wait for one, so a burst of logging, such as every run sending its backlog after an outage, leaves the other connections to the dashboard. Always kept below `FLOCK_POOL_SIZE`. |
 | `FLOCK_SAMPLED_CACHE_MB` | `256` | Memory, in MB, each API replica keeps finished runs' sampled curves in, so a Runs page shown again doesn't read their series from the database. `0` turns it off. |
 | `FLOCK_CORS_ORIGINS` | none | Origins allowed to call the API from browsers, comma-separated, such as `https://flock.example.com`. |
 | `FLOCK_LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warning` or `error`. |
