@@ -2381,14 +2381,18 @@ class Store:
             records = await self.db.fetch(self.CHUNKS, pks, stream, wanted)
         else:
             records = await self.db.fetch(self.HISTORIES, pks, stream, wanted)
-        chunks: dict[int, dict[str, list[Series]]] = {}
-        for run_pk, key, first_line, n, data in records:
-            parts = chunks.setdefault(run_pk, {}).setdefault(key, [])
-            if data is not None:
-                parts.append(Series.decode(data, n, first_line))
+        by_run: dict[int, list[asyncpg.Record]] = {}
+        for record in records:
+            by_run.setdefault(record[0], []).append(record)
         out = []
         for run in runs:
-            found = chunks.get(run.pk, {})
+            # Let other requests run between runs: a page's decoding adds up (see build).
+            await asyncio.sleep(0)
+            found: dict[str, list[Series]] = {}
+            for _, key, first_line, n, data in by_run.get(run.pk, ()):
+                parts = found.setdefault(key, [])
+                if data is not None:
+                    parts.append(Series.decode(data, n, first_line))
             hist = History(
                 run.lines(stream),
                 (key for key, parts in found.items() if not parts and wanted is not None),

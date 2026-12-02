@@ -369,12 +369,15 @@ class Snapshot:
             caps |= {mapping_cap(stream, key) for stream, key, _ in mapping_slots}
             streams = sorted({stream for stream, _, _ in (*curve_slots, *mapping_slots)})
             by_pk = {runs[r].pk: runs[r] for r in missing}
-            for run_pk, stream, kind, key, cap, lines, data in await store.samples(
+            kept_rows = await store.samples(
                 list(by_pk.values()),
                 streams,
                 caps,
                 keys=sorted({key for _, key, _ in slots}) if metric_keys is not None else None,
-            ):
+            )
+            for i, (run_pk, stream, kind, key, cap, lines, data) in enumerate(kept_rows):
+                if i % 256 == 255:
+                    await asyncio.sleep(0)  # a page holds thousands of series: let others in
                 if lines != by_pk[run_pk].lines(stream):
                     continue  # sampled before the run logged more
                 name = (kind, run_pk, stream, lines, key, cap)
@@ -399,6 +402,9 @@ class Snapshot:
                 syss = nothing
             keep_rows: list[tuple[int, str, str, str, int, int, bytes]] = []
             for r, hist, sys in zip(unread, hists, syss, strict=True):
+                # Let other requests (and /healthz) run between runs: sampling one run's
+                # curves is short, a page's can take a second when several viewers miss at once.
+                await asyncio.sleep(0)
                 run = runs[r]
                 streams = {"history": hist, "system": sys}
                 curves, maps = slot_keys(r)
