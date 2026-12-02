@@ -38,6 +38,7 @@ from app.api.src.core.errors import (
     TooManyAttempts,
 )
 from app.api.src.core.query import FilterError
+from app.api.src.core.stalls import watch_stalls
 from app.api.src.core.store import Store
 from app.api.src.settings import Settings
 
@@ -50,6 +51,8 @@ def create_app(store: Store) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         await store.open()
+        # Name whatever blocks the event loop in the logs, before the health check fails.
+        stop_watching = watch_stalls()
         if await store.accounts.signup_open():
             # A fresh server: say where the first account comes from, since every request
             # (including the dashboard's) is refused until it exists.
@@ -98,6 +101,7 @@ def create_app(store: Store) -> FastAPI:
         try:
             yield
         finally:
+            stop_watching()
             for sig, previous in chained.items():
                 signal.signal(sig, previous)
             store.live.close()
