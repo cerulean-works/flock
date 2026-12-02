@@ -24,7 +24,7 @@ jobs:
     permissions:
       pull-requests: write # the preview comment
     steps:
-      - uses: cerulean-works/doc-builder/actions/delete@ci/composite-actions
+      - uses: cerulean-works/doc-builder/actions/delete@main
         with:
           project: flock
           r2_access_key_id: ${{ secrets.DOC_BUILDER_R2_ACCESS_KEY_ID }}

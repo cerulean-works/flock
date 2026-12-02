@@ -33,7 +33,7 @@ jobs:
       pull-requests: write # the preview comment
     steps:
       - id: build
-        uses: cerulean-works/doc-builder/actions/build@ci/composite-actions
+        uses: cerulean-works/doc-builder/actions/build@main
         with:
           project: flock
           # The build checks the repository out into a folder named after it.
@@ -45,7 +45,7 @@ jobs:
 
       # Pull requests from forks get no secrets, so they build without a preview.
       - if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: cerulean-works/doc-builder/actions/publish@ci/composite-actions
+        uses: cerulean-works/doc-builder/actions/publish@main
         with:
           project: flock
           version: ${{ steps.build.outputs.version }}
