@@ -564,6 +564,21 @@ def test_pin_an_eval_and_a_training_run_and_read_the_leaderboard_back(
     assert member.get("/api/v1/projects/flock/train/runs/t1run/eval-steps", step=7).status == 404
 
 
+def test_a_training_row_says_whether_its_run_is_still_training(
+    flock: FlockServer, api: Client
+) -> None:
+    log_training_run(api, "train", "done", {})
+    api.create_run("train", "live")
+    evals = {f"eval/{k}": v for k, v in suite_scores(0.3, 1.9).items()}
+    api.stream("train", "live", history=[{"_step": 0, "global_step": 100, **evals}])
+    member = flock.add_user("m@x.io").api
+    for run in ("done", "live"):
+        assert member.request("PUT", f"{ORG}/leaderboard/runs/train/{run}").status == 200
+
+    rows = rows_by_run(member.get(f"{ORG}/leaderboard").json())
+    assert rows["done"]["state"] == "finished" and rows["live"]["state"] == "running"
+
+
 def test_headline_columns_are_an_org_setting(flock: FlockServer, api: Client) -> None:
     member = flock.add_user("m@x.io").api
 

@@ -40,7 +40,7 @@
 	/** A board row as the table draws it: the model's row, or one of its older runs under it. */
 	type Row = SuiteRow & { entry: BoardEntry; model: BoardRow; other: boolean };
 	const keyOf = (e: Pick<BoardEntry, 'project' | 'run'>) => `${e.project}/${e.run}`;
-	// An in-training row is scored on fewer docs, so its hashes never match the bank's: it is
+	// An in-loop row is scored on fewer docs, so its hashes never match the bank's: it is
 	// ranked all the same (E11) and shows its scores, its label saying how they were scored.
 	const cellsOf = (e: BoardEntry): SuiteRow['cells'] =>
 		Object.fromEntries(
@@ -302,7 +302,7 @@
 			nameHeader="Model"
 			meanCaption="{meanOver} column{meanOver === 1 ? '' : 's'}"
 			meanHelp="A reading order: the mean of a model's ranks over {board.mean_over.join(', ') ||
-				'no column'}, the columns eval runs are ranked in; 1 is best. In-training rows rank beside them, scored on fewer docs. No result rests on it."
+				'no column'}, the columns eval runs are ranked in; 1 is best. In-loop rows from training runs rank beside them, scored on fewer docs. No result rests on it."
 			{name}
 			{onrowmenu}
 			{empty}

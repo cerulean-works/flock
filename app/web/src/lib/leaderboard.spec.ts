@@ -16,6 +16,7 @@ const entry = (over: Partial<BoardEntry>): BoardEntry => ({
 	run: 'r',
 	created_at: 0,
 	source: 'eval',
+	state: 'finished',
 	step: null,
 	verified: true,
 	settings: {},
@@ -70,10 +71,11 @@ describe('stepText', () => {
 });
 
 describe('trainingLabel', () => {
-	it('marks an in-training row with its step, docs, dtype and whether it is verified', () => {
+	it('marks a live training row with its step, docs, dtype and whether it is verified', () => {
 		const label = trainingLabel(
 			entry({
 				source: 'training',
+				state: 'running',
 				step: 48000,
 				verified: false,
 				settings: { limit: 500, dtype: 'torch.bfloat16' }
@@ -81,6 +83,16 @@ describe('trainingLabel', () => {
 		);
 		expect(label?.text).toBe('@48k · in training');
 		expect(label?.hint).toContain('500 docs per task · bf16 · unverified');
+	});
+
+	it('never says a run that has stopped is in training', () => {
+		for (const state of ['finished', 'failed', 'crashed'] as const) {
+			const label = trainingLabel(entry({ source: 'training', state, step: 236000 }));
+			expect(label?.text).toBe('@236k · in-loop');
+			expect(label?.hint).toContain('Scored during training at step 236000');
+		}
+		const preempting = entry({ source: 'training', state: 'preempting', step: 1500 });
+		expect(trainingLabel(preempting)?.text).toBe('@1.5k · in training');
 	});
 
 	it('leaves an eval run unmarked', () => {

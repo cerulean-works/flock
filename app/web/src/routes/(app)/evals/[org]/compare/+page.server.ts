@@ -1,4 +1,6 @@
 import { error } from '@sveltejs/kit';
+import { ITEMS_SCHEMA, RESULT_SCHEMAS, itemTasks } from '#lib/evals.ts';
+import { readEvalResults } from '#lib/server/evals.ts';
 import { flock, flockAnswer, projectPath } from '#lib/server/flock.ts';
 import { accuracySuites, parseSide, type Side, type SideScores } from '#lib/leaderboard.ts';
 import type { ItemDiff, RunDetail, RunHistory } from '#lib/types.ts';
@@ -56,8 +58,9 @@ async function scoresOf(path: string, side: Side, run: RunDetail): Promise<SideS
  * Two runs of the org compared (E26: `/evals/{org}/compare?a=project/run&b=project/run`, a
  * training run's step after `@`). Every pair gets its charts, summary, config and system side by
  * side, and a pair with eval scores its Scores (E23); two eval runs also get eval's doc-by-doc
- * diff (025 D185). The diff and the curves stream in after the page (031 D209). Without B the
- * page asks for it; without A it lists the viewer's recent pairs (E21).
+ * diff (025 D185), and an eval run beside a training run its own items. The diff and the curves
+ * stream in after the page (031 D209). Without B the page asks for it; without A it lists the
+ * viewer's recent pairs (E21).
  */
 export const load: PageServerLoad = async ({ params, url }) => {
 	const org = params.org;
@@ -65,7 +68,7 @@ export const load: PageServerLoad = async ({ params, url }) => {
 	const sideB = parseSide(url.searchParams.get('b'));
 	if (url.searchParams.get('a') && !sideA) error(404, 'run not found');
 	if (url.searchParams.get('b') && !sideB) error(404, 'run not found');
-	const empty = { org, b: null, compared: null, curves: null, scores: null };
+	const empty = { org, b: null, compared: null, single: null, curves: null, scores: null };
 	if (!sideA) return { ...empty, a: null, sideA: null, sideB: null };
 	const pathA = runPath(org, sideA.project, sideA.run);
 	const read = (path: string) => flock(path).then((res) => res.json() as Promise<RunDetail>);
@@ -79,17 +82,33 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		b: cb
 	}));
 	pairCurves.catch(() => {});
+	// One eval run beside a training run (or any run with no items): only its side has items.
+	const evalSides = (['a', 'b'] as const).filter((s) => (s === 'a' ? a : b).job_type === 'eval');
+	const lone = evalSides.length === 1 ? evalSides[0] : null;
 	// A few small requests: the page waits for them, so a pair opens on the right view.
-	const [scoresA, scoresB] = await Promise.all([
+	const [scoresA, scoresB, results] = await Promise.all([
 		scoresOf(pathA, sideA, a),
-		scoresOf(pathB, sideB, b)
+		scoresOf(pathB, sideB, b),
+		lone && readEvalResults(lone === 'a' ? pathA : pathB)
 	]);
 	const scores =
 		scoresA.source && scoresB.source
 			? { a: scoresA, b: scoresB, percent: accuracySuites(scoresA, scoresB) }
 			: null;
 	const pair = { org, a, b, sideA, sideB, curves: pairCurves, scores };
-	if (a.job_type !== 'eval' || b.job_type !== 'eval') return { ...pair, compared: null };
+	if (lone) {
+		// Its items, as its own page lists them; none from a file without text, or of a schema
+		// the dashboard doesn't read (only its number is checked).
+		const version = results?.schema_version ?? 0;
+		const readable = results && RESULT_SCHEMAS.includes(version) && version >= ITEMS_SCHEMA;
+		const tasks = readable ? itemTasks(results) : [];
+		// Whether the other side logged in-loop evals, for the line that names it.
+		const trained = (lone === 'a' ? scoresB : scoresA).source === 'training';
+		const single = tasks.length ? { side: lone, tasks, trained } : null;
+		return { ...pair, compared: null, single };
+	}
+	// Neither is an eval run: no items either side.
+	if (a.job_type !== 'eval') return { ...pair, compared: null, single: null };
 	// The diff comes after the page, streamed: on two whole-bank runs it reads hundreds of MB of
 	// predictions for seconds, and a linked task's items need only the task's name to start.
 	const other = `${org}/${sideB.project}/${sideB.run}`;
@@ -106,5 +125,5 @@ export const load: PageServerLoad = async ({ params, url }) => {
 	// SvelteKit catches a streamed promise only once it renders. A diff failing before then would
 	// be an unhandled rejection, which ends the server; the page still reads the failure.
 	compared.catch(() => {});
-	return { ...pair, compared };
+	return { ...pair, compared, single: null };
 };

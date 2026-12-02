@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import '../../../routes/layout.css';
 import ComparePage from '../../../routes/(app)/evals/[org]/compare/+page.svelte';
 import { page, resetApp } from '#lib/testing/app.svelte.ts';
+import { itemTasks } from '#lib/evals.ts';
 import type { EvalResults, ItemDiff, RunDetail } from '#lib/types.ts';
 import RunResults from './RunResults.svelte';
 
@@ -265,5 +266,54 @@ describe('the compare page', () => {
 		land(answer);
 		await expect.element(screen.getByRole('heading', { name: /1 tasks compared/ })).toBeVisible();
 		await expect.element(screen.getByText('Mercury_3')).toBeVisible();
+	});
+
+	// An eval run beside a training run (`r1` against the pilot, which logged scores only).
+	const full = (id: string, name: string) =>
+		({ ...run(id, name), config: {}, summary: {}, history_keys: [], system_keys: [] }) as RunDetail;
+	const lone = (side: 'a' | 'b' | null) => ({
+		...PAIR,
+		a: full('r1', 'olmo'),
+		b: full('t1', 'pilot'),
+		compared: null,
+		single: side && { side, tasks: itemTasks(RESULTS), trained: true },
+		scores: {
+			a: { source: 'eval', members: {}, step: null, steps: [], values: {} },
+			b: { source: 'training', members: {}, step: 200, steps: [200], values: {} },
+			percent: []
+		},
+		curves: null
+	});
+
+	it('offers the eval side’s items beside a training run, without opening on them', async () => {
+		noText();
+		resetApp('http://flock.test/evals/acme/compare?a=evals/r1&b=evals/t1');
+		render(ComparePage, { data: lone('a') } as never);
+		await expect.element(screen.getByRole('tab', { name: 'Items' })).toBeVisible();
+		await expect
+			.element(screen.getByRole('tab', { name: 'Scores' }))
+			.toHaveAttribute('aria-selected', 'true');
+	});
+
+	it('shows the eval side’s items, the training side blank, under one plain line', async () => {
+		noText();
+		resetApp('http://flock.test/evals/acme/compare?a=evals/r1&b=evals/t1&tab=items');
+		render(ComparePage, { data: lone('a') } as never);
+		await expect
+			.element(screen.getByText(/pilot is a training run: it logged scores during training/))
+			.toBeVisible();
+		await expect.element(screen.getByRole('heading', { name: 'Items of olmo' })).toBeVisible();
+		// One run's keeps, counted as on its own page; the items ask for r1 alone.
+		await expect.element(screen.getByRole('radio', { name: /Wrong/ })).toHaveTextContent('469');
+		const asked = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+		expect(asked.length).toBeGreaterThan(0);
+		expect(asked.every((url) => url.startsWith('/api/projects/acme/evals/runs/r1/'))).toBe(true);
+	});
+
+	it('offers no items when neither run has any', async () => {
+		resetApp('http://flock.test/evals/acme/compare?a=evals/r1&b=evals/t1&tab=items');
+		render(ComparePage, { data: lone(null) } as never);
+		await expect.element(screen.getByRole('tab', { name: 'Scores' })).toBeVisible();
+		expect(screen.getByRole('tab', { name: 'Items' }).all()).toHaveLength(0);
 	});
 });
