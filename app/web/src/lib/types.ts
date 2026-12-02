@@ -1384,7 +1384,18 @@ export interface RunDetail {
 /** A run's curves for one stream (`GET .../runs/{run}/history`); null y values weren't finite. */
 export interface RunHistory {
 	x: string;
-	series: Record<string, { x: number[]; y: (number | null)[] }>;
+	series: Record<string, HistoryCurve>;
+}
+
+/**
+ * One metric's curve from a history read. When it was sampled down to `max_points`, `lo` and
+ * `hi` hold, per point, the least and greatest value of the rows it stands for (D248).
+ */
+export interface HistoryCurve {
+	x: number[];
+	y: (number | null)[];
+	lo?: (number | null)[];
+	hi?: (number | null)[];
 }
 
 /** A page of a run's console output. */

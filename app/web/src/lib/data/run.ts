@@ -1,6 +1,6 @@
 import { AxisCurve, noAxes } from '#lib/chart/axes.ts';
 import { Series } from '#lib/chart/series.ts';
-import type { RunDetail, RunHistory, WorkspaceData } from '#lib/types.ts';
+import type { HistoryCurve, RunDetail, RunHistory, WorkspaceData } from '#lib/types.ts';
 import { columnDef, hiddenMetrics, metricSections } from './snapshot.ts';
 
 /** A stream's curves in plot order, without wandb's bookkeeping (`_step`, `_runtime`, ...). */
@@ -21,10 +21,18 @@ function runAxes(history: RunHistory, system: RunHistory, steps: Iterable<string
 	return axes;
 }
 
-const toSeries = ({ x, y }: { x: number[]; y: (number | null)[] }) =>
+const values = (v: (number | null)[]) => Float32Array.from(v, (u) => u ?? NaN);
+
+/**
+ * A curve of a run's history as a chart line. One sampled down to `max_points` carries each
+ * point's envelope (`lo`, `hi`), so a spike between sampled points still shows (D248).
+ */
+export const toSeries = ({ x, y, lo, hi }: HistoryCurve) =>
 	new Series(
-		Float32Array.from(y, (v) => v ?? NaN),
-		Float64Array.from(x)
+		values(y),
+		Float64Array.from(x),
+		undefined,
+		lo && hi ? { lo: values(lo), hi: values(hi) } : null
 	);
 
 /** The run's attributes its dialogs edit, as the workspace's (text) columns. */

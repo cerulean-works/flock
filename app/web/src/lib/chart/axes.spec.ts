@@ -47,6 +47,23 @@ describe('remap', () => {
 		expect(Array.from(out.y)).toEqual([11, 13, 12, 10]);
 	});
 
+	it('keeps the envelope of each point it keeps (D248)', () => {
+		const env = { lo: Float32Array.from([0, -7, 2, 3]), hi: Float32Array.from([9, 11, 12, 13]) };
+		const sampled = new Series(
+			Float32Array.from([10, 11, 12, 13]),
+			Float64Array.from([0, 1, 2, 3]),
+			undefined,
+			env
+		);
+		const kept = remap(sampled, new AxisCurve([1, 3], [10, 30]));
+		expect(Array.from(kept.envelope!.lo)).toEqual([-7, 2, 3]);
+		expect(Array.from(kept.envelope!.hi)).toEqual([11, 12, 13]);
+		const sorted = remap(sampled, series([0, 1, 2, 3], [5, 1, 3, 1]));
+		expect(Array.from(sorted.y)).toEqual([11, 13, 12, 10]);
+		expect(Array.from(sorted.envelope!.lo)).toEqual([-7, 3, 2, 0]);
+		expect(remap(series([0, 1], [1, 2]), new AxisCurve([0, 1], [0, 1])).envelope).toBeNull();
+	});
+
 	it('is memoised until either curve changes', () => {
 		const s = series([0, 1], [1, 2]);
 		const map = new AxisCurve([0, 1], [0, 10]);
