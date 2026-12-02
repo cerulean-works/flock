@@ -3,21 +3,26 @@ import { Series } from '#lib/chart/series.ts';
 import type { HistoryCurve, RunDetail, RunHistory, WorkspaceData } from '#lib/types.ts';
 import { columnDef, hiddenMetrics, metricSections } from './snapshot.ts';
 
-/** A stream's curves in plot order, without wandb's bookkeeping (`_step`, `_runtime`, ...). */
-const keysOf = (history: RunHistory) =>
-	Object.keys(history.series)
-		.filter((k) => !k.startsWith('_'))
-		.sort();
+/** Metrics in plot order, without wandb's bookkeeping (`_step`, `_runtime`, ...). */
+const plotted = (keys: Iterable<string>) => [...keys].filter((k) => !k.startsWith('_')).sort();
 
-/** x-axis mappings this page can draw from: wandb's times, and every step metric. */
-function runAxes(history: RunHistory, system: RunHistory, steps: Iterable<string>) {
+/** A stream's curves in plot order. */
+const keysOf = (history: RunHistory) => plotted(Object.keys(history.series));
+
+/** The run's system metrics in plot order, named by the run itself: their curves come later. */
+const systemKeysOf = (run: RunDetail) => plotted(run.system_keys ?? []);
+
+/**
+ * x-axis mappings this page can draw from: wandb's times, and every step metric. The system
+ * stream's (`_timestamp`) starts empty: it comes with the first read of system curves.
+ */
+function runAxes(history: RunHistory, steps: Iterable<string>) {
 	const axes = noAxes();
-	const add = (into: Map<string, AxisCurve>, h: RunHistory, key: string) => {
-		const s = h.series[key];
-		into.set(key, new AxisCurve(s?.x ?? [], s?.y.map((v) => v ?? NaN) ?? []));
-	};
-	for (const key of ['_runtime', '_timestamp', ...steps]) add(axes.history, history, key);
-	add(axes.system, system, '_timestamp');
+	for (const key of ['_runtime', '_timestamp', ...steps]) {
+		const s = history.series[key];
+		axes.history.set(key, new AxisCurve(s?.x ?? [], s?.y.map((v) => v ?? NaN) ?? []));
+	}
+	axes.system.set('_timestamp', new AxisCurve());
 	return axes;
 }
 
@@ -39,17 +44,6 @@ export const toSeries = ({ x, y, lo, hi }: HistoryCurve) =>
 export const RUN_POINTS = 2000;
 /** Points per curve on evals compare: two runs' panels. */
 export const PAIR_POINTS = 1500;
-/**
- * Points per system curve on both pages. A run can have over a hundred system metrics, and
- * their envelopes (D248) double what each point costs: at 2,000 points a GPU run's page
- * carried 14 MB of system curves. Each point's envelope keeps spikes, and zooming reads the
- * range at this cap again (D268), so fewer points lose nothing a chart shows.
- */
-export const SYSTEM_POINTS = 500;
-
-/** A run page's or evals compare's cap for one stream. */
-export const pointsFor = (stream: 'history' | 'system', points: number) =>
-	stream === 'system' ? SYSTEM_POINTS : points;
 
 /** The run's attributes its dialogs edit, as the workspace's (text) columns. */
 const EDITABLE = [
@@ -63,15 +57,13 @@ const EDITABLE = [
  * One run as a workspace of one: its panels then work exactly as the project's do (plots,
  * full screen, tooltips), and the live stream keeps them current from the run's line
  * counts. It has no table; its only columns are what the run's dialogs edit.
+ *
+ * Its system metrics are named, from the run, but their curves aren't here: the System section
+ * starts folded, and its panels read them from the run's history once shown (D269).
  */
-export function runWorkspace(
-	run: RunDetail,
-	history: RunHistory,
-	system: RunHistory,
-	now: number
-): WorkspaceData {
+export function runWorkspace(run: RunDetail, history: RunHistory, now: number): WorkspaceData {
 	const keys = keysOf(history);
-	const systemKeys = keysOf(system);
+	const systemKeys = systemKeysOf(run);
 	const defs = run.metric_defs ?? [];
 	const steps = new Set(defs.flatMap((d) => (d.step ? [d.step] : [])));
 	const { metrics, panels, sections } = metricSections(
@@ -109,15 +101,13 @@ export function runWorkspace(
 			],
 			metricCount: metrics.length,
 			points: RUN_POINTS,
-			systemPoints: SYSTEM_POINTS,
+			systemPoints: RUN_POINTS,
+			systemPending: systemKeys.length > 0,
 			historyOf: [{ entity: run.entity, project: run.project }],
 			num: EDITABLE.map(() => null),
 			text: EDITABLE.map(([key]) => [run[key]]),
-			series: [
-				...keys.map((k) => toSeries(history.series[k])),
-				...systemKeys.map((k) => toSeries(system.series[k]))
-			],
-			axes: [runAxes(history, system, steps)]
+			series: [...keys.map((k) => toSeries(history.series[k])), ...systemKeys.map(() => null)],
+			axes: [runAxes(history, steps)]
 		}
 	};
 }
@@ -131,17 +121,17 @@ export function flatten(value: Record<string, unknown>, prefix = ''): [string, u
 	);
 }
 
-/** One side of a pair: the run and its curves. */
+/** One side of a pair: the run and its logged metrics' curves. */
 export interface PairSide {
 	run: RunDetail;
 	history: RunHistory;
-	system: RunHistory;
 }
 
 /**
  * Two runs, from any projects, as a workspace of two (the compare page's charts): A on row 0, B
- * on row 1, charting only the metrics both logged, so every panel has the two lines. The curves
- * are all here, so nothing is read from either project. `only` lists the metrics one run
+ * on row 1, charting only the metrics both logged, so every panel has the two lines. The logged
+ * curves are all here; the system ones are read from each run's history once shown, as on a
+ * run's page (D269). `only` lists the metrics one run
  * logged and the other didn't, to name below the charts.
  */
 export function pairWorkspace(
@@ -154,7 +144,8 @@ export function pairWorkspace(
 		return keysOf(x).filter((k) => theirs.has(k));
 	};
 	const keys = shared(a.history, b.history);
-	const systemKeys = shared(a.system, b.system);
+	const theirSystem = new Set(systemKeysOf(b.run));
+	const systemKeys = systemKeysOf(a.run).filter((k) => theirSystem.has(k));
 	const without = (x: RunHistory, y: RunHistory) => {
 		const theirs = new Set(keysOf(y));
 		return keysOf(x).filter((k) => !theirs.has(k));
@@ -174,7 +165,7 @@ export function pairWorkspace(
 			meta: {
 				// A scope of its own: the plot settings set here (the x axis, smoothing) are kept
 				// for every comparison, and neither project's own layout is touched. Nothing is
-				// read through it: the curves are all here.
+				// read through it: curves are read from each run's history (`historyOf`).
 				entity: a.run.entity,
 				project: '~compare',
 				pageSize: 2,
@@ -201,15 +192,16 @@ export function pairWorkspace(
 				})),
 				metricCount: metrics.length,
 				points: PAIR_POINTS,
-				systemPoints: SYSTEM_POINTS,
+				systemPoints: PAIR_POINTS,
+				systemPending: systemKeys.length > 0,
 				historyOf: sides.map((s) => ({ entity: s.run.entity, project: s.run.project })),
 				num: [],
 				text: [],
 				series: sides.flatMap((s) => [
 					...keys.map((k) => toSeries(s.history.series[k])),
-					...systemKeys.map((k) => toSeries(s.system.series[k]))
+					...systemKeys.map(() => null)
 				]),
-				axes: sides.map((s) => runAxes(s.history, s.system, steps))
+				axes: sides.map((s) => runAxes(s.history, steps))
 			}
 		}
 	};

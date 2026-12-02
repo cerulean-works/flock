@@ -320,6 +320,11 @@ export class Workspace {
 
 	/** Bumped when live points arrive for a metric. */
 	readonly metricVersion = new SvelteMap<string, number>();
+	/**
+	 * Bumped when panels' curves are read after the page (#215, D241, D269): a panel's set range
+	 * can then be read in detail (D264), which it couldn't before its curves were in.
+	 */
+	curvesRead = $state(0);
 	/** Bumped when live updates change table cells or run states. */
 	tableVersion = $state(0);
 	columnsVersion = $state(0);

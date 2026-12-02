@@ -26,6 +26,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { projectUrl } from '#lib/data/cache.ts';
+	import { releasePageReads } from '#lib/data/page-reads.ts';
 	import { LiveConnection, type ProjectEvent } from '#lib/data/live.ts';
 	import { runWorkspace } from '#lib/data/run.ts';
 	import { keyboard } from '#lib/keys.svelte.ts';
@@ -41,12 +42,17 @@
 	let { data }: PageProps = $props();
 
 	// The run as a workspace of one, so its panels are the project's panels.
-	const workspace = $derived(runWorkspace(data.run, data.history, data.system, data.now));
+	const workspace = $derived(runWorkspace(data.run, data.history, data.now));
 	const ws = new Workspace(
 		() => workspace.meta,
 		() => workspace.page
 	);
 	setWorkspace(ws);
+	// A page left behind stops its reads: its system curves (D269) and zooms (D268).
+	$effect(() => {
+		const current = ws.page;
+		return () => releasePageReads(current);
+	});
 
 	// The project's panel arrangement applies here too.
 	$effect(() => {

@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import type { RunDetail, RunHistory } from '#lib/types.ts';
-import { pairWorkspace, runWorkspace, toSeries } from './run.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Series, slotOf } from '#lib/chart/series.ts';
+import type { RunDetail, RunHistory, WorkspaceData } from '#lib/types.ts';
+import { SYSTEM_SECTION, Workspace } from '#lib/workspace/workspace.svelte.ts';
+import { releasePageReads, showCurves } from './page-reads.ts';
+import { PAIR_POINTS, RUN_POINTS, pairWorkspace, runWorkspace, toSeries } from './run.ts';
 
 const run = (id: string) =>
 	({
@@ -14,6 +17,7 @@ const run = (id: string) =>
 		job_type: null,
 		notes: null,
 		metric_defs: [],
+		system_keys: [],
 		history_line_count: 5000,
 		system_line_count: 0
 	}) as unknown as RunDetail;
@@ -26,7 +30,6 @@ const sampled: RunHistory = {
 		acc: { x: [0, 1], y: [0.5, 0.6] }
 	}
 };
-const none: RunHistory = { x: '_runtime', series: {} };
 
 describe('history curves as chart lines (D248)', () => {
 	it('carries a sampled curve envelope', () => {
@@ -45,7 +48,7 @@ describe('history curves as chart lines (D248)', () => {
 	});
 
 	it('keeps it on the run page, and appends live points after it', () => {
-		const { page } = runWorkspace(run('r'), sampled, none, 0);
+		const { page } = runWorkspace(run('r'), sampled, 0);
 		// Metrics in plot order: acc, then loss.
 		const [acc, loss] = page.series;
 		expect(acc!.envelope).toBeNull();
@@ -58,11 +61,161 @@ describe('history curves as chart lines (D248)', () => {
 
 	it('keeps it on the evals compare page, for both runs', () => {
 		const { data } = pairWorkspace(
-			{ run: run('a'), history: sampled, system: none },
-			{ run: run('b'), history: sampled, system: none },
+			{ run: run('a'), history: sampled },
+			{ run: run('b'), history: sampled },
 			0
 		);
 		const envelopes = data.page.series.map((s) => s?.envelope?.lo[1] ?? null);
 		expect(envelopes).toEqual([null, -4, null, -4]);
+	});
+});
+
+describe('system curves, read once the System section is shown (D269)', () => {
+	/** A GPU run: two system metrics, named by the run, and the times wandb keeps. */
+	const gpu = (id: string, project = 'bert') =>
+		({
+			...run(id),
+			project,
+			system_keys: ['_runtime', '_timestamp', 'system.gpu.0.gpu', 'system.cpu'],
+			system_line_count: 40
+		}) as RunDetail;
+	/** A system read of `keys`, at the page's cap, sampled with an envelope. */
+	const systemRead = (keys: string[]): RunHistory => ({
+		x: '_runtime',
+		series: Object.fromEntries(
+			keys.map((k) => [
+				k,
+				k === '_timestamp'
+					? { x: [0, 10, 20], y: [1000, 1010, 1021] }
+					: { x: [0, 10, 20], y: [1, 2, 3], lo: [0, 2, 3], hi: [5, 2, 3] }
+			])
+		)
+	});
+
+	let fetches: string[];
+	beforeEach(() => {
+		fetches = [];
+		vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+			cb(0);
+			return 1;
+		});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (input: RequestInfo | URL) => {
+				const url = new URL(String(input), 'http://flock.test');
+				fetches.push(String(input));
+				const keys = url.searchParams.get('keys')!.split(',');
+				return new Response(JSON.stringify(systemRead(keys)));
+			})
+		);
+	});
+	afterEach(() => vi.unstubAllGlobals());
+
+	const workspaceOf = (data: WorkspaceData) =>
+		new Workspace(
+			() => data.meta,
+			() => data.page
+		);
+	const systemMetrics = (data: WorkspaceData) =>
+		data.meta.metrics.flatMap((m, i) => (m.stream === 'system' ? [i] : []));
+	const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+	it('names them on a run page, without curves, and folds the System section', () => {
+		const data = runWorkspace(gpu('r'), sampled, 0);
+		const system = systemMetrics(data);
+		expect(system.map((m) => data.meta.metrics[m].key)).toEqual(['system.cpu', 'system.gpu.0.gpu']);
+		expect(system.map((m) => data.page.series[m])).toEqual([null, null]);
+		expect(data.page.systemPending).toBe(true);
+		expect(data.page.systemPoints).toBe(RUN_POINTS);
+		expect(data.meta.sections.some((s) => s.key === SYSTEM_SECTION)).toBe(true);
+		expect(workspaceOf(data).collapsed.has(SYSTEM_SECTION)).toBe(true);
+		// A run with no system metrics has nothing to fold.
+		const plain = runWorkspace(run('p'), sampled, 0);
+		expect(plain.page.systemPending).toBe(false);
+	});
+
+	it('reads the shown panels’ curves from the run’s history, at the page’s cap', async () => {
+		const data = runWorkspace(gpu('r'), sampled, 0);
+		const ws = workspaceOf(data);
+		const [cpu, gpuMetric] = systemMetrics(data);
+		// Logged metrics are on the page already: showing them reads nothing.
+		showCurves(ws, [0, 1]);
+		expect(fetches).toEqual([]);
+		showCurves(ws, [cpu]);
+		await settled();
+		expect(fetches).toEqual([
+			'/api/projects/acme/bert/runs/r/history?stream=system&keys=system.cpu%2C_timestamp&max_points=2000'
+		]);
+		const s = data.page.series[cpu]!;
+		expect(Array.from(s.x)).toEqual([0, 10, 20]);
+		expect(Array.from(s.envelope!.hi)).toEqual([5, 2, 3]);
+		expect(Array.from(data.page.axes[0].system.get('_timestamp')!.x)).toEqual([0, 10, 20]);
+		expect(ws.metricVersion.get('system.cpu')).toBe(1);
+		// Read once; the next panel reads only its own, without the times again.
+		showCurves(ws, [cpu, gpuMetric]);
+		await settled();
+		expect(fetches.slice(1)).toEqual([
+			'/api/projects/acme/bert/runs/r/history?stream=system&keys=system.gpu.0.gpu&max_points=2000'
+		]);
+		releasePageReads(data.page);
+	});
+
+	it('keeps live points that came before the read after it', async () => {
+		const data = runWorkspace(gpu('r'), sampled, 0);
+		const ws = workspaceOf(data);
+		const [cpu] = systemMetrics(data);
+		// Live points streamed from the run's line count, before the read landed: some the read
+		// has too (x 20), some it hasn't (30, 40).
+		data.page.series[cpu] = new Series(
+			new Float32Array([3, 4, 5]),
+			Float64Array.from([20, 30, 40])
+		);
+		data.page.axes[0].system.get('_timestamp')!.append([20, 30, 40], [1021, 1031, 1045]);
+		showCurves(ws, [cpu]);
+		await settled();
+		const s = data.page.series[cpu]!;
+		expect(Array.from(s.x)).toEqual([0, 10, 20, 30, 40]);
+		expect(Array.from(s.y)).toEqual([1, 2, 3, 4, 5]);
+		expect(Array.from(data.page.axes[0].system.get('_timestamp')!.y)).toEqual([
+			1000, 1010, 1021, 1031, 1045
+		]);
+		// Live points after the read extend the same line.
+		expect(s.append([50], [6])).toBe(true);
+		expect(s.n).toBe(6);
+		releasePageReads(data.page);
+	});
+
+	it('reads nothing into a page left behind', async () => {
+		const data = runWorkspace(gpu('r'), sampled, 0);
+		const ws = workspaceOf(data);
+		const [cpu] = systemMetrics(data);
+		vi.stubGlobal('requestAnimationFrame', () => 1);
+		showCurves(ws, [cpu]);
+		releasePageReads(data.page);
+		await settled();
+		expect(fetches).toEqual([]);
+		expect(data.page.series[cpu]).toBeNull();
+	});
+
+	it('reads each side of evals compare from its own project', async () => {
+		const { data } = pairWorkspace(
+			{ run: gpu('a'), history: sampled },
+			{ run: gpu('b', 'gpt'), history: sampled },
+			0
+		);
+		expect(data.page.systemPending).toBe(true);
+		expect(data.page.systemPoints).toBe(PAIR_POINTS);
+		const ws = workspaceOf(data);
+		expect(ws.collapsed.has(SYSTEM_SECTION)).toBe(true);
+		const [cpu] = systemMetrics(data);
+		showCurves(ws, [cpu]);
+		await settled();
+		expect(fetches.map((u) => u.split('?')[0])).toEqual([
+			'/api/projects/acme/bert/runs/a/history',
+			'/api/projects/acme/gpt/runs/b/history'
+		]);
+		for (const row of [0, 1])
+			expect(data.page.series[slotOf(data.page.metricCount, row, cpu)]!.n).toBe(3);
+		releasePageReads(data.page);
 	});
 });

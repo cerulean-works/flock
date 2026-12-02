@@ -153,8 +153,7 @@ const RUN = {
 	log_line_count: 0
 } satisfies RunDetail;
 
-const workspace = () =>
-	runWorkspace(RUN, { x: '_step', series: {} }, { x: '_runtime', series: {} }, 1_790_000_200);
+const workspace = () => runWorkspace(RUN, { x: '_step', series: {} }, 1_790_000_200);
 
 describe('moving runs', () => {
 	beforeEach(() => {

@@ -154,6 +154,8 @@
 	$effect(() => {
 		// Read on screen only; going back to the page's curves needs no read.
 		if (detailRange && (!active || !onScreen)) return;
+		// A set range is read once the panel's own curves are in (read on show, #215, D269).
+		void ws.curvesRead;
 		showZoom(ws, zoomKey, view, axis, detailRange);
 	});
 
