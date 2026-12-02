@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import type { Curve } from '#lib/home/curves.ts';
+	import { sparkPoints, type Curve } from '#lib/home/curves.ts';
 	import { formatNumber, formatStep } from '#lib/utils.ts';
 
 	interface Props {
@@ -40,31 +40,35 @@
 	let H = $state(40);
 	const PAD = 2;
 
-	const points = $derived.by(() => {
-		const out: [number, number][] = [];
-		for (let i = 0; i < curve.x.length; i++) {
-			const y = curve.y[i];
-			if (y != null && Number.isFinite(y)) out.push([curve.x[i], y]);
-		}
-		return out;
-	});
+	// Each point with the least and greatest value of the rows it stands for (D248).
+	const points = $derived(sparkPoints(curve));
 	const box = $derived.by(() => {
 		let x0 = Infinity,
 			x1 = -Infinity,
 			y0 = Infinity,
 			y1 = -Infinity;
-		for (const [x, y] of points) {
+		for (const [x, , lo, hi] of points) {
 			x0 = Math.min(x0, x);
 			x1 = Math.max(x1, x);
-			y0 = Math.min(y0, y);
-			y1 = Math.max(y1, y);
+			y0 = Math.min(y0, lo);
+			y1 = Math.max(y1, hi);
 		}
 		return { x0, x1: x1 === x0 ? x0 + 1 : x1, y0, y1: y1 === y0 ? y0 + 1 : y1 };
 	});
 	const sx = (x: number) => ((x - box.x0) / (box.x1 - box.x0)) * W;
 	const sy = (y: number) => PAD + (1 - (y - box.y0) / (box.y1 - box.y0)) * (H - 2 * PAD);
+	// Like the chart's raw lines, the line reaches up and down each point's envelope: a spike
+	// between sampled points still shows.
 	const d = $derived(
-		points.map(([x, y], i) => `${i ? 'L' : 'M'}${sx(x).toFixed(2)},${sy(y).toFixed(2)}`).join('')
+		points
+			.map(([x, y, lo, hi], i) => {
+				const X = sx(x).toFixed(2);
+				const at = `${i ? 'L' : 'M'}${X},${sy(y).toFixed(2)}`;
+				return lo < y || hi > y
+					? `${at}L${X},${sy(hi).toFixed(2)}L${X},${sy(lo).toFixed(2)}L${X},${sy(y).toFixed(2)}`
+					: at;
+			})
+			.join('')
 	);
 	const fill = $derived(points.length ? `${d}L${W},${H}L0,${H}Z` : '');
 

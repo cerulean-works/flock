@@ -2,12 +2,14 @@
 
 | | |
 | --- | --- |
-| Status | **partly rolled back: D247, D249 and D250 were faulty** (see below). D238 to D242 shipped in #202, D243 in #203, D244 to D246, D248 and D251 in #206 and stay |
+| Status | **partly rolled back: D247, D249 and D250 were faulty** (see below). D238 to D242 shipped in #202, D243 in #203, D244 to D246, D248 and D251 in #206 and stay. D249's zoom reads come back in [038](038-zoom-detail.md), at the page's point cap |
 | Date | 2026-11-29 |
 | Builds on | [018](018-workspace-panels.md) (the workspace snapshot and its panels), [020](020-zero-downtime-deploys.md) (Traefik in front of the stack) |
 | Amends | the snapshot's wire format (header fields, a section of system x values), the point budget, the Runs and group pages' server-side load, the order and default state of the System section |
 
 > **Rolled back (2026-12-01): D247, D249 and D250 were faulty.** From 2026-11-29, after #206 shipped, the API on `services` stopped answering `/healthz` for 30 seconds or more, repeatedly. Swarm marked the task unhealthy and restarted it, and Flock was out until the new task was up and its caches had filled again. The decisions here sample curves in `Snapshot.build` on the event loop, and these three added the most of that work: D247 rebuilt every recently active project's Runs pages every 10 minutes and at each startup, D249 read whole series (up to 100,000 points each) for a zoom or a focused run, and D250 had every panel read its runs again at 500 points after every page load. Their code and settings (`FLOCK_WARM_HOURS`, `FLOCK_WARM_INTERVAL`, and `keys`, `x_min`, `x_max`, `points=0` and `system_points` on `/workspace/curves`) are gone. D248's envelopes stay: they cost little to compute. The sections below are kept as written, marked where rolled back. Don't build on them without moving the sampling off the event loop first.
+>
+> **Partly brought back (2026-12-02): D249's zoom reads, in [038](038-zoom-detail.md) (D264 to D267).** A zoomed chart reads its range again, but at the page's point cap rather than its width in pixels, never every point, with the sampling loop giving the event loop back between runs. `x_min`, `x_max`, `keys` and `system_points` are on `/workspace/curves` again; `points=0` and reads of a focused run at every point stay rolled back.
 
 ## 1. Goal
 
@@ -58,6 +60,7 @@ Every snapshot the UI asks for, server-rendered or not, has `system_curves=false
 
 - Once the logged curves are all in (the pending ones of D238, if any), the page asks `/workspace/curves` for every run's system metrics (`system=true&history=false`) and merges them like the others. Live system points that came first are kept after them.
 - The System section starts folded while its curves are still to be read, and is always the last section, whatever order a viewer saved. A viewer who opens it early sees its panels fill in when the read lands.
+- A run's page and evals compare do the same since 038's D269: System starts folded, and its curves are read from each run's history when its panels are shown.
 - Logged metrics no longer share their point budget with system metrics, so dropping the system series gives the logged curves the budget they'd have had alone. For scaling-law-pilot that lifts the cap from 172 to 500 points: sharper logged curves, and about 2 MB more of them across a page of 100 runs.
 
 Estimated from the measurements above, a page of 100 runs: lab7's snapshot goes from 9.8 MB to about 5.3 MB, and scaling-law-pilot's from 19.7 MB to about 3.3 MB, before the inlining of D238.
@@ -123,6 +126,8 @@ A viewer's own sort, filter or page size isn't warmed, but shares the runs' pres
 
 ### D248. Sampled curves carry each point's least and greatest value
 
+**Extended on 2026-12-02 to run history.** `GET /runs/{run}/history` and `/history` with `max_points` sampled by `History.curve` and dropped everything between points, so the run page (2,000 points), evals compare and Home's tiles lost spikes. `History.sample` now adds `lo`/`hi` per kept point, from the same `bucket_starts`/`sampled_envelope` as `Snapshot` (and `BlockSeries.envelope` on rollups), only when the curve was sampled. The sampled x/y are unchanged. The web passes them to `Series` as its envelope, Home's sparks draw them, and `remap` (other x axes) now keeps envelopes.
+
 A curve sampled to 215 of 16,000 points showed every 75th step and nothing between: a loss spike or a NaN burst on another step was gone, and zooming in stretched the same points. Each point of a sampled curve now has an envelope: the least and greatest value of the raw points nearer to it than to its neighbors (`np.fmin`/`fmax.reduceat`, so NaN ones are skipped unless all are).
 
 - They travel in two `f32` sections after the mappings, with one `f64` per series slot saying where its envelope starts (`-1` for a curve sent whole), and the header's `env_len`. Last, so older UIs read the rest as before. Kept samples carry them too (a flag in the kind byte).
@@ -131,9 +136,9 @@ A curve sampled to 215 of 16,000 points showed every 75th step and nothing betwe
 
 That about triples the y bytes of a sampled curve.
 
-### D249. A zoomed chart reads its range, and a run on its own every point (rolled back: faulty)
+### D249. A zoomed chart reads its range, and a run on its own every point (rolled back: faulty; zoom half replaced by 038)
 
-**Rolled back on 2026-12-01.** See the note at the top.
+**Rolled back on 2026-12-01.** See the note at the top. The zoom half came back on 2026-12-02 as [038](038-zoom-detail.md)'s D264, at the page's point cap; reading a run on its own at every point stays rolled back.
 
 `/workspace/curves` takes `keys`, `x_min` and `x_max` (on `_step`, or `_runtime` for system metrics), `points=0` for every point (capped at 100,000 per series, sampled with its envelope past that) and `system_points`. These reads skip D245 and D246: no page reads those caps.
 

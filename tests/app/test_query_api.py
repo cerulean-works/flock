@@ -471,6 +471,99 @@ def test_history_x_axis_and_downsampling(curves_api: Client) -> None:
     assert all(not math.isnan(v) for v in by_epoch["y"])
 
 
+def test_sampled_history_keeps_spikes_in_its_envelope(api: Client) -> None:
+    # Steps grow unevenly; a spike, a dip and a NaN-only stretch fall between sampled points.
+    n, spike, dip = 1000, 123, 777
+    rows = []
+    for i in range(n):
+        loss = 100.0 if i == spike else -50.0 if i == dip else math.nan if i % 9 == 0 else 1.0
+        rows.append({"_step": i * i, "loss": math.nan if 400 <= i < 560 else loss})
+    api.create_run("p", "r")
+    api.stream("p", "r", rows)
+    sampled = api.run_history("p", "r", keys="loss", max_points=11)["loss"]
+    expected = [round(k * (n - 1) / 10) for k in range(11)]
+    assert sampled["x"] == [i * i for i in expected]  # the sampled points are unchanged
+    assert spike not in expected and dip not in expected
+    assert sampled["y"].count(100.0) == 0 and sampled["y"].count(-50.0) == 0
+    lo, hi = sampled["lo"], sampled["hi"]
+    assert len(lo) == len(hi) == 11
+    # The spike shows at the sampled point nearest to it, the dip likewise.
+    assert hi[1] == 100.0 and max(v for v in hi if v is not None) == 100.0
+    assert lo[8] == -50.0 and min(v for v in lo if v is not None) == -50.0
+    # NaNs are skipped; a point standing only for NaNs has a null envelope.
+    assert lo[5] is None and hi[5] is None and sampled["y"][5] is None
+    for k, y in enumerate(sampled["y"]):
+        if y is not None:
+            assert lo[k] <= y <= hi[k]
+    # Everything sent: no envelope.
+    for cap in (0, n, n + 5):
+        full = api.run_history("p", "r", keys="loss", max_points=cap)["loss"]
+        assert set(full) == {"x", "y"} and len(full["x"]) == n
+    # The project-wide history reads carry it too.
+    many = api.post(
+        "/api/v1/projects/flock/p/history/query",
+        {"keys": ["loss"], "runs": ["r"], "max_points": 11},
+    ).json()["runs"][0]["series"]["loss"]
+    assert many == sampled
+    got = api.get("/api/v1/projects/flock/p/history", keys="loss", runs="r", max_points=11).json()
+    assert got["runs"][0]["series"]["loss"] == sampled
+
+
+def test_history_reads_a_zoomed_range_at_its_cap(api: Client) -> None:
+    # 10,000 lines at steps 0, 5, 10, ...; a spike at step 25,005 between sampled points.
+    n = 10_000
+    rows = [{"_step": 5 * i, "loss": 100.0 if i == 5001 else float(i % 7)} for i in range(n)]
+    events = [{"_runtime": float(t), "cpu": float(t)} for t in range(0, 1000, 10)]
+    api.create_run("p", "r")
+    api.stream("p", "r", rows, events=events)
+    whole = api.run_history("p", "r", keys="loss", max_points=100)["loss"]
+    assert whole["x"][1] - whole["x"][0] > 400  # the page's curve: ~500 steps apart
+
+    # A range: every point within it, and the one either side, at the logging interval.
+    part = api.run_history("p", "r", keys="loss", max_points=100, x_min=1000, x_max=1200)
+    assert part["loss"]["x"] == list(range(995, 1206, 5))
+    assert set(part["loss"]) == {"x", "y"}  # every point sent: no envelope
+    # Ends between points, an open end, a range past the curve.
+    assert api.run_history("p", "r", keys="loss", x_min=1002, x_max=1003)["loss"]["x"] == [
+        1000,
+        1005,
+    ]
+    assert api.run_history("p", "r", keys="loss", x_max=7)["loss"]["x"] == [0, 5, 10]
+    assert api.run_history("p", "r", keys="loss", x_min=5 * n - 5)["loss"]["x"] == [
+        5 * n - 10,
+        5 * n - 5,
+    ]
+    assert api.run_history("p", "r", keys="loss", x_min=10 * n) == {}
+
+    # A wide range is sampled to the cap, with the envelope keeping the spike.
+    wide = api.run_history("p", "r", keys="loss", max_points=11, x_min=20_000, x_max=30_000)
+    loss = wide["loss"]
+    assert len(loss["x"]) == 11 and loss["x"][0] == 19_995 and loss["x"][-1] == 30_005
+    assert 25_005 not in loss["x"] and max(loss["hi"]) == 100.0
+    assert all(lo <= y <= hi for lo, y, hi in zip(loss["lo"], loss["y"], loss["hi"], strict=True))
+
+    # System metrics: the range is on their runtime.
+    cpu = api.run_history("p", "r", stream="system", keys="cpu", x_min=95, x_max=120)["cpu"]
+    assert cpu["x"] == [90, 100, 110, 120, 130]
+
+    # The project's history reads take a range too.
+    query = {"keys": ["loss"], "runs": ["r"], "max_points": 100, "x_min": 1000, "x_max": 1200}
+    many = api.post("/api/v1/projects/flock/p/history/query", query).json()["runs"][0]
+    assert many["series"] == part
+    got = api.get(
+        "/api/v1/projects/flock/p/history", keys="loss", runs="r", x_min=1000, x_max=1200
+    ).json()["runs"][0]["series"]
+    assert got == part
+
+    assert api.get("/api/v1/projects/flock/p/runs/r/history", x_min=5, x_max=1).status == 422
+    resp = api.get("/api/v1/projects/flock/p/history", keys="loss", x_min=5, x_max=1)
+    assert resp.status == 422
+    resp = api.post(
+        "/api/v1/projects/flock/p/history/query", {"keys": ["loss"], "x_min": 5, "x_max": 1}
+    )
+    assert resp.status == 422
+
+
 def test_run_detail_and_logs(api: Client) -> None:
     api.create_run("p", "r1", config={"lr": 0.1, "_wandb": {"t": 1}})
     api.stream(

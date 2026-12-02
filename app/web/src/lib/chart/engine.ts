@@ -224,6 +224,20 @@ export function prepare(
 	return { ctx, w, h, dpr };
 }
 
+/** CSS pixels per point past which a sampled line's envelope is shaded, not stroked (D248). */
+const ENVELOPE_STROKE_PX = 2;
+
+/**
+ * Whether a sampled series' visible points are spread wider than `ENVELOPE_STROKE_PX` apart:
+ * its envelope is then shaded as a band around the line rather than stroked per point.
+ */
+function sparseEnvelope(series: Series, w: number, d: Domain, zoomed: boolean) {
+	if (!series.envelope) return false;
+	const [i0, i1] = window(series, d.x0, d.x1, zoomed);
+	const shown = i1 - i0 + 1;
+	return shown < 2 || w / shown > ENVELOPE_STROKE_PX;
+}
+
 /** Trace one series as a polyline. Points mapping to the same device pixel column collapse to min/max. */
 function trace(
 	{ ctx, w, h, dpr }: Surface,
@@ -239,8 +253,12 @@ function trace(
 	const sy = h / (d.y1 - d.y0);
 	const [i0, i1] = window(series, d.x0, d.x1, zoomed);
 	// The raw line of a sampled series also spans each point's envelope (D248), as the rows it
-	// stands for would, drawn: smoothed values have none.
-	const env = values.buffer === series.y.buffer ? series.envelope : null;
+	// stands for would, drawn: smoothed values have none. Only where points crowd pixel columns;
+	// spread out, a stroke per point reads as whiskers, and `drawBase` shades the envelope instead.
+	const env =
+		values.buffer === series.y.buffer && !sparseEnvelope(series, w, d, zoomed)
+			? series.envelope
+			: null;
 	const toY = (v: number) => {
 		const u = d.log ? (v > 0 ? Math.log10(v) : NaN) : v;
 		return Number.isFinite(u) ? h - (u - d.y0) * sy : NaN;
@@ -365,9 +383,14 @@ export function drawBase(s: Surface, series: PlotSeries[], d: Domain, o: BaseOpt
 	// Bands under every line, so no line is hidden behind another's band.
 	ctx.globalAlpha = BAND_ALPHA;
 	for (const p of series) {
-		if (!p.band) continue;
+		// A seed spread (D222), else a sampled line's envelope where its points are spread out
+		// (D248): shading reads as the range each point stands for without per-point whiskers.
+		const raw = p.values.buffer === p.series.y.buffer;
+		const band =
+			p.band ?? (raw && sparseEnvelope(p.series, s.w, d, o.zoomed) ? p.series.envelope : undefined);
+		if (!band) continue;
 		ctx.beginPath();
-		fillBand(s, p.series, p.band, d, o.zoomed);
+		fillBand(s, p.series, band, d, o.zoomed);
 		ctx.fillStyle = p.color;
 		ctx.fill();
 	}

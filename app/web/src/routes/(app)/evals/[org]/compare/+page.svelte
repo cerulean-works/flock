@@ -26,6 +26,7 @@
 	import PlotSettings from '#lib/components/PlotSettings.svelte';
 	import CompareFacts from '#lib/components/compare/CompareFacts.svelte';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import { releasePageReads } from '#lib/data/page-reads.ts';
 	import { pairWorkspace, type PairSide } from '#lib/data/run.ts';
 	import { Workspace, setWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import {
@@ -97,8 +98,7 @@
 				if (data.curves === pending) curves = found;
 			},
 			() => {
-				if (data.curves === pending)
-					curves = { a: { history: NONE, system: NONE }, b: { history: NONE, system: NONE } };
+				if (data.curves === pending) curves = { a: { history: NONE }, b: { history: NONE } };
 			}
 		);
 	});
@@ -119,10 +119,8 @@
 	const pair = $derived.by(() => {
 		// Without a pair there is nothing to chart: a stand-in keeps the workspace whole.
 		const run = data.a ?? STANDIN;
-		const a: PairSide = { run, ...(curves?.a ?? { history: NONE, system: NONE }) };
-		const b: PairSide = data.b
-			? { run: data.b, ...(curves?.b ?? { history: NONE, system: NONE }) }
-			: a;
+		const a: PairSide = { run, ...(curves?.a ?? { history: NONE }) };
+		const b: PairSide = data.b ? { run: data.b, ...(curves?.b ?? { history: NONE }) } : a;
 		return pairWorkspace(a, b, now);
 	});
 	const ws = new Workspace(
@@ -130,6 +128,11 @@
 		() => pair.data.page
 	);
 	setWorkspace(ws);
+	// A page left behind stops its reads: its system curves (D269) and zooms (D268).
+	$effect(() => {
+		const current = ws.page;
+		return () => releasePageReads(current);
+	});
 	// The comparisons' own plot settings (the x axis, smoothing), kept from one pair to the next.
 	$effect(() => {
 		void [ws.meta.entity, ws.meta.project];

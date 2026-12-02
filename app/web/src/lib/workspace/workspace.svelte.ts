@@ -12,6 +12,7 @@ import {
 } from '#lib/chart/axes.ts';
 import type { ChartStyle } from '#lib/chart/grouping.ts';
 import { NO_SMOOTHING, slotOf, type Series, type Smoothing } from '#lib/chart/series.ts';
+import { withZoomed, type ZoomCurves } from '#lib/data/zoom-reads.ts';
 import type { ResolvedPathname } from '$app/types';
 import {
 	LIVE_STATES,
@@ -295,6 +296,8 @@ export class Workspace {
 	 * rest of a panel's settings are kept in its layout (`panelConfig`).
 	 */
 	readonly zoom = new SvelteMap<string, Zoom>();
+	/** Zoomed panels' curves within their range (D264), by panel; see `showZoom`. */
+	readonly zoomed = new SvelteMap<string, ZoomCurves>();
 	/**
 	 * Id of a pinned panel being moved: it goes where it's put, even past unpinned panels, until
 	 * it's let go (and the viewer says whether to unpin it, see `unpinAsk`).
@@ -317,6 +320,13 @@ export class Workspace {
 
 	/** Bumped when live points arrive for a metric. */
 	readonly metricVersion = new SvelteMap<string, number>();
+	/**
+	 * Bumped when panels' curves are read after the page (#215, D241, D269): a panel's set range
+	 * can then be read in detail (D264), which it couldn't before its curves were in.
+	 */
+	curvesRead = $state(0);
+	/** Bumped when a read of panels' curves ends, read or failed: panels then stop showing it as loading. */
+	curvesSettled = $state(0);
 	/** Bumped when live updates change table cells or run states. */
 	tableVersion = $state(0);
 	columnsVersion = $state(0);
@@ -517,10 +527,15 @@ export class Workspace {
 		return Number.isNaN(a) ? b : Number.isNaN(b) ? a : Math.min(a, b);
 	}
 
-	/** Run `row`'s curve of metric `m` on `axis`, or null when it has none there. */
-	lineSeries(row: number, m: number, axis: XAxis): Series | null {
+	/**
+	 * Run `row`'s curve of metric `m` on `axis`, or null when it has none there. With `zoomed`,
+	 * a zoomed panel's curves (D264), the points read for its range replace the page's there.
+	 */
+	lineSeries(row: number, m: number, axis: XAxis, zoomed?: ZoomCurves | null): Series | null {
 		const page = this.page;
-		const s = page.series[slotOf(page.metricCount, row, m)];
+		const slot = slotOf(page.metricCount, row, m);
+		const part = zoomed?.page === page ? zoomed.series.get(slot) : undefined;
+		const s = part ? withZoomed(page.series[slot], part) : page.series[slot];
 		if (!s || !axis.map) return s;
 		const map = this.#mapping(row, this.meta.metrics[m].stream, axis.map);
 		if (!map) return null;
@@ -533,8 +548,16 @@ export class Workspace {
 	 * row means the same to every axis, whatever its step metric is called.
 	 */
 	historyStepAt(row: number, axis: XAxis, x: number): number {
+		return this.ownXAt(row, 'history', axis, x);
+	}
+
+	/**
+	 * Run `row`'s own x in `stream` (`_step`, or `_runtime` for system metrics) at `x` on
+	 * `axis`, or NaN where the run has no x values on it: where a zoom reads (D264).
+	 */
+	ownXAt(row: number, stream: PanelView['stream'], axis: XAxis, x: number): number {
 		if (!axis.map) return x;
-		const map = this.#mapping(row, 'history', axis.map);
+		const map = this.#mapping(row, stream, axis.map);
 		if (!map?.n) return NaN;
 		return unmapAt(map, x, axis.relative ? -this.#startOf(row) : 0);
 	}

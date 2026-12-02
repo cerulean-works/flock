@@ -13,9 +13,9 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response, StreamingResponse
 
 from app.api.src.api.deps import APIError, ReadableProjectDep, StoreDep, ViewerDep
-from app.api.src.api.runs import RunSelection
+from app.api.src.api.runs import RunSelection, zoom_range
 from app.api.src.core import metric_points, metric_rollups, query
-from app.api.src.core.history import History
+from app.api.src.core.history import History, bucket_starts, in_range, sampled_envelope
 from app.api.src.core.live import Hub
 from app.api.src.core.metric_defs import step_metrics
 from app.api.src.core.store import Project, Run, Store
@@ -159,12 +159,15 @@ class Snapshot:
         layout: WorkspaceLayout | None = None,
         metric_keys: Sequence[str] | None = None,
         system_cap: int | None = None,
+        x_range: tuple[float, float] | None = None,
     ) -> bytes:
         """``inline`` set: curves only for the first ``inline`` runs and the active ones, the
         others listed as ``pending`` (D238). ``points`` fixes the logged metrics' per-series
         cap, so curves read later match a snapshot's (D239). ``table`` off: no columns.
         ``history`` off: no logged metrics. ``system_curves`` off: system metrics are named
-        but their curves left out, for the page to read later (D241)."""
+        but their curves left out, for the page to read later (D241). ``x_range``: only the
+        part of each curve within it, on the curve's own x (``_step``, or ``_runtime`` for
+        system metrics), sampled at the same caps, and no mappings: a zoomed chart (D264)."""
         runs, total = await selection.select(store, project, offset, limit)
         if table:
             found = {c.name: c for c in await query.columns(store.db.pool, project.pk)}
@@ -256,8 +259,9 @@ class Snapshot:
         steps = (
             sorted(set().union(*(step_metrics(run.metric_defs) for run in runs))) if history else []
         )
-        axes = [*History.TIME_KEYS, *steps] if history else []
-        system_axes = ["_timestamp"] if send_system else []
+        # A range read draws over the page's curves, on the page's own mappings (D264).
+        axes = [*History.TIME_KEYS, *steps] if history and x_range is None else []
+        system_axes = ["_timestamp"] if send_system and x_range is None else []
         n_axes = len(axes) + len(system_axes)
         logged_wanted = [*keys, "_step", *axes]
         system_wanted = [*system_keys, *History.TIME_KEYS]
@@ -333,10 +337,13 @@ class Snapshot:
         pieces: list[list[Any]] = [[] for _ in runs]
         knots: list[list[Any]] = [[] for _ in runs]
 
+        # A range's samples are kept in memory only, under names of their own (D265).
+        ranged = () if x_range is None else ("r", *x_range)
+
         def slot_keys(r: int) -> tuple[list[tuple | None], list[tuple | None]]:
             run = runs[r]
             curves = [
-                ("c", run.pk, stream, run.lines(stream), key, curve_cap(stream))
+                ("c", run.pk, stream, run.lines(stream), key, curve_cap(stream), *ranged)
                 if present(r, stream, key, x_key)
                 else None
                 for stream, key, x_key in curve_slots
@@ -364,7 +371,9 @@ class Snapshot:
         sent = [r for r in range(n_runs) if keep[r]]
         unread = [r for r in sent if runs[r].active]
         missing = [r for r in sent if not runs[r].active and not complete(r)]
-        if missing:
+        if missing and x_range is not None:
+            unread += missing
+        elif missing:
             caps = {curve_cap(stream) for stream, _, _ in curve_slots}
             caps |= {mapping_cap(stream, key) for stream, key, _ in mapping_slots}
             streams = sorted({stream for stream, _, _ in (*curve_slots, *mapping_slots)})
@@ -389,7 +398,7 @@ class Snapshot:
         if unread:
             read_runs = [runs[r] for r in unread]
             nothing: list[History | None] = [None] * len(read_runs)
-            if store.point_storage and not store.rollup_storage:
+            if store.point_storage and not store.rollup_storage and x_range is None:
                 # Curves are sampled in SQL. Only the mapping axes need full arrays for knots.
                 logged_wanted = ["_step", *axes] if axes else []
                 system_wanted = list(History.TIME_KEYS) if system_axes else []
@@ -413,7 +422,11 @@ class Snapshot:
                 for m, (stream, key, x_key) in enumerate(curve_slots):
                     h = streams[stream]
                     name = curves[m]
-                    if store.rollup_storage:
+                    if x_range is not None:
+                        xy = h.curve(key, x_key) if h and key in h.series else None
+                        within = cls._within(xy, x_range)
+                        piece = cls._piece(within, curve_cap(stream), stream == "system")
+                    elif store.rollup_storage:
                         piece = await asyncio.to_thread(
                             cls._rollup_piece, h, key, x_key, curve_cap(stream), stream == "system"
                         )
@@ -426,7 +439,8 @@ class Snapshot:
                     if kept and name is not None and lookup(name) is cache.MISSING:
                         data = Piece.encode(piece)
                         cache.put(name, piece, 64 + len(data))
-                        keep_rows.append((run.pk, stream, "c", key, name[5], name[3], data))
+                        if x_range is None:
+                            keep_rows.append((run.pk, stream, "c", key, name[5], name[3], data))
                 for a, (stream, key, x_key) in enumerate(mapping_slots):
                     h = streams[stream]
                     name = maps[a]
@@ -681,7 +695,9 @@ class Snapshot:
                         dx = float(jumps[0]) * d
                 with np.errstate(over="ignore"):
                     ys = series.values_at(idx).astype("<f4")
-                lo, hi = series.envelope(cls._starts(idx)) if len(idx) < series.n else (None, None)
+                lo, hi = (
+                    series.envelope(bucket_starts(idx)) if len(idx) < series.n else (None, None)
+                )
                 return cls._pack_piece(series.n, dx, x, ys, lo, hi, system)
         xy = hist.curve(key, axis)
         blocks = (
@@ -710,11 +726,22 @@ class Snapshot:
         # Float32 overflow becomes signed infinity, which the chart skips.
         with np.errstate(over="ignore"):
             ys = y[idx].astype("<f4")
-            lo, hi = cls._envelope(y, idx, blocks) if len(idx) < n_raw else (None, None)
+            lo, hi = sampled_envelope(y, idx, blocks) if len(idx) < n_raw else (None, None)
         x = x.astype(np.float64)
         dx = x[1] - x[0] if n_raw > 1 else 0.0
         even_dx = dx if n_raw > 1 and dx > 0 and np.all(np.diff(x) == dx) else 0.0
         return cls._pack_piece(n_raw, even_dx, x[idx], ys, lo, hi, is_system)
+
+    @staticmethod
+    def _within(
+        xy: tuple[np.ndarray, np.ndarray] | None, x_range: tuple[float, float]
+    ) -> tuple[np.ndarray, np.ndarray] | None:
+        """The points of ``xy`` a chart zoomed into ``x_range`` draws (``in_range``, D264)."""
+        if xy is None:
+            return None
+        x, y = xy
+        part = in_range(x, x_range)
+        return None if part is None else (x[part], y[part])
 
     @staticmethod
     def _indices(n_raw: int, cap: int) -> np.ndarray:
@@ -726,13 +753,6 @@ class Snapshot:
         return (np.arange(n, dtype=np.int64) * (n_raw - 1) + (n - 1) // 2) // (n - 1)
 
     @staticmethod
-    def _starts(idx: np.ndarray) -> np.ndarray:
-        starts = np.empty(len(idx), dtype=np.int64)
-        starts[0] = 0
-        starts[1:] = (idx[:-1] + idx[1:] + 1) // 2
-        return starts
-
-    @staticmethod
     def _pack_piece(
         n_raw: int,
         dx: float,
@@ -742,6 +762,9 @@ class Snapshot:
         hi: np.ndarray | None,
         is_system: bool,
     ) -> Piece:
+        if lo is not None and hi is not None:  # f32 on the wire, like y (D248)
+            with np.errstate(over="ignore"):
+                lo, hi = lo.astype("<f4", copy=False), hi.astype("<f4", copy=False)
         if dx > 0:
             return Piece(n_raw, "even", float(sampled[0]), float(dx), None, ys, lo, hi)
         base = float(sampled[0]) if len(sampled) else 0.0
@@ -755,20 +778,6 @@ class Snapshot:
             # (D243). `dx` = 1 says so; 0 (f64 x values) otherwise.
             return Piece(n_raw, "step", base, 1.0, span.astype("<u4"), ys, lo, hi)
         return Piece(n_raw, "f64", 0.0, 0.0, sampled.astype("<f8"), ys, lo, hi)
-
-    @staticmethod
-    def _envelope(
-        y: np.ndarray, idx: np.ndarray, blocks: metric_rollups.BlockSeries | None = None
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Per sampled raw index, the least and greatest of the raw values it stands for: those
-        nearer to it than to its neighbors' (D248). NaN ones are skipped, unless all are."""
-        starts = Snapshot._starts(idx)
-        if blocks is not None:
-            return blocks.envelope(starts)
-        with np.errstate(invalid="ignore", over="ignore"):
-            lo = np.fmin.reduceat(y, starts).astype("<f4")
-            hi = np.fmax.reduceat(y, starts).astype("<f4")
-        return lo, hi
 
     @staticmethod
     def _knots(x: np.ndarray, y: np.ndarray, cap: int) -> tuple[np.ndarray, np.ndarray]:
@@ -846,11 +855,20 @@ async def get_workspace_curves(
         int | None, Query(ge=Snapshot.MIN_POINTS, le=Snapshot.SYSTEM_POINTS)
     ] = None,
     history: Annotated[bool, Query(description="include logged metrics' curves")] = True,
+    x_min: Annotated[
+        float | None, Query(description="only the part of each curve from this x on")
+    ] = None,
+    x_max: Annotated[float | None, Query(description="only the part up to this x")] = None,
 ) -> Response:
     """The curves and x-axis mappings of some runs, as a snapshot without table columns: the
     ``pending`` runs of a snapshot read with ``inline``, sampled at its ``points`` (D239), or
-    with ``history=false&system=true`` the system curves a snapshot left out (D241)."""
+    with ``history=false&system=true`` the system curves a snapshot left out (D241).
+
+    ``x_min`` and ``x_max`` read the part of the curves a zoomed chart shows, on their own x
+    (``_step``, or ``_runtime`` for system metrics), at the same caps and without mappings
+    (D264)."""
     ids = list(dict.fromkeys(i for i in (s.strip() for s in runs.split(",")) if i))[:500]
+    x_range = zoom_range(x_min, x_max)
     selection = RunSelection(filter={"name": {"$in": ids}})
     body = await Snapshot.build(
         store,
@@ -865,6 +883,7 @@ async def get_workspace_curves(
         history=history,
         metric_keys=keys,
         system_cap=system_points,
+        x_range=x_range,
     )
     return Response(body, media_type="application/octet-stream")
 

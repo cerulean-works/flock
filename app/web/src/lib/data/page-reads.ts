@@ -1,11 +1,15 @@
-import type { MetricStream, ProjectMeta, RunPage, WorkspaceData } from '#lib/types.ts';
-import type { Workspace } from '#lib/workspace/workspace.svelte.ts';
+import type { XAxis } from '#lib/chart/axes.ts';
+import type { MetricStream, ProjectMeta, RunHistory, RunPage, WorkspaceData } from '#lib/types.ts';
+import type { PanelView, Workspace, XRange } from '#lib/workspace/workspace.svelte.ts';
 import { projectUrl } from './cache.ts';
-import { mergeCurves } from './pending.ts';
+import { mergeCurves, mergeHistory } from './pending.ts';
 import { decodeWorkspace } from './snapshot.ts';
+import { curvesRead, historyRead, ZoomReads, zoomRequest } from './zoom-reads.ts';
 
 const sessions = new WeakMap<RunPage, AbortController>();
 const completed = new WeakMap<RunPage, Set<number>>();
+/** Metrics whose last read failed; showing their panel again reads them again. */
+const failedReads = new WeakMap<RunPage, Set<number>>();
 const columnReads = new WeakMap<RunPage, Map<number, Promise<void>>>();
 const pendingChanges = new WeakMap<RunPage, Map<number, Map<number, unknown>>>();
 
@@ -21,6 +25,8 @@ export function releasePageReads(page: RunPage) {
 	columnReads.delete(page);
 	pendingChanges.delete(page);
 	curveQueue.delete(page);
+	zoomReads.get(page)?.stop();
+	zoomReads.delete(page);
 }
 
 /** Preserve a live change received while a column's earlier database read was in flight. */
@@ -106,17 +112,48 @@ interface CurveQueue {
 
 const curveQueue = new WeakMap<RunPage, CurveQueue>();
 
+/**
+ * Whether metric `m`'s curves are still to be read when its panel is shown: every metric of a
+ * projected page (#215), and the system metrics of a page whose system curves are pending
+ * (D241; a run's page and evals compare, D269).
+ */
+const readOnShow = (meta: ProjectMeta, page: RunPage, m: number) =>
+	!!page.layout || (!!page.systemPending && meta.metrics[m]?.stream === 'system');
+
+/**
+ * Where a panel's curves are: still to be read or being read (`loading`), last read failed
+ * (`failed`), or in (`ready`), when its runs simply logged none of them.
+ */
+export function curvesState(
+	ws: Workspace,
+	metrics: readonly number[]
+): 'loading' | 'failed' | 'ready' {
+	void ws.curvesSettled; // asked again when a read ends
+	const page = ws.page;
+	if (!(page.layout || page.systemPending) || !page.runs.length) return 'ready';
+	const done = completed.get(page);
+	const failed = failedReads.get(page);
+	let state: 'ready' | 'failed' = 'ready';
+	for (const m of metrics) {
+		if (!readOnShow(ws.meta, page, m) || done?.has(m)) continue;
+		if (!failed?.has(m)) return 'loading';
+		state = 'failed';
+	}
+	return state;
+}
+
 /** Coalesce panels becoming visible in the same frame; remember empty series as well. */
 export function showCurves(ws: Workspace, metrics: readonly number[]) {
 	const page = ws.page;
 	const meta = ws.meta;
-	if (!page.layout || !page.runs.length) return;
+	if (!(page.layout || page.systemPending) || !page.runs.length) return;
 	let done = completed.get(page);
 	if (!done) completed.set(page, (done = new Set()));
 	let queue = curveQueue.get(page);
 	if (!queue)
 		curveQueue.set(page, (queue = { pending: new Set(), reading: new Set(), scheduled: false }));
-	for (const m of metrics) if (!done.has(m) && !queue.reading.has(m)) queue.pending.add(m);
+	for (const m of metrics)
+		if (readOnShow(meta, page, m) && !done.has(m) && !queue.reading.has(m)) queue.pending.add(m);
 	if (queue.scheduled || !queue.pending.size) return;
 	queue.scheduled = true;
 	const signal = signalFor(page);
@@ -127,22 +164,36 @@ export function showCurves(ws: Workspace, metrics: readonly number[]) {
 		if (signal.aborted) return;
 		const batch = [...state.pending];
 		state.pending.clear();
-		for (const m of batch) state.reading.add(m);
+		let failed = failedReads.get(page);
+		if (!failed) failedReads.set(page, (failed = new Set()));
+		const failures = failed;
+		for (const m of batch) {
+			state.reading.add(m);
+			failures.delete(m);
+		}
 		for (const stream of ['history', 'system'] as const) {
 			const indices = batch.filter((m) => meta.metrics[m].stream === stream);
 			if (!indices.length) continue;
-			void readCurves(meta, page, stream, indices, signal)
-				.then((fetched) => {
+			const read = page.historyOf
+				? readHistories(meta, page, stream, indices, signal)
+				: readCurves(meta, page, stream, indices, signal).then((fetched) =>
+						signal.aborted ? new Set<string>() : mergeCurves(meta, page, fetched)
+					);
+			void read
+				.then((keys) => {
 					if (signal.aborted) return;
-					const keys = mergeCurves(meta, page, fetched);
 					for (const m of indices) loaded.add(m);
 					for (const key of keys) ws.metricVersion.set(key, (ws.metricVersion.get(key) ?? 0) + 1);
+					if (keys.size) ws.curvesRead++;
 				})
 				.catch((err) => {
-					if (!signal.aborted) console.error('Reading panel curves failed', err);
+					if (signal.aborted) return;
+					console.error('Reading panel curves failed', err);
+					for (const m of indices) failures.add(m);
 				})
 				.finally(() => {
 					for (const m of indices) state.reading.delete(m);
+					if (!signal.aborted) ws.curvesSettled++;
 				});
 		}
 	});
@@ -165,4 +216,91 @@ async function readCurves(
 	const res = await fetch(`${projectUrl(meta.entity, meta.project)}/curves?${params}`, { signal });
 	if (!res.ok) throw new Error(`Could not read curves (${res.status})`);
 	return decodeWorkspace(await res.arrayBuffer(), page.query);
+}
+
+/** Pages whose system `_timestamp` mappings were read: later reads leave them out. */
+const systemTimes = new WeakSet<RunPage>();
+
+/**
+ * Read `indices` of `stream` from each run's own history, as a run's page and evals compare
+ * read their curves (`RunPage.historyOf`), at the page's cap with envelopes (D248), and merge
+ * them into the page, live points kept after them. Returns the keys of the metrics and axes
+ * that got any. The first system read also reads the runs' `_timestamp` mappings, for wall
+ * time.
+ */
+async function readHistories(
+	meta: ProjectMeta,
+	page: RunPage,
+	stream: MetricStream,
+	indices: number[],
+	signal: AbortSignal
+): Promise<Set<string>> {
+	const keys = indices.map((i) => meta.metrics[i].key);
+	const times = stream === 'system' && !systemTimes.has(page);
+	if (times) keys.push('_timestamp');
+	const params = new URLSearchParams({ stream, keys: keys.join(',') });
+	const points = stream === 'system' ? page.systemPoints : page.points;
+	if (points) params.set('max_points', String(points));
+	const reads = page.runs.map(async (run, r) => {
+		const where = page.historyOf?.[r];
+		if (!where) return null;
+		const path = `${projectUrl(where.entity, where.project)}/runs/${encodeURIComponent(run.id)}/history?${params}`;
+		const res = await fetch(path, { signal });
+		if (!res.ok) throw new Error(`Could not read curves (${res.status})`);
+		return (await res.json()) as RunHistory;
+	});
+	const fetched = await Promise.all(reads);
+	const touched = new Set<string>();
+	if (signal.aborted) return touched;
+	if (times) systemTimes.add(page);
+	fetched.forEach((history, r) => {
+		if (history) for (const key of mergeHistory(meta, page, r, stream, history)) touched.add(key);
+	});
+	return touched;
+}
+
+const zoomReads = new WeakMap<RunPage, ZoomReads>();
+
+/**
+ * Show panel `id` (`view`, on `axis`) zoomed into `range`, or not zoomed (null): its plotted
+ * runs' curves within the range are read at the page's cap, and drawn over the page's there
+ * (D264). Panels zoomed alike within `ZOOM_WAIT_MS` share a read.
+ */
+export function showZoom(
+	ws: Workspace,
+	id: string,
+	view: PanelView,
+	axis: XAxis,
+	range: XRange | null
+) {
+	const page = ws.page;
+	const meta = ws.meta;
+	if (!page.runs.length) return;
+	let reads = zoomReads.get(page);
+	if (!reads) {
+		const signal = signalFor(page);
+		const read = async (url: string, own: AbortSignal) => {
+			const res = await fetch(url, { signal: AbortSignal.any([signal, own]) });
+			if (!res.ok) throw new Error(`Could not read a zoomed range (${res.status})`);
+			return res;
+		};
+		// A run's page and evals compare read each run's history; the project's pages its
+		// workspace (D268).
+		const source = page.historyOf
+			? historyRead(meta, page, async (path, own) => (await read(path, own)).json())
+			: curvesRead(meta, page, async (params, own) => {
+					const res = await read(`${projectUrl(meta.entity, meta.project)}/curves?${params}`, own);
+					return decodeWorkspace(await res.arrayBuffer(), page.query);
+				});
+		reads = new ZoomReads(page, source, (panel, curves) => {
+			if (curves) ws.zoomed.set(panel, curves);
+			else ws.zoomed.delete(panel);
+		});
+		zoomReads.set(page, reads);
+	}
+	const rows = ws.lines.flatMap((line) => line.rows);
+	const req = range
+		? zoomRequest(meta, page, view, axis, range, rows, (r, a, x) => ws.ownXAt(r, view.stream, a, x))
+		: null;
+	reads.show(id, req);
 }

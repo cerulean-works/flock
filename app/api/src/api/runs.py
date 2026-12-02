@@ -143,7 +143,13 @@ class HistoryQuery(RunSelection):
         "history", description="logged metrics, or system metrics (CPU, GPU, memory, ...)"
     )
     x: str | None = Field(None, description="x-axis metric (default: _step, or _runtime)")
-    max_points: int = Field(0, ge=0, description="downsample each curve to this many points")
+    max_points: int = Field(
+        0,
+        ge=0,
+        description="downsample each curve to this many points, each with its lo/hi envelope",
+    )
+    x_min: float | None = Field(None, description="only the part of each curve from this x on")
+    x_max: float | None = Field(None, description="only the part of each curve up to this x")
 
     @property
     def x_axis(self) -> str:
@@ -316,6 +322,16 @@ async def _nothing() -> list[query.Column]:
 # ---------------------------------------------------------------------- curves
 
 
+def zoom_range(x_min: float | None, x_max: float | None) -> tuple[float, float] | None:
+    """The x range a zoomed chart reads (D264, D268), an unset end open; None for none."""
+    if x_min is None and x_max is None:
+        return None
+    x_range = (-math.inf if x_min is None else x_min, math.inf if x_max is None else x_max)
+    if not x_range[0] <= x_range[1]:
+        raise APIError(422, "x_min is past x_max")
+    return x_range
+
+
 @public.get("/projects/{entity}/{project}/history")
 async def get_history(
     project: ReadableProjectDep,
@@ -329,6 +345,8 @@ async def get_history(
     stream: Literal["history", "system"] = "history",
     x: Annotated[str | None, Query(description="default: _step, or _runtime")] = None,
     max_points: Annotated[int, Query(ge=0)] = 0,
+    x_min: Annotated[float | None, Query(description="only the part from this x on")] = None,
+    x_max: Annotated[float | None, Query(description="only the part up to this x")] = None,
 ) -> Response:
     """Curves of ``keys`` for many runs: the newest 50 by default, or ``running=true``."""
     params = {"runs": runs, "filter": filter, "sort": sort}
@@ -340,6 +358,8 @@ async def get_history(
         stream=stream,
         x=x,
         max_points=max_points,
+        x_min=x_min,
+        x_max=x_max,
     )
     return await query_history(project, query, store)
 
@@ -351,10 +371,15 @@ async def query_history(
     """Curves of ``keys`` for the runs chosen by ``runs`` or by ``filter``/``running``/``sort``.
 
     Each run carries ``series[key] = {"x": [...], "y": [...]}``; non-finite values are null.
+    A curve sampled down to ``max_points`` also carries ``lo`` and ``hi``: per point, the least
+    and greatest raw value it stands for (D248).
     ``stream=system`` returns system metrics (``system.gpu.0.gpu``, ...) against ``_runtime``.
+    ``x_min`` and ``x_max`` return only the part of each curve within that range of x, with the
+    point either side, sampled to ``max_points`` alike: a zoomed chart's (D268).
     """
     if not body.keys:
         raise APIError(400, "keys is required")
+    x_range = zoom_range(body.x_min, body.x_max)
     if body.runs:
         found = await store.project_runs(project, body.runs)
         selected = [found[n] for n in body.runs if n in found]
@@ -366,7 +391,7 @@ async def query_history(
     def response() -> Response:
         out = []
         for run, hist in zip(selected, histories, strict=True):
-            series = _curve_values(hist, body.keys, x, body.max_points)
+            series = _curve_values(hist, body.keys, x, body.max_points, x_range)
             out.append(
                 {
                     "id": run.name,
@@ -380,12 +405,25 @@ async def query_history(
     return await asyncio.to_thread(response) if store.point_storage else response()
 
 
-def _curve_values(hist: History, keys: list[str], axis: str, cap: int) -> dict:
+def _curve_values(
+    hist: History,
+    keys: list[str],
+    axis: str,
+    cap: int,
+    x_range: tuple[float, float] | None = None,
+) -> dict:
+    """``{key: {"x", "y"}}``, plus ``lo`` and ``hi`` for a curve sampled down to ``cap``:
+    per point, the least and greatest raw value it stands for, so spikes between sampled
+    points still show (D248). With ``x_range``, only the part of each curve a chart zoomed
+    into it draws (D268); a curve with none there is left out."""
     series = {}
     for key in keys:
-        xy = hist.curve(key, axis, cap)
-        if xy is not None:
-            series[key] = {"x": xy[0], "y": xy[1]}
+        curve = hist.sample(key, axis, cap, x_range=x_range)
+        if curve is None:
+            continue
+        entry = series[key] = {"x": curve.x, "y": curve.y}
+        if curve.lo is not None and curve.hi is not None:
+            entry["lo"], entry["hi"] = curve.lo, curve.hi
     return series
 
 
@@ -531,14 +569,24 @@ async def get_run_history(
     stream: Literal["history", "system"] = "history",
     x: Annotated[str | None, Query(description="default: _step, or _runtime")] = None,
     max_points: Annotated[int, Query(ge=0)] = 0,
+    x_min: Annotated[float | None, Query(description="only the part from this x on")] = None,
+    x_max: Annotated[float | None, Query(description="only the part up to this x")] = None,
 ) -> Response:
-    """Curves of one run's logged metrics, or of its system metrics with ``stream=system``."""
+    """Curves of one run's logged metrics, or of its system metrics with ``stream=system``.
+
+    ``series[key] = {"x": [...], "y": [...]}``. A curve sampled down to ``max_points`` also
+    carries ``lo`` and ``hi``: per point, the least and greatest raw value it stands for, so a
+    spike between sampled points still shows (D248). ``x_min`` and ``x_max`` return only the
+    part of each curve within that range of ``x``, with the point either side so lines run to
+    its edges, sampled to ``max_points`` alike: a zoomed chart's (D268). A curve with nothing
+    there is left out."""
+    x_range = zoom_range(x_min, x_max)
     x = x or ("_step" if stream == "history" else "_runtime")  # system samples have no _step
     names = [key.strip() for key in (keys or "").split(",") if key.strip()]
     (hist,) = await store.histories([run], [*names, x] if names else None, stream)
 
     def response() -> Response:
-        series = _curve_values(hist, names or hist.keys(), x, max_points)
+        series = _curve_values(hist, names or hist.keys(), x, max_points, x_range)
         return JSONResponse({"id": run.name, "stream": stream, "x": x, "series": series})
 
     return await asyncio.to_thread(response) if store.point_storage else response()

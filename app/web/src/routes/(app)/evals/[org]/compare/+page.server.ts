@@ -1,25 +1,24 @@
 import { error } from '@sveltejs/kit';
 import { ITEMS_SCHEMA, RESULT_SCHEMAS, itemTasks } from '#lib/evals.ts';
+import { PAIR_POINTS } from '#lib/data/run.ts';
 import { readEvalResults } from '#lib/server/evals.ts';
 import { flock, flockAnswer, projectPath } from '#lib/server/flock.ts';
 import { accuracySuites, parseSide, type Side, type SideScores } from '#lib/leaderboard.ts';
 import type { ItemDiff, RunDetail, RunHistory } from '#lib/types.ts';
 import type { PageServerLoad } from './$types';
 
-/** Points per curve: two runs' panels, a few MB at most. */
-const MAX_POINTS = 1500;
-
 const runPath = (entity: string, project: string, run: string) =>
 	`${projectPath(entity, project)}/runs/${encodeURIComponent(run)}`;
 
-/** A run's curves, both streams; a run whose curves can't be read charts nothing. */
+/**
+ * A run's logged metrics' curves; a run whose curves can't be read charts nothing. Its system
+ * metrics' are read in the browser once the System section is opened (D269).
+ */
 async function curves(path: string) {
-	const read = (stream: 'history' | 'system') =>
-		flock(`${path}/history?stream=${stream}&max_points=${MAX_POINTS}`)
-			.then((res) => res.json() as Promise<RunHistory>)
-			.catch((): RunHistory => ({ x: '_step', series: {} }));
-	const [history, system] = await Promise.all([read('history'), read('system')]);
-	return { history, system };
+	const history = await flock(`${path}/history?stream=history&max_points=${PAIR_POINTS}`)
+		.then((res) => res.json() as Promise<RunHistory>)
+		.catch((): RunHistory => ({ x: '_step', series: {} }));
+	return { history };
 }
 
 /**
