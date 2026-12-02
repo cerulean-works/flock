@@ -22,7 +22,7 @@
 	import { runValues } from '#lib/data/run-values.svelte.ts';
 	import type { GroupList } from '#lib/groups.ts';
 	import { openNewGroup } from '#lib/workspace/new-group.svelte.ts';
-	import { runActions } from '#lib/workspace/run-actions.ts';
+	import { leaderboardAction, runActions } from '#lib/workspace/run-actions.ts';
 	import { addToGroup, changeTags, deleteTag } from '#lib/workspace/run-edits.ts';
 	import type { ResolvedPathname } from '$app/types';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -449,7 +449,11 @@
 			newGroup: (name) => openNewGroup(ws, rows, null, name),
 			pair: runActions(ws, rows, true).some((a) => a.key === 'compare')
 				? { a: paletteRun(rows[0]), b: paletteRun(rows[1]) }
-				: null
+				: null,
+			leaderboard: ((board) =>
+				board ? { pinned: board.label.startsWith('Remove'), run: () => board.run?.() } : null)(
+				leaderboardAction(ws, rows)
+			)
 		};
 		return () => {
 			keyboard.selection = null;

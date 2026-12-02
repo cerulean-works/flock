@@ -2,18 +2,14 @@ import { json } from '@sveltejs/kit';
 import { flock, projectPath } from '#lib/server/flock.ts';
 import { flockFilter } from '#lib/workspace/filters.ts';
 import { CHOICES, rankChoices, reachesOut } from '#lib/run-choices.ts';
-import type { ProjectInfo, RunChoice } from '#lib/types.ts';
+import { orgChoices } from '#lib/server/run-choices.ts';
+import type { RunChoice } from '#lib/types.ts';
 import type { RequestHandler } from './$types';
-
-/** How many of each other project's matches are read: the list shows the best few overall. */
-const PER_PROJECT = 8;
-/** The other projects searched: the most recently active, so a large org stays quick. */
-const PROJECTS = 40;
 
 /**
  * Runs to compare with, any job type: the project's newest, searched by name and id as the runs
- * table does (`?q=`). From three letters on, the org's other projects are searched too, and all
- * of them ranked in one list (`rankChoices`).
+ * table does (`?q=`). From three letters on, Flock's org-wide search ranks every project's runs
+ * in one list, this project's first among equals (E17).
  */
 export const GET: RequestHandler = async ({ params, url }) => {
 	const q = url.searchParams.get('q') ?? '';
@@ -45,20 +41,10 @@ export const GET: RequestHandler = async ({ params, url }) => {
 		}));
 	};
 
-	const others = async (): Promise<RunChoice[]> => {
-		if (!reachesOut(q)) return [];
-		const res = await flock(`/api/v1/projects?${new URLSearchParams({ entity })}`);
-		if (!res.ok) return [];
-		const { projects } = (await res.json()) as { projects: ProjectInfo[] };
-		const searched = projects
-			.filter((p) => p.name !== project && p.run_count > 0)
-			.sort((a, b) => b.updated_at - a.updated_at)
-			.slice(0, PROJECTS);
-		const found = await Promise.all(searched.map((p) => runsOf(p.entity, p.name, PER_PROJECT)));
-		return found.flat();
-	};
-
-	const [own, rest] = await Promise.all([runsOf(entity, project, CHOICES), others()]);
-	const runs = rankChoices(q, { entity, project }, [...own, ...rest]);
+	if (reachesOut(q)) {
+		const runs = await orgChoices(flock, entity, q, { entity, project });
+		return json({ runs }, { headers: { 'cache-control': 'no-store' } });
+	}
+	const runs = rankChoices(q, { entity, project }, await runsOf(entity, project, CHOICES));
 	return json({ runs }, { headers: { 'cache-control': 'no-store' } });
 };

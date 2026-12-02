@@ -4,16 +4,17 @@ import hashlib
 import json
 import math
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, get_args
+from typing import get_args
 
 import torch
 
 from flock.eval import hub
+from flock.eval.defaults import DEFAULT_BATCH_TOKENS, Dtype
 from flock.eval.metrics import best_choice, bits_per_byte, multiple_choice, ranking_scores
-from flock.eval.model import DEFAULT_BATCH_TOKENS, Encoded, ScoringModel
+from flock.eval.model import Encoded, ScoringModel
 from flock.eval.provenance import Provenance
 from flock.eval.results import (
     Results,
@@ -35,7 +36,7 @@ from flock.eval.tasks import (
     TextDoc,
     Truncation,
 )
-from flock.eval.tasks.suite import by_name, pins
+from flock.eval.tasks.suite import Suite, by_name, pins
 from flock.eval.tokenizer import Tokenizer
 
 # Why `evaluate` and `score_task` refuse an output that is already there, and what to do.
@@ -43,9 +44,6 @@ _ONE_RUN = (
     "one directory holds one run, and a run that crashed leaves its predictions behind. "
     "Pass a new out directory or delete this one."
 )
-
-# The weights' dtypes `run` loads. Log-softmax always runs in FP32.
-Dtype = Literal["bfloat16", "float32"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,28 +204,7 @@ def evaluate(config: EvalConfig) -> Results:
         for task in tasks
     ]
 
-    # Suite scores are means of the per-task means already on the host. A suite's hash covers
-    # each member's hash, and `held` puts every suite after its members, so equal hashes mean
-    # the same members scored the same requests all the way down.
-    metrics = {result.task: result.metrics for result in task_results}
-    hashes = {result.task: result.task_hash for result in task_results}
-    suite_results = []
-    for suite in held:
-        score = suite.score(metrics) if suite.scored else None
-        members = [member.name for member in suite.members]
-        definition = {
-            "suite": suite.name,
-            "metric": suite.metric,
-            "scored": suite.scored,
-            "members": [[name, hashes[name]] for name in members],
-        }
-        hashes[suite.name] = hashlib.sha256(
-            json.dumps(definition, sort_keys=True).encode()
-        ).hexdigest()
-        suite_results.append(
-            SuiteResult(suite.name, hashes[suite.name], members, suite.metric, score)
-        )
-    results = Results(provenance, task_results, suite_results)
+    results = Results(provenance, task_results, score_suites(held, task_results))
 
     if config.out is not None:
         results.write(config.out)
@@ -242,6 +219,42 @@ def evaluate(config: EvalConfig) -> Results:
             results_file=config.out / "results.json" if config.out is not None else None,
         )
 
+    return results
+
+
+def score_suites(suites: Iterable[Suite], tasks: Iterable[TaskResult]) -> list[SuiteResult]:
+    """
+    Scores and hashes `suites` from their tasks' results, as [`evaluate`] does, so a training loop that scores tasks between steps gets the same suite scores and hashes.
+
+    Args:
+        suites (`Iterable[Suite]`):
+            The suites, each after the suites it holds, as a `Suite`'s `suites` lists them.
+        tasks (`Iterable[TaskResult]`):
+            The results of every task under them.
+
+    Raises:
+        `KeyError`: if a task or member suite under a suite has no result, or comes later in `suites`.
+    """
+    # Suite scores are means of the per-task means already on the host. A suite's hash covers
+    # each member's hash, and members come first, so equal hashes mean the same members scored
+    # the same requests all the way down.
+    tasks = list(tasks)
+    metrics = {result.task: result.metrics for result in tasks}
+    hashes = {result.task: result.task_hash for result in tasks}
+    results = []
+    for suite in suites:
+        score = suite.score(metrics) if suite.scored else None
+        members = [member.name for member in suite.members]
+        definition = {
+            "suite": suite.name,
+            "metric": suite.metric,
+            "scored": suite.scored,
+            "members": [[name, hashes[name]] for name in members],
+        }
+        hashes[suite.name] = hashlib.sha256(
+            json.dumps(definition, sort_keys=True).encode()
+        ).hexdigest()
+        results.append(SuiteResult(suite.name, hashes[suite.name], members, suite.metric, score))
     return results
 
 

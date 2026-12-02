@@ -256,7 +256,7 @@ def test_existing_postgres_volume(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     volume = subprocess.check_output(["docker", "volume", "create"], text=True).strip()
     try:
         with database_volume("postgres:18.4", volume) as url, monkeypatch.context() as patch:
-            previous_files = [p for p in Migrations().files() if int(p.name[:4]) < 30]
+            previous_files = [p for p in Migrations().files() if int(p.name[:4]) < 31]
             patch.setattr(Migrations, "files", lambda self: previous_files)
             old = FlockServer(url, tmp_path)
             try:

@@ -13,6 +13,7 @@ from urllib.parse import quote, urlencode
 import asyncpg
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 
 from app.api.src.core.datasets import Datasets
 from tests.app.conftest import Client, Flocks, S3Flock
@@ -1697,7 +1698,9 @@ def test_a_project_s_datasets_live_under_its_folder(flock: S3Flock, writer: Writ
     assert api.request("PUT", query(f"{DATASETS}/public", path="eval/mmlu", **scoped)).status == 422
 
 
-def test_the_proxy_writes_only_into_live_projects(flock: S3Flock, writer: Writer) -> None:
+def test_the_proxy_writes_only_into_live_projects(
+    flock: S3Flock, writer: Writer, wait_for: Callable[..., Any]
+) -> None:
     pk = project(flock)
     proxy = boto3.client(
         "s3",
@@ -1716,9 +1719,18 @@ def test_the_proxy_writes_only_into_live_projects(flock: S3Flock, writer: Writer
     assert keys(flock, upstream_name(flock), "-projects/") == []
 
     # Once the project is deleted, writes there stop.
+    # The proxy drops its cached projects on a NOTIFY, which can land after the 204.
     assert flock.client().delete("/api/v1/projects/flock/pretrain", force="true").status == 204
-    with pytest.raises(Exception, match="AccessDenied"):
-        proxy.put_object(Bucket="flock-datasets", Key=f"-projects/{pk}/y.txt", Body=b"late")
+
+    def refused() -> bool:
+        try:
+            proxy.put_object(Bucket="flock-datasets", Key=f"-projects/{pk}/y.txt", Body=b"late")
+        except ClientError as error:
+            assert error.response["Error"]["Code"] == "AccessDenied"
+            return True
+        return False
+
+    wait_for(refused, timeout=10.0)
 
 
 def test_moving_datasets_between_scopes(flock: S3Flock, writer: Writer) -> None:

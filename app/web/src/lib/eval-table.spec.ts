@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { evalTable, suiteLabel, type EvalTableRun } from './eval-table.ts';
+import {
+	evalTable,
+	parentsOf,
+	shownSuites,
+	sortSuiteRows,
+	suiteLabel,
+	type EvalTableRun
+} from './eval-table.ts';
 
 const BANK = {
 	dtype: 'bfloat16',
@@ -290,5 +297,54 @@ describe('the Evals table', () => {
 		// The group keeps its name whole, and only a scale read as bits per byte drops `bpb`.
 		expect(suiteLabel('mt_mbpp', 'bpb')).toEqual({ group: 'mt mbpp', name: 'mt mbpp' });
 		expect(suiteLabel('mmlu:bpb', null)).toEqual({ group: 'mmlu', name: 'bpb' });
+	});
+});
+
+describe('shownSuites and sortSuiteRows', () => {
+	const table = {
+		columns: {
+			bank: { scale: 'accuracy' as const, children: ['qa', 'lm'] },
+			qa: { scale: 'accuracy' as const, children: [] },
+			lm: { scale: 'bpb' as const, children: [] }
+		},
+		top: ['bank', 'lm']
+	};
+
+	it('shows the top columns, and an opened one with its members once each', () => {
+		expect(shownSuites(table, new Set()).map((s) => s.suite)).toEqual(['bank', 'lm']);
+		expect(shownSuites(table, new Set(['bank']))).toEqual([
+			{ suite: 'bank', depth: 0 },
+			{ suite: 'qa', depth: 1 },
+			{ suite: 'lm', depth: 1 }
+		]);
+		expect(shownSuites(table, new Set(['bank']), new Set(['qa'])).map((s) => s.suite)).toEqual([
+			'bank',
+			'lm'
+		]);
+	});
+
+	it('names the parents to open for a column', () => {
+		expect(parentsOf(table, 'qa')).toEqual(['bank']);
+		expect(parentsOf(table, 'bank')).toEqual([]);
+	});
+
+	const row = (name: string, qa: number | null, lm: number | null, meanRank: number | null) => ({
+		name,
+		meanRank,
+		cells: {
+			qa: { value: qa, rank: qa === null ? null : 1 },
+			lm: { value: lm, rank: lm === null ? null : 1 }
+		}
+	});
+	const rows = [row('b', 0.5, 1.2, 2), row('a', 0.7, 1.4, 1), row('c', null, null, null)];
+	const names = (sort: { key: string; best: boolean }) =>
+		sortSuiteRows(rows, sort, table, (r) => r.name).map((r) => r.name);
+
+	it('sorts by mean rank, an accuracy (higher best) or bits per byte (lower best), unranked last', () => {
+		expect(names({ key: 'mean', best: true })).toEqual(['a', 'b', 'c']);
+		expect(names({ key: 'suite/qa', best: true })).toEqual(['a', 'b', 'c']);
+		expect(names({ key: 'suite/lm', best: true })).toEqual(['b', 'a', 'c']);
+		expect(names({ key: 'suite/lm', best: false })).toEqual(['a', 'b', 'c']);
+		expect(names({ key: 'name', best: true })).toEqual(['a', 'b', 'c']);
 	});
 });

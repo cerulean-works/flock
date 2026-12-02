@@ -4,6 +4,7 @@
 	import { recent, visitKind } from '#lib/recent.svelte.ts';
 	import { page } from '$app/state';
 	import { datasetsHref } from '#lib/datasets.ts';
+	import { evalsHref } from '#lib/leaderboard.ts';
 	import { resolve } from '$app/paths';
 	import { keyboard, layerOpen, typing } from '#lib/keys.svelte.ts';
 	import { modelsHref } from '#lib/models.ts';
@@ -66,6 +67,7 @@
 		if (!org) return null;
 		if (key === 'h') return resolve('/(app)');
 		if (key === 'r') return entityHref(org);
+		if (key === 'e') return evalsHref(org);
 		// Settings on Linear's key, so S is Storage's beside D and M.
 		if (key === ',') return orgHref(org);
 		if (!page.data.shell?.s3) return null;

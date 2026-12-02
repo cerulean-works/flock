@@ -43,6 +43,9 @@ export interface PaletteSelection {
 	newGroup: (name?: string) => void;
 	/** Two runs, to compare (two eval runs on a benchmark picked next). */
 	pair: { a: PaletteRun; b: PaletteRun } | null;
+	/** Puts them on the org leaderboard, or takes them off when all are on it (E25); null for
+	 * runs without eval scores. */
+	leaderboard: { pinned: boolean; run: () => void } | null;
 }
 
 /** The page's runs, to tick in the palette: ticking selects them in the table too. */

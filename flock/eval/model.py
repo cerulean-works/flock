@@ -25,10 +25,10 @@ from huggingface_hub.errors import LocalEntryNotFoundError, RemoteEntryNotFoundE
 from torch.nn.attention import SDPBackend, sdpa_kernel
 from transformers import AutoModelForCausalLM, AutoTokenizer, PreTrainedModel
 
+from flock.eval.defaults import DEFAULT_BATCH_TOKENS
 from flock.eval.requests import Request, Scores, TokenValues
 from flock.eval.tokenizer import SentencePieceTokenizer, Tokenizer
 
-DEFAULT_BATCH_TOKENS = 32768
 # What a model id starts with when it names a version in the Flock registry, or a local folder.
 FLOCK = "flock:"
 LOCAL = "local:"

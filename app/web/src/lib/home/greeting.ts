@@ -66,18 +66,24 @@ const TIME: Record<Slot, string[]> = {
 		'Good morning',
 		'Good morning, {name}',
 		'Early start, {name}',
-		'Coffee and Claude time?',
 		'Up with the birds, {name}',
-		'Still in warmup?'
+		'Still in warmup?',
+		'First one in, {name}',
+		'Checking on the overnight?',
+		'Beat the queue, {name}',
+		'Before the cluster wakes up'
 	],
 	morning: [
 		'Good morning',
 		'Good morning, {name}',
-		'Coffee and Claude time?',
 		'Hey there, {name}',
 		'What’s on your mind, {name}?',
 		'Morning, {name}',
-		'Fresh start'
+		'Fresh start',
+		'Ready when you are, {name}',
+		'Anything good overnight?',
+		'See anything interesting, {name}?',
+		'Take your time, {name}'
 	],
 	afternoon: [
 		'Good afternoon',
@@ -86,7 +92,11 @@ const TIME: Record<Slot, string[]> = {
 		'How’s it going, {name}?',
 		'What’s new?',
 		'Afternoon, {name}',
-		'Hope lunch was good'
+		'Hope lunch was good',
+		'How’s the curve looking?',
+		'Holding steady, {name}?',
+		'Still converging, {name}?',
+		'Afternoon slump, {name}?'
 	],
 	evening: [
 		'Good evening',
@@ -94,7 +104,11 @@ const TIME: Record<Slot, string[]> = {
 		'Evening, {name}',
 		'How was your day, {name}?',
 		'Winding down, {name}?',
-		'One more run?'
+		'One more run?',
+		'One last peek, {name}?',
+		'Setting up an overnight?',
+		'Kicking one off before dinner?',
+		'Good place to pause, {name}?'
 	],
 	late: [
 		'Hello, night owl',
@@ -102,18 +116,39 @@ const TIME: Record<Slot, string[]> = {
 		'Up late, {name}?',
 		'The cluster’s all yours',
 		'Still here, {name}?',
-		'The night shift'
+		'The night shift',
+		'The GPUs don’t sleep either',
+		'Promised yourself five more minutes?'
 	]
 };
+
+/** Late-night lines that only make sense when something is actually running. */
+const LATE_LIVE = [
+	'Babysitting a run, {name}?',
+	'Just you and the loss curve',
+	'It’ll still be there in the morning, {name}',
+	'Leave it to run, {name}'
+];
+
+/** Run-name easter eggs, checked in order. */
+const RUN_EGGS: [RegExp, string][] = [
+	[/final/i, 'Is this the final one?'],
+	[/fix|retry|v[2-9]/i, 'Second time’s the charm, {name}'],
+	[/debug|sanity|tmp/i, 'Just a quick sanity check'],
+	[/baseline/i, 'Setting the bar, {name}'],
+	[/ablat/i, 'Seeing what actually matters?']
+];
 
 /** Now and then, in among the rest: dry, never more than a nod. */
 const NODS = ['Loss looks down, {name}', 'Another epoch, another day', 'Gradients flowing?'];
 
 /** By month, once in a while (Taiwan's seasons). */
 function season(month: number): string[] {
-	if (month >= 5 && month <= 7) return ['Stay cool, {name}'];
-	if (month === 11 || month <= 1) return ['Warm drink weather'];
+	if (month === 2) return ['Spring’s here, {name}'];
 	if (month === 4) return ['Plum rain season'];
+	if (month >= 5 && month <= 7) return ['Stay cool, {name}'];
+	if (month === 9) return ['Cooling off a little'];
+	if (month === 11 || month <= 1) return ['Warm drink weather'];
 	return [];
 }
 
@@ -123,7 +158,10 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 function weekday(day: number, slot: Slot): string[] {
 	if (slot === 'late') return [];
 	const lines = [`Happy ${WEEKDAYS[day]}, {name}`];
+	if (day === 1 && (slot === 'early' || slot === 'morning')) lines.push('Ease into Monday, {name}');
 	if (day === 5) lines.push('That Friday feeling');
+	if (day === 5 && (slot === 'afternoon' || slot === 'evening'))
+		lines.push('Queuing a Friday overnight?');
 	if (day === 6) lines.push('Welcome to the weekend, {name}');
 	if (day === 0) lines.push('Sunday session, {name}?');
 	return lines;
@@ -131,14 +169,27 @@ function weekday(day: number, slot: Slot): string[] {
 
 function liveLines(live: GreetingContext['live']): string[] {
 	const n = live.length;
-	if (n === 0) return ['All quiet on the cluster'];
+	if (n === 0) return ['All quiet on the cluster', 'Clear skies on the cluster'];
 	// A run past two days earns a line of its own.
 	const days = Math.floor(Math.max(...live.map((r) => r.runtime)) / 86_400);
+	if (days >= 7)
+		return [
+			`Day ${days + 1} — don’t touch anything`,
+			`One run’s on day ${days + 1}`,
+			`${n === 1 ? 'One run' : `${n} runs`} in flight`
+		];
 	if (days >= 2)
 		return [`One run’s on day ${days + 1}`, `${n === 1 ? 'One run' : `${n} runs`} in flight`];
 	if (n === 1) return ['One run in flight'];
 	if (n < 5) return [`${n} runs in flight`];
-	if (n >= 20) return ['The flock’s busy', 'Full flock today', `${n} runs in flight, {name}`];
+	if (n >= 20)
+		return [
+			'The flock’s busy',
+			'Full flock today',
+			'Big sweep today, {name}?',
+			'Keeping the GPUs honest',
+			`${n} runs in flight, {name}`
+		];
 	return ['The flock’s busy', `${n} runs in flight, {name}`];
 }
 
@@ -183,7 +234,9 @@ export function greeting(ctx: GreetingContext): Greeting {
 		const moon = LUNAR[`${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`];
 		if (moon) return say(moon, true);
 		if (h === 3) return say(['It’s 3 am, {name}'], true);
-		if (ctx.live.some((r) => /final/i.test(r.name))) return say(['Is this the final one?'], true);
+		for (const [pattern, line] of RUN_EGGS) {
+			if (ctx.live.some((r) => pattern.test(r.name))) return say([line], true);
+		}
 		if (ctx.roll < 0.01) return say(RARE, true);
 	}
 
@@ -198,6 +251,7 @@ export function greeting(ctx: GreetingContext): Greeting {
 
 	return say([
 		...TIME[slot],
+		...(slot === 'late' && ctx.live.length > 0 ? LATE_LIVE : []),
 		...weekday(now.getDay(), slot),
 		...liveLines(ctx.live),
 		...NODS,

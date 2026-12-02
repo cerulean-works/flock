@@ -171,6 +171,8 @@ reference:
       title: Projects and runs
     - local: app/api/queries
       title: Queries and filters
+    - local: app/api/evals
+      title: Evals
     - local: app/api/dashboard
       title: Snapshot and live stream
     - local: app/api/home

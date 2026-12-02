@@ -49,3 +49,28 @@ export function rankChoices(
 	);
 	return scored.slice(0, limit).map((s) => s.run);
 }
+
+/** A run as Flock's org-wide search answers it (D257): its match's `score` added. */
+export type ScoredChoice = RunChoice & { score: number };
+
+/**
+ * Flock's ranking kept, with the home project's runs first among equal scores (E17): Flock's
+ * search has no home project, the pickers do. Stable, so equal runs keep Flock's order.
+ */
+export function homeFirst(
+	runs: readonly ScoredChoice[],
+	home: { entity: string; project: string } | null
+): RunChoice[] {
+	const own = (r: RunChoice) =>
+		home !== null && r.entity === home.entity && r.project === home.project;
+	return runs
+		.map((run, i) => ({ run, i }))
+		.sort(
+			(x, y) => y.run.score - x.run.score || Number(own(y.run)) - Number(own(x.run)) || x.i - y.i
+		)
+		.map(({ run }) => {
+			const { score, ...choice } = run;
+			void score;
+			return choice;
+		});
+}
