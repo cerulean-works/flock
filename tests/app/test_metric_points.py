@@ -233,6 +233,10 @@ def test_materialized_blocks_live_edges_and_late_run(
             assert a.run_history("p", "first", keys="loss", max_points=0) == b.run_history(
                 "p", "first", keys="loss", max_points=0
             )
+            sampled = a.run_history("p", "first", keys="loss", max_points=100)
+            assert sampled == b.run_history("p", "first", keys="loss", max_points=100)
+            assert max(sampled["loss"]["hi"]) == 1e12  # spikes between sampled points (D248)
+            assert min(sampled["loss"]["lo"]) == -1e13
 
         same()
         for client in [a, b]:

@@ -15,7 +15,7 @@ from fastapi.responses import Response, StreamingResponse
 from app.api.src.api.deps import APIError, ReadableProjectDep, StoreDep, ViewerDep
 from app.api.src.api.runs import RunSelection
 from app.api.src.core import metric_points, metric_rollups, query
-from app.api.src.core.history import History
+from app.api.src.core.history import History, bucket_starts, sampled_envelope
 from app.api.src.core.live import Hub
 from app.api.src.core.metric_defs import step_metrics
 from app.api.src.core.store import Project, Run, Store
@@ -681,7 +681,9 @@ class Snapshot:
                         dx = float(jumps[0]) * d
                 with np.errstate(over="ignore"):
                     ys = series.values_at(idx).astype("<f4")
-                lo, hi = series.envelope(cls._starts(idx)) if len(idx) < series.n else (None, None)
+                lo, hi = (
+                    series.envelope(bucket_starts(idx)) if len(idx) < series.n else (None, None)
+                )
                 return cls._pack_piece(series.n, dx, x, ys, lo, hi, system)
         xy = hist.curve(key, axis)
         blocks = (
@@ -710,7 +712,7 @@ class Snapshot:
         # Float32 overflow becomes signed infinity, which the chart skips.
         with np.errstate(over="ignore"):
             ys = y[idx].astype("<f4")
-            lo, hi = cls._envelope(y, idx, blocks) if len(idx) < n_raw else (None, None)
+            lo, hi = sampled_envelope(y, idx, blocks) if len(idx) < n_raw else (None, None)
         x = x.astype(np.float64)
         dx = x[1] - x[0] if n_raw > 1 else 0.0
         even_dx = dx if n_raw > 1 and dx > 0 and np.all(np.diff(x) == dx) else 0.0
@@ -726,13 +728,6 @@ class Snapshot:
         return (np.arange(n, dtype=np.int64) * (n_raw - 1) + (n - 1) // 2) // (n - 1)
 
     @staticmethod
-    def _starts(idx: np.ndarray) -> np.ndarray:
-        starts = np.empty(len(idx), dtype=np.int64)
-        starts[0] = 0
-        starts[1:] = (idx[:-1] + idx[1:] + 1) // 2
-        return starts
-
-    @staticmethod
     def _pack_piece(
         n_raw: int,
         dx: float,
@@ -742,6 +737,9 @@ class Snapshot:
         hi: np.ndarray | None,
         is_system: bool,
     ) -> Piece:
+        if lo is not None and hi is not None:  # f32 on the wire, like y (D248)
+            with np.errstate(over="ignore"):
+                lo, hi = lo.astype("<f4", copy=False), hi.astype("<f4", copy=False)
         if dx > 0:
             return Piece(n_raw, "even", float(sampled[0]), float(dx), None, ys, lo, hi)
         base = float(sampled[0]) if len(sampled) else 0.0
@@ -755,20 +753,6 @@ class Snapshot:
             # (D243). `dx` = 1 says so; 0 (f64 x values) otherwise.
             return Piece(n_raw, "step", base, 1.0, span.astype("<u4"), ys, lo, hi)
         return Piece(n_raw, "f64", 0.0, 0.0, sampled.astype("<f8"), ys, lo, hi)
-
-    @staticmethod
-    def _envelope(
-        y: np.ndarray, idx: np.ndarray, blocks: metric_rollups.BlockSeries | None = None
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Per sampled raw index, the least and greatest of the raw values it stands for: those
-        nearer to it than to its neighbors' (D248). NaN ones are skipped, unless all are."""
-        starts = Snapshot._starts(idx)
-        if blocks is not None:
-            return blocks.envelope(starts)
-        with np.errstate(invalid="ignore", over="ignore"):
-            lo = np.fmin.reduceat(y, starts).astype("<f4")
-            hi = np.fmax.reduceat(y, starts).astype("<f4")
-        return lo, hi
 
     @staticmethod
     def _knots(x: np.ndarray, y: np.ndarray, cap: int) -> tuple[np.ndarray, np.ndarray]:

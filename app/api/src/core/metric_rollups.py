@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import asyncpg
 import numpy as np
 
-from app.api.src.core.history import History, Series
+from app.api.src.core.history import Curve, History, Series, bucket_starts
 
 if TYPE_CHECKING:
     from app.api.src.core.store import Run
@@ -314,16 +314,15 @@ class BlockSeries(Series):
         return float(a), d
 
     def envelope(self, starts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Least and greatest value (float64) from each of ``starts`` to the next (D248)."""
         # Whole materialized blocks contribute just extrema. Read individual values only
         # from blocks split by an output boundary, including the last, live block.
         boundary = np.zeros(len(self.starts), dtype=bool)
         i = np.searchsorted(self.starts, starts, side="right") - 1
         boundary[i[self.starts[i] != starts]] = True
         if np.all(boundary):
-            with np.errstate(invalid="ignore", over="ignore"):
-                return np.fmin.reduceat(self.vals, starts).astype("<f4"), np.fmax.reduceat(
-                    self.vals, starts
-                ).astype("<f4")
+            with np.errstate(invalid="ignore"):
+                return np.fmin.reduceat(self.vals, starts), np.fmax.reduceat(self.vals, starts)
         keep = np.repeat(boundary, self.counts)
         whole = self.starts[~boundary]
         keep[whole] = True
@@ -336,10 +335,8 @@ class BlockSeries(Series):
         hi = lo.copy()
         lo[full], hi[full] = self.lows[~boundary], self.highs[~boundary]
         buckets = np.searchsorted(indices, starts)
-        with np.errstate(invalid="ignore", over="ignore"):
-            return np.fmin.reduceat(lo, buckets).astype("<f4"), np.fmax.reduceat(
-                hi, buckets
-            ).astype("<f4")
+        with np.errstate(invalid="ignore"):
+            return np.fmin.reduceat(lo, buckets), np.fmax.reduceat(hi, buckets)
 
 
 class RollupHistory(History):
@@ -349,22 +346,25 @@ class RollupHistory(History):
             return axis.uniform_grid(key)
         return None
 
-    def curve(
-        self, key: str, x_key: str = "_step", max_points: int = 0
-    ) -> tuple[np.ndarray, np.ndarray] | None:
+    def sample(
+        self, key: str, x_key: str = "_step", max_points: int = 0, envelope: bool = True
+    ) -> Curve | None:
         ys = self.series.get(key)
         if not isinstance(ys, BlockSeries):
-            return super().curve(key, x_key, max_points)
+            return super().sample(key, x_key, max_points, envelope)
         grid = self.axis_for(ys, x_key)
         if not grid:
-            return super().curve(key, x_key, max_points)
+            return super().sample(key, x_key, max_points, envelope)
+        lo = hi = None
         if 0 < max_points < ys.n:
             idx = np.linspace(0, ys.n - 1, max_points).round().astype(np.int64)
             rows, values = ys.rows_at(idx), ys.values_at(idx)
+            if envelope:
+                lo, hi = ys.envelope(bucket_starts(idx))
         else:
             rows, values = ys.rows, ys.vals
         x = grid[0] + grid[1] * rows.astype(np.float64)
-        return (x.astype(np.int64) if x_key == "_step" else x), values
+        return Curve(x.astype(np.int64) if x_key == "_step" else x, values, lo, hi)
 
 
 async def histories(

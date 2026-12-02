@@ -471,6 +471,44 @@ def test_history_x_axis_and_downsampling(curves_api: Client) -> None:
     assert all(not math.isnan(v) for v in by_epoch["y"])
 
 
+def test_sampled_history_keeps_spikes_in_its_envelope(api: Client) -> None:
+    # Steps grow unevenly; a spike, a dip and a NaN-only stretch fall between sampled points.
+    n, spike, dip = 1000, 123, 777
+    rows = []
+    for i in range(n):
+        loss = 100.0 if i == spike else -50.0 if i == dip else math.nan if i % 9 == 0 else 1.0
+        rows.append({"_step": i * i, "loss": math.nan if 400 <= i < 560 else loss})
+    api.create_run("p", "r")
+    api.stream("p", "r", rows)
+    sampled = api.run_history("p", "r", keys="loss", max_points=11)["loss"]
+    expected = [round(k * (n - 1) / 10) for k in range(11)]
+    assert sampled["x"] == [i * i for i in expected]  # the sampled points are unchanged
+    assert spike not in expected and dip not in expected
+    assert sampled["y"].count(100.0) == 0 and sampled["y"].count(-50.0) == 0
+    lo, hi = sampled["lo"], sampled["hi"]
+    assert len(lo) == len(hi) == 11
+    # The spike shows at the sampled point nearest to it, the dip likewise.
+    assert hi[1] == 100.0 and max(v for v in hi if v is not None) == 100.0
+    assert lo[8] == -50.0 and min(v for v in lo if v is not None) == -50.0
+    # NaNs are skipped; a point standing only for NaNs has a null envelope.
+    assert lo[5] is None and hi[5] is None and sampled["y"][5] is None
+    for k, y in enumerate(sampled["y"]):
+        if y is not None:
+            assert lo[k] <= y <= hi[k]
+    # Everything sent: no envelope.
+    for cap in (0, n, n + 5):
+        full = api.run_history("p", "r", keys="loss", max_points=cap)["loss"]
+        assert set(full) == {"x", "y"} and len(full["x"]) == n
+    # The project-wide history reads carry it too.
+    many = api.post(
+        "/api/v1/projects/flock/p/history/query",
+        {"keys": ["loss"], "runs": ["r"], "max_points": 11},
+    ).json()["runs"][0]["series"]["loss"]
+    assert many == sampled
+    got = api.get("/api/v1/projects/flock/p/history", keys="loss", runs="r", max_points=11).json()
+    assert got["runs"][0]["series"]["loss"] == sampled
+
+
 def test_run_detail_and_logs(api: Client) -> None:
     api.create_run("p", "r1", config={"lr": 0.1, "_wandb": {"t": 1}})
     api.stream(
