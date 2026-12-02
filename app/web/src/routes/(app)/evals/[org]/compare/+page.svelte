@@ -580,10 +580,11 @@
 		<main class="@container min-h-0 flex-1 overflow-y-auto">
 			<div class="grid grid-cols-[minmax(0,1fr)] gap-4 px-5 pt-5 pb-16 text-[13px]">
 				<p class="text-muted-foreground">
-					{nameOf(other)}
-					{data.single.trained
-						? 'is a training run: it logged scores during training, no per-item answers.'
-						: 'is not an eval run: it has no per-item answers.'}
+					{`${nameOf(other)} ${
+						data.single.trained
+							? 'is a training run: it logged scores during training, no per-item answers.'
+							: 'is not an eval run: it has no per-item answers.'
+					}`}
 				</p>
 				<section aria-labelledby="items">
 					<h2
