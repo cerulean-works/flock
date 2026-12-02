@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { ITEMS_SCHEMA, itemTasks } from '#lib/evals.ts';
+import { ITEMS_SCHEMA, RESULT_SCHEMAS, itemTasks } from '#lib/evals.ts';
 import { readEvalResults } from '#lib/server/evals.ts';
 import { flock, flockAnswer, projectPath } from '#lib/server/flock.ts';
 import { accuracySuites, parseSide, type Side, type SideScores } from '#lib/leaderboard.ts';
@@ -97,9 +97,14 @@ export const load: PageServerLoad = async ({ params, url }) => {
 			: null;
 	const pair = { org, a, b, sideA, sideB, curves: pairCurves, scores };
 	if (lone) {
-		// Its items, as its own page lists them; none to offer from a file without text.
-		const tasks = results && results.schema_version >= ITEMS_SCHEMA ? itemTasks(results) : [];
-		const single = tasks.length ? { side: lone, tasks } : null;
+		// Its items, as its own page lists them; none from a file without text, or of a schema
+		// the dashboard doesn't read (only its number is checked).
+		const version = results?.schema_version ?? 0;
+		const readable = results && RESULT_SCHEMAS.includes(version) && version >= ITEMS_SCHEMA;
+		const tasks = readable ? itemTasks(results) : [];
+		// Whether the other side logged in-loop evals, for the line that names it.
+		const trained = (lone === 'a' ? scoresB : scoresA).source === 'training';
+		const single = tasks.length ? { side: lone, tasks, trained } : null;
 		return { ...pair, compared: null, single };
 	}
 	// Neither is an eval run: no items either side.

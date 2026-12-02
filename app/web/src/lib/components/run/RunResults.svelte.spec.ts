@@ -276,7 +276,7 @@ describe('the compare page', () => {
 		a: full('r1', 'olmo'),
 		b: full('t1', 'pilot'),
 		compared: null,
-		single: side && { side, tasks: itemTasks(RESULTS) },
+		single: side && { side, tasks: itemTasks(RESULTS), trained: true },
 		scores: {
 			a: { source: 'eval', members: {}, step: null, steps: [], values: {} },
 			b: { source: 'training', members: {}, step: 200, steps: [200], values: {} },
