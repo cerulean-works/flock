@@ -7,13 +7,14 @@ import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, get_args
+from typing import get_args
 
 import torch
 
 from flock.eval import hub
+from flock.eval.defaults import DEFAULT_BATCH_TOKENS, Dtype
 from flock.eval.metrics import best_choice, bits_per_byte, multiple_choice, ranking_scores
-from flock.eval.model import DEFAULT_BATCH_TOKENS, Encoded, ScoringModel
+from flock.eval.model import Encoded, ScoringModel
 from flock.eval.provenance import Provenance
 from flock.eval.results import (
     Results,
@@ -43,9 +44,6 @@ _ONE_RUN = (
     "one directory holds one run, and a run that crashed leaves its predictions behind. "
     "Pass a new out directory or delete this one."
 )
-
-# The weights' dtypes `run` loads. Log-softmax always runs in FP32.
-Dtype = Literal["bfloat16", "float32"]
 
 
 @dataclass(frozen=True, slots=True)
