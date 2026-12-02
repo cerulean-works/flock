@@ -35,11 +35,14 @@ Each point of a sampled curve stands for the raw points nearer to it than to its
 
 The chart draws a sampled line through each point's envelope, as a vertical stroke in its pixel column. That is how the line looks when every raw point is drawn, so a loss spike or a dip on a single step stays visible at any zoom. The y axis fits the envelopes too, so a spike is never cut off.
 
+- **Other x axes:** a line plotted against `_runtime` or a step metric keeps each point's envelope.
 - **Smoothing:** a smoothed line has no envelope. With **Show original** on, the faded original line keeps it.
 - **Curves sent whole:** their points stand for themselves and have no envelope.
 - **Live runs:** points that stream in are drawn as logged. A live line longer than 4,096 points is thinned to every other point, and each kept point takes in the envelope of the one dropped after it.
 
 The envelope format is in the [snapshot reference](api/dashboard#envelopes).
+
+A run's own page, the evals compare page and Home's tiles read curves through the [history API](api/queries#how-curves-are-built) instead, which samples by `max_points` and sends each kept point's envelope as `lo` and `hi`. Those charts draw it the same way.
 
 ## After the page appears
 
