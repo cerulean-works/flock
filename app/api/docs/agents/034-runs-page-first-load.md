@@ -2,12 +2,14 @@
 
 | | |
 | --- | --- |
-| Status | **partly rolled back: D247, D249 and D250 were faulty** (see below). D238 to D242 shipped in #202, D243 in #203, D244 to D246, D248 and D251 in #206 and stay |
+| Status | **partly rolled back: D247, D249 and D250 were faulty** (see below). D238 to D242 shipped in #202, D243 in #203, D244 to D246, D248 and D251 in #206 and stay. D249's zoom reads come back in [038](038-zoom-detail.md), at the page's point cap |
 | Date | 2026-11-29 |
 | Builds on | [018](018-workspace-panels.md) (the workspace snapshot and its panels), [020](020-zero-downtime-deploys.md) (Traefik in front of the stack) |
 | Amends | the snapshot's wire format (header fields, a section of system x values), the point budget, the Runs and group pages' server-side load, the order and default state of the System section |
 
 > **Rolled back (2026-12-01): D247, D249 and D250 were faulty.** From 2026-11-29, after #206 shipped, the API on `services` stopped answering `/healthz` for 30 seconds or more, repeatedly. Swarm marked the task unhealthy and restarted it, and Flock was out until the new task was up and its caches had filled again. The decisions here sample curves in `Snapshot.build` on the event loop, and these three added the most of that work: D247 rebuilt every recently active project's Runs pages every 10 minutes and at each startup, D249 read whole series (up to 100,000 points each) for a zoom or a focused run, and D250 had every panel read its runs again at 500 points after every page load. Their code and settings (`FLOCK_WARM_HOURS`, `FLOCK_WARM_INTERVAL`, and `keys`, `x_min`, `x_max`, `points=0` and `system_points` on `/workspace/curves`) are gone. D248's envelopes stay: they cost little to compute. The sections below are kept as written, marked where rolled back. Don't build on them without moving the sampling off the event loop first.
+>
+> **Partly brought back (2026-12-02): D249's zoom reads, in [038](038-zoom-detail.md) (D264 to D267).** A zoomed chart reads its range again, but at the page's point cap rather than its width in pixels, never every point, with the sampling loop giving the event loop back between runs. `x_min`, `x_max`, `keys` and `system_points` are on `/workspace/curves` again; `points=0` and reads of a focused run at every point stay rolled back.
 
 ## 1. Goal
 
@@ -131,9 +133,9 @@ A curve sampled to 215 of 16,000 points showed every 75th step and nothing betwe
 
 That about triples the y bytes of a sampled curve.
 
-### D249. A zoomed chart reads its range, and a run on its own every point (rolled back: faulty)
+### D249. A zoomed chart reads its range, and a run on its own every point (rolled back: faulty; zoom half replaced by 038)
 
-**Rolled back on 2026-12-01.** See the note at the top.
+**Rolled back on 2026-12-01.** See the note at the top. The zoom half came back on 2026-12-02 as [038](038-zoom-detail.md)'s D264, at the page's point cap; reading a run on its own at every point stays rolled back.
 
 `/workspace/curves` takes `keys`, `x_min` and `x_max` (on `_step`, or `_runtime` for system metrics), `points=0` for every point (capped at 100,000 per series, sampled with its envelope past that) and `system_points`. These reads skip D245 and D246: no page reads those caps.
 

@@ -25,7 +25,7 @@ A Runs page samples every curve to the page's cap, `points` (32 to 500, from the
 
 `/workspace/curves` takes `x_min` and `x_max` (either may be left out), on each curve's own x: `_step` for logged metrics, `_runtime` for system metrics. `Snapshot.build` gets `x_range`. For each curve it keeps the points within the range, plus the last point before it and the first after it, so lines reach the chart's edges, and samples those at `points` (or `system_points`) as it samples whole curves, envelope (D248) included. A curve with no point in the range but a line across it gets its two neighbours; a curve that ends before the range or starts after it gets none. A range read has no mappings: the page draws it on its own.
 
-The cap is the page's, not the chart's width in pixels as in D249, and `points=0` stays refused. So a range read costs at most what the page's read of the same panel costs in points, and reads the same series from PostgreSQL. A range read of a chart whose x axis is a step metric, or relative time, is mapped back to `_step` in the browser, over every run plotted. System metrics on wall time aren't mapped back and keep the page's points.
+The cap is the page's, not the chart's width in pixels as in D249, and `points=0` stays refused. So a range read costs at most what the page's read of the same panel costs in points, and reads the same series from PostgreSQL. A range read of a chart whose x axis is a step metric or a time is mapped back to the curves' own x in the browser, over every run plotted: `_step` through each run's mapping, or, for system metrics on wall time, `_runtime` through each run's `_timestamp` knots.
 
 ### D265. Range samples are kept in memory only
 
@@ -35,12 +35,16 @@ A range read's samples go into the replica's sampled-curve LRU (`FLOCK_SAMPLED_C
 
 A panel's zoom (or its set range on its own axis) becomes a request: its plotted runs, its metrics, the range on the curves' x and the page's cap. Requests wait 200 ms; panels zoomed to the same range, cap and runs in that time (synced zooms) share one read, with every panel's metrics. A panel zooming again leaves its read, and a read no panel waits for is aborted, sent or not. The page's teardown aborts them all. The points read replace the page's within the span read, until the zoom is reset; points that stream in later are kept after it, so live runs keep growing.
 
+### D267. A zoom reads nothing where it adds little detail
+
+A range read gets at most the page's cap per curve, so its gain over the page's points is about the page's span over the range's. A zoom spanning more than half of what the panel's plotted curves span on the page reads nothing, since it would at most double the density; nor does a panel whose curves the page already has at every point (none sampled), or a range past every curve. The page's points are drawn then. This keeps a wide zoom of long runs, which costs about as much as the panel's own cold read, from being spent on a few percent more points.
+
 ---
 
 ## 3. Plan
 
 1. API: `x_min`/`x_max` on `/workspace/curves`, `x_range` in `Snapshot.build` (D264), memory-only range samples (D265), through the same sampling loop and its per-run yield.
-2. Web: `zoom-reads.ts` (requests, the read queue, the overlay), `showZoom` beside `showCurves` in `page-reads.ts`, `Workspace.zoomed`, and `LinePlot` drawing over the page's curves (D266). Relay `x_min`/`x_max` through the UI's curves route.
+2. Web: `zoom-reads.ts` (requests, the read queue, the overlay), `showZoom` beside `showCurves` in `page-reads.ts`, `Workspace.zoomed`, and `LinePlot` drawing over the page's curves (D266, D267). Relay `x_min`/`x_max` through the UI's curves route.
 3. Tests, docs, and a load check on the production copy.
 
 ## 4. How it was built
@@ -65,11 +69,23 @@ The newest 50 runs, the 4 and then 20 next metrics most runs logged (disjoint se
 | embedding | zoom | 4 / 20 | 5 | 0.08 / 0.07, 0.22 / 0.05 | 0.08, 0.22 | 0.004, 0.013 |
 | embedding | zoom, spread | 4 / 20 | 5 | 0.07, 0.18 | 0.08, 0.19 | 0.003, 0.012 |
 
-A zoom read costs no more than the page's read of the same panel, and the page reads on branch 2 matched branch 1's. The Runs pages of these projects hold short runs (at most 1,122 and 2,297 lines among the newest 50), so a zoom to a wide range of a project with long runs (castor, 16k lines) costs about a cold page read each time; it wasn't measured.
+A zoom read costs no more than the page's read of the same panel, and the page reads on branch 2 matched branch 1's. The Runs pages of these projects hold short runs (at most 1,122 and 2,297 lines among the newest 50), so a zoom to a wide range of a project with long runs (castor, 16k lines) costs about a cold page read each time; measured next.
+
+Long runs: the newest 50 runs of castor (16,239 steps) and scaling-law-pilot (up to 2,861), their 9 logged metrics at the page's cap of 500. "Wide" zooms to steps 5% to 95% of the longest run, "narrow" to 2% of it; "spread" moves each viewer's range by 1%. No watchdog stall in any step.
+
+| project | read | viewers | wall cold / warm (s) | server CPU cold (s) | `/healthz` max cold (s) | points sent |
+| --- | --- | --- | --- | --- | --- | --- |
+| castor | page | 1 / 5 | 1.95 / 0.03, 0.74 / 0.06 | 0.18, 0.73 | 0.008, 0.107 | 155,961 |
+| castor | wide zoom | 1 / 5 / 5 spread | 0.08 / 0.02, 0.31 / 0.04, 0.25 | 0.08, 0.31, 0.24 | 0.005, 0.024, 0.017 | 148,354 |
+| castor | narrow zoom | 1 / 5 / 5 spread | 0.06 / 0.02, 0.21 / 0.03, 0.22 | 0.06, 0.22, 0.21 | 0.001, 0.012, 0.020 | 47,760 |
+| scaling-law-pilot | page | 1 / 5 | 0.43 / 0.03, 0.38 / 0.05 | 0.07, 0.38 | 0.002, 0.117 | 165,744 |
+| scaling-law-pilot | wide zoom | 1 / 5 / 5 spread | 0.05 / 0.03, 0.15 / 0.04, 0.13 | 0.06, 0.17, 0.14 | 0.006, 0.010, 0.015 | 147,753 |
+| scaling-law-pilot | narrow zoom | 1 / 5 / 5 spread | 0.03 / 0.02, 0.09 / 0.03, 0.08 | 0.04, 0.08, 0.09 | 0.002, 0.005, 0.004 | 6,642 |
+
+A zoom read never cost more than the cold page read of the same panel, and kept `/healthz` under 25 ms. Its series come from PostgreSQL's cache once the page has read them; the page's own cold read pays for that and for keeping its samples. But a wide zoom of castor sent 95% as many points as the page for 1.1 times the density: D267 skips it in the browser.
 
 ## 5. Known gaps
 
-- Zooms on wall time in a system panel keep the page's points (no mapping back from `_timestamp` to `_runtime`).
 - A zoom read after a page reload is sent again, even when the range was read before; the server's memory answers it.
 - Every distinct range costs a read of its runs' series: a viewer zooming repeatedly reads as often as it zooms (after 200 ms each), bounded by aborting superseded reads, not by a per-page limit.
 - Range samples of finished runs take room in the same LRU as the page's samples, and can push them out under heavy zooming.
