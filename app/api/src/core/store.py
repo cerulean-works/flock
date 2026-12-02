@@ -370,7 +370,16 @@ class Store:
         self.files = file_store(settings)  # D82
         self.migrations = migrations or Migrations()
         self.db = Database(
-            settings.database_url, max_size=settings.pool_size, migrations=self.migrations
+            settings.database_url,
+            max_size=settings.pool_size,
+            migrations=self.migrations,
+            acquire_timeout=settings.pool_acquire_timeout,
+            statement_timeout=settings.statement_timeout,
+        )
+        # Run logging waits here before it takes a connection: a burst of writers (an outage's
+        # backlog, `wandb sync`) leaves the pool's other connections to reads.
+        self._writers = asyncio.Semaphore(
+            max(1, min(settings.write_connections, settings.pool_size - 1))
         )
         self.mirror_curves = False
         self.point_storage = False
@@ -1131,7 +1140,7 @@ class Store:
                 summary_raw = summary_raw.decode()
         now = time.time()
 
-        async with self.db.pool.acquire() as conn, conn.transaction():
+        async with self._writers, self.db.pool.acquire() as conn, conn.transaction():
             # Only UpsertBucket creates runs: a client still logging to a deleted run must not
             # bring back a partial copy of it.
             locked = await conn.fetchrow(self.LOCK_NAMED_RUN, entity, project_name, name)
@@ -2172,6 +2181,8 @@ class Store:
     # ------------------------------------------------------------------ the purge (D80, D81)
 
     PURGE_BATCH: ClassVar[int] = 200
+    # Background work isn't a request: it may take longer than FLOCK_STATEMENT_TIMEOUT.
+    NO_STATEMENT_TIMEOUT: ClassVar[str] = "SET LOCAL statement_timeout = 0"
 
     async def purge(self, pks: Sequence[int] | None = None) -> int:
         """Remove deleted runs (``pks``, or a batch of any) with what they logged, then
@@ -2181,6 +2192,7 @@ class Store:
         if pks is None:
             kept = await self._purge_project_storage()
         async with self.db.pool.acquire() as conn, conn.transaction():
+            await conn.execute(self.NO_STATEMENT_TIMEOUT)  # background work
             rows = await conn.fetch(
                 "SELECT r.pk, r.project_pk, p.deleted_at IS NULL FROM runs r "
                 "JOIN projects p ON p.pk = r.project_pk "
@@ -2422,6 +2434,7 @@ class Store:
         """Merge the chunks of one run that needs it into one chunk per metric; returns
         whether there was one."""
         async with self.db.pool.acquire() as conn, conn.transaction():
+            await conn.execute(self.NO_STATEMENT_TIMEOUT)
             pk = await conn.fetchval(self.CLAIM_COMPACTION, self.COMPACT_AFTER)
             if pk is None:
                 return False
@@ -2476,9 +2489,13 @@ class Store:
         dead rows that every column read would wade through, filters and the budget panel need
         statistics that cover the new runs (without them, they read every run row by row), and
         index-only scans need the new rows marked all-visible (else each one reads the table)."""
-        await self.db.execute(
-            "VACUUM (ANALYZE) project_key_changes, project_keys, runs, run_values, gpu_usage"
-        )
+        async with self.db.pool.acquire() as conn:
+            # VACUUM can't run in a transaction, so not SET LOCAL: the pool resets the setting
+            # when the connection goes back.
+            await conn.execute("SET statement_timeout = 0")
+            await conn.execute(
+                "VACUUM (ANALYZE) project_key_changes, project_keys, runs, run_values, gpu_usage"
+            )
 
     async def work(self, sweep_files: bool = False, *, wait_for_rollups: bool = False) -> None:
         """One round of background work (D81), until there is none left: fold column count

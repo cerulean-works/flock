@@ -40,6 +40,7 @@ from app.api.src.core.errors import (
 from app.api.src.core.query import FilterError
 from app.api.src.core.stalls import watch_stalls
 from app.api.src.core.store import Store
+from app.api.src.db.database import PoolTimeout
 from app.api.src.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -160,6 +161,18 @@ def create_app(store: Store) -> FastAPI:
     async def filter_error(request: Request, exc: FilterError) -> Response:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
+    # A database that can't keep up: no connection came free, or a statement ran past
+    # FLOCK_STATEMENT_TIMEOUT. Clients may try again; waiting longer wouldn't help them.
+    @app.exception_handler(PoolTimeout)
+    async def pool_timeout(request: Request, exc: PoolTimeout) -> Response:
+        log.warning("%s %s: %s", request.method, request.url.path, exc)
+        return JSONResponse({"error": "the database is busy"}, status_code=503)
+
+    @app.exception_handler(asyncpg.QueryCanceledError)
+    async def query_canceled(request: Request, exc: asyncpg.QueryCanceledError) -> Response:
+        log.warning("%s %s: %s", request.method, request.url.path, exc)
+        return JSONResponse({"error": "the database took too long"}, status_code=503)
+
     if store.settings.cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -181,7 +194,13 @@ def create_app(store: Store) -> FastAPI:
         if ready:
             try:
                 await asyncio.wait_for(store.db.fetchval("SELECT 1"), 2.0)
-            except OSError, TimeoutError, asyncpg.PostgresError, asyncpg.InterfaceError:
+            except (
+                OSError,
+                TimeoutError,
+                PoolTimeout,
+                asyncpg.PostgresError,
+                asyncpg.InterfaceError,
+            ):
                 ready = False
         return JSONResponse({"ok": ready}, status_code=200 if ready else 503)
 
