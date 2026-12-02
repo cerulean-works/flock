@@ -117,6 +117,22 @@ def sampled_envelope(
         return np.fmin.reduceat(y, starts), np.fmax.reduceat(y, starts)
 
 
+def in_range(x: np.ndarray, x_range: tuple[float, float]) -> slice | np.ndarray | None:
+    """Which of the points at ``x`` a chart zoomed into ``x_range`` draws: those within it,
+    with the one before it and the one after where there are, so lines run to the range's
+    edges (D264). Only those within when ``x`` isn't in order (a mask). None when no line is
+    in the range: no point within it, and no line across it."""
+    lo, hi = x_range
+    if len(x) > 1 and np.any(x[1:] < x[:-1]):
+        keep = (x >= lo) & (x <= hi)
+        return keep if keep.any() else None
+    first = int(np.searchsorted(x, lo, "left"))  # the first point at or after lo
+    end = int(np.searchsorted(x, hi, "right"))  # the first point after hi
+    if first == end and (first == 0 or end == len(x)):
+        return None
+    return slice(max(0, first - 1), min(len(x), end + 1))
+
+
 class History:
     """All numeric history series of one run.
 
@@ -192,10 +208,17 @@ class History:
         return None if sampled is None else (sampled.x, sampled.y)
 
     def sample(
-        self, key: str, x_key: str = "_step", max_points: int = 0, envelope: bool = True
+        self,
+        key: str,
+        x_key: str = "_step",
+        max_points: int = 0,
+        envelope: bool = True,
+        x_range: tuple[float, float] | None = None,
     ) -> Curve | None:
         """Metric ``key`` against ``x_key``, at most ``max_points`` evenly spaced points (both
-        ends kept), each with its envelope when some were left out (D248)."""
+        ends kept), each with its envelope when some were left out (D248). With ``x_range``,
+        only the points a chart zoomed into it draws (``in_range``), sampled alike (D268);
+        None when it draws none."""
         ys = self.get(key)
         if ys is None or ys.n == 0 or self.get(x_key) is None:
             return None
@@ -204,6 +227,11 @@ class History:
         keep = ~np.isnan(x)
         if not keep.all():
             x, y = x[keep], y[keep]
+        if x_range is not None:
+            part = in_range(x, x_range)
+            if part is None:
+                return None
+            x, y = x[part], y[part]
         lo = hi = None
         if 0 < max_points < len(x):
             idx = np.unique(np.linspace(0, len(x) - 1, max_points).round().astype(np.int64))

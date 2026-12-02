@@ -13,9 +13,9 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response, StreamingResponse
 
 from app.api.src.api.deps import APIError, ReadableProjectDep, StoreDep, ViewerDep
-from app.api.src.api.runs import RunSelection
+from app.api.src.api.runs import RunSelection, zoom_range
 from app.api.src.core import metric_points, metric_rollups, query
-from app.api.src.core.history import History, bucket_starts, sampled_envelope
+from app.api.src.core.history import History, bucket_starts, in_range, sampled_envelope
 from app.api.src.core.live import Hub
 from app.api.src.core.metric_defs import step_metrics
 from app.api.src.core.store import Project, Run, Store
@@ -736,22 +736,12 @@ class Snapshot:
     def _within(
         xy: tuple[np.ndarray, np.ndarray] | None, x_range: tuple[float, float]
     ) -> tuple[np.ndarray, np.ndarray] | None:
-        """The points of ``xy`` within ``x_range``, with the one before it and the one after
-        where there are, so lines run to the range's edges (D264). None when no line is in the
-        range: no point within it, and no line across it."""
+        """The points of ``xy`` a chart zoomed into ``x_range`` draws (``in_range``, D264)."""
         if xy is None:
             return None
         x, y = xy
-        lo, hi = x_range
-        if len(x) > 1 and np.any(x[1:] < x[:-1]):  # not in x order: only the points within
-            keep = (x >= lo) & (x <= hi)
-            return (x[keep], y[keep]) if keep.any() else None
-        first = int(np.searchsorted(x, lo, "left"))  # the first point at or after lo
-        end = int(np.searchsorted(x, hi, "right"))  # the first point after hi
-        if first == end and (first == 0 or end == len(x)):
-            return None
-        a, b = max(0, first - 1), min(len(x), end + 1)
-        return x[a:b], y[a:b]
+        part = in_range(x, x_range)
+        return None if part is None else (x[part], y[part])
 
     @staticmethod
     def _indices(n_raw: int, cap: int) -> np.ndarray:
@@ -878,11 +868,7 @@ async def get_workspace_curves(
     (``_step``, or ``_runtime`` for system metrics), at the same caps and without mappings
     (D264)."""
     ids = list(dict.fromkeys(i for i in (s.strip() for s in runs.split(",")) if i))[:500]
-    x_range = None
-    if x_min is not None or x_max is not None:
-        x_range = (-np.inf if x_min is None else x_min, np.inf if x_max is None else x_max)
-        if not x_range[0] <= x_range[1]:
-            raise APIError(422, "x_min is past x_max")
+    x_range = zoom_range(x_min, x_max)
     selection = RunSelection(filter={"name": {"$in": ids}})
     body = await Snapshot.build(
         store,

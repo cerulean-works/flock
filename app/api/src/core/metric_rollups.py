@@ -347,11 +347,17 @@ class RollupHistory(History):
         return None
 
     def sample(
-        self, key: str, x_key: str = "_step", max_points: int = 0, envelope: bool = True
+        self,
+        key: str,
+        x_key: str = "_step",
+        max_points: int = 0,
+        envelope: bool = True,
+        x_range: tuple[float, float] | None = None,
     ) -> Curve | None:
         ys = self.series.get(key)
-        if not isinstance(ys, BlockSeries):
-            return super().sample(key, x_key, max_points, envelope)
+        # A range (D268) reads its part of the values, as any history does.
+        if not isinstance(ys, BlockSeries) or x_range is not None:
+            return super().sample(key, x_key, max_points, envelope, x_range)
         grid = self.axis_for(ys, x_key)
         if not grid:
             return super().sample(key, x_key, max_points, envelope)
