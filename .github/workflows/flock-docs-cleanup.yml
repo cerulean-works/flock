@@ -1,0 +1,32 @@
+name: Flock docs PR cleanup
+
+# Removes a pull request's flock docs preview when it closes. Never checks out code.
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+# Same group as flock-docs.yml's pull request runs: closing a PR cancels a preview still
+# being built or uploaded, then deletes it.
+concurrency:
+  group: flock-docs-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  delete:
+    name: Delete docs preview
+    # Fork PRs never get a preview.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pull-requests: write # the preview comment
+    steps:
+      - uses: cerulean-works/doc-builder/actions/delete@main
+        with:
+          project: flock
+          r2_access_key_id: ${{ secrets.DOC_BUILDER_R2_ACCESS_KEY_ID }}
+          r2_secret_access_key: ${{ secrets.DOC_BUILDER_R2_SECRET_ACCESS_KEY }}
+          cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

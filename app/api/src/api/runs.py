@@ -143,7 +143,11 @@ class HistoryQuery(RunSelection):
         "history", description="logged metrics, or system metrics (CPU, GPU, memory, ...)"
     )
     x: str | None = Field(None, description="x-axis metric (default: _step, or _runtime)")
-    max_points: int = Field(0, ge=0, description="downsample each curve to this many points")
+    max_points: int = Field(
+        0,
+        ge=0,
+        description="downsample each curve to this many points, each with its lo/hi envelope",
+    )
 
     @property
     def x_axis(self) -> str:
@@ -351,6 +355,8 @@ async def query_history(
     """Curves of ``keys`` for the runs chosen by ``runs`` or by ``filter``/``running``/``sort``.
 
     Each run carries ``series[key] = {"x": [...], "y": [...]}``; non-finite values are null.
+    A curve sampled down to ``max_points`` also carries ``lo`` and ``hi``: per point, the least
+    and greatest raw value it stands for (D248).
     ``stream=system`` returns system metrics (``system.gpu.0.gpu``, ...) against ``_runtime``.
     """
     if not body.keys:
@@ -381,11 +387,17 @@ async def query_history(
 
 
 def _curve_values(hist: History, keys: list[str], axis: str, cap: int) -> dict:
+    """``{key: {"x", "y"}}``, plus ``lo`` and ``hi`` for a curve sampled down to ``cap``:
+    per point, the least and greatest raw value it stands for, so spikes between sampled
+    points still show (D248)."""
     series = {}
     for key in keys:
-        xy = hist.curve(key, axis, cap)
-        if xy is not None:
-            series[key] = {"x": xy[0], "y": xy[1]}
+        curve = hist.sample(key, axis, cap)
+        if curve is None:
+            continue
+        entry = series[key] = {"x": curve.x, "y": curve.y}
+        if curve.lo is not None and curve.hi is not None:
+            entry["lo"], entry["hi"] = curve.lo, curve.hi
     return series
 
 
@@ -532,7 +544,11 @@ async def get_run_history(
     x: Annotated[str | None, Query(description="default: _step, or _runtime")] = None,
     max_points: Annotated[int, Query(ge=0)] = 0,
 ) -> Response:
-    """Curves of one run's logged metrics, or of its system metrics with ``stream=system``."""
+    """Curves of one run's logged metrics, or of its system metrics with ``stream=system``.
+
+    ``series[key] = {"x": [...], "y": [...]}``. A curve sampled down to ``max_points`` also
+    carries ``lo`` and ``hi``: per point, the least and greatest raw value it stands for, so a
+    spike between sampled points still shows (D248)."""
     x = x or ("_step" if stream == "history" else "_runtime")  # system samples have no _step
     names = [key.strip() for key in (keys or "").split(",") if key.strip()]
     (hist,) = await store.histories([run], [*names, x] if names else None, stream)

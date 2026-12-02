@@ -1,6 +1,6 @@
 from collections import OrderedDict
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Protocol, Self
 
 import numpy as np
 
@@ -79,6 +79,44 @@ class Series:
         return cls(np.concatenate([p.rows for p in parts]), np.concatenate([p.vals for p in parts]))
 
 
+class Curve(NamedTuple):
+    """A metric's points against an x axis. When sampled, ``lo`` and ``hi`` hold per point the
+    least and greatest raw value it stands for (D248); None when every point is there."""
+
+    x: np.ndarray
+    y: np.ndarray
+    lo: np.ndarray | None = None
+    hi: np.ndarray | None = None
+
+
+class Extrema(Protocol):
+    def envelope(self, starts: np.ndarray) -> tuple[np.ndarray, np.ndarray]: ...
+
+
+def bucket_starts(idx: np.ndarray) -> np.ndarray:
+    """For sorted sampled raw indices, where each one's bucket starts: a sampled point stands
+    for the raw points nearer to it than to its neighbors (D248)."""
+    starts = np.empty(len(idx), dtype=np.int64)
+    if len(idx):
+        starts[0] = 0
+        starts[1:] = (idx[:-1] + idx[1:] + 1) // 2
+    return starts
+
+
+def sampled_envelope(
+    y: np.ndarray, idx: np.ndarray, blocks: Extrema | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Per sampled raw index in ``idx``, the least and greatest of the raw values ``y`` it
+    stands for (float64; D248). NaN ones are skipped, unless all are. ``blocks`` holding
+    ``y`` with precomputed extrema (a rollup's ``BlockSeries``) answers without reading every
+    value."""
+    starts = bucket_starts(idx)
+    if blocks is not None:
+        return blocks.envelope(starts)
+    with np.errstate(invalid="ignore"):
+        return np.fmin.reduceat(y, starts), np.fmax.reduceat(y, starts)
+
+
 class History:
     """All numeric history series of one run.
 
@@ -150,6 +188,14 @@ class History:
         self, key: str, x_key: str = "_step", max_points: int = 0
     ) -> tuple[np.ndarray, np.ndarray] | None:
         """``(x, y)`` arrays for metric ``key`` plotted against ``x_key``."""
+        sampled = self.sample(key, x_key, max_points, envelope=False)
+        return None if sampled is None else (sampled.x, sampled.y)
+
+    def sample(
+        self, key: str, x_key: str = "_step", max_points: int = 0, envelope: bool = True
+    ) -> Curve | None:
+        """Metric ``key`` against ``x_key``, at most ``max_points`` evenly spaced points (both
+        ends kept), each with its envelope when some were left out (D248)."""
         ys = self.get(key)
         if ys is None or ys.n == 0 or self.get(x_key) is None:
             return None
@@ -158,12 +204,15 @@ class History:
         keep = ~np.isnan(x)
         if not keep.all():
             x, y = x[keep], y[keep]
-        if 0 < max_points < len(x):  # evenly spaced points, keeping both endpoints
+        lo = hi = None
+        if 0 < max_points < len(x):
             idx = np.unique(np.linspace(0, len(x) - 1, max_points).round().astype(np.int64))
+            if envelope:
+                lo, hi = sampled_envelope(y, idx)
             x, y = x[idx], y[idx]
         if x_key == "_step":
             x = x.astype(np.int64)
-        return x, y
+        return Curve(x, y, lo, hi)
 
     # wandb bookkeeping logged on every line, which dashboards can use as x axes.
     TIME_KEYS = ("_runtime", "_timestamp")

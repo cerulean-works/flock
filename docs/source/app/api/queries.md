@@ -152,7 +152,7 @@ A filter that isn't an object, an unknown operator or an invalid regular express
 | `limit` | `50` | Maximum number of runs, up to 100,000. |
 | `stream` | `history` | `history` for logged metrics, or `system` for [system metrics](../logging-behavior#system-metrics). |
 | `x` | `_step`, or `_runtime` for `system` | The x-axis: `_step`, `_runtime`, `_timestamp`, or any logged metric, such as `epoch`. |
-| `max_points` | `0` | Downsample each curve to at most this many points. `0` keeps them all. |
+| `max_points` | `0` | Downsample each curve to at most this many points, each with its [envelope](#how-curves-are-built). `0` keeps them all. |
 
 For example, the GPU utilization of every active run:
 
@@ -171,7 +171,7 @@ curl -s -H "Authorization: Bearer $TOKEN" "$FLOCK/api/v1/projects/flock/llm-pret
 }
 ```
 
-Each run's `series` maps a metric to its points, `{"x": [...], "y": [...]}`. A run that never logged a metric has no entry for it. Leaving out `keys` answers 422, and an empty list of keys answers 400.
+Each run's `series` maps a metric to its points, `{"x": [...], "y": [...]}`, with `lo` and `hi` too when `max_points` sampled it. A run that never logged a metric has no entry for it. Leaving out `keys` answers 422, and an empty list of keys answers 400.
 
 ### Curves of one run[[curves-of-one-run]]
 
@@ -189,4 +189,8 @@ It takes `keys`, `stream`, `x` and `max_points` as above. Without `keys`, it ret
 - **Non-finite values** (`NaN` and infinity) come back as `null`.
 - **Booleans** come back as 0 and 1. Strings and media values don't make curves.
 - **`_step`** values come back as integers.
-- **Downsampling** with `max_points` keeps evenly spaced points, including the first and the last.
+- **Downsampling** with `max_points` keeps evenly spaced points, including the first and the last. Each kept point also has an envelope, in `lo` and `hi`: the lowest and highest value of the logged points nearer to it than to its neighbors, skipping `NaN` unless they all are (`null` then). A spike or a dip between kept points shows in `hi` or `lo`. A curve sent whole has no `lo` or `hi`. See [Point sampling](../point-sampling#envelopes).
+
+```json
+{"loss": {"x": [0, 500, 999], "y": [5.5, 2.1, 1.8], "lo": [2.4, 1.9, 1.8], "hi": [5.5, 9.7, 2.0]}}
+```

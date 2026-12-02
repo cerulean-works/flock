@@ -134,6 +134,8 @@ export function remap(series: Series, map: MapSource, offset = 0): Series {
 	const sy = series.y;
 	const xs = new Float64Array(n);
 	const ys = new Float32Array(n);
+	// Which point each kept one was, to carry its envelope (D248).
+	const from = new Int32Array(n);
 	let k = 0;
 	let j = 0;
 	let sorted = true;
@@ -151,16 +153,28 @@ export function remap(series: Series, map: MapSource, offset = 0): Series {
 		if (k && v < xs[k - 1]) sorted = false;
 		xs[k] = v;
 		ys[k] = sy[i];
+		from[k] = i;
 		k++;
 	}
 	// The points kept stand for as many rows each as before (an EMA decays by them).
 	const rows = { raw: n ? Math.round((series.rows * k) / n) : 0, x0: 0, dx: 1 };
-	if (sorted) return new Series(ys.slice(0, k), xs.slice(0, k), rows);
+	const env = series.envelope;
+	// Each kept point's envelope, `at` listing kept points in their new order.
+	const carry = (at: ArrayLike<number>) =>
+		env && {
+			lo: Float32Array.from(at, (i) => env.lo[from[i]]),
+			hi: Float32Array.from(at, (i) => env.hi[from[i]])
+		};
+	if (sorted) {
+		const at = Array.from({ length: env ? k : 0 }, (_, i) => i);
+		return new Series(ys.slice(0, k), xs.slice(0, k), rows, carry(at));
+	}
 	const order = Array.from({ length: k }, (_, i) => i).sort((a, b) => xs[a] - xs[b] || a - b);
 	return new Series(
 		Float32Array.from(order, (i) => ys[i]),
 		Float64Array.from(order, (i) => xs[i]),
-		rows
+		rows,
+		carry(order)
 	);
 }
 

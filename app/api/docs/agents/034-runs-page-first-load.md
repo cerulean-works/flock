@@ -125,6 +125,8 @@ A viewer's own sort, filter or page size isn't warmed, but shares the runs' pres
 
 ### D248. Sampled curves carry each point's least and greatest value
 
+**Extended on 2026-12-02 to run history.** `GET /runs/{run}/history` and `/history` with `max_points` sampled by `History.curve` and dropped everything between points, so the run page (2,000 points), evals compare and Home's tiles lost spikes. `History.sample` now adds `lo`/`hi` per kept point, from the same `bucket_starts`/`sampled_envelope` as `Snapshot` (and `BlockSeries.envelope` on rollups), only when the curve was sampled. The sampled x/y are unchanged. The web passes them to `Series` as its envelope, Home's sparks draw them, and `remap` (other x axes) now keeps envelopes.
+
 A curve sampled to 215 of 16,000 points showed every 75th step and nothing between: a loss spike or a NaN burst on another step was gone, and zooming in stretched the same points. Each point of a sampled curve now has an envelope: the least and greatest value of the raw points nearer to it than to its neighbors (`np.fmin`/`fmax.reduceat`, so NaN ones are skipped unless all are).
 
 - They travel in two `f32` sections after the mappings, with one `f64` per series slot saying where its envelope starts (`-1` for a curve sent whole), and the header's `env_len`. Last, so older UIs read the rest as before. Kept samples carry them too (a flag in the kind byte).
