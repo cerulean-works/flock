@@ -39,6 +39,12 @@ A panel's zoom (or its set range on its own axis) becomes a request: its plotted
 
 A range read gets at most the page's cap per curve, so its gain over the page's points is about the page's span over the range's. A zoom spanning more than half of what the panel's plotted curves span on the page reads nothing, since it would at most double the density; nor does a panel whose curves the page already has at every point (none sampled), or a range past every curve. The page's points are drawn then. This keeps a wide zoom of long runs, which costs about as much as the panel's own cold read, from being spent on a few percent more points.
 
+### D268. A run's page and evals compare read a zoom from the run's history
+
+A run's page (and evals compare) has no workspace snapshot: it reads each run's curves once, from `GET …/runs/{run}/history?max_points=2000` (1,500 on compare), so until now its zooms read nothing and a run of 23,593 lines stayed at about 12 steps a point however far it was zoomed. `GET …/runs/{run}/history`, and the project's `GET /history` and `POST /history/query` with it, take `x_min` and `x_max` on the requested x (`_step`, or `_runtime` for system metrics, by default). `History.sample` keeps the same points D264's range read keeps (`in_range`, now shared with `Snapshot._within`), then samples them to `max_points` with their envelope (D248), as for a whole curve. A curve with no line in the range is left out; `x_min` past `x_max` answers 422. Rollup histories take the same NumPy path for a range.
+
+In the browser, a page whose curves came from run history says so (`RunPage.historyOf`, each row's entity and project), with its cap in `points` and `systemPoints`. `showZoom` then reads ranges from each run's history, through the UI's history relay, instead of `/workspace/curves`; everything else is D266's: the same requests, wait, sharing, aborting and overlay (`ZoomReads` now takes a reader: `curvesRead` or `historyRead`). D267 holds too, with a curve counting as sampled when it has an envelope, since a history read doesn't say how many lines it stands for. On evals compare, each side reads its own project, so a pair across projects works.
+
 ---
 
 ## 3. Plan
@@ -84,7 +90,11 @@ Long runs: the newest 50 runs of castor (16,239 steps) and scaling-law-pilot (up
 
 A zoom read never cost more than the cold page read of the same panel, and kept `/healthz` under 25 ms. Its series come from PostgreSQL's cache once the page has read them; the page's own cold read pays for that and for keeping its samples. But a wide zoom of castor sent 95% as many points as the page for 1.1 times the density: D267 skips it in the browser.
 
+Run page (D268), checked on the production copy (`eval_groups`) with run `zli7myil` of `cerulean-labs/canary` (23,593 lines): at `max_points=2000`, its 16 per-step metrics have a point every 12 steps between steps 1,000 and 2,000; with `x_min=1000&x_max=2000` they have every logged step there (1,002 points, 999 to 2,001, no envelope), in 20 ms. Its 6 eval metrics (21 points) get their one point in the range and the one after.
+
 ## 5. Known gaps
+
+- On a run's page and evals compare (D268), a range read isn't kept anywhere: each zoom reads the run's series again, as the page's own read does. A curve read from run history, whole or ranged, doesn't say how many lines it stands for, so smoothing treats it as unsampled, as it did before.
 
 - A zoom read after a page reload is sent again, even when the range was read before; the server's memory answers it.
 - Every distinct range costs a read of its runs' series: a viewer zooming repeatedly reads as often as it zooms (after 200 ms each), bounded by aborting superseded reads, not by a per-page limit.
