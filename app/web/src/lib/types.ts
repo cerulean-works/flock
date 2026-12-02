@@ -1330,6 +1330,12 @@ export interface RunPage {
 	points?: number;
 	/** System metrics are named, but their curves are still to be read (D241). */
 	systemPending?: boolean;
+	/**
+	 * Per run, the project it's in, when the curves came from each run's own history read
+	 * (`GET .../runs/{run}/history`): a run's page and evals compare. A zoom reads them
+	 * there too (D268), not from the project's workspace.
+	 */
+	historyOf?: { entity: string; project: string }[];
 }
 
 export interface WorkspaceData {

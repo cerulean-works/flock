@@ -4,7 +4,7 @@ import type { PanelView, Workspace, XRange } from '#lib/workspace/workspace.svel
 import { projectUrl } from './cache.ts';
 import { mergeCurves } from './pending.ts';
 import { decodeWorkspace } from './snapshot.ts';
-import { ZoomReads, zoomRequest } from './zoom-reads.ts';
+import { curvesRead, historyRead, ZoomReads, zoomRequest } from './zoom-reads.ts';
 
 const sessions = new WeakMap<RunPage, AbortController>();
 const completed = new WeakMap<RunPage, Set<number>>();
@@ -191,13 +191,20 @@ export function showZoom(
 	let reads = zoomReads.get(page);
 	if (!reads) {
 		const signal = signalFor(page);
-		const read = async (params: URLSearchParams, own: AbortSignal) => {
-			const url = `${projectUrl(meta.entity, meta.project)}/curves?${params}`;
+		const read = async (url: string, own: AbortSignal) => {
 			const res = await fetch(url, { signal: AbortSignal.any([signal, own]) });
 			if (!res.ok) throw new Error(`Could not read a zoomed range (${res.status})`);
-			return decodeWorkspace(await res.arrayBuffer(), page.query);
+			return res;
 		};
-		reads = new ZoomReads(meta, page, read, (panel, curves) => {
+		// A run's page and evals compare read each run's history; the project's pages its
+		// workspace (D268).
+		const source = page.historyOf
+			? historyRead(meta, page, async (path, own) => (await read(path, own)).json())
+			: curvesRead(meta, page, async (params, own) => {
+					const res = await read(`${projectUrl(meta.entity, meta.project)}/curves?${params}`, own);
+					return decodeWorkspace(await res.arrayBuffer(), page.query);
+				});
+		reads = new ZoomReads(page, source, (panel, curves) => {
 			if (curves) ws.zoomed.set(panel, curves);
 			else ws.zoomed.delete(panel);
 		});

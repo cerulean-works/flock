@@ -35,6 +35,11 @@ export const toSeries = ({ x, y, lo, hi }: HistoryCurve) =>
 		lo && hi ? { lo: values(lo), hi: values(hi) } : null
 	);
 
+/** Points per curve on a run's page: plenty for one run's panels, and a few MB at most. */
+export const RUN_POINTS = 2000;
+/** Points per curve on evals compare: two runs' panels. */
+export const PAIR_POINTS = 1500;
+
 /** The run's attributes its dialogs edit, as the workspace's (text) columns. */
 const EDITABLE = [
 	['tags', 'json'],
@@ -92,6 +97,9 @@ export function runWorkspace(
 				}
 			],
 			metricCount: metrics.length,
+			points: RUN_POINTS,
+			systemPoints: RUN_POINTS,
+			historyOf: [{ entity: run.entity, project: run.project }],
 			num: EDITABLE.map(() => null),
 			text: EDITABLE.map(([key]) => [run[key]]),
 			series: [
@@ -181,6 +189,9 @@ export function pairWorkspace(
 					defs: s.run.metric_defs ?? []
 				})),
 				metricCount: metrics.length,
+				points: PAIR_POINTS,
+				systemPoints: PAIR_POINTS,
+				historyOf: sides.map((s) => ({ entity: s.run.entity, project: s.run.project })),
 				num: [],
 				text: [],
 				series: sides.flatMap((s) => [

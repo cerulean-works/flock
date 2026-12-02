@@ -4,11 +4,9 @@ import { CREDITS } from '#lib/utils.ts';
 import { readEvalResults } from '#lib/server/evals.ts';
 import { projectPath, flock } from '#lib/server/flock.ts';
 import { runActions } from '#lib/server/runs.ts';
+import { RUN_POINTS } from '#lib/data/run.ts';
 import type { Billing, RunDetail, RunHistory, RunModels } from '#lib/types.ts';
 import type { Actions, PageServerLoad } from './$types';
-
-/** Points per curve: plenty for one run's panels, and a few MB at most. */
-const MAX_POINTS = 2000;
 
 /** Something the page can go without: missing (or not allowed) becomes null. */
 const optional = <T>(promise: Promise<T>) =>
@@ -28,7 +26,7 @@ const optional = <T>(promise: Promise<T>) =>
 export const load: PageServerLoad = async ({ params, parent }) => {
 	const path = `${projectPath(params.entity, params.project)}/runs/${encodeURIComponent(params.run)}`;
 	const curves = (stream: 'history' | 'system') =>
-		flock(`${path}/history?stream=${stream}&max_points=${MAX_POINTS}`).then(
+		flock(`${path}/history?stream=${stream}&max_points=${RUN_POINTS}`).then(
 			(res) => res.json() as Promise<RunHistory>
 		);
 	const member = parent().then(({ shell }) => shell.access !== 'public');

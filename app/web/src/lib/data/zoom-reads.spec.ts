@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Series } from '#lib/chart/series.ts';
 import type { XAxis } from '#lib/chart/axes.ts';
-import type { ProjectMeta, RunPage, WorkspaceData } from '#lib/types.ts';
+import type { ProjectMeta, RunHistory, RunPage, WorkspaceData } from '#lib/types.ts';
 import {
+	curvesRead,
+	historyParams,
+	historyRead,
 	withZoomed,
 	ZOOM_WAIT_MS,
 	ZoomReads,
@@ -112,12 +115,11 @@ describe('zoom reads (D264)', () => {
 		fetched = [];
 		shown = new Map();
 		reads = new ZoomReads(
-			meta,
 			page,
-			async (params, signal) => {
+			curvesRead(meta, page, async (params, signal) => {
 				fetched.push({ params, signal });
 				return answer;
-			},
+			}),
 			(panel, curves) => shown.set(panel, curves)
 		);
 	});
@@ -158,12 +160,11 @@ describe('zoom reads (D264)', () => {
 
 		let release = () => {};
 		reads = new ZoomReads(
-			meta,
 			page,
-			(params, signal) => {
+			curvesRead(meta, page, (params, signal) => {
 				fetched.push({ params, signal });
 				return new Promise((resolve) => (release = () => resolve(answer)));
-			},
+			}),
 			(panel, curves) => shown.set(panel, curves)
 		);
 		shown.clear();
@@ -190,6 +191,85 @@ describe('zoom reads (D264)', () => {
 		reads.stop();
 		await vi.advanceTimersByTimeAsync(ZOOM_WAIT_MS);
 		expect(fetched).toHaveLength(0);
+	});
+});
+
+describe('zoom reads on a run’s page and evals compare (D268)', () => {
+	/** A run's page of 23,593 lines, read at 2000 points: sampled, so its curves carry envelopes. */
+	const runPage = (rows: { id: string; project: string }[]) => {
+		const y = new Float32Array(2000);
+		const x = Float64Array.from({ length: 2000 }, (_, i) => Math.round((i * 23_592) / 1999));
+		return {
+			runs: rows.map(({ id }) => ({ id })),
+			metricCount: 3,
+			points: 2000,
+			systemPoints: 2000,
+			historyOf: rows.map(({ project }) => ({ entity: 'org', project })),
+			series: rows.flatMap(() => [
+				new Series(y, x, undefined, { lo: y, hi: y }),
+				new Series(y, x, undefined, { lo: y, hi: y }),
+				null
+			])
+		} as unknown as RunPage;
+	};
+
+	it('reads a zoom of a sampled curve, and not one sent whole (D267)', () => {
+		const one = runPage([{ id: 'r', project: 'p' }]);
+		const req = zoomRequest(meta, one, loss, STEP, [1190, 1310], [0], noMap)!;
+		expect(req).toMatchObject({ runs: ['r'], keys: ['loss'], from: 1190, to: 1310, points: 2000 });
+		expect(historyParams(req, req.keys).toString()).toBe(
+			'stream=history&keys=loss&max_points=2000&x_min=1190&x_max=1310'
+		);
+		expect(zoomRequest(meta, one, loss, STEP, [0, 20_000], [0], noMap)).toBeNull();
+		const whole = {
+			...one,
+			series: [new Series(new Float32Array(50), null), null, null]
+		} as RunPage;
+		expect(zoomRequest(meta, whole, loss, STEP, [10, 20], [0], noMap)).toBeNull();
+	});
+
+	it('reads each run’s history in its own project, into the run’s slots', async () => {
+		vi.useFakeTimers();
+		try {
+			const pair = runPage([
+				{ id: 'a', project: 'p' },
+				{ id: 'b', project: 'q' }
+			]);
+			const paths: string[] = [];
+			const answer: RunHistory = {
+				x: '_step',
+				series: {
+					loss: { x: [1189, 1190, 1191], y: [1, 2, null], lo: [0, 2, null], hi: [1, 3, null] },
+					acc: { x: [], y: [] }
+				}
+			};
+			const shown = new Map<string, ZoomCurves | null>();
+			const reads = new ZoomReads(
+				pair,
+				historyRead(meta, pair, async (path) => {
+					paths.push(path);
+					return answer;
+				}),
+				(panel, curves) => shown.set(panel, curves)
+			);
+			const both = { stream: 'history' as const, metrics: [0, 1] };
+			reads.show('p1', zoomRequest(meta, pair, both, STEP, [1190, 1310], [0, 1], noMap));
+			await vi.advanceTimersByTimeAsync(ZOOM_WAIT_MS);
+			const q = 'stream=history&keys=loss%2Cacc&max_points=2000&x_min=1190&x_max=1310';
+			expect(paths).toEqual([
+				`/api/projects/org/p/runs/a/history?${q}`,
+				`/api/projects/org/q/runs/b/history?${q}`
+			]);
+			const curves = shown.get('p1')!;
+			expect([...curves.series.keys()]).toEqual([0, 3]); // loss of a and of b; acc had none
+			const s = curves.series.get(3)!;
+			expect([...s.x]).toEqual([1189, 1190, 1191]);
+			expect([...s.envelope!.hi]).toEqual([1, 3, NaN]);
+			reads.show('p1', null);
+			expect(shown.get('p1')).toBeNull(); // unzoomed: the page's curves again
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 
