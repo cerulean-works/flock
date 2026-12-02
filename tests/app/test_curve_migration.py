@@ -309,3 +309,44 @@ def test_existing_postgres_volume(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
                 server.stop()
     finally:
         subprocess.run(["docker", "volume", "rm", volume], check=True)
+
+
+def test_rewind_while_copying_keeps_points_and_chunks_equal(
+    curves: FlockServer, make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(curve_migration, "BATCH_LINES", 4)
+    with closing(curves.client()) as api:
+        api.create_run("p", "r")
+        api.stream("p", "r", [{"_step": i, "loss": i} for i in range(9)])
+    curves.stop()
+    installer = make_flock(reuse=curves, timescale=True)
+
+    async def install() -> None:
+        async with installer.store.db.pool.acquire() as conn:
+            await curve_migration.install(conn)
+
+    installer.call(install())
+    installer.stop()
+    server = make_flock(reuse=curves, timescale=True)  # writes both layouts from the start
+    db = server.store.db
+    assert server.call(curve_migration.advance(db.pool)) == "progress"  # lines 0 to 3 copied
+    with closing(server.client()) as api:
+        variables = {"runName": "r", "project": "p", "metricName": "_step", "metricValue": 1}
+        body = api.graphql(
+            """mutation RewindRun($runName: String!, $project: String, $metricName: String!,
+                                  $metricValue: Float!) {
+                 rewindRun(input: {runName: $runName, projectName: $project,
+                                   metricName: $metricName, metricValue: $metricValue}) {
+                   rewoundRun { historyLineCount }
+                 }
+               }""",
+            variables,
+        ).json()
+        assert body["data"]["rewindRun"]["rewoundRun"]["historyLineCount"] == 10
+        api.stream("p", "r", [{"_step": 2, "loss": -2}, {"_step": 3, "loss": -3}], offset=10)
+    # Activation verifies every copied line against the chunks.
+    server.call(server.store.flush())
+    assert server.call(db.fetchval(curve_migration.STATE)) == "active"
+    with closing(server.client()) as api:
+        loss = api.run_history("p", "r", keys="loss", max_points=0)["loss"]
+        assert (loss["x"], loss["y"]) == ([0, 1, 2, 3], [0.0, 1.0, -2.0, -3.0])

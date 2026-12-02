@@ -317,8 +317,9 @@ each rank with `seed + rank`.
 Construct the trainer and call `train()` on every rank inside the
 `distributed_run()` context. If you call `evaluate()` directly, call it on every
 rank too. Rank zero scores the tasks and broadcasts completion or an exception.
-Rank zero also owns the W&B run. Check
-`trainer.run is not None` before finishing it, as in the example.
+Rank zero also owns the W&B run, which starts with the first `train()` or
+`evaluate()` call. Check `trainer.run is not None` before finishing it, as in the
+example.
 
 ### Choose a DDP gradient bucket size
 
@@ -761,8 +762,8 @@ cleanup attempts it only after the loop returns successfully. The final save
 queues a Hub upload like an interval save. Rank zero then waits for pending
 uploads and applies local retention again.
 Each checkpoint holds model weights, model configuration, optimizer and scheduler
-state, training counters, the unfinished logging window, and Python and PyTorch
-RNG states. Checkpoints use the [Hub model format](../hub/model-storage#what-a-version-holds).
+state, training counters, the unfinished logging window, Python and PyTorch
+RNG states, and the ID of the W&B run it was logged to. Checkpoints use the [Hub model format](../hub/model-storage#what-a-version-holds).
 
 In distributed training, every rank contributes its Python, CPU and CUDA RNG
 states and completed-batch cursor. Rank zero writes these records alongside one
@@ -803,8 +804,16 @@ number of batches in the seeded shuffle. Logging and saving keep their original
 step numbers. Resume rejects a changed model architecture/configuration, dataset
 size, batch size, seed, input column, world size, optimizer group settings or scheduler
 configuration/base rates. Keep the dataset contents and tokenizer unchanged;
-ordinary text-dataset checkpoints do not verify their identity. Token-cache checkpoints also verify the cache identity described above. Resume initializes a new tracking
-run and records the restored global steps there.
+ordinary text-dataset checkpoints do not verify their identity. Token-cache checkpoints also verify the cache identity described above.
+
+Resume continues the W&B run the checkpoint was logged to, so a run that
+crashes and restarts keeps one history. The trainer rewinds the run to the
+checkpoint with `wandb.init(resume_from=...)`: whatever the run logged after the
+save is dropped and logged again by the resumed updates, so no `global_step`
+appears twice. Console output and system metrics from before the crash are
+kept. If the run can't be rewound, for example because it was deleted or another
+user owns it, the trainer logs the error and starts a new run. Checkpoints saved
+before run IDs were recorded also start a new run.
 
 Every rank reads weights and training state directly from the checkpoint folder
 and restores the RNG streams and sampler cursor saved under its global rank.

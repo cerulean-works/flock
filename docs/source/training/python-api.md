@@ -41,7 +41,7 @@ evaluation task names. With zero workers, set `dataloader_prefetch_factor=None`.
 | `max_steps` | `None` | Positive cap on optimizer updates; schedules plan over the capped run. `None` trains the full pass. |
 | `optimizer_config` | Required | `AdamWConfig` for AdamW or `MuonConfig` for Muon with a companion optimizer. |
 | `lr_scheduler_config` | Required | `LRSchedulerConfig` containing learning-rate segments. |
-| `wandb_project` | Required | Tracking project started during construction on rank zero. |
+| `wandb_project` | Required | Tracking project. Rank zero starts the run when training or evaluation begins; resuming a checkpoint continues the run it was saved from. |
 | `wandb_mode` | `"online"` | `"online"`, `"offline"`, `"disabled"` or `"shared"`. |
 | `dataloader_num_workers` | `4` | Nonnegative number of spawned workers per rank. |
 | `dataloader_prefetch_factor` | `4` | Positive batches per worker, or `None` for PyTorch's default with workers. Must be `None` with zero workers. |
