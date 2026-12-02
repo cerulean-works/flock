@@ -4,6 +4,7 @@
 	import ArrowUpDownIcon from '@lucide/svelte/icons/arrow-up-down';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import { byDifference, pairRows, sameValue, type PairRow } from '#lib/compare.ts';
+	import { formatScore } from '#lib/evals.ts';
 	import type { RunDetail } from '#lib/types.ts';
 	import { dateTime, duration, formatNumber, formatValue, gpus, hours } from '#lib/utils.ts';
 
@@ -12,14 +13,24 @@
 	 * what differs in full ink and what agrees muted, so the eye lands on the differences.
 	 */
 	interface Props {
-		view: 'summary' | 'config' | 'system';
+		view: 'summary' | 'scores' | 'config' | 'system';
 		a: RunDetail;
 		b: RunDetail;
+		/**
+		 * Scores: each side's eval scores, `<task>/<metric>` and `suites/<suite>`, a training run's
+		 * in-loop ones read as an eval run's (E23), so the two line up key by key.
+		 */
+		scores?: {
+			a: Record<string, number>;
+			b: Record<string, number>;
+			/** Suites scored as accuracies: shown as percents, as the tasks' `acc_*` are. */
+			percent?: string[];
+		} | null;
 		/** Keys narrowed to those containing it (the view bar's search). */
 		query?: string;
 	}
 
-	let { view, a, b, query = '' }: Props = $props();
+	let { view, a, b, scores = null, query = '' }: Props = $props();
 
 	const matches = (key: string) => {
 		const q = query.trim().toLowerCase();
@@ -34,6 +45,26 @@
 		);
 		return order === 'difference' ? byDifference(rows) : rows;
 	});
+
+	// Scores: what both runs scored, suites first, then tasks, each most different first; what
+	// only one scored is counted at the foot. Accuracies read as percents, their gap in points.
+	const scored = $derived.by(() => {
+		const rows = pairRows(scores?.a ?? {}, scores?.b ?? {}).filter((r) => matches(r.key));
+		const both = rows.filter((r) => r.a !== undefined && r.b !== undefined);
+		const ordered = order === 'difference' ? byDifference(both) : both;
+		const suite = (r: PairRow) => Number(!r.key.startsWith('suites/'));
+		return {
+			rows: ordered.toSorted((x, y) => suite(x) - suite(y)),
+			onlyA: rows.filter((r) => r.b === undefined).map((r) => r.key),
+			onlyB: rows.filter((r) => r.a === undefined).map((r) => r.key)
+		};
+	});
+	const pairs = $derived(view === 'scores' ? scored.rows : summary);
+	/** An accuracy (`acc_*` of a task) shows as a percent. */
+	const percent = (key: string) =>
+		view === 'scores' &&
+		(/\/acc[^/]*$/.test(key) ||
+			(key.startsWith('suites/') && !!scores?.percent?.includes(key.slice('suites/'.length))));
 
 	// Config: the keys that differ, then the ones that agree, folded.
 	const config = $derived(pairRows(a.config, b.config).filter((r) => matches(r.key)));
@@ -71,14 +102,22 @@
 	/** Full precision on hover, where the cell rounds or cuts. */
 	const exact = (v: unknown) =>
 		v === undefined ? 'Not logged' : typeof v === 'number' ? String(v) : formatValue(v);
-	const shown = (v: unknown) =>
-		v === undefined ? '—' : typeof v === 'number' ? formatNumber(v) : formatValue(v);
-	const signed = (d: number) =>
-		d === 0 ? '0' : `${d > 0 ? '+' : '−'}${formatNumber(Math.abs(d))}`;
+	const shown = (v: unknown, key = '') =>
+		v === undefined
+			? '—'
+			: typeof v === 'number'
+				? percent(key)
+					? formatScore(v, 'acc')
+					: formatNumber(v)
+				: formatValue(v);
+	const signed = (d: number, key = '') =>
+		d === 0
+			? '0'
+			: `${d > 0 ? '+' : '−'}${percent(key) ? (100 * Math.abs(d)).toFixed(1) : formatNumber(Math.abs(d))}`;
 </script>
 
 <!-- A row with a number on either side sets both right, so a missing side's dash lines up. -->
-{#snippet value(v: unknown, same: boolean, mono = false, right = typeof v === 'number')}
+{#snippet value(v: unknown, same: boolean, mono = false, right = typeof v === 'number', key = '')}
 	<td
 		class={[
 			'truncate px-3 py-1.5',
@@ -88,7 +127,7 @@
 		]}
 		{@attach hint(exact(v))}
 	>
-		{shown(v)}
+		{shown(v, key)}
 	</td>
 {/snippet}
 
@@ -111,8 +150,8 @@
 
 <!-- The house table: flat, hairline rows of 36px, the text on the page's 20px edges. -->
 <div class="bleed overflow-x-auto">
-	{#if view === 'summary'}
-		{#if summary.length}
+	{#if view === 'summary' || view === 'scores'}
+		{#if pairs.length}
 			<table
 				class="w-full min-w-[40rem] table-fixed text-[13px] [&_tr>*:first-child]:pl-5 [&_tr>*:last-child]:pr-5"
 			>
@@ -131,7 +170,7 @@
 								onclick={() => (order = 'key')}
 								aria-pressed={order === 'key'}
 							>
-								Key
+								{view === 'scores' ? 'Score' : 'Key'}
 								<ArrowUpDownIcon
 									class={[
 										'size-3',
@@ -164,14 +203,14 @@
 					</tr>
 				</thead>
 				<tbody>
-					{#each summary as r (r.key)}
+					{#each pairs as r (r.key)}
 						<tr class="h-9 border-b border-divider">
 							<td
 								class={['truncate px-3 py-1.5', r.same && 'text-muted-foreground']}
 								{@attach hint(r.key)}>{r.key}</td
 							>
-							{@render value(r.a, r.same, false, numeric(r))}
-							{@render value(r.b, r.same, false, numeric(r))}
+							{@render value(r.a, r.same, false, numeric(r), r.key)}
+							{@render value(r.b, r.same, false, numeric(r), r.key)}
 							<td
 								class={[
 									'px-3 py-1.5 text-right tabular-nums',
@@ -179,12 +218,26 @@
 								]}
 								{@attach hint(r.delta != null ? String(r.delta) : undefined)}
 							>
-								{r.delta != null ? signed(r.delta) : r.same ? '' : '—'}
+								{r.delta != null ? signed(r.delta, r.key) : r.same ? '' : '—'}
 							</td>
 						</tr>
 					{/each}
 				</tbody>
 			</table>
+			{#if view === 'scores' && (scored.onlyA.length || scored.onlyB.length)}
+				<!-- What only one run scored, named at the foot as the charts do. -->
+				<p class="flex gap-4 px-5 py-2 text-xs text-muted-foreground">
+					{#each [['A', scored.onlyA], ['B', scored.onlyB]] as const as [label, keys] (label)}
+						{#if keys.length}
+							<span {@attach hint(keys.join('\n'))}>
+								Only {label} scored {keys.length === 1 ? keys[0] : `${keys.length} metrics`}
+							</span>
+						{/if}
+					{/each}
+				</p>
+			{/if}
+		{:else if view === 'scores'}
+			{@render empty(query.trim() ? 'No scores match.' : 'No score was logged by both runs.')}
 		{:else}
 			{@render empty(query.trim() ? 'No summary keys match.' : 'Neither run has a summary.')}
 		{/if}

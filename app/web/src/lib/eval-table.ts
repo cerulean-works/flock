@@ -77,10 +77,13 @@ export interface EvalTable {
  * name, the rest, with `_` read as spaces and further `:` as ` · `, and without a `bpb` part when
  * the scale under it already says bits per byte (`base_easy:math_bpb` is `math` in `base easy`).
  * A suite with nothing past its first part is named as its group (`zh_tw:bpb` is `zh tw` in
- * `zh tw`). The id stays its hover.
+ * `zh tw`). A task's metric, `<task>/<metric>`, is named as the task. The id stays its hover.
  */
 export function suiteLabel(suite: string, scale: Scale | null): { group: string; name: string } {
+	// A task's metric (a headline column, `fineweb_en/bits_per_byte`) is named as its task: the
+	// metric is the scale under it.
 	const parts = suite
+		.split('/')[0]
 		.split(':')
 		.map((part, i) => (scale === 'bpb' && i > 0 ? part.replace(/(^|_)bpb$/, '') : part))
 		.filter(Boolean)
@@ -334,4 +337,84 @@ export function evalTable(
 		row.meanRank = Number.isNaN(sum) ? null : sum / meanOver.length;
 	}
 	return { columns, top, meanOver, rows };
+}
+
+/** A table of suite columns as the Evals preset and the org leaderboard both draw it. */
+export interface SuiteColumns {
+	/** Each column's scale and the member suites it opens to, by suite (or `<task>/<metric>`). */
+	columns: Readonly<Record<string, { scale: Scale | null; children: readonly string[] }>>;
+	/** The columns shown before any is opened, in order. */
+	top: readonly string[];
+}
+
+/**
+ * The columns shown, in `ordered`'s order: the top ones and the members of opened ones, hidden
+ * ones left out, each with how deep it sits below a top column. A column `ordered` leaves out
+ * comes after, in the order it was reached.
+ */
+export function shownSuites(
+	table: SuiteColumns,
+	open: ReadonlySet<string>,
+	hidden: ReadonlySet<string> = new Set(),
+	ordered: readonly string[] = []
+): { suite: string; depth: number }[] {
+	const depth = new Map<string, number>();
+	const add = (suite: string, d: number) => {
+		if (hidden.has(suite) || depth.has(suite)) return;
+		depth.set(suite, d);
+		if (open.has(suite)) for (const c of table.columns[suite]?.children ?? []) add(c, d + 1);
+	};
+	for (const suite of table.top) add(suite, 0);
+	const at = (suite: string) => {
+		const i = ordered.indexOf(suite);
+		return i === -1 ? Infinity : i;
+	};
+	const reached = [...depth.keys()];
+	return reached
+		.map((suite, i) => ({ suite, i }))
+		.sort((x, y) => at(x.suite) - at(y.suite) || x.i - y.i)
+		.map(({ suite }) => ({ suite, depth: depth.get(suite)! }));
+}
+
+/** A column's parents, outermost first, so opening them shows it. */
+export function parentsOf(table: SuiteColumns, suite: string): string[] {
+	for (const [parent, column] of Object.entries(table.columns))
+		if (parent !== suite && column.children.includes(suite))
+			return [...parentsOf(table, parent), parent];
+	return [];
+}
+
+/** How a suite table is sorted: `mean`, `name` or `suite/<key>`, best first or not. */
+export type SuiteSort = { key: string; best: boolean } | null;
+
+/**
+ * Rows in a sort's order. Only ranked scores order a column; a row without one goes last either
+ * way, as one without a mean rank does. Lower is better for ranks and every scale but accuracy.
+ */
+export function sortSuiteRows<
+	R extends { cells: Record<string, EvalCellLike>; meanRank: number | null }
+>(rows: readonly R[], sort: SuiteSort, table: SuiteColumns, nameOf: (row: R) => string): R[] {
+	const out = [...rows];
+	const suite = sort?.key.startsWith('suite/') ? sort.key.slice('suite/'.length) : null;
+	const column = suite === null ? undefined : table.columns[suite];
+	if (!sort || (suite !== null && !column)) return out;
+	if (sort.key === 'name')
+		return out.sort((a, b) => (sort.best ? 1 : -1) * nameOf(a).localeCompare(nameOf(b)));
+	const valueOf = (row: R) => {
+		if (suite === null) return row.meanRank;
+		const cell = row.cells[suite];
+		return !cell || cell.rank === null ? null : cell.value;
+	};
+	const sign = (!column || column.scale !== 'accuracy') === sort.best ? 1 : -1;
+	return out.sort((a, b) => {
+		const [x, y] = [valueOf(a), valueOf(b)];
+		if (x === null || y === null) return Number(x === null) - Number(y === null);
+		return sign * (x - y);
+	});
+}
+
+/** What a sorted cell needs: its value and whether it is ranked. */
+interface EvalCellLike {
+	value: number | null;
+	rank: number | null;
 }

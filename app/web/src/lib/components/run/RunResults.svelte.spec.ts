@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page as screen } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../../routes/layout.css';
-import ComparePage from '../../../routes/(app)/[entity]/[project]/runs/[run]/compare/+page.svelte';
+import ComparePage from '../../../routes/(app)/evals/[org]/compare/+page.svelte';
 import { page, resetApp } from '#lib/testing/app.svelte.ts';
 import type { EvalResults, ItemDiff, RunDetail } from '#lib/types.ts';
 import RunResults from './RunResults.svelte';
@@ -14,6 +14,14 @@ vi.mock('$app/forms', () => import('#lib/testing/app.svelte.ts'));
 
 const run = (id: string, display_name: string | null = null) =>
 	({ id, entity: 'acme', project: 'evals', display_name }) as RunDetail;
+
+/** The compare page's pair, as its load names it (`/evals/acme/compare?a=evals/r1&b=evals/r2`). */
+const PAIR = {
+	org: 'acme',
+	sideA: { project: 'evals', run: 'r1', step: null },
+	sideB: { project: 'evals', run: 'r2', step: null },
+	scores: null
+};
 
 const RESULTS = {
 	schema_version: 9,
@@ -145,7 +153,7 @@ describe('the compare page', () => {
 		noText();
 		resetApp('http://flock.test/acme/evals/runs/r1/compare?with=acme%2Fevals%2Fr2');
 		render(ComparePage, {
-			data: { a: run('r1', 'olmo'), b: run('r2'), compared: Promise.resolve(answer) }
+			data: { ...PAIR, a: run('r1', 'olmo'), b: run('r2'), compared: Promise.resolve(answer) }
 		} as never);
 		const row = screen.getByRole('row').filter({ hasText: 'arc_easy' });
 		await expect.element(row).toBeVisible();
@@ -178,6 +186,7 @@ describe('the compare page', () => {
 		const piqa = { ...DIFF.tasks[0], task: 'piqa', only_a: [], only_b: ['p1', 'p2'] };
 		render(ComparePage, {
 			data: {
+				...PAIR,
 				a: run('r1', 'olmo'),
 				b: run('r2'),
 				compared: Promise.resolve({
@@ -227,7 +236,12 @@ describe('the compare page', () => {
 	it('says why a pair can’t be compared', async () => {
 		const refusal = 'different instrument: provenance.dtype is float32 in a, bfloat16 in b';
 		render(ComparePage, {
-			data: { a: run('r1'), b: run('r2'), compared: Promise.resolve({ diff: null, refusal }) }
+			data: {
+				...PAIR,
+				a: run('r1'),
+				b: run('r2'),
+				compared: Promise.resolve({ diff: null, refusal })
+			}
 		} as never);
 		// One plain sentence; Flock's own reason stays in the hint.
 		await expect
@@ -241,7 +255,7 @@ describe('the compare page', () => {
 		const url = 'http://flock.test/acme/evals/runs/r1/compare?with=acme%2Fevals%2Fr2';
 		resetApp(`${url}&task=arc_easy&keep=only_b`);
 		const { promise: compared, resolve: land } = Promise.withResolvers<typeof answer>();
-		render(ComparePage, { data: { a: run('r1'), b: run('r2'), compared } } as never);
+		render(ComparePage, { data: { ...PAIR, a: run('r1'), b: run('r2'), compared } } as never);
 		await expect.element(screen.getByRole('status')).toHaveTextContent(/Comparing/);
 		// The items asked Flock for the linked cell at once (here: a run without text), beside the
 		// suite row's own request.

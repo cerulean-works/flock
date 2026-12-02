@@ -557,6 +557,18 @@ class Leaderboard:
             "DELETE FROM leaderboard_pins WHERE org_pk = $1 AND run_pk = $2", org.pk, run.pk
         )
 
+    async def pins(self, org: Org) -> list[dict[str, Any]]:
+        """The org's pinned runs still there, without their scores: for a run's menu to say
+        whether it is on the board."""
+        records = await self.store.db.fetch(
+            "SELECT pr.name, r.name, p.step FROM leaderboard_pins p "
+            "JOIN runs r ON r.pk = p.run_pk JOIN projects pr ON pr.pk = r.project_pk "
+            "WHERE p.org_pk = $1 AND r.deleted_at IS NULL AND pr.deleted_at IS NULL "
+            "ORDER BY p.added_at, p.run_pk",
+            org.pk,
+        )
+        return [{"project": project, "run": run, "step": step} for project, run, step in records]
+
     async def headline(self, org: Org) -> list[str] | None:
         return await self.store.db.fetchval(
             "SELECT leaderboard_columns FROM orgs WHERE pk = $1", org.pk

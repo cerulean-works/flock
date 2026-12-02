@@ -1,5 +1,11 @@
 import { SvelteSet } from 'svelte/reactivity';
-import { evalTable, type EvalTableRow, type EvalTableRun } from '#lib/eval-table.ts';
+import {
+	evalTable,
+	parentsOf,
+	shownSuites,
+	sortSuiteRows,
+	type EvalTableRun
+} from '#lib/eval-table.ts';
 import type { WorkspaceData } from '#lib/types.ts';
 import type { Workspace } from '#lib/workspace/workspace.svelte.ts';
 
@@ -96,59 +102,25 @@ export class EvalsView {
 	 * The columns shown, in the suites' order: the top suites and the members of opened ones,
 	 * hidden ones left out, each with how deep it sits below a top suite.
 	 */
-	readonly shown = $derived.by(() => {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- built here, never kept
-		const depth = new Map<string, number>();
-		const add = (suite: string, d: number) => {
-			if (this.hidden.has(suite) || depth.has(suite)) return;
-			depth.set(suite, d);
-			if (this.open.has(suite)) for (const c of this.table.columns[suite].children) add(c, d + 1);
-		};
-		for (const suite of this.table.top) add(suite, 0);
-		return this.ordered.flatMap((suite) =>
-			depth.has(suite) ? [{ suite, depth: depth.get(suite)! }] : []
-		);
-	});
+	readonly shown = $derived(shownSuites(this.table, this.open, this.hidden, this.ordered));
 
 	/** Open every suite above `suite`, so its column shows. */
 	reveal(suite: string) {
-		for (const [parent, column] of Object.entries(this.table.columns))
-			if (column.children.includes(suite) && parent !== suite && !this.open.has(parent)) {
-				this.open.add(parent);
-				this.reveal(parent);
-			}
+		for (const parent of parentsOf(this.table, suite)) this.open.add(parent);
 	}
 
 	/** Runs scored under other settings than most. */
 	readonly others = $derived(this.table.rows.filter((r) => r.differs.length).length);
 
 	/** The rows listed, in the sort's order; a run without a value goes last either way. */
-	readonly rows = $derived.by(() => {
-		const out = this.table.rows.filter((r) => this.showOther || !r.differs.length);
-		const sort = this.sort;
-		const suite = sort?.key.startsWith('suite/') ? sort.key.slice('suite/'.length) : null;
-		const column = suite === null ? undefined : this.table.columns[suite];
-		// A suite sorted by on an earlier page that this page has no score for: page order.
-		if (!sort || (suite !== null && !column)) return out;
-		if (sort.key === 'name') {
-			const name = (row: EvalTableRow) => this.#ws.nameOf(row.row);
-			return out.toSorted((a, b) => (sort.best ? 1 : -1) * name(a).localeCompare(name(b)));
-		}
-		// Only ranked scores order a column: the others follow, as runs without a value do.
-		const valueOf = (row: EvalTableRow) =>
-			suite === null
-				? row.meanRank
-				: row.cells[suite].rank === null
-					? null
-					: row.cells[suite].value;
-		// Lower is better for ranks, and on every scale but accuracy.
-		const sign = (!column || column.scale !== 'accuracy') === sort.best ? 1 : -1;
-		return out.toSorted((a, b) => {
-			const [x, y] = [valueOf(a), valueOf(b)];
-			if (x === null || y === null) return Number(x === null) - Number(y === null);
-			return sign * (x - y);
-		});
-	});
+	readonly rows = $derived(
+		sortSuiteRows(
+			this.table.rows.filter((r) => this.showOther || !r.differs.length),
+			this.sort,
+			this.table,
+			(row) => this.#ws.nameOf(row.row)
+		)
+	);
 
 	/** Sort by a column, best first; again, the other way. */
 	sortBy(key: string) {

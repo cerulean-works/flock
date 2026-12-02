@@ -30,6 +30,7 @@
 	import { runWorkspace } from '#lib/data/run.ts';
 	import { keyboard } from '#lib/keys.svelte.ts';
 	import { compareHref, itemsViewOf, withItemsView } from '#lib/evals.ts';
+	import { leaderboardAction } from '#lib/workspace/run-actions.ts';
 	import { duration } from '#lib/utils.ts';
 	import { pane } from '#lib/components/pane.svelte.ts';
 	import { LIVE_STATES } from '#lib/types.ts';
@@ -112,7 +113,6 @@
 
 	// Against another run, any project's: the compare page, asking for the other run.
 	function compare() {
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- compareHref resolves it
 		void goto(compareHref(data.run.entity, data.run.project, data.run.id));
 	}
 
@@ -190,6 +190,13 @@
 			<DropdownMenu.Item onSelect={() => compare()}>
 				<GitCompareArrowsIcon /> Compare with…
 			</DropdownMenu.Item>
+			{@const board = leaderboardAction(ws, [0])}
+			{#if board}
+				<DropdownMenu.Item onSelect={() => board.run?.()}>
+					<board.icon />
+					{board.label}
+				</DropdownMenu.Item>
+			{/if}
 			<DropdownMenu.Separator />
 			<DropdownMenu.Item variant="destructive" onSelect={() => ws.openDialog('delete', 0)}>
 				<Trash2Icon /> Delete run…

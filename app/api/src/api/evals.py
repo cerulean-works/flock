@@ -57,6 +57,13 @@ async def get_leaderboard(org: OrgDep, store: StoreDep) -> Response:
     return JSONResponse(leaderboard(await board.scored(org), await board.headline(org)))
 
 
+@router.get("/orgs/{org}/leaderboard/runs")
+async def get_pins(org: OrgDep, store: StoreDep) -> Response:
+    """The org's pinned runs as ``{"runs": [{"project", "run", "step"}]}``, oldest pin first,
+    without their scores: what a run's menu reads to offer Add or Remove."""
+    return JSONResponse({"runs": await Leaderboard(store).pins(org)})
+
+
 @router.put("/orgs/{org}/leaderboard/runs/{project}/{run}")
 async def pin_run(
     org: OrgDep,

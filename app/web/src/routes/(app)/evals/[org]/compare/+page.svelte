@@ -12,7 +12,8 @@
 
 	import CopyButton from '#lib/components/CopyButton.svelte';
 	import Page from '#lib/components/Page.svelte';
-	import PageHeader from '#lib/components/PageHeader.svelte';
+	import EvalsHeader from '#lib/components/evals/EvalsHeader.svelte';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import InfoHint from '#lib/components/InfoHint.svelte';
 	import EvalItems from '#lib/components/run/EvalItems.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -28,32 +29,36 @@
 	import { pairWorkspace, type PairSide } from '#lib/data/run.ts';
 	import { Workspace, setWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import {
-		NOT_COMPARED,
-		compareHref,
-		formatScore,
-		itemsViewOf,
-		typedIn,
-		withItemsView
-	} from '#lib/evals.ts';
+		evalsCompareHref,
+		recentPairs,
+		rememberPair,
+		sideText,
+		stepText,
+		type RecentPair,
+		type Side
+	} from '#lib/leaderboard.ts';
+	import { NOT_COMPARED, formatScore, itemsViewOf, typedIn, withItemsView } from '#lib/evals.ts';
 	import type { ItemDiff, ItemKeep, ItemsView, RunDetail, RunHistory } from '#lib/types.ts';
-	import { runHref, withParam } from '#lib/workspace/url.ts';
+	import { withParam } from '#lib/workspace/url.ts';
 	import { refusalSentence } from '#lib/eval-refusal.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	// The pair's views: two eval runs open on their items, doc by doc; any other pair on its
-	// charts. Summary, config and system are every pair's. In the URL, so a view can be linked.
-	type Tab = 'items' | 'charts' | 'summary' | 'config' | 'system';
+	// The pair's views: two eval runs open on their items, doc by doc; a pair with eval scores
+	// (a training run's in-loop ones too, E23) on its Scores; any other pair on its charts.
+	// Summary, config and system are every pair's. In the URL, so a view can be linked.
+	type Tab = 'items' | 'scores' | 'charts' | 'summary' | 'config' | 'system';
 	const evalPair = $derived(data.compared != null);
 	const TABS = $derived<{ value: Tab; label: string }[]>([
 		...(evalPair ? [{ value: 'items' as const, label: 'Items' }] : []),
+		...(data.scores ? [{ value: 'scores' as const, label: 'Scores' }] : []),
 		{ value: 'charts', label: 'Charts' },
 		{ value: 'summary', label: 'Summary' },
 		{ value: 'config', label: 'Config' },
 		{ value: 'system', label: 'System' }
 	]);
-	const defaultTab = $derived<Tab>(evalPair ? 'items' : 'charts');
+	const defaultTab = $derived<Tab>(evalPair ? 'items' : data.scores ? 'scores' : 'charts');
 	let tabOverride = $state<Tab | null>(null);
 	const tab = $derived<Tab>(
 		tabOverride ??
@@ -90,10 +95,23 @@
 		);
 	});
 	const now = Date.now() / 1000;
+	const STANDIN = {
+		id: '',
+		entity: '',
+		project: '',
+		display_name: null,
+		config: {},
+		summary: {},
+		history_keys: [],
+		system_keys: [],
+		created_at: now
+	} as unknown as RunDetail;
 	// The two runs as a workspace of two, so the charts are the run page's: sections by prefix,
 	// the panel search, full screen, and the plot settings with the x axis.
 	const pair = $derived.by(() => {
-		const a: PairSide = { run: data.a, ...(curves?.a ?? { history: NONE, system: NONE }) };
+		// Without a pair there is nothing to chart: a stand-in keeps the workspace whole.
+		const run = data.a ?? STANDIN;
+		const a: PairSide = { run, ...(curves?.a ?? { history: NONE, system: NONE }) };
 		const b: PairSide = data.b
 			? { run: data.b, ...(curves?.b ?? { history: NONE, system: NONE }) }
 			: a;
@@ -287,24 +305,37 @@
 	const nameOf = (r: RunDetail) => r.display_name ?? r.id;
 
 	// Either side changes in place: the page is the pair's URL, so it's also what gets linked.
-	const show = (a: RunDetail | [string, string, string], b: string) => {
-		const [e, p, r] = Array.isArray(a) ? a : [a.entity, a.project, a.id];
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- compareHref resolves it
-		void goto(compareHref(e, p, r, b), { reset: false });
-	};
+	const show = (a: Side | null, b: Side | null) =>
+		void goto(evalsCompareHref(data.org, a, b), { reset: false });
+	// A side picked keeps the other; a new run starts at its last eval step.
+	const sideAt = (project: string, run: string): Side => ({ project, run });
+
+	// Each pair opened joins the viewer's recent pairs (E21), listed when Compare opens empty.
+	$effect(() => {
+		if (data.sideA && data.sideB && data.a && data.b)
+			rememberPair(data.org, {
+				a: data.sideA,
+				b: data.sideB,
+				names: [nameOf(data.a), nameOf(data.b)]
+			});
+	});
+	let recent = $state<RecentPair[]>([]);
+	onMount(() => (recent = recentPairs(data.org)));
 
 	// The pickers open from the keyboard too: A and B.
 	let pickingA = $state(false);
 	let pickingB = $state(false);
 	// Opened with A alone (the run page's Compare with…): B's list is open, ready to type in.
 	onMount(() => {
-		if (!data.b) pickingB = true;
+		if (!data.a) pickingA = true;
+		else if (!data.b) pickingB = true;
 	});
 	function onkeydown(e: KeyboardEvent) {
 		if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
 		// A select's own keys (the task select's typeahead) aren't the page's.
 		if (typedIn(e.target)) return;
 		if (pickingA || pickingB) return;
+		if (!data.a) return;
 		const key = e.key.toLowerCase();
 		if (key === 'a') pickingA = true;
 		else if (key === 'b') pickingB = true;
@@ -315,6 +346,7 @@
 	// Flock's reason, in one plain sentence naming the runs; the reason itself stays in a hint.
 	const refusal = $derived(
 		refusalText &&
+			data.a &&
 			refusalSentence(refusalText, {
 				[pathOf(data.a)]: nameOf(data.a),
 				...(data.b ? { [pathOf(data.b)]: nameOf(data.b) } : {})
@@ -325,42 +357,59 @@
 <svelte:window {onkeydown} />
 
 <svelte:head>
-	<title>Compare · {nameOf(data.a)}{data.b ? ` vs ${nameOf(data.b)}` : ''}</title>
+	<title
+		>{data.a ? `${nameOf(data.a)}${data.b ? ` vs ${nameOf(data.b)}` : ''} · ` : ''}Compare · Evals</title
+	>
 </svelte:head>
 
-{#snippet side(label: string, run: RunDetail | null, model: string | undefined)}
-	{#snippet field()}
+{#snippet side(label: 'A' | 'B', run: RunDetail | null, model: string | undefined)}
+	{@const mine = label === 'A' ? data.sideA : data.sideB}
+	{@const other = label === 'A' ? data.sideB : data.sideA}
+	{@const otherRun = label === 'A' ? data.b : data.a}
+	{@const steps = label === 'A' ? data.scores?.a : data.scores?.b}
+	<!-- No run yet: the list starts on the org's newest runs; else on this side's project. -->
+	<RunPicker
+		side={label}
+		entity={data.org}
+		project={run?.project ?? other?.project ?? ''}
+		run={run?.id ?? ''}
+		bind:open={
+			() => (label === 'A' ? pickingA : pickingB),
+			(v) => (label === 'A' ? (pickingA = v) : (pickingB = v))
+		}
+		exclude={otherRun ? pathOf(otherRun) : undefined}
+		onpick={(_, p, r) =>
+			label === 'A' ? show(sideAt(p, r), data.sideB) : show(data.sideA, sideAt(p, r))}
+	>
 		{#if run}
 			<span {@attach hint(`${pathOf(run)}${model ? `\n${model}` : ''}`)}>{nameOf(run)}</span>
 		{:else}
 			<span class="text-muted-foreground">Pick a run</span>
 		{/if}
-	{/snippet}
-	{#if label === 'A' && run}
-		<RunPicker
-			side="A"
-			entity={run.entity}
-			project={run.project}
-			run={run.id}
-			bind:open={pickingA}
-			exclude={data.b ? pathOf(data.b) : undefined}
-			onpick={(e, p, r) => show([e, p, r], data.b ? pathOf(data.b) : '')}
-		>
-			{@render field()}
-		</RunPicker>
-	{:else}
-		<!-- No B yet: its list starts in A's project, and reaches the org's as the search grows. -->
-		<RunPicker
-			side="B"
-			entity={run?.entity ?? data.a.entity}
-			project={run?.project ?? data.a.project}
-			run={run?.id ?? ''}
-			bind:open={pickingB}
-			exclude={pathOf(data.a)}
-			onpick={(e, p, r) => show(data.a, `${e}/${p}/${r}`)}
-		>
-			{@render field()}
-		</RunPicker>
+	</RunPicker>
+	<!-- A training run's eval step (E4): its last until another is picked. -->
+	{#if mine && steps?.source === 'training' && steps.step != null}
+		<DropdownMenu.Root>
+			<DropdownMenu.Trigger
+				class="-ml-1 flex h-7 flex-none items-center rounded-md px-1.5 text-[13px] text-muted-foreground hover:bg-muted hover:text-foreground data-[state=open]:bg-muted"
+				{@attach hint(`Scores at step ${steps.step}: pick another eval step`)}
+				>@{stepText(steps.step)}</DropdownMenu.Trigger
+			>
+			<DropdownMenu.Content align="start" class="max-h-72 w-36 overflow-y-auto">
+				{#each steps.steps.toReversed() as step (step)}
+					<DropdownMenu.Item
+						onSelect={() => {
+							const at = { ...mine, step: step === steps.steps.at(-1) ? null : step };
+							if (label === 'A') show(at, data.sideB);
+							else show(data.sideA, at);
+						}}
+					>
+						<span class="flex-1 tabular-nums">{step.toLocaleString()}</span>
+						{#if step === steps.step}<span class="text-xs text-faint">shown</span>{/if}
+					</DropdownMenu.Item>
+				{/each}
+			</DropdownMenu.Content>
+		</DropdownMenu.Root>
 	{/if}
 {/snippet}
 
@@ -419,38 +468,43 @@
 {/snippet}
 
 <Page width="full">
-	<PageHeader
-		title="Compare"
-		trail={[{ label: nameOf(data.a), href: runHref(data.a.entity, data.a.project, data.a.id) }]}
-	>
-		<!-- One row, as Linear's view bar: the pair as two quiet pickers, the views, then the
-		     view's own controls at the right. -->
-		{#snippet toolbar()}
-			<div class="flex min-w-0 flex-1 items-center gap-1">
-				<!-- Each side a share of the bar: a long name for A never squeezes B out. -->
-				<span class="flex max-w-[16rem] min-w-0">{@render side('A', data.a, diff?.a)}</span>
-				<span class="flex-none text-[13px] text-muted-foreground">vs</span>
-				<span class="flex max-w-[16rem] min-w-0">{@render side('B', data.b, diff?.b)}</span>
-				{#if data.b}
-					<span class="mx-2 h-4 w-px flex-none bg-divider max-sm:hidden" aria-hidden="true"></span>
-					<Tabs.Root value={tab} onValueChange={(v) => setTab(v as Tab)} class="min-w-0">
-						<Tabs.List aria-label="Comparison">
-							{#each TABS as t (t.value)}
-								<Tabs.Trigger value={t.value}>{t.label}</Tabs.Trigger>
-							{/each}
-						</Tabs.List>
-					</Tabs.Root>
-					<div class="ml-auto flex flex-none items-center gap-0.5">
-						{#if tab === 'charts'}
-							<PlotSettings />
-						{:else if tab === 'summary' || tab === 'config'}
-							<BarSearch bind:value={keyQuery} things="keys" />
-						{/if}
-					</div>
-				{/if}
-			</div>
-		{/snippet}
-	</PageHeader>
+	<EvalsHeader org={data.org} tab="compare" />
+	<!-- The pair's own bar, as Linear's view bar: the two quiet pickers, the views, then the
+	     view's own controls at the right. -->
+	<div class="flex h-9 flex-none items-center gap-1 border-b border-divider px-3">
+		<!-- On a phone the bar scrolls sideways rather than squeezing a side to nothing. -->
+		<div class="flex min-w-0 flex-1 items-center gap-1 max-sm:overflow-x-auto">
+			<!-- Each side a share of the bar: a long name for A never squeezes B out. -->
+			<span class="flex max-w-[18rem] min-w-0 items-center max-sm:max-w-[10rem] max-sm:flex-none"
+				>{@render side('A', data.a, diff?.a)}</span
+			>
+			<span class="flex-none text-[13px] text-muted-foreground">vs</span>
+			<span class="flex max-w-[18rem] min-w-0 items-center max-sm:max-w-[10rem] max-sm:flex-none"
+				>{@render side('B', data.b, diff?.b)}</span
+			>
+			{#if data.b}
+				<span class="mx-2 h-4 w-px flex-none bg-divider max-sm:hidden" aria-hidden="true"></span>
+				<Tabs.Root
+					value={tab}
+					onValueChange={(v) => setTab(v as Tab)}
+					class="min-w-0 max-sm:flex-none"
+				>
+					<Tabs.List aria-label="Comparison">
+						{#each TABS as t (t.value)}
+							<Tabs.Trigger value={t.value}>{t.label}</Tabs.Trigger>
+						{/each}
+					</Tabs.List>
+				</Tabs.Root>
+				<div class="ml-auto flex flex-none items-center gap-0.5">
+					{#if tab === 'charts'}
+						<PlotSettings />
+					{:else if tab === 'summary' || tab === 'config' || tab === 'scores'}
+						<BarSearch bind:value={keyQuery} things={tab === 'scores' ? 'scores' : 'keys'} />
+					{/if}
+				</div>
+			{/if}
+		</div>
+	</div>
 
 	<!-- One column no wider than the page: the counts tables (60rem at least) scroll in their own
 	     boxes, and would otherwise widen the column, every section with it, so the items table's
@@ -496,15 +550,47 @@
 				</p>
 			{/if}
 		</main>
-	{:else if data.b && tab !== 'items'}
+	{:else if data.a && data.b && tab !== 'items'}
 		<!-- On the page's 20px gutters, which the tables bleed into. -->
 		<main class="@container min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-16">
 			<CompareFacts
-				view={tab as 'summary' | 'config' | 'system'}
+				view={tab as 'summary' | 'scores' | 'config' | 'system'}
 				a={data.a}
 				b={data.b}
+				scores={data.scores
+					? { a: data.scores.a.values, b: data.scores.b.values, percent: data.scores.percent }
+					: null}
 				query={keyQuery}
 			/>
+		</main>
+	{:else if !data.a}
+		<!-- Compare opened alone (E21): the viewer's recent pairs, or just the pickers. -->
+		<main class="@container min-h-0 flex-1 overflow-y-auto">
+			{#if recent.length}
+				<h2 class="px-5 pt-5 pb-2 text-xs font-medium text-muted-foreground">Recent</h2>
+				<ul class="border-t border-divider text-[13px]">
+					{#each recent as { a, b, names } (`${sideText(a)} ${sideText(b)}`)}
+						<li class="border-b border-divider">
+							<a
+								class="flex h-9 items-center gap-2 px-5 hover:bg-muted"
+								href={evalsCompareHref(data.org, a, b)}
+							>
+								<span class="min-w-0 truncate">{names[0]}</span>
+								<span class="flex-none text-xs text-faint">{a.project}</span>
+								<span class="flex-none text-muted-foreground">vs</span>
+								<span class="min-w-0 truncate">{names[1]}</span>
+								<span class="flex-none text-xs text-faint">{b.project}</span>
+							</a>
+						</li>
+					{/each}
+				</ul>
+			{:else}
+				<EmptyState variant="onboarding" title="Pick two runs to compare">
+					{#snippet actions()}
+						<Button variant="quiet" size="bar" onclick={() => (pickingA = true)}>Pick run A</Button>
+					{/snippet}
+				</EmptyState>
+			{/if}
 		</main>
 	{:else}
 		<main class="@container min-h-0 flex-1 overflow-y-auto">

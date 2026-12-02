@@ -1,5 +1,8 @@
 <script lang="ts">
 	import ActivityIcon from '@lucide/svelte/icons/activity';
+	import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
+	import TrophyIcon from '@lucide/svelte/icons/trophy';
+	import { evalsHref } from '#lib/leaderboard.ts';
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import ArrowUpDownIcon from '@lucide/svelte/icons/arrow-up-down';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
@@ -349,7 +352,7 @@
 				{ label: 'Charts', href: tabHref(href, 'charts'), icon: ChartLineIcon },
 				{ label: 'Logs', href: tabHref(href, 'logs'), icon: ScrollTextIcon },
 				{ label: 'Files', href: tabHref(href, 'files'), icon: FileIcon },
-				{ label: 'Compare with…', href: `${href}/compare`, icon: Columns2Icon }
+				{ label: 'Compare with…', href: compareHref(o, project, id), icon: Columns2Icon }
 			];
 			return [['Pages', pages]];
 		}
@@ -1173,6 +1176,7 @@
 		if (org) {
 			go.push({ label: 'Home', href: resolve('/(app)'), hint: 'G H', icon: HouseIcon });
 			go.push({ label: 'Runs', href: entityHref(org), hint: 'G R', icon: ActivityIcon });
+			go.push({ label: 'Evals', href: evalsHref(org), hint: 'G E', icon: FlaskConicalIcon });
 			if (shell?.s3) {
 				const o = org;
 				// Each opens in place too (Tab), listing what's at its top.
@@ -1375,6 +1379,18 @@
 									keywords: ['group'],
 									icon: LayersIcon,
 									level: groupLevel
+								}
+							]
+						: []),
+					...(sel.leaderboard
+						? [
+								{
+									label: sel.leaderboard.pinned
+										? `Remove ${what} from leaderboard`
+										: `Add ${what} to leaderboard`,
+									keywords: ['leaderboard', 'pin', 'evals'],
+									icon: TrophyIcon,
+									run: sel.leaderboard.run
 								}
 							]
 						: [])

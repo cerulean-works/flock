@@ -579,7 +579,7 @@ describe('ModelView', () => {
 		await expect.element(screen.getByRole('checkbox', { name: 'Compare old' })).toBeDisabled();
 		const compare = screen.getByRole('link', { name: 'Compare items' });
 		expect(compare.element().getAttribute('href')).toBe(
-			'/acme/evals/runs/e1/compare?with=acme%2Fevals%2Fe2'
+			'/evals/acme/compare?a=evals/e1&b=evals/e2'
 		);
 	});
 

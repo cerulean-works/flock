@@ -148,10 +148,14 @@ describe('reading a results file', () => {
 });
 
 describe('compare links', () => {
-	it('names the other run in the query', () => {
-		expect(compareHref('acme', 'evals', 'e1', 'acme/other evals/e2')).toBe(
-			'/acme/evals/runs/e1/compare?with=acme%2Fother%20evals%2Fe2'
+	it("opens the org's Evals compare page with both runs in the query (E26)", () => {
+		expect(compareHref('acme', 'evals', 'e1', 'acme/sft/e2')).toBe(
+			'/evals/acme/compare?a=evals/e1&b=sft/e2'
 		);
+	});
+
+	it('leaves B out until it is picked', () => {
+		expect(compareHref('acme', 'evals', 'e1')).toBe('/evals/acme/compare?a=evals/e1');
 	});
 });
 
