@@ -45,6 +45,19 @@ A run's page (and evals compare) has no workspace snapshot: it reads each run's 
 
 In the browser, a page whose curves came from run history says so (`RunPage.historyOf`, each row's entity and project), with its cap in `points` and `systemPoints`. `showZoom` then reads ranges from each run's history, through the UI's history relay, instead of `/workspace/curves`; everything else is D266's: the same requests, wait, sharing, aborting and overlay (`ZoomReads` now takes a reader: `curvesRead` or `historyRead`). D267 holds too, with a curve counting as sampled when it has an envelope, since a history read doesn't say how many lines it stands for. On evals compare, each side reads its own project, so a pair across projects works.
 
+### D269. A run's page and evals compare fold System and read its curves when shown
+
+A run's page read both streams up front, at 2,000 points with envelopes, so a GPU run's page carried every system curve whether or not anyone opened System: 16.7 MB of HTML for `canary/zli7myil` (122 system metrics). A 500-point cap for system curves (5fe27b55) brought it to 6.6 MB; this replaces that cap, which is reverted (`systemPoints` is the page's cap again: 2,000, or 1,500 on compare).
+
+- The server reads only the logged metrics' curves. The system metrics are named by the run itself (`RunDetail.system_keys`, which the run's read already lists from the series' names without their points), so the System section and its panels are laid out as before. Evals compare charts the system metrics both runs have.
+- The page says its system curves are still to be read (`RunPage.systemPending`, as D241's projected pages do), so the Workspace starts with System folded. Its slots are empty and its `_timestamp` mappings start empty.
+- `showCurves` reads a page's pending system metrics when their panels come on screen, batched per frame as #215 does, but from each run's history (`historyOf`) through the UI's history relay: `stream=system`, the panels' keys, `max_points` at the page's cap, envelopes included. The first read also asks for `_timestamp`, for wall time. `mergeHistory` puts them in the page as `mergeCurves` does: live points that arrived first are kept after the read (`Series.append` keeps only later x, so points both have aren't doubled), and later ones extend the read's lines.
+- Live updates resume from `system_line_count`, read with the run after the logged curves; the system read comes later still, so nothing logged in between is missed.
+- A panel's set range is read in detail (D264, D268) once its curves are in: panels re-check their range when a read after the page lands (`Workspace.curvesRead`). A drag-zoom comes after the curves anyway.
+- Fold state isn't kept: a page opens folded every time. Moving to another run's page with System open reads the new run's curves as its panels show. A page left behind aborts its reads.
+
+Measured on the production copy (`eval_groups`), `cerulean-labs/canary/runs/zli7myil`, dev server: the page's HTML is 2.7 MB in 0.19 s warm (6.6 MB in 0.36 s with the 500-point cap, 16.7 MB before it). Opening System at 1600×1000 read 8 metrics and `_timestamp` (0.66 MB); scrolling read 40 more (5.6 MB). Reading all 122 at once would be 13.9 MB in 0.1 to 0.14 s warm, about 1.4 MB and 25 ms per 12.
+
 ---
 
 ## 3. Plan

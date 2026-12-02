@@ -60,6 +60,7 @@ Every snapshot the UI asks for, server-rendered or not, has `system_curves=false
 
 - Once the logged curves are all in (the pending ones of D238, if any), the page asks `/workspace/curves` for every run's system metrics (`system=true&history=false`) and merges them like the others. Live system points that came first are kept after them.
 - The System section starts folded while its curves are still to be read, and is always the last section, whatever order a viewer saved. A viewer who opens it early sees its panels fill in when the read lands.
+- A run's page and evals compare do the same since 038's D269: System starts folded, and its curves are read from each run's history when its panels are shown.
 - Logged metrics no longer share their point budget with system metrics, so dropping the system series gives the logged curves the budget they'd have had alone. For scaling-law-pilot that lifts the cap from 172 to 500 points: sharper logged curves, and about 2 MB more of them across a page of 100 runs.
 
 Estimated from the measurements above, a page of 100 runs: lab7's snapshot goes from 9.8 MB to about 5.3 MB, and scaling-law-pilot's from 19.7 MB to about 3.3 MB, before the inlining of D238.
