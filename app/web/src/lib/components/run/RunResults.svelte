@@ -7,7 +7,7 @@
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import InfoHint from '#lib/components/InfoHint.svelte';
 	import EvalItems from '#lib/components/run/EvalItems.svelte';
-	import { RESULT_SCHEMAS, formatScore } from '#lib/evals.ts';
+	import { ITEMS_SCHEMA, RESULT_SCHEMAS, RUN_KEEPS, formatScore, itemTasks } from '#lib/evals.ts';
 	import { versionHref } from '#lib/models.ts';
 	import type { EvalResults, ItemsView, RunDetail, RunModels } from '#lib/types.ts';
 	import { dateTime, formatValue, relativeTime } from '#lib/utils.ts';
@@ -62,19 +62,7 @@
 		return typeof value === 'number' ? formatValue(value) : String(value);
 	}
 
-	// The tasks whose docs are right or wrong (eval's `acc_*` metrics) and that have a score,
-	// for the items. Docs right are the accuracy times the docs scored.
-	const itemTasks = $derived(
-		results.tasks
-			.filter((t) => t.primary_metric.startsWith('acc_') && t.metrics[t.primary_metric] != null)
-			.map((t) => {
-				const right = Math.round(t.metrics[t.primary_metric]! * t.num_docs);
-				return {
-					task: t.task,
-					counts: { wrong: t.num_docs - right, right, all: t.num_docs }
-				};
-			})
-	);
+	const tasks = $derived(itemTasks(results));
 
 	// The version it scored, as a link; a run Flock didn't link shows the model as written.
 	const scored = $derived(models?.scored?.[0] ?? null);
@@ -251,10 +239,10 @@
 				/>
 			</section>
 
-			{#if itemTasks.length}
+			{#if tasks.length}
 				<section class="px-5 pt-6" aria-labelledby="items-title">
 					<!-- Text came with schema 11: an older run's items can't be read, only scored again. -->
-					{#if results.schema_version < 11}
+					{#if results.schema_version < ITEMS_SCHEMA}
 						<h2 id="items-title" class="pb-2 text-[15px] font-medium">Items</h2>
 						<p class="text-muted-foreground">
 							This run’s predictions hold no text (results schema {results.schema_version}). Score
@@ -270,12 +258,8 @@
 								sides={['This run']}
 								title="Items"
 								bleed
-								tasks={itemTasks}
-								keeps={[
-									{ keep: 'wrong', label: 'Wrong' },
-									{ keep: 'right', label: 'Right' },
-									{ keep: 'all', label: 'All' }
-								]}
+								{tasks}
+								keeps={RUN_KEEPS}
 								{view}
 								{onview}
 							/>

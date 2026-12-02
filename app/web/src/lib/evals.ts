@@ -138,6 +138,30 @@ export function formatScore(value: number | null | undefined, metric: string | n
 	return Math.abs(value) >= 1e4 ? formatNumber(value) : value.toFixed(3);
 }
 
+/** The results schema whose predictions first held text: an older run's items can't be read. */
+export const ITEMS_SCHEMA = 11;
+
+/** One run's items are read by these keeps, the first by default. */
+export const RUN_KEEPS: { keep: ItemKeep; label: string }[] = [
+	{ keep: 'wrong', label: 'Wrong' },
+	{ keep: 'right', label: 'Right' },
+	{ keep: 'all', label: 'All' }
+];
+
+/**
+ * An eval run's tasks with items to read, with how many docs each keep holds: those whose docs
+ * are right or wrong (eval's `acc_*` metrics) and that have a score. Docs right are the
+ * accuracy times the docs scored.
+ */
+export function itemTasks(results: EvalResults) {
+	return results.tasks
+		.filter((t) => t.primary_metric.startsWith('acc_') && t.metrics[t.primary_metric] != null)
+		.map((t) => {
+			const right = Math.round(t.metrics[t.primary_metric]! * t.num_docs);
+			return { task: t.task, counts: { wrong: t.num_docs - right, right, all: t.num_docs } };
+		});
+}
+
 /** Why eval's diff didn't compare a task, in words. */
 export const NOT_COMPARED: Record<string, string> = {
 	only_a: 'Scored by A only',

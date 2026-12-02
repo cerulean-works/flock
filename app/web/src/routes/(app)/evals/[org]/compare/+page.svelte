@@ -37,7 +37,14 @@
 		type RecentPair,
 		type Side
 	} from '#lib/leaderboard.ts';
-	import { NOT_COMPARED, formatScore, itemsViewOf, typedIn, withItemsView } from '#lib/evals.ts';
+	import {
+		NOT_COMPARED,
+		RUN_KEEPS,
+		formatScore,
+		itemsViewOf,
+		typedIn,
+		withItemsView
+	} from '#lib/evals.ts';
 	import type { ItemDiff, ItemKeep, ItemsView, RunDetail, RunHistory } from '#lib/types.ts';
 	import { withParam } from '#lib/workspace/url.ts';
 	import { refusalSentence } from '#lib/eval-refusal.ts';
@@ -46,12 +53,13 @@
 	let { data }: PageProps = $props();
 
 	// The pair's views: two eval runs open on their items, doc by doc; a pair with eval scores
-	// (a training run's in-loop ones too, E23) on its Scores; any other pair on its charts.
+	// (a training run's in-loop ones too, E23) on its Scores; any other pair on its charts. An
+	// eval run beside a training run offers its own items too, without opening on them.
 	// Summary, config and system are every pair's. In the URL, so a view can be linked.
 	type Tab = 'items' | 'scores' | 'charts' | 'summary' | 'config' | 'system';
 	const evalPair = $derived(data.compared != null);
 	const TABS = $derived<{ value: Tab; label: string }[]>([
-		...(evalPair ? [{ value: 'items' as const, label: 'Items' }] : []),
+		...(evalPair || data.single ? [{ value: 'items' as const, label: 'Items' }] : []),
 		...(data.scores ? [{ value: 'scores' as const, label: 'Scores' }] : []),
 		{ value: 'charts', label: 'Charts' },
 		{ value: 'summary', label: 'Summary' },
@@ -562,6 +570,45 @@
 					: null}
 				query={keyQuery}
 			/>
+		</main>
+	{:else if data.a && data.b && data.single}
+		<!-- One eval run beside a training run: its items as on its own page, the other side
+		     blank, since a training run logs scores only. -->
+		{@const onA = data.single.side === 'a'}
+		{@const mine = onA ? data.a : data.b}
+		{@const other = onA ? data.b : data.a}
+		{@const trained = (onA ? data.scores?.b : data.scores?.a)?.source === 'training'}
+		<main class="@container min-h-0 flex-1 overflow-y-auto">
+			<div class="grid grid-cols-[minmax(0,1fr)] gap-4 px-5 pt-5 pb-16 text-[13px]">
+				<p class="text-muted-foreground">
+					{nameOf(other)}
+					{trained
+						? 'is a training run: it logged scores during training, no per-item answers.'
+						: 'is not an eval run: it has no per-item answers.'}
+				</p>
+				<section aria-labelledby="items">
+					<h2
+						id="items"
+						tabindex="-1"
+						class="mb-2 rounded-md text-[15px] font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+					>
+						Items of {nameOf(mine)}
+					</h2>
+					{#key pathOf(mine)}
+						<EvalItems
+							entity={mine.entity}
+							project={mine.project}
+							run={mine.id}
+							sides={[onA ? 'A' : 'B']}
+							tasks={data.single.tasks}
+							keeps={RUN_KEEPS}
+							bleed
+							view={itemsViewOf(page.url.searchParams)}
+							onview={(view) => replaceState(withItemsView(page.url, view), page.state)}
+						/>
+					{/key}
+				</section>
+			</div>
 		</main>
 	{:else if !data.a}
 		<!-- Compare opened alone (E21): the viewer's recent pairs, or just the pickers. -->

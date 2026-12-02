@@ -6,6 +6,7 @@
 import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
 import type { Scale } from '#lib/eval-table.ts';
+import { LIVE_STATES, type RunState } from '#lib/types.ts';
 
 /** A cell as Flock ranks it: `heat` 0 is the column's worst, 1 its best. */
 export interface BoardCell {
@@ -29,6 +30,8 @@ export interface BoardEntry {
 	run: string;
 	created_at: number;
 	source: 'eval' | 'training';
+	/** The run's state: a training row is still training only while it is live. */
+	state: RunState;
 	/** A training row's eval step; null for an eval run. */
 	step: number | null;
 	verified: boolean;
@@ -123,7 +126,8 @@ const DTYPES: Record<string, string> = {
 
 /**
  * A training row's muted words after its name (E19), and the hint that says what they mean:
- * `@48k · in training`, and `500 docs per task · bf16 · unverified`.
+ * `@48k · in training` while the run is live, `@48k · in-loop` once it has stopped, and
+ * `500 docs per task · bf16 · unverified`.
  */
 export function trainingLabel(entry: BoardEntry): { text: string; hint: string } | null {
 	if (entry.source !== 'training') return null;
@@ -134,8 +138,10 @@ export function trainingLabel(entry: BoardEntry): { text: string; hint: string }
 		DTYPES[dtype] ?? dtype,
 		entry.verified ? null : 'unverified'
 	].filter(Boolean);
+	// "In training" reads as "still training": a run that has stopped was scored in the loop.
+	const when = LIVE_STATES.has(entry.state) ? 'in training' : 'in-loop';
 	return {
-		text: `${entry.step != null ? `@${stepText(entry.step)} · ` : ''}in training`,
+		text: `${entry.step != null ? `@${stepText(entry.step)} · ` : ''}${when}`,
 		hint: `Scored during training at step ${entry.step ?? '–'}\n${parts.join(' · ')}`
 	};
 }

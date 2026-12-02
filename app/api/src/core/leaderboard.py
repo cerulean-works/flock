@@ -36,6 +36,8 @@ class Scored:
     suite_hashes: dict[str, str]
     task_hashes: dict[str, str]
     settings: dict[str, Any]
+    # The run's state, so a training row says whether it is still training.
+    state: str = "finished"
     step: int | None = None
     pinned_by: dict[str, Any] | None = None
     pinned_at: float = 0.0
@@ -110,6 +112,7 @@ def eval_scored(run: Run, config: dict[str, Any], summary: dict[str, Any]) -> Sc
         suite_hashes=suite_hashes,
         task_hashes=task_hashes,
         settings={key: config[key] for key in settings_keys if key in config},
+        state=run.state,
     )
 
 
@@ -163,6 +166,7 @@ def training_scored(run: Run, config: dict[str, Any], step: int, found: EvalStep
             "dtype": dtype.removeprefix("torch.") if isinstance(dtype, str) else dtype,
             "batch_tokens": validation.get("batch_tokens", config.get("validation_batch_tokens")),
         },
+        state=run.state,
         step=step,
     )
 
@@ -462,6 +466,7 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
             "run": entry.run,
             "name": entry.name,
             "source": entry.source,
+            "state": entry.state,
             "step": entry.step,
             "created_at": entry.created_at,
             "verified": entry.verified,

@@ -27,6 +27,7 @@ A row is one model at its newest run on the usual settings. Its other pinned run
 |---|---|
 | `model`, `name`, `project`, `run`, `created_at` | The model and the run that stands for it. |
 | `source` | `eval`, or `training` for in-loop evals. |
+| `state` | The run's state: `running` or `preempting` while a training run is still training, else `finished`, `failed` or `crashed`. |
 | `step` | A training row's eval step; `null` for an eval run. |
 | `verified` | Whether every task and suite behind its values has a hash. A training run logged before the Trainer wrote its `validation` config has none, and neither have scores logged before the history row its `validation` holds from. |
 | `settings` | An eval run's `dtype`, `attention`, `sdpa_backend`, `batch_tokens`, `device`, `add_bos`, `max_length` and `model`. A training run's `limit` (documents per task), `dtype` and `batch_tokens`. |
@@ -44,7 +45,7 @@ A training row is always ranked, even though it was scored on fewer documents an
   "columns": [{"key": "base_easy:qa_rc", "scale": "accuracy", "hash": "1f3c…", "children": ["arc:rc"]}],
   "settings": {"dtype": "bfloat16", "attention": "sdpa", "sdpa_backend": "flash", "batch_tokens": 16384},
   "rows": [
-    {"model": "run:acme/llm-pretrain/zli7myil", "source": "training", "step": 11785, "verified": false,
+    {"model": "run:acme/llm-pretrain/zli7myil", "source": "training", "state": "finished", "step": 11785, "verified": false,
      "settings": {"limit": 500, "dtype": "bfloat16", "batch_tokens": 16384},
      "cells": {"base_easy:qa_rc": {"value": 0.512, "rank": 2, "heat": 0.4, "other_hash": null}},
      "mean_rank": 2.0, "older": [], "...": "..."}
