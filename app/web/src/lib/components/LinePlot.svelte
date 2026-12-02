@@ -696,7 +696,10 @@
 			>
 				{#if curves === 'loading'}
 					<span class="flex items-center gap-1.5" role="status">
-						<LoaderCircleIcon class="size-3.5 animate-spin" /> Loading…
+						<!-- Spun only on screen: dozens of panels can wait below the fold, and each
+						     spinning icon keeps the browser repainting for as long as the page is open. -->
+						{#if active && onScreen}<LoaderCircleIcon class="size-3.5 animate-spin" />{/if}
+						Loading…
 					</span>
 				{:else if curves === 'failed'}
 					Couldn't load these curves
