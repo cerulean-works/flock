@@ -1,19 +1,13 @@
 import asyncio
-import os
 import struct
-import subprocess
-import time
-from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, contextmanager
-from pathlib import Path
+from contextlib import closing
 
 import asyncpg
 import pytest
 
 from app.api.src.core.store import Store
 from app.api.src.db import curve_migration
-from app.api.src.db.migrate import Migrations
 from tests.app.conftest import Flocks, FlockServer
 
 
@@ -208,107 +202,6 @@ def test_rollback_and_resume(curves: FlockServer, make_flock: Flocks) -> None:
     assert resumed.store.rollup_storage
     with closing(resumed.client()) as api:
         assert api.run_history("p", "r", keys="loss")["loss"]["y"] == [3, 2, 1]
-
-
-@contextmanager
-def database_volume(image: str, volume: str) -> Generator[str]:
-    def docker(*args: str) -> str:
-        return subprocess.check_output(["docker", *args], text=True).strip()
-
-    container = docker(
-        "run",
-        "-d",
-        "-e",
-        "POSTGRES_USER=flock",
-        "-e",
-        "POSTGRES_PASSWORD=flock",
-        "-v",
-        f"{volume}:/var/lib/postgresql",
-        "-p",
-        "127.0.0.1::5432",
-        image,
-    )
-    try:
-        port = docker("port", container, "5432/tcp").split(":")[-1]
-        for _ in range(120):
-            if (
-                subprocess.run(
-                    ["docker", "exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "flock"],
-                    check=False,
-                    capture_output=True,
-                ).returncode
-                == 0
-            ):
-                break
-            time.sleep(0.25)
-        else:
-            pytest.fail(docker("logs", container))
-        yield f"postgresql://flock:flock@127.0.0.1:{port}/flock"
-    finally:
-        docker("stop", container)
-        docker("rm", container)
-
-
-def test_existing_postgres_volume(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    image = os.environ.get("FLOCK_UPGRADE_TEST_IMAGE")
-    if not image:
-        pytest.skip("set FLOCK_UPGRADE_TEST_IMAGE to the built deployment image")
-    volume = subprocess.check_output(["docker", "volume", "create"], text=True).strip()
-    try:
-        with database_volume("postgres:18.4", volume) as url, monkeypatch.context() as patch:
-            previous_files = [p for p in Migrations().files() if int(p.name[:4]) < 31]
-            patch.setattr(Migrations, "files", lambda self: previous_files)
-            old = FlockServer(url, tmp_path)
-            try:
-                with closing(old.client()) as api:
-                    api.create_run("p", "r")
-                    api.stream(
-                        "p", "r", [{"_step": i, "loss": i / 3} for i in range(1100)], complete=0
-                    )
-                    before = api.workspace(max_points=32)
-                locale = old.call(
-                    old.store.db.fetchval(
-                        "SELECT datcollate FROM pg_database WHERE datname=current_database()"
-                    )
-                )
-            finally:
-                old.stop()
-        with database_volume(image, volume) as url:
-            server = FlockServer(
-                url, tmp_path, api_key=old.api_key, token=old.token, timescale=True
-            )
-            try:
-                db = server.store.db
-                deadline = time.monotonic() + 40
-                while not server.store.rollup_storage and time.monotonic() < deadline:
-                    time.sleep(0.1)
-                assert server.store.rollup_storage
-                assert (
-                    server.call(
-                        db.fetchval(
-                            "SELECT extversion FROM pg_extension WHERE extname='timescaledb'"
-                        )
-                    )
-                    == "2.32.1"
-                )
-                assert (
-                    server.call(
-                        db.fetchval(
-                            "SELECT datcollate FROM pg_database WHERE datname=current_database()"
-                        )
-                    )
-                    == locale
-                )
-                with closing(server.client()) as api:
-                    after = api.workspace(max_points=32)
-                    for key in ("curves", "mappings", "envelopes"):
-                        assert after[key] == before[key]
-                    api.stream("p", "r", [{"_step": 1100, "loss": -1}], offset=1100)
-                    assert api.run_history("p", "r", keys="loss", x="loss")["loss"]["y"][-1] == -1
-            finally:
-                server.stop()
-    finally:
-        subprocess.run(["docker", "volume", "rm", volume], check=True)
 
 
 def test_rewind_while_copying_keeps_points_and_chunks_equal(

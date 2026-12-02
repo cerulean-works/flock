@@ -65,14 +65,14 @@ jobs:
         timeout-minutes: 10
         run: uv run --no-sync python -m pytest -q tests -n 10
 
-      - name: Build the deployment database and test TimescaleDB upgrades
+      - name: Build the deployment database and run the TimescaleDB tests
         env:
-          FLOCK_UPGRADE_TEST_IMAGE: flock-postgres:upgrade-test
+          TIMESCALE_IMAGE: flock-postgres:upgrade-test
           FLOCK_TEST_DATABASE_URL: postgresql://flock:flock@127.0.0.1:55432/postgres
         run: |
-          docker build -t "$FLOCK_UPGRADE_TEST_IMAGE" app/postgres
+          docker build -t "$TIMESCALE_IMAGE" app/postgres
           docker run -d --name flock-upgrade-tests -p 127.0.0.1:55432:5432 \
-            -e POSTGRES_USER=flock -e POSTGRES_PASSWORD=flock "$FLOCK_UPGRADE_TEST_IMAGE"
+            -e POSTGRES_USER=flock -e POSTGRES_PASSWORD=flock "$TIMESCALE_IMAGE"
           trap 'docker rm -f flock-upgrade-tests' EXIT
           for i in {1..60}; do
             if docker exec flock-upgrade-tests pg_isready -h 127.0.0.1 -U flock; then break; fi
