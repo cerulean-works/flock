@@ -91,7 +91,7 @@ class TrainerConfig(PydanticBaseModel):
             Positive local retention limit, ordered by `flock.json`'s `saved_at`.
             Applied after saves and again after pending uploads finish.
         save_to_hub_repo (`str`, *optional*):
-            Hub destination `org/model`. Each new checkpoint starts an asynchronous
+            Hub model, `org/path` or `project:path`. Each new checkpoint starts an asynchronous
             upload tagged `checkpoint-<step>`.
         overwrite_output_dir (`bool`, *optional*, defaults to `False`):
             Allow fresh training in a nonempty directory and replacement of a step's
