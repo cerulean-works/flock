@@ -1,8 +1,10 @@
+import type { XAxis } from '#lib/chart/axes.ts';
 import type { MetricStream, ProjectMeta, RunPage, WorkspaceData } from '#lib/types.ts';
-import type { Workspace } from '#lib/workspace/workspace.svelte.ts';
+import type { PanelView, Workspace, XRange } from '#lib/workspace/workspace.svelte.ts';
 import { projectUrl } from './cache.ts';
 import { mergeCurves } from './pending.ts';
 import { decodeWorkspace } from './snapshot.ts';
+import { ZoomReads, zoomRequest } from './zoom-reads.ts';
 
 const sessions = new WeakMap<RunPage, AbortController>();
 const completed = new WeakMap<RunPage, Set<number>>();
@@ -21,6 +23,8 @@ export function releasePageReads(page: RunPage) {
 	columnReads.delete(page);
 	pendingChanges.delete(page);
 	curveQueue.delete(page);
+	zoomReads.get(page)?.stop();
+	zoomReads.delete(page);
 }
 
 /** Preserve a live change received while a column's earlier database read was in flight. */
@@ -165,4 +169,43 @@ async function readCurves(
 	const res = await fetch(`${projectUrl(meta.entity, meta.project)}/curves?${params}`, { signal });
 	if (!res.ok) throw new Error(`Could not read curves (${res.status})`);
 	return decodeWorkspace(await res.arrayBuffer(), page.query);
+}
+
+const zoomReads = new WeakMap<RunPage, ZoomReads>();
+
+/**
+ * Show panel `id` (`view`, on `axis`) zoomed into `range`, or not zoomed (null): its plotted
+ * runs' curves within the range are read at the page's cap, and drawn over the page's there
+ * (D264). Panels zoomed alike within `ZOOM_WAIT_MS` share a read.
+ */
+export function showZoom(
+	ws: Workspace,
+	id: string,
+	view: PanelView,
+	axis: XAxis,
+	range: XRange | null
+) {
+	const page = ws.page;
+	const meta = ws.meta;
+	if (!page.runs.length) return;
+	let reads = zoomReads.get(page);
+	if (!reads) {
+		const signal = signalFor(page);
+		const read = async (params: URLSearchParams, own: AbortSignal) => {
+			const url = `${projectUrl(meta.entity, meta.project)}/curves?${params}`;
+			const res = await fetch(url, { signal: AbortSignal.any([signal, own]) });
+			if (!res.ok) throw new Error(`Could not read a zoomed range (${res.status})`);
+			return decodeWorkspace(await res.arrayBuffer(), page.query);
+		};
+		reads = new ZoomReads(meta, page, read, (panel, curves) => {
+			if (curves) ws.zoomed.set(panel, curves);
+			else ws.zoomed.delete(panel);
+		});
+		zoomReads.set(page, reads);
+	}
+	const rows = ws.lines.flatMap((line) => line.rows);
+	const req = range
+		? zoomRequest(meta, page, view, axis, range, rows, (r, a, x) => ws.historyStepAt(r, a, x))
+		: null;
+	reads.show(id, req);
 }

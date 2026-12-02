@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { showCurves } from '#lib/data/page-reads.ts';
+	import { showCurves, showZoom } from '#lib/data/page-reads.ts';
 	import { hint } from '#lib/hint.svelte.ts';
 	import {
 		computeDomain,
@@ -70,6 +70,14 @@
 	const showOriginal = $derived(config.showOriginal ?? ws.showOriginal);
 	const ignoreOutliers = $derived(config.ignoreOutliers ?? ws.ignoreOutliers);
 
+	/** Whose zoom reads this plot's are: the editor's preview zooms apart from its panel. */
+	const zoomKey = $derived(preview ? `${view.id}:preview` : view.id);
+	/** The curves read for the range shown (D264), drawn over the page's there. */
+	const zoomed = $derived.by(() => {
+		const z = ws.zoomed.get(zoomKey);
+		return z && z.axis === axis.id ? z : null;
+	});
+
 	// Rebuilt whenever live points arrive for the panel's metrics (its version changes), which
 	// also gives the base layer new inputs to repaint with.
 	const series = $derived.by((): Line[] => {
@@ -81,13 +89,13 @@
 				const color = ws.lineColor(view, row, k);
 				if (rows.length > 1) {
 					const curves = rows
-						.map((r) => ws.lineSeries(r, metric, axis))
+						.map((r) => ws.lineSeries(r, metric, axis, zoomed))
 						.filter((s): s is Series => !!s?.n);
 					if (!curves.length) return;
 					out.push({ row, rows, label, metric, color, ...meanLine(curves, smoothing, band) });
 					return;
 				}
-				const s = ws.lineSeries(row, metric, axis);
+				const s = ws.lineSeries(row, metric, axis, zoomed);
 				if (!s?.n) return;
 				out.push({ row, metric, color, series: s, values: smoothed(s, smoothing) });
 			});
@@ -130,6 +138,23 @@
 		// A metric chosen as the x axis may have no visible panel of its own.
 		const x = axis.map ? ws.metricOf(view.stream, axis.map) : undefined;
 		showCurves(ws, x === undefined ? view.metrics : [...view.metrics, x]);
+	});
+
+	/**
+	 * The range to read in more detail (D264): the drag-zoom, else the panel's set range on
+	 * this axis (an unset end open), else none.
+	 */
+	const detailRange = $derived.by((): XRange | null => {
+		if (zoom) return zoom;
+		const { xMin, xMax } = config;
+		if (xMin == null && xMax == null) return null;
+		const on = config.xRangeAxis ?? (view.stream === 'system' ? '_runtime' : '_step');
+		return on === axis.id ? [xMin ?? -Infinity, xMax ?? Infinity] : null;
+	});
+	$effect(() => {
+		// Read on screen only; going back to the page's curves needs no read.
+		if (detailRange && (!active || !onScreen)) return;
+		showZoom(ws, zoomKey, view, axis, detailRange);
 	});
 
 	// Grid cards use fixed tick counts so server and client render identical axes; the larger
@@ -640,24 +665,24 @@
 			<div class="absolute inset-x-0 h-px bg-divider" style:top="{tick.top}%"></div>
 		{/each}
 		{#if !ws.page.layout || (active && onScreen)}
-		<canvas
-			class={[
-				'absolute inset-0 size-full transition-opacity duration-100 ease-out',
-				active && ws.focus != null && 'opacity-16'
-			]}
-			bind:this={base}
-		></canvas>
-		<canvas
-			class="absolute inset-0 size-full cursor-crosshair touch-none"
-			bind:this={overlay}
-			{onpointermove}
-			{onpointerleave}
-			{onpointerdown}
-			{onpointerup}
-			{onpointercancel}
-			{ondblclick}
-			aria-label="{view.title} line chart, {runs} {runs === 1 ? 'run' : 'runs'}"
-		></canvas>
+			<canvas
+				class={[
+					'absolute inset-0 size-full transition-opacity duration-100 ease-out',
+					active && ws.focus != null && 'opacity-16'
+				]}
+				bind:this={base}
+			></canvas>
+			<canvas
+				class="absolute inset-0 size-full cursor-crosshair touch-none"
+				bind:this={overlay}
+				{onpointermove}
+				{onpointerleave}
+				{onpointerdown}
+				{onpointerup}
+				{onpointercancel}
+				{ondblclick}
+				aria-label="{view.title} line chart, {runs} {runs === 1 ? 'run' : 'runs'}"
+			></canvas>
 		{/if}
 		{#if !series.length}
 			<div

@@ -12,6 +12,7 @@ import {
 } from '#lib/chart/axes.ts';
 import type { ChartStyle } from '#lib/chart/grouping.ts';
 import { NO_SMOOTHING, slotOf, type Series, type Smoothing } from '#lib/chart/series.ts';
+import { withZoomed, type ZoomCurves } from '#lib/data/zoom-reads.ts';
 import type { ResolvedPathname } from '$app/types';
 import {
 	LIVE_STATES,
@@ -295,6 +296,8 @@ export class Workspace {
 	 * rest of a panel's settings are kept in its layout (`panelConfig`).
 	 */
 	readonly zoom = new SvelteMap<string, Zoom>();
+	/** Zoomed panels' curves within their range (D264), by panel; see `showZoom`. */
+	readonly zoomed = new SvelteMap<string, ZoomCurves>();
 	/**
 	 * Id of a pinned panel being moved: it goes where it's put, even past unpinned panels, until
 	 * it's let go (and the viewer says whether to unpin it, see `unpinAsk`).
@@ -517,10 +520,15 @@ export class Workspace {
 		return Number.isNaN(a) ? b : Number.isNaN(b) ? a : Math.min(a, b);
 	}
 
-	/** Run `row`'s curve of metric `m` on `axis`, or null when it has none there. */
-	lineSeries(row: number, m: number, axis: XAxis): Series | null {
+	/**
+	 * Run `row`'s curve of metric `m` on `axis`, or null when it has none there. With `zoomed`,
+	 * a zoomed panel's curves (D264), the points read for its range replace the page's there.
+	 */
+	lineSeries(row: number, m: number, axis: XAxis, zoomed?: ZoomCurves | null): Series | null {
 		const page = this.page;
-		const s = page.series[slotOf(page.metricCount, row, m)];
+		const slot = slotOf(page.metricCount, row, m);
+		const part = zoomed?.page === page ? zoomed.series.get(slot) : undefined;
+		const s = part ? withZoomed(page.series[slot], part) : page.series[slot];
 		if (!s || !axis.map) return s;
 		const map = this.#mapping(row, this.meta.metrics[m].stream, axis.map);
 		if (!map) return null;

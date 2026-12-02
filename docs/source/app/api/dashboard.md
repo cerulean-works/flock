@@ -172,6 +172,14 @@ A snapshot aims at 2,000,000 points in total for the logged metrics, shared betw
 
 Pass a repeated `keys` parameter to read specific metric names, including names containing commas. Pass `points` for training curves or `system_points` for system curves to use the catalog’s original resolution. The response includes the associated X-axis mappings.
 
+Pass `x_min`, `x_max` or both to read the part of the curves a zoomed chart shows:
+
+| Parameter | Meaning |
+|---|---|
+| `x_min`, `x_max` | Only the points within this range of x, inclusive, plus the last point before it and the first after it, so lines run to the chart's edges. x is `_step` for logged metrics and `_runtime` for system metrics. An end left out is open. `x_min` past `x_max` is a `422`. |
+
+Those points are sampled at `points` (or `system_points`) like whole curves: pass the page's caps, and the narrower the range, the more of its logged points come back, down to every one. `N` and the envelope count the range's points only. A run with no line within the range has no curve. The response has no mappings: draw the curves on the page's. Range reads aren't kept in PostgreSQL; each API replica keeps recent ones in its sampled-curve memory.
+
 ### Decoding a snapshot[[decoding-a-snapshot]]
 
 This TypeScript function decodes a snapshot into its header, its table cells by column, its curves (with their envelopes) by run and metric, and its x-axis mappings by run and key:

@@ -46,7 +46,7 @@ export async function relayCurves(path: string, url: URL): Promise<Response> {
 	const params = url.searchParams;
 	const search = new URLSearchParams({ runs: params.get('runs') ?? '' });
 	for (const metric of params.getAll('keys')) search.append('keys', metric);
-	for (const key of ['points', 'system_points', 'system', 'history']) {
+	for (const key of ['points', 'system_points', 'system', 'history', 'x_min', 'x_max']) {
 		const value = params.get(key);
 		if (value) search.set(key, value);
 	}

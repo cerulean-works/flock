@@ -1,0 +1,208 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Series } from '#lib/chart/series.ts';
+import type { XAxis } from '#lib/chart/axes.ts';
+import type { ProjectMeta, RunPage, WorkspaceData } from '#lib/types.ts';
+import {
+	withZoomed,
+	ZOOM_WAIT_MS,
+	ZoomReads,
+	zoomParams,
+	zoomRequest,
+	type ZoomCurves
+} from './zoom-reads.ts';
+
+const meta = {
+	metrics: [
+		{ key: 'loss', stream: 'history' },
+		{ key: 'acc', stream: 'history' },
+		{ key: 'cpu', stream: 'system' }
+	]
+} as unknown as ProjectMeta;
+
+const page = {
+	runs: [{ id: 'a' }, { id: 'b' }],
+	metricCount: 3,
+	points: 120,
+	systemPoints: 150,
+	series: []
+} as unknown as RunPage;
+
+const STEP: XAxis = { id: '_step', kind: 'step', label: 'Step', map: null, relative: false };
+const GLOBAL: XAxis = { ...STEP, id: 'global', label: 'global', map: 'global' };
+const loss = { stream: 'history' as const, metrics: [0] };
+const noMap = () => NaN;
+
+const explicit = (x: number[], y: number[]) =>
+	new Series(Float32Array.from(y), Float64Array.from(x));
+
+describe('a zoom’s request (D264)', () => {
+	it('reads the plotted runs within the range, at the page’s cap', () => {
+		const req = zoomRequest(meta, page, loss, STEP, [0, 1000], [0, 1, 1], noMap)!;
+		expect(req).toMatchObject({ runs: ['a', 'b'], keys: ['loss'], from: 0, to: 1000 });
+		expect(zoomParams(req, req.keys).toString()).toBe(
+			'runs=a%2Cb&points=120&keys=loss&x_min=0&x_max=1000'
+		);
+	});
+
+	it('maps a step metric’s range back to steps, over every run drawn', () => {
+		// Run a logs global = 16·step; run b global = 8·step.
+		const stepAt = (row: number, _: XAxis, x: number) => x / (row === 0 ? 16 : 8);
+		const req = zoomRequest(meta, page, loss, GLOBAL, [160, 330], [0, 1], stepAt)!;
+		expect([req.from, req.to]).toEqual([10, 42]);
+		expect(zoomRequest(meta, page, loss, GLOBAL, [160, 330], [0, 1], noMap)).toBeNull();
+	});
+
+	it('leaves an open end of a set range open', () => {
+		const req = zoomRequest(meta, page, loss, STEP, [500, Infinity], [0], noMap)!;
+		expect(zoomParams(req, req.keys).has('x_max')).toBe(false);
+		expect(zoomParams(req, req.keys).get('x_min')).toBe('500');
+	});
+
+	it('reads system metrics on their own runtime only', () => {
+		const cpu = { stream: 'system' as const, metrics: [2] };
+		const RUNTIME: XAxis = { ...STEP, id: '_runtime', kind: 'duration' };
+		const req = zoomRequest(meta, page, cpu, RUNTIME, [10, 20], [0], noMap)!;
+		expect(zoomParams(req, req.keys).toString()).toBe(
+			'runs=a&system=true&history=false&system_points=150&keys=cpu&x_min=10&x_max=20'
+		);
+		const WALL: XAxis = { ...STEP, id: '_timestamp', kind: 'time', map: '_timestamp' };
+		expect(zoomRequest(meta, page, cpu, WALL, [10, 20], [0], () => 1)).toBeNull();
+	});
+
+	it('reads nothing without runs or metrics', () => {
+		expect(zoomRequest(meta, page, loss, STEP, [0, 1], [], noMap)).toBeNull();
+		expect(zoomRequest(meta, page, { ...loss, metrics: [] }, STEP, [0, 1], [0], noMap)).toBeNull();
+	});
+});
+
+describe('zoom reads (D264)', () => {
+	let fetched: { params: URLSearchParams; signal: AbortSignal }[];
+	let shown: Map<string, ZoomCurves | null>;
+	let reads: ZoomReads;
+
+	const answer: WorkspaceData = {
+		meta: { metrics: [{ key: 'loss', stream: 'history' }] },
+		page: { runs: [{ id: 'b' }], metricCount: 1, series: [explicit([10, 11], [1, 2])] }
+	} as unknown as WorkspaceData;
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		fetched = [];
+		shown = new Map();
+		reads = new ZoomReads(
+			meta,
+			page,
+			async (params, signal) => {
+				fetched.push({ params, signal });
+				return answer;
+			},
+			(panel, curves) => shown.set(panel, curves)
+		);
+	});
+	afterEach(() => vi.useRealTimers());
+
+	const req = (range: [number, number], metrics = [0]) =>
+		zoomRequest(meta, page, { stream: 'history', metrics }, STEP, range, [0, 1], noMap);
+
+	it('waits for the zoom to hold, then puts the curves in their page slots', async () => {
+		reads.show('p1', req([0, 100]));
+		await vi.advanceTimersByTimeAsync(ZOOM_WAIT_MS - 1);
+		expect(fetched).toHaveLength(0);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(fetched).toHaveLength(1);
+		const curves = shown.get('p1')!;
+		expect(curves.page).toBe(page);
+		expect(curves.axis).toBe('_step');
+		expect([...curves.series.keys()]).toEqual([3]); // run b (row 1), loss (metric 0)
+		reads.show('p1', req([0, 100])); // the same again: nothing more to read
+		await vi.advanceTimersByTimeAsync(ZOOM_WAIT_MS);
+		expect(fetched).toHaveLength(1);
+	});
+
+	it('reads panels zoomed alike once, with every one’s metrics', async () => {
+		reads.show('p1', req([0, 100]));
+		reads.show('p2', req([0, 100], [1]));
+		await vi.advanceTimersByTimeAsync(ZOOM_WAIT_MS);
+		expect(fetched).toHaveLength(1);
+		expect(fetched[0].params.getAll('keys')).toEqual(['loss', 'acc']);
+		expect(shown.get('p2')?.series).toBe(shown.get('p1')?.series);
+	});
+
+	it('drops a range zoomed past before it was read, and aborts one being read', async () => {
+		reads.show('p1', req([0, 100]));
+		reads.show('p1', req([0, 50]));
+		await vi.advanceTimersByTimeAsync(ZOOM_WAIT_MS);
+		expect(fetched.map((f) => f.params.get('x_max'))).toEqual(['50']);
+
+		let release = () => {};
+		reads = new ZoomReads(
+			meta,
+			page,
+			(params, signal) => {
+				fetched.push({ params, signal });
+				return new Promise((resolve) => (release = () => resolve(answer)));
+			},
+			(panel, curves) => shown.set(panel, curves)
+		);
+		shown.clear();
+		reads.show('p1', req([0, 100]));
+		await vi.advanceTimersByTimeAsync(ZOOM_WAIT_MS);
+		const first = fetched.at(-1)!;
+		reads.show('p1', req([20, 30]));
+		expect(first.signal.aborted).toBe(true);
+		release();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(shown.has('p1')).toBe(false); // the aborted read's answer isn't shown
+	});
+
+	it('goes back to the page’s curves when unzoomed', async () => {
+		reads.show('p1', req([0, 100]));
+		await vi.advanceTimersByTimeAsync(ZOOM_WAIT_MS);
+		expect(shown.get('p1')).toBeTruthy();
+		reads.show('p1', null);
+		expect(shown.get('p1')).toBeNull();
+	});
+
+	it('aborts everything when the page goes', async () => {
+		reads.show('p1', req([0, 100]));
+		reads.stop();
+		await vi.advanceTimersByTimeAsync(ZOOM_WAIT_MS);
+		expect(fetched).toHaveLength(0);
+	});
+});
+
+describe('a zoomed panel’s line (D264)', () => {
+	it('puts the points read for the range in place of the page’s there', () => {
+		const base = new Series(
+			Float32Array.from({ length: 11 }, () => 1),
+			null,
+			{ x0: 0, dx: 1, raw: 101 },
+			{
+				lo: Float32Array.from({ length: 11 }, () => 1),
+				hi: Float32Array.from({ length: 11 }, (_, i) => (i === 5 ? 9 : 1))
+			}
+		); // every 10th step of 0..100, with a spike's envelope at 50
+		const part = explicit([39, 45, 50, 55, 61], [2, 2, 9, 2, 2]);
+		const s = withZoomed(base, part);
+		expect(Array.from(s.x)).toEqual([0, 10, 20, 30, 39, 45, 50, 55, 61, 70, 80, 90, 100]);
+		expect(Array.from(s.y)).toEqual([1, 1, 1, 1, 2, 2, 9, 2, 2, 1, 1, 1, 1]);
+		expect(s.envelope!.hi[0]).toBe(1);
+		expect(s.envelope!.hi[6]).toBe(9);
+		expect(withZoomed(base, part)).toBe(s); // memoised
+	});
+
+	it('keeps points logged live after the range was read', () => {
+		const base = explicit([0, 50, 100], [1, 1, 1]);
+		const part = explicit([90, 95, 100], [2, 2, 2]);
+		const before = withZoomed(base, part);
+		base.append([101, 102], [3, 3]);
+		const after = withZoomed(base, part);
+		expect(after).not.toBe(before);
+		expect(Array.from(after.x)).toEqual([0, 50, 90, 95, 100, 101, 102]);
+	});
+
+	it('draws a slot the page had no curve in', () => {
+		const part = explicit([5, 6], [1, 2]);
+		expect(Array.from(withZoomed(null, part).y)).toEqual([1, 2]);
+	});
+});

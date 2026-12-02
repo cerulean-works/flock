@@ -777,3 +777,85 @@ def test_snapshot_lets_other_requests_run_while_it_samples(
     # 12 runs × 2 metrics sampled, and the ticker ran between every run's.
     assert len(seen) == 24
     assert len(set(seen)) == 12
+
+
+# ---------------------------------------------------------------------- zoomed ranges (D264)
+
+
+def zoom(api: Client, runs: str, **params: Any) -> dict:
+    return api.workspace(path="workspace/curves", runs=runs, **params)
+
+
+def test_a_range_read_samples_only_the_range_at_the_pages_cap(api: Client) -> None:
+    api.create_run("p", "r")
+    api.stream("p", "r", history_rows(4000, loss=float), complete=0)
+    page = zoom(api, "r", points=64)
+    x, _ = page["curves"][("r", "loss")]
+    assert len(x) == 64 and x[1] - x[0] > 60  # about 63 steps per point
+
+    part = zoom(api, "r", points=64, x_min=0, x_max=1000)
+    x, y = part["curves"][("r", "loss")]
+    assert len(x) == 64 and x[0] == 0 and 1000 <= x[-1] <= 1001
+    assert x[1] - x[0] < 20 and x == [float(v) for v in y]  # about 16 steps per point
+    assert part["mappings"] == {} and part["axes"] == []  # drawn on the page's mappings
+
+    # Narrow enough and every logged point is there, with one each side of the range.
+    narrow = zoom(api, "r", points=64, x_min=100, x_max=120)
+    assert narrow["curves"][("r", "loss")][0] == list(range(99, 122))
+    assert narrow["envelopes"] == {}
+
+
+def test_a_range_read_runs_lines_to_the_edges_of_uneven_steps(api: Client) -> None:
+    api.create_run("p", "r")
+    steps = [0, 10, 30, 70, 150]
+    api.stream("p", "r", [{"_step": s, "_runtime": s, "loss": float(s)} for s in steps])
+    api.create_run("p", "late")
+    api.stream("p", "late", [{"_step": s, "_runtime": s, "loss": 1.0} for s in (500, 600)])
+
+    def xs(**params: Any) -> dict[str, list[float]]:
+        snap = zoom(api, "r,late", points=64, **params)
+        return {run: x for (run, _), (x, _) in snap["curves"].items()}
+
+    assert xs(x_min=20, x_max=60) == {"r": [10, 30, 70]}  # "late" has no line in range
+    assert xs(x_min=40, x_max=60) == {"r": [30, 70]}  # no point within, a line across it
+    assert xs(x_min=30, x_max=70) == {"r": [10, 30, 70, 150]}
+    assert xs(x_max=5) == {"r": [0, 10]}  # an open end
+    assert xs(x_min=200) == {"late": [500, 600]}
+    assert xs(x_min=700) == {}
+    assert (
+        api.get("/api/v1/projects/flock/p/workspace/curves", runs="r", x_min=5, x_max=1).status
+        == 422
+    )
+
+
+def test_a_range_read_keeps_the_envelope_and_isnt_kept_in_postgres(
+    api: Client, flock: FlockServer
+) -> None:
+    api.create_run("p", "r")
+    api.stream("p", "r", history_rows(1000, loss=spiky), complete=0)
+    zoom(api, "r", points=32)  # the page's read
+    flock.call(flock.store.flush())
+    count = "SELECT count(*) FROM series_samples WHERE kind = 'c'"
+    kept = flock.call(flock.store.db.fetchval(count))
+
+    part = zoom(api, "r", points=32, x_min=400, x_max=800)
+    x, y = part["curves"][("r", "loss")]
+    assert len(x) == 32 and x[0] == 399 and x[-1] == 801
+    lo, hi = part["envelopes"][("r", "loss")]
+    assert max(hi) == 100 and min(lo) == -5 and max(y) < 100  # the spike sampling skipped
+    assert all(a <= b <= c for a, b, c in zip(lo, y, hi, strict=True))
+
+    flock.call(flock.store.flush())
+    assert flock.call(flock.store.db.fetchval(count)) == kept
+    ranged = [k for k in flock.store.sampled._entries if k[-3:] == ("r", 400.0, 800.0)]
+    assert len(ranged) == 1  # in this replica's memory only
+    assert zoom(api, "r", points=32, x_min=400, x_max=800)["curves"] == part["curves"]
+
+
+def test_a_range_read_of_system_metrics_is_on_runtime(api: Client) -> None:
+    api.create_run("p", "r")
+    api.stream("p", "r", history_rows(2, loss=float), events=system_samples(100, {"cpu": float}))
+    snap = zoom(api, "r", history="false", system="true", x_min=15, x_max=30)
+    x, y = snap["curves"][("r", "cpu")]
+    assert y == [float(i) for i in range(9, 21)]  # 15.25 .. 28.75, and one each side
+    assert x[0] == 13.75 and x[-1] == 30.25
