@@ -141,6 +141,8 @@ def trainer_factory(
                     "run_name": "test-run",
                     "input_column": "text",
                     "batch_size": 2,
+                    # The test models attend with SDPA, which can't keep packed documents apart.
+                    "pack_sequences": False,
                     "optimizer_config": AdamWConfig(lr=0.01, betas=(0.8, 0.9)),
                     "lr_scheduler_config": LRSchedulerConfig(
                         schedule=[
