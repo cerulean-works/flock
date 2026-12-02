@@ -63,7 +63,6 @@
 			...teamAll.filter((r) => !isLive(r))
 		].slice(0, ROWS)
 	);
-	const liveAll = $derived([...mineAll.filter(isLive), ...teamAll.filter(isLive)].slice(0, 8));
 	const me = $derived(data.shell.me?.id ?? null);
 	// The Runs list and the live runs, in step: a hovered row's run comes into the pair; the
 	// pair's rows are lit.
@@ -268,9 +267,9 @@
 					{#each pinned.slice(0, 1) as pin (`${pin.project}/${pin.run}/${pin.metric}`)}
 						<PlotTile {pin} index={next() + 1} draw={arrive} />
 					{:else}
-						{#if liveAll.length}
+						{#if runs.length}
 							<LiveChart
-								runs={liveAll}
+								{runs}
 								{me}
 								hovered={rowHovered}
 								onshow={(keys) => (liveShown = keys)}

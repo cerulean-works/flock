@@ -8,11 +8,15 @@
 	import { reading, runCurves, type Curve } from '#lib/home/curves.ts';
 	import { mainMetric } from '#lib/home/pins.svelte.ts';
 	import type { HomeRun } from '#lib/home/runs.ts';
+	import { LIVE_STATES } from '#lib/types.ts';
 	import { formatNumber } from '#lib/utils.ts';
 	import { runHref } from '#lib/workspace/url.ts';
 
 	interface Props {
-		/** Live runs, the viewer's first. */
+		/**
+		 * The Runs list's runs, in its order (live first), so the pair never sits beside a list it
+		 * doesn't match: with one live run or none, finished runs fill the pairs.
+		 */
 		runs: HomeRun[];
 		/** The viewer, named "You" on their own runs. */
 		me: number | null;
@@ -30,12 +34,14 @@
 	const ROTATE = 6;
 
 	const keyOf = (r: HomeRun) => `${r.project}/${r.id}`;
+	const isLive = (r: HomeRun) => LIVE_STATES.has(r.state);
 	let curves = $state<Record<string, { metric: string; curve: Curve }>>({});
 	$effect(() => {
 		const list = runs;
 		const controller = new AbortController();
-		const readAll = () => {
-			for (const r of list) {
+		// Every run's curve once; after that only live runs', since an ended run's won't change.
+		const readAll = (only: (r: HomeRun) => boolean = () => true) => {
+			for (const r of list.filter(only)) {
 				const known = untrack(() => curves[keyOf(r)]?.metric);
 				runCurves(r.org, r.project, r.id, known ? [known] : undefined, controller.signal)
 					.then((series) => {
@@ -47,7 +53,7 @@
 		};
 		readAll();
 		const id = setInterval(() => {
-			if (document.visibilityState === 'visible') readAll();
+			if (document.visibilityState === 'visible') readAll(isLive);
 		}, 30_000);
 		return () => {
 			clearInterval(id);
@@ -83,12 +89,12 @@
 	const lower = (metric: string) => /loss|error|perplexity|ppl/i.test(metric);
 </script>
 
-<!-- Live runs, two side by side (Harry), the next pair every few seconds; the rows they are lit in
+<!-- The Runs list's runs, live first, two side by side (Harry), the next pair every few seconds; the rows they are lit in
      Runs, and a hovered row's run comes in first. Each: whose and which on one line with its
      value, then its curve on its own range. -->
 <Tile
 	kind="plot"
-	title="Live runs"
+	title={runs.every(isLive) ? 'Live runs' : 'Recent runs'}
 	bare
 	{index}
 	onpointerenter={() => (held = true)}
@@ -120,7 +126,7 @@
 					{/if}
 					<span class="min-w-0 truncate">{run.name}</span>
 				</span>
-				<Spark curve={c.curve} draw area dot live class="mt-3 mr-1 min-h-12 flex-1">
+				<Spark curve={c.curve} draw area dot live={isLive(run)} class="mt-3 mr-1 min-h-12 flex-1">
 					{#snippet end()}
 						<span class="block text-[15px] font-semibold tabular-nums"
 							>{formatNumber(r.last ?? NaN)}</span
