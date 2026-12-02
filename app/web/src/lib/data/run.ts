@@ -39,6 +39,17 @@ export const toSeries = ({ x, y, lo, hi }: HistoryCurve) =>
 export const RUN_POINTS = 2000;
 /** Points per curve on evals compare: two runs' panels. */
 export const PAIR_POINTS = 1500;
+/**
+ * Points per system curve on both pages. A run can have over a hundred system metrics, and
+ * their envelopes (D248) double what each point costs: at 2,000 points a GPU run's page
+ * carried 14 MB of system curves. Each point's envelope keeps spikes, and zooming reads the
+ * range at this cap again (D268), so fewer points lose nothing a chart shows.
+ */
+export const SYSTEM_POINTS = 500;
+
+/** A run page's or evals compare's cap for one stream. */
+export const pointsFor = (stream: 'history' | 'system', points: number) =>
+	stream === 'system' ? SYSTEM_POINTS : points;
 
 /** The run's attributes its dialogs edit, as the workspace's (text) columns. */
 const EDITABLE = [
@@ -98,7 +109,7 @@ export function runWorkspace(
 			],
 			metricCount: metrics.length,
 			points: RUN_POINTS,
-			systemPoints: RUN_POINTS,
+			systemPoints: SYSTEM_POINTS,
 			historyOf: [{ entity: run.entity, project: run.project }],
 			num: EDITABLE.map(() => null),
 			text: EDITABLE.map(([key]) => [run[key]]),
@@ -190,7 +201,7 @@ export function pairWorkspace(
 				})),
 				metricCount: metrics.length,
 				points: PAIR_POINTS,
-				systemPoints: PAIR_POINTS,
+				systemPoints: SYSTEM_POINTS,
 				historyOf: sides.map((s) => ({ entity: s.run.entity, project: s.run.project })),
 				num: [],
 				text: [],

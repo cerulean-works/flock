@@ -4,7 +4,7 @@ import { CREDITS } from '#lib/utils.ts';
 import { readEvalResults } from '#lib/server/evals.ts';
 import { projectPath, flock } from '#lib/server/flock.ts';
 import { runActions } from '#lib/server/runs.ts';
-import { RUN_POINTS } from '#lib/data/run.ts';
+import { RUN_POINTS, pointsFor } from '#lib/data/run.ts';
 import type { Billing, RunDetail, RunHistory, RunModels } from '#lib/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -26,7 +26,7 @@ const optional = <T>(promise: Promise<T>) =>
 export const load: PageServerLoad = async ({ params, parent }) => {
 	const path = `${projectPath(params.entity, params.project)}/runs/${encodeURIComponent(params.run)}`;
 	const curves = (stream: 'history' | 'system') =>
-		flock(`${path}/history?stream=${stream}&max_points=${RUN_POINTS}`).then(
+		flock(`${path}/history?stream=${stream}&max_points=${pointsFor(stream, RUN_POINTS)}`).then(
 			(res) => res.json() as Promise<RunHistory>
 		);
 	const member = parent().then(({ shell }) => shell.access !== 'public');
