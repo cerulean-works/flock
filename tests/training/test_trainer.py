@@ -2283,6 +2283,7 @@ def test_loss_and_gradients_match_cross_entropy_over_valid_targets(dtype: torch.
     trainer = object.__new__(Trainer)
     trainer.runtime = DistributedRuntime(0, 0, 1, torch.device("cpu"))
     trainer.torch_compile = False
+    trainer.z_loss_weight = 0.0
     loss, losses, count = trainer._calc_batch_loss(logits, labels)
     expected = F.cross_entropy(reference.float()[valid], labels[valid])
     assert count.item() == 4
@@ -2298,12 +2299,40 @@ def test_loss_and_gradients_match_cross_entropy_over_valid_targets(dtype: torch.
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+def test_z_loss_adds_weighted_squared_log_normalizer_over_valid_targets(
+    dtype: torch.dtype,
+) -> None:
+    logits = torch.linspace(-2, 6, 30, dtype=dtype).reshape(2, 3, 5).requires_grad_()
+    reference = logits.detach().clone().requires_grad_()
+    labels = torch.tensor([[1, 2, -100], [-100, 4, 0]])
+    valid = labels != -100
+    trainer = object.__new__(Trainer)
+    trainer.runtime = DistributedRuntime(0, 0, 1, torch.device("cpu"))
+    trainer.torch_compile = False
+    trainer.z_loss_weight = 0.1
+    loss, losses, count = trainer._calc_batch_loss(logits, labels)
+    valid_logits = reference.float()[valid]
+    cross_entropy = F.cross_entropy(valid_logits, labels[valid])
+    expected = cross_entropy + 0.1 * valid_logits.logsumexp(-1).square().mean()
+    assert count.item() == 4
+    torch.testing.assert_close(loss, expected)
+    # Logged losses stay comparable across runs with and without z-loss.
+    torch.testing.assert_close(losses, cross_entropy.detach())
+    loss.backward()
+    expected.backward()
+    torch.testing.assert_close(logits.grad, reference.grad)
+    assert logits.grad is not None
+    assert torch.equal(logits.grad[~valid], torch.zeros_like(logits.grad[~valid]))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
 def test_all_ignored_targets_do_not_produce_nan_loss(dtype: torch.dtype) -> None:
     logits = torch.linspace(-2, 2, 30, dtype=dtype).reshape(2, 3, 5).requires_grad_()
     labels = torch.full((2, 3), -100, dtype=torch.long)
     trainer = object.__new__(Trainer)
     trainer.runtime = DistributedRuntime(0, 0, 1, torch.device("cpu"))
     trainer.torch_compile = False
+    trainer.z_loss_weight = 0.0
     loss, losses, count = trainer._calc_batch_loss(logits, labels)
     assert count.item() == 0
     assert torch.isfinite(loss), (
@@ -2318,9 +2347,10 @@ def test_all_ignored_targets_do_not_produce_nan_loss(dtype: torch.dtype) -> None
     torch.testing.assert_close(logits.grad, torch.zeros_like(logits), atol=0, rtol=0)
 
 
+@pytest.mark.parametrize("z_loss_weight", [0.0, 1e-4], ids=["ce", "z_loss"])
 @pytest.mark.parametrize("compiled_loss", [False, True])
 def test_dummy_batch_has_zero_loss_tokens_and_model_gradients(
-    config: Olmo2Config, tokenizer: TokenizersBackend, compiled_loss: bool
+    config: Olmo2Config, tokenizer: TokenizersBackend, compiled_loss: bool, z_loss_weight: float
 ) -> None:
     batch = LanceBatchCollator(tokenizer, "text").collate_fn([])
     assert batch["input_ids"].tolist() == [[tokenizer.pad_token_id]]
@@ -2332,6 +2362,7 @@ def test_dummy_batch_has_zero_loss_tokens_and_model_gradients(
     trainer = object.__new__(Trainer)
     trainer.runtime = DistributedRuntime(0, 0, 1, torch.device("cpu"))
     trainer.torch_compile = False
+    trainer.z_loss_weight = z_loss_weight
     calc_loss = trainer._calc_batch_loss
     if compiled_loss:
         # Full-graph capture rejects graph breaks in the dummy loss path.
@@ -2386,8 +2417,9 @@ def reference_epoch(
     batches: list[dict[str, torch.Tensor]],
     max_norm: float,
     model_dtype: torch.dtype,
+    z_loss_weight: float,
 ) -> list[tuple[float, float, float]]:
-    """Independent three-update loop: explicit LR values and gradient clipping math."""
+    """Independent three-update loop: explicit LR values, z-loss and gradient clipping math."""
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.01, betas=(0.8, 0.9))
     records = []
     for batch, factor in zip(batches, [1.0, 0.775, 0.325], strict=True):
@@ -2396,8 +2428,12 @@ def reference_epoch(
         # Match the trainer's forward precision, keeping loss and master weights in FP32.
         with torch.autocast("cpu", dtype=model_dtype):
             logits = model(batch)
-        loss = F.cross_entropy(logits.float()[valid], batch["labels"][valid])
-        loss.backward()
+        # Sum, then divide, in the trainer's order: a different order shifts BF16 gradients
+        # by an ulp, which Adam amplifies. The z-loss unit test checks the formula itself.
+        flat, targets, count = logits.float().flatten(0, 1), batch["labels"].flatten(), valid.sum()
+        loss = F.cross_entropy(flat, targets, ignore_index=-100, reduction="sum") / count
+        z_loss = torch.where(targets != -100, flat.logsumexp(-1).square(), 0).sum() / count
+        (loss + z_loss_weight * z_loss).backward()
         grads = []
         for parameter in model.parameters():
             assert parameter.grad is not None
@@ -2425,7 +2461,9 @@ def test_training_updates_and_token_weighted_logging(
     loader = DataLoader(trainer.dataset, batch_size=2, collate_fn=collator.collate_fn)
     batches = list(loader)
     reference = copy.deepcopy(trainer.model)
-    records = reference_epoch(reference, batches, trainer.max_norm, trainer.model_dtype)
+    records = reference_epoch(
+        reference, batches, trainer.max_norm, trainer.model_dtype, trainer.z_loss_weight
+    )
     trainer.model.eval()
     monkeypatch.setattr(trainer, "_get_training_dataloader", lambda: loader)
     trainer.train()

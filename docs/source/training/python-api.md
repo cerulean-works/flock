@@ -59,6 +59,7 @@ evaluation task names. With zero workers, set `dataloader_prefetch_factor=None`.
 | `torch_compile` | `False` | Compile the training model, the loss, gradient clipping with the optimizer step, and the evaluation model. See [Compile training](trainer#compile-training). |
 | `torch_compile_mode` | `"default"` | PyTorch mode: `"default"`, `"reduce-overhead"`, `"max-autotune"` or `"max-autotune-no-cudagraphs"`. Used when `torch_compile=True`. |
 | `max_norm` | `1.0` | Finite, nonnegative gradient clipping threshold; zero clips gradients to zero. |
+| `z_loss_weight` | `1e-5` | Finite, nonnegative weight on the z-loss, the mean squared log of the softmax normalizer over valid targets, which keeps output logits from drifting large. It is added to the optimized loss; logged losses stay cross-entropy. Zero disables it. |
 | `logging_steps` | `10` | Positive logging interval; also logs at the final update. |
 | `seed` | `42` | Training RNG and sampler seed; model initialization has its own seed. |
 

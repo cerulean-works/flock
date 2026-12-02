@@ -108,6 +108,11 @@ class TrainerConfig(PydanticBaseModel):
             `"max-autotune"` or `"max-autotune-no-cudagraphs"`.
         max_norm (`float`, *optional*, defaults to `1.0`):
             Finite, nonnegative gradient clipping threshold. Zero clips gradients to zero.
+        z_loss_weight (`float`, *optional*, defaults to `1e-5`):
+            Finite, nonnegative weight on the z-loss, the mean squared log of the softmax
+            normalizer over valid targets, which keeps output logits from drifting large.
+            It is added to the loss being optimized; the logged loss stays cross-entropy.
+            Zero disables it.
         logging_steps (`int`, *optional*, defaults to `10`):
             Positive logging interval. Also logs at the final update.
         seed (`int`, *optional*, defaults to `42`):
@@ -154,7 +159,10 @@ class TrainerConfig(PydanticBaseModel):
     torch_compile_mode: Literal[
         "default", "reduce-overhead", "max-autotune", "max-autotune-no-cudagraphs"
     ] = "default"
+
     max_norm: float = Field(default=1.0, ge=0, allow_inf_nan=False)
+    z_loss_weight: float = Field(default=10**-5, ge=0, allow_inf_nan=False)
+
     logging_steps: int = Field(default=10, gt=0)
     seed: int = 42
 
@@ -276,6 +284,7 @@ class Trainer:
 
         self.model_dtype = config.model_dtype
         self.max_norm = config.max_norm
+        self.z_loss_weight = config.z_loss_weight
         self.logging_steps = config.logging_steps
 
         self.total_steps = math.ceil(
@@ -435,22 +444,29 @@ class Trainer:
         Logits have shape `[batch, sequence, vocabulary]`; labels have shape
         `[batch, sequence]` and are already shifted. Ignore `-100` targets and
         clamp the denominator to one so an all-ignored batch has zero loss.
+        The backward loss adds the weighted z-loss; the reported losses are
+        cross-entropy alone.
         In DDP, gather metrics once and scale the local loss so averaged gradients
         match the global token mean. Without DDP, metrics remain scalar tensors.
         """
         # output is [B, T, V], labels is [B, T]
         num_tokens = (labels != -100).sum()
 
-        loss_sum = F.cross_entropy(
-            output.float().reshape(-1, output.shape[-1]),
-            labels.reshape(-1),
-            ignore_index=-100,
-            reduction="sum",
-        )
+        logits = output.float().reshape(-1, output.shape[-1])
+        targets = labels.reshape(-1)
+        loss_sum = F.cross_entropy(logits, targets, ignore_index=-100, reduction="sum")
 
         # Keep normalization on-device; an all-ignored batch has zero loss/gradient.
-        loss = loss_sum / num_tokens.clamp_min(1)
+        denominator = num_tokens.clamp_min(1)
+        loss = loss_sum / denominator
         losses, tokens = loss.detach(), num_tokens
+
+        if self.z_loss_weight > 0:
+            # PaLM's z-loss: push each valid target's log normalizer toward zero.
+            log_z = torch.logsumexp(logits, dim=-1)
+            z_loss_sum = torch.where(targets != -100, log_z.square(), 0).sum()
+            loss = loss + self.z_loss_weight * z_loss_sum / denominator
+
         if self.runtime.enabled:
             # FP64 preserves batch counts through 2**53; accumulate counts as int64.
             metrics = torch.stack((losses.double(), tokens.double()))

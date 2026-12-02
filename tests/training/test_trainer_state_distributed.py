@@ -52,6 +52,7 @@ def _check_distributed_metrics(rank: int, rendezvous: str, logging_steps: int) -
         trainer = object.__new__(Trainer)
         trainer.runtime = DistributedRuntime(rank, rank, 2, torch.device("cpu"))
         trainer.torch_compile = False
+        trainer.z_loss_weight = 0.0
         state = TrainerState()
         inputs = torch.linspace(-1, 2, 12).reshape(2, 3, 2)
         # Unequal counts, each rank empty in turn, and an entirely ignored batch.
@@ -250,7 +251,10 @@ def _check_distributed_step_budget(
                     rows = [{"text": "a b c"}] * min(4, dataset_size - reference_step * 4)
                     batch = collator.collate_fn(rows)
                     logits = reference(batch)
-                    F.cross_entropy(logits.reshape(-1, 32), batch["labels"].reshape(-1)).backward()
+                    valid = batch["labels"] != -100
+                    loss = F.cross_entropy(logits[valid], batch["labels"][valid])
+                    z_loss = logits[valid].logsumexp(-1).square().mean()
+                    (loss + trainer.z_loss_weight * z_loss).backward()
                     torch.nn.utils.clip_grad_norm_(reference.parameters(), trainer.max_norm)
                     for actual, expected in zip(
                         trainer.model.parameters(), reference.parameters(), strict=True
