@@ -123,6 +123,28 @@ dimensions, such as biases and normalization weights. The model must have
 at least one trainable parameter in each category. Each optimizer has its
 own base learning rate, and the same schedule multiplier applies to both.
 
+To decay embeddings at a different rate from everything else, set
+`embedding_weight_decay`. The weights of every `nn.Embedding` then get a
+parameter group of their own, with that coefficient. With Muon, the embeddings
+stay in Muon, so set it on `MuonConfig`. This example decays everything by
+`0.1` and the embeddings by `9`:
+
+```python
+optimizer_config = MuonConfig(
+    lr=0.02,
+    momentum=0.95,
+    weight_decay=0.1,
+    embedding_weight_decay=9.0,
+    companion_optimizer_config=AdamWConfig(lr=1e-3, betas=(0.95, 0.99), weight_decay=0.1),
+)
+```
+
+For AdamW alone, use
+`AdamWConfig(lr=1e-3, betas=(0.95, 0.99), weight_decay=0.1, embedding_weight_decay=9.0)`.
+A tied output projection shares the embedding weight, so it gets the
+embedding coefficient too. Training logs the embedding group's learning rate
+as `train/lr_muon_embedding` or `train/lr_adamw_embedding`.
+
 With the recipe's `model`, `tokenizer` and `dataset` already constructed, run:
 
 ```python

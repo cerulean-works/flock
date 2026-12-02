@@ -73,8 +73,11 @@ Optimizer configs and factories live in `training.core.optimizers.adamw` and
 `training.core.optimizers.muon`. In
 `training.core.optimizers.registry`, `OptimizerInterface` maps config types to
 optimizer factories. `register(config_type, factory)` registers or replaces a
-factory. `get_interface(config_type)` returns it. Each factory accepts the config
-and model parameters and returns an instance of a `torch.optim.Optimizer` subclass.
+factory. `get_interface(config_type)` returns it. Each factory accepts the config,
+the model parameters and an `embeddings` keyword, and returns an instance of a
+`torch.optim.Optimizer` subclass. The trainer passes the weights of every
+`nn.Embedding` module as `embeddings`, which configs with `embedding_weight_decay`
+group apart.
 After moving the model to its device, the trainer calls
 `OptimizerInterface.get_interface(type(config.optimizer_config))` and constructs
 the optimizer with the returned factory. Registration affects future optimizer construction.

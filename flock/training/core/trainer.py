@@ -61,7 +61,7 @@ class TrainerConfig(PydanticBaseModel):
             kept inside each document. Needs a varlen attention implementation such as
             `flash_attention_3`; models running `sdpa` must set it to `False`.
         optimizer_config (`OptimizerConfig`):
-            Optimizer settings. Only `AdamWConfig` is currently implemented.
+            Optimizer settings: `AdamWConfig`, or `MuonConfig` for Muon with a companion.
         lr_scheduler_config (`LRSchedulerConfig`): Learning-rate timeframes and interpolation.
         dataloader_prefetch_factor (`int`, *optional*, defaults to `4`):
             Positive batches prefetched per worker. Must be `None` with zero workers.
@@ -200,7 +200,6 @@ class Trainer:
             before constructing the trainer.
 
     Raises:
-        `NotImplementedError`: If the optimizer configuration selects Muon.
         `ValueError`: If the learning-rate schedule does not fit the planned updates,
             or `pack_sequences` is set for a model running SDPA attention.
 
@@ -278,8 +277,9 @@ class Trainer:
             # The schedule and the checkpoint check plan over the capped run.
             self.total_steps = min(self.total_steps, config.max_steps)
         optimizer_factory = OptimizerInterface.get_interface(type(config.optimizer_config))
+        embeddings = [m.weight for m in self.model.modules() if isinstance(m, torch.nn.Embedding)]
         self.optimizer: Optimizer = optimizer_factory(
-            config.optimizer_config, self.model.parameters()
+            config.optimizer_config, self.model.parameters(), embeddings=embeddings
         )
         self.lr_scheduler = StepLRScheduler(
             self.optimizer, config.lr_scheduler_config, self.total_steps
