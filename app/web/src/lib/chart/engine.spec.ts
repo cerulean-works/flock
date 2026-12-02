@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeDomain, type DomainOptions, type PlotSeries } from './engine.ts';
+import { computeDomain, drawBase, type DomainOptions, type PlotSeries } from './engine.ts';
 import { ema, Series } from './series.ts';
 
 function plot(steps: number[], values: number[], smoothing = 0): PlotSeries {
@@ -232,5 +232,57 @@ describe('computeDomain bands', () => {
 	it('leaves lines without a band as they were', () => {
 		const p = plot([0, 10, 20], [5, 6, 7]);
 		expect(computeDomain([{ ...p, band: undefined }], opts())).toEqual(computeDomain([p], opts()));
+	});
+});
+
+describe('drawBase envelopes (D248)', () => {
+	/** A canvas context that records the calls drawing makes. */
+	function recorder() {
+		const calls: string[] = [];
+		const ctx = new Proxy(
+			{},
+			{
+				get: (_, name: string) => (name in sink ? sink[name] : () => calls.push(name)),
+				set: () => true
+			}
+		) as CanvasRenderingContext2D;
+		const sink: Record<string, unknown> = {};
+		return { ctx, calls };
+	}
+	/** `n` points at 0 over steps 0..1000, each standing for rows from -1 to 5. */
+	function sampled(n: number): PlotSeries {
+		const x = Float64Array.from({ length: n }, (_, i) => (i * 1000) / (n - 1));
+		const y = new Float32Array(n);
+		const series = new Series(y, x, undefined, {
+			lo: y.map((v) => v - 1),
+			hi: y.map((v) => v + 5)
+		});
+		return { row: 0, color: '#000', series, values: series.y };
+	}
+	const draw = (p: PlotSeries, w: number) => {
+		const { ctx, calls } = recorder();
+		const d = computeDomain([p], opts());
+		drawBase({ ctx, w, h: 100, dpr: 1 }, [p], d, {
+			smoothing: false,
+			showOriginal: false,
+			zoomed: false,
+			lineWidth: 1.5
+		});
+		return calls;
+	};
+
+	it('shades the envelope of points spread out, and draws the line through the points alone', () => {
+		const calls = draw(sampled(50), 1000); // 20 px apart
+		expect(calls.filter((c) => c === 'fill')).toHaveLength(1);
+		// No whiskers: one moveTo and a lineTo per later point.
+		const stroke = calls.slice(calls.lastIndexOf('fill') + 1);
+		expect(stroke.filter((c) => c === 'lineTo')).toHaveLength(49);
+	});
+
+	it('strokes the envelope into the line where points crowd pixel columns', () => {
+		const calls = draw(sampled(2000), 500); // 4 points a pixel
+		expect(calls).not.toContain('fill');
+		// A flat line is one lineTo a column; each column's envelope adds a stroke down and back.
+		expect(calls.filter((c) => c === 'lineTo').length).toBeGreaterThan(3 * 450);
 	});
 });
