@@ -1,25 +1,37 @@
 """The `flock` command line."""
 
+import importlib
+
 import click
 
-from flock.cli.account import token, whoami
-from flock.cli.login import login, logout
-from flock.eval.cli import main as eval_cli
-from flock.hub.cli import models_group, s3_group
-from flock.hub.datasets.cli import datasets_group
+# Each command and the module:attribute that defines it. A command's module is imported only when
+# click asks for that command (to run it, or to list it in `flock --help`), so `flock models`
+# doesn't import `flock eval`'s torch and transformers, which take seconds.
+COMMANDS = {
+    "datasets": "flock.hub.datasets.cli:datasets_group",
+    "eval": "flock.eval.cli:main",
+    "login": "flock.cli.login:login",
+    "logout": "flock.cli.login:logout",
+    "models": "flock.hub.cli:models_group",
+    "s3": "flock.hub.cli:s3_group",
+    "token": "flock.cli.account:token",
+    "whoami": "flock.cli.account:whoami",
+}
 
 
-@click.group()
+class LazyGroup(click.Group):
+    """A group that imports each command in `COMMANDS` the first time click asks for it."""
+
+    def list_commands(self, ctx: click.Context) -> list[str]:
+        return sorted({*super().list_commands(ctx), *COMMANDS})
+
+    def get_command(self, ctx: click.Context, cmd_name: str) -> click.Command | None:
+        if cmd_name not in self.commands and cmd_name in COMMANDS:
+            module, _, attribute = COMMANDS[cmd_name].partition(":")
+            self.add_command(getattr(importlib.import_module(module), attribute), cmd_name)
+        return super().get_command(ctx, cmd_name)
+
+
+@click.group(cls=LazyGroup)
 def main() -> None:
     """Flock from the command line."""
-
-
-main.add_command(eval_cli, name="eval")
-
-main.add_command(login)
-main.add_command(logout)
-main.add_command(whoami)
-main.add_command(token)
-main.add_command(s3_group)
-main.add_command(models_group)
-main.add_command(datasets_group)

@@ -1,9 +1,16 @@
 """The `flock eval` command line."""
 
+# Only modules that import quickly are imported here: `flock` loads this module to list or run any
+# `flock eval` command. `flock.eval.run`, `flock.eval.model` and `flock.eval.tasks` import torch
+# and transformers, so the commands that need them import them, and `--task` and `--suite` read
+# their choices only when click checks a value or prints `flock eval run --help`.
+
+import functools
 import json
 import shlex
 import sys
 import unicodedata
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import get_args
 
@@ -11,12 +18,34 @@ import click
 
 from flock.eval import hub
 from flock.eval.compare import Comparison, compare
+from flock.eval.defaults import DEFAULT_BATCH_TOKENS, Dtype
 from flock.eval.diff import ItemDiff, diff
 from flock.eval.items import CELLS, ONE_RUN, Item, items
-from flock.eval.model import DEFAULT_BATCH_TOKENS, folder_digest
 from flock.eval.results import Results, read_results
-from flock.eval.run import Dtype, EvalConfig, evaluate
-from flock.eval.tasks import SUITES, TASKS
+
+
+class LazyChoice(click.Choice[str]):
+    """A `click.Choice` whose choices `load` gives the first time click reads them."""
+
+    def __init__(self, load: Callable[[], Iterable[str]]) -> None:
+        self._load = load
+        self.case_sensitive = True
+
+    @functools.cached_property
+    def choices(self) -> tuple[str, ...]:
+        return tuple(self._load())
+
+
+def _task_names() -> list[str]:
+    from flock.eval.tasks import TASKS
+
+    return sorted(TASKS)
+
+
+def _suite_names() -> list[str]:
+    from flock.eval.tasks import SUITES
+
+    return sorted(SUITES)
 
 
 @click.group()
@@ -37,14 +66,14 @@ def main() -> None:
     "--task",
     "tasks",
     multiple=True,
-    type=click.Choice(sorted(TASKS)),
+    type=LazyChoice(_task_names),
     help="Task to run; repeat for several.",
 )
 @click.option(
     "--suite",
     "suites",
     multiple=True,
-    type=click.Choice(sorted(SUITES)),
+    type=LazyChoice(_suite_names),
     help="Suite to run and score; repeat for several. Each task runs once.",
 )
 @click.option(
@@ -107,6 +136,8 @@ def run(
     verbose: bool,
 ) -> None:
     """Score a model on tasks and suites and write results.json."""
+    from flock.eval.run import EvalConfig, evaluate
+
     try:
         config = EvalConfig(
             model=model,
@@ -133,6 +164,8 @@ def run(
 @click.argument("folder", type=click.Path(exists=True, file_okay=False, path_type=Path))
 def digest_command(folder: Path) -> None:
     """Print the model id that scores a local folder: local:FOLDER@DIGEST, where the digest names every file in it."""
+    from flock.eval.model import folder_digest
+
     try:
         click.echo(f"local:{folder}@{folder_digest(folder)}")
     # A folder the digest refuses, or one it can't read.
