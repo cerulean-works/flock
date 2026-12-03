@@ -115,6 +115,9 @@ def test_deepmind_math_parses_only_plain_math() -> None:
         "x**(1/y)",
         "2**1e999",
         "abs(5)",
+        "N(1, 9)",
+        "sqrt(4, 2)",
+        "0x" + "f" * 4000,
     ):
         assert deepmind_math_grade(" " + text, ("5",)).score == 0
     assert deepmind_math_grade(" (x + 1)**2", ("x**2 + 2*x + 1",)).score == 1

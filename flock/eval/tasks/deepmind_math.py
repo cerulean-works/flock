@@ -56,14 +56,23 @@ def equal_by_sympy(answer: str, prediction: str) -> bool:
     for node in ast.walk(tree):
         if not isinstance(node, (*plain, *plain_ops)):
             return False
-        # Names of one letter and `sqrt`, read off the tree, so `1e3` is a number.
+        # Names of one letter and `sqrt`, read off the tree, so `1e3` is a number. The only call
+        # is `sqrt` of one argument: a letter may name a sympy function, as `N` does.
         if isinstance(node, ast.Name) and len(node.id) > 1 and node.id != "sqrt":
+            return False
+        if isinstance(node, ast.Call) and (
+            not isinstance(node.func, ast.Name)
+            or node.func.id != "sqrt"
+            or len(node.args) != 1
+            or node.keywords
+        ):
             return False
         # Integers of up to 100 digits and finite decimals only: `2j` is complex and `1e999`
         # infinite to Python.
         if isinstance(node, ast.Constant):
             value = node.value
-            if type(value) is int and len(str(value)) > 100:
+            # Compared as a number: a long hexadecimal literal has no decimal text.
+            if type(value) is int and abs(value) >= 10**100:
                 return False
             if type(value) is not int and (type(value) is not float or not math.isfinite(value)):
                 return False
