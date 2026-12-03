@@ -17,11 +17,15 @@ _CHILD = """
 import builtins, faulthandler, importlib, io, os, shutil, signal, subprocess, sys
 
 nonce, timeout = sys.argv[1], float(sys.argv[2])
-program = sys.stdin.read()
+program = sys.stdin.buffer.read().decode()
 for name in ("numpy", "pandas"):
     if name in program:
         importlib.import_module(name)
 out = os.fdopen(os.dup(1), "w")
+# What the program writes, even to the descriptors themselves, never reaches the parent.
+null = os.open(os.devnull, os.O_WRONLY)
+os.dup2(null, 1)
+os.dup2(null, 2)
 
 class WriteOnly(io.StringIO):
     def read(self, *args, **kwargs):
@@ -80,11 +84,10 @@ def passes(program: str, timeout: float = 3.0) -> bool:
         try:
             child = subprocess.run(
                 [sys.executable, "-I", "-c", _CHILD, nonce, str(timeout)],
-                input=program,
+                input=program.encode(),
                 capture_output=True,
                 # A failing program exits non-zero; only the nonce says it passed.
                 check=False,
-                text=True,
                 cwd=directory,
                 env={"OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"},
                 # The interpreter's start and the program's imports come on top of `timeout`.
@@ -92,4 +95,5 @@ def passes(program: str, timeout: float = 3.0) -> bool:
             )
         except subprocess.TimeoutExpired:
             return False
-    return child.stdout == nonce
+    # Bytes, as a program may write anything to its own file descriptors.
+    return child.stdout == nonce.encode()

@@ -3,8 +3,8 @@ import dataclasses
 import pytest
 
 from flock.eval.execution import passes
-from flock.eval.run import score_suites
-from flock.eval.tasks import SUITES, Suite
+from flock.eval.run import EvalConfig, evaluate, score_suites
+from flock.eval.tasks import SUITES, TASKS, GenerativeTask, Suite
 from flock.eval.tasks.bbh import BBH_TASKS, bbh_doc, bbh_grade
 from flock.eval.tasks.deepmind_math import deepmind_math_doc, deepmind_math_grade
 from flock.eval.tasks.lbpp import lbpp_doc
@@ -22,6 +22,8 @@ def test_a_program_passes_only_by_running_its_tests_to_the_end() -> None:
     assert not passes("import os\nos._exit(0)")
     assert not passes("import sys\nsys.exit(0)")
     assert not passes("while True:\n    pass", timeout=0.5)
+    # What a program writes to its descriptors needn't be text.
+    assert passes("import os\nos.write(1, b'\\xff')\nos.write(2, b'\\xfe')")
 
 
 def test_a_program_runs_with_no_environment_and_destructive_calls_disabled() -> None:
@@ -80,6 +82,8 @@ def test_deepmind_math_strips_the_byte_wrapping_and_grades_by_value() -> None:
     assert right("Therefore, the final answer is 7. I hope it is correct.", "7")
     assert not right(" 6", "5")
     assert not right(" x + 1", "y + 1")
+    # OLMES strips `<|eot_id|>` as a pattern, which removes any `<` or `>`; kept as there.
+    assert right(" >5", "5")
 
 
 def test_deepmind_math_parses_only_plain_math() -> None:
@@ -87,6 +91,10 @@ def test_deepmind_math_parses_only_plain_math() -> None:
     for text in ("__import__('os')", "exec(1)", "ｅｘｅｃ(1)", "x.func", "chr(53)"):
         assert deepmind_math_grade(" " + text, ("5",)).score == 0
     assert deepmind_math_grade(" 2*sqrt(2)", ("sqrt(8)",)).score == 1
+    # A power of a power, or one too large to compute, is wrong unevaluated.
+    for text in ("9**9**9", "(2**99)**99", "10**10000000"):
+        assert deepmind_math_grade(" " + text, ("5",)).score == 0
+    assert deepmind_math_grade(" (x + 1)**2", ("x**2 + 2*x + 1",)).score == 1
 
 
 def test_lbpp_shows_one_test_and_runs_the_rest_after_the_setup() -> None:
@@ -159,3 +167,19 @@ def test_the_held_out_suite_groups_the_four_and_has_no_score() -> None:
     ]
     assert len(heldout.tasks) == 27 + 14 + 56 + 1
     assert all(SUITES[name].micro for name in ("heldout:bbh", "heldout:mmlu_pro"))
+
+
+def test_a_run_scores_a_task_that_runs_code_only_when_asked() -> None:
+    # Refused before any model loads, whichever name reaches the task.
+    for config in (
+        EvalConfig(model="none@0", suites=("heldout",)),
+        EvalConfig(model="none@0", tasks=("lbpp",)),
+    ):
+        with pytest.raises(ValueError, match="run_code"):
+            evaluate(config)
+    assert TASKS["lbpp"].runs_code
+    assert not any(
+        task.runs_code
+        for task in TASKS.values()
+        if isinstance(task, GenerativeTask) and task.name != "lbpp"
+    )

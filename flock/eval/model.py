@@ -830,6 +830,8 @@ class ScoringModel:
         # `max_ctx_len`. Where that leaves none, as LBPP's 4,096 tokens on a 4,096-token model,
         # they stay whole (but for one token to write) and each row ends at `max_length`, as OLMES
         # with `truncate_context` false lowers `max_gen_toks` instead.
+        if self.max_length < 2:
+            raise ValueError(f"{self.name}: a model of one position has no room to write")
         room = self.max_length - sampling.max_new_tokens
         if room < 1:
             room = self.max_length - 1
@@ -858,19 +860,25 @@ class ScoringModel:
                 ]
             )
 
+        # A batch holds rows of one cap, so it pads to its longest context plus that cap and no
+        # row writes past its own. Every cap is `max_new_tokens` unless rows end at `max_length`,
+        # where rows of one context length share a cap.
         lengths = [len(ids) + cap for ids, cap in zip(kept, caps, strict=True)]
-        order = sorted(range(len(kept)), key=lambda i: -lengths[i])
         written: list[list[int]] = [[] for _ in kept]
         backend = self.sdpa_backend
         pin = sdpa_kernel(getattr(SDPBackend, backend)) if backend else nullcontext()
         with _eval_mode(self.model), pin:
-            for batch in self._batches(order, lengths):
-                batch_draws = draws[batch] if draws is not None else None
-                steps = max(caps[i] for i in batch)
-                rows = self._decode([kept[i] for i in batch], sampling, steps, batch_draws, end_ids)
-                # A row with a longer context than others in its batch may write past its cap.
-                for i, row in zip(batch, rows, strict=True):
-                    written[i] = row[: caps[i]]
+            for cap in sorted(set(caps)):
+                order = sorted(
+                    (i for i in range(len(kept)) if caps[i] == cap), key=lambda i: -lengths[i]
+                )
+                for batch in self._batches(order, lengths):
+                    batch_draws = draws[batch] if draws is not None else None
+                    rows = self._decode(
+                        [kept[i] for i in batch], sampling, cap, batch_draws, end_ids
+                    )
+                    for i, row in zip(batch, rows, strict=True):
+                        written[i] = row
 
         generations = []
         for ids, kept_ids, row in zip(contexts, kept, written, strict=True):
@@ -981,9 +989,7 @@ class ScoringModel:
                 raise TypeError(f"{self.name} returns no key-value cache to decode with")
             step_ids = next_ids[:, None]
             mask = torch.cat([mask, mask.new_ones(len(contexts), 1)], dim=-1)
-            # A row past its cap writes tokens `generate` drops; held at the last position the
-            # model has, they stay valid for a model with learned positions.
-            positions = (positions[:, -1:] + 1).clamp(max=self.max_length - 1)
+            positions = positions[:, -1:] + 1
 
         return written[:, :done].tolist()
 

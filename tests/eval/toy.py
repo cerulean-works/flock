@@ -261,6 +261,7 @@ PROMPT_PATHS = (
         sampling=Sampling(max_new_tokens=6, stops=("\n",), temperature=0.8, top_p=0.9),
         samples=2,
         grade=lbpp_grade,
+        runs_code=True,
     ),
     # Each row made two, then 3 of the 4 drawn by OLMES's `Random(1234)`, as CoQA's turns are.
     dataclasses.replace(TASK, name="toy:expand_sample", expand=two_asks, sample=3),

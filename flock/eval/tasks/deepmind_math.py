@@ -1,5 +1,6 @@
 """DeepMind Mathematics (Saxton et al. 2019, 1904.01557): 56 kinds of school math question, from arithmetic to calculus, scored on the answer the model writes."""
 
+import ast
 import random
 import re
 import signal
@@ -30,13 +31,43 @@ def equal_by_sympy(answer: str, prediction: str) -> bool:
     """
     Whether sympy finds two answers equal, as OLMES's `check_equal` decides: both parse as Python expressions, and where both are expressions they have the same symbols, agree at one random point and sympy's `equals` holds, or else they are equal as parsed. `False` if anything fails or takes over 5 seconds.
 
-    sympy's `parse_expr` evaluates its input as Python, so a prediction is parsed only if it is plainly math: digits, operators, brackets, commas, spaces, names of one letter and `sqrt`. OLMES parses whatever the model wrote.
+    sympy's `parse_expr` evaluates its input as Python, so a prediction is parsed only if it is plainly math: digits, operators, brackets, commas, spaces, names of one letter and `sqrt`, with no power of a power, no integer over 100 digits, and powers whose integers stay small enough to compute in memory. OLMES parses whatever the model wrote.
     """
     # ASCII only: Python reads some other letters as ASCII ones, so a full-width `ｅｘｅｃ` is `exec`.
     names = re.findall(r"[A-Za-z]\w*", prediction)
     if re.search(r"[^0-9A-Za-z \t\n+\-*/().,]", prediction) or any(
         len(name) > 1 and name != "sqrt" for name in names
     ):
+        return False
+    # Parsed without evaluating it first: a power such as `9**9**9` would take all memory, and the
+    # alarm can't stop integer arithmetic. Each power costs about its exponent times its base's
+    # digits; the references' largest is `x**26970`.
+    try:
+        tree = ast.parse(prediction.strip(), mode="eval")
+    except SyntaxError:
+        return False
+    plain = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Constant, ast.Name, ast.Call, ast.Tuple)
+    plain_ops = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.USub, ast.UAdd, ast.Load)
+    digits = 0
+    for node in ast.walk(tree):
+        if not isinstance(node, (*plain, *plain_ops)):
+            return False
+        if isinstance(node, ast.Constant) and len(str(node.value)) > 100:
+            return False
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
+            inner = [*ast.walk(node.left), *ast.walk(node.right)]
+            if any(isinstance(n, ast.BinOp) and isinstance(n.op, ast.Pow) for n in inner):
+                return False
+            exponent = max(
+                (abs(int(n.value)) for n in ast.walk(node.right) if isinstance(n, ast.Constant)),
+                default=0,
+            )
+            base = max(
+                (len(str(n.value)) for n in ast.walk(node.left) if isinstance(n, ast.Constant)),
+                default=1,
+            )
+            digits += exponent * base
+    if digits > 1_000_000:
         return False
 
     def give_up(signum: int, frame: object) -> None:
@@ -80,6 +111,7 @@ def deepmind_math_grade(text: str, references: tuple[str, ...]) -> Grade:
     # OLMES's `clean_prediction`: no sign-off, no special tokens, no trailing period, and no
     # delimiters around the whole answer.
     answer = re.sub(r"\s*\.?\s*I hope it is correct.*", "", answer)
+    # As patterns, as there: `|` in `<|eot_id|>` makes it remove every `<` and `>`.
     for token in "<end_of_turn>", "<|eot_id|>", "<s>", "</s>":
         answer = re.sub(token, "", answer).strip()
     answer = re.sub(r"\.\s*$", "", answer).strip()

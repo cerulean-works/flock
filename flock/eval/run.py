@@ -85,6 +85,8 @@ class EvalConfig:
             Registry names of the suites to run. Their tasks run after `tasks`, each task once, and each suite and the suites it holds are scored.
         add_bos (`bool`, *optional*, defaults to `False`):
             Passed to [`~eval.model.ScoringModel`]. Set it for Gemma models, as OLMES does.
+        run_code (`bool`, *optional*, defaults to `False`):
+            Score tasks that run the model's continuations as programs (`runs_code`, such as `lbpp`). Their guard is not a sandbox: the programs run as the evaluating user, so set it only where that user's files and network access can be risked. Without it, a run with such a task fails before the model loads.
         tokens (`bool`, *optional*, defaults to `True`):
             With `out`, write each multiple-choice task's per-token values beside its predictions, as `predictions/<task>.tokens.parquet`: each choice's tokens with their values (see [Per-token values](results#per-token-values)).
 
@@ -103,6 +105,7 @@ class EvalConfig:
     command: str | None = None
     suites: tuple[str, ...] = ()
     add_bos: bool = False
+    run_code: bool = False
     tokens: bool = True
 
     def __post_init__(self) -> None:
@@ -128,7 +131,7 @@ def evaluate(config: EvalConfig) -> Results:
 
     Raises:
         `KeyError`: if a task or suite name isn't in its registry.
-        `ValueError`: if two different tasks, or two different suites, to run share a name, a task and a suite share a name, a task is named `suites`, a perplexity task's window is above the model's `max_length`, or a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`].
+        `ValueError`: if a task runs code and `config.run_code` isn't set, two different tasks, or two different suites, to run share a name, a task and a suite share a name, a task is named `suites`, a perplexity task's window is above the model's `max_length`, or a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`].
         `TypeError`: if a generative task is run on a Flock model, which can't generate.
         `FileExistsError`: if `config.out` exists and isn't an empty directory.
         `FileNotFoundError`, `OSError`: if `FLOCK_EVAL_HUB` is set and a dataset a task reads isn't staged there, or can't be read there (see `hub.check_staged`).
@@ -156,6 +159,13 @@ def evaluate(config: EvalConfig) -> Results:
     clashes = sorted({task.name for task in tasks} & {suite.name for suite in held})
     if clashes:
         raise ValueError(f"a task and a suite share the names {clashes}")
+
+    # Running model-written programs is never implied by a suite's name, so it fails here.
+    runs_code = [task.name for task in tasks if isinstance(task, GenerativeTask) and task.runs_code]
+    if runs_code and not config.run_code:
+        raise ValueError(
+            f"{runs_code} run the model's programs; pass run_code (`--run-code`) to allow it"
+        )
 
     # Every staged copy the run reads is checked before the model loads, so a missing one costs
     # no GPU time and no tasks scored for nothing.

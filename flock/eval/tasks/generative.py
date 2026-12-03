@@ -43,6 +43,8 @@ class GenerativeTask(MultipleChoiceTask):
             Continuations per doc, OLMES's `repeats`.
         grade (`Callable[[str, tuple[str, ...]], Grade]`):
             Scores a continuation against a doc's reference answers, in the form `to_doc` writes them. Like `to_doc`, it isn't in the task hash, as no metric's code is.
+        runs_code (`bool`, *optional*, defaults to `False`):
+            Whether `grade` runs the model's continuation as a program, as a code benchmark's does. A run scores such a task only when asked to with [`~eval.run.EvalConfig`]'s `run_code`. Not in the task hash: it changes no request.
 
     Raises:
         `ValueError`: if `samples` is below 1, or above 1 with greedy decoding, which writes the same continuation each time, `primary_metric` isn't `pass_at_1` or `f1`, or as [`MultipleChoiceTask`].
@@ -53,6 +55,7 @@ class GenerativeTask(MultipleChoiceTask):
     sampling: Sampling = dataclasses.field(kw_only=True)
     samples: int = dataclasses.field(kw_only=True)
     grade: Callable[[str, tuple[str, ...]], Grade] = dataclasses.field(kw_only=True)
+    runs_code: bool = dataclasses.field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         if self.samples < 1:

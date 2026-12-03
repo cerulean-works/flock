@@ -59,6 +59,7 @@ LBPP = GenerativeTask(
     ),
     samples=32,
     grade=lbpp_grade,
+    runs_code=True,
     row_fields=RowFields(subject="title"),
 )
 LBPP_SUITE = Suite("heldout:lbpp", (LBPP,))
