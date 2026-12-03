@@ -113,9 +113,12 @@ def test_deepmind_math_parses_only_plain_math() -> None:
         "9" * 400,
         "2**(9/(1/9))",
         "x**(1/y)",
+        "2**1e999",
+        "abs(5)",
     ):
         assert deepmind_math_grade(" " + text, ("5",)).score == 0
     assert deepmind_math_grade(" (x + 1)**2", ("x**2 + 2*x + 1",)).score == 1
+    assert deepmind_math_grade(" 1e3", ("1000",)).score == 1
 
 
 def test_lbpp_shows_one_test_and_runs_the_rest_after_the_setup() -> None:

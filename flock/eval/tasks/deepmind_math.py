@@ -37,10 +37,7 @@ def equal_by_sympy(answer: str, prediction: str) -> bool:
     sympy's `parse_expr` evaluates its input as Python, so a prediction is parsed only if it is plainly math: digits, operators, brackets, commas, spaces, names of one letter and `sqrt`, with no power of a power, no integer over 100 digits, and powers whose integers stay small enough to compute in memory. OLMES parses whatever the model wrote.
     """
     # ASCII only: Python reads some other letters as ASCII ones, so a full-width `ｅｘｅｃ` is `exec`.
-    names = re.findall(r"[A-Za-z]\w*", prediction)
-    if re.search(r"[^0-9A-Za-z \t\n+\-*/().,]", prediction) or any(
-        len(name) > 1 and name != "sqrt" for name in names
-    ):
+    if re.search(r"[^0-9A-Za-z \t\n+\-*/().,]", prediction):
         return False
     # Parsed without evaluating it first: a power such as `9**9**9` would take all memory, and the
     # alarm can't stop integer arithmetic. Each power costs about its exponent times its base's
@@ -58,6 +55,9 @@ def equal_by_sympy(answer: str, prediction: str) -> bool:
     digits = 0
     for node in ast.walk(tree):
         if not isinstance(node, (*plain, *plain_ops)):
+            return False
+        # Names of one letter and `sqrt`, read off the tree, so `1e3` is a number.
+        if isinstance(node, ast.Name) and len(node.id) > 1 and node.id != "sqrt":
             return False
         # Integers of up to 100 digits and finite decimals only: `2j` is complex and `1e999`
         # infinite to Python.
@@ -88,8 +88,9 @@ def equal_by_sympy(answer: str, prediction: str) -> bool:
                 exponent = exponent.left
             if isinstance(exponent, ast.UnaryOp):
                 exponent = exponent.operand
-            if isinstance(exponent, ast.Constant) and isinstance(exponent.value, (int, float)):
-                power = abs(int(exponent.value))
+            value = exponent.value if isinstance(exponent, ast.Constant) else None
+            if type(value) is int or (type(value) is float and math.isfinite(value)):
+                power = abs(int(value))
             elif isinstance(exponent, ast.Name):
                 power = 0
             else:
