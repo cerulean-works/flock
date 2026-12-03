@@ -16,7 +16,7 @@ A score describes both the model and the evaluation setup. Changing prompts, dat
 
 To compare English base models with one number, run `base_easy:qa_rc`: the question answering of OLMo 3's Base Easy, as far as it exists here. [Tasks](tasks#suites) lists every suite.
 
-Suite names say how they score. An `rc` suite scores each answer choice's text after the question, and the model's pick is the most likely choice. Its score is an accuracy, so higher is better. A `bpb` suite scores only the gold answer or solution, by its [bits per byte](metrics), so lower is better. No task generates text, so a benchmark whose answer must be written out, such as math word problems or code, exists only as `bpb`.
+Suite names say how they score. An `rc` suite averages each member's accuracy, so higher is better. A member scores each answer choice's text after the question, and its pick is the choice that ranks first under the task's primary metric, such as `acc_per_char` (see [Metrics](metrics) for each ranking). `lambada` instead checks whether the last word is the model's greedy prediction. A `bpb` suite averages the [bits per byte](metrics) of each gold answer or solution, so lower is better. Its tasks are the same as the `rc` suite's, so it runs the same forward passes and its results hold the accuracies too. No task generates text, so a benchmark whose answer must be written out, such as math word problems or code, exists only as `bpb`.
 
 ### What `base_easy:qa_rc` holds
 
@@ -70,7 +70,7 @@ from flock.eval.tasks import SUITES
 validation_tasks = [task.name for task in SUITES["base_easy:qa_rc"].tasks]
 ```
 
-The same list also logs `eval/suites/mmlu`, `eval/suites/basic_skills` and the `bpb` suites over those tasks (`base_easy:qa_bpb`, `mmlu:bpb` and `basic_skills:bpb`), since each task is scored once and reports every metric. In-loop scores cover a document prefix and use the training's autocast, so compare them only with in-loop scores at the same settings. [Validate during training](../training/trainer#validate-during-training) has the details.
+The same list also logs `eval/suites/mmlu`, `eval/suites/basic_skills` and the `bpb` suites over those tasks (`base_easy:qa_bpb`, `mmlu:bpb` and `basic_skills:bpb`), since each task is scored once and reports every metric. In-loop scores use the training's autocast, and cover only each task's first docs when `validation_limit` is set. Compare two scores only when their task hashes, precision and batching match. [Validate during training](../training/trainer#validate-during-training) has the details.
 
 ### What it costs
 
