@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import signal
 import subprocess
 from typing import TYPE_CHECKING
@@ -288,6 +289,56 @@ def test_resume_continues_history_and_summary(
     assert series["loss"]["y"] == [10.0 - i for i in range(10)]
     assert series["only_first"]["x"] == [0, 1, 2, 3, 4]
     assert series["only_second"]["x"] == [5, 6, 7, 8, 9]
+
+
+def test_resume_from_rewinds_history_and_keeps_console_output(
+    flock: FlockServer, api: Client, wandb_client: WandbClient
+) -> None:
+    script = """
+        import sys
+        session = sys.argv[1]
+        if session == "first":
+            run = wandb.init(project="rewind", id="rewinder", settings=SETTINGS)
+            rows = range(10)
+        else:
+            run = wandb.init(project="rewind", resume_from="rewinder?_step=4", settings=SETTINGS)
+            rows = range(5, 8)
+        for step in rows:
+            print(f"{session} {step}")
+            run.log({"loss": step + (100.0 if session == "second" else 0.0)})
+        if session == "first":
+            run.log({"only_first": 1.0})
+        run.finish()
+    """
+    wandb_client.run(script, "first")
+    wandb_client.run(script, "second")
+
+    series = api.run_history("rewind", "rewinder")
+    # Rows past step 4 were dropped; the second session logged steps 5 to 7 again.
+    assert series["loss"]["x"] == [0, 1, 2, 3, 4, 5, 6, 7]
+    assert series["loss"]["y"] == [0.0, 1.0, 2.0, 3.0, 4.0, 105.0, 106.0, 107.0]
+    row = api.only_run("rewind")
+    assert row["state"] == "finished"
+    assert row["summary._step"] == 7
+    assert "summary.only_first" not in row  # the rewound client's summary replaces it
+    # Both sessions' console output is kept, in order.
+    logs = api.get("/api/v1/projects/flock/rewind/runs/rewinder/logs").json()
+    printed = [
+        found.group(0)
+        for line in logs["lines"]
+        if (found := re.search(r"(first|second) \d+$", line["text"]))
+    ]
+    assert printed == [f"first {i}" for i in range(10)] + [f"second {i}" for i in range(5, 8)]
+
+
+def test_resume_from_an_unknown_run_fails(flock: FlockServer, wandb_client: WandbClient) -> None:
+    proc = wandb_client.run(
+        """
+        wandb.init(project="rewind", resume_from="doesnotexist?_step=3", settings=SETTINGS)
+        """,
+        check=False,
+    )
+    assert proc.returncode != 0
 
 
 def test_resume_must_fails_for_unknown_run(flock: FlockServer, wandb_client: WandbClient) -> None:

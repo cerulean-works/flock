@@ -98,6 +98,12 @@ A crashed run isn't final. If its client sends data again, for example after a n
 
 A resumed run keeps its config and summary, and its history continues after the last stored line. Members can resume only runs they own; organization admins can resume any run in their organization.
 
+### Rewind a run
+
+`wandb.init(resume_from="<run id>?_step=<step>")` continues a run from an earlier point in its history, such as a checkpoint saved before a crash. Flock drops every history row logged after `_step=<step>`, and the client logs from `<step> + 1` on. Only `_step` can name the point, as in wandb. The run keeps its config, console output and system metrics, and new console lines and system metrics follow the stored ones. Its summary is what the client sends next, so keys it doesn't log again are dropped from it. Rewinding a run that doesn't exist fails, and the same ownership rules as resuming apply.
+
+Charts open while a run is rewound keep the dropped points until the page is reloaded.
+
 A moved or deleted run no longer exists at its old path. Resuming there with `allow` starts a new run, while `must` fails. See [Resume a run](log-runs#resume-or-sync-a-run) for the procedure and [Run mutation rules](run-management) for deleted-run handling.
 
 ## Offline runs

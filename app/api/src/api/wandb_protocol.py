@@ -46,6 +46,7 @@ class GraphQL:
         "Viewer": "viewer",
         "UpsertBucket": "upsert_bucket",
         "RunResumeStatus": "run_resume_status",
+        "RewindRun": "rewind_run",
         "CreateRunFiles": "create_run_files",
         "RunState": "run_state",
     }
@@ -67,6 +68,7 @@ class GraphQL:
     ROOT_FIELDS = (
         ("upsertBucket", "UpsertBucket"),
         ("createRunFiles", "CreateRunFiles"),
+        ("rewindRun", "RewindRun"),
         ("markRunFilesUploaded", "MarkRunFilesUploaded"),
         ("viewer", "Viewer"),
         ("serverInfo", "ServerFeaturesQuery"),
@@ -225,13 +227,17 @@ class GraphQL:
 
     async def run_resume_status(self, variables: dict) -> dict:
         store = self.store
-        entity = (await self.org(variables.get("entity")))[0].name
+        org, role = await self.org(variables.get("entity"))
+        entity = org.name
         project_name = variables.get("project") or DEFAULT_PROJECT
         project = await store.project(entity, project_name)
         if project is None:
             return {"model": None}
         run = await store.project_run(project, variables.get("name") or "")
         bucket = None
+        if run is not None and (role == "admin" or run.owner == self.user.pk):
+            # The client goes on from the stored line counts, not after a rewind's.
+            await store.resuming(run)
         if run is not None:
             config = await store.read_config(run)
             wandb_config = config.get("_wandb", {})
@@ -259,6 +265,48 @@ class GraphQL:
                 "name": project_name,
                 "entity": {"id": encode_id("Entity", entity), "name": entity},
                 "bucket": bucket,
+            }
+        }
+
+    async def rewind_run(self, variables: dict) -> dict:
+        """Rewind a run to a history row, for ``wandb.init(resume_from=...)``. Only
+        ``_step`` names a row, as in wandb's SDK; a run that doesn't exist answers null, which
+        the SDK reports as not found."""
+        if variables.get("metricName") != "_step":
+            raise GraphQLError("runs can only be rewound to a _step")
+        step = variables.get("metricValue")
+        if not isinstance(step, (int, float)) or isinstance(step, bool):
+            raise GraphQLError("metricValue must be a number")
+        org, role = await self.org(variables.get("entity"))
+        try:
+            run = await self.store.rewind_run(
+                org.name,
+                variables.get("project") or DEFAULT_PROJECT,
+                variables.get("runName") or "",
+                float(step),
+                owner=self.user.pk,
+                admin=role == "admin",
+            )
+        except Forbidden as exc:
+            raise GraphQLError(str(exc)) from exc
+        if run is None:
+            return {"rewindRun": None}
+        return {
+            "rewindRun": {
+                "rewoundRun": {
+                    "id": run.graphql_id,
+                    "name": run.name,
+                    "displayName": run.display_name,
+                    "description": run.description,
+                    "config": orjson.dumps(await self.store.read_config(run)).decode(),
+                    "sweepName": run.sweep,
+                    "historyLineCount": run.history_line_count,
+                    "project": {
+                        "id": encode_id("Project", "v1", run.project.name, run.entity),
+                        "name": run.project.name,
+                        "entity": {"id": encode_id("Entity", run.entity), "name": run.entity},
+                    },
+                }
             }
         }
 

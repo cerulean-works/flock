@@ -347,7 +347,7 @@ class Store:
                coalesce(r.gpu_type_override, r.gpu_type),
                coalesce(r.gpu_count_override, r.gpu_count),
                (SELECT coalesce(sum(seconds), 0) FROM gpu_usage u WHERE u.run_pk = r.pk),
-               r.owner_pk, r.pk, r.project_pk, p.org_pk
+               r.owner_pk, r.pk, r.project_pk, p.org_pk, r.events_base, r.log_base
         FROM runs r
         JOIN projects p ON p.pk = r.project_pk AND p.deleted_at IS NULL
         JOIN orgs o ON o.pk = p.org_pk AND o.deleted_at IS NULL
@@ -1149,9 +1149,13 @@ class Store:
                     return
                 raise NotFound(f"run {entity}/{project_name}/{name} not found")
             old_state, old_exitcode, old_updated, old_heartbeat, *counts = locked[:7]
-            gpu_type, gpu_count, runtime, run_owner, pk, project_pk, org_pk = locked[7:]
+            gpu_type, gpu_count, runtime, run_owner, pk, project_pk, org_pk = locked[7:14]
+            events_base, log_base = locked[14:]
             self._check_owner(f"{entity}/{project_name}/{name}", run_owner, owner, admin)
             old_history, old_events, old_logs = counts
+            # A client that rewound the run numbers these from 0 again (see rewind_run).
+            e_off += events_base
+            o_off += log_base
             history_count = max(old_history, h_off + len(h_lines))
             events_count = max(old_events, e_off + len(e_lines))
             log_count = max(old_logs, o_off + len(o_lines))
@@ -1293,6 +1297,141 @@ class Store:
             await live.publish(conn, messages)
         if state not in ACTIVE_STATES and old_state in ACTIVE_STATES:
             self._work_wanted.set()  # compact its chunks
+
+    async def rewind_run(
+        self,
+        entity: str,
+        project_name: str,
+        name: str,
+        step: float,
+        owner: int | None = None,
+        admin: bool = True,
+    ) -> Run | None:
+        """Rewind a run to its history row ``step`` (wandb's ``resume_from``): drop the
+        history lines logged after it, which the client logs again. None if there's no such run.
+
+        Line numbers aren't reused: the client goes on after the run's line count, one past it
+        if lines were dropped, so samples kept at a line count (D245, D246) never match the
+        rewound curves. Curves are plotted against ``_step``, so the gap doesn't show. The
+        client numbers its system metric and console lines from 0 again; they go after those
+        stored, until a client resumes the run from its line counts.
+        """
+        async with self._writers, self.db.pool.acquire() as conn, conn.transaction():
+            locked = await conn.fetchrow(self.LOCK_NAMED_RUN, entity, project_name, name)
+            if locked is None:
+                return None
+            lines, events, logs = locked[4:7]
+            run_owner, pk, project_pk = locked[10:13]
+            self._check_owner(f"{entity}/{project_name}/{name}", run_owner, owner, admin)
+            cut = await self._rewind_line(conn, pk, step)
+            if cut is not None:
+                lines += 1
+                await self._drop_history(conn, pk, cut)
+            await conn.execute(
+                "UPDATE runs SET history_line_count = $2, events_base = $3, log_base = $4 "
+                "WHERE pk = $1",
+                pk,
+                lines,
+                events,
+                logs,
+            )
+            data = {"run": name, "state": locked[0], "lines": lines, "updated_at": locked[2]}
+            await live.publish(conn, [live.event_message(project_pk, name, "run", data)])
+        return await self.get_run(entity, project_name, name)
+
+    async def _rewind_line(self, conn: asyncpg.Connection, pk: int, step: float) -> int | None:
+        """The first history line logged after row ``step``, from the run's ``_step`` series
+        (raw lines may hold NaN, which PostgreSQL's JSON refuses); None when there's none."""
+        if self.point_storage:
+            return await conn.fetchval(
+                "SELECT min(p.line) FROM metric_points p JOIN run_metrics m "
+                "ON m.series_id = p.series_id WHERE m.run_pk = $1 AND m.stream = 'history' "
+                "AND m.key = '_step' AND p.value > $2",
+                pk,
+                step,
+            )
+        found = None
+        for first_line, n, data in await conn.fetch(
+            "SELECT first_line, n, data FROM series_chunks WHERE run_pk = $1 "
+            "AND stream = 'history' AND key = '_step'",
+            pk,
+        ):
+            series = Series.decode(data, n, first_line)
+            after = series.rows[series.vals > step]
+            if len(after) and (found is None or after[0] < found):
+                found = int(after[0])
+        return found
+
+    async def _drop_history(self, conn: asyncpg.Connection, pk: int, cut: int) -> None:
+        """Delete a run's history from line ``cut`` on: raw lines, points, chunks and kept
+        samples, in every storage the run's curves are written to."""
+        await conn.execute("DELETE FROM history WHERE run_pk = $1 AND line >= $2", pk, cut)
+        await conn.execute(
+            "DELETE FROM series_samples WHERE run_pk = $1 AND stream = 'history'", pk
+        )
+        if self.mirror_curves:
+            await conn.execute(curve_migration.MIRRORED)
+        if self.point_storage or self.mirror_curves:
+            await conn.execute(
+                "DELETE FROM metric_points p USING run_metrics m WHERE m.run_pk = $1 "
+                "AND m.stream = 'history' AND p.series_id = m.series_id AND p.line >= $2",
+                pk,
+                cut,
+            )
+        if self.rollup_storage:
+            # Reads take raw points past a run's frontier, and the next refresh redoes the
+            # blocks from it (metric_rollups.READ, maintain).
+            await conn.execute(
+                "UPDATE metric_rollup_progress SET stop = least(stop, $2) "
+                "WHERE run_pk = $1 AND stream = 'history'",
+                pk,
+                cut // metric_rollups.WIDTH * metric_rollups.WIDTH,
+            )
+        if self.mirror_curves or not self.point_storage:
+            await conn.execute(
+                "DELETE FROM series_chunks WHERE run_pk = $1 AND stream = 'history' "
+                "AND first_line >= $2",
+                pk,
+                cut,
+            )
+            # Compacted chunks start before the cut and may run past it: keep their head.
+            for key, first_line, n, data in await conn.fetch(
+                "SELECT key, first_line, n, data FROM series_chunks WHERE run_pk = $1 "
+                "AND stream = 'history'",
+                pk,
+            ):
+                series = Series.decode(data, n, first_line)
+                if not len(series.rows) or series.rows[-1] < cut:
+                    continue
+                keep = series.rows < cut
+                head = Series(series.rows[keep].copy(), series.vals[keep].copy())
+                if head.n:
+                    await conn.execute(
+                        "UPDATE series_chunks SET n = $4, data = $5 WHERE run_pk = $1 "
+                        "AND stream = 'history' AND key = $2 AND first_line = $3",
+                        pk,
+                        key,
+                        first_line,
+                        head.n,
+                        head.encode(first_line),
+                    )
+                else:
+                    await conn.execute(
+                        "DELETE FROM series_chunks WHERE run_pk = $1 AND stream = 'history' "
+                        "AND key = $2 AND first_line = $3",
+                        pk,
+                        key,
+                        first_line,
+                    )
+
+    async def resuming(self, run: Run) -> None:
+        """A client resumes ``run`` from its stored line counts: its system metric and console
+        lines no longer follow a rewind's."""
+        await self.db.execute(
+            "UPDATE runs SET events_base = 0, log_base = 0 WHERE pk = $1 "
+            "AND (events_base <> 0 OR log_base <> 0)",
+            run.pk,
+        )
 
     async def save_file(self, run: Run, name: str, data: bytes) -> None:
         if self.file_parts(name) is None:
