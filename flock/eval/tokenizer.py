@@ -38,5 +38,9 @@ class SentencePieceTokenizer:
 
         return {"input_ids": self.processor.encode(texts)}
 
+    def decode(self, token_ids: list[int], *, skip_special_tokens: bool) -> str:
+        """Returns the text of `token_ids`. SentencePiece writes no control token, such as `<s>` or `</s>`, so `skip_special_tokens` changes nothing; it is taken as a transformers tokenizer takes it."""
+        return self.processor.decode(token_ids)
+
 
 type Tokenizer = PreTrainedTokenizerBase | SentencePieceTokenizer

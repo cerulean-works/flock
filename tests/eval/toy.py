@@ -7,13 +7,16 @@ from pathlib import Path
 from typing import Any
 
 from flock.eval.provenance import Provenance
+from flock.eval.requests import Sampling
 from flock.eval.results import Results, TaskResult, Truncation
 from flock.eval.tasks import (
     CHINESE_ANSWER_PREFIX,
     CHINESE_QUESTION_PREFIX,
     SIMPLIFIED_QUESTION_PREFIX,
+    Choice,
     Dataset,
     Fewshot,
+    GenerativeTask,
     GoldOnlyTask,
     MCDoc,
     MultipleChoiceTask,
@@ -120,6 +123,24 @@ def gold_doc(row: dict[str, Any]) -> MCDoc:
     )
 
 
+def answer(text: str) -> str:
+    """A toy grader: the text's first line, stripped."""
+    return text.strip().split("\n")[0].strip()
+
+
+def generation_doc(row: dict[str, Any]) -> MCDoc:
+    """A toy row as a generative doc: its question, its correct answer as `answer` reads it, and the gold-only doc's text as an example."""
+    doc = gold_doc(row)
+    gold = doc.choices[0]
+
+    return MCDoc(
+        id=doc.id,
+        choices=(Choice(gold.context, answer(gold.continuation)),),
+        gold=0,
+        example=doc.example_text,
+    )
+
+
 TASK = MultipleChoiceTask(
     name="toy",
     dataset=Dataset("cerulean/toy", "0" * 40, None, "test"),
@@ -177,6 +198,16 @@ PROMPT_PATHS = (
         primary_metric="acc_greedy",
         metrics=("acc_greedy", "bpb"),
         fewshot=TASK.fewshot,
+    ),
+    # Sampled continuations of each doc's question, graded against its correct answer.
+    GenerativeTask(
+        name="toy:generative",
+        dataset=TASK.dataset,
+        to_doc=generation_doc,
+        fewshot=TASK.fewshot,
+        sampling=Sampling(max_new_tokens=6, stops=("\n",), temperature=0.8, top_p=0.9),
+        samples=3,
+        answer=answer,
     ),
     TEXT_TASK,
     # One domain of a source with two, as each Paloma source with domains is scored.

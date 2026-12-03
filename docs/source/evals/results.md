@@ -127,6 +127,23 @@ Read rows by their keys. A later schema may add fields to a row, or keys to `met
 
 Text is written as UTF-8, not escaped, so a Chinese task reads as written. Files written before schema version 11 have no header and no `pick`, `question`, `contexts`, `choices` or `shots`. Task hashes don't change: they already cover every scored request, and the text is output, not part of the task's definition. A private dataset's text stays in its predictions file, so it follows that file's privacy rule.
 
+A generative task's file has the same header. Each later line is one doc, with every sample's text, so a fixed grader can score them again without decoding:
+
+```json
+{"id": "0", "pass_at_1": 0.375, "question": "Question: Janet’s ducks lay 16 eggs per day. ...\nAnswer:", "answer": "18", "samples": [{"text": " Janet’s ducks lay 16 eggs per day. ... So the answer is 18.", "answer": "18", "correct": true, "num_tokens": 74, "cap_hit": false}, ...], "tokens_cut": 0, "split": "test", "source_index": 0, "doc_hash": "...", "prompt_hash": "..."}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | The doc's id in the dataset. |
+| `pass_at_1` | The doc's share of right samples, the value `results.json` averages. |
+| `question` | The doc's own prompt after the examples, as decoded. |
+| `answer` | The doc's answer, as the task's grader reads the dataset's. |
+| `shots` | As for a multiple-choice task. |
+| `samples` | Each sample's `text` (cut before the first stop, without end-of-sequence tokens), the `answer` the grader reads from it, whether it is `correct`, its `num_tokens` (through the token that ended it) and whether it hit the task's token cap without stopping (`cap_hit`). |
+| `tokens_cut` | The tokens cut from the left of the prompt so that it and the token cap fit the model, 0 if it fit. |
+| `split` to `prompt_hash` | As for a multiple-choice task. |
+
 A perplexity task's file has no header, and no text, since its docs are whole texts. Its lines have other fields, enough to recompute each of its metrics over any set of docs:
 
 | Field | Meaning |
