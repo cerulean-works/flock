@@ -164,10 +164,16 @@ API are incompatible with this format.
 
 ## Data
 
-`DatasetConfig` and `get_dataset` are public exports from `flock.training`.
-The batch, collator and sampler live in `flock.training.core.datasets`.
+`DatasetConfig`, `MixConfig`, `MixSource`, `MixDataset` and `get_dataset` are public exports
+from `flock.training`. The batch, collator and sampler live in `flock.training.core.datasets`.
 
 [[autodoc]] training.DatasetConfig
+
+[[autodoc]] training.MixSource
+
+[[autodoc]] training.MixConfig
+
+[[autodoc]] training.MixDataset
 
 [[autodoc]] training.get_dataset
 

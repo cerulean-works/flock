@@ -430,7 +430,7 @@ trainer.train(resume_from_checkpoint=resume)
 A resume must use the same:
 
 - model configuration and tokenizer
-- dataset, pinned to the same version
+- dataset, pinned to the same version (for a mix, the same sources and passes)
 - `batch_size`, `seed`, `input_column` and number of ranks
 - optimizer parameter groups and their settings
 - learning-rate schedule, base rates and `max_steps`
@@ -548,6 +548,34 @@ schedule = LRSchedulerConfig(
     ]
 )
 ```
+
+### Train on a mix of datasets
+
+To train on several datasets, pass a `MixConfig` to `get_dataset`. Each source names a pinned dataset, how many times the run reads each of its rows, and its text column:
+
+```python
+from flock.training import DatasetConfig, MixConfig, MixSource, get_dataset
+
+dataset = get_dataset(
+    MixConfig(
+        sources=(
+            MixSource(dataset=DatasetConfig(uri="s3://flock-datasets/finepdfs", version=1)),
+            MixSource(
+                dataset=DatasetConfig(uri="s3://flock-datasets/ultra-fineweb", version=1),
+                passes=2,
+                column="content",
+            ),
+        ),
+        column="text",
+    )
+)
+```
+
+- **Passes.** The mix lists every row of a source `passes` times, then the trainer shuffles all of them together. Passes are whole numbers: a source is read in full, never in part.
+- **Columns.** Every row comes back with its text under the mix's `column`, whatever the source calls it. Set `input_column` in `TrainerConfig` to the same name.
+- **Resume.** A resumed run must use the same sources, versions and passes, in the same order.
+
+A mix of one source with one pass reads the same rows, in the same order, as its `DatasetConfig` alone.
 
 ### Tune the data loader
 
