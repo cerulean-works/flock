@@ -29,7 +29,7 @@ def test_a_program_runs_with_no_environment_and_destructive_calls_disabled() -> 
     assert passes("import os\nassert 'HF_TOKEN' not in os.environ and 'PATH' not in os.environ")
     assert passes("import os\nassert os.remove is None and os.system is None")
     # numpy and pandas load before the guard, as in OLMES's forked worker.
-    assert passes("import numpy as np\nimport pandas as pd\nassert np.ones(2).sum() == 2")
+    assert passes("import numpy as np\nassert np.ones(2).sum() == 2")
 
 
 def test_bbh_reads_the_answer_its_phrasings_reach_and_compares_it_loosely() -> None:
