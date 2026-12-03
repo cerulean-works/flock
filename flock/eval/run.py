@@ -254,10 +254,11 @@ def score_suites(suites: Iterable[Suite], tasks: Iterable[TaskResult]) -> list[S
     # the same requests all the way down.
     tasks = list(tasks)
     metrics = {result.task: result.metrics for result in tasks}
+    num_docs = {result.task: result.num_docs for result in tasks}
     hashes = {result.task: result.task_hash for result in tasks}
     results = []
     for suite in suites:
-        score = suite.score(metrics) if suite.scored else None
+        score = suite.score(metrics, num_docs) if suite.scored else None
         members = [member.name for member in suite.members]
         definition = {
             "suite": suite.name,
@@ -265,6 +266,9 @@ def score_suites(suites: Iterable[Suite], tasks: Iterable[TaskResult]) -> list[S
             "scored": suite.scored,
             "members": [[name, hashes[name]] for name in members],
         }
+        # Only where it is set, so the hashes of suites defined before it stay.
+        if suite.micro:
+            definition["micro"] = True
         hashes[suite.name] = hashlib.sha256(
             json.dumps(definition, sort_keys=True).encode()
         ).hexdigest()
