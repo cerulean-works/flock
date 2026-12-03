@@ -184,7 +184,7 @@ class MixStream:
 class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
     """Yield one rank's batches of a [`MixStream`], each a list of rows.
 
-    Rank `r` with `W` workers owns streams `r * W` to `r * W + W - 1`. Its batch `k` is batch `k // W` of stream `r * W + k % W`. A `DataLoader` with `batch_size=None` takes items from its workers in turn, from worker 0, so after skipping `skip` batches worker `w` reads stream `r * W + (w + skip) % W`. A stream reads its own stretch of every fragment of every source, pass by pass: each fragment is cut into one stretch per stream. A pass visits the stretches in a fragment order seeded by `(seed, source, pass)` and reads each front to back, and the stream cuts that sequence into `fragment_lanes` parts (lanes) read side by side. The stream cuts its rows into blocks of about `block_rows`. A block holds each source's share of the stream in proportion to the rows that source has in it, taken from its lanes in turn, so every source ends with the stream, and its rows are shuffled with a generator seeded by `(seed, stream, block)`. A thread reads the next block while the current one is served. A resume rereads the block it stopped in.
+    Rank `r` with `W` workers owns streams `r * W` to `r * W + W - 1`. Its batch `k` is batch `k // W` of stream `r * W + k % W`. A `DataLoader` with `batch_size=None` takes items from its workers in turn, from worker 0, so after skipping `skip` batches worker `w` reads stream `r * W + (w + skip) % W`. A stream reads its own stretch of every fragment of every source, pass by pass: each fragment is cut into one stretch per stream. A pass visits the stretches in a fragment order seeded by `(seed, source, pass)`, each stream starting at its own place in it (stream `s` of `S` at position `s * F // S` of `F` fragments), and reads each front to back, and the stream cuts that sequence into `fragment_lanes` parts (lanes) read side by side. The stream cuts its rows into blocks of about `block_rows`. A block holds each source's share of the stream in proportion to the rows that source has in it, taken from its lanes in turn, so every source ends with the stream, and its rows are shuffled with a generator seeded by `(seed, stream, block)`. A thread reads the next block while the current one is served. A resume rereads the block it stopped in.
     """
 
     def __init__(
@@ -331,9 +331,11 @@ class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
         lanes = self.mix.config.fragment_lanes
         for pass_ in range(source.passes):
             firsts, sizes = self.mix.stream_share(index, stream, streams, pass_)
-            # The stream reads its stretches in the pass's seeded fragment order; its lanes
-            # cut that sequence into `lanes` consecutive parts.
+            # The stream reads its stretches in the pass's seeded fragment order, started at its
+            # own place so that streams read different fragments at once; its lanes cut that
+            # sequence into `lanes` consecutive parts.
             order = np.random.default_rng([self.seed, 0, index, pass_]).permutation(len(sizes))
+            order = np.roll(order, -(stream * len(order) // streams))
             ends = np.cumsum(sizes[order])
             size = int(ends[-1]) if len(ends) else 0
             low, high = lane * size // lanes, (lane + 1) * size // lanes
