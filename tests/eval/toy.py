@@ -25,6 +25,7 @@ from flock.eval.tasks import (
     cloze,
 )
 from flock.eval.tasks.arc import arc_doc
+from flock.eval.tasks.genqa import squad_f1
 
 # Paloma's row format, as the split "text" of a source with one domain and the split "domains"
 # of a source with two. Longer than one window of `TEXT_TASK`, with multi-byte UTF-8.
@@ -147,6 +148,24 @@ def generation_doc(row: dict[str, Any]) -> MCDoc:
     )
 
 
+def references_doc(row: dict[str, Any]) -> MCDoc:
+    """A toy row as a generative doc with several references: its question, and each choice as an answer that scores."""
+    doc = gold_doc(row)
+    context = doc.choices[0].context
+    return MCDoc(
+        id=doc.id,
+        choices=tuple(Choice(context, " " + text) for text in row["choices"]["text"]),
+        gold=0,
+        example=doc.example_text,
+    )
+
+
+def two_asks(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """A toy row as two rows, the second asking again, as CoQA makes one row per turn."""
+    again = {**row, "id": f"{row['id']}-again", "question": f"Again: {row['question']}"}
+    return [row, again]
+
+
 TASK = MultipleChoiceTask(
     name="toy",
     dataset=Dataset("cerulean/toy", "0" * 40, None, "test"),
@@ -215,6 +234,19 @@ PROMPT_PATHS = (
         samples=3,
         grade=grade,
     ),
+    # Greedy continuations scored by F1 against several references, as the GenQA tasks are.
+    GenerativeTask(
+        name="toy:generative_f1",
+        dataset=TASK.dataset,
+        to_doc=references_doc,
+        primary_metric="f1",
+        fewshot=TASK.fewshot,
+        sampling=Sampling(max_new_tokens=6, stops=("\n",)),
+        samples=1,
+        grade=squad_f1,
+    ),
+    # Each row made two, then 3 of the 4 drawn by OLMES's `Random(1234)`, as CoQA's turns are.
+    dataclasses.replace(TASK, name="toy:expand_sample", expand=two_asks, sample=3),
     TEXT_TASK,
     # One domain of a source with two, as each Paloma source with domains is scored.
     dataclasses.replace(

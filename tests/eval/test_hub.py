@@ -167,6 +167,21 @@ def test_a_staged_copy_gives_the_rows_the_hugging_face_hub_gives(
     assert hub.pull(root, "acme", REPO, FIRST) == folder
 
 
+def test_splits_joined_by_a_plus_read_in_order_from_either_source(
+    staged: tuple[str, Path, dict[tuple[str | None, str], datasets.Dataset]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, root, splits = staged
+    joined = Dataset(REPO, FIRST, "qa", "test+train", row_index=True)
+    expected = [*splits[("qa", "test")], *splits[("qa", "train")]]
+    expected = [{**row, "index": position} for position, row in enumerate(expected)]
+    assert joined.load() == expected
+
+    hub.pull(root, "acme", REPO, FIRST)
+    monkeypatch.setenv("FLOCK_EVAL_HUB", str(root))
+    assert joined.load() == expected
+
+
 def test_each_pin_stages_its_own_tagged_version(
     staged: tuple[str, Path, dict[tuple[str | None, str], datasets.Dataset]],
 ) -> None:

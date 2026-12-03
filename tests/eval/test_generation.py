@@ -14,7 +14,8 @@ from flock.eval.model import FlockCausalLM, ScoringModel
 from flock.eval.requests import Generation, Sampling
 from flock.eval.results import read_results
 from flock.eval.run import EvalConfig, evaluate, prepare_task, score_prepared, score_task
-from flock.eval.tasks import TASKS, GenerativeTask, Grade
+from flock.eval.tasks import TASKS, Choice, GenerativeTask, Grade, MCDoc
+from flock.eval.tasks.genqa import squad_f1
 from flock.eval.tasks.gsm8k import GSM8K, gsm8k_answer, gsm8k_doc, gsm8k_generation_doc
 
 from . import toy
@@ -388,6 +389,43 @@ def test_a_generative_task_scores_the_share_of_right_samples_and_writes_each_one
     assert result.metrics["pass_at_1_stderr"] == pytest.approx(standard_error)
     assert result.metrics == again.metrics and result.task_hash == again.task_hash
     assert result.truncation.requests == 0
+
+
+def test_a_generative_task_scored_by_f1_grades_each_doc_against_its_references(
+    scorer: ScoringModel, tmp_path: Path
+) -> None:
+    task = next(task for task in toy.PROMPT_PATHS if task.name == "toy:generative_f1")
+
+    result = score_task(scorer, task, out=tmp_path)
+
+    lines = (tmp_path / "predictions" / "toy:generative_f1.jsonl").read_text().splitlines()
+    rows = [json.loads(line) for line in lines[1:]]
+    for row, doc in zip(rows, task.load()[0], strict=True):
+        references = [choice.continuation for choice in doc.choices]
+        assert len(references) > 1
+        assert row["answer"] == references[0]
+        assert row["references"] == references
+        (sample,) = row["samples"]
+        assert "correct" not in sample
+        assert sample["f1"] == squad_f1(sample["text"], tuple(references)).score
+        assert row["f1"] == sample["f1"]
+    assert result.metrics["f1"] == pytest.approx(sum(row["f1"] for row in rows) / 2)
+    assert set(result.metrics) == {"f1", "f1_stderr"}
+    # Each doc's context is decoded once, whatever its number of references.
+    assert result.truncation.requests == 0
+
+
+def test_a_generative_task_takes_pass_at_1_or_f1() -> None:
+    with pytest.raises(ValueError, match="pass_at_1 or f1"):
+        dataclasses.replace(TOY_GENERATIVE, primary_metric="exact_match")
+
+
+def test_references_of_one_doc_share_its_context(scorer: ScoringModel) -> None:
+    def two_contexts(row: dict[str, Any]) -> MCDoc:
+        return MCDoc(id=row["id"], choices=(Choice("a", " b"), Choice("c", " d")), gold=0)
+
+    with pytest.raises(ValueError, match="references with different contexts"):
+        prepare_task(scorer, dataclasses.replace(TOY_GENERATIVE, to_doc=two_contexts))
 
 
 def test_a_limited_run_draws_the_samples_the_full_run_draws(
