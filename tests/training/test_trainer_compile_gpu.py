@@ -63,7 +63,8 @@ def test_compiled_trainer_matches_eager_resumes_and_evaluates(
     monkeypatch.setattr(Dataset, "load", lambda self: validation_rows)
     monkeypatch.setattr(
         "flock.training.core.trainer.wandb.init",
-        lambda **kwargs: Mock(entity="flock", project="offline-test", id="compile"),
+        # Checkpoints save the run's next history row, so `step` must be a plain int.
+        lambda **kwargs: Mock(entity="flock", project="offline-test", id="compile", step=0),
     )
 
     def make(name: str, compiled: bool = False) -> Trainer:
