@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AxisCurve, noAxes } from '#lib/chart/axes.ts';
 import { Series, slotOf } from '#lib/chart/series.ts';
-import { metricSections } from '#lib/data/snapshot.ts';
+import { columnDef, metricSections } from '#lib/data/snapshot.ts';
 import type { MetricDefinition, ProjectMeta, RunInfo, RunPage } from '#lib/types.ts';
-import { NEWEST_SHOWN, Workspace } from './workspace.svelte.ts';
+import { NEWEST_SHOWN, SYSTEM_SECTION, Workspace } from './workspace.svelte.ts';
 
 const steps = (n: number) => Float64Array.from({ length: n }, (_, i) => i);
 const line = (n: number) => new Series(new Float32Array(n).fill(1), steps(n));
@@ -13,7 +13,8 @@ const line = (n: number) => new Series(new Float32Array(n).fill(1), steps(n));
  * (10 points each, against `_step`) and its step-metric mappings.
  */
 function workspace(
-	runs: { defs: MetricDefinition[]; logged: string[]; axes?: Record<string, number> }[]
+	runs: { defs: MetricDefinition[]; logged: string[]; axes?: Record<string, number> }[],
+	columns: string[] = []
 ) {
 	const keys = [...new Set(runs.flatMap((r) => r.logged))].sort();
 	const { metrics, panels, sections } = metricSections(keys);
@@ -22,7 +23,7 @@ function workspace(
 		project: 'midterm-nanogpt',
 		pageSize: 100,
 		now: 0,
-		columns: [],
+		columns: columns.map((key) => columnDef(key, 'num')),
 		groups: [],
 		metrics,
 		panels,
@@ -187,6 +188,16 @@ describe('what this browser keeps for a project', () => {
 	const LAYOUT = 'flock:panels:flock/midterm-nanogpt';
 	const HIDDEN = 'flock:hidden:flock/midterm-nanogpt';
 
+	it('moves some columns among themselves without shifting the others', () => {
+		const keys = ['summary.a', 'summary.suites/x', 'summary.b', 'summary.suites/y'];
+		const ws = workspace(runs(1), keys);
+		const order = () => ws.arrangedColumns.map((i) => ws.meta.columns[i].key);
+
+		// The Evals preset lists only its suites: y moved before x takes x's slot, and x y's.
+		ws.moveColumn('summary', 1, 0, ['summary.suites/x', 'summary.suites/y']);
+		expect(order()).toEqual(['summary.a', 'summary.suites/y', 'summary.b', 'summary.suites/x']);
+	});
+
 	it('keeps the line plot settings and reads them back', () => {
 		const ws = workspace(runs(2));
 		ws.restoreLayout();
@@ -195,7 +206,7 @@ describe('what this browser keeps for a project', () => {
 			true,
 			false,
 			'_step',
-			2
+			12 // every row: sections scroll rather than page
 		]);
 		// A weight of 0 is kept as picked, not turned into no smoothing.
 		ws.smoothing = { type: 'ema', param: 0 };
@@ -307,5 +318,56 @@ describe('what this browser keeps for a project', () => {
 		const view = ws.panels[ws.findPanel(id)];
 		expect(view.metrics).toEqual([]);
 		expect(view.title).toBe('renamed/loss');
+	});
+});
+
+describe('the system section (D241)', () => {
+	const page = (systemPending: boolean): RunPage => ({
+		query: { page: 1, sort: 'created_at', order: 'desc', size: 100, search: '', filters: [] },
+		total: 0,
+		projectTotal: 0,
+		active: 0,
+		runs: [],
+		metricCount: 2,
+		num: [],
+		text: [],
+		series: [],
+		axes: [],
+		systemPending
+	});
+	const meta = (): ProjectMeta => ({
+		entity: 'flock',
+		project: 'system-section',
+		pageSize: 100,
+		now: 0,
+		columns: [],
+		groups: [],
+		...metricSections(['train/loss'], ['system.cpu'])
+	});
+
+	it('starts folded while its curves are still to be read', () => {
+		const m = meta();
+		expect(
+			new Workspace(
+				() => m,
+				() => page(true)
+			).collapsed.has(SYSTEM_SECTION)
+		).toBe(true);
+		expect(
+			new Workspace(
+				() => m,
+				() => page(false)
+			).collapsed.has(SYSTEM_SECTION)
+		).toBe(false);
+	});
+
+	it('stays last when moved', () => {
+		const m = meta();
+		const ws = new Workspace(
+			() => m,
+			() => page(true)
+		);
+		ws.moveSection(SYSTEM_SECTION, 0);
+		expect(ws.sections.map((s) => s.key)).toEqual(['train', SYSTEM_SECTION]);
 	});
 });

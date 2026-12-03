@@ -1,0 +1,869 @@
+<script lang="ts" module>
+	/**
+	 * Visualize's layout as the viewer last left it in this tab, shared across pages: the
+	 * layout's data (from the cookies) is read once per visit, so a change made on one page would
+	 * otherwise be undone on the next.
+	 */
+	const layout = $state<{ stacked: boolean | null; tableH: number | null }>({
+		stacked: null,
+		tableH: null
+	});
+</script>
+
+<script lang="ts">
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import ClipboardCheckIcon from '@lucide/svelte/icons/clipboard-check';
+	import Columns2Icon from '@lucide/svelte/icons/columns-2';
+	import Rows2Icon from '@lucide/svelte/icons/rows-2';
+	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import type { ComponentProps, Snippet } from 'svelte';
+	import { goto, refreshAll } from '$app/navigation';
+	import { page } from '$app/state';
+	import { runValues } from '#lib/data/run-values.svelte.ts';
+	import type { GroupList } from '#lib/groups.ts';
+	import { openNewGroup } from '#lib/workspace/new-group.svelte.ts';
+	import { leaderboardAction, runActions } from '#lib/workspace/run-actions.ts';
+	import { addToGroup, changeTags, deleteTag } from '#lib/workspace/run-edits.ts';
+	import type { ResolvedPathname } from '$app/types';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import { clearRunPages } from '#lib/data/cache.ts';
+	import { LiveConnection, type ProjectEvent } from '#lib/data/live.ts';
+	import { releasePageReads } from '#lib/data/page-reads.ts';
+	import { EvalsView } from '#lib/evals-view.svelte.ts';
+	import { hint } from '#lib/hint.svelte.ts';
+	import type { Crumb } from '#lib/storage.ts';
+	import { clampWidth, NAME_W, saveWidth, STACKED_COOKIE, TABLE_H, TABLE_W } from '#lib/widths.ts';
+	import {
+		chipParts,
+		chipSegments,
+		describeFilters,
+		dropChip,
+		flipJoiner,
+		joinSegments,
+		type RunFilter
+	} from '#lib/workspace/filters.ts';
+	import { columnLabel } from '#lib/workspace/columns.ts';
+	import FilterChip from '#lib/components/FilterChip.svelte';
+	import { applyRunQuery, runHref } from '#lib/workspace/url.ts';
+	import { keyboard, type PaletteRun } from '#lib/keys.svelte.ts';
+	import {
+		isProjectView,
+		rememberView,
+		type ProjectView
+	} from '#lib/workspace/project-view.svelte.ts';
+	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
+	import { MediaQuery } from 'svelte/reactivity';
+	import ViewSettings, { type DisplaySetting } from './ViewSettings.svelte';
+	import DeleteRunsDialog from './DeleteRunsDialog.svelte';
+	import EditRunDialog from './EditRunDialog.svelte';
+	import EmptyState from './EmptyState.svelte';
+	import EvalsTable from './EvalsTable.svelte';
+	import MoveRunsDialog from './MoveRunsDialog.svelte';
+	import Page from './Page.svelte';
+	import PageHeader from './PageHeader.svelte';
+	import Pager from './Pager.svelte';
+	import ResizeHandle from './ResizeHandle.svelte';
+	import RunFilters from './RunFilters.svelte';
+	import RunSearch from './RunSearch.svelte';
+	import RunsTable from './RunsTable.svelte';
+
+	/**
+	 * A page of runs with the Runs page's tools: the table, the charts, or both side by side,
+	 * with search, filters, columns, plot settings, full-screen panels and the run dialogs. The
+	 * Runs page shows the project's runs in it, and a group's page its members (026): the page
+	 * makes the workspace (`setWorkspace`) with where its runs come from, and gives the header.
+	 */
+	interface Props {
+		chartUI?: typeof import('./chart-view.ts') | null;
+		title: string;
+		/** The header's steps between the project and the title (see PageHeader). */
+		trail?: Crumb[];
+		subtitleTitle?: string;
+		leading?: Snippet;
+		badges?: Snippet;
+		subtitle?: Snippet;
+		/** At the right of the title row (the live status). */
+		actions?: Snippet;
+		/** The charts' own controls, at the toolbar's right end while they show (a group's Display). */
+		chartTools?: Snippet;
+		/** At the toolbar's right end, before the charts' own controls. */
+		trailing?: Snippet;
+		/** The view a URL that names none opens in. */
+		initialView: ProjectView;
+		/** Whether a view picked here is the one the next project opens in (the Runs page). */
+		remember?: boolean;
+		/** The table's suggested columns (see RunsTable). */
+		primary?: readonly string[] | null;
+		/** The suggested columns were dragged into a new order (see RunsTable). */
+		onprimaryorder?: (keys: string[]) => void;
+		/** Shown in place of the runs when there are none, unless a search or filter hides them. */
+		empty: Snippet;
+		/** The project was renamed, deleted or made private (see LiveConnection). */
+		onproject: (e: ProjectEvent) => void;
+		/** The width of the name column, and of the table beside the charts, as last dragged. */
+		nameW: number;
+		tableW: number;
+		/** Visualize with the table above the charts, as the viewer last left it (a cookie). */
+		stacked?: boolean;
+		/** The table's height above the charts, stacked. */
+		tableH?: number;
+		/** Outside the org: read-only, with no run actions (D116). */
+		readonly: boolean;
+		/** Whether the table offers its Evals preset (the Runs page). */
+		evalPreset?: boolean;
+		/** Whether the preset is on until the viewer turns it off (a group of eval runs). */
+		evalsFirst?: boolean;
+		/** Best by on the table's headers (a group's page; see RunsTable). */
+		best?: ComponentProps<typeof RunsTable>['best'];
+		/** How the runs are drawn (a group's Group by, Color by, …), atop the view's settings. */
+		display?: DisplaySetting[];
+	}
+
+	let {
+		chartUI,
+		title,
+		trail,
+		subtitleTitle,
+		leading,
+		badges,
+		subtitle,
+		actions,
+		chartTools,
+		trailing,
+		initialView,
+		remember = false,
+		primary = null,
+		onprimaryorder,
+		empty,
+		onproject,
+		nameW: savedNameW,
+		tableW: savedTableW,
+		stacked: savedStacked = false,
+		tableH: savedTableH = TABLE_H.initial,
+		readonly,
+		evalPreset = false,
+		evalsFirst = false,
+		best = null,
+		display = []
+	}: Props = $props();
+
+	const ws = getWorkspace();
+
+	const live = new LiveConnection(ws, (e) => onproject(e));
+	$effect(() => {
+		const current = ws.page;
+		return () => releasePageReads(current);
+	});
+	$effect(() => {
+		live.connect(
+			ws.meta,
+			ws.page,
+			ws.page.layout ? ws.page.layout === 'charts' : chartsShown || fullscreen != null
+		);
+		return () => live.close();
+	});
+
+	// Runs created or removed elsewhere, and metrics first logged, shift the page: it is read
+	// again by itself, at most once every `RELOAD_MS` however many arrive, and not while the
+	// viewer is in the middle of something it would disturb (that waits until it ends).
+	const RELOAD_MS = 2000;
+	const stale = $derived(ws.newRuns > 0 || ws.removedRuns > 0 || ws.newMetrics > 0);
+
+	const OPEN_LAYER =
+		'[data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="select-content"]';
+
+	/** A drag, a selection in the table, or an open dialog or menu. */
+	const busy = () =>
+		ws.dragging ||
+		ws.selected.size > 0 ||
+		ws.dialog != null ||
+		ws.editing != null ||
+		ws.unpinAsk != null ||
+		!!document.querySelector(OPEN_LAYER);
+
+	$effect(() => {
+		if (!stale) return;
+		let timer = setTimeout(function reload() {
+			if (busy()) {
+				timer = setTimeout(reload, RELOAD_MS);
+				return;
+			}
+			// Counted again from the page read now (see LiveConnection).
+			ws.newRuns = ws.removedRuns = ws.newMetrics = 0;
+			clearRunPages();
+			void refreshAll();
+		}, RELOAD_MS);
+		return () => clearTimeout(timer);
+	});
+
+	/** The runs' name column, beside the table's columns or the charts; the viewer can drag it. */
+	let nameW = $derived(savedNameW);
+	/** The table beside the charts (Visualize): always wider than its names. */
+	let tableW = $derived(savedTableW || TABLE_W.initial);
+	const shownTableW = $derived(Math.max(tableW, nameW + 160));
+	/** Visualize stacked: the table above the charts. A second click on Visualize flips it. */
+	const stacked = $derived(layout.stacked ?? savedStacked);
+	function flipStacked() {
+		layout.stacked = !stacked;
+		const age = layout.stacked ? 31536000 : 0;
+		document.cookie = `${STACKED_COOKIE}=1; path=/; max-age=${age}; samesite=lax`;
+	}
+	/**
+	 * Whether Visualize was already on when its tab was pressed, so a click flips only then; and
+	 * whether a key flipped it, so the click a key may also send doesn't flip it back.
+	 */
+	let visualizeOn = false;
+	let flippedByKey = false;
+	function onvisualizeclick(e: MouseEvent) {
+		// A click with no press before it (`detail` 0: a key or assistive technology).
+		const on = e.detail === 0 ? !flippedByKey && view === 'visualize' : visualizeOn;
+		if (on) flipStacked();
+		visualizeOn = flippedByKey = false;
+	}
+	/** The workspace's height; stacked, the table leaves the charts at least `CHARTS_MIN`. */
+	let mainH = $state(0);
+	const CHARTS_MIN = 200;
+	const tableHMax = $derived(
+		Math.min(TABLE_H.max, Math.max(TABLE_H.min, mainH ? mainH - CHARTS_MIN : TABLE_H.max))
+	);
+	const tableH = $derived(layout.tableH ?? savedTableH);
+	/** The same limit in CSS, so the first paint, before the height is known, keeps it too. */
+	const tableHCss = $derived(`min(${tableH}px, max(${TABLE_H.min}px, 100% - ${CHARTS_MIN}px))`);
+
+	// URL is the source of truth for view and full-screen panel, so both survive reloads and
+	// are server-rendered. The route loads a matching snapshot when the view changes.
+	// Optimistic overrides make the switch land on the same frame as the click.
+	let viewOverride = $state<ProjectView | null>(null);
+	let panelOverride = $state<number | null | undefined>(undefined);
+
+	/** The view whose URL names none: the table on the Runs page, else the one it opens in. */
+	const plainView = $derived<ProjectView>(remember ? 'table' : initialView);
+
+	const urlView = $derived.by((): ProjectView => {
+		const v = page.url.searchParams.get('view');
+		if (isProjectView(v)) return v;
+		// A link to the Evals preset opens on the table it is a preset of.
+		return evalPreset && page.url.searchParams.get('preset') === 'evals' ? 'table' : initialView;
+	});
+	const urlPanel = $derived.by(() => {
+		const id = page.url.searchParams.get('panel');
+		if (!id) return null;
+		const i = ws.findPanel(id);
+		return i === -1 ? null : i;
+	});
+	const view = $derived(viewOverride ?? urlView);
+	// The Evals preset of the table: its eval runs by suites, ranked. Offered once a run has a
+	// suite score (`flock eval log` writes `suites/<suite>`).
+	const hasEvals = $derived(
+		evalPreset && ws.meta.columns.some((c) => c.key.startsWith('summary.suites/'))
+	);
+	const preset = $derived(page.url.searchParams.get('preset'));
+	const evals = $derived(hasEvals && (preset === 'evals' || (evalsFirst && preset === null)));
+	/** The Evals table shows in place of the runs table (the table view only). */
+	const evalsShown = $derived(evals && view === 'table');
+	const evalsView = new EvalsView(ws);
+	let evalsTable = $state<EvalsTable>();
+	const fullscreen = $derived(panelOverride !== undefined ? panelOverride : urlPanel);
+
+	function hrefWith(changes: Record<string, string | null>): ResolvedPathname {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- built for a link, never rendered
+		const params = new URLSearchParams(page.url.search);
+		for (const [k, v] of Object.entries(changes)) {
+			if (v == null) params.delete(k);
+			else params.set(k, v);
+		}
+		return ws.href(params);
+	}
+
+	const viewHref = (v: ProjectView) => hrefWith({ view: v === plainView ? null : v });
+	/** A panel full screen, over the charts: from the table, over the charts alone. */
+	const panelHref = (p: number) => {
+		const under = view === 'table' ? 'charts' : view;
+		return hrefWith({ panel: ws.panelDefs[p].id, view: under === plainView ? null : under });
+	};
+
+	function setView(v: ProjectView, e?: MouseEvent) {
+		e?.preventDefault();
+		if (v === view) return;
+		viewOverride = v;
+		if (remember) rememberView(v);
+		ws.cursor = null;
+		void goto(viewHref(v), { replace: true, reset: false }).finally(() => (viewOverride = null));
+	}
+
+	/** Set when this tab opened the panel, so closing can pop history instead of pushing. */
+	let openedHere = false;
+
+	function openPanel(m: number, e?: MouseEvent) {
+		if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0)) return;
+		e?.preventDefault();
+		panelOverride = m;
+		ws.cursor = null;
+		const replace = fullscreen != null;
+		if (!replace) openedHere = true;
+		void goto(panelHref(m), { replace, reset: false }).finally(() => (panelOverride = undefined));
+	}
+
+	function closePanel(e?: MouseEvent) {
+		e?.preventDefault();
+		panelOverride = null;
+		ws.cursor = null;
+		ws.hover = null;
+		if (openedHere) {
+			openedHere = false;
+			history.back();
+			// popstate updates page.url; drop the override once it has.
+			setTimeout(() => (panelOverride = undefined), 0);
+		} else {
+			void goto(hrefWith({ panel: null }), { replace: true, reset: false }).finally(
+				() => (panelOverride = undefined)
+			);
+		}
+	}
+
+	const neighbours = $derived.by(() => {
+		if (fullscreen == null) return { prev: null, next: null };
+		const flat = ws.sections.flatMap((s) => s.panels);
+		const i = flat.indexOf(fullscreen);
+		return { prev: i > 0 ? flat[i - 1] : null, next: i < flat.length - 1 ? flat[i + 1] : null };
+	});
+
+	const KEYS: Record<string, ProjectView> = { t: 'table', v: 'visualize', c: 'charts' };
+
+	function onkeydown(e: KeyboardEvent) {
+		const t = e.target as HTMLElement;
+		if (
+			t.closest('input, textarea, select, [contenteditable]') ||
+			e.metaKey ||
+			e.ctrlKey ||
+			e.altKey
+		)
+			return;
+		// Open menus, popovers and the full-screen dialog handle their own keys (Escape included).
+		if (t.closest('[role="menu"], [role="listbox"], [role="slider"], [role="tablist"]')) return;
+		if (document.querySelector(OPEN_LAYER) || ws.editing != null) return;
+		if (e.key === 'Escape') {
+			if (fullscreen == null && view !== 'charts' && ws.selected.size) ws.selected.clear();
+			else if (fullscreen == null) ws.pinnedId = null;
+		} else if (fullscreen != null && e.key === 'ArrowLeft' && neighbours.prev != null) {
+			openPanel(neighbours.prev);
+		} else if (fullscreen != null && e.key === 'ArrowRight' && neighbours.next != null) {
+			openPanel(neighbours.next);
+		} else if (fullscreen == null && KEYS[e.key]) {
+			// V on Visualize flips it between side by side and stacked, as a second click does.
+			if (KEYS[e.key] === 'visualize' && view === 'visualize') flipStacked();
+			else setView(KEYS[e.key]);
+		} else if (fullscreen == null && e.key === 'f' && filterControl) {
+			// The palette, inside Filter (Harry); the filter menu where there's no palette.
+			e.preventDefault();
+			if (keyboard.palette) keyboard.palette('filter');
+			else filterControl.pick();
+		} else if (
+			fullscreen == null &&
+			e.key.toLowerCase() === 's' &&
+			e.shiftKey &&
+			keyboard.palette &&
+			keyboard.sort
+		) {
+			e.preventDefault();
+			keyboard.palette('sort');
+		}
+	}
+
+	// What this page offers the palette (Cmd+K): its views, its filter and its runs.
+	$effect(() => {
+		keyboard.views = [
+			{ label: 'Table', key: 't', set: () => setView('table'), on: view === 'table' },
+			{
+				label: 'Visualize',
+				key: 'v',
+				set: () => setView('visualize'),
+				on: view === 'visualize',
+				// Its two layouts, as a second click on its tab flips them.
+				layouts: [false, true].map((stack) => ({
+					label: stack ? 'stacked' : 'side by side',
+					on: view === 'visualize' && stacked === stack,
+					set: () => {
+						setView('visualize');
+						if (stacked !== stack) flipStacked();
+					}
+				}))
+			},
+			{ label: 'Charts', key: 'c', set: () => setView('charts'), on: view === 'charts' }
+		];
+		keyboard.filter = () => filterControl?.pick();
+		return () => {
+			keyboard.views = [];
+			keyboard.filter = null;
+		};
+	});
+	/** A page row as the palette compares it. */
+	const paletteRun = (row: number): PaletteRun => ({
+		entity: ws.meta.entity,
+		project: ws.meta.project,
+		id: ws.page.runs[row].id,
+		label: ws.nameOf(row),
+		job: (ws.cell(row, 'job_type') as string | null | undefined) ?? null
+	});
+	// The selection, for the palette: tag it, add it to a group, compare two runs.
+	$effect(() => {
+		const ids = [...ws.selected];
+		if (!ids.length) {
+			keyboard.selection = null;
+			return;
+		}
+		const rows = ws.rowsOf(ids);
+		const { entity, project } = ws.meta;
+		const what = ids.length === 1 ? ws.nameOf(rows[0]) : `${ids.length} runs`;
+		keyboard.selection = {
+			count: ids.length,
+			tags: () => {
+				const on: Record<string, number> = {};
+				for (const r of ws.rowsOf(ids)) {
+					const list = ws.cell(r, 'tags');
+					if (Array.isArray(list)) for (const t of list) on[t] = (on[t] ?? 0) + 1;
+				}
+				const known = runValues(entity, project, ['tags'], ws.group).tags ?? [];
+				const all = new Set([...known.map((v) => String(v.value)), ...Object.keys(on)]);
+				return [...all].sort().map((tag) => ({
+					tag,
+					on: on[tag] ?? 0,
+					runs: known.find((v) => String(v.value) === tag)?.runs ?? on[tag] ?? 0
+				}));
+			},
+			tag: (tag, on) => void changeTags(ids, on ? { add: tag } : { remove: tag }),
+			deleteTag: (tag) => void deleteTag(entity, project, tag),
+			groups: () =>
+				(page.data.groups as GroupList | null | undefined)?.groups?.map((g) => ({
+					id: g.id,
+					name: g.name,
+					color: g.color
+				})) ?? null,
+			addToGroup: (id) => {
+				const g = (page.data.groups as GroupList | null | undefined)?.groups?.find(
+					(x) => x.id === id
+				);
+				if (g) void addToGroup(entity, project, ids, g, what);
+			},
+			newGroup: (name) => openNewGroup(ws, rows, null, name),
+			pair: runActions(ws, rows, true).some((a) => a.key === 'compare')
+				? { a: paletteRun(rows[0]), b: paletteRun(rows[1]) }
+				: null,
+			leaderboard: ((board) =>
+				board ? { pinned: board.label.startsWith('Remove'), run: () => board.run?.() } : null)(
+				leaderboardAction(ws, rows)
+			)
+		};
+		return () => {
+			keyboard.selection = null;
+		};
+	});
+	// The page's runs, to tick in the palette (Tag runs…, Add runs to group…): the table's selection.
+	$effect(() => {
+		keyboard.pick = {
+			runs: () =>
+				ws.page.runs.map((r, i) => ({
+					id: r.id,
+					label: ws.nameOf(i),
+					state: String(ws.cell(i, 'state') ?? ''),
+					on: ws.selected.has(r.id)
+				})),
+			toggle: (id) => {
+				if (ws.selected.has(id)) ws.selected.delete(id);
+				else ws.selected.add(id);
+			}
+		};
+		return () => {
+			keyboard.pick = null;
+		};
+	});
+	// The palette offers to compare two runs (choosing A, B and, for two evals, the benchmark).
+	$effect(() => {
+		keyboard.compare = { entity: ws.meta.entity, project: ws.meta.project };
+		return () => {
+			keyboard.compare = null;
+		};
+	});
+	$effect(() => {
+		const { entity, project } = ws.meta;
+		keyboard.runs = ws.page.runs.map((r, i) => ({
+			label: ws.nameOf(i),
+			href: runHref(entity, project, r.id),
+			project
+		}));
+		return () => {
+			keyboard.runs = [];
+		};
+	});
+
+	let table = $state<RunsTable>();
+
+	/** The runs shown are a search's or a filter's, not all of the page's. */
+	let more = $state(false);
+	let filterControl = $state<{ edit: () => void; pick: () => void } | null>(null);
+	const kindOf = (key: string) => ws.meta.columns.find((c) => c.key === key)?.kind;
+	/** A column as its header names it, for the chips. */
+	const labelOf = (key: string) => {
+		const col = ws.meta.columns.find((c) => c.key === key);
+		return col ? columnLabel(col) : key;
+	};
+	const me = $derived(page.data.shell?.me?.id as number | undefined);
+
+	/** The search dropped, from the first page (its chip on a phone, where the field hides). */
+	function dropSearch() {
+		const params = new URLSearchParams(page.url.search);
+		applyRunQuery(params, { ...ws.page.query, search: '', page: 1 });
+		ws.selected.clear();
+		void goto(ws.href(params), { reset: false });
+	}
+
+	/** The filters as chips, in segments: chips in one join with or, segments with and. */
+	const segments = $derived(chipSegments(ws.page.query.filters));
+	/** Each segment's first chip's place in the row, so joiners and crosses name a chip. */
+	const starts = $derived(
+		segments.reduce<number[]>((at, _, i) => [...at, i ? at[i - 1] + segments[i - 1].length : 0], [])
+	);
+
+	/** The run query with other filters, from the first page. */
+	function setFilters(filters: RunFilter[]) {
+		const params = new URLSearchParams(page.url.search);
+		applyRunQuery(params, { ...ws.page.query, filters, page: 1 });
+		ws.selected.clear();
+		void goto(ws.href(params), { reset: false });
+	}
+
+	/** The row without chip `k`, the rest joined as before. */
+	const dropFilter = (k: number) => setFilters(joinSegments(dropChip(segments, k)));
+
+	/** The joiner after chip `k` the other way: and joins its neighbours with or; or splits. */
+	const flipAfter = (k: number) => setFilters(joinSegments(flipJoiner(segments, k)));
+
+	const narrowed = $derived(!!ws.page.query.search || ws.page.query.filters.length > 0);
+
+	const noMatch = $derived.by(() => {
+		const { search, filters } = ws.page.query;
+		if (!filters.length) return `No run’s name or id contains “${search}”.`;
+		const where = describeFilters(filters, kindOf, false, ws.people);
+		if (!search) return `No run matches ${where}.`;
+		return `No run matching “${search}” has ${where}.`;
+	});
+
+	const tableShown = $derived(view !== 'charts');
+	const chartsShown = $derived(view !== 'table');
+	/** Where the charts start: past the names, or past the table beside them. */
+	/** A phone: Visualize always stacks, and Charts takes the whole width, without the names. */
+	const phone = new MediaQuery('(max-width: 639px)');
+	const below = $derived(view === 'visualize' && (stacked || phone.current));
+	const paneLeft = $derived(
+		below ? 0 : view === 'visualize' ? shownTableW : phone.current ? 0 : nameW
+	);
+	/** The phone's row of controls under the bar, whose room the page below makes. */
+	let moreH = $state(0);
+</script>
+
+<svelte:window {onkeydown} />
+
+<Page
+	width="full"
+	data-sveltekit-reset={false}
+	style="--name-w: {nameW}px; --table-w: {shownTableW}px; --table-h: {tableHCss}; --pane-left: {paneLeft}px"
+>
+	<PageHeader {title} {trail} {subtitleTitle} {leading} {badges} {subtitle} {actions}>
+		{#snippet toolbar()}
+			<Tabs.Root value={view} onValueChange={(v) => setView(v as ProjectView)}>
+				<!-- No counts, so the toggle keeps its width from page to page. -->
+				<Tabs.List aria-label="View">
+					<Tabs.Trigger value="table" {@attach hint('Table  T')}>Table</Tabs.Trigger>
+					<!-- Clicked again while on, it flips the table and charts between side by side and
+					     stacked; its icon shows which. -->
+					<Tabs.Trigger
+						value="visualize"
+						onpointerdown={() => (visualizeOn = view === 'visualize')}
+						onclick={onvisualizeclick}
+						onkeydown={(e) => {
+							if ((e.key === 'Enter' || e.key === ' ') && view === 'visualize') {
+								flipStacked();
+								// Only for this activation: the click a key may send comes at once.
+								flippedByKey = true;
+								setTimeout(() => (flippedByKey = false));
+							}
+						}}
+						{@attach hint(
+							stacked
+								? 'Table above the charts  V\nClick again for side by side'
+								: 'Table and charts side by side  V\nClick again to stack them'
+						)}
+					>
+						<!-- The layout mark only while Visualize is open, where a second click flips it. -->
+						{#if view === 'visualize'}
+							{#if stacked}<Rows2Icon />{:else}<Columns2Icon />{/if}
+						{/if}
+						Visualize
+					</Tabs.Trigger>
+					<Tabs.Trigger value="charts" {@attach hint('Charts  C')}>Charts</Tabs.Trigger>
+				</Tabs.List>
+			</Tabs.Root>
+			<span class="flex-1"></span>
+
+			<!-- Before the icons: its words change width (Show / Hide), so the icons stay put. -->
+			{#if evalsShown && evalsView.others}
+				{@const others = `${evalsView.others === 1 ? '1 run' : `${evalsView.others} runs`} scored on other settings`}
+				<Button
+					variant="quiet"
+					size="bar"
+					aria-label="{evalsView.showOther ? 'Hide' : 'Show'} {others}"
+					onclick={() => (evalsView.showOther = !evalsView.showOther)}
+				>
+					<!-- Short on a phone, where the tabs need the room. -->
+					<span class="max-sm:hidden">{evalsView.showOther ? 'Hide' : 'Show'} {others}</span>
+					<span class="sm:hidden">{evalsView.showOther ? '−' : '+'}{evalsView.others} other</span>
+				</Button>
+			{/if}
+			{#if ws.page.total > 0 || narrowed}
+				<!-- On a phone the controls fold behind one button and open as a row under the bar. -->
+				<Button
+					variant={more ? 'quiet-on' : 'quiet'}
+					size="icon-bar"
+					class="sm:hidden"
+					aria-label="More controls"
+					aria-expanded={more}
+					onclick={() => (more = !more)}
+				>
+					<EllipsisIcon />
+				</Button>
+				<div
+					bind:clientHeight={moreH}
+					class={[
+						'flex items-center gap-1',
+						more
+							? 'max-sm:absolute max-sm:inset-x-0 max-sm:top-full max-sm:z-20 max-sm:flex-wrap max-sm:border-b max-sm:border-divider max-sm:bg-background max-sm:px-3 max-sm:py-1.5'
+							: 'max-sm:hidden'
+					]}
+				>
+					<!-- With no runs yet, only the view tabs: nothing here could act. Add panel first,
+					     so the icons after it stay put between Table and the views with charts. -->
+					{#if chartsShown}
+						<Button
+							variant="quiet"
+							size="icon-bar"
+							aria-label="Add panel"
+							{@attach hint('Add panel')}
+							onclick={() => ws.newPanel()}
+						>
+							<PlusIcon />
+						</Button>
+					{/if}
+					<RunSearch />
+					<RunFilters bind:this={filterControl} />
+
+					{#if tableShown && hasEvals && view === 'table'}
+						<Button
+							variant={evals ? 'quiet-on' : 'quiet'}
+							size="icon-bar"
+							aria-pressed={evals}
+							aria-label="Evals"
+							href={hrefWith(
+								evals
+									? { preset: evalsFirst ? 'off' : null, view: 'table' }
+									: { preset: evalsFirst ? null : 'evals' }
+							)}
+							data-sveltekit-replacestate
+							{@attach hint('Evals: runs by suite, ranked')}
+						>
+							<ClipboardCheckIcon />
+						</Button>
+					{/if}
+					<ViewSettings
+						columns={!tableShown
+							? null
+							: evalsShown
+								? { keys: evalsView.keys, onjump: (key) => evalsTable?.scrollToColumn(key) }
+								: { onjump: (key) => table?.scrollToColumn(key) }}
+						charts={chartsShown}
+						{display}
+					/>
+				</div>
+			{/if}
+			{@render trailing?.()}
+			{#if chartsShown && chartTools}
+				{@render chartTools()}
+			{/if}
+		{/snippet}
+	</PageHeader>
+	{#if more && phone.current}
+		<!-- Room for the phone's row of controls, so it covers nothing. -->
+		<div class="flex-none" style:height="{moreH}px" aria-hidden="true"></div>
+	{/if}
+	{#if ws.page.query.filters.length || (phone.current && ws.page.query.search)}
+		<!-- The filters in effect, one chip each: a click edits them, the cross drops one. On a
+		     phone, where the search field folds away, the search too. -->
+		<div
+			class="flex min-h-9 flex-none flex-wrap items-center gap-1.5 border-b border-divider py-1 pr-4 pl-5"
+			aria-label="Filters"
+			role="group"
+		>
+			{#if phone.current && ws.page.query.search}
+				<FilterChip
+					parts={{ label: 'Name', op: 'contains', value: ws.page.query.search }}
+					onremove={dropSearch}
+				/>
+			{/if}
+			{#each segments as segment, si (si)}
+				{#if si > 0}
+					{@render joiner(starts[si] - 1, 'and')}
+				{/if}
+				<!-- An or group reads as one where and is in the row too: or binds first. -->
+				<span
+					class={[
+						'flex flex-wrap items-center gap-1.5',
+						segment.length > 1 &&
+							segments.length > 1 &&
+							'rounded-lg px-1 py-0.5 ring-1 ring-divider ring-inset'
+					]}
+				>
+					{#each segment as f, ci (ci)}
+						{#if ci > 0}
+							{@render joiner(starts[si] + ci - 1, 'or')}
+						{/if}
+						<FilterChip
+							parts={chipParts(f, { label: labelOf, kind: kindOf, people: ws.people, me })}
+							onclick={() => filterControl?.edit()}
+							onremove={() => dropFilter(starts[si] + ci)}
+						/>
+					{/each}
+				</span>
+			{/each}
+		</div>
+	{/if}
+
+	<main
+		class="relative min-h-0 flex-1"
+		bind:clientHeight={mainH}
+		style:--pager-bottom={below ? 'calc(100% - var(--table-h) + 0.875rem)' : null}
+	>
+		{#if evalsShown}
+			<EvalsTable bind:this={evalsTable} view={evalsView} />
+		{:else}
+			<!-- Charts on a phone: the charts alone, the names would leave them no room. -->
+			<div class={['contents', view === 'charts' && 'max-sm:hidden']}>
+				<RunsTable
+					bind:this={table}
+					mode={view}
+					{nameW}
+					{primary}
+					{onprimaryorder}
+					{best}
+					stacked={below}
+				/>
+			</div>
+		{/if}
+		{#if chartsShown && chartUI}
+			<chartUI.ChartsPane
+				shown={chartsShown}
+				active={chartsShown && fullscreen == null}
+				{panelHref}
+				onfullscreen={openPanel}
+				{below}
+				pack={false}
+			/>
+		{/if}
+		{#if ws.page.total === 0 && narrowed}
+			<EmptyState
+				variant="onboarding"
+				class="empty absolute inset-0 z-4 overflow-y-auto bg-background"
+				title="No matching runs"
+			>
+				{#snippet lead()}{noMatch}{/snippet}
+				{#snippet actions()}
+					<Button variant="outline" href={hrefWith({ q: null, filters: null, page: null })}>
+						Show every run
+					</Button>
+				{/snippet}
+			</EmptyState>
+		{:else if ws.page.total === 0}
+			{@render empty()}
+		{:else}
+			<Pager />
+			<!-- On the name column's edge, above the table and the charts beside it. The Evals table
+			     sizes its own run column. -->
+			{#if !evalsShown && !phone.current}
+				<div
+					class={['pointer-events-none absolute top-0 left-0 z-5', !below && 'bottom-0']}
+					style:width="{nameW}px"
+					style:height={below ? 'var(--table-h)' : null}
+				>
+					<ResizeHandle
+						class="pointer-events-auto"
+						value={nameW}
+						bounds={NAME_W}
+						label="Resize the runs column"
+						onresize={(px) => (nameW = px)}
+						oncommit={(px) => saveWidth(NAME_W, px)}
+					/>
+				</div>
+			{/if}
+			{#if below}
+				<!-- Between the table and the charts below it. -->
+				<div class="pointer-events-none absolute inset-x-0 top-0 z-5 h-(--table-h)">
+					<ResizeHandle
+						class="pointer-events-auto"
+						axis="y"
+						value={Math.min(tableH, tableHMax)}
+						bounds={{ ...TABLE_H, max: tableHMax }}
+						label="Resize the table above the charts"
+						onresize={(px) => (layout.tableH = px)}
+						oncommit={(px) => saveWidth(TABLE_H, px)}
+					/>
+				</div>
+			{:else if view === 'visualize'}
+				<!-- Between the table and the charts. -->
+				<div
+					class="pointer-events-none absolute inset-y-0 left-0 z-5"
+					style:width="{shownTableW}px"
+				>
+					<ResizeHandle
+						class="pointer-events-auto"
+						value={shownTableW}
+						bounds={{ ...TABLE_W, min: Math.max(TABLE_W.min, nameW + 160) }}
+						label="Resize the table beside the charts"
+						onresize={(px) => (tableW = px)}
+						oncommit={(px) => saveWidth(TABLE_W, clampWidth(TABLE_W, px))}
+					/>
+				</div>
+			{/if}
+		{/if}
+	</main>
+</Page>
+
+{#if fullscreen != null && chartUI}
+	<chartUI.FullscreenPanel
+		panel={fullscreen}
+		closeHref={hrefWith({ panel: null })}
+		prevHref={neighbours.prev != null ? panelHref(neighbours.prev) : null}
+		nextHref={neighbours.next != null ? panelHref(neighbours.next) : null}
+		onclose={closePanel}
+	/>
+{/if}
+
+{#if ws.editing != null}
+	{#await import('./PanelEditor.svelte') then editor}<editor.default />{/await}
+{/if}
+{#if !readonly}
+	<EditRunDialog />
+	<MoveRunsDialog />
+	<DeleteRunsDialog />
+{/if}
+
+{#snippet joiner(k: number, word: 'and' | 'or')}
+	<!-- How two chips join; a click switches this one: and joins them with or, or splits. -->
+	<button
+		type="button"
+		class="rounded px-1 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+		aria-label={word === 'and' ? 'and: match either instead' : 'or: match both instead'}
+		{@attach hint(word === 'and' ? 'Match either instead' : 'Match both instead')}
+		onclick={() => flipAfter(k)}
+	>
+		{word}
+	</button>
+{/snippet}

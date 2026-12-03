@@ -1,8 +1,10 @@
+import functools
 import logging
 import math
 import random
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
+from time import perf_counter
 from typing import Any, Literal, Self
 
 import torch
@@ -12,8 +14,7 @@ import torch.nn.functional as F
 import wandb
 from lance.torch.data import SafeLanceDataset
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
-from torch import nn
+from pydantic import ConfigDict, Field, field_validator, model_validator
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.optim import Optimizer
 from torch.utils.data import DataLoader
@@ -21,16 +22,20 @@ from transformers import TokenizersBackend
 from wandb import Run
 
 from flock.eval.model import DEFAULT_BATCH_TOKENS, FlockCausalLM, ScoringModel
-from flock.eval.run import PreparedTask, prepare_task, score_prepared
-from flock.eval.tasks import TASKS
+from flock.eval.run import PreparedTask, prepare_task, score_prepared, score_suites
+from flock.eval.tasks import SUITES, TASKS
+from flock.eval.tasks.suite import by_name
 from flock.training.core.checkpoint import CheckpointManager
-from flock.training.core.chunks import TokenChunkDataset
 from flock.training.core.compilation import compile_if_enabled
-from flock.training.core.data_utils import Batch, LanceBatchCollator, ResumableBatchDataSampler
+from flock.training.core.datasets.collators import LanceBatchCollator
+from flock.training.core.datasets.samplers import BasicBatchSampler
+from flock.training.core.datasets.utils import Batch
 from flock.training.core.distributed import DistributedRuntime, master_broadcast, master_only
-from flock.training.core.lr_scheduler import LRSchedulerConfig, LRSchedulerState, StepLRScheduler
+from flock.training.core.lr_scheduler import LRSchedulerConfig, StepLRScheduler
 from flock.training.core.models import BaseModel
 from flock.training.core.optimizers import OptimizerConfig, OptimizerInterface, prepare_for_compile
+from flock.training.core.trainer_state import TrainerCheckpoint, TrainerState
+from flock.training.core.utils import get_compute_device_peak_flops
 
 
 class TrainerConfig(PydanticBaseModel):
@@ -44,14 +49,19 @@ class TrainerConfig(PydanticBaseModel):
             Name used for the default checkpoint directory and evaluation labels.
             This is not passed to `wandb.init` as the tracking run's name.
         input_column (`str`): Text column read from each Lance row.
-        batch_size (`int`): Positive number of dataset items per rank per optimizer update; chunks when using a token cache, or rows when it packs them.
+        batch_size (`int`): Positive number of dataset rows per rank per optimizer update.
+        ddp_bucket_cap_mb (`int`, *optional*, defaults to `256`): Positive gradient bucket capacity in MiB for DDP.
         max_steps (`int`, *optional*):
             Positive cap on optimizer updates. The run ends at the cap, or at the end of
             the pass if that comes first. Fractional schedule times are fractions of the
             capped run; a schedule whose update counts exceed it is rejected when the
             trainer is built.
+        pack_sequences (`bool`, *optional*, defaults to `True`): Lay each batch's
+            documents end to end in one row instead of padding them, with attention
+            kept inside each document. Needs a varlen attention implementation such as
+            `flash_attention_3`; models running `sdpa` must set it to `False`.
         optimizer_config (`OptimizerConfig`):
-            Optimizer settings. Only `AdamWConfig` is currently implemented.
+            Optimizer settings: `AdamWConfig`, or `MuonConfig` for Muon with a companion.
         lr_scheduler_config (`LRSchedulerConfig`): Learning-rate timeframes and interpolation.
         dataloader_prefetch_factor (`int`, *optional*, defaults to `4`):
             Positive batches prefetched per worker. Must be `None` with zero workers.
@@ -65,7 +75,9 @@ class TrainerConfig(PydanticBaseModel):
         validation_limit (`int`, *optional*): Positive document limit per task.
         validation_batch_tokens (`int`, *optional*, defaults to `32768`):
             Positive padded-token budget per scoring batch. One request can exceed it.
-        wandb_project (`str`): Project passed to `wandb.init` during construction on rank zero.
+        wandb_project (`str`): Project passed to `wandb.init` on rank zero when training or
+            evaluation starts. Resuming a checkpoint rewinds the run it was saved from to the
+            save and continues it.
         wandb_mode (`str`, *optional*, defaults to `"online"`):
             Tracking mode: `"online"`, `"offline"`, `"disabled"` or `"shared"`.
         output_dir (`str`, *optional*):
@@ -79,7 +91,7 @@ class TrainerConfig(PydanticBaseModel):
             Positive local retention limit, ordered by `flock.json`'s `saved_at`.
             Applied after saves and again after pending uploads finish.
         save_to_hub_repo (`str`, *optional*):
-            Hub destination `org/model`. Each new checkpoint starts an asynchronous
+            Hub model, `org/path` or `project:path`. Each new checkpoint starts an asynchronous
             upload tagged `checkpoint-<step>`.
         overwrite_output_dir (`bool`, *optional*, defaults to `False`):
             Allow fresh training in a nonempty directory and replacement of a step's
@@ -96,6 +108,11 @@ class TrainerConfig(PydanticBaseModel):
             `"max-autotune"` or `"max-autotune-no-cudagraphs"`.
         max_norm (`float`, *optional*, defaults to `1.0`):
             Finite, nonnegative gradient clipping threshold. Zero clips gradients to zero.
+        z_loss_weight (`float`, *optional*, defaults to `1e-5`):
+            Finite, nonnegative weight on the z-loss, the mean squared log of the softmax
+            normalizer over valid targets, which keeps output logits from drifting large.
+            It is added to the loss being optimized; the logged loss stays cross-entropy.
+            Zero disables it.
         logging_steps (`int`, *optional*, defaults to `10`):
             Positive logging interval. Also logs at the final update.
         seed (`int`, *optional*, defaults to `42`):
@@ -112,7 +129,9 @@ class TrainerConfig(PydanticBaseModel):
 
     input_column: str
     batch_size: int = Field(gt=0)
+    ddp_bucket_cap_mb: int = Field(default=256, gt=0)
     max_steps: int | None = Field(default=None, gt=0)
+    pack_sequences: bool = Field(default=True)
 
     optimizer_config: OptimizerConfig
     lr_scheduler_config: LRSchedulerConfig
@@ -140,7 +159,10 @@ class TrainerConfig(PydanticBaseModel):
     torch_compile_mode: Literal[
         "default", "reduce-overhead", "max-autotune", "max-autotune-no-cudagraphs"
     ] = "default"
+
     max_norm: float = Field(default=1.0, ge=0, allow_inf_nan=False)
+    z_loss_weight: float = Field(default=10**-5, ge=0, allow_inf_nan=False)
+
     logging_steps: int = Field(default=10, gt=0)
     seed: int = 42
 
@@ -164,279 +186,6 @@ class TrainerConfig(PydanticBaseModel):
         return self
 
 
-class CheckpointTrainerState(PydanticBaseModel):
-    """Validate metric buffers and nonnegative scalar int64 training counters.
-
-    Attributes:
-        loss_sum (`torch.Tensor`): Token-weighted loss sum in the unfinished window.
-        loss_max (`torch.Tensor`): Largest batch mean loss in the window.
-        grad_norm_sum (`torch.Tensor`): Sum of pre-clipping norms in the window.
-        grad_norm_max (`torch.Tensor`): Largest pre-clipping norm in the window.
-        step (`torch.Tensor`): Completed optimizer updates.
-        total_tokens (`torch.Tensor`): Valid targets processed over the full run.
-        window_tokens (`torch.Tensor`): Valid targets processed in the window.
-        window_steps (`torch.Tensor`): Updates accumulated in the window.
-    """
-
-    model_config = ConfigDict(
-        arbitrary_types_allowed=True, strict=True, extra="forbid", revalidate_instances="always"
-    )
-
-    loss_sum: torch.Tensor
-    loss_max: torch.Tensor
-    grad_norm_sum: torch.Tensor
-    grad_norm_max: torch.Tensor
-    step: torch.Tensor
-    total_tokens: torch.Tensor
-    window_tokens: torch.Tensor
-    window_steps: torch.Tensor
-
-    @field_validator("loss_sum", "loss_max", "grad_norm_sum", "grad_norm_max")
-    @classmethod
-    def validate_metric(cls, value: torch.Tensor) -> torch.Tensor:
-        """Require scalar floating-point metric buffers before copying any state."""
-        if value.ndim != 0 or not value.is_floating_point():
-            raise ValueError("Training metrics must be scalar floating-point tensors")
-        return value
-
-    @field_validator("step", "total_tokens", "window_tokens", "window_steps")
-    @classmethod
-    def validate_counter(cls, value: torch.Tensor) -> torch.Tensor:
-        """Require a nonnegative scalar int64 tensor for each progress counter."""
-        if value.ndim != 0 or value.dtype != torch.int64 or value.item() < 0:
-            raise ValueError("Training counters must be nonnegative scalar int64 tensors")
-        return value
-
-
-class CheckpointRankState(PydanticBaseModel):
-    """Store one rank's RNG streams and deterministic sampler cursor.
-
-    Attributes:
-        cpu_rng_state (`torch.Tensor`): PyTorch CPU RNG state.
-        cuda_rng_state (`list[torch.Tensor]` or `None`): This process's CUDA RNG states.
-        python_rng_state (`tuple`): Python `random` state.
-        data_state (`dict[str, int]`): Completed global batches in `batch_cursor`.
-    """
-
-    model_config = ConfigDict(
-        arbitrary_types_allowed=True, strict=True, extra="forbid", revalidate_instances="always"
-    )
-
-    cpu_rng_state: torch.Tensor
-    cuda_rng_state: list[torch.Tensor] | None
-    python_rng_state: tuple[int, tuple[int, ...], float | None]
-    data_state: dict[str, int]
-
-    @field_validator("cpu_rng_state")
-    @classmethod
-    def validate_cpu_rng(cls, value: torch.Tensor) -> torch.Tensor:
-        """Check RNG bytes on a private generator before changing live state."""
-        try:
-            torch.Generator().set_state(value)
-        except (RuntimeError, TypeError) as error:
-            raise ValueError("Invalid CPU RNG state") from error
-        return value
-
-    @field_validator("python_rng_state")
-    @classmethod
-    def validate_python_rng(
-        cls, value: tuple[int, tuple[int, ...], float | None]
-    ) -> tuple[int, tuple[int, ...], float | None]:
-        """Check Python RNG state without consuming the process's RNG stream."""
-        random.Random(0).setstate(value)
-        return value
-
-    @field_validator("cuda_rng_state")
-    @classmethod
-    def validate_cuda_rng(cls, value: list[torch.Tensor] | None) -> list[torch.Tensor] | None:
-        """Require CUDA RNG snapshots to contain CPU byte vectors."""
-        if value is not None and any(
-            item.device.type != "cpu" or item.dtype != torch.uint8 or item.ndim != 1
-            for item in value
-        ):
-            raise ValueError("Invalid CUDA RNG state")
-        return value
-
-
-class TrainerCheckpoint(PydanticBaseModel):
-    """Validate resumable training state stored alongside model weights.
-
-    Attributes:
-        trainer_state_dict (`CheckpointTrainerState`): Metric buffers and counters.
-        optimizer_state_dict (`dict[str, Any]`): Optimizer groups and parameter state.
-        lr_scheduler_state_dict (`LRSchedulerState`): Schedule and progress.
-        rank_states (`dict[int, CheckpointRankState]`): Per-rank RNG and data state.
-        config (`dict[str, int | str | None]`): Settings defining the sampler contract.
-
-    Model validation checks that trainer and scheduler progress agree. With a
-    validation context containing `config` and `total_steps`, it also checks
-    compatibility with the receiving run before state restoration.
-    """
-
-    model_config = ConfigDict(
-        arbitrary_types_allowed=True, strict=True, extra="forbid", revalidate_instances="always"
-    )
-
-    trainer_state_dict: CheckpointTrainerState
-    optimizer_state_dict: dict[str, Any]
-    lr_scheduler_state_dict: LRSchedulerState
-    rank_states: dict[int, CheckpointRankState]
-    config: dict[str, int | str | None]
-
-    @model_validator(mode="after")
-    def validate_run(self, info: ValidationInfo) -> Self:
-        """Check progress consistency and optional receiving-run compatibility."""
-        step = int(self.trainer_state_dict.step.item())
-        schedule = self.lr_scheduler_state_dict
-        if step > schedule.total_steps or schedule.completed_steps != step:
-            raise ValueError("Checkpoint trainer and scheduler progress do not match")
-
-        world_size = self.config.get("world_size")
-        if type(world_size) is not int or world_size < 1:
-            raise ValueError("Checkpoint world size must be a positive integer")
-        if not self.rank_states or any(rank < 0 or rank >= world_size for rank in self.rank_states):
-            raise ValueError("Checkpoint contains invalid rank states")
-        for rank_state in self.rank_states.values():
-            if rank_state.data_state != {"batch_cursor": step}:
-                raise ValueError("Checkpoint sampler cursor and trainer progress do not match")
-
-        if info.context is not None:
-            if self.config != info.context["config"]:
-                raise ValueError(
-                    "Checkpoint dataset size, chunk cache, batch size, seed, input column or world size changed"
-                )
-            if schedule.total_steps != info.context["total_steps"]:
-                raise ValueError(
-                    f"Checkpoint plans {schedule.total_steps} updates, but this run plans "
-                    f"{info.context['total_steps']}. Set max_steps so the run plans "
-                    f"{schedule.total_steps} updates."
-                )
-            if info.context["rank"] not in self.rank_states:
-                raise ValueError("Checkpoint has no state for this rank")
-        return self
-
-
-class TrainerState(nn.Module):
-    """Accumulate device-resident counters and metrics as checkpointable buffers.
-
-    Loss means are weighted by valid target tokens. Gradient norm means are
-    weighted by updates. Window resets preserve global step and token counts.
-    The trainer supplies synchronized losses and token counts, and the norm of
-    DDP-synchronized gradients. State updates perform no communication.
-    """
-
-    loss_sum: torch.Tensor
-    loss_max: torch.Tensor
-    grad_norm_sum: torch.Tensor
-    grad_norm_max: torch.Tensor
-
-    step: torch.Tensor
-    total_tokens: torch.Tensor
-    window_tokens: torch.Tensor
-    window_steps: torch.Tensor
-
-    def __init__(self) -> None:
-        """Initialize scalar FP32 metric buffers and int64 counters to zero."""
-        super().__init__()
-        self.register_buffer("loss_sum", torch.zeros((), dtype=torch.float))
-        self.register_buffer("loss_max", torch.zeros((), dtype=torch.float))
-        self.register_buffer("grad_norm_sum", torch.zeros((), dtype=torch.float))
-        self.register_buffer("grad_norm_max", torch.zeros((), dtype=torch.float))
-
-        self.register_buffer("step", torch.zeros((), dtype=torch.int64))
-        self.register_buffer("total_tokens", torch.zeros((), dtype=torch.int64))
-        self.register_buffer("window_tokens", torch.zeros((), dtype=torch.int64))
-        self.register_buffer("window_steps", torch.zeros((), dtype=torch.int64))
-
-    def validate_state_dict(self, state_dict: Mapping[str, Any]) -> None:
-        """Reject malformed counters and metric buffers without changing live state."""
-        CheckpointTrainerState.model_validate(dict(state_dict))
-
-    def load_state_dict(
-        self, state_dict: Mapping[str, Any], strict: bool = True, assign: bool = False
-    ) -> None:
-        """Validate all buffers before restoring them with PyTorch's loading semantics."""
-        self.validate_state_dict(state_dict)
-        super().load_state_dict(state_dict, strict=strict, assign=assign)
-
-    @torch.no_grad()
-    def update(
-        self,
-        add_step: int,
-        loss: torch.Tensor,
-        grad_norm: torch.Tensor,
-        tokens: torch.Tensor,
-    ) -> None:
-        """Record one batch's detached metrics and increment progress.
-
-        Args:
-            add_step (`int`): Increment added to the global optimizer-step count.
-            loss (`torch.Tensor`): Detached mean loss per rank, or a scalar locally.
-            grad_norm (`torch.Tensor`): Scalar gradient norm before clipping.
-            tokens (`torch.Tensor`): Valid target counts matching the loss shape.
-        """
-        loss, grad_norm = loss.detach(), grad_norm.detach()
-        self.loss_sum.add_((loss * tokens).sum())
-        self.loss_max.copy_(torch.maximum(loss.max(), self.loss_max))
-
-        self.grad_norm_sum.add_(grad_norm)
-        self.grad_norm_max.copy_(torch.maximum(grad_norm, self.grad_norm_max))
-
-        self.step.add_(add_step)
-        world_tokens = tokens.sum()
-        self.total_tokens.add_(world_tokens)
-        self.window_tokens.add_(world_tokens)
-        self.window_steps.add_(1)
-
-    def get_logging_metrics(self) -> dict[str, int | float]:
-        """Return global step, window means/maxima and valid-target counts as host values.
-
-        Call after at least one update: the gradient mean divides by window steps.
-        Converting the stacked tensors to a list synchronizes accelerator work.
-        """
-        step, mean_loss, max_loss, mean_grad, max_grad = torch.stack(
-            (
-                self.step,
-                self.loss_sum / self.window_tokens.clamp_min(1),
-                self.loss_max,
-                self.grad_norm_sum / self.window_steps,
-                self.grad_norm_max,
-            )
-        ).tolist()
-        # Stacking with the FP32 means would make counts above 2**24 inexact; keep them int64.
-        window_tokens, total_tokens = torch.stack((self.window_tokens, self.total_tokens)).tolist()
-
-        return {
-            "global_step": step,
-            "train/loss_mean": mean_loss,
-            "train/loss_window_max": max_loss,
-            "train/grad_norm_mean": mean_grad,
-            "train/grad_norm_window_max": max_grad,
-            "train/tokens": window_tokens,
-            "train/total_tokens": total_tokens,
-        }
-
-    @torch.no_grad()
-    def reset_window(self) -> None:
-        """Clear window metrics and counts while preserving global progress."""
-        for name in (
-            "loss_sum",
-            "loss_max",
-            "grad_norm_sum",
-            "grad_norm_max",
-            "window_tokens",
-            "window_steps",
-        ):
-            getattr(self, name).zero_()
-
-    @torch.no_grad()
-    def reset_global(self) -> None:
-        """Clear all metrics, the global step and the total target-token count."""
-        self.reset_window()
-        self.step.zero_()
-        self.total_tokens.zero_()
-
-
 class Trainer:
     """Train a causal model for one pass or `max_steps` updates on one device or across ranks.
 
@@ -444,7 +193,8 @@ class Trainer:
     the optimizer and scheduler, and creates the output directory. Each batch
     produces one optimizer update, including a final partial batch. In a
     distributed run, construct the trainer on every rank. Rank zero owns the W&B
-    run. Call `trainer.run.finish()` after training or evaluation if the run exists.
+    run, which starts with the first call to `train()` or `evaluate()`. Call
+    `trainer.run.finish()` after training or evaluation if the run exists.
 
     Args:
         config ([`training.TrainerConfig`]): Validated training and persistence settings.
@@ -454,15 +204,15 @@ class Trainer:
         tokenizer (`TokenizersBackend`):
             Tokenizer configured with a padding token, padding side and maximum
             length. The collator applies padding, truncation and target shifting.
-        dataset (`SafeLanceDataset` or `TokenChunkDataset`): Finite, indexable text rows, cached token chunks or packed rows of chunks.
+        dataset (`SafeLanceDataset`): Finite, indexable text rows.
         runtime ([`training.core.distributed.DistributedRuntime`] or `None`, *optional*):
             Distributed runtime. If `None`, detect ranks and device from the environment.
             For multiple ranks, initialize the process group with `distributed_run()`
             before constructing the trainer.
 
     Raises:
-        `NotImplementedError`: If the optimizer configuration selects Muon.
-        `ValueError`: If the learning-rate schedule does not fit the planned updates.
+        `ValueError`: If the learning-rate schedule does not fit the planned updates,
+            or `pack_sequences` is set for a model running SDPA attention.
 
     There is no gradient accumulation or automatic dtype
     conversion. Use a main-module guard when starting spawned loader workers.
@@ -474,18 +224,17 @@ class Trainer:
         config: TrainerConfig,
         model: BaseModel,
         tokenizer: TokenizersBackend,
-        dataset: SafeLanceDataset | TokenChunkDataset,
+        dataset: SafeLanceDataset,
         runtime: DistributedRuntime | None = None,
     ) -> None:
-        """Initialize tracking, device placement, optimization and checkpoint storage."""
-        if isinstance(dataset, TokenChunkDataset):
-            if dataset.chunk_length > tokenizer.model_max_length:
-                raise ValueError("chunk_length exceeds tokenizer model_max_length")
-            if dataset.manifest["input_column"] != config.input_column:
-                raise ValueError("Chunk cache input column does not match Trainer config")
-            digest = TokenChunkDataset.tokenizer_fingerprint(tokenizer)
-            if dataset.manifest["tokenizer"] != digest:
-                raise ValueError("Chunk cache tokenizer does not match Trainer tokenizer")
+        """Initialize device placement, optimization and checkpoint storage."""
+        # SDPA turns a packed row into a dense [length, length] mask and attends over all
+        # of it, which costs more than padding the batch.
+        if config.pack_sequences and getattr(model.config, "attn_implementation", None) == "sdpa":
+            raise ValueError(
+                "pack_sequences needs a varlen attention implementation such as "
+                "flash_attention_3; with sdpa, set pack_sequences=False"
+            )
         self.run_name = config.run_name
         self.seed = config.seed
 
@@ -493,7 +242,6 @@ class Trainer:
         self.device = self.runtime.device
         if self.device.type == "cuda":
             torch.cuda.set_device(self.device)
-        self.state = TrainerState().to(self.device)
 
         if self.runtime.enabled and not dist.is_initialized():
             raise RuntimeError(
@@ -506,12 +254,21 @@ class Trainer:
             datefmt="%m-%d %H:%M:%S",
         )
         self.logger = logging.getLogger(__name__)
+        # Started by `train()` or `evaluate()`, so a resume can continue the checkpoint's run.
         self.run: Run | None = None
-        self._init_wandb_tracker(config)
+        # The run to continue, restored from a checkpoint; rank zero's run once it starts.
+        self.wandb_run_id: str | None = None
+        # History rows the restored run had logged when the checkpoint was saved.
+        self.wandb_run_step: int | None = None
+        self.config = config
 
         self.model = model.to(self.device)
         self.training_model = (
-            DDP(self.model, device_ids=[self.device.index] if self.device.type == "cuda" else None)
+            DDP(
+                self.model,
+                device_ids=[self.device.index] if self.device.type == "cuda" else None,
+                bucket_cap_mb=config.ddp_bucket_cap_mb,
+            )
             if self.runtime.enabled
             else self.model
         )
@@ -520,12 +277,14 @@ class Trainer:
         self.dataset = dataset
         self.ds_input_column = config.input_column
         self.batch_size = config.batch_size
+        self.pack_sequences = config.pack_sequences
 
         self.dataloader_prefetch_factor = config.dataloader_prefetch_factor
         self.dataloader_num_workers = config.dataloader_num_workers
 
         self.model_dtype = config.model_dtype
         self.max_norm = config.max_norm
+        self.z_loss_weight = config.z_loss_weight
         self.logging_steps = config.logging_steps
 
         self.total_steps = math.ceil(
@@ -535,12 +294,19 @@ class Trainer:
             # The schedule and the checkpoint check plan over the capped run.
             self.total_steps = min(self.total_steps, config.max_steps)
         optimizer_factory = OptimizerInterface.get_interface(type(config.optimizer_config))
+        embeddings = [m.weight for m in self.model.modules() if isinstance(m, torch.nn.Embedding)]
         self.optimizer: Optimizer = optimizer_factory(
-            config.optimizer_config, self.model.parameters()
+            config.optimizer_config, self.model.parameters(), embeddings=embeddings
         )
         self.lr_scheduler = StepLRScheduler(
             self.optimizer, config.lr_scheduler_config, self.total_steps
         )
+        self.state = TrainerState(
+            world_size=self.runtime.world_size,
+            peak_flops=get_compute_device_peak_flops(self.device, self.model_dtype),
+        ).to(self.device)
+        # Widths repeat and are bounded by the model's length limit.
+        self.flops_per_token = functools.cache(self.model.num_flops_per_token)
 
         # torch compile method
         self.torch_compile: bool = config.torch_compile
@@ -557,6 +323,13 @@ class Trainer:
         self.validation_limit = config.validation_limit
         self.validation_batch_tokens = config.validation_batch_tokens
         self._prepared_validation_tasks: dict[str, PreparedTask] = {}
+        # The registry's suites whose tasks are all validated, each after its members, scored
+        # at every validation as `flock eval` scores them.
+        suites = []
+        for suite in SUITES.values():
+            if {task.name for task in suite.tasks} <= set(self.validation_tasks):
+                suites.extend(suite.suites)
+        self.validation_suites = list(by_name(suites).values())
 
         self.output_dir: Path = (
             Path(config.output_dir)
@@ -573,7 +346,6 @@ class Trainer:
             save_to_hub_repo=self.save_to_hub_repo,
             save_total_limit=self.save_total_limit,
             overwrite_output_dir=self.overwrite_output_dir,
-            run=self.run,
             logger=self.logger,
         )
         if self.runtime.is_master:
@@ -583,23 +355,59 @@ class Trainer:
         if self.runtime.is_master:
             self.logger.info("Trainer initialized on %s", self.device)
 
-    @master_broadcast
-    def _init_wandb_tracker(self, config: TrainerConfig) -> None:
-        self.run = wandb.init(
-            project=config.wandb_project, mode=config.wandb_mode, config=config.model_dump()
+    @master_only
+    def _init_wandb_tracker(self) -> None:
+        """Start the W&B run on rank zero, or rewind the restored one; keep an open run.
+
+        A restored run is rewound to the checkpoint, dropping what it logged after the save,
+        so the resumed updates replace it. If it can't be rewound, a new run starts.
+        """
+        run_id, step = self.wandb_run_id, self.wandb_run_step
+
+        if self.run is not None:
+            if run_id is not None and run_id != self.run.id:
+                self.logger.warning(
+                    "Checkpoint was logged to W&B run %s; continuing open run %s",
+                    run_id,
+                    self.run.id,
+                )
+
+            self.wandb_run_id = self.run.id
+            return
+
+        start = functools.partial(
+            wandb.init,
+            project=self.config.wandb_project,
+            mode=self.config.wandb_mode,
+            config=self.config.model_dump(),
         )
+        if run_id is not None:
+            try:
+                # Keep rows up to the last one logged before the save.
+                self.run = (
+                    start(resume_from=f"{run_id}?_step={step - 1}")
+                    if step is not None
+                    else start(id=run_id, resume="allow")
+                )
+            except wandb.Error:
+                self.logger.exception("Could not continue W&B run %s; starting a new run", run_id)
+        if self.run is None:
+            self.run = start()
+
+        self.wandb_run_id = self.run.id
+        # Checkpoint provenance and Hub uploads point at this run.
+        self.checkpoint_manager.run = self.run
         self.run.define_metric("global_step")
         self.run.define_metric("train/*", step_metric="global_step")
+        self.run.define_metric("perf/*", step_metric="global_step")
         self.run.define_metric("eval/*", step_metric="global_step")
 
     def _get_training_dataloader(self, skip_batches: int = 0) -> DataLoader:
         """Build a seeded, resumable loader with spawned workers and CUDA pinning."""
         collator = LanceBatchCollator(
-            self.tokenizer,
-            self.ds_input_column,
-            token_chunks=isinstance(self.dataset, TokenChunkDataset),
+            self.tokenizer, self.ds_input_column, pack_sequences=self.pack_sequences
         )
-        sampler = ResumableBatchDataSampler(
+        sampler = BasicBatchSampler(
             batch_size=self.batch_size,
             dataset_size=len(self.dataset),
             shuffle=True,
@@ -636,22 +444,29 @@ class Trainer:
         Logits have shape `[batch, sequence, vocabulary]`; labels have shape
         `[batch, sequence]` and are already shifted. Ignore `-100` targets and
         clamp the denominator to one so an all-ignored batch has zero loss.
+        The backward loss adds the weighted z-loss; the reported losses are
+        cross-entropy alone.
         In DDP, gather metrics once and scale the local loss so averaged gradients
         match the global token mean. Without DDP, metrics remain scalar tensors.
         """
         # output is [B, T, V], labels is [B, T]
         num_tokens = (labels != -100).sum()
 
-        loss_sum = F.cross_entropy(
-            output.float().reshape(-1, output.shape[-1]),
-            labels.reshape(-1),
-            ignore_index=-100,
-            reduction="sum",
-        )
+        logits = output.float().reshape(-1, output.shape[-1])
+        targets = labels.reshape(-1)
+        loss_sum = F.cross_entropy(logits, targets, ignore_index=-100, reduction="sum")
 
         # Keep normalization on-device; an all-ignored batch has zero loss/gradient.
-        loss = loss_sum / num_tokens.clamp_min(1)
+        denominator = num_tokens.clamp_min(1)
+        loss = loss_sum / denominator
         losses, tokens = loss.detach(), num_tokens
+
+        if self.z_loss_weight > 0:
+            # PaLM's z-loss: push each valid target's log normalizer toward zero.
+            log_z = torch.logsumexp(logits, dim=-1)
+            z_loss_sum = torch.where(targets != -100, log_z.square(), 0).sum()
+            loss = loss + self.z_loss_weight * z_loss_sum / denominator
+
         if self.runtime.enabled:
             # FP64 preserves batch counts through 2**53; accumulate counts as int64.
             metrics = torch.stack((losses.double(), tokens.double()))
@@ -691,8 +506,20 @@ class Trainer:
         return grad_norm
 
     def _inner_training_loop(self, dataloader: Iterable[Batch], start_step: int) -> None:
-        """Update once per batch, then log, save and evaluate at configured intervals."""
+        """Update once per batch, then log, save and evaluate at configured intervals.
+
+        Throughput timing includes evaluation and saving, but not setup.
+        """
+        update_start = fetch_start = perf_counter()
         for step, batch in enumerate(dataloader, start=start_step + 1):
+            data_wait = perf_counter() - fetch_start
+            rows, width = batch["input_ids"].shape
+            padded_tokens = rows * width
+            # Attention spans one document of a packed row, or one whole padded row.
+            spans = (
+                batch["cu_seq_lens"].diff().tolist() if "cu_seq_lens" in batch else [width] * rows
+            )
+            flops = sum(self.flops_per_token(span) * span for span in spans)
             # Mark the step begin for CUDA Graphs if torch.compile is enabled.
             if self.torch_compile:
                 torch.compiler.cudagraph_mark_step_begin()
@@ -711,15 +538,33 @@ class Trainer:
             # TODO: try compiled autograd to capture the whole backward once the forward has no graph breaks (right now it still does), but the total effect is uncertainty.
             loss.backward()
             grad_norm = self._clip_and_step()
-            self.lr_scheduler.step()
 
-            self.state.update(add_step=1, loss=losses, grad_norm=grad_norm, tokens=num_tokens)
+            log = step % self.logging_steps == 0 or step == self.total_steps
+            if log and self.device.type == "cuda":
+                # Logging synchronizes anyway; doing it before reading the clock makes the
+                # window's time cover all of its updates.
+                torch.cuda.synchronize(self.device)
+            update_end = perf_counter()
+            self.state.update(
+                add_step=1,
+                loss=losses,
+                grad_norm=grad_norm,
+                tokens=num_tokens,
+                seconds=update_end - update_start,
+                data_wait=data_wait,
+                padded_tokens=padded_tokens,
+                flops=flops,
+            )
+            update_start = update_end
 
-            if step % self.logging_steps == 0 or step == self.total_steps:
+            if log:
                 if self.runtime.is_master:
-                    metrics_dict = self.state.get_logging_metrics()
+                    metrics_dict = self.state.get_logging_metrics() | self._learning_rates()
                     self._log_metrics(metrics_dict)
                 self.state.reset_window()
+
+            # Step after logging, so the logged rate is the one this update used.
+            self.lr_scheduler.step()
 
             # Cleanup handles the final model save, so we only save at intervals here.
             if self.save_steps is not None and (step % self.save_steps == 0):
@@ -730,6 +575,19 @@ class Trainer:
             ):
                 self.evaluate()
 
+            fetch_start = perf_counter()
+
+    def _learning_rates(self) -> dict[str, float]:
+        """Return each parameter group's current learning rate, named by optimizer.
+
+        A group may carry its own name, as when one optimizer combines several.
+        """
+        default = type(self.optimizer).__name__.lower()
+        return {
+            f"train/lr_{group.get('name', default)}": float(group["lr"])
+            for group in self.optimizer.param_groups
+        }
+
     def train(self, resume_from_checkpoint: bool | str | Path = False) -> None:
         """Train one pass or `max_steps` updates, optionally restoring a checkpoint first.
 
@@ -738,6 +596,8 @@ class Trainer:
                 With `True`, select the checkpoint with the latest `saved_at` in
                 `flock.json`. A path selects a checkpoint folder explicitly.
                 With `False`, reset counters and start from the current model weights.
+                A restored checkpoint continues the W&B run it was saved from, rewound
+                to the save, so metrics logged after it are replaced rather than repeated.
 
         Raises:
             `ValueError`: If the dataset is empty or checkpoint settings are incompatible.
@@ -771,6 +631,7 @@ class Trainer:
                 )
             self.state.reset_global()
             start_step = 0
+            self.wandb_run_id = self.wandb_run_step = None
             self.logger.info("Initializing training dataloader")
             dataloader = self._get_training_dataloader()
             self.logger.info(f"Dataloader with {len(dataloader)} steps loaded")
@@ -790,6 +651,7 @@ class Trainer:
             self.logger.info(
                 f"Resuming from step {start_step}, with {self.total_steps - start_step} steps remaining"
             )
+        self._init_wandb_tracker()
 
         training_completed: bool = False
         try:
@@ -822,7 +684,11 @@ class Trainer:
 
         In distributed runs, call this method on every rank. Rank zero scores
         tasks and broadcasts completion or an exception. Metrics use
-        `eval/<task>/<metric>` keys. No scores are returned.
+        `eval/<task>/<metric>` keys, and each registered suite whose tasks are all
+        validated is scored as `flock eval` scores it, under `eval/suites/<suite>`.
+        The run config's `validation` key records the task and suite hashes, the
+        document limit, dtype and batch tokens, and `since` and `since_row`, the
+        first step and history row they hold for. No scores are returned.
         """
         if not self.validation_tasks:
             return
@@ -852,6 +718,7 @@ class Trainer:
                     task: score_prepared(scorer, self._prepared_validation_tasks[task])
                     for task in self.validation_tasks
                 }
+            suites = score_suites(self.validation_suites, results.values())
         except (FileExistsError, KeyError) as e:
             self.logger.error(f"Error during evaluation, skipping: {e}")
             return
@@ -863,7 +730,37 @@ class Trainer:
         for task_key, score_dict in results.items():
             for metric_key, score in score_dict.metrics.items():
                 log_dict[f"eval/{task_key}/{metric_key}"] = score
+        for suite in suites:
+            if suite.score is not None:
+                log_dict[f"eval/suites/{suite.suite}"] = suite.score
 
+        # What the scores were taken on, in the shapes `flock eval log` uses, so a reader can
+        # tell which docs and settings stand behind them: from this step (`since`) and this
+        # history row (`since_row`, the `_step` the log below gets) on. A run resumed from an
+        # earlier checkpoint logs a step again, so only the row tells its two scores apart.
+        # Rewritten only when they change, so the boundary stays where they began.
+        self._init_wandb_tracker()
+        if self.run is not None:
+            validation = {
+                "task_hashes": {task: result.task_hash for task, result in results.items()},
+                "suite_members": {suite.suite: suite.members for suite in suites},
+                "suite_hashes": {suite.suite: suite.suite_hash for suite in suites},
+                "limit": self.validation_limit,
+                "dtype": str(self.model_dtype).removeprefix("torch."),
+                "batch_tokens": self.validation_batch_tokens,
+            }
+            logged = self.run.config.get("validation")
+            unchanged = (
+                isinstance(logged, dict)
+                and type(logged.get("since_row")) is int
+                and {k: v for k, v in logged.items() if k not in ("since", "since_row")}
+                == validation
+            )
+            if not unchanged:
+                boundary = {"since": step, "since_row": self.run.step}
+                self.run.config.update(
+                    {"validation": {**validation, **boundary}}, allow_val_change=True
+                )
         self._log_metrics(log_dict)
 
     @master_only
@@ -914,6 +811,9 @@ class Trainer:
             "trainer_state_dict": self.state.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
             "lr_scheduler_state_dict": self.lr_scheduler.state_dict(),
+            # Rank zero's run and its next history row, which a resume rewinds it to.
+            "wandb_run_id": self.wandb_run_id,
+            "wandb_run_step": self.run.step if self.run is not None else self.wandb_run_step,
             "rank_states": {
                 self.runtime.rank: {
                     "cpu_rng_state": torch.get_rng_state(),
@@ -925,11 +825,6 @@ class Trainer:
                 }
             },
             "config": {
-                "chunk_fingerprint": (
-                    self.dataset.fingerprint
-                    if isinstance(self.dataset, TokenChunkDataset)
-                    else None
-                ),
                 "dataset_size": len(self.dataset),
                 "batch_size": self.batch_size,
                 "seed": self.seed,
@@ -958,11 +853,6 @@ class Trainer:
             state,
             context={
                 "config": {
-                    "chunk_fingerprint": (
-                        self.dataset.fingerprint
-                        if isinstance(self.dataset, TokenChunkDataset)
-                        else None
-                    ),
                     "dataset_size": len(self.dataset),
                     "batch_size": self.batch_size,
                     "seed": self.seed,
@@ -1022,6 +912,8 @@ class Trainer:
         self.state.load_state_dict(checkpoint.trainer_state_dict.model_dump())
         self.optimizer.load_state_dict(checkpoint.optimizer_state_dict)
         self.lr_scheduler.load_state_dict(checkpoint.lr_scheduler_state_dict.model_dump())
+        self.wandb_run_id = checkpoint.wandb_run_id
+        self.wandb_run_step = checkpoint.wandb_run_step
 
         rank_state = checkpoint.rank_states[self.runtime.rank]
         torch.set_rng_state(rank_state.cpu_rng_state)

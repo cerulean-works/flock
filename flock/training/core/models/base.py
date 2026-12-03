@@ -9,7 +9,7 @@ from huggingface_hub import try_to_load_from_cache
 from torch import nn
 from transformers import AutoTokenizer, PreTrainedTokenizerBase, TokenizersBackend
 
-from flock.training.core.data_utils import Batch
+from flock.training.core.datasets.utils import Batch
 
 
 def _converted_from_sentencepiece(repo: str, tokenizer: PreTrainedTokenizerBase) -> bool:
@@ -36,6 +36,7 @@ class BaseModel(nn.Module, ABC):
     Subclasses set `config` to a frozen dataclass and accept it as their only
     constructor argument, so Hub loading can rebuild them from `config.json`.
     Build subclass modules inside `_initialize_weights()` and implement `_forward`.
+    Override `num_flops_per_token` if its default estimate doesn't fit the architecture.
 
     Args:
         max_position_embeddings (`int`): Positive maximum input sequence length.
@@ -141,7 +142,9 @@ class BaseModel(nn.Module, ABC):
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None]:
         """Validate a collated batch and return the inputs `_forward` takes.
 
-        Position IDs and `cu_seq_lens` pass through unchecked, as the collator builds them.
+        A packed batch's document lengths, from `cu_seq_lens`, are checked on the device
+        without waiting for it, so a bad one fails at the next sync instead. Position IDs
+        pass through unchecked, as the collator builds them.
 
         Args:
             batch (`Batch`): Token IDs, a matching mask and position IDs, shaped
@@ -154,18 +157,31 @@ class BaseModel(nn.Module, ABC):
             packed.
 
         Raises:
-            `ValueError`: If IDs are not rank two, length is outside the configured
-                range, or the attention mask shape differs from the IDs.
+            `ValueError`: If IDs are not rank two or have no positions, an unpacked row is
+                longer than `max_position_embeddings`, or the attention mask shape differs
+                from the IDs.
+            `RuntimeError`: If a packed document is empty or longer than
+                `max_position_embeddings`. On CUDA, this is a device-side assert raised at
+                the next sync.
         """
         input_ids = batch["input_ids"]
         attention_mask = batch["attention_mask"]
 
         if input_ids.ndim != 2:
             raise ValueError("input_ids must have shape [batch, sequence]")
+        if input_ids.shape[1] == 0:
+            raise ValueError("input_ids must have at least one position")
 
-        seq_len = input_ids.shape[1]
-        if not 0 < seq_len <= self.max_position_embeddings:
-            raise ValueError("sequence length must be between 1 and max_position_embeddings")
+        if "cu_seq_lens" in batch:
+            indiv_lengths = batch["cu_seq_lens"].diff()
+            torch._assert_async(
+                ((indiv_lengths > 0) & (indiv_lengths <= self.max_position_embeddings)).all(),
+                "each packed document must be between 1 and max_position_embeddings long",
+            )
+        else:
+            seq_len = input_ids.shape[1]
+            if seq_len > self.max_position_embeddings:
+                raise ValueError("sequence length must be at most max_position_embeddings")
 
         if attention_mask.shape != input_ids.shape:
             raise ValueError("attention_mask must have the same shape as input_ids")
@@ -189,12 +205,44 @@ class BaseModel(nn.Module, ABC):
             `torch.Tensor`: Logits shaped `[batch, sequence, vocabulary]`.
 
         Raises:
-            `ValueError`: If IDs are not rank two, length is outside the configured
-                range, the attention mask shape differs from the IDs, or the batch is
-                packed and the model or its attention implementation does not support it.
+            `ValueError`: If IDs are not rank two or have no positions, an unpacked row is
+                longer than `max_position_embeddings`, the attention mask shape differs
+                from the IDs, or the batch is packed and the model or its attention
+                implementation does not support it.
+            `RuntimeError`: If a packed document is empty or longer than
+                `max_position_embeddings`. On CUDA, this is a device-side assert raised at
+                the next sync.
         """
         input_ids, attention_mask, position_ids, cu_seq_lens = self._check_batch(batch)
         return self._forward(input_ids, attention_mask, position_ids, cu_seq_lens=cu_seq_lens)
+
+    def num_flops_per_token(self, seq_len: int) -> int:
+        """Estimate the training FLOPs of one token, for logging throughput and MFU.
+
+        Follows torchtitan's method: 6 FLOPs per matmul parameter plus full, unmasked
+        attention over the sequence, with the shape read from `config`. Override this for architectures
+        the estimate doesn't fit, such as mixture-of-experts or sliding-window attention.
+
+        Args:
+            seq_len (`int`): Positions in each row of the batch, padding included.
+
+        Returns:
+            `int`: Training FLOPs per token.
+        """
+        config = self.config
+        linear_weights = {id(m.weight) for m in self.modules() if isinstance(m, nn.Linear)}
+        # Embedding lookups aren't matmuls, unless the output projection shares the weight.
+        lookups = {
+            id(m.weight): m.weight.numel()
+            for m in self.modules()
+            if isinstance(m, nn.Embedding) and id(m.weight) not in linear_weights
+        }
+        parameters = sum(p.numel() for p in self.parameters()) - sum(lookups.values())
+        head_dim = getattr(config, "head_dim", None) or (
+            config.hidden_size // config.num_attention_heads
+        )
+        width = config.num_attention_heads * head_dim
+        return 6 * parameters + 12 * config.num_hidden_layers * width * seq_len
 
     @abstractmethod
     def _forward(

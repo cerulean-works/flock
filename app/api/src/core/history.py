@@ -1,5 +1,6 @@
+from collections import OrderedDict
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Protocol, Self
 
 import numpy as np
 
@@ -78,6 +79,60 @@ class Series:
         return cls(np.concatenate([p.rows for p in parts]), np.concatenate([p.vals for p in parts]))
 
 
+class Curve(NamedTuple):
+    """A metric's points against an x axis. When sampled, ``lo`` and ``hi`` hold per point the
+    least and greatest raw value it stands for (D248); None when every point is there."""
+
+    x: np.ndarray
+    y: np.ndarray
+    lo: np.ndarray | None = None
+    hi: np.ndarray | None = None
+
+
+class Extrema(Protocol):
+    def envelope(self, starts: np.ndarray) -> tuple[np.ndarray, np.ndarray]: ...
+
+
+def bucket_starts(idx: np.ndarray) -> np.ndarray:
+    """For sorted sampled raw indices, where each one's bucket starts: a sampled point stands
+    for the raw points nearer to it than to its neighbors (D248)."""
+    starts = np.empty(len(idx), dtype=np.int64)
+    if len(idx):
+        starts[0] = 0
+        starts[1:] = (idx[:-1] + idx[1:] + 1) // 2
+    return starts
+
+
+def sampled_envelope(
+    y: np.ndarray, idx: np.ndarray, blocks: Extrema | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Per sampled raw index in ``idx``, the least and greatest of the raw values ``y`` it
+    stands for (float64; D248). NaN ones are skipped, unless all are. ``blocks`` holding
+    ``y`` with precomputed extrema (a rollup's ``BlockSeries``) answers without reading every
+    value."""
+    starts = bucket_starts(idx)
+    if blocks is not None:
+        return blocks.envelope(starts)
+    with np.errstate(invalid="ignore"):
+        return np.fmin.reduceat(y, starts), np.fmax.reduceat(y, starts)
+
+
+def in_range(x: np.ndarray, x_range: tuple[float, float]) -> slice | np.ndarray | None:
+    """Which of the points at ``x`` a chart zoomed into ``x_range`` draws: those within it,
+    with the one before it and the one after where there are, so lines run to the range's
+    edges (D264). Only those within when ``x`` isn't in order (a mask). None when no line is
+    in the range: no point within it, and no line across it."""
+    lo, hi = x_range
+    if len(x) > 1 and np.any(x[1:] < x[:-1]):
+        keep = (x >= lo) & (x <= hi)
+        return keep if keep.any() else None
+    first = int(np.searchsorted(x, lo, "left"))  # the first point at or after lo
+    end = int(np.searchsorted(x, hi, "right"))  # the first point after hi
+    if first == end and (first == 0 or end == len(x)):
+        return None
+    return slice(max(0, first - 1), min(len(x), end + 1))
+
+
 class History:
     """All numeric history series of one run.
 
@@ -135,6 +190,10 @@ class History:
             return np.full(len(rows), np.nan)
         if int(xs.rows[-1]) == xs.n - 1 and int(rows[-1]) < xs.n:
             return xs.vals[rows]  # dense x (``_step``, ``_runtime``, ...): row == position
+        if xs.rows[0] > 0:
+            pos = np.searchsorted(xs.rows, rows)
+            pos = np.minimum(pos, xs.n - 1)
+            return np.where(xs.rows[pos] == rows, xs.vals[pos], np.nan)
         # Chunks can be newer than the run metadata read before them, and the axis may
         # extend past this metric's last row. Include both series when sizing the lookup.
         dense = np.full(max(self.n_rows, int(xs.rows[-1]) + 1, int(rows[-1]) + 1), np.nan)
@@ -145,6 +204,21 @@ class History:
         self, key: str, x_key: str = "_step", max_points: int = 0
     ) -> tuple[np.ndarray, np.ndarray] | None:
         """``(x, y)`` arrays for metric ``key`` plotted against ``x_key``."""
+        sampled = self.sample(key, x_key, max_points, envelope=False)
+        return None if sampled is None else (sampled.x, sampled.y)
+
+    def sample(
+        self,
+        key: str,
+        x_key: str = "_step",
+        max_points: int = 0,
+        envelope: bool = True,
+        x_range: tuple[float, float] | None = None,
+    ) -> Curve | None:
+        """Metric ``key`` against ``x_key``, at most ``max_points`` evenly spaced points (both
+        ends kept), each with its envelope when some were left out (D248). With ``x_range``,
+        only the points a chart zoomed into it draws (``in_range``), sampled alike (D268);
+        None when it draws none."""
         ys = self.get(key)
         if ys is None or ys.n == 0 or self.get(x_key) is None:
             return None
@@ -153,12 +227,20 @@ class History:
         keep = ~np.isnan(x)
         if not keep.all():
             x, y = x[keep], y[keep]
-        if 0 < max_points < len(x):  # evenly spaced points, keeping both endpoints
+        if x_range is not None:
+            part = in_range(x, x_range)
+            if part is None:
+                return None
+            x, y = x[part], y[part]
+        lo = hi = None
+        if 0 < max_points < len(x):
             idx = np.unique(np.linspace(0, len(x) - 1, max_points).round().astype(np.int64))
+            if envelope:
+                lo, hi = sampled_envelope(y, idx)
             x, y = x[idx], y[idx]
         if x_key == "_step":
             x = x.astype(np.int64)
-        return x, y
+        return Curve(x, y, lo, hi)
 
     # wandb bookkeeping logged on every line, which dashboards can use as x axes.
     TIME_KEYS = ("_runtime", "_timestamp")
@@ -229,3 +311,44 @@ async def write_chunks(
         [series[key].n for key in keys],
         [series[key].encode(first_line) for key in keys],
     )
+
+
+class SampledCache:
+    """Finished runs' curves as snapshots send them, sampled, so a page shown again needn't
+    read their series (D245).
+
+    Keys name a run's stream at a line count, a series, its x axis and its point cap: series
+    only grow (D78) and run pks aren't reused, so an entry never goes stale; a resumed run
+    logs more lines and gets new ones. Least recently used entries go past ``max_bytes``.
+    """
+
+    def __init__(self, max_bytes: int = 256 << 20) -> None:
+        self.max_bytes = max_bytes
+        self.bytes = 0
+        self._entries: OrderedDict[tuple, tuple[Any, int]] = OrderedDict()
+
+    MISSING: ClassVar[object] = object()
+
+    def get(self, key: tuple) -> Any:
+        """The value kept at ``key`` (None counts: a series with no plottable points), or
+        ``MISSING``."""
+        entry = self._entries.get(key)
+        if entry is None:
+            return self.MISSING
+        self._entries.move_to_end(key)
+        return entry[0]
+
+    def put(self, key: tuple, value: Any, size: int) -> None:
+        if size > self.max_bytes:
+            return
+        old = self._entries.pop(key, None)
+        if old is not None:
+            self.bytes -= old[1]
+        self._entries[key] = (value, size)
+        self.bytes += size
+        while self.bytes > self.max_bytes:
+            _, (_, gone) = self._entries.popitem(last=False)
+            self.bytes -= gone
+
+    def __len__(self) -> int:
+        return len(self._entries)

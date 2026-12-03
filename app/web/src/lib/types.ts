@@ -23,6 +23,8 @@ export interface ProjectInfo {
 	visibility: Visibility;
 	/** The ID of the user who created it, who may change its visibility (D118); null if unknown. */
 	created_by: number | null;
+	/** When the viewer pinned it to the top of their sidebar (seconds), or null. */
+	pinned_at?: number | null;
 	/** What the caller may do with it; only the project's own GET says. */
 	access?: Access;
 }
@@ -57,7 +59,19 @@ export interface OrgInfo {
 	s3_key_max_ttl: number | null;
 	/** Keep the newest N untagged versions of each model (D109); null keeps every version. */
 	model_retention?: number | null;
+	/** The run groups assistant is on for the org (D224); it also needs the server's key. */
+	assistant_enabled?: boolean;
+	/** The model proposing groups (D230); null: the server's, `assistant_default_model`. */
+	assistant_model?: string | null;
+	/** Its OpenAI service tier (D230). */
+	assistant_tier?: AssistantTier;
+	assistant_default_model?: string;
+	/** Whether the server has an OpenAI API key, without which the assistant stays off. */
+	assistant_available?: boolean;
 }
+
+/** OpenAI's service tier for the assistant's proposals (D230). */
+export type AssistantTier = 'standard' | 'fast' | 'ultrafast';
 
 /**
  * One of the user's wandb keys, for the wandb SDK. Older keys (`flock-…`) are listed with the
@@ -866,12 +880,18 @@ export interface ItemsView {
 export type ItemKeep =
 	'wrong' | 'right' | 'all' | 'only_a' | 'only_b' | 'both_wrong' | 'both_right';
 
-/** An eval run the compare page's picker offers (`GET /api/projects/…/eval-runs`). */
-export interface EvalRunChoice {
+/**
+ * A run the compare pickers offer (`GET /api/projects/…/run-choices`): the project's own, and
+ * once the search is specific enough, the org's other projects' too.
+ */
+export interface RunChoice {
+	entity: string;
+	project: string;
 	id: string;
 	display_name: string | null;
 	created_at: number;
 	state: string;
+	job_type: string | null;
 	/** The model its config names, `flock:org/path@N`, if any. */
 	model: string | null;
 }
@@ -1052,6 +1072,13 @@ export interface FeedItem {
 	run?: FeedRun;
 	description?: string | null;
 }
+
+/** What an org's runs can be filtered by (`GET /orgs/{org}/run-facets`): per field, each
+ * value and how many runs have it, most first. Owners are user ids, projects names. */
+export type RunFacets = Record<
+	'owner' | 'project' | 'state' | 'group' | 'job_type' | 'gpu',
+	{ value: string | number; runs: number }[]
+>;
 
 export interface FeedPage {
 	items: FeedItem[];
@@ -1274,7 +1301,12 @@ export interface RunInfo {
 }
 
 /** One page of runs. Live updates mutate it in place (see #lib/data/live.ts). */
+export type WorkspaceLayout = 'table' | 'charts' | 'evals' | 'group';
+
 export interface RunPage {
+	/** A projected page holds the schema plus only those cells already requested. */
+	layout?: WorkspaceLayout;
+	systemPoints?: number;
 	query: RunQuery;
 	/** Runs matching the page's search and filters: all of the project's without them. */
 	total: number;
@@ -1292,6 +1324,18 @@ export interface RunPage {
 	series: (Series | null)[];
 	/** Per run, its x-axis mappings (see #lib/chart/axes.ts); grown by live updates. */
 	axes: RunAxes[];
+	/** Runs whose curves are still to be read (D238); emptied once they're added. */
+	pending?: string[];
+	/** Most points per series the curves were sampled to, so pending ones match. */
+	points?: number;
+	/** System metrics are named, but their curves are still to be read (D241). */
+	systemPending?: boolean;
+	/**
+	 * Per run, the project it's in, when the curves came from each run's own history read
+	 * (`GET .../runs/{run}/history`): a run's page and evals compare. A zoom reads them
+	 * there too (D268), not from the project's workspace.
+	 */
+	historyOf?: { entity: string; project: string }[];
 }
 
 export interface WorkspaceData {
@@ -1346,7 +1390,18 @@ export interface RunDetail {
 /** A run's curves for one stream (`GET .../runs/{run}/history`); null y values weren't finite. */
 export interface RunHistory {
 	x: string;
-	series: Record<string, { x: number[]; y: (number | null)[] }>;
+	series: Record<string, HistoryCurve>;
+}
+
+/**
+ * One metric's curve from a history read. When it was sampled down to `max_points`, `lo` and
+ * `hi` hold, per point, the least and greatest value of the rows it stands for (D248).
+ */
+export interface HistoryCurve {
+	x: number[];
+	y: (number | null)[];
+	lo?: (number | null)[];
+	hi?: (number | null)[];
 }
 
 /** A page of a run's console output. */

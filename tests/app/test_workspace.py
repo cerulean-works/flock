@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 
 from app.api.src.api.dashboard import Snapshot
+from app.api.src.core.history import SampledCache
 from app.api.src.core.live import Subscriber, points_message
 from app.api.src.core.metric_defs import parse_metric_defs
 from tests.app.utils import history_rows, system_samples
@@ -160,8 +162,236 @@ def test_snapshot_point_budget(api: Client, monkeypatch: pytest.MonkeyPatch) -> 
     api.create_run("p", "r")
     api.stream("p", "r", history_rows(1000, a=float, b=float))
     snap = api.workspace()
-    assert snap["points"] == 66  # a, b and the _runtime mapping share the budget
-    assert len(snap["curves"][("r", "a")][0]) == 66
+    # a, b and the _runtime mapping share the budget: 66 each, down to the step below (D246)
+    assert snap["points"] == 64
+    assert len(snap["curves"][("r", "a")][0]) == 64
+
+
+def test_snapshot_inlines_curves_of_its_first_and_running_runs(
+    api: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Snapshot, "POINT_BUDGET", 400)
+    # Newest first: d (finished), c (running), b and a (finished). Only a logs "extra".
+    for name in "abcd":
+        api.create_run("p", name)
+        if name == "a":
+            rows = history_rows(500, loss=float, extra=float)
+        else:
+            rows = history_rows(500, loss=float)
+        api.stream("p", name, rows)
+        if name != "c":
+            api.stream("p", name, complete=0)
+    full = api.workspace()
+    assert "pending" not in full
+    assert full["metric_runs"] == [1, 4]  # extra, loss
+
+    part = api.workspace(inline=1)
+    assert part["pending"] == ["b", "a"]
+    assert {run for run, _ in part["curves"]} == {"d", "c"}
+    assert {run for run, _ in part["mappings"]} == {"d", "c"}
+    # Everything derived from all of the page's runs is as without inline.
+    for key in ("metrics", "metric_runs", "points", "axes", "total"):
+        assert part[key] == full[key]
+    assert part["cells"] == full["cells"]
+
+    rest = api.workspace(path="workspace/curves", runs="b,a", points=part["points"])
+    assert rest["columns"] == [] and "pending" not in rest
+    assert {r["id"] for r in rest["runs"]} == {"a", "b"}
+    assert rest["metrics"] == ["extra", "loss"]
+    for key in [("a", "extra"), ("a", "loss"), ("b", "loss")]:
+        assert rest["curves"][key] == full["curves"][key]
+    assert rest["mappings"][("a", "_runtime")] == full["mappings"][("a", "_runtime")]
+
+
+def record_histories(flock: FlockServer, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The names of the runs whose series ``Store.histories`` reads from now on."""
+    read: list[str] = []
+    histories = flock.store.histories
+
+    async def recorded(
+        runs: Sequence[Run], keys: list[str] | None = None, stream: str = "history"
+    ) -> list[History]:
+        read.extend(run.name for run in runs)
+        return await histories(runs, keys, stream)
+
+    monkeypatch.setattr(flock.store, "histories", recorded)
+    return read
+
+
+def test_snapshot_reads_only_the_series_of_runs_it_sends(
+    api: Client, flock: FlockServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in "abc":
+        api.create_run("p", name)
+        api.stream("p", name, history_rows(50, loss=float), complete=0)
+    read = record_histories(flock, monkeypatch)
+    snap = api.workspace(inline=1)
+    assert snap["pending"] == ["b", "a"]
+    assert read == ["c"]  # b and a are counted from their chunks' row counts (D244)
+    assert snap["metric_runs"] == [3]
+
+
+def test_finished_runs_curves_are_kept_once_sampled(
+    api: Client, flock: FlockServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.create_run("p", "done")
+    api.stream("p", "done", history_rows(50, loss=float), complete=0)
+    api.create_run("p", "live")
+    api.stream("p", "live", history_rows(50, loss=float))
+    read = record_histories(flock, monkeypatch)
+    first = api.workspace()
+    assert sorted(read) == ["done", "live"]
+    read.clear()
+    again = api.workspace()
+    assert read == ["live"]  # a running run's curves change, so they're read every time
+    assert again["curves"] == first["curves"] and again["mappings"] == first["mappings"]
+
+    # Another point budget samples again.
+    read.clear()
+    api.workspace(max_points=Snapshot.MIN_POINTS)
+    assert sorted(read) == ["done", "live"]
+
+    # A resumed run logs more lines: its line count names new entries (D245).
+    api.stream("p", "done", history_rows(10, start=50, loss=float), offset=50, complete=0)
+    read.clear()
+    resumed = api.workspace()
+    assert sorted(read) == ["done", "live"]
+    assert resumed["curves"][("done", "loss")][0] == list(range(60))
+
+
+def record_presence(flock: FlockServer, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The names of the runs whose chunks ``Store.series_present`` reads from now on."""
+    read: list[str] = []
+    present = flock.store.series_present
+
+    async def recorded(runs: Sequence[Run], keys: Any, stream: str = "history") -> list[set[str]]:
+        read.extend(run.name for run in runs)
+        return await present(runs, keys, stream)
+
+    monkeypatch.setattr(flock.store, "series_present", recorded)
+    return read
+
+
+def test_budget_steps_down_to_its_ladder() -> None:
+    assert Snapshot._step_down(10_000, 500) == 500  # the asked cap, whatever the ladder
+    assert Snapshot._step_down(500, 500) == 500
+    assert Snapshot._step_down(499, 500) == 431
+    assert Snapshot._step_down(243, 500) == 215
+    assert Snapshot._step_down(10, 500) == Snapshot.MIN_POINTS
+    assert Snapshot._step_down(200, 150) == 150  # system metrics' cap
+    steps = Snapshot.LADDER
+    assert steps[0] == Snapshot.MIN_POINTS and all(
+        b / a < 1.25 for a, b in itertools.pairwise(steps)
+    )
+
+
+def test_kept_samples_serve_every_replica_without_reading_series(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    replicas = make_flock.replicas(2)
+    first, second = replicas[0], replicas[1]
+    api = first.client()
+    api.create_run("p", "done")
+    api.stream("p", "done", history_rows(300, loss=float), events=system_samples(5, {"cpu": float}))
+    api.stream("p", "done", complete=0)
+    api.create_run("p", "live")
+    api.stream("p", "live", history_rows(300, loss=float))
+    snap = api.workspace(system=True)
+    first.call(first.store.flush())  # the samples are kept after the response
+
+    other = second.client()
+    histories, presence = (
+        record_histories(second, monkeypatch),
+        record_presence(second, monkeypatch),
+    )
+    again = other.workspace(system=True)
+    assert histories == ["live", "live"]  # history and system: a running run is always read
+    assert presence == ["live", "live"]
+    assert again["curves"] == snap["curves"] and again["mappings"] == snap["mappings"]
+    assert again["metric_runs"] == snap["metric_runs"] and again["points"] == snap["points"]
+
+
+def test_a_resumed_runs_kept_samples_are_replaced(api: Client, flock: FlockServer) -> None:
+    api.create_run("p", "r")
+    api.stream("p", "r", history_rows(50, loss=float), complete=0)
+    api.workspace()
+    api.stream("p", "r", history_rows(10, start=50, loss=float), offset=50, complete=0)
+    snap = api.workspace()
+    flock.call(flock.store.flush())
+    assert snap["curves"][("r", "loss")][0] == list(range(60))
+    rows = flock.call(
+        flock.store.db.fetch("SELECT kind, key, lines FROM series_samples ORDER BY kind, key")
+    )
+    assert {tuple(row) for row in rows} >= {("c", "loss", 60), ("p", "", 60)}
+    assert {row["lines"] for row in rows} == {60}  # none left at 50
+
+    flock.store.sampled = SampledCache()  # as after a restart
+    assert api.workspace()["curves"] == snap["curves"]
+
+
+def spiky(step: int) -> float:
+    """1 everywhere but a spike at step 501, and a dip at step 700."""
+    return 100.0 if step == 501 else -5.0 if step == 700 else 1.0
+
+
+def test_sampled_curves_keep_each_points_least_and_greatest_value(
+    api: Client, flock: FlockServer
+) -> None:
+    api.create_run("p", "r")
+    api.stream("p", "r", history_rows(1000, loss=spiky, flat=float), complete=0)
+    snap = api.workspace(max_points=Snapshot.MIN_POINTS)
+    x, y = snap["curves"][("r", "loss")]
+    assert len(x) == 32 and 501 not in x and 700 not in x  # sampling steps over both
+    lo, hi = snap["envelopes"][("r", "loss")]
+    assert max(hi) == 100 and min(lo) == -5  # the envelope doesn't
+    spike = next(i for i, v in enumerate(hi) if v == 100)
+    assert abs(x[spike] - 501) <= 1000 / 32  # on the point nearest to it
+    assert all(a <= b <= c for a, b, c in zip(lo, y, hi, strict=True))
+    assert hi.count(100) == 1 and lo.count(-5) == 1
+
+    # Kept and read back with their envelopes, as after a restart.
+    flock.call(flock.store.flush())
+    flock.store.sampled = SampledCache()
+    again = api.workspace(max_points=Snapshot.MIN_POINTS)
+    assert again["envelopes"] == snap["envelopes"] and again["curves"] == snap["curves"]
+
+    whole = api.workspace(max_points=1000)  # every point fits: nothing to envelope
+    assert len(whole["curves"][("r", "loss")][0]) == 1000 and whole["envelopes"] == {}
+
+
+def test_sampled_cache_drops_the_least_recently_used_past_its_size() -> None:
+    cache = SampledCache(max_bytes=100)
+    cache.put(("a",), "A", 40)
+    cache.put(("b",), "B", 40)
+    assert cache.get(("a",)) == "A"  # now b is the least recently used
+    cache.put(("c",), None, 40)  # a series without plottable points is kept too
+    assert cache.get(("b",)) is cache.MISSING
+    assert cache.get(("a",)) == "A" and cache.get(("c",)) is None
+    assert cache.bytes == 80 and len(cache) == 2
+    cache.put(("big",), "X", 101)  # bigger than the whole cache: not kept
+    assert cache.get(("big",)) is cache.MISSING and len(cache) == 2
+
+
+def test_snapshot_sends_whole_steps_as_u32_offsets(api: Client) -> None:
+    # Logged at uneven whole steps far from 0: u32 offsets from the first, exact (D243).
+    api.create_run("p", "r")
+    steps = [5_000_000_000 + s for s in (0, 3, 4, 10, 4_000_000_000)]
+    api.stream(
+        "p", "r", [{"_step": s, "_runtime": i, "loss": float(i)} for i, s in enumerate(steps)]
+    )
+    snap = api.workspace()
+    assert snap["curves"][("r", "loss")] == (steps, [0.0, 1.0, 2.0, 3.0, 4.0])
+    assert snap["step_x_len"] == 5 and snap["x_len"] == 0
+
+
+def test_workspace_curves_reads_only_the_projects_runs(api: Client) -> None:
+    api.create_run("p", "r")
+    api.stream("p", "r", history_rows(3, loss=float))
+    api.create_run("q", "other")
+    api.stream("q", "other", history_rows(3, loss=float))
+    rest = api.workspace(path="workspace/curves", runs="r,other,missing", points=64)
+    assert [r["id"] for r in rest["runs"]] == ["r"]
+    assert set(rest["curves"]) == {("r", "loss")}
 
 
 def test_unknown_project_and_metric_keys_survive_restart(make_flock: Flocks) -> None:
@@ -459,3 +689,173 @@ def test_wandb_sdk_points_reach_a_dashboard_stream(
         if proc.poll() is None:
             proc.kill()
     assert api.workspace("live")["runs"][0]["state"] == "finished"
+
+
+def test_projected_workspace_keeps_schema_and_reads_selected_curves(api: Client) -> None:
+    api.create_run("p", "r", config={f"param{i:02}": i for i in range(40)})
+    rows = history_rows(240, loss=lambda s: s % 23, other=lambda s: -s)
+    api.stream(
+        "p",
+        "r",
+        rows,
+        summary={"suites/benchmark": 0.9},
+        events=system_samples(32, {"system.cpu": float, "system.ram": float}),
+    )
+    full = api.workspace(max_points=32)
+    for layout in ("table", "charts", "evals"):
+        snap = api.workspace(layout=layout, max_points=32)
+        assert snap["runs"][0]["id"] == "r"
+        assert snap["columns"] == full["columns"]
+        assert "config.param39" not in snap["cells"]
+        assert snap["curves"] == {} and snap["mappings"] == {}
+        assert snap["metrics"] == (full["metrics"] if layout == "charts" else [])
+        assert ("summary.suites/benchmark" in snap["cells"]) == (layout == "evals")
+    selected = api.workspace(path="workspace/curves", runs="r", keys="loss", points=32)
+    assert selected["metrics"] == ["loss"]
+    assert selected["curves"]["r", "loss"] == full["curves"]["r", "loss"]
+    assert selected["envelopes"]["r", "loss"] == full["envelopes"]["r", "loss"]
+    assert selected["mappings"] == full["mappings"]
+    catalog = api.workspace(layout="charts", system=True, max_points=32)
+    assert "system.cpu" in catalog["system_metrics"]
+    system = api.workspace(
+        path="workspace/curves",
+        runs="r",
+        keys="system.cpu",
+        system=True,
+        history=False,
+        system_points=32,
+    )
+    assert system["system_metrics"] == ["system.cpu"] and system["metrics"] == []
+    full_system = api.workspace(system=True, max_points=32)
+    assert system["curves"]["r", "system.cpu"] == full_system["curves"]["r", "system.cpu"]
+
+
+def test_table_stream_keeps_run_events_without_metric_replay(
+    api: Client, events: Callable[..., EventStream]
+) -> None:
+    api.create_run("p", "active")
+    api.stream("p", "active", history_rows(2, loss=lambda s: 4 - s))
+    stream = events("p", runs="active:0:0", history=False)
+    assert stream.next()[0] == "hello"
+    api.stream("p", "active", history_rows(2, loss=lambda s: s), offset=2, summary={"loss": 1})
+    kind, body = stream.next()
+    assert kind == "run" and body["summary"]["summary.loss"] == 1
+
+
+def test_snapshot_lets_other_requests_run_while_it_samples(
+    api: Client, flock: FlockServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sampling a page's curves is CPU work on the event loop: it gives the loop back between
+    runs, so the health check and other requests aren't held for the whole page."""
+    for i in range(12):
+        api.create_run("p", f"r{i}")
+        api.stream("p", f"r{i}", history_rows(50, loss=float, acc=float))
+    ticks = [0]
+    seen: list[int] = []
+    piece = Snapshot._piece
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        seen.append(ticks[0])
+        return piece(*args, **kwargs)
+
+    monkeypatch.setattr(Snapshot, "_piece", counted)
+
+    async def tick() -> None:
+        while True:
+            ticks[0] += 1
+            await asyncio.sleep(0)
+
+    async def start() -> asyncio.Task:
+        return asyncio.create_task(tick())
+
+    ticker = flock.call(start())
+    try:
+        snap = api.workspace()
+    finally:
+        flock.loop.call_soon_threadsafe(ticker.cancel)
+    assert len(snap["runs"]) == 12
+    # 12 runs × 2 metrics sampled, and the ticker ran between every run's.
+    assert len(seen) == 24
+    assert len(set(seen)) == 12
+
+
+# ---------------------------------------------------------------------- zoomed ranges (D264)
+
+
+def zoom(api: Client, runs: str, **params: Any) -> dict:
+    return api.workspace(path="workspace/curves", runs=runs, **params)
+
+
+def test_a_range_read_samples_only_the_range_at_the_pages_cap(api: Client) -> None:
+    api.create_run("p", "r")
+    api.stream("p", "r", history_rows(4000, loss=float), complete=0)
+    page = zoom(api, "r", points=64)
+    x, _ = page["curves"][("r", "loss")]
+    assert len(x) == 64 and x[1] - x[0] > 60  # about 63 steps per point
+
+    part = zoom(api, "r", points=64, x_min=0, x_max=1000)
+    x, y = part["curves"][("r", "loss")]
+    assert len(x) == 64 and x[0] == 0 and 1000 <= x[-1] <= 1001
+    assert x[1] - x[0] < 20 and x == [float(v) for v in y]  # about 16 steps per point
+    assert part["mappings"] == {} and part["axes"] == []  # drawn on the page's mappings
+
+    # Narrow enough and every logged point is there, with one each side of the range.
+    narrow = zoom(api, "r", points=64, x_min=100, x_max=120)
+    assert narrow["curves"][("r", "loss")][0] == list(range(99, 122))
+    assert narrow["envelopes"] == {}
+
+
+def test_a_range_read_runs_lines_to_the_edges_of_uneven_steps(api: Client) -> None:
+    api.create_run("p", "r")
+    steps = [0, 10, 30, 70, 150]
+    api.stream("p", "r", [{"_step": s, "_runtime": s, "loss": float(s)} for s in steps])
+    api.create_run("p", "late")
+    api.stream("p", "late", [{"_step": s, "_runtime": s, "loss": 1.0} for s in (500, 600)])
+
+    def xs(**params: Any) -> dict[str, list[float]]:
+        snap = zoom(api, "r,late", points=64, **params)
+        return {run: x for (run, _), (x, _) in snap["curves"].items()}
+
+    assert xs(x_min=20, x_max=60) == {"r": [10, 30, 70]}  # "late" has no line in range
+    assert xs(x_min=40, x_max=60) == {"r": [30, 70]}  # no point within, a line across it
+    assert xs(x_min=30, x_max=70) == {"r": [10, 30, 70, 150]}
+    assert xs(x_max=5) == {"r": [0, 10]}  # an open end
+    assert xs(x_min=200) == {"late": [500, 600]}
+    assert xs(x_min=700) == {}
+    assert (
+        api.get("/api/v1/projects/flock/p/workspace/curves", runs="r", x_min=5, x_max=1).status
+        == 422
+    )
+
+
+def test_a_range_read_keeps_the_envelope_and_isnt_kept_in_postgres(
+    api: Client, flock: FlockServer
+) -> None:
+    api.create_run("p", "r")
+    api.stream("p", "r", history_rows(1000, loss=spiky), complete=0)
+    zoom(api, "r", points=32)  # the page's read
+    flock.call(flock.store.flush())
+    count = "SELECT count(*) FROM series_samples WHERE kind = 'c'"
+    kept = flock.call(flock.store.db.fetchval(count))
+
+    part = zoom(api, "r", points=32, x_min=400, x_max=800)
+    x, y = part["curves"][("r", "loss")]
+    assert len(x) == 32 and x[0] == 399 and x[-1] == 801
+    lo, hi = part["envelopes"][("r", "loss")]
+    assert max(hi) == 100 and min(lo) == -5 and max(y) < 100  # the spike sampling skipped
+    assert all(a <= b <= c for a, b, c in zip(lo, y, hi, strict=True))
+
+    flock.call(flock.store.flush())
+    assert flock.call(flock.store.db.fetchval(count)) == kept
+    ranged = [k for k in flock.store.sampled._entries if k[-3:] == ("r", 400.0, 800.0)]
+    assert len(ranged) == 1  # in this replica's memory only
+    assert zoom(api, "r", points=32, x_min=400, x_max=800)["curves"] == part["curves"]
+
+
+def test_a_range_read_of_system_metrics_is_on_runtime(api: Client) -> None:
+    api.create_run("p", "r")
+    api.stream("p", "r", history_rows(2, loss=float), events=system_samples(100, {"cpu": float}))
+    snap = zoom(api, "r", history="false", system="true", x_min=15, x_max=30)
+    x, y = snap["curves"][("r", "cpu")]
+    assert y == [float(i) for i in range(9, 21)]  # 15.25 .. 28.75, and one each side
+    assert x[0] == 13.75 and x[-1] == 30.25

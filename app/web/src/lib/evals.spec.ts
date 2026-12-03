@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
 	compareHref,
+	docIdParts,
+	shownQuestion,
+	tokenNote,
 	evalRows,
 	evalScores,
 	isEvalResults,
@@ -145,10 +148,14 @@ describe('reading a results file', () => {
 });
 
 describe('compare links', () => {
-	it('names the other run in the query', () => {
-		expect(compareHref('acme', 'evals', 'e1', 'acme/other evals/e2')).toBe(
-			'/acme/evals/runs/e1/compare?with=acme%2Fother%20evals%2Fe2'
+	it("opens the org's Evals compare page with both runs in the query (E26)", () => {
+		expect(compareHref('acme', 'evals', 'e1', 'acme/sft/e2')).toBe(
+			'/evals/acme/compare?a=evals/e1&b=sft/e2'
 		);
+	});
+
+	it('leaves B out until it is picked', () => {
+		expect(compareHref('acme', 'evals', 'e1')).toBe('/evals/acme/compare?a=evals/e1');
 	});
 });
 
@@ -173,5 +180,24 @@ describe('items links', () => {
 		for (const page of ['0', '1', '2.5', 'x', '-3'])
 			expect(itemsViewOf(new URLSearchParams({ page })).page, page).toBeUndefined();
 		expect(itemsViewOf(new URLSearchParams({ sort: 'margin' })).sort).toBeUndefined();
+	});
+});
+
+describe('items text', () => {
+	it('drops the prompt’s closing Answer: cue', () => {
+		expect(shownQuestion('Question: Why?\nAnswer:')).toBe('Question: Why?');
+		expect(shownQuestion('Answer: is mid-text here')).toBe('Answer: is mid-text here');
+	});
+	it('cuts a doc id before its last dash', () => {
+		expect(docIdParts('hellaswag-0123')).toEqual(['hellaswag', '-0123']);
+		expect(docIdParts('Mercury_7017010')).toEqual(['Mercury_7017010', '']);
+	});
+	it('says a tokenizer fetch failed without the hub’s error', () => {
+		expect(
+			tokenNote('404 Client Error for url: https://huggingface.co/x/resolve/main/tokenizer.json')
+		).toBe('Source unavailable');
+		expect(tokenNote('A has no per-token values for mmlu')).toBe(
+			'A has no per-token values for mmlu'
+		);
 	});
 });

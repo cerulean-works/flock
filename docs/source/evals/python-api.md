@@ -14,6 +14,8 @@ The entry points for running evaluations, and the model wrapper they score with.
 
 [[autodoc]] eval.run.score_prepared
 
+[[autodoc]] eval.run.score_suites
+
 [[autodoc]] eval.run.PreparedMultipleChoice
 
 [[autodoc]] eval.run.PreparedPerplexity

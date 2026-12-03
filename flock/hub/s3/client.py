@@ -260,8 +260,9 @@ class S3Credentials:
         }
 
     def boto3_client(self, **kwargs: Any) -> Any:
-        """A boto3 S3 client on the proxy, path-style, that renews its key by itself.
-        `kwargs` go to `Session.client`."""
+        """A boto3 S3 client on the proxy, path-style, that renews its key by itself and
+        spreads its connections over all of the proxy's addresses. `kwargs` go to
+        `Session.client`."""
         try:
             import boto3
             from botocore.config import Config
@@ -298,12 +299,16 @@ class S3Credentials:
         config = Config(s3={"addressing_style": "path"})
         if "config" in kwargs:
             config = config.merge(kwargs.pop("config"))
-        return boto3.Session(botocore_session=session).client(
-            "s3",
-            endpoint_url=current["endpoint"],
-            region_name=current["region"],
-            config=config,
-            **kwargs,
+        from flock.hub.s3._spread import spread
+
+        return spread(
+            boto3.Session(botocore_session=session).client(
+                "s3",
+                endpoint_url=current["endpoint"],
+                region_name=current["region"],
+                config=config,
+                **kwargs,
+            )
         )
 
 

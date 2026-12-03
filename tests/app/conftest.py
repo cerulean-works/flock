@@ -236,9 +236,10 @@ class Client:
         assert resp.status == 200, resp.body
         return resp.json()["series"]
 
-    def workspace(self, project: str = "p", **params: Any) -> dict:
-        """Fetch a dashboard snapshot and decode it as a dashboard would (wire format: docs)."""
-        resp = self.get(f"/api/v1/projects/flock/{project}/workspace", **params)
+    def workspace(self, project: str = "p", path: str = "workspace", **params: Any) -> dict:
+        """Fetch a dashboard snapshot and decode it as a dashboard would (wire format: docs).
+        ``path``: ``workspace/curves`` for the curves of some runs (D239)."""
+        resp = self.get(f"/api/v1/projects/flock/{project}/{path}", **params)
         assert resp.status == 200, resp.body
         body = resp.body
         assert body[:4] == b"FLK2"
@@ -246,7 +247,12 @@ class Client:
         header = orjson.loads(body[8 : 8 + n])
         pos = 8 + n + (-(8 + n)) % 8
         # Each run's curves: history metrics, then system metrics (when requested).
-        runs, metrics = header["runs"], header["metrics"] + header["system_metrics"]
+        # System slots only when their curves were sent (D241).
+        sent_system = header["system_metrics"] if header.get("system_curves", True) else []
+        runs, metrics = header["runs"], header["metrics"] + sent_system
+        if header.get("layout"):
+            metrics = []
+        n_logged = len(header["metrics"])
         n_num = len(header["numeric"]) * len(runs)
         num = np.frombuffer(body, "<f8", n_num, pos).reshape(len(header["numeric"]), len(runs))
         pos += n_num * 8
@@ -254,15 +260,28 @@ class Client:
         pos += meta.size * 8
         xs = np.frombuffer(body, "<f8", header["x_len"], pos)
         pos += header["x_len"] * 8
+        # Logged metrics' whole steps: u32 offsets from the slot's base (D243).
+        step_xs = np.frombuffer(body, "<u4", header["step_x_len"], pos)
+        pos += header["step_x_len"] * 4
         ys = np.frombuffer(body, "<f4", header["y_len"], pos)
-        pos += header["y_len"] * 4 + header["y_len"] % 2 * 4
+        pos += header["y_len"] * 4
+        # System metrics' irregular x: f32 offsets from the slot's base (D242).
+        sys_xs = np.frombuffer(body, "<f4", header["sys_x_len"], pos)
+        pos += header["sys_x_len"] * 4
+        pos += (header["step_x_len"] + header["y_len"] + header["sys_x_len"]) % 2 * 4
         # Per run, its x-axis mappings: knots (x, y) of each axis against _step, then of each
         # system axis against _runtime.
-        axes = header["axes"] + header["system_axes"]
+        axes = [] if header.get("layout") else header["axes"] + header["system_axes"]
         axis_meta = np.frombuffer(body, "<f8", len(runs) * len(axes) * 2, pos).reshape(-1, 2)
         pos += axis_meta.size * 8
         axis_values = np.frombuffer(body, "<f8", header["axes_len"], pos)
-        assert pos + header["axes_len"] * 8 == len(body)
+        pos += header["axes_len"] * 8
+        # Sampled curves' envelopes (D248): per slot, where its lo and hi start (-1: none).
+        env_meta = np.frombuffer(body, "<f8", len(runs) * len(metrics), pos)
+        pos += env_meta.size * 8
+        los = np.frombuffer(body, "<f4", header["env_len"], pos)
+        his = np.frombuffer(body, "<f4", header["env_len"], pos + header["env_len"] * 4)
+        assert pos + header["env_len"] * 8 == len(body)
 
         columns = [c["key"] for c in header["columns"]]
         cells: dict[str, list] = {}
@@ -272,6 +291,7 @@ class Client:
             cells[columns[int(col)]] = values
 
         curves: dict[tuple[str, str], tuple[list[float], list[float]]] = {}
+        envelopes: dict[tuple[str, str], tuple[list[float], list[float]]] = {}
         for r, run in enumerate(runs):
             for m, key in enumerate(metrics):
                 y_off, count, raw, x0, dx, x_off = meta[r * len(metrics) + m]
@@ -280,9 +300,22 @@ class Client:
                     continue
                 i = np.arange(count)
                 k = (i * (raw - 1) + (count - 1) // 2) // max(count - 1, 1)
-                x = xs[int(x_off) : int(x_off) + count] if x_off >= 0 else x0 + dx * k
+                if x_off < 0:
+                    x = x0 + dx * k
+                elif m >= n_logged:
+                    x = x0 + sys_xs[int(x_off) : int(x_off) + count].astype(np.float64)
+                elif dx == 1:
+                    x = x0 + step_xs[int(x_off) : int(x_off) + count].astype(np.float64)
+                else:
+                    x = xs[int(x_off) : int(x_off) + count]
                 y = ys[int(y_off) : int(y_off) + count]
                 curves[(run["id"], key)] = (x.tolist(), y.tolist())
+                env = int(env_meta[r * len(metrics) + m])
+                if env >= 0:
+                    envelopes[(run["id"], key)] = (
+                        los[env : env + count].tolist(),
+                        his[env : env + count].tolist(),
+                    )
         mappings: dict[tuple[str, str], tuple[list[float], list[float]]] = {}
         for r, run in enumerate(runs):
             for a, key in enumerate(axes):
@@ -293,7 +326,13 @@ class Client:
                         axis_values[off : off + count].tolist(),
                         axis_values[off + count : off + 2 * count].tolist(),
                     )
-        return {**header, "cells": cells, "curves": curves, "mappings": mappings}
+        return {
+            **header,
+            "cells": cells,
+            "curves": curves,
+            "envelopes": envelopes,
+            "mappings": mappings,
+        }
 
 
 class EventStream:
@@ -397,15 +436,20 @@ class Postgres:
         asyncio.run(run())
 
     def prepare_template(self) -> None:
-        self._admin(f"DROP DATABASE IF EXISTS {self.template}", f"CREATE DATABASE {self.template}")
+        # The Timescale image installs its extension in template1. Its scheduler would
+        # connect to our migrated template and race CREATE DATABASE copying it.
+        self._admin(
+            f"DROP DATABASE IF EXISTS {self.template}",
+            f"CREATE DATABASE {self.template} TEMPLATE template0",
+        )
         self.created.append(self.template)
         asyncio.run(Migrations().apply(self.url(self.template)))
 
     def create(self, migrated: bool = True) -> str:
         """A new empty database (migrated: cloned from the migrated template); returns its URL."""
         name = f"flock_test_{os.getpid()}_{next(self._counter)}"
-        template = f" TEMPLATE {self.template}" if migrated else ""
-        self._admin(f"CREATE DATABASE {name}{template}")
+        template = self.template if migrated else "template0"
+        self._admin(f"CREATE DATABASE {name} TEMPLATE {template}")
         self.created.append(name)
         return self.url(name)
 
@@ -433,6 +477,7 @@ class FlockServer:
         self.api_key = api_key  # the super admin's wandb key, for the wandb SDK
         self.token = token  # and CLI token, for the REST API
         settings.setdefault("gravatar", False)  # tests needing it use a fake Gravatar
+        settings.setdefault("group_suggestions", True)  # off in production for now
         self.store = Store(Settings(database_url=database_url, files_dir=files_dir, **settings))
         sock = socket.socket()
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -908,11 +953,18 @@ def events(request: pytest.FixtureRequest) -> Iterator[Callable[..., EventStream
     streams: list[EventStream] = []
 
     def open_stream(
-        project: str, runs: str, system: bool = False, client: Client | None = None
+        project: str,
+        runs: str,
+        system: bool = False,
+        client: Client | None = None,
+        history: bool = True,
     ) -> EventStream:
         client = client or request.getfixturevalue("api")
         path = f"/api/v1/projects/flock/{project}/stream?runs={runs}"
-        stream = EventStream(client, path + ("&system=true" if system else ""))
+        stream = EventStream(
+            client,
+            path + ("&system=true" if system else "") + ("" if history else "&history=false"),
+        )
         assert stream.resp.status == 200
         assert (stream.resp.getheader("content-type") or "").startswith("text/event-stream")
         streams.append(stream)

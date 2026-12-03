@@ -10,6 +10,15 @@ services:
     environment:
       FLOCK_API_URL: ${FLOCK_API_URL:-http://flock-api:8080}
       FLOCK_API_PUBLIC_URL: ${FLOCK_API_PUBLIC_URL:-http://localhost:8080}
+      # Home's GPU cell reads the Slurm queue dashboard when this is set (see app/web/README.md).
+      FLOCK_SLURM_URL: ${FLOCK_SLURM_URL:-}
+      FLOCK_SLURM_PUBLIC_URL: ${FLOCK_SLURM_PUBLIC_URL:-}
+      FLOCK_SLURM_ACCESS_ID: ${FLOCK_SLURM_ACCESS_ID:-}
+      FLOCK_SLURM_ACCESS_SECRET: ${FLOCK_SLURM_ACCESS_SECRET:-}
+      # Home's budget cell and the org's runs read the credit dashboard's wallet when this is set.
+      FLOCK_CREDITS_URL: ${FLOCK_CREDITS_URL:-}
+      FLOCK_CREDITS_PROJECT: ${FLOCK_CREDITS_PROJECT:-}
+      FLOCK_CREDITS_TOKEN: ${FLOCK_CREDITS_TOKEN:-}
     depends_on:
       api:
         condition: service_healthy
@@ -31,6 +40,7 @@ services:
       FLOCK_FILES_BUCKET: ${FLOCK_FILES_BUCKET:-}
       FLOCK_WEB_URL: ${FLOCK_WEB_URL:-http://localhost:3000}
       FLOCK_API_PUBLIC_URL: ${FLOCK_API_PUBLIC_URL:-http://localhost:8080}
+      FLOCK_TIMESCALE: ${FLOCK_TIMESCALE:-true}
       FLOCK_MIGRATE_ON_STARTUP: ${FLOCK_MIGRATE_ON_STARTUP:-}
       FLOCK_CONTRACT_DELAY: ${FLOCK_CONTRACT_DELAY:-}
       FLOCK_JWT_SECRET: ${FLOCK_JWT_SECRET:-}
@@ -43,6 +53,7 @@ services:
       FLOCK_GOOGLE_CLIENT_ID: ${FLOCK_GOOGLE_CLIENT_ID:-}
       FLOCK_GOOGLE_CLIENT_SECRET: ${FLOCK_GOOGLE_CLIENT_SECRET:-}
       FLOCK_GOOGLE_REDIRECT_URL: ${FLOCK_GOOGLE_REDIRECT_URL:-}
+      FLOCK_GROUP_SUGGESTIONS: ${FLOCK_GROUP_SUGGESTIONS:-}
       FLOCK_GRAVATAR: ${FLOCK_GRAVATAR:-}
       FLOCK_GRAVATAR_URL: ${FLOCK_GRAVATAR_URL:-}
       FLOCK_WANDB_BASE_URL: ${FLOCK_WANDB_BASE_URL:-}
@@ -50,6 +61,8 @@ services:
       FLOCK_HF_DATASETS_SERVER: ${FLOCK_HF_DATASETS_SERVER:-}
       FLOCK_HF_IMPORT_MAX_BYTES: ${FLOCK_HF_IMPORT_MAX_BYTES:-}
       FLOCK_HF_IMPORT_WORKERS: ${FLOCK_HF_IMPORT_WORKERS:-}
+      FLOCK_OPENAI_API_KEY: ${FLOCK_OPENAI_API_KEY:-}
+      FLOCK_OPENAI_PROPOSAL_MODEL: ${FLOCK_OPENAI_PROPOSAL_MODEL:-}
       FLOCK_CRASH_TIMEOUT: ${FLOCK_CRASH_TIMEOUT:-}
       FLOCK_S3_UPSTREAM_ENDPOINT: ${FLOCK_S3_UPSTREAM_ENDPOINT:-}
       FLOCK_S3_UPSTREAM_REGION: ${FLOCK_S3_UPSTREAM_REGION:-}
@@ -59,6 +72,10 @@ services:
       FLOCK_S3_PUBLIC_URL: ${FLOCK_S3_PUBLIC_URL:-}
       FLOCK_S3_TRASH_BUCKET: ${FLOCK_S3_TRASH_BUCKET:-}
       FLOCK_POOL_SIZE: ${FLOCK_POOL_SIZE:-}
+      FLOCK_POOL_ACQUIRE_TIMEOUT: ${FLOCK_POOL_ACQUIRE_TIMEOUT:-}
+      FLOCK_STATEMENT_TIMEOUT: ${FLOCK_STATEMENT_TIMEOUT:-}
+      FLOCK_WRITE_CONNECTIONS: ${FLOCK_WRITE_CONNECTIONS:-}
+      FLOCK_SAMPLED_CACHE_MB: ${FLOCK_SAMPLED_CACHE_MB:-}
       FLOCK_CORS_ORIGINS: ${FLOCK_CORS_ORIGINS:-}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
     # Run files, with the default local files backend. With FLOCK_FILES_BACKEND=s3 they go to
@@ -107,7 +124,8 @@ services:
     restart: unless-stopped
 
   postgres:
-    image: postgres:18.4
+    image: flock-postgres:18.7-ts2.32.1
+    build: ./postgres
     environment:
       POSTGRES_USER: flock
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flock}
@@ -115,9 +133,13 @@ services:
     command:
       - postgres
       - -c
+      - shared_preload_libraries=timescaledb
+      - -c
       - shared_buffers=${POSTGRES_SHARED_BUFFERS:-1GB}
       - -c
       - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
+      - -c
+      - max_connections=${POSTGRES_MAX_CONNECTIONS:-256}
       - -c
       - max_wal_size=4GB
     volumes:

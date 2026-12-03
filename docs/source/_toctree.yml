@@ -60,6 +60,8 @@ guide:
       title: Track an experiment
     - local: app/explore-runs
       title: Explore and organize experiments
+    - local: app/compare-groups
+      title: Compare runs with groups
     - local: app/storage-and-datasets
       title: Browse storage and datasets
     - local: app/browse-models
@@ -135,6 +137,8 @@ reference:
       title: Permissions
     - local: app/logging-behavior
       title: Logging behavior
+    - local: app/point-sampling
+      title: Point sampling in charts
     - local: app/run-management
       title: Project and run mutation rules
     - local: app/wandb-compatibility
@@ -167,6 +171,8 @@ reference:
       title: Projects and runs
     - local: app/api/queries
       title: Queries and filters
+    - local: app/api/evals
+      title: Evals
     - local: app/api/dashboard
       title: Snapshot and live stream
     - local: app/api/home

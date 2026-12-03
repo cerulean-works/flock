@@ -27,6 +27,17 @@ export interface PlotSeries {
 	series: Series;
 	/** Values to draw (smoothed when smoothing is on), aligned with `series.x`. */
 	values: Float32Array;
+	/**
+	 * A shaded band around the line (a mean's seed spread, D222; see #lib/chart/aggregate.ts),
+	 * aligned with `series.x`; NaN where there is none. Workspace lines have none.
+	 */
+	band?: Band;
+}
+
+/** The ends of a band, in data units (not log10). */
+export interface Band {
+	lo: Float32Array;
+	hi: Float32Array;
 }
 
 export interface DomainOptions {
@@ -104,9 +115,17 @@ export function computeDomain(lines: readonly PlotSeries[], opts: DomainOptions)
 	const fast = !opts.zoom && !opts.log && !opts.ignoreOutliers;
 	if (fast) {
 		// Series keep their extents up to date as points arrive; smoothed values stay within them.
-		for (const { series: s } of series) {
+		for (const { series: s, band } of series) {
 			if (s.min < lo) lo = s.min;
 			if (s.max > hi) hi = s.max;
+			if (!band) continue;
+			// A band reaches past its line: fit it too.
+			for (const ys of [band.lo, band.hi])
+				for (let i = 0; i < Math.min(s.n, ys.length); i++) {
+					const v = ys[i];
+					if (v < lo) lo = v;
+					if (v > hi) hi = v;
+				}
 		}
 	} else {
 		const sample: number[] = [];
@@ -118,12 +137,17 @@ export function computeDomain(lines: readonly PlotSeries[], opts: DomainOptions)
 				if (v > hi) hi = v;
 			}
 		};
-		for (const { series: s, values } of series) {
+		for (const { series: s, values, band } of series) {
 			if (!s.n) continue;
 			const [i0, i1] = opts.zoom ? inside(s, x0, x1) : [0, s.n - 1];
 			const raw = s.y;
-			// Fit what is drawn: the smoothed line and the faded original.
-			for (const ys of values.buffer === raw.buffer ? [raw] : [raw, values]) {
+			// Fit what is drawn: the smoothed line and the faded original, a band, and the
+			// original's envelope (D248).
+			const drawn = values.buffer === raw.buffer ? [raw] : [raw, values];
+			if (band) drawn.push(band.lo, band.hi);
+			const env = s.envelope;
+			if (env) drawn.push(env.lo, env.hi);
+			for (const ys of drawn) {
 				const n = Math.min(s.n, ys.length);
 				const at = (i: number) => (opts.log ? (ys[i] > 0 ? Math.log10(ys[i]) : NaN) : ys[i]);
 				for (let i = Math.max(0, i0); i <= Math.min(i1, n - 1); i++) add(at(i));
@@ -200,6 +224,20 @@ export function prepare(
 	return { ctx, w, h, dpr };
 }
 
+/** CSS pixels per point past which a sampled line's envelope is shaded, not stroked (D248). */
+const ENVELOPE_STROKE_PX = 2;
+
+/**
+ * Whether a sampled series' visible points are spread wider than `ENVELOPE_STROKE_PX` apart:
+ * its envelope is then shaded as a band around the line rather than stroked per point.
+ */
+function sparseEnvelope(series: Series, w: number, d: Domain, zoomed: boolean) {
+	if (!series.envelope) return false;
+	const [i0, i1] = window(series, d.x0, d.x1, zoomed);
+	const shown = i1 - i0 + 1;
+	return shown < 2 || w / shown > ENVELOPE_STROKE_PX;
+}
+
 /** Trace one series as a polyline. Points mapping to the same device pixel column collapse to min/max. */
 function trace(
 	{ ctx, w, h, dpr }: Surface,
@@ -214,6 +252,17 @@ function trace(
 	const sx = w / (d.x1 - d.x0);
 	const sy = h / (d.y1 - d.y0);
 	const [i0, i1] = window(series, d.x0, d.x1, zoomed);
+	// The raw line of a sampled series also spans each point's envelope (D248), as the rows it
+	// stands for would, drawn: smoothed values have none. Only where points crowd pixel columns;
+	// spread out, a stroke per point reads as whiskers, and `drawBase` shades the envelope instead.
+	const env =
+		values.buffer === series.y.buffer && !sparseEnvelope(series, w, d, zoomed)
+			? series.envelope
+			: null;
+	const toY = (v: number) => {
+		const u = d.log ? (v > 0 ? Math.log10(v) : NaN) : v;
+		return Number.isFinite(u) ? h - (u - d.y0) * sy : NaN;
+	};
 
 	if (n === 1) {
 		const v = d.log ? Math.log10(values[0]) : values[0];
@@ -239,9 +288,18 @@ function trace(
 		const X = (xs[i] - d.x0) * sx;
 		const Y = h - (v - d.y0) * sy;
 		const c = Math.floor(X * dpr);
+		// Top and bottom of what this point stands for: its envelope, else itself.
+		let top = Y;
+		let bottom = Y;
+		if (env) {
+			const a = toY(env.hi[i]);
+			const b = toY(env.lo[i]);
+			if (a < top) top = a;
+			if (b > bottom) bottom = b;
+		}
 		if (pen && c === col) {
-			if (Y < colMin) colMin = Y;
-			if (Y > colMax) colMax = Y;
+			if (top < colMin) colMin = top;
+			if (bottom > colMax) colMax = bottom;
 			lastY = Y;
 			continue;
 		}
@@ -255,9 +313,54 @@ function trace(
 		else ctx.moveTo(X, Y);
 		pen = true;
 		col = c;
-		colMin = colMax = lastY = Y;
+		colMin = top;
+		colMax = bottom;
+		lastY = Y;
+	}
+	// The last column's extremes, which no next column draws.
+	if (pen && colMax - colMin > 0.5) {
+		const cx = col / dpr;
+		ctx.lineTo(cx, colMin);
+		ctx.lineTo(cx, colMax);
+		ctx.lineTo(cx, lastY);
 	}
 }
+
+/**
+ * Fill a band between `lo` and `hi`: one polygon per run of points where both ends are finite
+ * (and positive, on a log axis), so a band stops where fewer than two runs have values.
+ */
+function fillBand({ ctx, w, h }: Surface, series: Series, band: Band, d: Domain, zoomed: boolean) {
+	const n = Math.min(series.n, band.lo.length, band.hi.length);
+	if (n < 2) return;
+	const xs = series.x;
+	const sx = w / (d.x1 - d.x0);
+	const sy = h / (d.y1 - d.y0);
+	const at = (v: number) => (d.log ? (v > 0 ? Math.log10(v) : NaN) : v);
+	const ok = (i: number) => Number.isFinite(at(band.lo[i])) && Number.isFinite(at(band.hi[i]));
+	const X = (i: number) => (xs[i] - d.x0) * sx;
+	const Y = (v: number) => h - (at(v) - d.y0) * sy;
+	const [i0, i1] = window(series, d.x0, d.x1, zoomed);
+	let i = i0;
+	while (i <= Math.min(i1, n - 1)) {
+		if (!ok(i)) {
+			i++;
+			continue;
+		}
+		let j = i;
+		while (j + 1 <= Math.min(i1, n - 1) && ok(j + 1)) j++;
+		if (j > i) {
+			ctx.moveTo(X(i), Y(band.hi[i]));
+			for (let k = i + 1; k <= j; k++) ctx.lineTo(X(k), Y(band.hi[k]));
+			for (let k = j; k >= i; k--) ctx.lineTo(X(k), Y(band.lo[k]));
+			ctx.closePath();
+		}
+		i = j + 1;
+	}
+}
+
+/** How strongly bands are shaded: enough to read overlapping bands through each other. */
+const BAND_ALPHA = 0.16;
 
 export interface BaseOptions {
 	smoothing: boolean;
@@ -277,6 +380,20 @@ export function drawBase(s: Surface, series: PlotSeries[], d: Domain, o: BaseOpt
 	ctx.clip();
 	ctx.lineJoin = 'bevel';
 	ctx.lineCap = 'butt';
+	// Bands under every line, so no line is hidden behind another's band.
+	ctx.globalAlpha = BAND_ALPHA;
+	for (const p of series) {
+		// A seed spread (D222), else a sampled line's envelope where its points are spread out
+		// (D248): shading reads as the range each point stands for without per-point whiskers.
+		const raw = p.values.buffer === p.series.y.buffer;
+		const band =
+			p.band ?? (raw && sparseEnvelope(p.series, s.w, d, o.zoomed) ? p.series.envelope : undefined);
+		if (!band) continue;
+		ctx.beginPath();
+		fillBand(s, p.series, band, d, o.zoomed);
+		ctx.fillStyle = p.color;
+		ctx.fill();
+	}
 	if (o.smoothing && o.showOriginal) {
 		ctx.globalAlpha = 0.18;
 		ctx.lineWidth = 1;

@@ -1,6 +1,6 @@
 # Deploy on Dokploy with Docker Swarm
 
-Run Flock on a Dokploy server as a Docker Swarm stack, so a redeploy never interrupts runs that are logging or reading from S3. Every merge to `main` builds new images and redeploys them by itself.
+Run Flock on a Dokploy server as a Docker Swarm stack. API and S3 services use rolling updates. Updating the database image briefly interrupts database connections. Every merge to `main` builds new images and redeploys them by itself.
 
 With Compose, a redeploy stops the old API before the new one is healthy, and Traefik answers 404 in between. The wandb SDK doesn't retry a 404, so runs logging at that moment crash. A stack starts each new task first, waits until its health check passes and watches it for 30 seconds. Only then does it stop the old one. If the new task never becomes healthy, Swarm rolls the service back and the old one keeps serving.
 
@@ -11,7 +11,7 @@ With Compose, a redeploy stops the old API before the new one is healthy, and Tr
 - An S3 server for the proxy to front, such as Ceph RGW, and its administrative access key. The stack always runs the S3 proxy.
 - Admin access to the Flock repository on GitHub, to set a variable and a secret.
 
-The stack assumes one Swarm node. With more nodes, use the `s3` [files backend](operations#run-files), because the run files volume lives on one node.
+The API, the dashboard and PostgreSQL run on the manager node, the server Dokploy runs on, because their volumes live there. Other nodes only run the S3 proxy, if you [give it nodes of its own](#s3-edge-nodes).
 
 ## 1. Check Dokploy's Traefik
 
@@ -36,7 +36,7 @@ It should print `overlay attachable=true`.
 
 A stack can't build images, so GitHub Actions builds them. The `Publish images` workflow (`.github/workflows/publish-images.yaml`) runs on every push to `main`:
 
-1. It builds `flock-api` and `flock-ui` from the latest commit. A new push cancels a run that's still building an older commit, so only the newest one is published.
+1. It publishes the pinned PostgreSQL/TimescaleDB image to `ghcr.io/<owner>/flock-postgres` if that version is missing. It builds `flock-api` and `flock-ui` from the latest commit. A new push cancels a run that's still building an older commit, so only the newest one is published.
 2. It pushes them to GHCR as `ghcr.io/<owner>/flock-api` and `ghcr.io/<owner>/flock-ui`, tagged with the commit SHA.
 3. Once both are pushed, it moves their `main` tag to them, so the stack never runs an API and a dashboard from different commits.
 4. It calls Dokploy's deploy webhook, if it's set ([step 6](#6-turn-on-deploys-from-github)).
@@ -47,7 +47,7 @@ The dashboard's public origin is built into its image. In the repository's **Set
 |---|---|
 | `FLOCK_WEB_URL` | The dashboard's public origin, such as `https://flock.example.com`, with no path. |
 
-Run the workflow once from the **Actions** tab (**Publish images**, then **Run workflow** on `main`), and check that both packages appear under the owner's **Packages**. The workflow stops before building if `FLOCK_WEB_URL` isn't set.
+Run the workflow once from the **Actions** tab (**Publish images**, then **Run workflow** on `main`), and check that all three packages appear under the owner's **Packages**. The workflow stops before building if `FLOCK_WEB_URL` isn't set.
 
 If the packages are private, Dokploy needs to sign in to pull them. Create a GitHub token with the `read:packages` scope, and add it in Dokploy under **Registry** with the registry URL `ghcr.io` and your GitHub username.
 
@@ -138,7 +138,7 @@ Open the dashboard, [create the first account](deploy#create-the-first-account),
 
 From now on, every merge to `main` publishes new images and redeploys the stack. Each deploy resolves `main` to the image it points at, so Swarm sees a moved tag as a change and updates only the services whose image changed. A rollback returns to the image that ran before.
 
-If the service takes its Compose file from GitHub, Dokploy also deploys on the push itself, before the images are built. That deploy finds `main` unchanged, and changes nothing.
+If the service takes its Compose file from GitHub, Dokploy also deploys on the push itself, before the images are built. The application tags still point to the previous release during that deploy. On the first TimescaleDB rollout the database service may wait for its new fixed tag to be published. The workflow deploys again once the images are available. The database restarts on its existing volume and the API migrates curves automatically. [Migrating metric curves](operations#migrating-metric-curves)
 
 ## 7. Test a redeploy
 
@@ -155,6 +155,107 @@ Check that a run survives a redeploy before relying on it:
    The new task reaches `Running` before the old one shuts down.
 
 4. Check the run in the dashboard. It keeps logging and doesn't show as crashed.
+
+## Run the S3 proxy on separate nodes[[s3-edge-nodes]]
+
+Every byte read or written through S3 passes through the proxy twice: once between the client and the proxy, and once between the proxy and the S3 server. On one server, that traffic competes with the API and the dashboard for its network. The stack's `flock-s3-edge` services move it to worker nodes of their own:
+- Each node labelled `flock-s3=true` runs two tasks: a Traefik (`flock-s3-edge-traefik`) on the node's port 443, and the proxy (`flock-s3-edge`) behind it. Without such a node, neither runs anything, so they cost nothing on a one-node stack.
+- Each Traefik only sends requests to the proxy on its own node, and gets its own certificate from Let's Encrypt. Traffic doesn't pass through Dokploy's Traefik or the manager node.
+- A DNS load balancer in front of the nodes sends each client to a healthy one.
+- Only PostgreSQL traffic, which is small, crosses between the nodes.
+
+### What you need
+
+- One server per edge node, on the same private network as the manager. Each needs a public IP that clients reach.
+- A DNS load balancer that checks each node's health and answers only with healthy ones, such as Cloudflare Load Balancing. Keep it DNS-only. A proxying load balancer would carry all the traffic itself, and may limit upload sizes.
+- The S3 domain's DNS on Cloudflare, and a Cloudflare API token with the **Zone / DNS / Edit** permission for its zone. Traefik proves to Let's Encrypt that it controls the domain with a DNS record, which works whichever node the load balancer names. A challenge over HTTP would fail, because it reaches any node.
+
+### 1. Open the ports
+
+Allow these between the manager and the edge nodes, on the private network, in each server's firewall and in any cloud security group:
+
+| Port | Open on | Used for |
+|---|---|---|
+| TCP 2377 | the manager | joining the Swarm |
+| TCP and UDP 7946 | every node | Swarm's node-to-node messages |
+| UDP 4789 | every node | the overlay networks: to PostgreSQL, and between each Traefik and its proxy |
+
+Then open TCP 443 to clients on the edge nodes.
+
+### 2. Join the nodes
+
+On the manager, print the command that joins a worker:
+
+```bash
+docker swarm join-token worker
+```
+
+Run it on each edge node, with `--advertise-addr` set to the node's private address so the Swarm's traffic stays on the private network. If you added the node to Dokploy as a remote server, don't run Dokploy's **Setup Server** on it: that makes it a Swarm of its own and starts a Traefik on port 443.
+
+A new node runs nothing yet, because no service is placed on unlabelled nodes. If GHCR's packages are private and a task on the node later stays stuck pulling the image, sign in to `ghcr.io` on that node with the token from [step 2](#2-publish-the-images).
+
+### 3. Set the certificate's settings
+
+Under the stack's **Environment** in Dokploy, add:
+
+```dotenv
+# The domain the edge nodes serve, and get their certificate for.
+FLOCK_S3_EDGE_DOMAIN=s3.flock.example.com
+FLOCK_S3_EDGE_ACME_EMAIL=ops@example.com
+FLOCK_S3_EDGE_CLOUDFLARE_TOKEN=replace-with-the-cloudflare-token
+```
+
+Then deploy the stack. Each node's Traefik asks for its certificate when it starts, and renews it by itself. It keeps it on the node, so a restarted Traefik doesn't ask again.
+
+### 4. Label the nodes
+
+On the manager, label each edge node:
+
+```bash
+docker node update --label-add flock-s3=true flock-s3-1
+```
+
+Swarm starts both tasks on the node within seconds. Check that they run, and that the node answers for the S3 domain with a trusted certificate. Getting the first certificate can take a minute:
+
+```bash
+docker service ps flock-stack-abc123_flock-s3-edge flock-stack-abc123_flock-s3-edge-traefik
+curl --fail --resolve s3.flock.example.com:443:203.0.113.10 https://s3.flock.example.com/healthz
+```
+
+### 5. Point the domain at the nodes
+
+1. In the load balancer, add the nodes' public IPs, with a health check of `GET /healthz` on port 443 that sends the S3 domain as its `Host` header. Make the S3 domain answer with the load balancer, with a short TTL such as 30 seconds.
+2. Keep `FLOCK_S3_PUBLIC_URL` as it is. Clients keep the same address.
+3. Keep the S3 domain on `flock-s3` under **Domains** if the manager stays one of the load balancer's addresses. Remove it once the manager no longer serves S3.
+
+### Settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FLOCK_S3_EDGE_WORKERS` | `4` | Worker processes on each edge node. Each one uses at most one CPU core. |
+| `FLOCK_S3_EDGE_DOMAIN` | none | The domain the edge nodes get their certificate for. See [Change the domain](#change-the-edge-domain). |
+| `FLOCK_S3_EDGE_ACME_EMAIL` | none | The email Traefik registers with Let's Encrypt. Required for a certificate. |
+| `FLOCK_S3_EDGE_CLOUDFLARE_TOKEN` | none | The Cloudflare API token Traefik creates the DNS records with. |
+
+Each edge worker opens database connections like any proxy worker, so count them in [Database connections](operations#database-connections).
+
+### Change the domain[[change-the-edge-domain]]
+
+The edge nodes serve whatever domain a client asks for, so only their certificate depends on `FLOCK_S3_EDGE_DOMAIN`. To move them to another domain, for example from a test domain to the real one:
+
+1. If the manager is one of the load balancer's addresses, add the new domain to `flock-s3` under **Domains**.
+2. Set `FLOCK_S3_EDGE_DOMAIN` to the new domain, and deploy. Each node's Traefik restarts, one node at a time, and gets a certificate for the new domain. A node refuses connections for a few seconds while its Traefik restarts, which only affects the old domain's clients, since the new domain doesn't point at the nodes yet.
+3. Check each node with the new domain, as in [step 4](#4-label-the-nodes).
+4. Point the new domain at the load balancer, and remove the old one.
+
+### Redeploys
+
+A deploy that changes the proxy doesn't interrupt S3 on any node:
+1. On one node at a time, Swarm starts a new proxy task next to the old one. The node's Traefik sends it requests once it's healthy.
+2. After watching the new task for 30 seconds, Swarm stops the old one. It fails `/healthz` for 5 seconds while it keeps serving, so Traefik, which checks every second, stops sending it requests first.
+3. The old task then stops taking connections, and gets 2 minutes for open downloads, like `flock-s3`.
+
+Port 443 stays open throughout, so the load balancer sees no change. Traefik's own tag is fixed, so it only restarts when its settings in the stack file or `FLOCK_S3_EDGE_DOMAIN` change. It holds port 443, so it stops before its new task starts, and the node refuses connections for a few seconds.
 
 ## Move from Compose[[move-from-compose]]
 
@@ -187,3 +288,7 @@ The old and new release share the database for a minute or more while the new on
 | The workflow fails at **Deploy to Dokploy** with `Dokploy answered 301` | Dokploy's branch check failed. Check that the service's branch is `main`. |
 | The workflow fails at **Deploy to Dokploy** with `Dokploy answered 400` | **Autodeploy** is off for the service. |
 | The API refuses to start with `database has contract migrations this release doesn't know` | A release older than the database's schema was deployed. Deploy `main`, or a later commit. |
+| An edge node answers with Traefik's default certificate, `TRAEFIK DEFAULT CERT` | Its Traefik couldn't get a certificate. Read why with `docker service logs flock-stack-abc123_flock-s3-edge-traefik`. Check the settings from [step 3](#3-set-the-certificates-settings), and that the Cloudflare token can edit the zone's DNS. |
+| An edge node answers 404 | Its Traefik has no healthy proxy on the same node. Check the node's `flock-s3-edge` task with `docker service ps`. |
+| A `flock-s3-edge-traefik` task stays pending with `host-mode port already in use` | Something else holds port 443 on the node, such as the Traefik that Dokploy's **Setup Server** starts. Stop it. |
+| A `flock-s3-edge` task can't reach PostgreSQL | UDP 4789 or port 7946 is closed between the node and the manager. Check the firewalls and security groups from [step 1](#1-open-the-ports). |

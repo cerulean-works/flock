@@ -1,5 +1,5 @@
+import { evalsCompareHref } from '#lib/leaderboard.ts';
 import { formatNumber } from './utils.ts';
-import { resolve } from '$app/paths';
 import type {
 	EvalResults,
 	EvalRow,
@@ -138,6 +138,30 @@ export function formatScore(value: number | null | undefined, metric: string | n
 	return Math.abs(value) >= 1e4 ? formatNumber(value) : value.toFixed(3);
 }
 
+/** The results schema whose predictions first held text: an older run's items can't be read. */
+export const ITEMS_SCHEMA = 11;
+
+/** One run's items are read by these keeps, the first by default. */
+export const RUN_KEEPS: { keep: ItemKeep; label: string }[] = [
+	{ keep: 'wrong', label: 'Wrong' },
+	{ keep: 'right', label: 'Right' },
+	{ keep: 'all', label: 'All' }
+];
+
+/**
+ * An eval run's tasks with items to read, with how many docs each keep holds: those whose docs
+ * are right or wrong (eval's `acc_*` metrics) and that have a score. Docs right are the
+ * accuracy times the docs scored.
+ */
+export function itemTasks(results: EvalResults) {
+	return results.tasks
+		.filter((t) => t.primary_metric.startsWith('acc_') && t.metrics[t.primary_metric] != null)
+		.map((t) => {
+			const right = Math.round(t.metrics[t.primary_metric]! * t.num_docs);
+			return { task: t.task, counts: { wrong: t.num_docs - right, right, all: t.num_docs } };
+		});
+}
+
 /** Why eval's diff didn't compare a task, in words. */
 export const NOT_COMPARED: Record<string, string> = {
 	only_a: 'Scored by A only',
@@ -149,12 +173,12 @@ export const NOT_COMPARED: Record<string, string> = {
 };
 
 /**
- * The page comparing run A doc by doc with run B, given as `entity/project/id` (025 D185). With
- * no B, the page has A only and asks for B.
+ * The compare page for run A, and B as `entity/project/id` when picked (E26: in the org's Evals,
+ * `/evals/{org}/compare?a=project/run&b=project/run`). Without B, its picker opens.
  */
 export function compareHref(entity: string, project: string, run: string, other = '') {
-	const page = resolve('/(app)/[entity]/[project]/runs/[run]/compare', { entity, project, run });
-	return other ? `${page}?with=${encodeURIComponent(other)}` : page;
+	const [, p, r] = other.split('/');
+	return evalsCompareHref(entity, { project, run }, p && r ? { project: p, run: r } : null);
 }
 
 /** The items list's state as a link holds it (028), on the compare page and the Results tab. */
@@ -183,6 +207,25 @@ export const withItemsView = (url: { pathname: string; search: string }, view: I
 /** A margin as the items show it: its sign, then two decimals; a dash for none. */
 export const signedMargin = (m: number | null) =>
 	m === null ? '–' : `${m > 0 ? '+' : m < 0 ? '−' : ''}${Math.abs(m).toFixed(2)}`;
+
+/** A question as the items show it: without the "Answer:" cue the prompt ends with. */
+export const shownQuestion = (text: string) => text.replace(/\s*Answer:\s*$/, '');
+
+/**
+ * A doc id cut for its column: the part that truncates and the tail that always shows, so
+ * `hellaswag-0123` reads `hella…-0123` when narrow.
+ */
+export function docIdParts(id: string): [string, string] {
+	const cut = id.lastIndexOf('-');
+	return cut > 0 ? [id.slice(0, cut), id.slice(cut)] : [id, ''];
+}
+
+/**
+ * Why a run has no token texts, in the page's words: a failed fetch of the tokenizer (an HTTP
+ * error from its hub) says only that its source is unavailable.
+ */
+export const tokenNote = (note: string) =>
+	/https?:\/\/|huggingface|\b[45]\d\d\b/i.test(note) ? 'Source unavailable' : note;
 
 /**
  * Whether a key belongs to what it was typed in, not to a page's shortcuts: a field, a select or

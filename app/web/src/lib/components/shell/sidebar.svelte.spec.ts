@@ -59,7 +59,7 @@ describe('the sidebar from outside the org', () => {
 		await expect.element(link('Sign in')).toBeVisible();
 		expect(link('Sign in').element().getAttribute('href')).toBe('/login?next=%2Facme');
 		// None of the members' pages, nothing to change, and nobody's account.
-		for (const name of ['Home', 'Runs', 'Datasets', 'Models', 'Storage'])
+		for (const name of ['Runs', 'Datasets', 'Models', 'Storage'])
 			await expect.element(link(name)).not.toBeInTheDocument();
 		await expect
 			.element(screen.getByRole('button', { name: 'New project' }))
@@ -83,8 +83,8 @@ describe('the sidebar from outside the org', () => {
 		});
 		await expect.element(link('Acme')).toBeVisible();
 		await expect.element(link('bert')).toBeVisible();
-		await expect.element(link('Home')).toBeVisible();
-		for (const name of ['Runs', 'Datasets', 'Models', 'Storage', 'Sign in'])
+		// Home was folded into Runs: the visitor's way back is the wordmark.
+		for (const name of ['Home', 'Runs', 'Datasets', 'Models', 'Storage', 'Sign in'])
 			await expect.element(link(name)).not.toBeInTheDocument();
 		// The switcher names their own orgs, not the one visited.
 		const menu = screen.getByRole('button', { name: 'No organization, signed in as Ada' });
@@ -107,12 +107,52 @@ describe('the sidebar for members', () => {
 			access: 'member',
 			signedIn: true
 		});
-		for (const name of ['Home', 'Runs', 'Datasets', 'Models', 'Storage'])
+		for (const name of ['Runs', 'Datasets', 'Models', 'Storage'])
 			await expect.element(link(name)).toBeVisible();
 		await expect.element(screen.getByRole('heading', { name: 'Projects' })).toBeVisible();
 		await expect.element(screen.getByRole('button', { name: 'New project' })).toBeVisible();
 		await expect.element(screen.getByRole('button', { name: 'bert actions' })).toBeInTheDocument();
 		await expect.element(link('Sign in')).not.toBeInTheDocument();
+	});
+
+	it('lists pinned projects first, in pin order, and pins from the row', async () => {
+		open(ADA);
+		const project = (name: string, updated_at: number, pinned_at: number | null = null) => ({
+			...BERT,
+			name,
+			updated_at,
+			pinned_at
+		});
+		// The loader sorts by latest activity; pins lead whatever their activity.
+		const projects = [
+			project('fresh', 9),
+			project('later-pin', 5, 20),
+			project('older', 3),
+			project('first-pin', 1, 10)
+		];
+		// Still on its way: the row shows pinned before the sidebar's data comes back.
+		const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
+		render(Sidebar, {
+			org: 'acme',
+			orgs: [{ ...OTHER, name: 'acme', display_name: 'Acme' }],
+			projects,
+			s3: true,
+			access: 'member',
+			signedIn: true
+		});
+		const order = () =>
+			[...document.querySelectorAll('nav ul a, aside ul a, ul a')]
+				.map((a) => a.textContent?.trim())
+				.filter((t) => projects.some((p) => p.name === t));
+		await expect.element(link('first-pin')).toBeVisible();
+		expect(order()).toEqual(['first-pin', 'later-pin', 'fresh', 'older']);
+
+		await screen.getByRole('button', { name: 'Pin older' }).click();
+		expect(order()).toEqual(['first-pin', 'later-pin', 'older', 'fresh']);
+		expect(fetch).toHaveBeenCalledWith('/api/projects/acme/older/pin', { method: 'PUT' });
+		await screen.getByRole('button', { name: 'Unpin first-pin' }).click();
+		expect(fetch).toHaveBeenCalledWith('/api/projects/acme/first-pin/pin', { method: 'DELETE' });
+		fetch.mockRestore();
 	});
 });
 
@@ -129,12 +169,10 @@ describe('the sidebar on a project’s pages (D169)', () => {
 	const href = (name: string) =>
 		panel().getByRole('link', { name, exact: true }).element().getAttribute('href');
 
-	it('slides over to the project: the way home, then its runs, datasets and models', async () => {
+	it('opens the project in place: its runs, datasets and models, one step in', async () => {
 		open(ADA, '/(app)/[entity]/[project]/models/[...path]');
 		render(Sidebar, member);
-		await expect.element(panel().getByRole('heading', { name: 'bert' })).toBeVisible();
-		expect([href('Home'), href('Runs'), href('Datasets'), href('Models')]).toEqual([
-			'/',
+		expect([href('Runs'), href('Datasets'), href('Models')]).toEqual([
 			'/acme/bert',
 			'/acme/bert/datasets',
 			'/acme/bert/models'
@@ -142,10 +180,9 @@ describe('the sidebar on a project’s pages (D169)', () => {
 		await expect
 			.element(panel().getByRole('link', { name: 'Models' }))
 			.toHaveAttribute('aria-current', 'page');
-		// The org's panel is out of view, and out of reach of the keyboard.
-		expect(
-			screen.getByRole('link', { name: 'Storage' }).element().closest('[inert]')
-		).not.toBeNull();
+		// The org's pages stay where they were: the sidebar doesn't change shape.
+		await expect.element(link('Storage')).toBeVisible();
+		expect(link('Storage').element().closest('[inert]')).toBeNull();
 	});
 
 	it('marks Runs on a run’s page, and shows outsiders only the runs', async () => {
@@ -154,9 +191,32 @@ describe('the sidebar on a project’s pages (D169)', () => {
 		await expect
 			.element(panel().getByRole('link', { name: 'Runs' }))
 			.toHaveAttribute('aria-current', 'page');
-		expect(href('Acme')).toBe('/acme');
+		expect(link('Acme').element().getAttribute('href')).toBe('/acme');
 		await expect.element(panel().getByRole('link', { name: 'Datasets' })).not.toBeInTheDocument();
 		await expect.element(panel().getByRole('link', { name: 'Models' })).not.toBeInTheDocument();
+	});
+
+	it('lists Ungrouped runs under Groups only while some runs are in no group', async () => {
+		const groups = (ungrouped_count: number) => ({
+			groups: [],
+			ungrouped_count,
+			best_key: null,
+			best_order: null,
+			assistant: false
+		});
+		open(ADA, '/(app)/[entity]/[project]/groups');
+		page.data = { ...page.data, groups: groups(4) };
+		const { unmount } = render(Sidebar, member);
+		await expect.element(panel().getByRole('link', { name: /Ungrouped runs/ })).toBeVisible();
+		unmount();
+
+		open(ADA, '/(app)/[entity]/[project]/groups');
+		page.data = { ...page.data, groups: groups(0) };
+		render(Sidebar, member);
+		await expect.element(panel().getByRole('link', { name: /^Groups/ })).toBeVisible();
+		await expect
+			.element(panel().getByRole('link', { name: /Ungrouped runs/ }))
+			.not.toBeInTheDocument();
 	});
 
 	it('stays on the org’s panel elsewhere', async () => {

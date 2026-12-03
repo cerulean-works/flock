@@ -3,8 +3,6 @@ name: Automatic Code Quality Tests
 on:
   pull_request:
 
-# The pytest job runs pull request code on our self-hosted runners (.github/runner/), so every job
-# gets a read-only token. A new push cancels the run still testing the old one, to free the runners.
 permissions:
   contents: read
 
@@ -15,7 +13,7 @@ concurrency:
 jobs:
   Lint:
     name: Lint, Format and Type Check
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -44,7 +42,7 @@ jobs:
 
   Tests:
     name: Run pytest suite
-    runs-on: [self-hosted, flock-ci]
+    runs-on: blacksmith-8vcpu-ubuntu-2604
     timeout-minutes: 30
 
     steps:
@@ -63,21 +61,24 @@ jobs:
       - name: Install Dependencies
         run: uv sync --all-extras --all-packages --dev --no-group gpu --group cpu-tests --frozen
 
-      # The runner has no Docker daemon for the tests' PostgreSQL container, so start a private
-      # server from the image's binaries. It lives in this job's temp folder and dies with the job.
-      - name: Start PostgreSQL
-        run: |
-          bin=$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)
-          data="$RUNNER_TEMP/postgres"
-          "$bin/initdb" --pgdata "$data" --username flock --auth trust --encoding UTF8 >/dev/null
-          "$bin/pg_ctl" --pgdata "$data" --log "$RUNNER_TEMP/postgres.log" --wait start \
-            -o "-c listen_addresses=127.0.0.1 -c port=5432 -c unix_socket_directories=$RUNNER_TEMP" \
-            -o "-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=500"
-          echo "FLOCK_TEST_DATABASE_URL=postgresql://flock@127.0.0.1:5432/postgres" >> "$GITHUB_ENV"
-
       - name: Run tests
         timeout-minutes: 10
         run: uv run --no-sync python -m pytest -q tests -n 10
+
+      - name: Build the deployment database and test TimescaleDB upgrades
+        env:
+          FLOCK_UPGRADE_TEST_IMAGE: flock-postgres:upgrade-test
+          FLOCK_TEST_DATABASE_URL: postgresql://flock:flock@127.0.0.1:55432/postgres
+        run: |
+          docker build -t "$FLOCK_UPGRADE_TEST_IMAGE" app/postgres
+          docker run -d --name flock-upgrade-tests -p 127.0.0.1:55432:5432 \
+            -e POSTGRES_USER=flock -e POSTGRES_PASSWORD=flock "$FLOCK_UPGRADE_TEST_IMAGE"
+          trap 'docker rm -f flock-upgrade-tests' EXIT
+          for i in {1..60}; do
+            if docker exec flock-upgrade-tests pg_isready -h 127.0.0.1 -U flock; then break; fi
+            sleep 1
+          done
+          uv run --no-sync python -m pytest -q tests/app/test_curve_migration.py tests/app/test_metric_points.py
 
   GPU:
     name: Run GPU tests on Modal

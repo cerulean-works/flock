@@ -1,22 +1,21 @@
 <script lang="ts">
 	import { hint } from '#lib/hint.svelte.ts';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import Columns3Icon from '@lucide/svelte/icons/columns-3';
 	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
 	import LockIcon from '@lucide/svelte/icons/lock';
-	import SearchIcon from '@lucide/svelte/icons/search';
 	import { tick } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
+	import MenuSearch from './MenuSearch.svelte';
 	import { toggle } from '#lib/utils.ts';
 	import {
+		columnLabel,
 		type ColumnGroup,
 		type ColumnNode,
+		LOCKED_COLUMNS,
 		columnTree,
 		filterTree,
 		findFolder,
@@ -27,23 +26,46 @@
 	interface Props {
 		/** Scroll the table to a column (shown by then). */
 		onjump: (key: string) => void;
+		/**
+		 * Only these columns, in this order (the Evals preset's suites); the project's others keep
+		 * their settings. Every column when not set.
+		 */
+		keys?: readonly string[];
+		/** Closes the view's settings (ViewSettings), which hold this list. */
+		onclose?: () => void;
 	}
 
-	let { onjump }: Props = $props();
+	let { onjump, keys, onclose }: Props = $props();
 
 	const ws = getWorkspace();
+	let search = $state<HTMLInputElement | null>(null);
 
-	let open = $state(false);
+	/** The run's own columns by the names the table shows (State, Job type). */
+	function leafName(key: string, name: string) {
+		const col = ws.meta.columns.find((c) => c.key === key);
+		return col ? columnLabel(col) : name;
+	}
+
 	let query = $state('');
 	/** Folders the viewer opened; the groups (Run, Config, Summary) start open. */
 	const expanded = new SvelteSet<string>(['info', 'config', 'summary']);
 
-	const tree = $derived(columnTree(ws.arrangedColumns.map((i) => ws.meta.columns[i])));
+	const listed = $derived.by(() => {
+		if (!keys) return ws.arrangedColumns.map((i) => ws.meta.columns[i]);
+		const byKey = new Map(ws.meta.columns.map((c) => [c.key, c]));
+		return keys.flatMap((k) => byKey.get(k) ?? []);
+	});
+	const tree = $derived(columnTree(listed));
 	const searching = $derived(query.trim() !== '');
 	const nodes = $derived(filterTree(tree, query));
 	const hidden = $derived(ws.hiddenColumns);
-	const total = $derived(ws.meta.columns.length);
-	const hiddenCount = $derived(total - ws.shownColumns.length);
+	const total = $derived(listed.length);
+	const hiddenCount = $derived(
+		listed.filter((c) => hidden.has(c.key) && !LOCKED_COLUMNS.has(c.key)).length
+	);
+	const moved = $derived(
+		keys ? ws.columnPrefs.order.some((k) => keys.includes(k)) : ws.columnsMoved
+	);
 
 	/** The first column a search matches, for Enter. */
 	function firstLeaf(list: readonly ColumnNode[]): string | null {
@@ -57,7 +79,7 @@
 	/** Show the column (if hidden), close, and scroll the table to it. */
 	async function jump(key: string) {
 		if (hidden.has(key)) ws.setColumnsHidden([key], false);
-		open = false;
+		onclose?.();
 		await tick();
 		onjump(key);
 	}
@@ -85,7 +107,7 @@
 	const indexIn = (parent: string, id: string) => siblings(parent).findIndex((n) => idOf(n) === id);
 
 	function move(parent: string, from: number, to: number) {
-		if (parent) ws.moveColumn(parent, from, to);
+		if (parent) ws.moveColumn(parent, from, to, keys);
 		else ws.moveColumnGroup(tree[from].id as ColumnGroup, to);
 	}
 
@@ -351,7 +373,7 @@
 						{@attach hint(`Jump to ${n.key}`)}
 						onclick={() => jump(n.key)}
 					>
-						{n.name}
+						{leafName(n.key, n.name)}
 					</button>
 				</div>
 			{/if}
@@ -359,87 +381,52 @@
 	{/each}
 {/snippet}
 
-<Dialog.Root
-	bind:open
-	onOpenChangeComplete={(o) => {
-		if (o) return;
-		query = '';
-		status = '';
-	}}
+{#snippet body()}
+	<MenuSearch
+		bind:ref={search}
+		autofocus
+		bind:value={query}
+		placeholder={searching ? 'Clear the search to reorder' : 'Search columns…'}
+		label="Search columns"
+		onkeydown={onsearchkey}
+	/>
+	<div class="min-h-0 flex-1 overflow-y-auto p-2 text-[13px]" bind:this={scroller}>
+		{#if nodes.length}
+			<ul class="relative" aria-label="Columns">{@render level(nodes, '', 0)}</ul>
+		{:else}
+			<p class="px-2 py-3 text-muted-foreground">No column’s key contains “{query.trim()}”.</p>
+		{/if}
+	</div>
+	<p class="sr-only" aria-live="polite">{status}</p>
+	<div class="flex flex-wrap items-center gap-1 border-t py-1.5 pr-1.5 pl-3">
+		<span class="mr-auto text-xs text-muted-foreground tabular-nums">
+			{total - hiddenCount} of {total} shown
+		</span>
+		<Button
+			variant="quiet"
+			size="bar"
+			disabled={!moved}
+			onclick={() => {
+				ws.resetColumnOrder(keys);
+				status = 'Columns back in their default order';
+			}}
+		>
+			Reset order
+		</Button>
+		<Button
+			variant="quiet"
+			size="bar"
+			disabled={!hiddenCount}
+			onclick={() => (keys ? ws.setColumnsHidden(keys, false) : ws.showAllColumns())}
+		>
+			Show all
+		</Button>
+	</div>
+{/snippet}
+
+<div
+	class="flex max-h-[min(70vh,36rem)] min-h-0 flex-col"
+	{@attach (el) => el.querySelector('input')?.focus()}
 >
-	<Dialog.Trigger>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant={hiddenCount ? 'secondary' : 'outline'}
-				{@attach hint(
-					hiddenCount
-						? `${hiddenCount} of ${total} columns hidden`
-						: 'Show, hide, reorder or jump to columns'
-				)}
-			>
-				<Columns3Icon /> Columns
-				{#if hiddenCount}
-					<span class="font-normal text-muted-foreground tabular-nums">{hiddenCount} hidden</span>
-				{/if}
-			</Button>
-		{/snippet}
-	</Dialog.Trigger>
-	<Dialog.Content class="flex max-h-[min(85vh,46rem)] flex-col gap-0 p-0 sm:max-w-lg">
-		<Dialog.Header class="gap-1.5 px-4 pt-4 pb-3">
-			<Dialog.Title>Columns</Dialog.Title>
-			<Dialog.Description>
-				{#if searching}
-					Clear the search to reorder columns.
-				{:else}
-					Drag a grip to reorder, or focus it and use the arrow keys. Columns move within their
-					group. Kept in this browser.
-				{/if}
-			</Dialog.Description>
-		</Dialog.Header>
-		<div class="relative mx-4 mb-3">
-			<SearchIcon
-				class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-			/>
-			<Input
-				bind:value={query}
-				class="pl-8"
-				placeholder="Find a column"
-				aria-label="Find a column"
-				onkeydown={onsearchkey}
-			/>
-		</div>
-		<div class="min-h-0 flex-1 overflow-y-auto border-t p-2 text-[13px]" bind:this={scroller}>
-			{#if nodes.length}
-				<ul class="relative" aria-label="Columns">{@render level(nodes, '', 0)}</ul>
-			{:else}
-				<p class="px-2 py-3 text-muted-foreground">No column’s key contains “{query.trim()}”.</p>
-			{/if}
-		</div>
-		<p class="sr-only" aria-live="polite">{status}</p>
-		<div class="flex flex-wrap items-center gap-1 border-t py-2.5 pr-3 pl-4">
-			<span class="mr-auto text-xs text-muted-foreground tabular-nums">
-				{ws.shownColumns.length} of {total} shown
-			</span>
-			<Button
-				variant="ghost"
-				size="sm"
-				disabled={!ws.columnsMoved}
-				onclick={() => {
-					ws.resetColumnOrder();
-					status = 'Columns back in their default order';
-				}}
-			>
-				Reset order
-			</Button>
-			<Button variant="ghost" size="sm" disabled={!hiddenCount} onclick={() => ws.showAllColumns()}>
-				Show all
-			</Button>
-			<Dialog.Close>
-				{#snippet child({ props })}
-					<Button {...props} size="sm" class="ml-1">Done</Button>
-				{/snippet}
-			</Dialog.Close>
-		</div>
-	</Dialog.Content>
-</Dialog.Root>
+	{@render body()}
+</div>

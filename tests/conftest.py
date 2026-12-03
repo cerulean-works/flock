@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import itertools
 import os
 import secrets
 import socket
+import threading
 import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -70,40 +73,55 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], Clock]:
     return bind
 
 
+@contextmanager
+def watch_notification(
+    bus: Bus, loop: asyncio.AbstractEventLoop, channel: str, payload: str
+) -> Generator[None]:
+    """Wait, on leaving the block, for ``bus`` to deliver a ``payload`` notification on ``channel``
+    that was sent inside it. Use it around a write that another process's cache hears about,
+    before reading through that process."""
+    import asyncpg
+
+    # A notification sent before the block (by a fixture, say) may still be on its way and
+    # would pass for the one the block causes. PostgreSQL delivers in commit order, so once
+    # our own marker arrives, every earlier notification has been handled.
+    marker = f"marker-{secrets.token_hex(8)}"
+    caught_up = threading.Event()
+    received = threading.Event()
+
+    def notified(value: str) -> None:
+        if value == marker:
+            caught_up.set()
+        elif value == payload and caught_up.is_set():
+            received.set()
+
+    def on_loop(coro: Coroutine[Any, Any, None]) -> None:
+        return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=10)
+
+    async def listen() -> None:
+        bus.listen(channel, notified)
+        conn = await asyncpg.connect(bus.dsn)
+        try:
+            await conn.execute("SELECT pg_notify($1, $2)", channel, marker)
+        finally:
+            await conn.close()
+
+    async def unlisten() -> None:
+        bus._channels[channel].remove(notified)
+
+    on_loop(listen())
+    try:
+        assert caught_up.wait(10), f"received no {channel} notification for {marker}"
+        yield
+        assert received.wait(10), f"received no {channel} notification for {payload}"
+    finally:
+        on_loop(unlisten())
+
+
 @pytest.fixture
 def notification() -> Callable[..., AbstractContextManager[None]]:
     """Observe a real bus notification before checking another process's cache."""
-    import asyncio
-    import threading
-    from contextlib import contextmanager
-
-    @contextmanager
-    def watch(
-        bus: Bus, loop: asyncio.AbstractEventLoop, channel: str, payload: str
-    ) -> Generator[None]:
-        received = threading.Event()
-
-        def notified(value: str) -> None:
-            if value == payload:
-                received.set()
-
-        def on_loop(coro: Coroutine[Any, Any, None]) -> None:
-            return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=10)
-
-        async def listen() -> None:
-            bus.listen(channel, notified)
-
-        async def unlisten() -> None:
-            bus._channels[channel].remove(notified)
-
-        on_loop(listen())
-        try:
-            yield
-            assert received.wait(10), f"received no {channel} notification for {payload}"
-        finally:
-            on_loop(unlisten())
-
-    return watch
+    return watch_notification
 
 
 @pytest.fixture(scope="session")

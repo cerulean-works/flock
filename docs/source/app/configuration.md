@@ -12,6 +12,7 @@ Flock reads its settings from environment variables when it starts. Each setting
 | `FLOCK_FILES_DIR` | `flock-files` | Directory for uploaded run files with the `local` backend, relative to the working directory. With `s3`, files not moved to the bucket yet are still read from it. The Docker image sets `/data/files`. |
 | `FLOCK_FILES_BUCKET` | none | Bucket for run files with the `s3` backend, on the S3 server of the [S3 settings](#s3-settings). Required with `s3`. |
 | `FLOCK_MIGRATE_ON_STARTUP` | `true` | Apply pending migrations on startup. With `false`, Flock refuses to start while migrations are pending. See [Migrations and upgrades](operations#migrations-and-upgrades). |
+| `FLOCK_TIMESCALE` | `true` in Compose and Swarm, `false` standalone | Start the online migration to TimescaleDB for run and system curves. Replicas follow the storage mode already recorded in the database. See [Migrating metric curves](operations#migrating-metric-curves). |
 | `FLOCK_CONTRACT_DELAY` | `1800` (30 minutes) | Seconds every running replica must have known a contract migration before Flock applies it. It leaves time to roll back to the previous release. See [Expand and contract migrations](operations#expand-and-contract-migrations). |
 | `FLOCK_API_PUBLIC_URL` | the address of each request | Public API base URL reached by training machines, such as `https://api.flock.example.com`. Used in signed file upload URLs. The dashboard uses the same variable in SDK instructions. |
 | `FLOCK_WEB_URL` | `FLOCK_API_PUBLIC_URL`, else the address of each request | Public dashboard origin. Setup, invitation, reset and Google sign-in links point there. The S3 proxy answers CORS for this origin only, for the Storage tab. Also the web image build argument for redirects and form origin checks. |
@@ -25,6 +26,7 @@ Flock reads its settings from environment variables when it starts. Each setting
 | `FLOCK_GOOGLE_CLIENT_ID` | none | OAuth client ID. With the secret, it turns on Sign in with Google. See [Setting up Sign in with Google](authentication#google-sign-in). |
 | `FLOCK_GOOGLE_CLIENT_SECRET` | none | That OAuth client's secret. |
 | `FLOCK_GOOGLE_REDIRECT_URL` | `<FLOCK_WEB_URL>/api/v1/auth/google/callback` | Callback URL registered with Google. Without `FLOCK_WEB_URL`, the default uses `FLOCK_API_PUBLIC_URL`, else the address of the request. |
+| `FLOCK_GROUP_SUGGESTIONS` | `false` | Suggest run groups from W&B groups and from clusters of runs with similar configs. Off for now: clustering a large project's runs can block the API long enough to fail its health check. |
 | `FLOCK_GRAVATAR` | `true` | Fetch each new account's avatar from Gravatar. The request sends Gravatar the SHA-256 hash of the account's email. See [Avatars](authentication#avatars). |
 | `FLOCK_GRAVATAR_URL` | `https://gravatar.com/avatar/` | Where avatars are fetched from: the URL that the email's hash is appended to. A Libravatar-compatible server works too. |
 | `FLOCK_WANDB_BASE_URL` | `https://api.wandb.ai` | The W&B server that [imports](import-behavior) read from, when an import doesn't name one. Set it for W&B Dedicated Cloud or a self-managed W&B server. |
@@ -32,8 +34,14 @@ Flock reads its settings from environment variables when it starts. Each setting
 | `FLOCK_HF_DATASETS_SERVER` | `https://datasets-server.huggingface.co` | The Hub's dataset viewer API, which lists a dataset's configs, splits and sizes in the import dialog. |
 | `FLOCK_HF_IMPORT_MAX_BYTES` | `53687091200` (50 GiB) | The largest dataset or model, in bytes, that the server imports from the dashboard. Bigger ones are refused with the `flock` command to run instead. |
 | `FLOCK_HF_IMPORT_WORKERS` | `4` | Per import, the processes converting a dataset's files, and the files downloaded or uploaded at once. |
+| `FLOCK_OPENAI_API_KEY` | none | OpenAI API key for the run groups assistant, which calls OpenAI's Decisions API from the server. Without it the assistant is off. With it, an org admin still turns the assistant on for the org. |
+| `FLOCK_OPENAI_PROPOSAL_MODEL` | `gpt-6.2-sol` | Default OpenAI model that proposes groups on the **Auto** tab of **New group**, through the Responses API. An organization admin can pick another model, and a faster service tier, for their organization. It needs `FLOCK_OPENAI_API_KEY` and the org's assistant setting, like the assistant. |
 | `FLOCK_CRASH_TIMEOUT` | `600` | Seconds without a heartbeat before an active run is marked `crashed`. See [Crash detection](operations#crash-detection). |
 | `FLOCK_POOL_SIZE` | `16` | Maximum number of database connections of each API replica. See [Database connections](operations#database-connections). |
+| `FLOCK_POOL_ACQUIRE_TIMEOUT` | `10` | Seconds a request waits for one of the replica's database connections. Past it, the request is answered `503`, rather than queuing for as long as the database is busy. `0` waits without limit. |
+| `FLOCK_STATEMENT_TIMEOUT` | `60` | Seconds a request's database statement may run before PostgreSQL cancels it, and the request is answered `503`. Migrations, backfills and background work such as compaction and purging aren't limited. `0` turns it off. |
+| `FLOCK_WRITE_CONNECTIONS` | `6` | Most database connections that runs logging to the replica hold at once. More writers wait for one, so a burst of logging, such as every run sending its backlog after an outage, leaves the other connections to the dashboard. Always kept below `FLOCK_POOL_SIZE`. |
+| `FLOCK_SAMPLED_CACHE_MB` | `256` | Memory, in MB, each API replica keeps finished runs' sampled curves in, so a Runs page shown again doesn't read their series from the database. `0` turns it off. |
 | `FLOCK_CORS_ORIGINS` | none | Origins allowed to call the API from browsers, comma-separated, such as `https://flock.example.com`. |
 | `FLOCK_LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warning` or `error`. |
 

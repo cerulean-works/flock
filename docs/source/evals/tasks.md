@@ -29,6 +29,7 @@ A task is a [`~eval.tasks.MultipleChoiceTask`] or a [`~eval.tasks.PerplexityTask
 | `medqa_en` | [MedQA](https://huggingface.co/datasets/davidheineman/medqa-en) (English) | `test` | 1273 | 5 from `train` | `acc_per_char`, no PMI |
 | `lambada` | [LAMBADA](https://huggingface.co/datasets/EleutherAI/lambada_openai) | `test` | 5153 | none | `acc_greedy`, greedy match of the last word |
 | `minerva_math_<subject>` | [MATH](https://huggingface.co/datasets/EleutherAI/hendrycks_math), one of 7 subjects | `test` | 5000 in all | 4, OLMES's fixed Minerva examples | `bpb` of the solution |
+| `gsm8k_bpb` | [GSM8K](https://huggingface.co/datasets/openai/gsm8k) `main` | `test` | 1319 | 8, OLMES's fixed chain-of-thought examples | `bpb` of the solution |
 | `humaneval` | [HumanEval](https://huggingface.co/datasets/openai/openai_humaneval) | `test` | 164 | 3, from `test`, never the doc itself | `bpb` of the solution |
 | `mbpp` | [MBPP](https://huggingface.co/datasets/google-research-datasets/mbpp) | `test` | 500 | 3, from `prompt` | `bpb` of the code |
 | `mt_mbpp_<language>` | [Multilingual MBPP](https://huggingface.co/datasets/allenai/multilingual_mbpp), one of 17 languages | `test` | 500 each | 3, from `prompt` | `bpb` of the code |
@@ -37,6 +38,7 @@ A task is a [`~eval.tasks.MultipleChoiceTask`] or a [`~eval.tasks.PerplexityTask
 | `tc_edu_<subject>` (9) | Taiwanese junior-high (8 subjects) and senior-high Chinese questions from publishers' question banks (internal, private dataset), in Traditional Chinese, and English for `jh_english`. Internal because most items are publishers' copyrighted teaching material. | `test`, 1000 single-answer items per subject, each read and passed before the set was frozen | 9000 in all, 1000 per subject | the subject's 5 shortest self-contained `dev` items | `acc_per_char` |
 | `tc_edu_manyshot_<budget>_<subject>` (17) | The same items and format as `tc_edu_<subject>`, with many examples before each question: a long-context test of in-context learning (Agarwal et al. 2024). Budgets `4k`, `8k` and `32k` hold every complete request within 4,096, 8,192 and 32,768 tokens under each of nine reference tokenizers, for the subjects that fill them with at least 10 examples (`hs_chinese` 32k; `jh_chinese` 8k and 32k; `jh_science` and `jh_social` all three; `jh_english` and `jh_math` 4k). `5shot` is each of those six subjects' baseline. Compare a budget with its `5shot` task, not with `tc_edu_<subject>`. | `test`, as `tc_edu_<subject>` | 1000 per task | the first 5 to 228 rows of the subject's `long_context` split, a fixed order of held-out items that share no question group, passage, source file or near-duplicate with `dev` or `test` | `acc_per_char` |
 | `drcd_bpb` | [DRCD](https://huggingface.co/datasets/cerulean-works/drcd), in Traditional Chinese | `test` | 3493 | 1 from `validation`, `1172-3-2` | `bpb` of the first gold answer |
+| `belebele_zho_hant` | [Belebele](https://huggingface.co/datasets/facebook/belebele) `zho_Hant`, in Traditional Chinese | `test`, without the questions on the examples' articles | 890 | 5 from `test`, the first question on each of the first five passages | `acc_per_char` |
 | `ceval_<subject>` (52) | [C-Eval](https://huggingface.co/datasets/ceval/ceval-exam), in Simplified Chinese | `test` | 12341 in all, 108 to 497 per subject | the subject's 5 `dev` rows in file order, one fewer for the one test doc that repeats a dev row's question and answer | `acc_per_char` |
 | `cmmlu_<subject>` (67) | [CMMLU](https://huggingface.co/datasets/haonan-li/cmmlu) v1.0.1 (private mirror), in Simplified Chinese | `test` | 11581 in all, 105 to 411 per subject | the subject's 5 `dev` rows in file order, one fewer for the one test doc that repeats a dev row's question and answer | `acc_per_char` |
 
@@ -53,7 +55,11 @@ A few behaviours follow OLMES for parity and are worth knowing:
 - **Basic skills shuffles each doc's choices** with a generator seeded by the doc's id, as OLMES does, so the order is fixed per doc. Its primary metric is `acc_per_token`; OLMES's own `acc_per_token` equals its `acc_raw`, so compare with OLMES's numbers on `acc_raw`.
 - **LAMBADA is one task for two OLMES tasks.** OLMES's `lambada` reports greedy match and `lambada:bpb` reports `bpb`, on the same requests. Our `lambada` reports both: `acc_greedy` is 1 when every token of the last word is the model's most likely next token. `base_easy:qa_rc` reads `acc_greedy` and `base_easy:qa_bpb` reads `bpb`.
 
+`gsm8k_bpb` scores grade-school math word problems by the bits per byte of the human-written solution, since `flock eval` does not generate the up to 512 tokens a GSM8K answer needs. Its requests are identical to OLMES's `gsm8k::olmes` with `compute_gold_bpb` set: `Question: <question>\nAnswer:` after OLMES's 8 fixed examples, then the solution with its calculator marks (`<<48/2=24>>`) and `#### <answer>` line removed, ending `So the answer is <answer>.`, with one space around each operator. The examples show their answers as written. It is in no suite.
+
 `drcd_bpb` scores Traditional Chinese reading comprehension as OLMo 3 scores SQuAD and DROP: the bits per byte of the gold answer after the passage and the question. It reads `cerulean-works/drcd`, a parquet mirror of DRCD's GitHub release in SQuAD's schema. A request is `文章：<passage>\n問題：<question>\n答案：` and the first of the two annotated answers, with no space before it, after one example from `validation`. There is no title line, since many DRCD titles are Wikipedia page names in Simplified script. OLMES has no DRCD task, so the reference its requests and float32 scores match is lm-evaluation-harness v0.4.3 rendering this format, as for TMMLU+. OLMo 3 shows SQuAD five examples; DRCD shows one, so that every request fits in 2,048 tokens under OLMo 2's and Qwen 2.5's tokenizers.
+
+`belebele_zho_hant` scores Traditional Chinese reading comprehension by accuracy: four answers to a question on a FLORES passage, each scored after `文章：<passage>\n問題：<question>\n答案：` with no space, as DRCD's format and TMMLU+'s scoring. Belebele has one split, so its five examples come from it, and every question on those examples' articles (ten rows, two per article) is left out of scoring, since it would show the model a passage it has seen answered. OLMES has no Belebele task, and lm-evaluation-harness's `belebele` scores answer letters (the multiple-choice format, which OLMES finds small models do not learn), so the reference its requests and FP32 scores match is lm-evaluation-harness v0.4.3 rendering this format on the same rows, as for DRCD.
 
 ### Perplexity tasks
 
@@ -107,8 +113,9 @@ A suite's score is the unweighted mean of its members' scores, as OLMES's `macro
 | `tw_mock_exams:all` | `tw_mock_exams`, `tw_mock_exams:bpb` | unscored | none |
 | `tc_edu` | the 9 `tc_edu_<subject>` tasks | each task's primary metric (`acc_per_char`) | none |
 | `tc_edu:jh` | the 8 junior-high `tc_edu_jh_<subject>` tasks | each task's primary metric (`acc_per_char`) | none |
-| `tc_edu:bpb`, `tc_edu:jh:bpb` | the same tasks | `bpb` | none |
-| `tc_edu:all` | `tc_edu`, `tc_edu:jh`, `tc_edu:bpb`, `tc_edu:jh:bpb` | unscored | none |
+| `tc_edu:cap` | `tc_edu_jh_chinese`, `_english`, `_math`, `_science` and `_social`: the five subjects of the 會考 (CAP), Taiwan's junior-high exit exam, other than its writing test. These are mostly publishers' items on the 會考's subjects, not 會考 papers. | each task's primary metric (`acc_per_char`) | none |
+| `tc_edu:bpb`, `tc_edu:jh:bpb`, `tc_edu:cap:bpb` | the same tasks | `bpb` | none |
+| `tc_edu:all` | `tc_edu`, `tc_edu:jh`, `tc_edu:cap` and their `:bpb` suites | unscored | none |
 | `zh_tw` | `tmmluplus`, `tw_mock_exams` | each member suite's score | none |
 | `zh_tw:bpb` | `tmmluplus:bpb`, `drcd_bpb`, `tw_mock_exams:bpb` | `bpb` | none |
 | `ceval`, `cmmlu` | the benchmark's subject tasks | each task's primary metric (`acc_per_char`) | none |

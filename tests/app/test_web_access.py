@@ -103,6 +103,8 @@ def test_built_web_enforces_caller_identity_across_pages_data_and_relays(
         httpx.Client(base_url=web, cookies=sessions[0]) as inside,
         httpx.Client(base_url=web, cookies=sessions[1]) as outside,
     ):
+        cells = {"columns": ["config.secret_note"], "literal_columns": True}
+        assert anon.post("/api/projects/flock/p/runs/query", json=cells).status_code == 404
         for path in (
             "/api/projects/flock/p/runs",
             "/api/datasets/flock/rows?path=private",
@@ -159,6 +161,10 @@ def test_built_web_enforces_caller_identity_across_pages_data_and_relays(
             assert response.status_code == 404
         assert api.patch("/api/v1/projects/flock/p", {"visibility": "public"}).status == 200
         for client in (anon, outside, inside):
+            result = client.post("/api/projects/flock/p/runs/query", json=cells)
+            assert result.status_code == 200 and result.json()["data"]["config.secret_note"] == [
+                "private-run-146"
+            ]
             response = client.get("/flock/p")
             assert response.status_code == 200, response.text
             assert response.headers["cache-control"] == "private, no-store"
@@ -226,3 +232,39 @@ def test_eval_results_comparisons_and_model_evals_follow_the_projects_access(
         assert found.json()["runs"][0]["scores"]["values"]["secret_task/acc_raw@h"] == 0.5
         assert anon.get(evals).status_code == 401
         assert outside.get(evals).status_code == 404
+
+
+def test_a_private_projects_evals_preset_reaches_members_only(flock: S3Flock, web: str) -> None:
+    """The Evals preset of a private project scored on a private task: its suite scores, written by the server into the page, reach members only."""
+    api = flock.client()
+    for run, score in (("a", 0.4), ("b", 0.5)):
+        config = {
+            "dtype": "bfloat16",
+            "suite_members": {"secret_suite": ["secret_task"]},
+            "suite_hashes": {"secret_suite": "h"},
+        }
+        api.create_run("p", run, config=config)
+        assert api.patch(f"/api/v1/projects/flock/p/runs/{run}", {"job_type": "eval"}).status == 200
+        summary = {"suites/secret_suite": score, "secret_task/acc_raw": score}
+        api.stream("p", run, history=[{"_step": 0}], summary=summary, complete=0)
+    assert api.post("/api/v1/orgs", {"name": "lab"}).status == 201
+    member = flock.add_user("member@web.test")
+    outsider = flock.add_user("outsider@web.test", org="lab")
+    with (
+        httpx.Client(base_url=web) as anon,
+        httpx.Client(base_url=web, cookies=session(member)) as inside,
+        httpx.Client(base_url=web, cookies=session(outsider)) as outside,
+    ):
+        path = "/flock/p?preset=evals"
+        page = inside.get(path)
+        assert page.status_code == 200, page.text
+        assert (
+            "Mean rank" in page.text and "1 suite" in page.text
+        )  # the table, rendered on the server
+        assert "secret_suite" in page.text
+        redirect = anon.get(path)
+        assert redirect.status_code in (303, 307), redirect.text
+        assert redirect.headers["location"].startswith("/login")
+        refused = outside.get(path)
+        assert refused.status_code == 404
+        assert "secret_suite" not in refused.text

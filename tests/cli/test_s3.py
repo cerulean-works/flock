@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -502,3 +502,41 @@ def test_the_module_imports_no_s3_library() -> None:
     assert all(
         "boto" not in line and "lance" not in line and "s3fs" not in line for line in top_level
     )
+
+
+def test_boto3_clients_spread_connections_over_the_proxys_addresses(
+    flock: S3Flock, alice: User, signed_in: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import socket
+    from urllib.parse import urlsplit
+
+    import urllib3.util.connection
+
+    alice.api.post("/api/v1/orgs/flock/buckets", {"name": "data"})
+    creds = s3.credentials()
+    # The proxy gets a name of its own that resolves to three addresses, all reaching it.
+    real = urlsplit(creds.current()["endpoint"])
+    assert creds._current is not None and real.hostname and real.port
+    creds._current["endpoint"] = f"http://proxy.flock.test:{real.port}"
+    counts = {"10.0.0.1": 0, "10.0.0.2": 0, "10.0.0.3": 0}  # the last one refuses
+    real_resolve, real_connect = socket.getaddrinfo, urllib3.util.connection.create_connection
+
+    def resolve(host: str, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
+        if host != "proxy.flock.test":
+            return real_resolve(host, port, *args, **kwargs)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port)) for ip in counts]
+
+    def connect(address: tuple[str, int], *args: Any, **kwargs: Any) -> socket.socket:
+        if address[0] not in counts:
+            return real_connect(address, *args, **kwargs)
+        counts[address[0]] += 1
+        if address[0] == "10.0.0.3":
+            raise ConnectionRefusedError("refused")
+        return real_connect((real.hostname or "", address[1]), *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(urllib3.util.connection, "create_connection", connect)
+    for _ in range(40):  # a new client, so a new connection, each time
+        creds.boto3_client().head_bucket(Bucket="data")
+    # Both live addresses get connections. The refused one is tried, then skipped.
+    assert counts["10.0.0.1"] > 5 and counts["10.0.0.2"] > 5 and counts["10.0.0.3"] > 5

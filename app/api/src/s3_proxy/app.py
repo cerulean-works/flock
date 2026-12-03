@@ -28,7 +28,7 @@ from starlette.routing import Route
 
 from app.api.src.core.bus import Bus
 from app.api.src.db.instances import Instance
-from app.api.src.s3_proxy import chunked, s3xml, sigv4
+from app.api.src.s3_proxy import chunked, drain, s3xml, sigv4
 from app.api.src.s3_proxy.auth import Bucket, Caller, Directory
 from app.api.src.s3_proxy.sigv4 import SigV4Error
 from app.api.src.s3_proxy.upstream import Upstream
@@ -223,6 +223,8 @@ class Proxy:
         path = unquote(raw_path)
         head = method == "HEAD"
         if path == "/healthz" and method == "GET":  # for the container's healthcheck
+            if drain.draining():
+                return Response(b"draining", 503, media_type="text/plain")
             return Response(b"ok", media_type="text/plain")
         bucket_name, _, key = path[1:].partition("/")
         try:

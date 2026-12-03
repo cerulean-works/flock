@@ -39,6 +39,7 @@ The SDK needs the API's wandb routes, including `/graphql`, `/files/...` and `/s
 | `FLOCK_S3_WORKERS` | `4` | Worker processes in the `flock-s3` service. Each one uses at most one CPU core, so raise it for heavy upload or download traffic. Each worker also opens up to `FLOCK_S3_POOL_SIZE` database connections plus one, so keep the total under PostgreSQL's `max_connections` (see [Database connections](#database-connections)). |
 | `POSTGRES_SHARED_BUFFERS` | `1GB` | PostgreSQL's shared buffer allocation. |
 | `POSTGRES_EFFECTIVE_CACHE_SIZE` | `3GB` | PostgreSQL's estimate of memory available for caching; it does not allocate that amount. |
+| `POSTGRES_MAX_CONNECTIONS` | `256` | Most connections PostgreSQL accepts. Changing it restarts PostgreSQL. See [Database connections](#database-connections). |
 
 All other API settings in [Settings](configuration#flock-settings) pass through both Compose files, except the database URL and files directory, which are fixed to the Compose database and mounted volume. This includes Google credentials, token lifetimes, Gravatar, cache limits, crash detection, CORS and logging. Optional entries are empty in Compose so their defaults are defined once in the API's `Settings`. With plain Docker or Python, set `FLOCK_DATABASE_URL` and `FLOCK_FILES_DIR` yourself.
 
@@ -150,6 +151,32 @@ ALTER TABLE projects DROP COLUMN legacy_note;
 
 Say in the pull request that the deploy has a short window in which the old release can see errors.
 
+### Migrating metric curves
+
+Compose and Swarm deploy PostgreSQL 18 with TimescaleDB preloaded. On an existing PostgreSQL 18 Flock volume, rebuild the stack with `docker compose up -d --build` or deploy the updated Swarm stack. The database restarts on the same volume. The first API replica installs the hypertable and starts the migration automatically. A standalone deployment can enable this with `FLOCK_TIMESCALE=true`, the extension installed on its database server and a database role allowed to create it. With startup migrations disabled, set the same variable on the migration job.
+
+Allow disk space for both layouts, their indexes and WAL. During the copy, dashboards read the existing packed chunks. Each worker transaction copies up to 65,536 line positions for one metric, verifies the line numbers and binary floating-point values, and commits its position. Replicas resume at the last committed position after a restart. A mismatch leaves reads on the packed chunks and logs the run, stream, metric and line. Writes from replicas still running the previous release are queued for verification.
+
+Inspect progress in the Flock database:
+
+```sql
+SELECT value AS mode FROM meta WHERE key = 'curve_storage';
+SELECT count(*) AS pending_series FROM curve_migration_pending;
+```
+
+Once the queue is empty and the older API replicas have drained, Flock takes a short write barrier and automatically publishes `active`. Each API replica then serves curves from TimescaleDB. New writes also update the packed chunks in the same transaction so a rollback can include points logged after cutover.
+
+To return to packed reads, stop all API replicas and other curve writers, keep the Timescale-enabled database image, and run this transaction before restarting the API. The `paused` mode also permits the previous release to write packed chunks.
+
+```sql
+BEGIN;
+UPDATE meta SET value = 'paused' WHERE key = 'curve_storage';
+TRUNCATE metric_rollup_progress;
+COMMIT;
+```
+
+To resume, deploy the migration-aware API and change `paused` to `copying` in the same row. Its worker verifies changes accumulated during the pause and activates TimescaleDB again.
+
 ### Updating an existing installation
 
 Server and dashboard settings now use the `FLOCK_` prefix. Before restarting, set
@@ -208,7 +235,9 @@ Each process keeps a pool of connections. It opens them as requests need them, u
 | Each API replica | `FLOCK_POOL_SIZE` (16) | 16 + 1 = 17 |
 | Each S3 proxy worker | `FLOCK_S3_POOL_SIZE` (4) | 4 + 1 = 5 |
 
-The default stack, one API replica and `FLOCK_S3_WORKERS` (4) proxy workers, uses at most 17 + 4 × 5 = 37 connections. During a [Swarm redeploy](deploy-dokploy) the old and new release run side by side, which doubles it to 74. That fits under PostgreSQL's default `max_connections` of 100, with room for a backup or a `psql` session. If you raise worker counts, replicas or pool sizes, count the overlap too, and raise `max_connections` if needed.
+The default stack, one API replica and `FLOCK_S3_WORKERS` (4) proxy workers, uses at most 17 + 4 × 5 = 37 connections. During a [Swarm redeploy](deploy-dokploy) the old and new release run side by side, which doubles it to 74. The Compose files set PostgreSQL's `max_connections` to 256 (`POSTGRES_MAX_CONNECTIONS`), which leaves room for more workers, a backup and a `psql` session. If you raise worker counts, replicas or pool sizes, count the overlap too, and raise `POSTGRES_MAX_CONNECTIONS` if needed.
+
+Each [S3 edge node](deploy-dokploy#s3-edge-nodes) adds `FLOCK_S3_EDGE_WORKERS` more proxy workers. Like `flock-s3`, an edge node starts its new task before stopping the old one, so its connections double during a redeploy. Two edge nodes with 4 workers each add 2 × 4 × 5 = 40 connections, and 80 during a redeploy, for 154 in all. The proxy caches what it reads, so a smaller `FLOCK_S3_POOL_SIZE`, such as 2, also works when connections are short.
 
 With a pooler such as PgBouncer in transaction mode, which drops `LISTEN`, point `FLOCK_LISTEN_DATABASE_URL` at PostgreSQL directly.
 

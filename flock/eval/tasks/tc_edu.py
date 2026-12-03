@@ -144,8 +144,21 @@ TC_EDU = Suite("tc_edu", TC_EDU_TASKS)
 TC_EDU_JH = Suite("tc_edu:jh", JUNIOR_HIGH_TASKS)
 TC_EDU_BPB = Suite("tc_edu:bpb", TC_EDU_TASKS, metric="bpb")
 TC_EDU_JH_BPB = Suite("tc_edu:jh:bpb", JUNIOR_HIGH_TASKS, metric="bpb")
+# The 會考 (CAP), Taiwan's junior-high exit exam, has these five subjects besides its writing
+# test. The items are mostly publishers' items on those subjects, not 會考 papers.
+CAP_TASKS = tuple(
+    task
+    for task in TC_EDU_TASKS
+    if task.dataset.subset in ("jh_chinese", "jh_english", "jh_math", "jh_science", "jh_social")
+)
+TC_EDU_CAP = Suite("tc_edu:cap", CAP_TASKS)
+TC_EDU_CAP_BPB = Suite("tc_edu:cap:bpb", CAP_TASKS, metric="bpb")
 # An accuracy and a `bpb` don't average, so the group that runs both has no score.
-TC_EDU_ALL = Suite("tc_edu:all", (TC_EDU, TC_EDU_JH, TC_EDU_BPB, TC_EDU_JH_BPB), scored=False)
+TC_EDU_ALL = Suite(
+    "tc_edu:all",
+    (TC_EDU, TC_EDU_JH, TC_EDU_CAP, TC_EDU_BPB, TC_EDU_JH_BPB, TC_EDU_CAP_BPB),
+    scored=False,
+)
 
 # Many-shot tasks (stage 043): the same subjects, targets and format, with the shots a prefix of
 # the subject's `long_context` split, a fixed ordered list added in a later revision whose other

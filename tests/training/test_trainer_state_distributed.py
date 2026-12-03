@@ -17,7 +17,7 @@ import torch.multiprocessing as mp
 from torch.nn import functional as F
 from torch.nn.parallel import DistributedDataParallel as DDP
 
-from flock.training.core.data_utils import LanceBatchCollator
+from flock.training.core.datasets.collators import LanceBatchCollator
 from flock.training.core.distributed import DistributedRuntime
 from flock.training.core.lr_scheduler import LRSchedulerConfig, LRScheduleSegment
 from flock.training.core.models.olmo2 import Olmo2
@@ -52,6 +52,7 @@ def _check_distributed_metrics(rank: int, rendezvous: str, logging_steps: int) -
         trainer = object.__new__(Trainer)
         trainer.runtime = DistributedRuntime(rank, rank, 2, torch.device("cpu"))
         trainer.torch_compile = False
+        trainer.z_loss_weight = 0.0
         state = TrainerState()
         inputs = torch.linspace(-1, 2, 12).reshape(2, 3, 2)
         # Unequal counts, each rank empty in turn, and an entirely ignored batch.
@@ -202,6 +203,9 @@ def _check_distributed_step_budget(
                         run_name="step-budget",
                         input_column="text",
                         batch_size=2,
+                        # The test model attends with SDPA, which can't keep packed documents apart.
+                        pack_sequences=False,
+                        ddp_bucket_cap_mb=100,
                         max_steps=max_steps,
                         optimizer_config=AdamWConfig(lr=0.01, betas=(0.8, 0.9)),
                         lr_scheduler_config=LRSchedulerConfig(
@@ -228,6 +232,7 @@ def _check_distributed_step_budget(
                     runtime=DistributedRuntime(rank, rank, 2, torch.device("cpu")),
                 )
                 assert isinstance(trainer.training_model, DDP)
+                assert trainer.training_model.bucket_bytes_cap == 100 * 1024**2
                 assert trainer.total_steps == trainer.lr_scheduler.total_steps == expected_steps
                 assert len(trainer._get_training_dataloader()) == expected_steps
                 collator = LanceBatchCollator(tokenizer, "text")
@@ -246,7 +251,10 @@ def _check_distributed_step_budget(
                     rows = [{"text": "a b c"}] * min(4, dataset_size - reference_step * 4)
                     batch = collator.collate_fn(rows)
                     logits = reference(batch)
-                    F.cross_entropy(logits.reshape(-1, 32), batch["labels"].reshape(-1)).backward()
+                    valid = batch["labels"] != -100
+                    loss = F.cross_entropy(logits[valid], batch["labels"][valid])
+                    z_loss = logits[valid].logsumexp(-1).square().mean()
+                    (loss + trainer.z_loss_weight * z_loss).backward()
                     torch.nn.utils.clip_grad_norm_(reference.parameters(), trainer.max_norm)
                     for actual, expected in zip(
                         trainer.model.parameters(), reference.parameters(), strict=True
@@ -331,6 +339,7 @@ def _check_distributed_resume(
                         run_name="rank-resume",
                         input_column="text",
                         batch_size=2,
+                        pack_sequences=False,
                         optimizer_config=AdamWConfig(lr=0.01, betas=(0.8, 0.9)),
                         lr_scheduler_config=LRSchedulerConfig(
                             schedule=[
@@ -408,6 +417,18 @@ def _check_distributed_resume(
         resumed.load_state_dict(saved)
         from tests.training.test_trainer import assert_nested_equal
 
+        if rank:
+            # The checkpoint keeps rank zero's window timings, which only rank zero logs.
+            for name in (
+                "window_seconds",
+                "window_data_wait",
+                "window_padded_tokens",
+                "window_flops",
+            ):
+                local_state["trainer_state_dict"][name] = getattr(saved.trainer_state_dict, name)
+            # Only rank zero opens the W&B run; every rank restores it.
+            local_state["wandb_run_id"] = saved.wandb_run_id
+            local_state["wandb_run_step"] = saved.wandb_run_step
         assert_nested_equal(resumed.state_dict(), local_state)
 
         # Both world sizes have two updates here: the partition itself must be checked.
@@ -427,6 +448,10 @@ def _check_distributed_resume(
             resumed.train(resume_from_checkpoint=True)
         assert reads.call_count == 1
         assert_nested_equal(resumed.model.state_dict(), expected_weights)
+        # The resume continues the interrupted run, not the reference's.
+        assert resumed.wandb_run_id == saved.wandb_run_id is not None
+        expected_state["wandb_run_id"] = saved.wandb_run_id
+        expected_state["wandb_run_step"] = saved.wandb_run_step
         assert_nested_equal(resumed.state_dict(), expected_state)
         assert_nested_equal(first_batches + later_batches, expected_batches)
         assert random.random() == expected_python

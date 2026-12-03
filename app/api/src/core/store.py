@@ -13,7 +13,7 @@ from typing import Any, ClassVar, Self
 import asyncpg
 import orjson
 
-from app.api.src.core import gpus, live, values
+from app.api.src.core import gpus, live, metric_points, metric_rollups, values
 from app.api.src.core.accounts import Accounts, User
 from app.api.src.core.avatars import Avatars
 from app.api.src.core.budgets import Budgets
@@ -24,16 +24,17 @@ from app.api.src.core.feed import Feed
 from app.api.src.core.files import file_store
 from app.api.src.core.forks import Forks
 from app.api.src.core.hf_imports import HFImports
-from app.api.src.core.history import History, Series, write_chunks
+from app.api.src.core.history import History, SampledCache, Series, write_chunks
 from app.api.src.core.imports import Imports
 from app.api.src.core.live import Hub
 from app.api.src.core.metric_defs import parse_metric_defs
 from app.api.src.core.models import Models
 from app.api.src.core.names import ADJECTIVES, NOUNS
 from app.api.src.core.s3 import S3
+from app.api.src.db import curve_migration
 from app.api.src.db.database import Database
 from app.api.src.db.instances import Instance
-from app.api.src.db.migrate import Migrations
+from app.api.src.db.migrate import Migrations, SchemaError
 from app.api.src.settings import Settings
 from app.api.src.utils import encode_id, loads_lenient, parse_rows
 
@@ -369,8 +370,20 @@ class Store:
         self.files = file_store(settings)  # D82
         self.migrations = migrations or Migrations()
         self.db = Database(
-            settings.database_url, max_size=settings.pool_size, migrations=self.migrations
+            settings.database_url,
+            max_size=settings.pool_size,
+            migrations=self.migrations,
+            acquire_timeout=settings.pool_acquire_timeout,
+            statement_timeout=settings.statement_timeout,
         )
+        # Run logging waits here before it takes a connection: a burst of writers (an outage's
+        # backlog, `wandb sync`) leaves the pool's other connections to reads.
+        self._writers = asyncio.Semaphore(
+            max(1, min(settings.write_connections, settings.pool_size - 1))
+        )
+        self.mirror_curves = False
+        self.point_storage = False
+        self.rollup_storage = False
         self.instance: Instance | None = None
         self._contracts: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
@@ -380,6 +393,7 @@ class Store:
         self._files_swept = -float("inf")  # when orphaned run files were last looked for
         self.draining = False
         self.live = Hub()
+        self.sampled = SampledCache(settings.sampled_cache_mb << 20)  # D245
         self.relay = live.Relay(self.live, None)
         self.secret = b""
         # Notifications from every replica (D79): created first, as the parts below listen.
@@ -424,6 +438,21 @@ class Store:
         try:
             self.instance = Instance(self.db.pool, "api", self.migrations)
             await self.instance.start()
+            layout = await metric_points.layout(self.db.pool)
+            self.point_storage = layout is not None
+            self.rollup_storage = layout == "timescale_native"
+            state = await self.db.fetchval(curve_migration.STATE)
+            if self.settings.timescale and state is None:
+                if layout:
+                    raise SchemaError(
+                        "TimescaleDB migration requires the production packed-chunk layout"
+                    )
+                if not self.settings.migrate_on_startup:
+                    raise SchemaError("run the migration job to install TimescaleDB")
+            self.mirror_curves = state is not None
+            if self.mirror_curves:
+                await self._register_curve_writer()
+                self.point_storage = self.rollup_storage = state == "active"
             secret = await self.db.fetchval("SELECT value FROM meta WHERE key = 'upload_secret'")
             self.secret = bytes.fromhex(secret)
             self.relay.start(self.db.pool)
@@ -448,6 +477,13 @@ class Store:
             await self.db.close()
             await self.files.close()
             raise
+
+    async def _register_curve_writer(self) -> None:
+        if self.instance is not None:
+            await self.db.execute(
+                "UPDATE flock_instances SET mirrors_curves=true WHERE id=$1 AND NOT mirrors_curves",
+                self.instance.id,
+            )
 
     async def close(self) -> None:
         await self.forks.close()
@@ -566,8 +602,11 @@ class Store:
         )
         return [Project.load(record) for record in records]
 
-    async def project_infos(self, projects: Sequence[Project]) -> list[dict[str, Any]]:
-        """What the API shows of each project, with its run and column counts."""
+    async def project_infos(
+        self, projects: Sequence[Project], viewer: User | None = None
+    ) -> list[dict[str, Any]]:
+        """What the API shows of each project, with its run and column counts, and when the
+        viewer pinned it (``pinned_at``, null if they didn't)."""
         counts = {
             pk: (runs, active)
             for pk, runs, active in await self.db.fetch(
@@ -594,6 +633,19 @@ class Store:
                 [project.pk for project in projects],
             )
         }
+        pins: dict[int, float] = (
+            {
+                pk: at
+                for pk, at in await self.db.fetch(
+                    "SELECT project_pk, extract(epoch FROM pinned_at)::float8 FROM project_pins "
+                    "WHERE user_pk = $1 AND project_pk = ANY($2)",
+                    viewer.pk,
+                    [project.pk for project in projects],
+                )
+            }
+            if viewer is not None
+            else {}
+        )
         out = []
         for project in projects:
             runs, active = counts.get(project.pk, (0, 0))
@@ -611,12 +663,30 @@ class Store:
                     "column_count": columns.get(project.pk, 0),
                     "visibility": project.visibility,
                     "created_by": project.created_by,
+                    "pinned_at": pins.get(project.pk),
                 }
             )
         return out
 
-    async def project_info(self, project: Project) -> dict[str, Any]:
-        return (await self.project_infos([project]))[0]
+    async def project_info(self, project: Project, viewer: User | None = None) -> dict[str, Any]:
+        return (await self.project_infos([project], viewer))[0]
+
+    async def pin_project(self, project: Project, user: User, pinned: bool) -> None:
+        """Pin the project to the top of the user's sidebar, or unpin it. Pinning again keeps
+        the first pin's time, so the order stays put."""
+        if pinned:
+            await self.db.execute(
+                "INSERT INTO project_pins (user_pk, project_pk) VALUES ($1, $2) "
+                "ON CONFLICT DO NOTHING",
+                user.pk,
+                project.pk,
+            )
+        else:
+            await self.db.execute(
+                "DELETE FROM project_pins WHERE user_pk = $1 AND project_pk = $2",
+                user.pk,
+                project.pk,
+            )
 
     async def get_run(self, entity: str, project: str, name: str) -> Run | None:
         found = await self.project(entity, project)
@@ -635,15 +705,18 @@ class Store:
         )
         return {record[2]: Run.load(record, project) for record in records}
 
-    async def run_keys(self, runs: Sequence[Run], stream: str = "history") -> list[set[str]]:
+    async def run_keys(
+        self, runs: Sequence[Run], stream: str = "history", keys: Sequence[str] | None = None
+    ) -> list[set[str]]:
         """The plottable metrics each run logged to a series stream, without wandb's
         bookkeeping (``_step``, ``_runtime``, ...), which every row carries."""
         found: dict[int, set[str]] = {run.pk: set() for run in runs}
         for run_pk, key in await self.db.fetch(
             "SELECT run_pk, key FROM run_metrics WHERE run_pk = ANY($1) AND stream = $2 "
-            "AND key NOT LIKE '\\_%'",
+            "AND ($3::text[] IS NULL OR key = ANY($3)) AND key NOT LIKE '\\_%'",
             list(found),
             stream,
+            keys,
         ):
             found[run_pk].add(key)
         return [found[run.pk] for run in runs]
@@ -1067,7 +1140,7 @@ class Store:
                 summary_raw = summary_raw.decode()
         now = time.time()
 
-        async with self.db.pool.acquire() as conn, conn.transaction():
+        async with self._writers, self.db.pool.acquire() as conn, conn.transaction():
             # Only UpsertBucket creates runs: a client still logging to a deleted run must not
             # bring back a partial copy of it.
             locked = await conn.fetchrow(self.LOCK_NAMED_RUN, entity, project_name, name)
@@ -1086,6 +1159,7 @@ class Store:
             # points, so chunks never overlap (D78). Each metric's are one chunk per stream.
             fresh: dict[str, int] = {}
             chunk_rows = []
+            point_streams: dict[str, dict[str, Series]] = {}
             for stream, offset, lines, stored in (
                 ("history", h_off, h_lines, old_history),
                 ("system", e_off, e_lines, old_events),
@@ -1096,10 +1170,17 @@ class Store:
                     hist.append_rows(new_from, parse_rows(lines[new_from - offset :]))
                     if hist.series:
                         fresh[stream] = new_from
-                        for key, series in hist.series.items():
-                            chunk_rows.append(
-                                (stream, key, new_from, series.n, series.encode(new_from))
+                        if self.point_storage or self.mirror_curves:
+                            point_streams[stream] = hist.series
+                        if self.mirror_curves or not self.point_storage:
+                            chunk_rows.extend(
+                                (stream, key, new_from, s.n, s.encode(new_from))
+                                for key, s in hist.series.items()
                             )
+            if point_streams:
+                if self.mirror_curves:
+                    await conn.execute(curve_migration.MIRRORED)
+                await metric_points.write(conn, pk, point_streams)
             accrued = self.budgets.accrual(old_heartbeat, now)
             previous = (
                 await self._prefixed(conn, pk, "summary.") if summary_data is not None else {}
@@ -1695,8 +1776,13 @@ class Store:
                         records=[(pk, i, line) for i, line in enumerate(lines)],
                         columns=("run_pk", "line", "data"),
                     )
+            if self.mirror_curves:
+                await conn.execute(curve_migration.MIRRORED)
             for stream, hist in series.items():
-                await write_chunks(conn, pk, stream, 0, hist.series)
+                if self.point_storage or self.mirror_curves:
+                    await metric_points.write(conn, pk, {stream: hist.series})
+                if self.mirror_curves or not self.point_storage:
+                    await write_chunks(conn, pk, stream, 0, hist.series)
             runtime = sum(seconds for _, seconds in ledger)
             imported = {
                 "name": data.name,
@@ -2039,9 +2125,11 @@ class Store:
                 )
             pks = [row[0] for row in rows]
             await values.shift(conn, pks, source.pk, target.pk)
+            # A group belongs to one project: moved runs leave the source's groups (D216).
             await conn.execute(
                 "WITH usage AS (UPDATE gpu_usage SET project_pk = $2 WHERE run_pk = ANY($1)),"
-                " moved AS (UPDATE run_values SET project_pk = $2 WHERE run_pk = ANY($1)) "
+                " moved AS (UPDATE run_values SET project_pk = $2 WHERE run_pk = ANY($1)),"
+                " ungrouped AS (DELETE FROM run_group_runs WHERE run_pk = ANY($1)) "
                 "UPDATE runs SET project_pk = $2 WHERE pk = ANY($1)",
                 pks,
                 target.pk,
@@ -2093,6 +2181,8 @@ class Store:
     # ------------------------------------------------------------------ the purge (D80, D81)
 
     PURGE_BATCH: ClassVar[int] = 200
+    # Background work isn't a request: it may take longer than FLOCK_STATEMENT_TIMEOUT.
+    NO_STATEMENT_TIMEOUT: ClassVar[str] = "SET LOCAL statement_timeout = 0"
 
     async def purge(self, pks: Sequence[int] | None = None) -> int:
         """Remove deleted runs (``pks``, or a batch of any) with what they logged, then
@@ -2102,6 +2192,7 @@ class Store:
         if pks is None:
             kept = await self._purge_project_storage()
         async with self.db.pool.acquire() as conn, conn.transaction():
+            await conn.execute(self.NO_STATEMENT_TIMEOUT)  # background work
             rows = await conn.fetch(
                 "SELECT r.pk, r.project_pk, p.deleted_at IS NULL FROM runs r "
                 "JOIN projects p ON p.pk = r.project_pk "
@@ -2204,6 +2295,86 @@ class Store:
         ORDER BY run_pk, key, first_line
     """
 
+    async def series_present(
+        self, runs: Sequence[Run], keys: Iterable[str] | None, stream: str = "history"
+    ) -> list[set[str]]:
+        """Which of ``keys`` (every series when None) each run has points of in ``stream``,
+        from the chunks' row counts alone: their data isn't read (D244)."""
+        found: dict[int, set[str]] = {run.pk: set() for run in runs}
+        source = "run_metrics" if self.point_storage else "series_chunks"
+        nonempty = (
+            "EXISTS (SELECT FROM metric_points p WHERE p.series_id=run_metrics.series_id)"
+            if self.point_storage
+            else "n > 0"
+        )
+        for run_pk, key in await self.db.fetch(
+            f"SELECT DISTINCT run_pk, key FROM {source} WHERE run_pk = ANY($1) "
+            f"AND stream = $2 AND ($3::text[] IS NULL OR key = ANY($3)) AND {nonempty}",
+            list(found),
+            stream,
+            None if keys is None else list(dict.fromkeys(keys)),
+        ):
+            found[run_pk].add(key)
+        return [found[run.pk] for run in runs]
+
+    async def samples(
+        self,
+        runs: Sequence[Run],
+        streams: Sequence[str],
+        caps: Iterable[int],
+        kinds: Sequence[str] = ("c", "m"),
+        keys: Sequence[str] | None = None,
+    ) -> list[tuple[int, str, str, str, int, int, bytes]]:
+        """The kept samples (``series_samples``, D246) of ``runs`` in ``streams`` at ``caps``:
+        ``(run_pk, stream, kind, key, cap, lines, data)``."""
+        records = await self.db.fetch(
+            "SELECT run_pk, stream, kind, key, cap, lines, data FROM series_samples "
+            "WHERE run_pk = ANY($1) AND stream = ANY($2) AND cap = ANY($3) AND kind = ANY($4) "
+            "AND ($5::text[] IS NULL OR key = ANY($5))",
+            [run.pk for run in runs],
+            list(streams),
+            sorted(set(caps)),
+            list(kinds),
+            keys,
+        )
+        return [tuple(record) for record in records]
+
+    async def keep_samples(
+        self, rows: Sequence[tuple[int, str, str, str, int, int, bytes]]
+    ) -> None:
+        """Keep samples, ``(run_pk, stream, kind, key, cap, lines, data)``, replacing those of
+        another line count (D246). A run deleted meanwhile is skipped."""
+        if not rows:
+            return
+        columns = list(zip(*rows, strict=True))
+        await self.db.execute(
+            """
+            INSERT INTO series_samples (run_pk, stream, kind, key, cap, lines, data)
+            SELECT t.* FROM unnest($1::bigint[], $2::text[], $3::text[], $4::text[], $5::int[],
+                                   $6::int[], $7::bytea[])
+                AS t(run_pk, stream, kind, key, cap, lines, data)
+            WHERE EXISTS (SELECT 1 FROM runs WHERE pk = t.run_pk)
+            ON CONFLICT (run_pk, stream, cap, kind, key)
+            DO UPDATE SET lines = excluded.lines, data = excluded.data
+            """,
+            *(list(column) for column in columns),
+        )
+
+    def keep_samples_later(
+        self, rows: Sequence[tuple[int, str, str, str, int, int, bytes]]
+    ) -> None:
+        """``keep_samples`` after the response: a page waits for nothing it doesn't show."""
+        if rows:
+            self._background(self._keep_samples_logged(rows))
+
+    async def _keep_samples_logged(
+        self, rows: Sequence[tuple[int, str, str, str, int, int, bytes]]
+    ) -> None:
+        try:
+            await self.keep_samples(rows)
+        except Exception:
+            log.exception("keeping %d sampled series failed", len(rows))
+
     async def histories(
         self, runs: Sequence[Run], keys: Iterable[str] | None = None, stream: str = "history"
     ) -> list[History]:
@@ -2211,20 +2382,29 @@ class Store:
         (every metric when None), from their chunks in one query (D78)."""
         if stream not in self.STREAMS:
             raise ValueError(f"unknown series stream {stream!r}")
+        if self.point_storage:
+            wanted = list(keys) if keys is not None else None
+            if self.rollup_storage and wanted != []:
+                return await metric_rollups.histories(self.db, runs, wanted, stream)
+            return await metric_points.histories(self.db, runs, wanted, stream)
         wanted = None if keys is None else list(dict.fromkeys(keys))
         pks = [run.pk for run in runs]
         if wanted:  # only these: the other metrics' names aren't needed
             records = await self.db.fetch(self.CHUNKS, pks, stream, wanted)
         else:
             records = await self.db.fetch(self.HISTORIES, pks, stream, wanted)
-        chunks: dict[int, dict[str, list[Series]]] = {}
-        for run_pk, key, first_line, n, data in records:
-            parts = chunks.setdefault(run_pk, {}).setdefault(key, [])
-            if data is not None:
-                parts.append(Series.decode(data, n, first_line))
+        by_run: dict[int, list[asyncpg.Record]] = {}
+        for record in records:
+            by_run.setdefault(record[0], []).append(record)
         out = []
         for run in runs:
-            found = chunks.get(run.pk, {})
+            # Let other requests run between runs: a page's decoding adds up (see build).
+            await asyncio.sleep(0)
+            found: dict[str, list[Series]] = {}
+            for _, key, first_line, n, data in by_run.get(run.pk, ()):
+                parts = found.setdefault(key, [])
+                if data is not None:
+                    parts.append(Series.decode(data, n, first_line))
             hist = History(
                 run.lines(stream),
                 (key for key, parts in found.items() if not parts and wanted is not None),
@@ -2254,6 +2434,7 @@ class Store:
         """Merge the chunks of one run that needs it into one chunk per metric; returns
         whether there was one."""
         async with self.db.pool.acquire() as conn, conn.transaction():
+            await conn.execute(self.NO_STATEMENT_TIMEOUT)
             pk = await conn.fetchval(self.CLAIM_COMPACTION, self.COMPACT_AFTER)
             if pk is None:
                 return False
@@ -2269,6 +2450,8 @@ class Store:
             merged = [(stream, key, parts) for (stream, key), parts in groups.items()]
             merged = [item for item in merged if len(item[2]) > 1]
             if merged:
+                if self.mirror_curves:
+                    await conn.execute("SET LOCAL flock.compacting_curves = 'on'")
                 series = [Series.concat([part for _, part in parts]) for *_, parts in merged]
                 firsts = [parts[0][0] for *_, parts in merged]
                 streams, keys = [stream for stream, _, _ in merged], [key for _, key, _ in merged]
@@ -2306,11 +2489,15 @@ class Store:
         dead rows that every column read would wade through, filters and the budget panel need
         statistics that cover the new runs (without them, they read every run row by row), and
         index-only scans need the new rows marked all-visible (else each one reads the table)."""
-        await self.db.execute(
-            "VACUUM (ANALYZE) project_key_changes, project_keys, runs, run_values, gpu_usage"
-        )
+        async with self.db.pool.acquire() as conn:
+            # VACUUM can't run in a transaction, so not SET LOCAL: the pool resets the setting
+            # when the connection goes back.
+            await conn.execute("SET statement_timeout = 0")
+            await conn.execute(
+                "VACUUM (ANALYZE) project_key_changes, project_keys, runs, run_values, gpu_usage"
+            )
 
-    async def work(self, sweep_files: bool = False) -> None:
+    async def work(self, sweep_files: bool = False, *, wait_for_rollups: bool = False) -> None:
         """One round of background work (D81), until there is none left: fold column count
         changes, compact chunks, purge deletes and remove expired rows (and, now and then or
         with ``sweep_files``, orphaned run files)."""
@@ -2328,6 +2515,25 @@ class Store:
             self._files_swept = time.monotonic()
             if removed := await self._sweep_files():
                 log.info("removed files of %d deleted runs", removed)
+
+        if not self.mirror_curves and not self.point_storage:
+            state = await self.db.fetchval(curve_migration.STATE)
+            if state is None and self.settings.timescale:
+                # Swarm updates the database and API independently. Continue serving packed
+                # data and retry on the next round if the database image is still rolling.
+                async with self.db.pool.acquire() as conn:
+                    state = await curve_migration.install(conn)
+            self.mirror_curves = state is not None
+        if self.mirror_curves and not self.rollup_storage:
+            await self._register_curve_writer()
+            deadline = time.monotonic() + self.WORK_INTERVAL
+            while (state := await curve_migration.advance(self.db.pool)) == "progress":
+                if not wait_for_rollups and time.monotonic() >= deadline:
+                    self._work_wanted.set()
+                    break
+            self.point_storage = self.rollup_storage = state == "active"
+        if self.rollup_storage:
+            await metric_rollups.maintain(self.db.pool, wait=wait_for_rollups)
 
     async def _work_loop(self) -> None:
         """Every replica does background work every ``WORK_INTERVAL``, or sooner when one of
@@ -2348,4 +2554,4 @@ class Store:
             await asyncio.gather(*tasks, return_exceptions=True)
             self._tasks.difference_update(tasks)
         await self.accounts.flush()
-        await self.work(sweep_files=True)
+        await self.work(sweep_files=True, wait_for_rollups=True)

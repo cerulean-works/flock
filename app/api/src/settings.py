@@ -36,6 +36,9 @@ class Settings:
         default=True,
         doc="apply pending migrations on startup; when off, refuse to start on an old schema",
     )
+    timescale: bool = field(
+        default=False, doc="start the verified TimescaleDB curve migration (enabled in Compose)"
+    )
     api_public_url: str | None = field(
         default=None, doc="public API base URL for SDK file uploads; request URL when unset"
     )
@@ -65,6 +68,11 @@ class Settings:
     google_redirect_url: str | None = field(
         default=None,
         doc="Google callback URL (default: <web_url, else api_public_url>/api/v1/auth/google/callback)",
+    )
+    group_suggestions: bool = field(
+        default=False,
+        doc="suggest run groups from clusters of similar configs (D219); off by default: "
+        "clustering a project's runs blocks the API for as long as it takes",
     )
     gravatar: bool = field(
         default=True,
@@ -96,6 +104,16 @@ class Settings:
         doc="processes converting a Hugging Face dataset at once, and files of a model "
         "uploaded at once, per import",
     )
+    openai_api_key: str | None = field(
+        default=None,
+        doc="OpenAI API key for the run groups assistant (Decisions API); the assistant is off "
+        "when unset",
+    )
+    openai_proposal_model: str = field(
+        default="gpt-6.2-sol",
+        doc="OpenAI model that proposes groups on the Auto tab of New group (Responses API); "
+        "needs the API key",
+    )
     crash_timeout: float = field(
         default=600.0, doc="seconds without heartbeats before a running run is marked crashed"
     )
@@ -120,6 +138,26 @@ class Settings:
         doc="the bucket on the S3 server deleted datasets wait in (default: <prefix>flock-trash)",
     )
     pool_size: int = field(default=16, doc="maximum number of database connections")
+    pool_acquire_timeout: float = field(
+        default=10.0,
+        doc="seconds a request waits for a database connection before it is answered 503 "
+        "(0: no limit)",
+    )
+    statement_timeout: float = field(
+        default=60.0,
+        doc="seconds a request's database statement may run before PostgreSQL cancels it "
+        "(0: no limit); migrations and background work aren't limited",
+    )
+    write_connections: int = field(
+        default=6,
+        doc="most database connections that run logging (wandb file_stream) holds at once, so "
+        "a burst of writes leaves the rest to reads; always fewer than pool_size",
+    )
+    sampled_cache_mb: int = field(
+        default=256,
+        doc="memory each API replica keeps finished runs' sampled curves in, in MB, so the "
+        "Runs page shown again needn't read their series (0: off)",
+    )
     s3_pool_size: int = field(
         default=4, doc="maximum number of database connections of each S3 proxy worker"
     )

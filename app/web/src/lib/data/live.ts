@@ -7,6 +7,7 @@ import {
 	type RunPage
 } from '#lib/types.ts';
 import type { Workspace } from '#lib/workspace/workspace.svelte.ts';
+import { rememberCell } from './page-reads.ts';
 import { projectUrl } from './cache.ts';
 
 /**
@@ -83,6 +84,7 @@ export class LiveConnection {
 	#source: EventSource | null = null;
 	#page: RunPage | null = null;
 	#meta: ProjectMeta | null = null;
+	#charts = true;
 	#retries = 0;
 	#timer: ReturnType<typeof setTimeout> | undefined;
 	#frame = 0;
@@ -104,8 +106,9 @@ export class LiveConnection {
 	}
 
 	/** Watch the runs of `page`; replaces any previous subscription. */
-	connect(meta: ProjectMeta, page: RunPage) {
+	connect(meta: ProjectMeta, page: RunPage, charts = true) {
 		this.close();
+		this.#charts = charts;
 		this.#meta = meta;
 		this.#page = page;
 		this.#known = new Set(page.runs.map((r) => r.id));
@@ -117,7 +120,7 @@ export class LiveConnection {
 		this.#rows = new Map(page.runs.map((r, i) => [r.id, i]));
 		this.#metrics = { history: new Map(), system: new Map() };
 		meta.metrics.forEach((m, i) => this.#metrics[m.stream].set(m.key, i));
-		this.#columns = new Map(meta.columns.map((c, i) => [c.key, i]));
+		this.#columns = this.#ws.columnIndex;
 		this.#open();
 	}
 
@@ -135,7 +138,7 @@ export class LiveConnection {
 		const page = this.#page!;
 		// Cursors are read now, not when the page loaded: a reconnect resumes where we are.
 		const runs = page.runs.map((r) => `${r.id}:${r.lines}:${r.systemLines}`).join(',');
-		const url = `${projectUrl(meta.entity, meta.project)}/live?runs=${encodeURIComponent(runs)}`;
+		const url = `${projectUrl(meta.entity, meta.project)}/live?runs=${encodeURIComponent(runs)}${this.#charts ? '' : '&table=true'}`;
 		const source = new EventSource(url);
 		this.#source = source;
 		this.#ws.connection = 'connecting';
@@ -182,6 +185,10 @@ export class LiveConnection {
 		this.#ws.newRuns = Math.max(0, data.total - page.projectTotal);
 		for (const [id, info] of Object.entries(data.runs)) {
 			const run = page.runs[this.#row(id)];
+			if (run && !this.#charts && info.lines > run.lines) {
+				// Summary updates missed while disconnected have no history replay in Table.
+				this.#ws.newMetrics = 1;
+			}
 			if (run && run.state !== info.state) {
 				run.state = info.state;
 				this.#dirtyTable = true;
@@ -235,6 +242,7 @@ export class LiveConnection {
 		const r = this.#row(data.run);
 		if (r < 0) return;
 		const run = page.runs[r];
+		if (!this.#charts) run.lines = Math.max(run.lines, data.lines);
 		const wasLive = LIVE_STATES.has(run.state);
 		if (run.state !== data.state) {
 			run.state = data.state;
@@ -245,7 +253,14 @@ export class LiveConnection {
 		if (data.summary) {
 			for (const [key, value] of Object.entries(data.summary)) {
 				const c = this.#columns.get(key);
-				if (c === undefined) continue; // a new summary key; shown after a reload
+				if (c === undefined) {
+					if (!this.#charts) {
+						this.#unseenMetrics.add(key);
+						this.#ws.newMetrics = this.#unseenMetrics.size;
+					}
+					continue;
+				}
+				rememberCell(page, c, r, value);
 				const nums = page.num[c];
 				if (nums) nums[r] = typeof value === 'number' ? value : NaN;
 				else if (page.text[c]) page.text[c]![r] = value;
@@ -266,6 +281,7 @@ export class LiveConnection {
 		for (const [key, value] of Object.entries(attributes)) {
 			if (key === 'display_name') page.runs[r].name = (value as string | null) || page.runs[r].id;
 			const c = this.#columns.get(key);
+			if (c !== undefined) rememberCell(page, c, r, value);
 			if (c !== undefined && page.text[c]) page.text[c]![r] = value;
 		}
 		this.#dirtyTable = true;

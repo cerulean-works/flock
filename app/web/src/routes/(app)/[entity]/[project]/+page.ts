@@ -1,15 +1,12 @@
 import { isHttpError, redirect } from '@sveltejs/kit';
 import { browser } from '$app/env';
 import { loadRunPage } from '#lib/data/cache.ts';
+import { isProjectView, lastView } from '#lib/workspace/project-view.svelte.ts';
 import { rememberFilters } from '#lib/workspace/remembered.ts';
-import { applyRunQuery, loginHref, readRunQuery } from '#lib/workspace/url.ts';
+import { applyRunQuery, lastSize, loginHref, readRunQuery } from '#lib/workspace/url.ts';
 import type { PageLoad } from './$types';
 
-// One request per page: Flock snapshot carries the column schema, the runs and their
-// curves together, so nothing waits on anything else. Only `page`, `sort`, `order`, `size`, `q`
-// and `filters` are read, so SvelteKit re-runs this load for those params alone; view switches and full-screen panels
-// (`view`, `panel`) are free navigations.
-export const load: PageLoad = async ({ fetch, params, url, parent }) => {
+export const load: PageLoad = async ({ data, fetch, params, url, parent }) => {
 	// Arriving at a project left filtered: back to its filters, before loading it unfiltered.
 	// The server can't know them; the page brings them back once it's hydrated.
 	if (browser) {
@@ -21,21 +18,37 @@ export const load: PageLoad = async ({ fetch, params, url, parent }) => {
 			redirect(307, `${url.pathname}?${search}`);
 		}
 	}
-	const query = readRunQuery(url.searchParams);
-	const { meta, page } = await loadRunPage(fetch, params.entity, params.project, query).catch(
-		async (err: unknown) => {
-			// The session ended since the page was opened: sign in, then come back here. Signed
-			// out, a missing project may be a private one (D116): the same.
-			if (isHttpError(err, 401) || (isHttpError(err, 404) && !(await parent()).user))
-				redirect(307, loginHref(url));
-			throw err;
-		}
-	);
+	// At the page size picked last, on any project, unless the URL says another.
+	const query = readRunQuery(url.searchParams, lastSize(data.pageSize));
+	const explicit = url.searchParams.get('view');
+	const evals = url.searchParams.get('preset') === 'evals';
+	const view = isProjectView(explicit)
+		? explicit
+		: evals
+			? 'table'
+			: lastView(data.projectView);
+	const layout =
+		view !== 'table' || url.searchParams.has('panel') ? 'charts' : evals ? 'evals' : 'table';
+	const { meta, page } = await loadRunPage(
+		fetch,
+		params.entity,
+		params.project,
+		query,
+		null,
+		layout
+	).catch(async (err: unknown) => {
+		// The session ended since the page was opened: sign in, then come back here. Signed
+		// out, a missing project may be a private one (D116): the same.
+		if (isHttpError(err, 401) || (isHttpError(err, 404) && !(await parent()).user))
+			redirect(307, loginHref(url));
+		throw err;
+	});
 	if (!page.runs.length && query.page > 1) {
 		// Past the end (e.g. an old link after runs were deleted): go to the last page.
 		const search = new URLSearchParams(url.search);
 		applyRunQuery(search, { ...query, page: Math.max(1, Math.ceil(page.total / query.size)) });
 		redirect(307, `${url.pathname}?${search}`);
 	}
-	return { meta, runs: page };
+	const chartUI = layout === 'charts' ? await import('#lib/components/chart-view.ts') : null;
+	return { meta, runs: page, chartUI };
 };

@@ -40,6 +40,7 @@ from app.api.src.core import query
 from app.api.src.core.accounts import User
 from app.api.src.core.errors import NotFound
 from app.api.src.core.evals import PairFiles, token_texts
+from app.api.src.core.history import History
 from app.api.src.core.store import RUN_COLUMNS, Project, Run, Store
 from flock.eval.diff import check_instrument, diff
 from flock.eval.items import CELLS, RANKED, Item, items
@@ -113,6 +114,9 @@ class RunSelection(BaseModel):
 
 
 class RunsQuery(RunSelection):
+    literal_columns: bool = Field(
+        False, description="match exact column names, including glob characters"
+    )
     columns: list[str] = Field(
         default_factory=lambda: [
             "display_name",
@@ -139,7 +143,13 @@ class HistoryQuery(RunSelection):
         "history", description="logged metrics, or system metrics (CPU, GPU, memory, ...)"
     )
     x: str | None = Field(None, description="x-axis metric (default: _step, or _runtime)")
-    max_points: int = Field(0, ge=0, description="downsample each curve to this many points")
+    max_points: int = Field(
+        0,
+        ge=0,
+        description="downsample each curve to this many points, each with its lo/hi envelope",
+    )
+    x_min: float | None = Field(None, description="only the part of each curve from this x on")
+    x_max: float | None = Field(None, description="only the part of each curve up to this x")
 
     @property
     def x_axis(self) -> str:
@@ -224,6 +234,22 @@ async def list_columns(
 # ---------------------------------------------------------------------- runs table
 
 
+@public.get("/projects/{entity}/{project}/runs/values")
+async def run_values(
+    project: ReadableProjectDep,
+    store: StoreDep,
+    keys: Annotated[str, Query(description="comma separated columns, e.g. state,owner,tags")],
+    filter: Annotated[str | None, Query(description="Mongo-style filter as JSON")] = None,
+) -> Response:
+    """Each value of ``keys`` the runs have (those ``filter`` selects), and how many runs have
+    it, most first: what a column of the runs table can be filtered to. A list's elements count
+    one by one."""
+    selection = RunSelection(filter=filter).selection()
+    names = [key.strip() for key in keys.split(",") if key.strip()][:32]
+    counted = await query.value_counts(store.db.pool, project.pk, selection, names)
+    return JSONResponse({"values": counted})
+
+
 @public.get("/projects/{entity}/{project}/runs")
 async def get_runs(
     project: ReadableProjectDep,
@@ -259,7 +285,7 @@ async def query_runs(project: ReadableProjectDep, body: RunsQuery, store: StoreD
     selection = body.selection()
     pool = store.db.pool
     names = body.columns
-    patterns = any(ch in name for name in names for ch in "*?[")
+    patterns = not body.literal_columns and any(ch in name for name in names for ch in "*?[")
     # The project's columns (to expand patterns) are read alongside the runs.
     selected, found = await asyncio.gather(
         selection.runs(pool, project.pk, *(() if body.all_ids else (body.offset, body.limit))),
@@ -270,7 +296,11 @@ async def query_runs(project: ReadableProjectDep, body: RunsQuery, store: StoreD
         page = records[body.offset : body.offset + body.limit]
     else:
         page, total = selected
-    names = query.select_columns([column.name for column in found], names)
+    names = (
+        list(dict.fromkeys(names))
+        if body.literal_columns
+        else query.select_columns([column.name for column in found], names)
+    )
     data = await query.cells(store.db.pool, project.pk, [record[0] for record in page], names)
     out: dict[str, Any] = {
         "total": total,
@@ -292,6 +322,16 @@ async def _nothing() -> list[query.Column]:
 # ---------------------------------------------------------------------- curves
 
 
+def zoom_range(x_min: float | None, x_max: float | None) -> tuple[float, float] | None:
+    """The x range a zoomed chart reads (D264, D268), an unset end open; None for none."""
+    if x_min is None and x_max is None:
+        return None
+    x_range = (-math.inf if x_min is None else x_min, math.inf if x_max is None else x_max)
+    if not x_range[0] <= x_range[1]:
+        raise APIError(422, "x_min is past x_max")
+    return x_range
+
+
 @public.get("/projects/{entity}/{project}/history")
 async def get_history(
     project: ReadableProjectDep,
@@ -305,6 +345,8 @@ async def get_history(
     stream: Literal["history", "system"] = "history",
     x: Annotated[str | None, Query(description="default: _step, or _runtime")] = None,
     max_points: Annotated[int, Query(ge=0)] = 0,
+    x_min: Annotated[float | None, Query(description="only the part from this x on")] = None,
+    x_max: Annotated[float | None, Query(description="only the part up to this x")] = None,
 ) -> Response:
     """Curves of ``keys`` for many runs: the newest 50 by default, or ``running=true``."""
     params = {"runs": runs, "filter": filter, "sort": sort}
@@ -316,6 +358,8 @@ async def get_history(
         stream=stream,
         x=x,
         max_points=max_points,
+        x_min=x_min,
+        x_max=x_max,
     )
     return await query_history(project, query, store)
 
@@ -327,10 +371,15 @@ async def query_history(
     """Curves of ``keys`` for the runs chosen by ``runs`` or by ``filter``/``running``/``sort``.
 
     Each run carries ``series[key] = {"x": [...], "y": [...]}``; non-finite values are null.
+    A curve sampled down to ``max_points`` also carries ``lo`` and ``hi``: per point, the least
+    and greatest raw value it stands for (D248).
     ``stream=system`` returns system metrics (``system.gpu.0.gpu``, ...) against ``_runtime``.
+    ``x_min`` and ``x_max`` return only the part of each curve within that range of x, with the
+    point either side, sampled to ``max_points`` alike: a zoomed chart's (D268).
     """
     if not body.keys:
         raise APIError(400, "keys is required")
+    x_range = zoom_range(body.x_min, body.x_max)
     if body.runs:
         found = await store.project_runs(project, body.runs)
         selected = [found[n] for n in body.runs if n in found]
@@ -338,17 +387,44 @@ async def query_history(
         selected = (await body.select(store, project, limit=body.limit))[0]
     x = body.x_axis
     histories = await store.histories(selected, [*body.keys, x], body.stream)
-    out = []
-    for run, hist in zip(selected, histories, strict=True):
-        series = {}
-        for key in body.keys:
-            xy = hist.curve(key, x, body.max_points)
-            if xy is not None:
-                series[key] = {"x": xy[0], "y": xy[1]}
-        out.append(
-            {"id": run.name, "display_name": run.display_name, "state": run.state, "series": series}
-        )
-    return JSONResponse({"stream": body.stream, "x": x, "keys": body.keys, "runs": out})
+
+    def response() -> Response:
+        out = []
+        for run, hist in zip(selected, histories, strict=True):
+            series = _curve_values(hist, body.keys, x, body.max_points, x_range)
+            out.append(
+                {
+                    "id": run.name,
+                    "display_name": run.display_name,
+                    "state": run.state,
+                    "series": series,
+                }
+            )
+        return JSONResponse({"stream": body.stream, "x": x, "keys": body.keys, "runs": out})
+
+    return await asyncio.to_thread(response) if store.point_storage else response()
+
+
+def _curve_values(
+    hist: History,
+    keys: list[str],
+    axis: str,
+    cap: int,
+    x_range: tuple[float, float] | None = None,
+) -> dict:
+    """``{key: {"x", "y"}}``, plus ``lo`` and ``hi`` for a curve sampled down to ``cap``:
+    per point, the least and greatest raw value it stands for, so spikes between sampled
+    points still show (D248). With ``x_range``, only the part of each curve a chart zoomed
+    into it draws (D268); a curve with none there is left out."""
+    series = {}
+    for key in keys:
+        curve = hist.sample(key, axis, cap, x_range=x_range)
+        if curve is None:
+            continue
+        entry = series[key] = {"x": curve.x, "y": curve.y}
+        if curve.lo is not None and curve.hi is not None:
+            entry["lo"], entry["hi"] = curve.lo, curve.hi
+    return series
 
 
 # ---------------------------------------------------------------------- run changes
@@ -493,17 +569,27 @@ async def get_run_history(
     stream: Literal["history", "system"] = "history",
     x: Annotated[str | None, Query(description="default: _step, or _runtime")] = None,
     max_points: Annotated[int, Query(ge=0)] = 0,
+    x_min: Annotated[float | None, Query(description="only the part from this x on")] = None,
+    x_max: Annotated[float | None, Query(description="only the part up to this x")] = None,
 ) -> Response:
-    """Curves of one run's logged metrics, or of its system metrics with ``stream=system``."""
+    """Curves of one run's logged metrics, or of its system metrics with ``stream=system``.
+
+    ``series[key] = {"x": [...], "y": [...]}``. A curve sampled down to ``max_points`` also
+    carries ``lo`` and ``hi``: per point, the least and greatest raw value it stands for, so a
+    spike between sampled points still shows (D248). ``x_min`` and ``x_max`` return only the
+    part of each curve within that range of ``x``, with the point either side so lines run to
+    its edges, sampled to ``max_points`` alike: a zoomed chart's (D268). A curve with nothing
+    there is left out."""
+    x_range = zoom_range(x_min, x_max)
     x = x or ("_step" if stream == "history" else "_runtime")  # system samples have no _step
     names = [key.strip() for key in (keys or "").split(",") if key.strip()]
     (hist,) = await store.histories([run], [*names, x] if names else None, stream)
-    series = {}
-    for key in names or hist.keys():
-        xy = hist.curve(key, x, max_points)
-        if xy is not None:
-            series[key] = {"x": xy[0], "y": xy[1]}
-    return JSONResponse({"id": run.name, "stream": stream, "x": x, "series": series})
+
+    def response() -> Response:
+        series = _curve_values(hist, names or hist.keys(), x, max_points, x_range)
+        return JSONResponse({"id": run.name, "stream": stream, "x": x, "series": series})
+
+    return await asyncio.to_thread(response) if store.point_storage else response()
 
 
 @public.get("/projects/{entity}/{project}/runs/{run}/logs")
@@ -830,16 +916,50 @@ SQUARE_ANSWERS: OrderedDict[tuple[str, ...], bytes] = OrderedDict()
 SQUARES_RUNNING: dict[tuple[str, ...], asyncio.Future[tuple[bytes, bool]]] = {}
 
 
+async def _suite_names(
+    readers: list[tuple[str, Callable[[str], str | None], Callable[[str], bytes | None]]],
+    public: list[bool],
+) -> Response:
+    """The suites ``run_items_suites`` draws, by name with their tasks, from the results files
+    alone. On the diffs' pool, not the squares' one worker, so it never waits behind a pair."""
+
+    def read() -> bytes:
+        runs = [WrittenResults.read(source, text) for source, text, _ in readers]
+        private = set()
+        for written, outsider in zip(runs, public, strict=True):
+            if outsider:
+                private |= {t.task for t in written.tasks if t.dataset.private}
+        rows = []
+        for suite, tasks in _accuracy_suites(*runs).items():
+            shown = [task for task in tasks if task not in private]
+            if shown:
+                rows.append({"suite": suite, "tasks": shown})
+        return orjson.dumps({"suites": rows})
+
+    try:
+        answer = await asyncio.get_running_loop().run_in_executor(DIFFS, read)
+    except FileNotFoundError as exc:
+        raise APIError(404, str(exc)) from exc
+    except ValueError as exc:
+        raise APIError(409, str(exc)) from exc
+    return Response(answer, media_type="application/json")
+
+
 @public.get("/projects/{entity}/{project}/runs/{run}/items/suites")
 async def run_items_suites(
     run: ReadableRunDep,
     store: StoreDep,
     viewer: ViewerDep,
     other: Annotated[str, Query(alias="with", description="the other run, as entity/project/id")],
+    names: Annotated[
+        bool, Query(description="only each suite's name and tasks, read from the results files")
+    ] = False,
 ) -> Response:
     """The compare page's row of suite squares for two runs (029): each suite both runs recorded alike that holds a task of its own, with its tasks (every accuracy task under it both scored under one hash), the number of docs in each cell of their diff, and up to 800 of its docs as ``[A's margin, B's margin, cell, task, place, id]`` (the cell an index into eval's ``CELLS``, the task one into ``tasks``, the place the doc's in that task's cell in the list's default order), taken evenly through each cell in the list's default order, margins rounded to 3 decimals.
 
-    Each task is computed once for all its suites. A task a run has no predictions for, or whose predictions the viewer can't read (a private dataset's, outside the organization), is left out of its suites. The answer is kept for the last 8 pairs. 404 as ``.../items`` for a run unknown, unreadable or without results; 409 with eval's reason otherwise."""
+    Each task is computed once for all its suites. A task a run has no predictions for, or whose predictions the viewer can't read (a private dataset's, outside the organization), is left out of its suites. The answer is kept for the last 8 pairs. 404 as ``.../items`` for a run unknown, unreadable or without results; 409 with eval's reason otherwise.
+
+    With ``names``, each suite's name and tasks only (the command menu's benchmarks), read from the two results files without their predictions: the time of a read, not of the squares (seconds for a pair not kept). A task still uploading is listed; an outsider's private one is not."""
     loop = asyncio.get_running_loop()
     readers = await eval_readers(run, other, store, viewer)
     # Whether the viewer reads each run as an outsider, who gets no private dataset's predictions,
@@ -848,6 +968,8 @@ async def run_items_suites(
     other_project = await get_readable_project(entity, project, store, viewer)
     pair = [run, await find_run(store, other_project, name)]
     public = [store.accounts.access(viewer, r.project) == "public" for r in pair]
+    if names:
+        return await _suite_names(readers, public)
     # Every file of both runs, by name, size and time: any upload, a predictions file replaced
     # under the same results file too, is a new key. Read here, so a kept answer is served
     # without waiting behind another pair's computation on `SQUARES`.

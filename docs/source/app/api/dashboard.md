@@ -15,6 +15,11 @@ The two endpoints a dashboard page is built on: a binary snapshot of the page, a
 | `limit` | `100` | Runs on the page, up to 500. |
 | `max_points` | `500` | Maximum points per curve, from 32 to 10,000. |
 | `system` | `false` | Also include the curves of the system metrics. |
+| `system_curves` | `true` | With `system=true`, `false` lists the system metrics without their curves or mappings. Read those later with [`/workspace/curves`](#curves-of-some-runs). |
+| `inline` | none | Send curves and mappings only for the first `inline` runs and the active ones. The other runs keep their table cells, and the header lists them in `pending`. Read their curves with [`/workspace/curves`](#curves-of-some-runs). |
+| `layout` | none | `table` returns the column catalog and initial cells. `evals` includes the cells used to rank suites. `charts` adds metric names, counts and sampling caps. `group` selects Evals for pages with suite scores and charts otherwise. |
+
+A response with a `layout` header contains zero series and mapping slots. The axis names describe mappings to load with curves. Only column indexes in `numeric` and `text` have loaded values. To fill other columns, post the page's run IDs as a `name` filter to `/runs/query` with the desired `columns` and `literal_columns: true`. Match the returned values by run ID.
 
 ### Layout[[layout]]
 
@@ -27,12 +32,20 @@ header                   JSON, then zero bytes up to a multiple of 8 bytes from 
 f64[numeric × runs]      numeric table cells, column after column (NaN = no value)
 f64[runs × series × 6]   six numbers describing each curve
 f64[x_len]               x values of the curves that aren't evenly spaced
-f32[y_len]               y values of every curve, then 4 zero bytes if y_len is odd
+u32[step_x_len]          whole-step x values of the logged metrics' curves that aren't evenly
+                         spaced, as offsets from their x0
+f32[y_len]               y values of every curve
+f32[sys_x_len]           x values of the system metrics' curves that aren't evenly spaced,
+                         as offsets from their x0; then 4 zero bytes if
+                         step_x_len + y_len + sys_x_len is odd
 f64[runs × axes × 2]     two numbers describing each x-axis mapping
 f64[axes_len]            the mappings' knots
+f64[runs × series]       where each curve's envelope starts, or -1 for none
+f32[env_len]             every envelope's lows
+f32[env_len]             every envelope's highs
 ```
 
-Every section starts at a multiple of 8 bytes, so you can read each one as a typed array without copying. The last two sections came later than the others: a header without `axes` has neither, and older clients can ignore them.
+Every section starts at a multiple of 8 bytes, so you can read each one as a typed array without copying. The mapping sections came later than the others: a header without `axes` has neither, and older clients can ignore them. The envelope sections came last of all: a header without `env_len` has none.
 
 ### Header[[header]]
 
@@ -47,14 +60,19 @@ Every section starts at a multiple of 8 bytes, so you can read each one as a typ
 | `runs` | The runs on the page, in order. See below. |
 | `columns` | The table's columns, as `{"key", "kind"}` objects. See below. |
 | `metrics` | The names of the metrics the runs on the page logged, sorted. Metrics that only the project's other runs logged aren't listed. Every run on the page has a curve slot for each. |
+| `metric_runs` | For each name in `metrics`, how many runs on the page have points of it, counted for every run even when `inline` leaves its curves out. |
 | `system_metrics` | The names of the system metrics the runs on the page logged, sorted, or an empty list without `system=true`. |
+| `pending` | With `inline`, the IDs of the runs whose curves and mappings were left out, in page order. Absent when none were. |
 | `numeric` | Indices into `columns` of the columns whose cells are in the numeric section, in that section's order. |
 | `text` | The other columns' cells, as an object that maps a column's index (as a string) to a list with one value per run. |
-| `points` | The maximum number of points per curve that applied. See [Point budget](#point-budget). |
-| `x_len`, `y_len` | The lengths of the x and y sections, in values. |
+| `points` | The maximum number of points per curve of a logged metric that applied. See [Point budget](#point-budget). |
+| `system_points` | The same for the system metrics' curves. |
+| `system_curves` | `false` when the system metrics are listed without their curves: runs then have no slots for them. |
+| `x_len`, `y_len`, `sys_x_len`, `step_x_len` | The lengths of the x, y, system x and step x sections, in values. |
 | `axes` | The keys of the x-axis mappings against `_step`: `_runtime`, `_timestamp`, then every step metric the page's runs define, sorted. See [X-axis mappings](#x-axis-mappings). |
 | `system_axes` | The keys of the mappings against `_runtime`: `["_timestamp"]` with `system=true`, else an empty list. |
 | `axes_len` | The length of the knots section, in values. |
+| `env_len` | The length of each of the two envelope sections, in values. See [Envelopes](#envelopes). |
 
 Each entry of `runs` has:
 
@@ -87,7 +105,7 @@ The kind doesn't decide where a column's cells are. Read them from the numeric s
 
 ### Curves[[curves]]
 
-Each run has one curve slot per name in `metrics`, against `_step`, followed by one per name in `system_metrics`, against `_runtime`. Slot `m` of run `r` is described by the six numbers at position `(r × (len(metrics) + len(system_metrics)) + m) × 6` of the series section:
+Each run has one curve slot per name in `metrics`, against `_step`, followed by one per name in `system_metrics`, against `_runtime`, unless `system_curves` is `false`. Slot `m` of run `r` is described by the six numbers at position `(r × slots + m) × 6` of the series section, where `slots` is the number of slots per run:
 
 | Number | Meaning |
 |---|---|
@@ -95,7 +113,7 @@ Each run has one curve slot per name in `metrics`, against `_step`, followed by 
 | `n` | How many points the snapshot holds. `0` means the run never logged this metric. |
 | `N` | How many points the run logged. |
 | `x0`, `dx` | The first x value and the step between x values, when they're evenly spaced. |
-| x offset | Where the curve's x values start in the x section, or `-1` when they're evenly spaced. |
+| x offset | Where the curve's x values start in the x section, or `-1` when they're evenly spaced. A system metric's x values are in the system x section instead, as `f32` offsets from `x0`. A logged metric's x values are in the step x section, as `u32` offsets from `x0`, when its `dx` is `1`. |
 
 A curve with more than `n` points is sampled at the raw indices:
 
@@ -106,6 +124,12 @@ k_i = (i·(N−1) + (n−1)//2) // (n−1)    for i = 0 … n−1
 The formula uses integer division only, so a client computes the same indices as Flock. When the x values are evenly spaced, which is the usual case for `_step`, they aren't sent: point `i` has `x = x0 + dx·k_i`. Otherwise the x section holds them explicitly, starting at the x offset.
 
 Values that overflow `f32` are encoded as signed infinity in the snapshot. The [history API](queries#curves) returns the original finite values.
+
+### Envelopes[[envelopes]]
+
+A sampled curve leaves out most of the points the run logged, and with them any spike between two samples. So each sampled curve also has an envelope: for each of its points, the lowest and highest value among the raw points it stands for. Those are the raw points nearer to its index `k_i` than to its neighbors', so every raw point counts toward exactly one envelope point. Raw points that are NaN are skipped, unless they all are.
+
+Curve slot `m` of run `r` has its envelope at the number at position `r × slots + m` of the envelope section: where its `n` lows start in the lows section, and its `n` highs at the same place in the highs section. It's `-1` for a curve sent whole, whose points stand for themselves. To draw a sampled curve as its raw points would look, span each point's envelope in its pixel column.
 
 ### Metric definitions[[metric-definitions]]
 
@@ -140,14 +164,28 @@ The stream sends the points of `_runtime` and `_timestamp` too, so mappings can 
 
 ### Point budget[[point-budget]]
 
-A snapshot aims at 2,000,000 points in total, shared between its curves and its mappings. The cap per curve, in the header's `points`, is the smaller of `max_points` and 2,000,000 divided by the number of curves and mappings that have data, but never fewer than 32. Curves with fewer points than the cap are sent whole.
+A snapshot aims at 2,000,000 points in total for the logged metrics, shared between their curves and mappings. The cap per curve, in the header's `points`, is `max_points` if 2,000,000 divided by the number of those curves and mappings that have data allows that many. Otherwise it's that share rounded down to the nearest step of a fixed ladder, about 19% apart from 32 up (32, 38, 45, 54, 64, …, 181, 215, 256, …), and never fewer than 32. The steps keep the cap, and the server's cached samples, the same when a page gains or loses a few runs. The system metrics have a budget of their own, worked out the same way and capped at 150 points per curve, in `system_points`. Curves with fewer points than the cap are sent whole.
+
+### Curves of some runs[[curves-of-some-runs]]
+
+`GET /workspace/curves?runs={id},{id}…&points={n}` returns the curves and mappings of the named runs of the project, laid out as a snapshot with no table columns. Pass the `points` of the snapshot whose `pending` runs you're reading, so both are sampled alike. With `system=true&history=false` it returns only the runs' system metrics, the curves a snapshot read with `system_curves=false` left out. Its own `metrics` list only what these runs logged, so match curves to a snapshot's slots by name, not by index. IDs of runs the project doesn't have are skipped; up to 500 are read.
+
+Pass a repeated `keys` parameter to read specific metric names, including names containing commas. Pass `points` for training curves or `system_points` for system curves to use the catalog’s original resolution. The response includes the associated X-axis mappings.
+
+Pass `x_min`, `x_max` or both to read the part of the curves a zoomed chart shows:
+
+| Parameter | Meaning |
+|---|---|
+| `x_min`, `x_max` | Only the points within this range of x, inclusive, plus the last point before it and the first after it, so lines run to the chart's edges. x is `_step` for logged metrics and `_runtime` for system metrics. An end left out is open. `x_min` past `x_max` is a `422`. |
+
+Those points are sampled at `points` (or `system_points`) like whole curves: pass the page's caps, and the narrower the range, the more of its logged points come back, down to every one. `N` and the envelope count the range's points only. A run with no line within the range has no curve. The response has no mappings: draw the curves on the page's. Range reads aren't kept in PostgreSQL; each API replica keeps recent ones in its sampled-curve memory.
 
 ### Decoding a snapshot[[decoding-a-snapshot]]
 
-This TypeScript function decodes a snapshot into its header, its table cells by column, its curves by run and metric, and its x-axis mappings by run and key:
+This TypeScript function decodes a snapshot into its header, its table cells by column, its curves (with their envelopes) by run and metric, and its x-axis mappings by run and key:
 
 ```ts
-type Curve = { x: Float64Array; y: Float32Array };
+type Curve = { x: Float64Array; y: Float32Array; lo?: Float32Array; hi?: Float32Array };
 
 export function decodeSnapshot(buffer: ArrayBuffer) {
   const view = new DataView(buffer);
@@ -158,7 +196,9 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
   let pos = 8 + headerLength + ((8 - ((8 + headerLength) % 8)) % 8);
 
   const nRuns: number = header.runs.length;
-  const metrics: string[] = [...header.metrics, ...header.system_metrics];
+  // System metrics have slots only when their curves were sent.
+  const system: string[] = header.system_curves === false ? [] : header.system_metrics;
+  const metrics: string[] = header.layout ? [] : [...header.metrics, ...system];
   // Numeric table cells: one block of nRuns values per column listed in header.numeric.
   const numeric = new Float64Array(buffer, pos, header.numeric.length * nRuns);
   pos += numeric.byteLength;
@@ -167,13 +207,25 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
   pos += meta.byteLength;
   const xs = new Float64Array(buffer, pos, header.x_len);
   pos += xs.byteLength;
+  // Logged metrics' uneven whole steps, as u32 offsets from the slot's x0 (when its dx is 1).
+  const stepXs = new Uint32Array(buffer, pos, header.step_x_len ?? 0);
+  pos += stepXs.byteLength;
   const ys = new Float32Array(buffer, pos, header.y_len);
-  pos = Math.ceil((pos + ys.byteLength) / 8) * 8;
+  pos += ys.byteLength;
+  // System metrics' uneven x values, as f32 offsets from the slot's x0.
+  const sysXs = new Float32Array(buffer, pos, header.sys_x_len ?? 0);
+  pos = Math.ceil((pos + sysXs.byteLength) / 8) * 8;
   // Two values per (run, mapping): offset, n. Snapshots without `axes` have none.
-  const axes: string[] = [...(header.axes ?? []), ...(header.system_axes ?? [])];
+  const axes: string[] = header.layout ? [] : [...(header.axes ?? []), ...(header.system_axes ?? [])];
   const axisMeta = new Float64Array(buffer, pos, header.axes ? nRuns * axes.length * 2 : 0);
   pos += axisMeta.byteLength;
   const knots = new Float64Array(buffer, pos, header.axes_len ?? 0);
+  pos += knots.byteLength;
+  // Per (run, series): where its envelope starts, or -1. Snapshots without `env_len` have none.
+  const envMeta = new Float64Array(buffer, pos, header.env_len != null ? nRuns * metrics.length : 0);
+  pos += envMeta.byteLength;
+  const lows = new Float32Array(buffer, pos, header.env_len ?? 0);
+  const highs = new Float32Array(buffer, pos + lows.byteLength, header.env_len ?? 0);
 
   const cells = new Map<string, unknown[]>();
   header.numeric.forEach((column: number, i: number) => {
@@ -191,7 +243,11 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
       const [yOffset, n, raw, x0, dx, xOffset] = meta.subarray(s, s + 6);
       if (n === 0) return;
       let x: Float64Array;
-      if (xOffset >= 0) {
+      if (xOffset >= 0 && m >= header.metrics.length && header.sys_x_len != null) {
+        x = Float64Array.from(sysXs.subarray(xOffset, xOffset + n), (v) => x0 + v);
+      } else if (xOffset >= 0 && m < header.metrics.length && dx === 1 && header.step_x_len != null) {
+        x = Float64Array.from(stepXs.subarray(xOffset, xOffset + n), (v) => x0 + v);
+      } else if (xOffset >= 0) {
         x = xs.subarray(xOffset, xOffset + n);
       } else {
         // Evenly spaced: x is x0 + dx * k_i, with k_i = (i(N-1) + (n-1)//2) // (n-1).
@@ -201,7 +257,13 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
           x[i] = x0 + dx * k;
         }
       }
-      curves.set(`${run.id}/${metric}`, { x, y: ys.subarray(yOffset, yOffset + n) });
+      const curve: Curve = { x, y: ys.subarray(yOffset, yOffset + n) };
+      const env = envMeta.length ? envMeta[r * metrics.length + m] : -1;
+      if (env >= 0) {
+        curve.lo = lows.subarray(env, env + n);
+        curve.hi = highs.subarray(env, env + n);
+      }
+      curves.set(`${run.id}/${metric}`, curve);
     });
   });
 
@@ -230,6 +292,7 @@ export function decodeSnapshot(buffer: ArrayBuffer) {
 |---|---|---|
 | `runs` | none | The runs to watch, comma-separated, each as `<id>`, `<id>:<lines>` or `<id>:<lines>:<system_lines>`. |
 | `system` | `false` | Also send system metric samples. |
+| `history` | `true` | Send training metric points, including replay. Set both `history` and `system` to `false` to receive run and project events only. |
 | `ping_seconds` | `15` | Seconds of silence after which Flock sends a keep-alive comment, from 1 to 300. |
 
 `lines` and `system_lines` are cursors: the line counts the snapshot reported. For each run with a cursor, the stream first replays the points logged after it. A run without a cursor is watched without a replay, and unknown run ids are ignored.

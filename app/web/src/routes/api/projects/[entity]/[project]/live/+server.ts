@@ -8,8 +8,10 @@ import type { RequestHandler } from './$types';
  */
 export const GET: RequestHandler = async ({ params, url, request }) => {
 	const runs = url.searchParams.get('runs') ?? '';
+	const streams =
+		url.searchParams.get('table') === 'true' ? 'history=false&system=false' : 'system=true';
 	const res = await flock(
-		`${projectPath(params.entity, params.project)}/stream?system=true&runs=${encodeURIComponent(runs)}`,
+		`${projectPath(params.entity, params.project)}/stream?${streams}&runs=${encodeURIComponent(runs)}`,
 		{ signal: request.signal, headers: { accept: 'text/event-stream' } }
 	);
 	return new Response(res.body, {

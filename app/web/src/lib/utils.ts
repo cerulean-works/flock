@@ -159,7 +159,7 @@ function expo(v: number, digits: number) {
 		.replace('e+', 'e');
 }
 
-/** General-purpose number for table cells and readouts. */
+/** General-purpose number for table cells and readouts: 4 significant figures (the full value goes in a hint or a copy). */
 export function formatNumber(v: number): string {
 	if (Number.isNaN(v)) return '–';
 	if (!Number.isFinite(v)) return v > 0 ? '∞' : '-∞';
@@ -167,9 +167,25 @@ export function formatNumber(v: number): string {
 	const a = Math.abs(v);
 	if (Number.isInteger(v) && a < 1e15) return group(String(v));
 	if (a >= 1e9 || a < 1e-4) return expo(v, 3);
-	const s = String(+v.toPrecision(5));
+	const s = String(+v.toPrecision(4));
 	const dot = s.indexOf('.');
 	return dot === -1 ? group(s) : group(s.slice(0, dot)) + s.slice(dot);
+}
+
+/**
+ * A formatter that writes a column's numbers one way. `formatNumber` alone switches to an
+ * exponent under 1e-4, so a learning-rate column reads `0.0003` beside `6e-5`; when any of
+ * `values` needs an exponent, every fraction under 0.01 gets one (`3e-4`, `6e-5`).
+ */
+export function numberFormat(values: Iterable<unknown>): (v: number) => string {
+	for (const v of values) {
+		if (typeof v !== 'number' || !Number.isFinite(v) || v === 0 || Number.isInteger(v)) continue;
+		if (Math.abs(v) < 1e-4) {
+			return (x) =>
+				Number.isFinite(x) && x !== 0 && Math.abs(x) < 0.01 ? expo(x, 3) : formatNumber(x);
+		}
+	}
+	return formatNumber;
 }
 
 const SI = [
@@ -258,7 +274,12 @@ export function formatAxisStep(step: number): string {
 }
 
 /** An amount in an org's currency: cents only on small amounts (`$0`, `$2.50`, `$1,440`). */
+/** The unit costs are in while the NCHC credit dashboard stands in for the budget. */
+export const CREDITS = 'credits';
+
 export function money(v: number, currency: string): string {
+	// NCHC credits (CREDITS), whole for reading, as the wallet shows them.
+	if (currency === CREDITS) return `${Math.round(v).toLocaleString('en-US')} NTD credits`;
 	const digits = Math.abs(v) >= 100 || Number.isInteger(v) ? 0 : 2;
 	try {
 		return new Intl.NumberFormat('en-US', {

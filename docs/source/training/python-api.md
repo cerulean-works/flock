@@ -1,7 +1,8 @@
 # Training API
 
 `flock.training` exposes the trainer and its configuration classes. Start with
-[Train with Flock](trainer) for setup and a complete local example.
+[Train with Flock](trainer) to launch a run, and see its
+[recommended settings](trainer#recommended-settings) for the values Cerulean trains with.
 
 ## Trainer
 
@@ -22,12 +23,14 @@ Set `enable_cpu=True` on the context manager to select CPU. The context
 initializes NCCL for multiple CUDA ranks or Gloo for multiple CPU ranks.
 
 All ranks call `train()` and `evaluate()` in the same order. Only rank zero
-initializes W&B, scores evaluation tasks and writes checkpoints.
-See [Launch distributed training](trainer#launch-distributed-training).
+starts the W&B run, scores evaluation tasks and writes checkpoints.
+See [Launch a pretraining run](trainer#launch-distributed-training).
 
 ## Configuration
 
-All `TrainerConfig` fields, including their defaults, are documented below.
+All `TrainerConfig` fields, including their defaults, are documented below. Where
+Cerulean trains with a different value, the [recommended settings](trainer#recommended-settings)
+give it and explain why.
 Validation rejects unknown fields, nonpositive batch sizes and intervals,
 negative worker counts, nonfinite or negative clipping thresholds, and unknown
 evaluation task names. With zero workers, set `dataloader_prefetch_factor=None`.
@@ -36,11 +39,13 @@ evaluation task names. With zero workers, set `dataloader_prefetch_factor=None`.
 |---|---|---|
 | `run_name` | Required | Default checkpoint folder name and evaluation label. Does not set the W&B run name. |
 | `input_column` | Required | Text column in each dataset row. |
-| `batch_size` | Required | Positive rows or cached chunks per rank per optimizer update. |
+| `batch_size` | Required | Positive dataset rows per rank per optimizer update. A packed row holds this many documents; see [Size each update](trainer#size-each-update). |
+| `ddp_bucket_cap_mb` | `256` | Positive gradient bucket capacity in MiB for distributed training. See [measured caps by model size and optimizer](trainer#choose-a-ddp-gradient-bucket-size). |
 | `max_steps` | `None` | Positive cap on optimizer updates; schedules plan over the capped run. `None` trains the full pass. |
+| `pack_sequences` | `True` | Lay each batch's documents end to end in one row instead of padding them. Needs `flash_attention_3` or `flash_attention_4`; a model running `sdpa` must set `False`. See [packing](trainer#pack-sequences). |
 | `optimizer_config` | Required | `AdamWConfig` for AdamW or `MuonConfig` for Muon with a companion optimizer. |
 | `lr_scheduler_config` | Required | `LRSchedulerConfig` containing learning-rate segments. |
-| `wandb_project` | Required | Tracking project started during construction on rank zero. |
+| `wandb_project` | Required | Tracking project. Rank zero starts the run on the first `train()` or `evaluate()` call. A resumed checkpoint continues the run it was saved from, rewound to the save. |
 | `wandb_mode` | `"online"` | `"online"`, `"offline"`, `"disabled"` or `"shared"`. |
 | `dataloader_num_workers` | `4` | Nonnegative number of spawned workers per rank. |
 | `dataloader_prefetch_factor` | `4` | Positive batches per worker, or `None` for PyTorch's default with workers. Must be `None` with zero workers. |
@@ -51,12 +56,13 @@ evaluation task names. With zero workers, set `dataloader_prefetch_factor=None`.
 | `output_dir` | `None` | Uses `.training-checkpoints/<run_name>` in the current directory when unset. |
 | `save_steps` | `None` | Positive update interval. Cleanup saves an off-interval step after progress on a successful run, or after a loop error in a single-process run. `None` disables automatic saves. |
 | `save_total_limit` | `None` | Positive local retention limit by save timestamp, applied after each successful save. Pending uploads can temporarily put the number of checkpoints over the limit. `None` keeps all checkpoints. |
-| `save_to_hub_repo` | `None` | Optional `org/model` upload destination. |
+| `save_to_hub_repo` | `None` | Optional Hub model, `org/path` or `project:path`, that each checkpoint uploads to in the background, tagged `checkpoint-<step>`. |
 | `overwrite_output_dir` | `False` | Permit fresh training in a nonempty directory and replacement of a step's checkpoint. |
 | `model_dtype` | `torch.bfloat16` | Autocast dtype; model weights are not cast by the trainer. |
 | `torch_compile` | `False` | Compile the training model, the loss, gradient clipping with the optimizer step, and the evaluation model. See [Compile training](trainer#compile-training). |
 | `torch_compile_mode` | `"default"` | PyTorch mode: `"default"`, `"reduce-overhead"`, `"max-autotune"` or `"max-autotune-no-cudagraphs"`. Used when `torch_compile=True`. |
 | `max_norm` | `1.0` | Finite, nonnegative gradient clipping threshold; zero clips gradients to zero. |
+| `z_loss_weight` | `1e-5` | Finite, nonnegative weight on the z-loss, the mean squared log of the softmax normalizer over valid targets, which keeps output logits from drifting large. It is added to the optimized loss; logged losses stay cross-entropy. Zero disables it. |
 | `logging_steps` | `10` | Positive logging interval; also logs at the final update. |
 | `seed` | `42` | Training RNG and sampler seed; model initialization has its own seed. |
 
@@ -71,8 +77,11 @@ Optimizer configs and factories live in `training.core.optimizers.adamw` and
 `training.core.optimizers.muon`. In
 `training.core.optimizers.registry`, `OptimizerInterface` maps config types to
 optimizer factories. `register(config_type, factory)` registers or replaces a
-factory. `get_interface(config_type)` returns it. Each factory accepts the config
-and model parameters and returns an instance of a `torch.optim.Optimizer` subclass.
+factory. `get_interface(config_type)` returns it. Each factory accepts the config,
+the model parameters and an `embeddings` keyword, and returns an instance of a
+`torch.optim.Optimizer` subclass. The trainer passes the weights of every
+`nn.Embedding` module as `embeddings`, which configs with `embedding_weight_decay`
+group apart.
 After moving the model to its device, the trainer calls
 `OptimizerInterface.get_interface(type(config.optimizer_config))` and constructs
 the optimizer with the returned factory. Registration affects future optimizer construction.
@@ -83,8 +92,25 @@ The trainer runs backpropagation and gradient clipping before `optimizer.step()`
 parameters to the companion. The model needs parameters in both categories.
 `companion_optimizer_config` takes an `AdamWConfig`, whose registered factory
 returns AdamW by default. A replacement companion must support `step()` using
-the gradients the trainer has already computed. See the [run configuration
-example](trainer#configure-a-run).
+the gradients the trainer has already computed. See
+[Choose an optimizer](trainer#choose-an-optimizer).
+
+`embedding_weight_decay` gives the embedding weights a parameter group of their own,
+named `adamw_embedding` or `muon_embedding`. With `MuonConfig`, the embeddings stay
+in Muon. Setting it on a model without trainable embeddings raises `ValueError`.
+
+| Configuration | Field | Default | Meaning |
+|---|---|---|---|
+| `AdamWConfig` | `lr` | Required | Base learning rate. |
+| `AdamWConfig` | `betas` | Required | First- and second-moment decay coefficients. |
+| `AdamWConfig` | `weight_decay` | `0.01` | Decoupled weight decay, PyTorch's default. |
+| `AdamWConfig` | `embedding_weight_decay` | `None` | Weight decay for embeddings, in their own group. `None` keeps them with everything else. |
+| `MuonConfig` | `lr` | Required | Muon's base learning rate. |
+| `MuonConfig` | `momentum` | Required | Momentum coefficient. |
+| `MuonConfig` | `weight_decay` | Required | Muon's weight decay. |
+| `MuonConfig` | `companion_optimizer_config` | Required | `AdamWConfig` for the parameters that aren't 2D. |
+| `MuonConfig` | `embedding_weight_decay` | `None` | Weight decay for embeddings, in their own Muon group. |
+| `MuonConfig` | `nesterov` | `True` | Nesterov momentum. |
 
 [[autodoc]] training.AdamWConfig
 
@@ -103,7 +129,7 @@ The optimizer config supplies each parameter group's base learning rate.
 | `LRScheduleSegment` | `end` | Required | Integer update count or float fraction in `[0, 1]`, after `start`. |
 | `LRScheduleSegment` | `start_ratio` | Required | Initial ratio of the optimizer group's base rate, in `[0, 1]`. |
 | `LRScheduleSegment` | `end_ratio` | Required | Final ratio of the optimizer group's base rate, in `[0, 1]`. |
-| `LRScheduleSegment` | `interpolation` | `"linear"` | `"linear"` or `"cosine"`, for increases or decreases. |
+| `LRScheduleSegment` | `interpolation` | `"linear"` | `"linear"`, `"cosine"` or `"1-sqrt"` (Hägele et al.: `end + (start - end) * (1 - sqrt(x))` at progress `x`), for increases or decreases. |
 
 `1` means update one; `1.0` means the run endpoint. Fractional times resolve to
 `floor(fraction * total_steps)`. Construction rejects nonpositive run lengths,
@@ -114,9 +140,10 @@ Adjacent segments must share a time boundary. Gaps in matching units are rejecte
 by `LRSchedulerConfig`; mixed units are checked after resolving the run length.
 Before the first segment, the scheduler holds its starting ratio. After the last
 segment, it holds that segment's ending ratio. At a shared boundary the later segment takes precedence.
-Use equal starting and ending ratios for a constant segment. See the
-[run configuration example](trainer#configure-a-run) for warmup, a stable phase
-and cosine decay.
+Use equal starting and ending ratios for a constant segment. See
+[Write a schedule](trainer#write-a-schedule) for warmup, a stable phase and a
+cosine decay, and the [recommended settings](trainer#learning-rate-schedule) for
+the warmup-stable-decay schedule with a 1-sqrt cooldown.
 
 Checkpoint state contains the segment config, planned update count, base rates
 and completed updates. Resume requires matching settings, including integer
@@ -138,39 +165,51 @@ API are incompatible with this format.
 ## Data
 
 `DatasetConfig` and `get_dataset` are public exports from `flock.training`.
-The batch, collator and sampler live in `flock.training.core.data_utils`.
+The batch, collator and sampler live in `flock.training.core.datasets`.
 
 [[autodoc]] training.DatasetConfig
 
 [[autodoc]] training.get_dataset
 
-[[autodoc]] training.core.data_utils.Batch
+[[autodoc]] training.core.datasets.utils.Batch
 
-[[autodoc]] training.core.data_utils.LanceBatchCollator
+[[autodoc]] training.core.datasets.collators.LanceBatchCollator
 
-[[autodoc]] training.core.data_utils.ResumableBatchDataSampler
+[[autodoc]] training.core.datasets.samplers.BasicBatchSampler
 
 ## Models
 
 Import model implementations and presets from `flock.training.core.models`.
-`Olmo2Config` is also exported from `flock.training`. Both presets initialize
-fresh weights; their `hf_repo` values identify tokenizers.
+`Olmo2Config` and `Llama32Config` are also exported from `flock.training`. Every preset
+initializes fresh weights. Their `hf_repo` values identify tokenizers.
 
 | Preset | Vocabulary | Hidden width | MLP width | Layers | Query/KV heads | Context |
 |---|---|---|---|---|---|---|
 | `OLMO2_1B_CONFIG` | `100352` | `2048` | `8192` | `16` | `16 / 16` | `4096` |
 | `OLMO2_7B_CONFIG` | `100352` | `4096` | `11008` | `32` | `32 / 32` | `4096` |
+| `LLAMA32_1B_CONFIG` | `128256` | `2048` | `8192` | `16` | `32 / 8` | `131072` |
+
+`LLAMA32_1B_CONFIG` matches Meta's Llama 3.2 1B text model, including its scaled RoPE
+and tied input and output embeddings. Its tokenizer inherits the 131,072-position limit,
+so set `tokenizer.model_max_length` to the training length, such as `4096`. Its parameter names match `transformers`, so you
+can load that checkpoint's weights into `Llama32` with `load_state_dict`.
 
 [[autodoc]] training.Olmo2Config
+
+[[autodoc]] training.Llama32Config
 
 [[autodoc]] training.core.models.BaseModel
     - get_hf_tokenizer
     - forward
+    - num_flops_per_token
 
 [[autodoc]] training.core.models.Olmo2
     - none
 
-The `Olmo2` forward and tokenizer methods follow the `BaseModel` contract above.
+[[autodoc]] training.core.models.Llama32
+    - none
+
+The `Olmo2` and `Llama32` forward and tokenizer methods follow the `BaseModel` contract above.
 
 [[autodoc]] training.core.models.HFCompatibleConfig
 
@@ -197,18 +236,18 @@ training-state entry. See the
 These schemas and metric buffers are implementation-level APIs under
 `flock.training.core`.
 
-[[autodoc]] training.core.trainer.TrainerState
+[[autodoc]] training.core.trainer_state.TrainerState
 
-[[autodoc]] training.core.trainer.CheckpointTrainerState
+[[autodoc]] training.core.trainer_state.CheckpointTrainerState
     - none
 
-[[autodoc]] training.core.trainer.CheckpointRankState
+[[autodoc]] training.core.trainer_state.CheckpointRankState
     - none
 
 [[autodoc]] training.core.lr_scheduler.LRSchedulerState
     - none
 
-[[autodoc]] training.core.trainer.TrainerCheckpoint
+[[autodoc]] training.core.trainer_state.TrainerCheckpoint
     - none
 
 ## Checkpoint persistence
@@ -248,8 +287,3 @@ through the Hub requires a supported Flock model and frozen config dataclass.
     - load_checkpoint
     - checkpoints
     - latest_checkpoint
-
-## Token chunks
-
-[[autodoc]] training.TokenChunkDataset
-    - prepare

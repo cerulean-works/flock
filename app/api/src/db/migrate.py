@@ -275,6 +275,14 @@ async def main(argv: list[str] | None = None, migrations: Migrations | None = No
     applied = await migrations.apply(settings.database_url)
     log.info("applied %d migrations", len(applied))
     await backfill(settings.database_url)
+    if settings.timescale:
+        from app.api.src.db import curve_migration
+
+        conn = await asyncpg.connect(settings.database_url)
+        try:
+            await curve_migration.install(conn)
+        finally:
+            await conn.close()
 
 
 if __name__ == "__main__":

@@ -45,8 +45,13 @@ const READABLE_API = ['/api/projects', '/api/datasets'];
  */
 function isReadable(path: string, method: string) {
 	// Writes signed out get this server's 401, not Flock's, which would redirect to sign in.
-	if (path.startsWith('/api/'))
+	if (path.startsWith('/api/')) {
+		// A runs query uses POST to carry its filters and column names. The upstream
+		// endpoint checks project visibility for both project and group reads.
+		if (method === 'POST')
+			return /^\/api\/projects\/[^/]+\/[^/]+\/(?:groups\/\d+\/)?runs\/query$/.test(path);
 		return method === 'GET' && READABLE_API.some((p) => path === p || path.startsWith(`${p}/`));
+	}
 	const first = path.split('/')[1];
 	return !!first && !SIGNED_IN_PAGES.has(first);
 }

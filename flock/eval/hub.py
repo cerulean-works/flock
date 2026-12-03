@@ -1,7 +1,7 @@
 """Copies of pinned Hugging Face datasets on the Flock hub, and the staged copies jobs read."""
 
-# `lance` and `flock.hub` are imported where they're used: `flock eval` loads this module for
-# every command, and `lance` alone takes about 1.3 s to import.
+# `lance`, `datasets` and `flock.hub` are imported where they're used: `flock eval` loads this
+# module for every command, and `lance` and `datasets` each take about a second to import.
 
 import contextlib
 import fcntl
@@ -18,9 +18,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import datasets
-
 if TYPE_CHECKING:
+    import datasets
     import lance
 
 # A full commit hash: the only revision a hub copy is staged and read by, since a branch or tag
@@ -460,6 +459,8 @@ def staged_rows(
     pair = pairs[index]
     # `write` puts the pairs one after another, so a pair's rows start after the earlier pairs'.
     offset = sum(earlier.rows for earlier in pairs[:index])
+
+    import datasets
 
     rows = table.to_table(columns=list(pair.columns), offset=offset, limit=pair.rows)
     features = datasets.Features.from_dict(pair.features)

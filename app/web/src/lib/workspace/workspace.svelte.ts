@@ -10,7 +10,10 @@ import {
 	unmapAt,
 	type XAxis
 } from '#lib/chart/axes.ts';
+import type { ChartStyle } from '#lib/chart/grouping.ts';
 import { NO_SMOOTHING, slotOf, type Series, type Smoothing } from '#lib/chart/series.ts';
+import { withZoomed, type ZoomCurves } from '#lib/data/zoom-reads.ts';
+import type { ResolvedPathname } from '$app/types';
 import {
 	LIVE_STATES,
 	type MetricStream,
@@ -20,6 +23,7 @@ import {
 	type RunPage,
 	type SectionDef
 } from '#lib/types.ts';
+import { clickSelect } from '#lib/storage.ts';
 import { scheme } from '#lib/theme.svelte.ts';
 import { toggle } from '#lib/utils.ts';
 import type { People } from './filters.ts';
@@ -48,9 +52,11 @@ import {
 	panelSmoothing,
 	parseLayout,
 	pinFirst,
-	type PlotSettings
+	type PlotSettings,
+	ROWS_MAX
 } from './layout.ts';
 import { resolvePanel, type PanelView } from './panels.ts';
+import { workspaceHref } from './url.ts';
 
 export type { PanelConfig, PanelLayout } from './layout.ts';
 export type { PanelView } from './panels.ts';
@@ -166,9 +172,14 @@ export const PLOT_H = 196;
 export const MIN_PLOT_H = 120;
 export const MAX_PLOT_H = 720;
 
-const layoutKey = (entity: string, project: string) => `flock:panels:${entity}/${project}`;
+/** A group's own keys (026) follow its project's: `flock:panels:acme/bert/groups/12`. */
+const scoped = (entity: string, project: string, group?: number | null) =>
+	`${entity}/${project}${group == null ? '' : `/groups/${group}`}`;
+const layoutKey = (entity: string, project: string, group?: number | null) =>
+	`flock:panels:${scoped(entity, project, group)}`;
 const columnsKey = (entity: string, project: string) => `flock:columns:${entity}/${project}`;
-const hiddenKey = (entity: string, project: string) => `flock:hidden:${entity}/${project}`;
+const hiddenKey = (entity: string, project: string, group?: number | null) =>
+	`flock:hidden:${scoped(entity, project, group)}`;
 
 /** Hidden runs kept per project, the latest hidden last: enough for any sweep. */
 const HIDDEN_MAX = 5000;
@@ -179,7 +190,11 @@ export const NEW_PANEL = `${CUSTOM_PREFIX}new`;
 /** Runs a project shows when this browser has no hidden runs saved for it: the newest. */
 export const NEWEST_SHOWN = 10;
 
-const DEFAULT_ROWS = 2;
+/** The section of system metrics (see `metricSections`). */
+export const SYSTEM_SECTION = 'system';
+
+/** Every panel of a section, scrolled rather than paged (Gate 2): as many rows as allowed. */
+const DEFAULT_ROWS = ROWS_MAX;
 
 /** A value this browser kept, or null when there's none (or storage is blocked or unreadable). */
 function readStored(key: string): unknown {
@@ -196,6 +211,32 @@ function store(key: string, value: unknown) {
 	} catch {
 		// Kept for this visit only.
 	}
+}
+
+/**
+ * Where a workspace's runs come from, when not every run of the project (the Runs page): a
+ * group's page (026) shows only the group's members, with the same table and charts.
+ */
+export interface WorkspaceOptions {
+	/** The group whose members are shown; its panel layout and hidden runs are its own. */
+	group?: () => number | null;
+	/** The page's URL with these search params: where paging, sorting and searching go. */
+	href?: (params: URLSearchParams) => ResolvedPathname;
+	/**
+	 * How the charts draw the runs, when not a line each in the run palette: a group's Group by,
+	 * Color by and averaged repeats (see #lib/chart/grouping.ts).
+	 */
+	style?: () => ChartStyle | null;
+}
+
+/** A line the charts draw: one run's (`rows` is just `row`), or the mean of several. */
+export interface ChartLine {
+	/** The page row hovering and pinning it stands for: its first visible run. */
+	row: number;
+	/** Visible page rows it is drawn from. */
+	rows: readonly number[];
+	/** A mean's name, in place of its run's. */
+	label: string | null;
 }
 
 /** A change to some runs, asked for from a row's menu or for the selection. */
@@ -219,6 +260,7 @@ export class Workspace {
 	#meta: () => ProjectMeta;
 	#page: () => RunPage;
 	#members: () => readonly Owner[];
+	#options: WorkspaceOptions;
 
 	/**
 	 * Run ids hidden from charts. Kept across pages so a hidden run stays hidden, and in this
@@ -254,6 +296,8 @@ export class Workspace {
 	 * rest of a panel's settings are kept in its layout (`panelConfig`).
 	 */
 	readonly zoom = new SvelteMap<string, Zoom>();
+	/** Zoomed panels' curves within their range (D264), by panel; see `showZoom`. */
+	readonly zoomed = new SvelteMap<string, ZoomCurves>();
 	/**
 	 * Id of a pinned panel being moved: it goes where it's put, even past unpinned panels, until
 	 * it's let go (and the viewer says whether to unpin it, see `unpinAsk`).
@@ -276,8 +320,16 @@ export class Workspace {
 
 	/** Bumped when live points arrive for a metric. */
 	readonly metricVersion = new SvelteMap<string, number>();
+	/**
+	 * Bumped when panels' curves are read after the page (#215, D241, D269): a panel's set range
+	 * can then be read in detail (D264), which it couldn't before its curves were in.
+	 */
+	curvesRead = $state(0);
+	/** Bumped when a read of panels' curves ends, read or failed: panels then stop showing it as loading. */
+	curvesSettled = $state(0);
 	/** Bumped when live updates change table cells or run states. */
 	tableVersion = $state(0);
+	columnsVersion = $state(0);
 	/** Live connection to Flock. */
 	connection = $state<'connecting' | 'live' | 'offline'>('connecting');
 	/** Runs created since this page was loaded. */
@@ -292,12 +344,16 @@ export class Workspace {
 	constructor(
 		meta: () => ProjectMeta,
 		page: () => RunPage,
-		members: () => readonly Owner[] = () => []
+		members: () => readonly Owner[] = () => [],
+		options: WorkspaceOptions = {}
 	) {
 		this.#meta = meta;
 		this.#page = page;
 		this.#members = members;
+		this.#options = options;
 		this.activeRuns = page().active;
+		// Its curves come after everything else (D241): folded until the viewer opens it.
+		if (page().layout || page().systemPending) this.collapsed.add(SYSTEM_SECTION);
 	}
 
 	get meta() {
@@ -308,6 +364,21 @@ export class Workspace {
 		return this.#page();
 	}
 
+	/** The group whose members are shown, or null for the project's runs. */
+	get group(): number | null {
+		return this.#options.group?.() ?? null;
+	}
+
+	/** The view's URL with `params`: the project's workspace, or the group's page. */
+	href(params: URLSearchParams): ResolvedPathname {
+		return (
+			this.#options.href?.(params) ?? workspaceHref(this.meta.entity, this.meta.project, params)
+		);
+	}
+
+	/** How the charts draw the runs, when the page says (a group's); null for a line each. */
+	style: ChartStyle | null = $derived.by(() => this.#options.style?.() ?? null);
+
 	/**
 	 * Who logged the runs, by id, as the `owner` column has them: the org's members, or the
 	 * project's owners for a viewer outside the org.
@@ -317,7 +388,7 @@ export class Workspace {
 		() => new Map(this.#members().map((m) => [m.id, m]))
 	);
 
-	colors = $derived(this.page.runs.map((r) => runColor(r.ordinal)));
+	colors = $derived(this.style?.colors ?? this.page.runs.map((r) => runColor(r.ordinal)));
 
 	/** Page rows plotted in charts, in table order. */
 	visible = $derived.by(() => {
@@ -326,6 +397,40 @@ export class Workspace {
 			if (!this.hidden.has(r.id)) out.push(i);
 		});
 		return out;
+	});
+
+	/**
+	 * The lines the charts draw, in table order: each visible run's, but runs the style averages
+	 * (`ChartStyle.means`) are one line, of those of them that are visible; only the rows of
+	 * `ChartStyle.only`, when the style names some.
+	 */
+	lines = $derived.by((): ChartLine[] => {
+		const means = this.style?.means;
+		const only = this.style?.only;
+		const visible = only ? this.visible.filter((row) => only.has(row)) : this.visible;
+		if (!means?.length) return visible.map((row) => ({ row, rows: [row], label: null }));
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup, never rendered
+		const meanOf = new Map<number, number>();
+		means.forEach((m, i) => m.rows.forEach((r) => meanOf.set(r, i)));
+		const out: (ChartLine & { rows: number[] })[] = [];
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup, never rendered
+		const at = new Map<number, ChartLine & { rows: number[] }>();
+		for (const row of visible) {
+			const m = meanOf.get(row);
+			if (m === undefined) {
+				out.push({ row, rows: [row], label: null });
+				continue;
+			}
+			const line = at.get(m);
+			if (line) line.rows.push(row);
+			else {
+				const made = { row, rows: [row], label: means[m].label };
+				at.set(m, made);
+				out.push(made);
+			}
+		}
+		// A mean of one visible run is that run's line.
+		return out.map((l) => (l.rows.length === 1 ? { ...l, label: null } : l));
 	});
 
 	pinned = $derived.by(() => {
@@ -422,10 +527,15 @@ export class Workspace {
 		return Number.isNaN(a) ? b : Number.isNaN(b) ? a : Math.min(a, b);
 	}
 
-	/** Run `row`'s curve of metric `m` on `axis`, or null when it has none there. */
-	lineSeries(row: number, m: number, axis: XAxis): Series | null {
+	/**
+	 * Run `row`'s curve of metric `m` on `axis`, or null when it has none there. With `zoomed`,
+	 * a zoomed panel's curves (D264), the points read for its range replace the page's there.
+	 */
+	lineSeries(row: number, m: number, axis: XAxis, zoomed?: ZoomCurves | null): Series | null {
 		const page = this.page;
-		const s = page.series[slotOf(page.metricCount, row, m)];
+		const slot = slotOf(page.metricCount, row, m);
+		const part = zoomed?.page === page ? zoomed.series.get(slot) : undefined;
+		const s = part ? withZoomed(page.series[slot], part) : page.series[slot];
 		if (!s || !axis.map) return s;
 		const map = this.#mapping(row, this.meta.metrics[m].stream, axis.map);
 		if (!map) return null;
@@ -438,8 +548,16 @@ export class Workspace {
 	 * row means the same to every axis, whatever its step metric is called.
 	 */
 	historyStepAt(row: number, axis: XAxis, x: number): number {
+		return this.ownXAt(row, 'history', axis, x);
+	}
+
+	/**
+	 * Run `row`'s own x in `stream` (`_step`, or `_runtime` for system metrics) at `x` on
+	 * `axis`, or NaN where the run has no x values on it: where a zoom reads (D264).
+	 */
+	ownXAt(row: number, stream: PanelView['stream'], axis: XAxis, x: number): number {
 		if (!axis.map) return x;
-		const map = this.#mapping(row, 'history', axis.map);
+		const map = this.#mapping(row, stream, axis.map);
 		if (!map?.n) return NaN;
 		return unmapAt(map, x, axis.relative ? -this.#startOf(row) : 0);
 	}
@@ -464,11 +582,14 @@ export class Workspace {
 		return this.page.runs[row].name;
 	}
 
+	/** Shared by cell lookups and live updates across this schema. */
+	columnIndex = $derived(new Map(this.meta.columns.map((col, i) => [col.key, i])));
+
 	/** A run's value in a table column (`tags`, `config.lr`, ...), or undefined without one. */
 	cell(row: number, key: string): unknown {
 		void this.tableVersion;
-		const c = this.meta.columns.findIndex((col) => col.key === key);
-		if (c === -1) return undefined;
+		const c = this.columnIndex.get(key);
+		if (c === undefined) return undefined;
 		const nums = this.page.num[c];
 		return nums ? nums[row] : this.page.text[c]?.[row];
 	}
@@ -484,6 +605,25 @@ export class Workspace {
 
 	toggleSelected(row: number) {
 		toggle(this.selected, this.page.runs[row].id);
+		this.#anchor = this.page.runs[row].id;
+	}
+
+	#anchor: string | null = null;
+
+	/** A click on a row's checkbox or, with shift, anywhere on it: shift takes the range from the last click. */
+	clickSelected(row: number, shift: boolean) {
+		const ids = this.page.runs.map((r) => r.id);
+		const id = ids[row];
+		const next = clickSelect(this.selected, ids, id, this.#anchor, shift);
+		for (const k of [...this.selected]) if (!next.has(k)) this.selected.delete(k);
+		for (const k of next) this.selected.add(k);
+		this.#anchor = id;
+	}
+
+	/** Make sure a row is selected (Shift+arrows), keeping it as the anchor. */
+	selectRow(row: number) {
+		this.selected.add(this.page.runs[row].id);
+		this.#anchor = this.page.runs[row].id;
 	}
 
 	/** Select every run on the page, or none if all are already selected. */
@@ -528,7 +668,7 @@ export class Workspace {
 
 	/** Keep the hidden runs, when they were read for this project (not on a run's page). */
 	#saveHidden() {
-		const key = hiddenKey(this.meta.entity, this.meta.project);
+		const key = hiddenKey(this.meta.entity, this.meta.project, this.group);
 		if (this.#hiddenFor === key) store(key, [...this.hidden].slice(-HIDDEN_MAX));
 	}
 
@@ -730,7 +870,7 @@ export class Workspace {
 
 	/** This project's panel layout. */
 	get layout(): PanelLayout {
-		return this.layouts[layoutKey(this.meta.entity, this.meta.project)] ?? EMPTY_LAYOUT;
+		return this.layouts[layoutKey(this.meta.entity, this.meta.project, this.group)] ?? EMPTY_LAYOUT;
 	}
 
 	// ------------------------------------------------------------------------------------------
@@ -833,7 +973,11 @@ export class Workspace {
 			all = [custom, ...all];
 			if (!saved.includes(CUSTOM_SECTION)) saved = [CUSTOM_SECTION, ...saved];
 		}
-		return arrange(all, (s) => s.key, saved).map((sec) => {
+		const arranged = arrange(all, (s) => s.key, saved);
+		// System metrics always come last, whatever order was saved (D241).
+		const system = arranged.findIndex((s) => s.key === SYSTEM_SECTION);
+		if (system >= 0 && system < arranged.length - 1) arranged.push(...arranged.splice(system, 1));
+		return arranged.map((sec) => {
 			let of = order[sec.key]
 				? arrange(sec.panels, (p) => panels[p].id, this.#orderOf(sec.key))
 				: sec.panels;
@@ -851,21 +995,27 @@ export class Workspace {
 	 * from the browser. Called after hydration, so the page the server rendered (in the default
 	 * layout) is what hydrates. A run's own page (`hidden` false) leaves out the hidden runs, so
 	 * the run it shows is never hidden. A project with no hidden runs saved plots only its
-	 * `NEWEST_SHOWN` newest runs of the page.
+	 * `NEWEST_SHOWN` newest runs of the page; a group plots all of its runs.
+	 *
+	 * A group's layout is its own (D222), and starts as a copy of its project's.
 	 */
 	restoreLayout({ hidden: withHidden = true } = {}) {
 		const { entity, project } = this.meta;
-		const key = layoutKey(entity, project);
-		if (!(key in this.layouts))
-			this.layouts = { ...this.layouts, [key]: parseLayout(readStored(key)) };
-		const hidden = hiddenKey(entity, project);
+		const group = this.group;
+		const key = layoutKey(entity, project, group);
+		if (!(key in this.layouts)) {
+			const saved =
+				readStored(key) ?? (group == null ? null : readStored(layoutKey(entity, project)));
+			this.layouts = { ...this.layouts, [key]: parseLayout(saved) };
+		}
+		const hidden = hiddenKey(entity, project, group);
 		if (withHidden && this.#hiddenFor !== hidden) {
 			this.#hiddenFor = hidden;
 			this.hidden.clear();
 			const saved = readStored(hidden);
 			if (Array.isArray(saved)) {
 				for (const id of saved) if (typeof id === 'string') this.hidden.add(id);
-			} else {
+			} else if (group == null) {
 				// Opened here for the first time: only its newest runs are plotted, and that's
 				// kept like any other choice.
 				const newest = this.page.runs
@@ -884,7 +1034,7 @@ export class Workspace {
 	}
 
 	#saveLayout(layout: PanelLayout, persist = true) {
-		const key = layoutKey(this.meta.entity, this.meta.project);
+		const key = layoutKey(this.meta.entity, this.meta.project, this.group);
 		this.layouts = { ...this.layouts, [key]: layout };
 		if (persist) store(key, layout);
 	}
@@ -1043,11 +1193,19 @@ export class Workspace {
 
 	/**
 	 * Move the child at `from` of a column folder (a group's id, or a folder's) to `to`, among
-	 * the arranged columns. A folder moves with its columns; nothing leaves its folder.
+	 * the arranged columns, or among the columns `keys` lists in their order (a view showing only
+	 * some, as the Evals preset does; the others keep their places). A folder moves with its
+	 * columns; nothing leaves its folder.
 	 */
-	moveColumn(parent: string, from: number, to: number) {
-		const arranged = this.arrangedColumns.map((i) => this.meta.columns[i]);
-		const order = moveColumn(arranged, this.columnPrefs.order, parent, from, to);
+	moveColumn(parent: string, from: number, to: number, keys?: readonly string[]) {
+		const arranged = keys
+			? keys.flatMap((k) => this.meta.columns.find((c) => c.key === k) ?? [])
+			: this.arrangedColumns.map((i) => this.meta.columns[i]);
+		// A subset's moves fill its slots in the whole table's order, so no other column shifts.
+		const saved = keys
+			? this.arrangedColumns.map((i) => this.meta.columns[i].key)
+			: this.columnPrefs.order;
+		const order = moveColumn(arranged, saved, parent, from, to);
 		if (order) this.#saveColumns({ ...this.columnPrefs, order });
 	}
 
@@ -1058,9 +1216,13 @@ export class Workspace {
 		if (groups) this.#saveColumns({ ...this.columnPrefs, groups });
 	}
 
-	/** Put the columns back in their default order (hidden ones stay hidden). */
-	resetColumnOrder() {
-		this.#saveColumns({ ...this.columnPrefs, order: [], groups: [] });
+	/**
+	 * Put the columns back in their default order (hidden ones stay hidden), or only those `keys`
+	 * lists, leaving the others as they were moved.
+	 */
+	resetColumnOrder(keys?: readonly string[]) {
+		const order = keys ? this.columnPrefs.order.filter((k) => !keys.includes(k)) : [];
+		this.#saveColumns({ ...this.columnPrefs, order, groups: keys ? this.columnPrefs.groups : [] });
 	}
 
 	#saveColumns(prefs: ColumnPrefs) {

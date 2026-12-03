@@ -1,43 +1,75 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { refreshUser } from '#lib/server/auth.ts';
-import { change, refused, flock } from '#lib/server/flock.ts';
-import { FEED, feedKinds } from '#lib/data/feed.svelte.ts';
-import type { Budget, FeedPage } from '#lib/types.ts';
+import { change, flock, refused } from '#lib/server/flock.ts';
+import { runsOf } from '#lib/home/runs.ts';
+import { creditsConfigured, creditsSummary } from '#lib/server/credits.ts';
+import { clusterGlance, slurmConfigured } from '#lib/server/slurm.ts';
+import { LIVE_STATES, type Budget, type FeedPage } from '#lib/types.ts';
 import { formText, monthOf } from '#lib/utils.ts';
 import { entityHref } from '#lib/workspace/url.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-/**
- * Home: the activity of the organization in the sidebar (the user's default), and its budget.
- * `?feed=mine` keeps the feed to the user's own runs, `?kinds=` to some kinds of activity and
- * `?project=` to one project; `?month=YYYY-MM` shows an earlier month.
- */
-export const load: PageServerLoad = async ({ parent, url, depends }) => {
-	depends(FEED);
-	const { shell } = await parent();
-	const now = Date.now() / 1000;
-	const thisMonth = monthOf(now);
-	if (!shell.org)
-		return { org: null, now, thisMonth, feed: null, budget: null, query: {}, kinds: null };
+/** How far back the team's tile looks for runs that ended. */
+const TEAM_DAYS = 3;
 
-	const mine = url.searchParams.get('feed') === 'mine';
-	const kinds = feedKinds(url.searchParams.get('kinds'));
-	const project = url.searchParams.get('project') || null;
-	const month = url.searchParams.get('month');
-	const query: Record<string, string> = {
-		org: shell.org,
-		...(mine && { owner: 'me' }),
-		...(kinds && { kinds }),
-		...(project && { project })
-	};
-	const budgetSearch = month && /^\d{4}-\d{2}$/.test(month) ? `?month=${month}` : '';
-	const [feed, budget] = await Promise.all([
-		flock(`/api/v1/feed?${new URLSearchParams(query)}`).then((r) => r.json() as Promise<FeedPage>),
-		flock(`/api/v1/orgs/${encodeURIComponent(shell.org)}/budget${budgetSearch}`).then(
-			(r) => r.json() as Promise<Budget>
-		)
+const RUN_KINDS = 'run_started,run_finished,run_failed,run_crashed';
+
+/**
+ * Home (H1): the way in. The viewer's own runs first (live, gone wrong, latest), the org's
+ * month beside them, and the command field over all of it. Old links that filtered Home's
+ * feed (`?feed=mine`, `?project=`, `?month=`) go on to the org's Runs, which took them over.
+ * Without an org there is nothing to show but how to get one.
+ */
+export const load: PageServerLoad = async ({ parent, url }) => {
+	const { shell } = await parent();
+	if (!shell.org) return { org: null };
+	if (['feed', 'project', 'month'].some((k) => url.searchParams.has(k))) {
+		const to = new URLSearchParams();
+		if (url.searchParams.get('feed') === 'mine') to.set('owner', 'me');
+		for (const key of ['project', 'month']) {
+			const value = url.searchParams.get(key);
+			if (value) to.set(key, value);
+		}
+		redirect(307, `${entityHref(shell.org)}${to.size ? `?${to}` : ''}`);
+	}
+	const org = shell.org;
+	const read = <T>(path: string) =>
+		flock(path)
+			.then((r) => (r.ok ? (r.json() as Promise<T>) : null))
+			.catch(() => null);
+	const feed = (q: Record<string, string>) =>
+		read<FeedPage>(`/api/v1/feed?${new URLSearchParams({ org, ...q })}`);
+	const now = Date.now() / 1000;
+	// The credit dashboard, when Flock is told where it is, stands in for Flock's own budget.
+	const walleted = creditsConfigured();
+	// Streamed: the page doesn't wait on another service; its tile fills in when it answers.
+	const credits = walleted ? creditsSummary(null, 10_000) : null;
+	const [mine, everyone, budget, cluster] = await Promise.all([
+		feed({ owner: 'me', kinds: RUN_KINDS, limit: '100' }),
+		// Everyone's, for the team's tile: what teammates have going and just finished.
+		feed({ kinds: RUN_KINDS, limit: '100' }),
+		walleted ? null : read<Budget>(`/api/v1/orgs/${encodeURIComponent(org)}/budget`),
+		// The Slurm dashboard, when Flock is told where it is.
+		clusterGlance()
 	]);
-	return { org: shell.org, now, thisMonth, feed, budget, query, mine, kinds, project };
+	return {
+		org,
+		mine: runsOf(mine),
+		team: runsOf(everyone).filter(
+			(r) =>
+				r.owner?.id !== shell.me?.id &&
+				(LIVE_STATES.has(r.state) || r.at > now - TEAM_DAYS * 86_400)
+		),
+		budget,
+		/** The wallet, streamed; null inside means configured but not answering (its tile says so). */
+		credits,
+		cluster,
+		/** Configured but not answering: the ops line says so. */
+		clusterDown: !cluster && slurmConfigured(),
+		thisMonth: monthOf(now),
+		/** Relative times are from the server's clock, so SSR and hydration agree. */
+		now
+	};
 };
 
 export const actions: Actions = {

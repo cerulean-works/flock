@@ -37,6 +37,7 @@ Lists the columns, sorted by name:
 | `filter` | none | A [filter](#filters). In `GET`, a JSON string. |
 | `sort` | newest first | [Sort keys](#sorting). |
 | `columns` | `display_name`, `state`, `created_at`, `updated_at`, `tags`, `group` | Column names, or patterns with `*`, `?` and `[...]`, such as `config.*` or `summary.*loss*`. In `GET`, comma-separated. |
+| `literal_columns` | `false` | In `POST /runs/query`, read column names exactly as given, including any pattern characters. |
 | `limit` | `100` | Runs per page, up to 100,000. |
 | `offset` | `0` | Runs to skip. |
 | `all_ids` | `false` | Also return the ids of every matching run, not only this page's. |
@@ -151,7 +152,8 @@ A filter that isn't an object, an unknown operator or an invalid regular express
 | `limit` | `50` | Maximum number of runs, up to 100,000. |
 | `stream` | `history` | `history` for logged metrics, or `system` for [system metrics](../logging-behavior#system-metrics). |
 | `x` | `_step`, or `_runtime` for `system` | The x-axis: `_step`, `_runtime`, `_timestamp`, or any logged metric, such as `epoch`. |
-| `max_points` | `0` | Downsample each curve to at most this many points. `0` keeps them all. |
+| `max_points` | `0` | Downsample each curve to at most this many points, each with its [envelope](#how-curves-are-built). `0` keeps them all. |
+| `x_min`, `x_max` | none | Only the part of each curve within this range of `x`, either end open. See [how curves are built](#how-curves-are-built). |
 
 For example, the GPU utilization of every active run:
 
@@ -170,7 +172,7 @@ curl -s -H "Authorization: Bearer $TOKEN" "$FLOCK/api/v1/projects/flock/llm-pret
 }
 ```
 
-Each run's `series` maps a metric to its points, `{"x": [...], "y": [...]}`. A run that never logged a metric has no entry for it. Leaving out `keys` answers 422, and an empty list of keys answers 400.
+Each run's `series` maps a metric to its points, `{"x": [...], "y": [...]}`, with `lo` and `hi` too when `max_points` sampled it. A run that never logged a metric has no entry for it. Leaving out `keys` answers 422, and an empty list of keys answers 400.
 
 ### Curves of one run[[curves-of-one-run]]
 
@@ -180,7 +182,7 @@ Each run's `series` maps a metric to its points, `{"x": [...], "y": [...]}`. A r
 {"id": "9fc2v9ee", "stream": "history", "x": "_step", "series": {"loss": {"x": [0, 1, 2], "y": [5.5, 5.45, 5.4]}}}
 ```
 
-It takes `keys`, `stream`, `x` and `max_points` as above. Without `keys`, it returns every metric of the stream, including wandb's bookkeeping keys such as `_step`, `_runtime` and `_timestamp`.
+It takes `keys`, `stream`, `x`, `max_points`, `x_min` and `x_max` as above. Without `keys`, it returns every metric of the stream, including wandb's bookkeeping keys such as `_step`, `_runtime` and `_timestamp`.
 
 ### How curves are built[[how-curves-are-built]]
 
@@ -188,4 +190,9 @@ It takes `keys`, `stream`, `x` and `max_points` as above. Without `keys`, it ret
 - **Non-finite values** (`NaN` and infinity) come back as `null`.
 - **Booleans** come back as 0 and 1. Strings and media values don't make curves.
 - **`_step`** values come back as integers.
-- **Downsampling** with `max_points` keeps evenly spaced points, including the first and the last.
+- **Ranges**: with `x_min` or `x_max`, a curve keeps its points within the range, plus the last point before it and the first after it, so a line drawn from them reaches the range's edges. Those are then downsampled to `max_points` as a whole curve is, envelopes included, so a narrower range gets more of its logged points, down to all of them: what a zoomed chart reads. A curve with no point in the range but a line across it keeps just those two neighbours; one that ends before the range or starts after it is left out. If `x` isn't in order, only the points within the range are kept. `x_min` past `x_max` answers 422.
+- **Downsampling** with `max_points` keeps evenly spaced points, including the first and the last. Each kept point also has an envelope, in `lo` and `hi`: the lowest and highest value of the logged points nearer to it than to its neighbors, skipping `NaN` unless they all are (`null` then). A spike or a dip between kept points shows in `hi` or `lo`. A curve sent whole has no `lo` or `hi`. See [Point sampling](../point-sampling#envelopes).
+
+```json
+{"loss": {"x": [0, 500, 999], "y": [5.5, 2.1, 1.8], "lo": [2.4, 1.9, 1.8], "hi": [5.5, 9.7, 2.0]}}
+```

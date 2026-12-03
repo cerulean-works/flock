@@ -2,16 +2,27 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page as screen } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../../routes/layout.css';
-import ComparePage from '../../../routes/(app)/[entity]/[project]/runs/[run]/compare/+page.svelte';
+import ComparePage from '../../../routes/(app)/evals/[org]/compare/+page.svelte';
 import { page, resetApp } from '#lib/testing/app.svelte.ts';
+import { itemTasks } from '#lib/evals.ts';
 import type { EvalResults, ItemDiff, RunDetail } from '#lib/types.ts';
 import RunResults from './RunResults.svelte';
 
 vi.mock('$app/navigation', () => import('#lib/testing/app.svelte.ts'));
 vi.mock('$app/state', () => import('#lib/testing/app.svelte.ts'));
+// The compare page's charts reach the run dialogs' forms.
+vi.mock('$app/forms', () => import('#lib/testing/app.svelte.ts'));
 
 const run = (id: string, display_name: string | null = null) =>
 	({ id, entity: 'acme', project: 'evals', display_name }) as RunDetail;
+
+/** The compare page's pair, as its load names it (`/evals/acme/compare?a=evals/r1&b=evals/r2`). */
+const PAIR = {
+	org: 'acme',
+	sideA: { project: 'evals', run: 'r1', step: null },
+	sideB: { project: 'evals', run: 'r2', step: null },
+	scores: null
+};
 
 const RESULTS = {
 	schema_version: 9,
@@ -71,14 +82,17 @@ afterEach(() => {
 });
 
 describe('the Results tab', () => {
-	it('shows suites, each task’s primary metric with its hash and dataset, and the provenance', async () => {
+	it('shows suites, each task’s primary metric, its hash to copy and dataset, and the provenance', async () => {
 		noText();
+		// The metric and docs columns show from the small breakpoint up.
+		await screen.viewport(1280, 800);
 		render(RunResults, { run: run('r1'), results: RESULTS });
 		const task = screen.getByRole('row').filter({ hasText: 'tw_exam' });
 		await expect.element(task).toBeVisible();
 		await expect.element(task.getByText('acc_per_char')).toBeVisible();
 		await expect.element(task.getByText('571')).toBeVisible();
-		await expect.element(task.getByText('eeeeeeeeeeee')).toBeVisible();
+		// The hash isn't a column: a copy away on the name's row.
+		await expect.element(task.getByRole('button', { name: 'Copy the hash' })).toBeInTheDocument();
 		await expect.element(task.getByLabelText('Private dataset')).toBeInTheDocument();
 		await expect.element(screen.getByText('EFFICIENT_ATTENTION')).toBeVisible();
 		await expect
@@ -140,7 +154,7 @@ describe('the compare page', () => {
 		noText();
 		resetApp('http://flock.test/acme/evals/runs/r1/compare?with=acme%2Fevals%2Fr2');
 		render(ComparePage, {
-			data: { a: run('r1', 'olmo'), b: run('r2'), compared: Promise.resolve(answer) }
+			data: { ...PAIR, a: run('r1', 'olmo'), b: run('r2'), compared: Promise.resolve(answer) }
 		} as never);
 		const row = screen.getByRole('row').filter({ hasText: 'arc_easy' });
 		await expect.element(row).toBeVisible();
@@ -173,6 +187,7 @@ describe('the compare page', () => {
 		const piqa = { ...DIFF.tasks[0], task: 'piqa', only_a: [], only_b: ['p1', 'p2'] };
 		render(ComparePage, {
 			data: {
+				...PAIR,
 				a: run('r1', 'olmo'),
 				b: run('r2'),
 				compared: Promise.resolve({
@@ -222,9 +237,18 @@ describe('the compare page', () => {
 	it('says why a pair can’t be compared', async () => {
 		const refusal = 'different instrument: provenance.dtype is float32 in a, bfloat16 in b';
 		render(ComparePage, {
-			data: { a: run('r1'), b: run('r2'), compared: Promise.resolve({ diff: null, refusal }) }
+			data: {
+				...PAIR,
+				a: run('r1'),
+				b: run('r2'),
+				compared: Promise.resolve({ diff: null, refusal })
+			}
 		} as never);
-		await expect.element(screen.getByRole('alert')).toHaveTextContent(refusal);
+		// One plain sentence; Flock's own reason stays in the hint.
+		await expect
+			.element(screen.getByRole('alert'))
+			.toHaveTextContent('These runs were evaluated with different settings');
+		expect(document.body.textContent).not.toContain('provenance');
 	});
 
 	it('loads a linked task’s items before the diff lands', async () => {
@@ -232,7 +256,7 @@ describe('the compare page', () => {
 		const url = 'http://flock.test/acme/evals/runs/r1/compare?with=acme%2Fevals%2Fr2';
 		resetApp(`${url}&task=arc_easy&keep=only_b`);
 		const { promise: compared, resolve: land } = Promise.withResolvers<typeof answer>();
-		render(ComparePage, { data: { a: run('r1'), b: run('r2'), compared } } as never);
+		render(ComparePage, { data: { ...PAIR, a: run('r1'), b: run('r2'), compared } } as never);
 		await expect.element(screen.getByRole('status')).toHaveTextContent(/Comparing/);
 		// The items asked Flock for the linked cell at once (here: a run without text), beside the
 		// suite row's own request.
@@ -242,5 +266,54 @@ describe('the compare page', () => {
 		land(answer);
 		await expect.element(screen.getByRole('heading', { name: /1 tasks compared/ })).toBeVisible();
 		await expect.element(screen.getByText('Mercury_3')).toBeVisible();
+	});
+
+	// An eval run beside a training run (`r1` against the pilot, which logged scores only).
+	const full = (id: string, name: string) =>
+		({ ...run(id, name), config: {}, summary: {}, history_keys: [], system_keys: [] }) as RunDetail;
+	const lone = (side: 'a' | 'b' | null) => ({
+		...PAIR,
+		a: full('r1', 'olmo'),
+		b: full('t1', 'pilot'),
+		compared: null,
+		single: side && { side, tasks: itemTasks(RESULTS), trained: true },
+		scores: {
+			a: { source: 'eval', members: {}, step: null, steps: [], values: {} },
+			b: { source: 'training', members: {}, step: 200, steps: [200], values: {} },
+			percent: []
+		},
+		curves: null
+	});
+
+	it('offers the eval side’s items beside a training run, without opening on them', async () => {
+		noText();
+		resetApp('http://flock.test/evals/acme/compare?a=evals/r1&b=evals/t1');
+		render(ComparePage, { data: lone('a') } as never);
+		await expect.element(screen.getByRole('tab', { name: 'Items' })).toBeVisible();
+		await expect
+			.element(screen.getByRole('tab', { name: 'Scores' }))
+			.toHaveAttribute('aria-selected', 'true');
+	});
+
+	it('shows the eval side’s items, the training side blank, under one plain line', async () => {
+		noText();
+		resetApp('http://flock.test/evals/acme/compare?a=evals/r1&b=evals/t1&tab=items');
+		render(ComparePage, { data: lone('a') } as never);
+		await expect
+			.element(screen.getByText(/pilot is a training run: it logged scores during training/))
+			.toBeVisible();
+		await expect.element(screen.getByRole('heading', { name: 'Items of olmo' })).toBeVisible();
+		// One run's keeps, counted as on its own page; the items ask for r1 alone.
+		await expect.element(screen.getByRole('radio', { name: /Wrong/ })).toHaveTextContent('469');
+		const asked = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+		expect(asked.length).toBeGreaterThan(0);
+		expect(asked.every((url) => url.startsWith('/api/projects/acme/evals/runs/r1/'))).toBe(true);
+	});
+
+	it('offers no items when neither run has any', async () => {
+		resetApp('http://flock.test/evals/acme/compare?a=evals/r1&b=evals/t1&tab=items');
+		render(ComparePage, { data: lone(null) } as never);
+		await expect.element(screen.getByRole('tab', { name: 'Scores' })).toBeVisible();
+		expect(screen.getByRole('tab', { name: 'Items' }).all()).toHaveLength(0);
 	});
 });
