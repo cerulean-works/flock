@@ -18,6 +18,7 @@ from flock.eval.tasks import (
     Fewshot,
     GenerativeTask,
     GoldOnlyTask,
+    Grade,
     MCDoc,
     MultipleChoiceTask,
     PerplexityTask,
@@ -128,6 +129,11 @@ def answer(text: str) -> str:
     return text.strip().split("\n")[0].strip()
 
 
+def grade(text: str, references: tuple[str, ...]) -> Grade:
+    """A toy grader: whether `answer` reads one of the references from the text."""
+    return Grade(answer(text), float(answer(text) in references))
+
+
 def generation_doc(row: dict[str, Any]) -> MCDoc:
     """A toy row as a generative doc: its question, its correct answer as `answer` reads it, and the gold-only doc's text as an example."""
     doc = gold_doc(row)
@@ -207,7 +213,7 @@ PROMPT_PATHS = (
         fewshot=TASK.fewshot,
         sampling=Sampling(max_new_tokens=6, stops=("\n",), temperature=0.8, top_p=0.9),
         samples=3,
-        answer=answer,
+        grade=grade,
     ),
     TEXT_TASK,
     # One domain of a source with two, as each Paloma source with domains is scored.

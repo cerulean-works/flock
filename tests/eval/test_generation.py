@@ -14,7 +14,7 @@ from flock.eval.model import FlockCausalLM, ScoringModel
 from flock.eval.requests import Generation, Sampling
 from flock.eval.results import read_results
 from flock.eval.run import EvalConfig, evaluate, prepare_task, score_prepared, score_task
-from flock.eval.tasks import TASKS, GenerativeTask
+from flock.eval.tasks import TASKS, GenerativeTask, Grade
 from flock.eval.tasks.gsm8k import GSM8K, gsm8k_answer, gsm8k_doc, gsm8k_generation_doc
 
 from . import toy
@@ -288,7 +288,10 @@ def test_the_task_hash_covers_the_sampling_and_the_samples_but_not_the_grader() 
     assert hashed(dataclasses.replace(TOY_GENERATIVE, samples=4)) != base
     hotter = dataclasses.replace(TOY_GENERATIVE.sampling, temperature=1.0)
     assert hashed(dataclasses.replace(TOY_GENERATIVE, sampling=hotter)) != base
-    assert hashed(dataclasses.replace(TOY_GENERATIVE, answer=str.upper)) == base
+    assert (
+        hashed(dataclasses.replace(TOY_GENERATIVE, grade=lambda text, references: Grade(text, 0.0)))
+        == base
+    )
     # A doc's id keys its samples' draws, so renumbering a doc changes the hash.
     renumbered = [dataclasses.replace(docs[0], id="other"), *docs[1:]]
     assert TOY_GENERATIVE.requests(renumbered, shots).hash != base

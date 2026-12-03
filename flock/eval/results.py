@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from flock.eval.metrics import ChoiceScores
     from flock.eval.requests import Generation, Scores
     from flock.eval.tasks.base import MCDoc, MCRequests
+    from flock.eval.tasks.generative import GenerativeTask, Grade
     from flock.eval.tasks.perplexity import TextDoc
 
 # The layouts `WrittenResults.read` accepts. The Flock app's dashboard reads the same ones, and a
@@ -410,23 +411,21 @@ class Sample:
     Args:
         generation (`Generation`):
             The continuation as the model wrote it.
-        answer (`str`):
-            The answer the task reads from it.
-        correct (`bool`):
-            Whether that answer is the doc's.
+        grade (`Grade`):
+            The answer the task reads from it and its score.
     """
 
     generation: Generation
-    answer: str
-    correct: bool
+    grade: Grade
 
 
 def write_generation_predictions(
     path: Path,
+    task: GenerativeTask,
     requests: MCRequests,
+    prompts: Sequence[str],
     samples: Sequence[Sequence[Sample]],
-    pass_at_1: Sequence[float],
-    private: bool = False,
+    per_doc: Sequence[float],
 ) -> None:
     """
     Writes a generative task's predictions to `path` as JSON lines, as [`write_predictions`] writes a multiple-choice task's: the same header, then `generation_prediction_rows`.
@@ -438,50 +437,61 @@ def write_generation_predictions(
         "description": requests.description,
         "shots": [{"id": shot.id, "text": shot.example_text} for shot in requests.shots],
     }
-    rows = [{"prompt": prompt}, *generation_prediction_rows(requests, samples, pass_at_1)]
-    _write_rows(path, rows, mode=0o600 if private else 0o666)
+    rows = generation_prediction_rows(task, requests, prompts, samples, per_doc)
+    _write_rows(path, [{"prompt": prompt}, *rows], mode=0o600 if task.dataset.private else 0o666)
 
 
 def generation_prediction_rows(
-    requests: MCRequests, samples: Sequence[Sequence[Sample]], pass_at_1: Sequence[float]
+    task: GenerativeTask,
+    requests: MCRequests,
+    prompts: Sequence[str],
+    samples: Sequence[Sequence[Sample]],
+    per_doc: Sequence[float],
 ) -> list[dict[str, Any]]:
     """
-    Returns one row per doc of a generative task: its id, `pass_at_1`, the prompt after the few-shot examples as `question`, the reference `answer`, the examples it was shown as `shots` where not every one in order, each sample's `text`, `answer`, `correct`, `num_tokens` and `cap_hit`, the context tokens cut, and the source fields and `prompt_hash` of [`prediction_rows`]. A grader can be rerun on the texts without decoding again.
+    Returns one row per doc of a generative task: its id, its value of the task's primary metric under that metric's name, the prompt after the few-shot examples as `question`, the first reference `answer` and every reference as `references` where there are several, the examples it was shown as `shots` where not every one in order, each sample's `text`, `answer`, its grade (`correct` for `pass_at_1`, else the score under the metric's name), `num_tokens` and `cap_hit`, the context tokens cut, and the source fields and `prompt_hash` of [`prediction_rows`], from its context in `prompts`. A grader can be rerun on the texts without decoding again.
 
     Raises:
-        `ValueError`: if `samples` or `pass_at_1` doesn't hold one entry per doc.
+        `ValueError`: if `prompts`, `samples` or `per_doc` doesn't hold one entry per doc.
     """
     docs = requests.docs
-    if len(samples) != len(docs) or len(pass_at_1) != len(docs):
-        raise ValueError(f"{len(docs)} docs but {len(samples)} samples and {len(pass_at_1)} scores")
+    if not len(prompts) == len(samples) == len(per_doc) == len(docs):
+        raise ValueError(
+            f"{len(docs)} docs but {len(prompts)} prompts, {len(samples)} samples and "
+            f"{len(per_doc)} scores"
+        )
     every_shot = tuple(range(len(requests.shots)))
+    metric = task.primary_metric
 
     rows = []
-    for doc, request, shown, doc_samples, score in zip(
-        docs, requests.requests, requests.shown, samples, pass_at_1, strict=True
+    for doc, prompt, shown, doc_samples, score in zip(
+        docs, prompts, requests.shown, samples, per_doc, strict=True
     ):
-        choice = doc.choices[0]
         row: dict[str, Any] = {
             "id": doc.id,
-            "pass_at_1": score,
-            "question": choice.context,
-            "answer": choice.continuation,
+            metric: score,
+            "question": doc.choices[0].context,
+            "answer": doc.choices[0].continuation,
         }
+        if len(doc.choices) > 1:
+            row["references"] = [choice.continuation for choice in doc.choices]
         if shown != every_shot:
             row["shots"] = list(shown)
-        row["samples"] = [
-            {
-                "text": sample.generation.text,
-                "answer": sample.answer,
-                "correct": sample.correct,
-                "num_tokens": sample.generation.num_tokens,
-                "cap_hit": sample.generation.cap_hit,
-            }
-            for sample in doc_samples
-        ]
+        written = []
+        for sample in doc_samples:
+            entry: dict[str, Any] = {"text": sample.generation.text, "answer": sample.grade.answer}
+            # A pass/fail grade reads as a verdict, as GSM8K's rows always have.
+            if metric == "pass_at_1":
+                entry["correct"] = sample.grade.score == 1
+            else:
+                entry[metric] = sample.grade.score
+            entry["num_tokens"] = sample.generation.num_tokens
+            entry["cap_hit"] = sample.generation.cap_hit
+            written.append(entry)
+        row["samples"] = written
         # Every sample of a doc has the same context, so the same cut.
         row["tokens_cut"] = doc_samples[0].generation.tokens_cut if doc_samples else 0
-        row.update(_source_fields(doc, request.context))
+        row.update(_source_fields(doc, prompt))
         rows.append(row)
 
     return rows
