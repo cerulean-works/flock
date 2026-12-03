@@ -26,7 +26,6 @@ from tests.conftest import S3Server
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from contextlib import AbstractContextManager
 
 
 MODELS = "/api/v1/orgs/flock/models"
@@ -238,9 +237,7 @@ def test_the_models_routes_create_a_missing_bucket(flock: S3Flock) -> None:
 # ---------------------------------------------------------------------- the proxy (D97, D101)
 
 
-def test_the_proxy_lets_writes_only_into_the_caller_s_open_upload(
-    flock: S3Flock, notification: Callable[..., AbstractContextManager[None]]
-) -> None:
+def test_the_proxy_lets_writes_only_into_the_caller_s_open_upload(flock: S3Flock) -> None:
     alice = flock.add_user("alice@lab.test")
     bob = flock.add_user("bob@lab.test")
     pusher = Pusher(flock, alice.api)
@@ -312,14 +309,13 @@ def test_the_proxy_lets_writes_only_into_the_caller_s_open_upload(
     assert got["Metadata"]["sha256"] == sha(files["config.json"])
 
     # Once committed, the folder is closed: the bus drops it from the proxy's cache.
-    proxy = flock.proxy.app.state.proxy
-    with notification(proxy.bus, flock.proxy.loop, "flock_model_uploads", upload["ulid"]):
+    with flock.proxy.notified("flock_model_uploads", upload["ulid"]):
         assert pusher.commit("m", upload["ulid"], files).status == 200
     refused(s3.put_object, Bucket="flock-models", Key=prefix + "late.txt", Body=b"x")
     # An aborted upload is closed too.
     other = pusher.open("m", files).json()
     pusher.put(other, {"config.json": b"{}"})
-    with notification(proxy.bus, flock.proxy.loop, "flock_model_uploads", other["ulid"]):
+    with flock.proxy.notified("flock_model_uploads", other["ulid"]):
         assert alice.api.delete(f"{MODELS}/m/uploads/{other['ulid']}").status == 204
     refused(s3.put_object, Bucket="flock-models", Key=other["prefix"] + "x", Body=b"x")
 

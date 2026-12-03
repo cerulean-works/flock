@@ -22,7 +22,7 @@ from botocore.credentials import Credentials
 from botocore.exceptions import ClientError
 
 from tests.app.conftest import Client, Flocks, Postgres, S3Flock, User
-from tests.conftest import S3Server, watch_notification
+from tests.conftest import S3Server
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
@@ -103,8 +103,7 @@ class S3Env:
     def invalidates(self, table: str) -> AbstractContextManager[None]:
         """Wait, on leaving the block, until the proxy has dropped its cache for a change to
         ``table`` made inside it."""
-        proxy = self.flock.proxy
-        return watch_notification(proxy.app.state.proxy.bus, proxy.loop, "s3_invalidate", table)
+        return self.flock.proxy.notified("s3_invalidate", table)
 
     def upstream_name(self, name: str, org: str = "flock") -> str:
         pk = self.flock.call(self.flock.store.org(org)).pk
