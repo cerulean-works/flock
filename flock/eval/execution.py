@@ -21,8 +21,8 @@ program = sys.stdin.buffer.read().decode()
 
 def eager(body, in_function):
     # Python 3.14 defers annotations (PEP 649) and OLMES's 3.12 evaluates them where they stand,
-    # so there `def f(x: List[int])` with no `List` in scope fails. Each function's annotations,
-    # and those of a variable outside a function, are evaluated just before, as 3.12 does.
+    # so there `def f(x: List[int])` with no `List` in scope fails. Each function's annotations
+    # are evaluated just before it, and a variable's outside a function just after it.
     kept = []
     for node in body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -35,8 +35,9 @@ def eager(body, in_function):
                 kept.append(ast.Expr(ast.Tuple(copy.deepcopy(notes), ast.Load())))
             in_body = True
         elif isinstance(node, ast.AnnAssign) and not in_function:
-            kept.append(ast.Expr(copy.deepcopy(node.annotation)))
-            in_body = in_function
+            # After its value, as 3.12 evaluates it.
+            kept += [node, ast.Expr(copy.deepcopy(node.annotation))]
+            continue
         else:
             in_body = in_function and not isinstance(node, ast.ClassDef)
         for field, value in ast.iter_fields(node):

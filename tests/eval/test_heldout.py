@@ -38,6 +38,7 @@ def test_a_program_evaluates_its_annotations_where_they_stand_as_python_3_12_doe
     assert not passes("class A:\n    def f(self) -> Dict:\n        return {}")
     assert not passes("if True:\n    def f() -> T:\n        pass")
     assert not passes("x: List = []")
+    assert passes("x: type(x) = 1")  # The value comes first.
     assert passes("from typing import List\ndef f(x: List[int]) -> int:\n    return 1")
     assert passes("from __future__ import annotations\ndef f(x: List[int]) -> int:\n    return 1")
     # As in 3.12, a variable's annotation within a function is never evaluated.
