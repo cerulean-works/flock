@@ -8,6 +8,7 @@
         "base_easy:code_bpb"
       ],
       "metric": null,
+      "micro": false,
       "scored": false
     },
     "base_easy:code_bpb": {
@@ -17,6 +18,7 @@
         "mt_mbpp"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "base_easy:math_bpb": {
@@ -30,6 +32,7 @@
         "minerva_math_precalculus"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "base_easy:qa_bpb": {
@@ -58,6 +61,7 @@
         "lambada"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "base_easy:qa_rc": {
@@ -86,6 +90,7 @@
         "lambada"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "basic_skills": {
@@ -98,6 +103,7 @@
         "basic_skills_pattern"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "basic_skills:bpb": {
@@ -110,6 +116,7 @@
         "basic_skills_pattern"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "ceval": {
@@ -168,6 +175,7 @@
         "ceval_urban_and_rural_planner"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "ceval:all": {
@@ -184,6 +192,7 @@
         "ceval:other:bpb"
       ],
       "metric": null,
+      "micro": false,
       "scored": false
     },
     "ceval:bpb": {
@@ -242,6 +251,7 @@
         "ceval_urban_and_rural_planner"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "ceval:humanities": {
@@ -259,6 +269,7 @@
         "ceval_professional_tour_guide"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "ceval:humanities:bpb": {
@@ -276,6 +287,7 @@
         "ceval_professional_tour_guide"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "ceval:other": {
@@ -293,6 +305,7 @@
         "ceval_urban_and_rural_planner"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "ceval:other:bpb": {
@@ -310,6 +323,7 @@
         "ceval_urban_and_rural_planner"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "ceval:social_science": {
@@ -326,6 +340,7 @@
         "ceval_teacher_qualification"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "ceval:social_science:bpb": {
@@ -342,6 +357,7 @@
         "ceval_teacher_qualification"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "ceval:stem": {
@@ -368,6 +384,7 @@
         "ceval_veterinary_medicine"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "ceval:stem:bpb": {
@@ -394,6 +411,7 @@
         "ceval_veterinary_medicine"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "cmmlu": {
@@ -467,6 +485,7 @@
         "cmmlu_traditional_chinese_medicine"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "cmmlu:all": {
@@ -485,6 +504,7 @@
         "cmmlu:china_specific:bpb"
       ],
       "metric": null,
+      "micro": false,
       "scored": false
     },
     "cmmlu:bpb": {
@@ -558,6 +578,7 @@
         "cmmlu_traditional_chinese_medicine"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "cmmlu:china_specific": {
@@ -579,6 +600,7 @@
         "cmmlu_traditional_chinese_medicine"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "cmmlu:china_specific:bpb": {
@@ -600,6 +622,7 @@
         "cmmlu_traditional_chinese_medicine"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "cmmlu:humanities": {
@@ -619,6 +642,7 @@
         "cmmlu_world_religions"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "cmmlu:humanities:bpb": {
@@ -638,6 +662,7 @@
         "cmmlu_world_religions"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "cmmlu:other": {
@@ -659,6 +684,7 @@
         "cmmlu_traditional_chinese_medicine"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "cmmlu:other:bpb": {
@@ -680,6 +706,7 @@
         "cmmlu_traditional_chinese_medicine"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "cmmlu:social_science": {
@@ -708,6 +735,7 @@
         "cmmlu_sociology"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "cmmlu:social_science:bpb": {
@@ -736,6 +764,7 @@
         "cmmlu_sociology"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "cmmlu:stem": {
@@ -759,6 +788,7 @@
         "cmmlu_virology"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "cmmlu:stem:bpb": {
@@ -782,6 +812,7 @@
         "cmmlu_virology"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "fineweb": {
@@ -791,6 +822,7 @@
         "fineweb_zh_hans"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "genqa": {
@@ -802,6 +834,144 @@
         "coqa_gen"
       ],
       "metric": null,
+      "micro": false,
+      "scored": true
+    },
+    "heldout": {
+      "members": [
+        "heldout:bbh",
+        "heldout:mmlu_pro",
+        "heldout:deepmind_math",
+        "heldout:lbpp"
+      ],
+      "metric": null,
+      "micro": false,
+      "scored": false
+    },
+    "heldout:bbh": {
+      "members": [
+        "bbh_boolean_expressions",
+        "bbh_causal_judgement",
+        "bbh_date_understanding",
+        "bbh_disambiguation_qa",
+        "bbh_dyck_languages",
+        "bbh_formal_fallacies",
+        "bbh_geometric_shapes",
+        "bbh_hyperbaton",
+        "bbh_logical_deduction_five_objects",
+        "bbh_logical_deduction_seven_objects",
+        "bbh_logical_deduction_three_objects",
+        "bbh_movie_recommendation",
+        "bbh_multistep_arithmetic_two",
+        "bbh_navigate",
+        "bbh_object_counting",
+        "bbh_penguins_in_a_table",
+        "bbh_reasoning_about_colored_objects",
+        "bbh_ruin_names",
+        "bbh_salient_translation_error_detection",
+        "bbh_snarks",
+        "bbh_sports_understanding",
+        "bbh_temporal_sequences",
+        "bbh_tracking_shuffled_objects_five_objects",
+        "bbh_tracking_shuffled_objects_seven_objects",
+        "bbh_tracking_shuffled_objects_three_objects",
+        "bbh_web_of_lies",
+        "bbh_word_sorting"
+      ],
+      "metric": null,
+      "micro": true,
+      "scored": true
+    },
+    "heldout:deepmind_math": {
+      "members": [
+        "deepmind_math_algebra__linear_1d",
+        "deepmind_math_algebra__linear_1d_composed",
+        "deepmind_math_algebra__linear_2d",
+        "deepmind_math_algebra__linear_2d_composed",
+        "deepmind_math_algebra__polynomial_roots",
+        "deepmind_math_algebra__polynomial_roots_composed",
+        "deepmind_math_algebra__sequence_next_term",
+        "deepmind_math_algebra__sequence_nth_term",
+        "deepmind_math_arithmetic__add_or_sub",
+        "deepmind_math_arithmetic__add_or_sub_in_base",
+        "deepmind_math_arithmetic__add_sub_multiple",
+        "deepmind_math_arithmetic__div",
+        "deepmind_math_arithmetic__mixed",
+        "deepmind_math_arithmetic__mul",
+        "deepmind_math_arithmetic__mul_div_multiple",
+        "deepmind_math_arithmetic__nearest_integer_root",
+        "deepmind_math_arithmetic__simplify_surd",
+        "deepmind_math_calculus__differentiate",
+        "deepmind_math_calculus__differentiate_composed",
+        "deepmind_math_comparison__closest",
+        "deepmind_math_comparison__closest_composed",
+        "deepmind_math_comparison__kth_biggest",
+        "deepmind_math_comparison__kth_biggest_composed",
+        "deepmind_math_comparison__pair",
+        "deepmind_math_comparison__pair_composed",
+        "deepmind_math_comparison__sort",
+        "deepmind_math_comparison__sort_composed",
+        "deepmind_math_measurement__conversion",
+        "deepmind_math_measurement__time",
+        "deepmind_math_numbers__base_conversion",
+        "deepmind_math_numbers__div_remainder",
+        "deepmind_math_numbers__div_remainder_composed",
+        "deepmind_math_numbers__gcd",
+        "deepmind_math_numbers__gcd_composed",
+        "deepmind_math_numbers__is_factor",
+        "deepmind_math_numbers__is_factor_composed",
+        "deepmind_math_numbers__is_prime",
+        "deepmind_math_numbers__is_prime_composed",
+        "deepmind_math_numbers__lcm",
+        "deepmind_math_numbers__lcm_composed",
+        "deepmind_math_numbers__list_prime_factors",
+        "deepmind_math_numbers__list_prime_factors_composed",
+        "deepmind_math_numbers__place_value",
+        "deepmind_math_numbers__place_value_composed",
+        "deepmind_math_numbers__round_number",
+        "deepmind_math_numbers__round_number_composed",
+        "deepmind_math_polynomials__add",
+        "deepmind_math_polynomials__coefficient_named",
+        "deepmind_math_polynomials__collect",
+        "deepmind_math_polynomials__compose",
+        "deepmind_math_polynomials__evaluate",
+        "deepmind_math_polynomials__evaluate_composed",
+        "deepmind_math_polynomials__expand",
+        "deepmind_math_polynomials__simplify_power",
+        "deepmind_math_probability__swr_p_level_set",
+        "deepmind_math_probability__swr_p_sequence"
+      ],
+      "metric": null,
+      "micro": true,
+      "scored": true
+    },
+    "heldout:lbpp": {
+      "members": [
+        "lbpp"
+      ],
+      "metric": null,
+      "micro": false,
+      "scored": true
+    },
+    "heldout:mmlu_pro": {
+      "members": [
+        "mmlu_pro_math",
+        "mmlu_pro_health",
+        "mmlu_pro_physics",
+        "mmlu_pro_business",
+        "mmlu_pro_biology",
+        "mmlu_pro_chemistry",
+        "mmlu_pro_computer_science",
+        "mmlu_pro_economics",
+        "mmlu_pro_engineering",
+        "mmlu_pro_philosophy",
+        "mmlu_pro_other",
+        "mmlu_pro_history",
+        "mmlu_pro_psychology",
+        "mmlu_pro_law"
+      ],
+      "metric": null,
+      "micro": true,
       "scored": true
     },
     "minerva_math_gen": {
@@ -815,6 +985,7 @@
         "minerva_math_precalculus_gen"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "mmlu": {
@@ -878,6 +1049,7 @@
         "mmlu_world_religions"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "mmlu:bpb": {
@@ -941,6 +1113,7 @@
         "mmlu_world_religions"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "mt_mbpp": {
@@ -964,6 +1137,7 @@
         "mt_mbpp_typescript"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "paloma": {
@@ -979,6 +1153,7 @@
         "paloma:dolma_100_programing_languages"
       ],
       "metric": null,
+      "micro": false,
       "scored": false
     },
     "paloma:c4_100_domains": {
@@ -1084,6 +1259,7 @@
         "paloma_c4_100_domains__100_www.ign.com"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "paloma:c4_en": {
@@ -1091,6 +1267,7 @@
         "paloma_c4_en"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "paloma:dolma-v1_5": {
@@ -1102,6 +1279,7 @@
         "paloma_dolma-v1_5__wiki"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "paloma:dolma_100_programing_languages": {
@@ -1208,6 +1386,7 @@
         "paloma_dolma_100_programing_languages__99_mediawiki"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "paloma:dolma_100_subreddits": {
@@ -1314,6 +1493,7 @@
         "paloma_dolma_100_subreddits__99_weddingplanning"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "paloma:falcon-refinedweb": {
@@ -1321,6 +1501,7 @@
         "paloma_falcon-refinedweb"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "paloma:mc4": {
@@ -1328,6 +1509,7 @@
         "paloma_mc4"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "paloma:ptb": {
@@ -1335,6 +1517,7 @@
         "paloma_ptb"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "paloma:wikitext_103": {
@@ -1342,6 +1525,7 @@
         "paloma_wikitext_103"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tc_edu": {
@@ -1357,6 +1541,7 @@
         "tc_edu_jh_integrative_activities"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "tc_edu:all": {
@@ -1369,6 +1554,7 @@
         "tc_edu:cap:bpb"
       ],
       "metric": null,
+      "micro": false,
       "scored": false
     },
     "tc_edu:bpb": {
@@ -1384,6 +1570,7 @@
         "tc_edu_jh_integrative_activities"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "tc_edu:cap": {
@@ -1395,6 +1582,7 @@
         "tc_edu_jh_social"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "tc_edu:cap:bpb": {
@@ -1406,6 +1594,7 @@
         "tc_edu_jh_social"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "tc_edu:jh": {
@@ -1420,6 +1609,7 @@
         "tc_edu_jh_integrative_activities"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "tc_edu:jh:bpb": {
@@ -1434,6 +1624,7 @@
         "tc_edu_jh_integrative_activities"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "tmmluplus": {
@@ -1444,6 +1635,7 @@
         "tmmluplus:other"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "tmmluplus:all": {
@@ -1454,6 +1646,7 @@
         "tmmluplus:taiwan:bpb"
       ],
       "metric": null,
+      "micro": false,
       "scored": false
     },
     "tmmluplus:bpb": {
@@ -1464,6 +1657,7 @@
         "tmmluplus:other:bpb"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "tmmluplus:humanities": {
@@ -1477,6 +1671,7 @@
         "tmmluplus_trust_practice"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "tmmluplus:humanities:bpb": {
@@ -1490,6 +1685,7 @@
         "tmmluplus_trust_practice"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "tmmluplus:other": {
@@ -1523,6 +1719,7 @@
         "tmmluplus_veterinary_pharmacology"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "tmmluplus:other:bpb": {
@@ -1556,6 +1753,7 @@
         "tmmluplus_veterinary_pharmacology"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "tmmluplus:social_sciences": {
@@ -1580,6 +1778,7 @@
         "tmmluplus_tve_chinese_language"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "tmmluplus:social_sciences:bpb": {
@@ -1604,6 +1803,7 @@
         "tmmluplus_tve_chinese_language"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "tmmluplus:stem": {
@@ -1624,6 +1824,7 @@
         "tmmluplus_tve_natural_sciences"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "tmmluplus:stem:bpb": {
@@ -1644,6 +1845,7 @@
         "tmmluplus_tve_natural_sciences"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "tmmluplus:taiwan": {
@@ -1653,6 +1855,7 @@
         "tmmluplus_taiwanese_hokkien"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "tmmluplus:taiwan:bpb": {
@@ -1662,6 +1865,7 @@
         "tmmluplus_taiwanese_hokkien"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "tw_mock_exams": {
@@ -1678,6 +1882,7 @@
         "tw_mock_exams_chemistry"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "tw_mock_exams:all": {
@@ -1686,6 +1891,7 @@
         "tw_mock_exams:bpb"
       ],
       "metric": null,
+      "micro": false,
       "scored": false
     },
     "tw_mock_exams:bpb": {
@@ -1702,6 +1908,7 @@
         "tw_mock_exams_chemistry"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "tw_text": {
@@ -1719,6 +1926,7 @@
         "tw_text:theses"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text:cna": {
@@ -1726,6 +1934,7 @@
         "tw_text_cna"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text:cnyes": {
@@ -1733,6 +1942,7 @@
         "tw_text_cnyes"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text:gov_press": {
@@ -1743,6 +1953,7 @@
         "tw_text_gov_press__農業部"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text:judicial": {
@@ -1751,6 +1962,7 @@
         "tw_text_judicial__高等"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text:ltn": {
@@ -1758,6 +1970,7 @@
         "tw_text_ltn"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text:ly": {
@@ -1766,6 +1979,7 @@
         "tw_text_ly__委員會紀錄"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text:pts": {
@@ -1773,6 +1987,7 @@
         "tw_text_pts"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text:ptt": {
@@ -1787,6 +2002,7 @@
         "tw_text_ptt__HatePolitics"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text:theses": {
@@ -1795,6 +2011,7 @@
         "tw_text_theses__NTNU"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text:twreporter": {
@@ -1802,6 +2019,7 @@
         "tw_text_twreporter"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text:zhwiki": {
@@ -1809,6 +2027,7 @@
         "tw_text_zhwiki"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text_v1": {
@@ -1826,6 +2045,7 @@
         "tw_text_v1:theses"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text_v1:cna": {
@@ -1841,6 +2061,7 @@
         "tw_text_v1_cna__兩岸"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text_v1:cnyes": {
@@ -1852,6 +2073,7 @@
         "tw_text_v1_cnyes__bc"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text_v1:gov_press": {
@@ -1862,6 +2084,7 @@
         "tw_text_v1_gov_press__農業部"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text_v1:judicial": {
@@ -1877,6 +2100,7 @@
         "tw_text_v1_judicial__高等刑事"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text_v1:ltn": {
@@ -1890,6 +2114,7 @@
         "tw_text_v1_ltn__國際"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text_v1:ly": {
@@ -1899,6 +2124,7 @@
         "tw_text_v1_ly__委員會紀錄"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text_v1:pts": {
@@ -1913,6 +2139,7 @@
         "tw_text_v1_pts__產經"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text_v1:ptt": {
@@ -1927,6 +2154,7 @@
         "tw_text_v1_ptt__HatePolitics"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text_v1:theses": {
@@ -1941,6 +2169,7 @@
         "tw_text_v1_theses__other"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text_v1:twreporter": {
@@ -1948,6 +2177,7 @@
         "tw_text_v1_twreporter"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "tw_text_v1:zhwiki": {
@@ -1955,6 +2185,7 @@
         "tw_text_v1_zhwiki"
       ],
       "metric": "bits_per_byte",
+      "micro": false,
       "scored": true
     },
     "zh_cn": {
@@ -1963,6 +2194,7 @@
         "cmmlu"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "zh_cn:bpb": {
@@ -1971,6 +2203,7 @@
         "cmmlu:bpb"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     },
     "zh_tw": {
@@ -1979,6 +2212,7 @@
         "tw_mock_exams"
       ],
       "metric": null,
+      "micro": false,
       "scored": true
     },
     "zh_tw:bpb": {
@@ -1988,6 +2222,7 @@
         "tw_mock_exams:bpb"
       ],
       "metric": "bpb",
+      "micro": false,
       "scored": true
     }
   },
@@ -2285,6 +2520,1302 @@
       "to_doc": "flock.eval.tasks.basic_skills.basic_skills_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
+    },
+    "bbh_boolean_expressions": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "boolean_expressions"
+      },
+      "description": "Evaluate the result of a random Boolean expression.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "044ff7115ab09b50ee6eb4c9e2897517fbea2662f36d5680d24727f0f557dfcd"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='boolean_expressions')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_causal_judgement": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "causal_judgement"
+      },
+      "description": "Answer questions about causal attribution.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "ce3183be9a00071140337e66504ddb6aab0ed111f94b2538bab017a79571c80e"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='causal_judgement')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_date_understanding": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "date_understanding"
+      },
+      "description": "Infer the date from context.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "2f89a40ccbba02717aed02e021bb1093ee6c47f7042199679f31e556c3760808"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='date_understanding')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_disambiguation_qa": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "disambiguation_qa"
+      },
+      "description": "Clarify the meaning of sentences with ambiguous pronouns.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "18d32519ee9e4af4be93bc6d319af39ad1ff87eebeef8879219d3a0d7f9ce424"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='disambiguation_qa')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_dyck_languages": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "dyck_languages"
+      },
+      "description": "Correctly close a Dyck-n word.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "c1008472ba0cdc0128d107b9d117b7e0f795b1212744c3f6fc9ab952c1e765a1"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='dyck_languages')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_formal_fallacies": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "formal_fallacies"
+      },
+      "description": "Distinguish deductively valid arguments from formal fallacies.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "19013aada22e2edf779ab1d3d0bab1786b95f47d02d055ad2ddf45f378a6c88b"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='formal_fallacies')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_geometric_shapes": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "geometric_shapes"
+      },
+      "description": "Name geometric shapes from their SVG paths.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "fe90dd98c5fae382c636e7b99b29c71a3c7571b8d66976980a6630a68b9d68e6"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='geometric_shapes')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_hyperbaton": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "hyperbaton"
+      },
+      "description": "Order adjectives correctly in English sentences.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "852f59ce7133f1a8b961ece1c34c6f90f994e7c37293da2033076217774cbad6"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='hyperbaton')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_logical_deduction_five_objects": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "logical_deduction_five_objects"
+      },
+      "description": "A logical deduction task which requires deducing the order of a sequence of objects.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "e645245387181804ac62bba238530fc9b3b90caf09dae61623fd1fcb75a91af0"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='logical_deduction_five_objects')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_logical_deduction_seven_objects": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "logical_deduction_seven_objects"
+      },
+      "description": "A logical deduction task which requires deducing the order of a sequence of objects.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "e645245387181804ac62bba238530fc9b3b90caf09dae61623fd1fcb75a91af0"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='logical_deduction_seven_objects')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_logical_deduction_three_objects": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "logical_deduction_three_objects"
+      },
+      "description": "A logical deduction task which requires deducing the order of a sequence of objects.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "e645245387181804ac62bba238530fc9b3b90caf09dae61623fd1fcb75a91af0"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='logical_deduction_three_objects')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_movie_recommendation": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "movie_recommendation"
+      },
+      "description": "Recommend movies similar to the given list of movies.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "7f5a65c25a02d1e47e399b04f3d05a0bad20a912380513a8c1e4966e35841dd7"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='movie_recommendation')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_multistep_arithmetic_two": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "multistep_arithmetic_two"
+      },
+      "description": "Solve multi-step arithmetic problems.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "fe60ddacd3808bdcbc0871b0e0646885260459a49eda03c482db8cefdb90a98b"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='multistep_arithmetic_two')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_navigate": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "navigate"
+      },
+      "description": "Given a series of navigation instructions, determine whether one would end up back at the starting point.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "75e5908e0f422bd841bbfe2f657cc751291c80e7c7b87701c46127a1b4d1c8cd"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='navigate')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_object_counting": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "object_counting"
+      },
+      "description": "Questions that involve enumerating objects and asking the model to count them.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "9278680110ebc134229ed4abea0b2289fdeae142af37d4af935abef193a9e20b"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='object_counting')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_penguins_in_a_table": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "penguins_in_a_table"
+      },
+      "description": "Answer questions about a table of penguins and their attributes.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "f740442ddc9d2844161afbaf4f667dd491ee3efb517d4653247aa39b7c0609e4"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='penguins_in_a_table')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_reasoning_about_colored_objects": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "reasoning_about_colored_objects"
+      },
+      "description": "Answer extremely simple questions about the colors of objects on a surface.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "139bf2e00bedb422f7ce307111fd763908f8a928da6e4c9a8e7070d3c769bb8f"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='reasoning_about_colored_objects')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_ruin_names": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "ruin_names"
+      },
+      "description": "Select the humorous edit that 'ruins' the input movie or musical artist name.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "368519f45651a665276ff50bbbbd11756cf2c14929607ae3434f371f97d65a93"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='ruin_names')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_salient_translation_error_detection": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "salient_translation_error_detection"
+      },
+      "description": "Detect the type of error in an English translation of a German source sentence.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "bac876b732826a325cfac52c31287bc01df63de195a3dfd38565a983240ac3fa"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='salient_translation_error_detection')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_snarks": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "snarks"
+      },
+      "description": "Determine which of two sentences is sarcastic.\n\nAccording to Cambridge University Dictionary, sarcasm is \"the use of remarks that clearly mean the opposite of what they say, made in order to hurt someone's feelings or to criticize something in a humorous way.\" Sarcastic sentences often contain satirical or ironic utterances, hyperboles, ambivalent or witty remarks.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "102226aebe34dc9da0585170998b549a6bb1ae4f3db9fdf66812211d0d1cb9f9"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='snarks')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_sports_understanding": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "sports_understanding"
+      },
+      "description": "Determine whether an artificially constructed sentence relating to sports is plausible or not.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "27b4c68144b1e3004fd2b3b0525e69c29ba420f11072a0d2c451a513256f0a64"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='sports_understanding')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_temporal_sequences": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "temporal_sequences"
+      },
+      "description": "Task description: Answer questions about which times certain events could have occurred.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "9ce3c87712f6ff9270874f46dddde394c43931ad81b2c020477ab46307105a28"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='temporal_sequences')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_tracking_shuffled_objects_five_objects": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "tracking_shuffled_objects_five_objects"
+      },
+      "description": "A task requiring determining the final positions of a set of objects given their initial positions and a description of a sequence of swaps.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "5e30829ae7691dd68ed27384db86de91d696d13347dcee869cc9f2a7729384d3"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='tracking_shuffled_objects_five_objects')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_tracking_shuffled_objects_seven_objects": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "tracking_shuffled_objects_seven_objects"
+      },
+      "description": "A task requiring determining the final positions of a set of objects given their initial positions and a description of a sequence of swaps.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "5e30829ae7691dd68ed27384db86de91d696d13347dcee869cc9f2a7729384d3"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='tracking_shuffled_objects_seven_objects')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_tracking_shuffled_objects_three_objects": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "tracking_shuffled_objects_three_objects"
+      },
+      "description": "A task requiring determining the final positions of a set of objects given their initial positions and a description of a sequence of swaps.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "5e30829ae7691dd68ed27384db86de91d696d13347dcee869cc9f2a7729384d3"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='tracking_shuffled_objects_three_objects')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_web_of_lies": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "web_of_lies"
+      },
+      "description": "Evaluate a random boolean function expressed as a word problem.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "89baae974d7a2d2f7ae09eeb9e052fc7323afd339275f17d9ebb3f815987ab56"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='web_of_lies')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "bbh_word_sorting": {
+      "dataset": {
+        "private": false,
+        "repo": "lukaemon/bbh",
+        "revision": "982bb89fd79532a8ac676a61fc42eb1aeec63f99",
+        "row_index": true,
+        "split": "test",
+        "subset": "word_sorting"
+      },
+      "description": "Sort a list of words.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 3,
+          "sha256": "016b61f1d121cd749ca9ae2dcffbbdc49a3c6db7f713e0079ac7a70cb8911857"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.bbh.bbh_grade(subtask='word_sorting')",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.bbh.bbh_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
     },
     "belebele_zho_hant": {
       "dataset": {
@@ -6704,6 +8235,2638 @@
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
     },
+    "deepmind_math_algebra__linear_1d": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "algebra__linear_1d"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "9ac473beff7b4afa8c7f985a3c9388c3379a06ca69702c1347a4a2364beb8715"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_algebra__linear_1d_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "algebra__linear_1d_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "cd190815db339c96ccf4e409aceb3fdb249c41039489e9c0dcac7bcece080eaf"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_algebra__linear_2d": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "algebra__linear_2d"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "53759ff6f01506146f6f4813e9207f6229dc4656c7438fafa88ca47494ce6dce"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_algebra__linear_2d_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "algebra__linear_2d_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "10a5a9a113bb768660de36ef66128e05d7b4bd49183f54ce76c00d979e94b90a"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_algebra__polynomial_roots": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "algebra__polynomial_roots"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "c85892cdfe0b5b282cd48a945d49c68dfb3f94f684c6900a82fdc02c90327666"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_algebra__polynomial_roots_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "algebra__polynomial_roots_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "f7e38a432ddc571eeff3633ce9f249ac1e818325048bd217e5d7e33ad78264c2"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_algebra__sequence_next_term": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "algebra__sequence_next_term"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "847359f7b48b534d33a52693ea85779da817609f8f9cda62f4b0f0cc00c1095a"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_algebra__sequence_nth_term": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "algebra__sequence_nth_term"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "756797152c22e13cf5791892103af80fbded628b48f269d0aa3365fdb94718c0"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_arithmetic__add_or_sub": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "arithmetic__add_or_sub"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "b04f25ee6f3eb8c2f99a134dd30fbdd05955b0e9db99cd504820e94e302fbcb3"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_arithmetic__add_or_sub_in_base": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "arithmetic__add_or_sub_in_base"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "53ff3924f3c50c01de4bc905284b22901895a31b2b47fc704783b98e1568e096"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_arithmetic__add_sub_multiple": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "arithmetic__add_sub_multiple"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "b912b7b3223d7142137c48316e8c64f76e9a6ac6e16946ee095614c707dd63f7"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_arithmetic__div": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "arithmetic__div"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "a6c2f8fd9374f11b46bd22ba896621edf88a20bf3fe33e54d801264d6582a624"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_arithmetic__mixed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "arithmetic__mixed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "583536857cb97b536f8949b012d4363f6419982ab8f47318484a768148627a36"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_arithmetic__mul": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "arithmetic__mul"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "33123c246668c7b154d2d5f8058806173f22396a52c502f4b7502c20f893ab23"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_arithmetic__mul_div_multiple": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "arithmetic__mul_div_multiple"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "a0596a8baf56544f01e545dbfab56baf19e55dfae557d546b8dfbbb46fe89c47"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_arithmetic__nearest_integer_root": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "arithmetic__nearest_integer_root"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "8c507023c8ed1486bb3ef8d95d8984200dcd4f29904ca4b973b61ef53d9f969e"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_arithmetic__simplify_surd": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "arithmetic__simplify_surd"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "12f3b90787552a36b78f8fb8bfd4c30dc3b803a9335b6be043a20ea2d0cb54d7"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_calculus__differentiate": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "calculus__differentiate"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "4115921b5fa08648d632ad67ccc37d3e800ed3243a0d0eadd10468c356085cbe"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_calculus__differentiate_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "calculus__differentiate_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "065951faaf6b1cf424098cbdd806669c147c253ca680ff18a9fa0ea1f2d6c8ff"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_comparison__closest": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "comparison__closest"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "eaf032b732a6384bf983286db2a7afb3d2c396e051b3ca9e8985fb1108a4986c"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_comparison__closest_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "comparison__closest_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "936d7b47f05f06f30d3abd593f8bd0fff18cd2f5115787909c95bbb37774ec2e"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_comparison__kth_biggest": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "comparison__kth_biggest"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "a203c756fa977ab203d2e9cc209f02d3cf99cb35579d65c934d6043b90a31ffb"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_comparison__kth_biggest_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "comparison__kth_biggest_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "615ccdb35c8c1c920e887c20f3f2cfaed16171b32bb82ec0d00ec9fa31a208f5"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_comparison__pair": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "comparison__pair"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "f124a871aacbabe4f7a747bf5cd06e919d96591020d6d3e21b7c063f0d38b129"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_comparison__pair_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "comparison__pair_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "e0002a226027c8ce5a82d0be6ff42442be89ece70c3b71308301e771e2415c22"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_comparison__sort": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "comparison__sort"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "c29a6e0dd5fad1f7cf1172dda9eecb743763e5739f751b9105cd087ad2058367"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_comparison__sort_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "comparison__sort_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "7663dea305f05b8151053aa51f45546c49a9223a2fb8f7391c8c9aeb3c1d4ae9"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_measurement__conversion": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "measurement__conversion"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "4bf36e4d224ea73b8dd8e849d6333c5cd8dbd1f3fece14f94f23bfae06dc1779"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_measurement__time": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "measurement__time"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "6778307bdb83d8a4b9b9efd0aa9f79b73b3ddcc797e632fa42040386640473e7"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__base_conversion": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__base_conversion"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "b2d73e00e5d9b8b11cb0c0e390b210f9649617b4372d359701e192230e27645a"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__div_remainder": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__div_remainder"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "8f24140bbbae1b3db25b443aec404a07ab01b9542edf1189f1255d4bab62794b"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__div_remainder_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__div_remainder_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "da54ea8d2f301493ef6b6652030ee768a4769ee884e20dc900e771707ca5cb06"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__gcd": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__gcd"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "fb823bf52398fab3aa8a304bfe984fbc1d02ed036d8f7559863519150857062d"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__gcd_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__gcd_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "766efcb9d01f6001305612e35a82a61a46b9843882dc2d894ed9e053a54d844c"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__is_factor": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__is_factor"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "074d2dda6ca963ce086259d00e97d0d7f754ec7c2a82381e22b2b0dcf1baca1d"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__is_factor_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__is_factor_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "086dea93f658aa1e1745d3eceb5c12e36764111397def3f5ff36966ae38ed767"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__is_prime": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__is_prime"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "588e243fc3f60d45186b542e0184e9be8b9abdd9a23f9a956574b59809e5f1ed"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__is_prime_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__is_prime_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "ae80884cbc8366237b42f8cc3d8ceb35bf4d7e25006825fa8e1da05666fe2cb7"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__lcm": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__lcm"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "0b099ebaf93615a3117cdbca150e4bf85367e0033455cd369e43efd5633c2d51"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__lcm_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__lcm_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "6093d67fc741ab439ba6f68c2e9282141c099b7453377f51f4deabecf5c993c6"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__list_prime_factors": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__list_prime_factors"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "0cbd4de8847e2bf634398ef7e48ca03f113848588f06be7b4c37d49821b0bcab"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__list_prime_factors_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__list_prime_factors_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "802ba19ac55978d8003d265dc8a846cfe276505ac8f6ff58151af59f84f59c4b"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__place_value": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__place_value"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "95b422c98090ca7051a4374522f13ac7060d7a420469c644ac5b2c178cd24fc7"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__place_value_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__place_value_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "ebe5949138a362c44d7a8f047333993743ba405070353b4cec9e7f033f7fea29"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__round_number": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__round_number"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "031845533c5e92a80a34009f780ab8160d7638de851d94efbc75eb945ed4d8aa"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_numbers__round_number_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "numbers__round_number_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "02aa380ddccabf4e490ff8796cc2a5d038996c657f2723c21e4ee9f58d075628"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_polynomials__add": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "polynomials__add"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "9914637452a5e2624896f014c971f8327ba9a7b3fc73610300144b918f28b430"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_polynomials__coefficient_named": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "polynomials__coefficient_named"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "9d42db0baf7e51c8fa1ffddd8a3b122336f29f9838aa8f4b94f794bb4e609281"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_polynomials__collect": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "polynomials__collect"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "f4e9f2564d1c9ef8eb02b1339e0279a55e5e9db8c2db2ba5981ae8d64dd50b0b"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_polynomials__compose": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "polynomials__compose"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "61ac3cdb3e1ffa9cee60afeb2bde2bfe0c093d228bba4c641c88bbf4835bfa77"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_polynomials__evaluate": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "polynomials__evaluate"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "53bf18a2383f98306531d97050df4ecbf652d27917af08e8b447b3a6ce330bcf"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_polynomials__evaluate_composed": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "polynomials__evaluate_composed"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "0a44d56c72e4690e1ce477d417df1f1608fe8fff1f9685ed9d94bc57eb2785b1"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_polynomials__expand": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "polynomials__expand"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "f3e2d23c7aa7e867ef12e8886b67059de199ad8c62de4cc6d654f74cf227f882"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_polynomials__simplify_power": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "polynomials__simplify_power"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "8dc8e98592f42cfc3963ef46bc414c9d6bf351631ad42545b9c1f535b539185c"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_probability__swr_p_level_set": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "probability__swr_p_level_set"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "4caa5b6ed1263539ccbba3dc35049b5a46e5e5351c00f2b1ff322b891f38aaf9"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "deepmind_math_probability__swr_p_sequence": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/deepmind-math-sample100",
+        "revision": "b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+        "row_index": true,
+        "split": "test",
+        "subset": "probability__swr_p_sequence"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "48951ebe4e81e7c8d4165c9db1373b4fd88b252c29ff39c42500c73c4c389b5a"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.deepmind_math.deepmind_math_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 2048,
+        "stops": [
+          "Problem:",
+          "Answer:",
+          "Question:",
+          "</s>",
+          "<|eot_id|>"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.deepmind_math.deepmind_math_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
     "drcd_bpb": {
       "dataset": {
         "private": false,
@@ -7201,6 +11364,44 @@
       "sample": null,
       "to_doc": "flock.eval.tasks.lambada.lambada_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "lbpp": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/lbpp-decoded",
+        "revision": "8b097b61447f04153fef7fee1cc7fdf96fc2febc",
+        "row_index": false,
+        "split": "test",
+        "subset": "python"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": null,
+      "grade": "flock.eval.tasks.lbpp.lbpp_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": "title"
+      },
+      "sample": null,
+      "samples": 32,
+      "sampling": {
+        "max_new_tokens": 4096,
+        "stops": [
+          "```",
+          "\n\"\"\"",
+          "\nassert",
+          "\n#"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.lbpp.lbpp_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
       "unconditional_context": null
     },
     "mbpp": {
@@ -9583,6 +13784,538 @@
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
+    },
+    "mmlu_pro_biology": {
+      "dataset": {
+        "private": false,
+        "repo": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "row_index": false,
+        "split": "test",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "20",
+          "21",
+          "22",
+          "23",
+          "24"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "validation"
+      },
+      "keep": "flock.eval.tasks.mmlu_pro.in_category(category='biology')",
+      "metrics": null,
+      "primary_metric": "acc_raw",
+      "row_fields": {
+        "meta": [
+          "src"
+        ],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.mmlu_pro.mmlu_pro_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": null
+    },
+    "mmlu_pro_business": {
+      "dataset": {
+        "private": false,
+        "repo": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "row_index": false,
+        "split": "test",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "15",
+          "16",
+          "17",
+          "18",
+          "19"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "validation"
+      },
+      "keep": "flock.eval.tasks.mmlu_pro.in_category(category='business')",
+      "metrics": null,
+      "primary_metric": "acc_raw",
+      "row_fields": {
+        "meta": [
+          "src"
+        ],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.mmlu_pro.mmlu_pro_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": null
+    },
+    "mmlu_pro_chemistry": {
+      "dataset": {
+        "private": false,
+        "repo": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "row_index": false,
+        "split": "test",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "25",
+          "26",
+          "27",
+          "28",
+          "29"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "validation"
+      },
+      "keep": "flock.eval.tasks.mmlu_pro.in_category(category='chemistry')",
+      "metrics": null,
+      "primary_metric": "acc_raw",
+      "row_fields": {
+        "meta": [
+          "src"
+        ],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.mmlu_pro.mmlu_pro_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": null
+    },
+    "mmlu_pro_computer_science": {
+      "dataset": {
+        "private": false,
+        "repo": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "row_index": false,
+        "split": "test",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "30",
+          "31",
+          "32",
+          "33",
+          "34"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "validation"
+      },
+      "keep": "flock.eval.tasks.mmlu_pro.in_category(category='computer science')",
+      "metrics": null,
+      "primary_metric": "acc_raw",
+      "row_fields": {
+        "meta": [
+          "src"
+        ],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.mmlu_pro.mmlu_pro_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": null
+    },
+    "mmlu_pro_economics": {
+      "dataset": {
+        "private": false,
+        "repo": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "row_index": false,
+        "split": "test",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "35",
+          "36",
+          "37",
+          "38",
+          "39"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "validation"
+      },
+      "keep": "flock.eval.tasks.mmlu_pro.in_category(category='economics')",
+      "metrics": null,
+      "primary_metric": "acc_raw",
+      "row_fields": {
+        "meta": [
+          "src"
+        ],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.mmlu_pro.mmlu_pro_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": null
+    },
+    "mmlu_pro_engineering": {
+      "dataset": {
+        "private": false,
+        "repo": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "row_index": false,
+        "split": "test",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "40",
+          "41",
+          "42",
+          "43",
+          "44"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "validation"
+      },
+      "keep": "flock.eval.tasks.mmlu_pro.in_category(category='engineering')",
+      "metrics": null,
+      "primary_metric": "acc_raw",
+      "row_fields": {
+        "meta": [
+          "src"
+        ],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.mmlu_pro.mmlu_pro_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": null
+    },
+    "mmlu_pro_health": {
+      "dataset": {
+        "private": false,
+        "repo": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "row_index": false,
+        "split": "test",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "5",
+          "6",
+          "7",
+          "8",
+          "9"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "validation"
+      },
+      "keep": "flock.eval.tasks.mmlu_pro.in_category(category='health')",
+      "metrics": null,
+      "primary_metric": "acc_raw",
+      "row_fields": {
+        "meta": [
+          "src"
+        ],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.mmlu_pro.mmlu_pro_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": null
+    },
+    "mmlu_pro_history": {
+      "dataset": {
+        "private": false,
+        "repo": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "row_index": false,
+        "split": "test",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "55",
+          "56",
+          "57",
+          "58",
+          "59"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "validation"
+      },
+      "keep": "flock.eval.tasks.mmlu_pro.in_category(category='history')",
+      "metrics": null,
+      "primary_metric": "acc_raw",
+      "row_fields": {
+        "meta": [
+          "src"
+        ],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.mmlu_pro.mmlu_pro_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": null
+    },
+    "mmlu_pro_law": {
+      "dataset": {
+        "private": false,
+        "repo": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "row_index": false,
+        "split": "test",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "65",
+          "66",
+          "67",
+          "68",
+          "69"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "validation"
+      },
+      "keep": "flock.eval.tasks.mmlu_pro.in_category(category='law')",
+      "metrics": null,
+      "primary_metric": "acc_raw",
+      "row_fields": {
+        "meta": [
+          "src"
+        ],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.mmlu_pro.mmlu_pro_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": null
+    },
+    "mmlu_pro_math": {
+      "dataset": {
+        "private": false,
+        "repo": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "row_index": false,
+        "split": "test",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "validation"
+      },
+      "keep": "flock.eval.tasks.mmlu_pro.in_category(category='math')",
+      "metrics": null,
+      "primary_metric": "acc_raw",
+      "row_fields": {
+        "meta": [
+          "src"
+        ],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.mmlu_pro.mmlu_pro_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": null
+    },
+    "mmlu_pro_other": {
+      "dataset": {
+        "private": false,
+        "repo": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "row_index": false,
+        "split": "test",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "50",
+          "51",
+          "52",
+          "53",
+          "54"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "validation"
+      },
+      "keep": "flock.eval.tasks.mmlu_pro.in_category(category='other')",
+      "metrics": null,
+      "primary_metric": "acc_raw",
+      "row_fields": {
+        "meta": [
+          "src"
+        ],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.mmlu_pro.mmlu_pro_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": null
+    },
+    "mmlu_pro_philosophy": {
+      "dataset": {
+        "private": false,
+        "repo": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "row_index": false,
+        "split": "test",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "45",
+          "46",
+          "47",
+          "48",
+          "49"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "validation"
+      },
+      "keep": "flock.eval.tasks.mmlu_pro.in_category(category='philosophy')",
+      "metrics": null,
+      "primary_metric": "acc_raw",
+      "row_fields": {
+        "meta": [
+          "src"
+        ],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.mmlu_pro.mmlu_pro_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": null
+    },
+    "mmlu_pro_physics": {
+      "dataset": {
+        "private": false,
+        "repo": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "row_index": false,
+        "split": "test",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "10",
+          "11",
+          "12",
+          "13",
+          "14"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "validation"
+      },
+      "keep": "flock.eval.tasks.mmlu_pro.in_category(category='physics')",
+      "metrics": null,
+      "primary_metric": "acc_raw",
+      "row_fields": {
+        "meta": [
+          "src"
+        ],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.mmlu_pro.mmlu_pro_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": null
+    },
+    "mmlu_pro_psychology": {
+      "dataset": {
+        "private": false,
+        "repo": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "row_index": false,
+        "split": "test",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "60",
+          "61",
+          "62",
+          "63",
+          "64"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "validation"
+      },
+      "keep": "flock.eval.tasks.mmlu_pro.in_category(category='psychology')",
+      "metrics": null,
+      "primary_metric": "acc_raw",
+      "row_fields": {
+        "meta": [
+          "src"
+        ],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.mmlu_pro.mmlu_pro_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": null
     },
     "mmlu_professional_accounting": {
       "dataset": {
