@@ -425,9 +425,6 @@ class ScoringModel:
         `ValueError`: if `batch_tokens` or `max_length` is less than 1, `max_length` isn't given and the text config has no `max_position_embeddings`, or `add_bos` is set and the tokenizer has no BOS token.
     """
 
-    # How often decoding copies its tokens to the host to see whether every row has ended.
-    STOP_CHECK_STEPS: ClassVar[int] = 32
-
     def __init__(
         self,
         model: PreTrainedModel | FlockCausalLM,
@@ -800,7 +797,7 @@ class ScoringModel:
         """
         Writes one continuation after each context, in order, with the key-value cache.
 
-        Contexts are decoded longest first, each on its own row of a left-padded batch of at most `batch_tokens` tokens (contexts plus `max_new_tokens`), which bounds its key-value cache, under scoring's kernel pin. A context longer than `max_length` less `max_new_tokens` loses tokens from the left, as OLMES's `max_ctx_len`. A row ends at an end-of-sequence token, the tokenizer's or one the model's generation config names, as vLLM and transformers stop, or where a stop appears in its text. The batch ends when every row has ended, which is checked on the host every `STOP_CHECK_STEPS` steps, or after `max_new_tokens`.
+        Contexts are decoded longest first, each on its own row of a left-padded batch of at most `batch_tokens` tokens (contexts plus `max_new_tokens`), which bounds its key-value cache, under scoring's kernel pin. A context longer than `max_length` less `max_new_tokens` loses tokens from the left, as OLMES's `max_ctx_len`. A row ends at an end-of-sequence token, the tokenizer's or one the model's generation config names, as vLLM and transformers stop, or where a stop appears in its text. The batch ends when every row has ended, which is checked on the host every 32 steps, or after `max_new_tokens`.
 
         Sampled decoding draws each row's tokens from uniforms that only its seed decides, one per step, so what a row writes doesn't depend on its batch, its order or the batch size, apart from the rounding of BF16 logits in a padded batch.
 
@@ -962,9 +959,9 @@ class ScoringModel:
             written[:, step] = next_ids
             steps = step + 1
 
-            # One host copy every few steps: the batch ends once each row holds an
+            # One host copy every 32 steps: the batch ends once each row holds an
             # end-of-sequence token or a stop, the test `generate` cuts by.
-            if steps % self.STOP_CHECK_STEPS == 0:
+            if steps % 32 == 0:
                 for row, tokens in enumerate(written[:, :steps].tolist()):
                     if not ended[row]:
                         text = self.decode(tokens)
