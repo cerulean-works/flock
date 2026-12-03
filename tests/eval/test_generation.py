@@ -15,6 +15,7 @@ from flock.eval.requests import Generation, Sampling
 from flock.eval.results import read_results
 from flock.eval.run import EvalConfig, evaluate, prepare_task, score_prepared, score_task
 from flock.eval.tasks import TASKS, GenerativeTask
+from flock.eval.tasks.gsm8k import GSM8K, gsm8k_answer, gsm8k_doc, gsm8k_generation_doc
 
 from . import toy
 
@@ -291,6 +292,48 @@ def test_the_task_hash_covers_the_sampling_and_the_samples_but_not_the_grader() 
     # A doc's id keys its samples' draws, so renumbering a doc changes the hash.
     renumbered = [dataclasses.replace(docs[0], id="other"), *docs[1:]]
     assert TOY_GENERATIVE.requests(renumbered, shots).hash != base
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("So the answer is 18.", "18"),
+        ("She pays $1,234,567 in all. So the answer is 1,234,567.", "1234567"),
+        ("It falls to -3 degrees. So the answer is -3.", "-3"),
+        # A plus sign reads as OLMES reads it: dropped before an integer, kept before a decimal.
+        ("It rose by +3.", "3"),
+        ("It rose by +2.5", "+2.5"),
+        ("The ratio is 0.25, or 2.50 dollars.", "2.50"),
+        ("He had 5 apples and gave away .5 of one", ".5"),
+        ("No number here.", "no number here"),
+        ("", ""),
+    ],
+)
+def test_gsm8k_reads_the_last_number_with_its_sign(text: str, expected: str) -> None:
+    assert gsm8k_answer(text) == expected
+
+
+def test_gsm8k_generation_doc_keeps_the_prompt_and_examples_and_reads_the_answer() -> None:
+    row = {"index": 7, "question": "What is 2 - 5?", "answer": "2 - 5 = -3\n#### -3"}
+
+    doc = gsm8k_generation_doc(row)
+
+    assert doc.choices[0].context == gsm8k_doc(row).choices[0].context
+    assert doc.choices[0].continuation == "-3"
+    assert doc.example_text == gsm8k_doc(row).example_text
+    assert GSM8K.requests([doc], []).requests[0].context == "Question: What is 2 - 5?\nAnswer:"
+
+
+def test_gsm8k_is_registered_with_olmo3_base_main_settings() -> None:
+    assert TASKS["gsm8k"] is GSM8K
+    assert GSM8K.sampling == Sampling(
+        max_new_tokens=512,
+        stops=("Question:", "</s>", "<|im_end|>", "\n\n"),
+        temperature=0.6,
+        top_p=0.6,
+    )
+    assert GSM8K.samples == 8
+    assert GSM8K.reported_metrics == ("pass_at_1", "pass_at_1_stderr")
 
 
 def olmes_pass_at_k(n: int, c: int, k: int) -> float:

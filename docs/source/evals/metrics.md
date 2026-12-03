@@ -27,7 +27,7 @@ A [`~eval.tasks.GenerativeTask`] decodes each doc's prompt several times and gra
 | `pass_at_1` | the mean over docs of each doc's share of right samples, the unbiased pass@1 estimate (Chen et al. 2021), as OLMES's `PassAtK` |
 | `pass_at_1_stderr` | the standard error of that mean over docs: the docs' sample standard deviation over the square root of their count. It holds both the sampling noise in each doc's share, which more samples per doc shrink, and the docs' real differences, which they don't |
 
-The standard error describes one model's score. Two models scored on the same docs are better compared doc by doc: take each doc's difference in `pass_at_1` from the predictions files, and its mean's standard error. That is smaller than the root of the two standard errors' squares summed whenever the models find the same docs hard.
+The standard error describes one model's score. Two models scored on the same docs are better compared doc by doc: take each doc's difference in `pass_at_1` from the predictions files, and its mean's standard error. That is smaller than the root of the two standard errors' squares summed whenever the models find the same docs hard. Small models score near zero on GSM8K, so compare them on `gsm8k_bpb` instead.
 
 Sampling is reproducible on one machine. Each sample's random draws come from a seed made of the task's name and sampling settings, the doc's id and prompt, and the sample's index, so they don't depend on the batch, its order, the batch size or the other docs scored: a run with `--limit` writes the full run's samples for its docs. Across GPUs or batch sizes, BF16 logits round differently, and a continuation can change at a near-tie.
 

@@ -6502,6 +6502,50 @@
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
+    "gsm8k": {
+      "answer": "flock.eval.tasks.gsm8k.gsm8k_answer",
+      "dataset": {
+        "private": false,
+        "repo": "openai/gsm8k",
+        "revision": "740312add88f781978c0658806c59bc2815b9866",
+        "row_index": true,
+        "split": "test",
+        "subset": "main"
+      },
+      "description": "",
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 8,
+          "sha256": "0d4170ee0859cc421c184e8e505384ee9075fc6b7102b8b07421106b06c3f1c8"
+        },
+        "split": null
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "samples": 8,
+      "sampling": {
+        "max_new_tokens": 512,
+        "stops": [
+          "Question:",
+          "</s>",
+          "<|im_end|>",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.gsm8k.gsm8k_generation_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
     "gsm8k_bpb": {
       "dataset": {
         "private": false,
