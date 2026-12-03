@@ -85,6 +85,16 @@ def test_mix_reads_pinned_versions_and_live_rows(tmp_path: Path) -> None:
     assert read(3) == ["v1-1", "v2-0"]  # Version 3 deleted a row: indices cover live rows only.
 
 
+def test_mix_reads_the_version_a_tag_named_when_opened(tmp_path: Path) -> None:
+    uri = str(tmp_path / "text")
+    lance.write_dataset(pa.table({"text": ["v1-0", "v1-1"]}), uri)
+    lance.write_dataset(pa.table({"text": ["v2-0", "v2-1"]}), uri, mode="overwrite")
+    lance.dataset(uri).tags.create("clean", 1)
+    mix = open_mix(MixConfig(sources=(MixSource(dataset=DatasetConfig(uri=uri, version="clean")),)))
+    lance.dataset(uri).tags.update("clean", 2)
+    assert mix.__getitems__([0, 1]) == [{"text": "v1-0"}, {"text": "v1-1"}]
+
+
 def test_mix_survives_pickling_for_spawned_workers(tmp_path: Path) -> None:
     lance.write_dataset(pa.table({"text": ["a", "b"]}), tmp_path / "text")
     source = MixSource(dataset=DatasetConfig(uri=str(tmp_path / "text"), version=1), passes=2)
@@ -289,6 +299,20 @@ def test_pass_remainders_rotate_over_streams(
     assert Counter(rows) == {"x0": 100, "x1": 100, "x2": 100}
 
 
+def test_remainders_rotate_over_sources_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sources = tuple(
+        MixSource(dataset=DatasetConfig(uri=write(tmp_path / f"s{k}", [f"s{k}"]), version=1))
+        for k in range(4)
+    )
+    mix = open_stream(MixStreamConfig(sources=sources, column="body"))
+    # Each one-row source gives its row to a different one of the four streams.
+    assert mix.steps(batch_size=1, world_size=1, workers=4) == 4
+    rows = [text for batch in rank_batches(mix, monkeypatch, workers=4) for text in batch]
+    assert sorted(rows) == ["s0", "s1", "s2", "s3"]
+
+
 def test_seed_fixes_the_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     mix = two_source_stream(tmp_path)
     first = rank_batches(mix, monkeypatch, workers=2, batch_size=3, seed=1)
@@ -421,6 +445,10 @@ def test_stream_trainer_resumes_mid_stream_and_keeps_its_loader_settings(
     trainer.dataloader_num_workers = 2
     trainer.mix = MixStream(replace(mix.config, block_rows=8), mix.sources)
     with pytest.raises(ValueError, match="block rows"):
+        load()
+    # Another column of the same rows keeps every count, but not the recipe.
+    trainer.mix = MixStream(mix.config, [replace(mix.sources[0], column="other")])
+    with pytest.raises(ValueError, match="recipe"):
         load()
 
 

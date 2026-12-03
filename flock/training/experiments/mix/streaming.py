@@ -1,4 +1,5 @@
 import logging
+from bisect import bisect_right
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -83,16 +84,19 @@ class MixStream:
     def stream_rows(self, stream: int, streams: int) -> list[int]:
         """Rows one stream reads from each source: its slice of every pass."""
         rows = []
+        offset = 0
         for source in self.sources:
-            # Pass p gives this stream slice (stream + p) % streams, so the slices one row
-            # longer than others rotate over the streams instead of piling onto the first.
-            slots = [(stream + pass_) % streams for pass_ in range(source.passes)]
+            # Pass p of a source gives this stream slice (stream + offset + p) % streams, where
+            # `offset` counts the passes of earlier sources, so the slices one row longer than
+            # others rotate over the streams instead of piling onto the same ones.
+            slots = [(stream + offset + pass_) % streams for pass_ in range(source.passes)]
             rows.append(
                 sum(
                     (slot + 1) * source.rows // streams - slot * source.rows // streams
                     for slot in slots
                 )
             )
+            offset += source.passes
         return rows
 
     def steps(self, batch_size: int, world_size: int, workers: int) -> int:
@@ -215,9 +219,11 @@ class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
             return [rows * covered // total for rows in source_rows]
 
         start_row = first * self.batch_size
-        block = 0
-        while sum(ends(block)) <= start_row:
-            block += 1
+        # Blocks end in increasing order, so the first one ending past `start_row` is found
+        # by bisection.
+        block = bisect_right(
+            range(-(-total // block_rows)), start_row, key=lambda block: sum(ends(block))
+        )
         readers = [
             self._read_source(handle, index, stream, streams, start=ends(block - 1)[index])
             for index, handle in enumerate(handles)
@@ -259,8 +265,9 @@ class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
     ) -> Iterator[str]:
         """Yield one source's texts for a stream from row `start` of its slice, pass by pass."""
         source = self.mix.sources[index]
+        offset = sum(earlier.passes for earlier in self.mix.sources[:index])
         for pass_ in range(source.passes):
-            slot = (stream + pass_) % streams
+            slot = (stream + offset + pass_) % streams
             low, high = slot * source.rows // streams, (slot + 1) * source.rows // streams
             if start >= high - low:
                 start -= high - low

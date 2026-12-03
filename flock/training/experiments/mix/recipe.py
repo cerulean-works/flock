@@ -112,8 +112,11 @@ def open_mix(config: MixConfig) -> MixDataset:
     if any(s.dataset.uri.startswith(("s3://", "s3a://", "s3n://")) for s in config.sources):
         # Spawned workers inherit the native credential-process configuration.
         s3.get_process(org="cerulean-labs", read_only=True)
-    opened = [
-        SafeLanceDataset(uri=s.dataset.uri, dataset_options={"version": s.dataset.version})
-        for s in config.sources
-    ]
+    opened = []
+    for source in config.sources:
+        # The number, not a tag, so workers read the rows this process counted.
+        version = lance.dataset(source.dataset.uri, version=source.dataset.version).version
+        opened.append(
+            SafeLanceDataset(uri=source.dataset.uri, dataset_options={"version": version})
+        )
     return MixDataset(config, opened)
