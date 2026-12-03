@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from lance.torch.data import SafeLanceDataset
     from transformers import PretrainedConfig, PreTrainedModel, TokenizersBackend
 
-    from flock.training.core.data_utils import Batch
+    from flock.training.core.datasets.utils import Batch
 
 SIZES: dict[str, Any] = {
     "vocab_size": 32,
@@ -231,6 +231,7 @@ class Run:
     """Stands in for a wandb run."""
 
     entity, project, id = "flock", "pretrain", "run123"
+    step = 0  # wandb's `_step` of the next log
 
     def define_metric(self, *args: Any, **kwargs: Any) -> None:
         pass
@@ -256,6 +257,8 @@ def make_trainer(
                 "run_name": "hf-test",
                 "input_column": "text",
                 "batch_size": 2,
+                # The test models attend with SDPA, which can't keep packed documents apart.
+                "pack_sequences": False,
                 "optimizer_config": AdamWConfig(lr=0.01, betas=(0.8, 0.9)),
                 "lr_scheduler_config": LRSchedulerConfig(
                     schedule=[

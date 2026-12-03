@@ -61,6 +61,9 @@ def test_positive_config_fields(config_values: dict[str, Any], field: str, value
         ("max_norm", -1),
         ("max_norm", float("inf")),
         ("max_norm", float("nan")),
+        ("z_loss_weight", -1),
+        ("z_loss_weight", float("inf")),
+        ("z_loss_weight", float("nan")),
     ],
 )
 def test_nonnegative_finite_config_fields(
@@ -89,6 +92,7 @@ def test_config_accepts_boundaries_and_disabled_intervals(config_values: dict[st
             "dataloader_num_workers": 0,
             "dataloader_prefetch_factor": None,
             "max_norm": 0,
+            "z_loss_weight": 0,
             "logging_steps": 1,
         }
     )
@@ -113,3 +117,8 @@ def test_config_accepts_registered_validation_tasks(config_values: dict[str, Any
 def test_config_rejects_unknown_validation_tasks(config_values: dict[str, Any]) -> None:
     with pytest.raises(ValidationError, match="Invalid validation task"):
         TrainerConfig(**config_values, validation_tasks=["nonexistent-validation-task"])
+
+
+def test_config_rejects_generative_validation_tasks(config_values: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError, match="Generative tasks can't be validated"):
+        TrainerConfig(**config_values, validation_tasks=["gsm8k"])

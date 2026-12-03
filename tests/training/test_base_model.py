@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from flock.training.core.data_utils import Batch
+from flock.training.core.datasets.utils import Batch
 from flock.training.core.models import BaseModel
 
 
