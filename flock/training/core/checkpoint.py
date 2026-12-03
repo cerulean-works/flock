@@ -27,7 +27,7 @@ class CheckpointManager:
 
     Args:
         output_dir (`str` or `Path`): Local checkpoint root, created if absent.
-        save_to_hub_repo (`str`, *optional*): Hub destination `org/model`.
+        save_to_hub_repo (`str`, *optional*): Hub model, `org/path` or `project:path`.
         save_total_limit (`int`, *optional*): Positive local retention limit.
         overwrite_output_dir (`bool`, *optional*, defaults to `False`): Allow replacement.
         run (`wandb.Run` or `str`, *optional*): Tracking run or `entity/project/id`.

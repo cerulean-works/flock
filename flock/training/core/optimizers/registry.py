@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from functools import partial
 from typing import Any, ClassVar, Protocol
 
@@ -12,9 +12,14 @@ type OptimizerConfig = AdamWConfig | MuonConfig
 
 
 class OptimizerFactory[ConfigT: OptimizerConfig](Protocol):
-    """Construct an optimizer from its config and parameters on their final device."""
+    """Construct an optimizer from its config and parameters on their final device.
 
-    def __call__(self, config: ConfigT, params: Iterable[Tensor]) -> Optimizer: ...
+    `embeddings` lists the embedding weights among `params`, for configs that treat them apart.
+    """
+
+    def __call__(
+        self, config: ConfigT, params: Iterable[Tensor], *, embeddings: Collection[Tensor] = ()
+    ) -> Optimizer: ...
 
 
 class OptimizerInterface:
