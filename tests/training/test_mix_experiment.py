@@ -389,6 +389,28 @@ def test_every_stream_reads_a_stretch_of_every_fragment(
         assert len(rows) == 20  # Half of each fragment: five rows of each of the four.
 
 
+def test_a_failed_read_resumes_from_the_row_it_reached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mix = two_source_stream(tmp_path)
+    expected = rank_batches(mix, monkeypatch, workers=2)
+    read = lance.fragment.LanceFragment.to_batches
+    failures = iter(range(3))
+
+    def flaky(fragment, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+        batches = read(fragment, *args, **kwargs)
+        if next(failures, None) is None:
+            yield from batches
+            return
+        # Serve one row, then drop the connection.
+        yield next(iter(batches)).slice(0, 1)
+        raise OSError("connection reset")
+
+    monkeypatch.setattr(lance.fragment.LanceFragment, "to_batches", flaky)
+    monkeypatch.setattr(streaming.time, "sleep", lambda seconds: None)
+    assert rank_batches(mix, monkeypatch, workers=2) == expected
+
+
 def test_seed_fixes_the_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     mix = two_source_stream(tmp_path)
     first = rank_batches(mix, monkeypatch, workers=2, batch_size=3, seed=1)

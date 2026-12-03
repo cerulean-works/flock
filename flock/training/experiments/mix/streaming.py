@@ -1,4 +1,5 @@
 import logging
+import time
 from bisect import bisect_right
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -353,15 +354,28 @@ class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
                 fragment = handle.get_fragment(int(source.fragment_ids[fragment_index]))
                 if fragment is None:
                     raise RuntimeError(f"{source.uri} has lost a planned fragment")
-                # Small batches and readahead: a worker holds every lane of every source open.
-                for batch in fragment.to_batches(
-                    columns=[source.column],
-                    offset=int(firsts[fragment_index]) + position - stretch_start,
-                    limit=limit,
-                    batch_size=1024,
-                    batch_readahead=2,
-                ):
-                    yield from batch.column(0).to_pylist()
+                # Object storage drops requests now and then, so a failed read is retried from
+                # the row it reached, waiting 1, 2, 4 ... 60 s, about six minutes in all.
+                done = 0
+                for attempt in range(12):
+                    try:
+                        # Small batches and readahead: a worker holds every lane of every source.
+                        for batch in fragment.to_batches(
+                            columns=[source.column],
+                            offset=int(firsts[fragment_index]) + position - stretch_start + done,
+                            limit=limit - done,
+                            batch_size=1024,
+                            batch_readahead=2,
+                        ):
+                            texts = batch.column(0).to_pylist()
+                            done += len(texts)
+                            yield from texts
+                        break
+                    except (OSError, ValueError) as error:
+                        if attempt == 11:
+                            raise
+                        logger.warning("Retrying a read of %s: %s", source.uri, error)
+                        time.sleep(min(2**attempt, 60))
                 position += limit
 
 
