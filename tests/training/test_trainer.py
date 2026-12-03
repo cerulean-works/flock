@@ -9,13 +9,14 @@ import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Never, cast
+from typing import TYPE_CHECKING, Never, Self, cast
 
 import lance
 import pyarrow as pa
 import pytest
 import torch
 import torch._functorch.config as functorch_config
+import wandb
 from lance.torch.data import SafeLanceDataset
 from pydantic import ValidationError
 from tokenizers.models import WordLevel
@@ -36,9 +37,8 @@ from flock.eval.tasks.perplexity import _docs_by_domain
 from flock.eval.tasks.suite import Suite
 from flock.hub.models import upload as hub_upload
 from flock.hub.models.files import write_training_state
-from flock.training import TokenChunkDataset
 from flock.training.core import trainer as trainer_module
-from flock.training.core.data_utils import LanceBatchCollator
+from flock.training.core.datasets.collators import LanceBatchCollator
 from flock.training.core.distributed import DistributedRuntime
 from flock.training.core.lr_scheduler import LRSchedulerConfig, LRScheduleSegment, StepLRScheduler
 from flock.training.core.models import BaseModel
@@ -60,7 +60,7 @@ if TYPE_CHECKING:
     from flock.eval.tasks import Task
     from flock.hub.models._common import ModelVersion, Ref
     from flock.hub.models.upload import PendingUpload
-    from flock.training.core.data_utils import Batch
+    from flock.training.core.datasets.utils import Batch
     from flock.training.core.models.olmo2 import Olmo2Config
 
 
@@ -82,6 +82,10 @@ class RecordingRun:
     entity: str = "flock"
     project: str = "pretrain"
     id: str = "run123"
+    # The row a `resume_from` rewind continues at.
+    start: int = 0
+    # Keyword arguments of each `wandb.init` call that returned this run.
+    inits: list = field(default_factory=list)
     definitions: list = field(default_factory=list)
     metrics: list = field(default_factory=list)
     perf: list = field(default_factory=list)
@@ -90,7 +94,15 @@ class RecordingRun:
     @property
     def step(self) -> int:
         # wandb's `_step` of the next log: one per logged row.
-        return len(self.metrics)
+        return self.start + len(self.metrics)
+
+    def init(self, **kwargs: Any) -> Self:
+        """Stand in for `wandb.init`, which returns this run, rewound as `resume_from` asks."""
+        self.inits.append(kwargs)
+        if moment := kwargs.get("resume_from"):
+            self.id, _, step = moment.partition("?_step=")
+            self.start = int(step) + 1
+        return self
 
     def define_metric(self, *args: Any, **kwargs: Any) -> None:
         self.definitions.append((args, kwargs))
@@ -99,6 +111,11 @@ class RecordingRun:
         # Timings differ between otherwise identical runs, so `perf/` keys are kept apart.
         self.metrics.append({k: v for k, v in metrics.items() if not k.startswith("perf/")})
         self.perf.append({k: v for k, v in metrics.items() if k.startswith("perf/")})
+
+
+def resumes(init: dict[str, Any]) -> dict[str, Any]:
+    """The arguments of a `wandb.init` call that pick a run to continue."""
+    return {k: v for k, v in init.items() if k in ("id", "resume", "resume_from")}
 
 
 type TrainerBundle = tuple[Trainer, RecordingRun, list[dict[str, Any]]]
@@ -116,7 +133,7 @@ def trainer_factory(
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
 
     def make(
-        dataset: list[dict[str, str]] | SafeLanceDataset | TokenChunkDataset | None = None,
+        dataset: list[dict[str, str]] | SafeLanceDataset | None = None,
         logging_steps: int = 1,
         num_workers: int = 1,
         prefetch_factor: int | None = 1,
@@ -124,7 +141,7 @@ def trainer_factory(
     ) -> TrainerBundle:
         run = RecordingRun()
         module_logs = []
-        monkeypatch.setattr("flock.training.core.trainer.wandb.init", lambda **kwargs: run)
+        monkeypatch.setattr("flock.training.core.trainer.wandb.init", run.init)
         # Keep this separate from run.log: routing the tail window through the global
         # W&B run is a regression, rather than something the fake should conceal.
         monkeypatch.setattr("flock.training.core.trainer.wandb.log", module_logs.append)
@@ -142,6 +159,8 @@ def trainer_factory(
                     "run_name": "test-run",
                     "input_column": "text",
                     "batch_size": 2,
+                    # The test models attend with SDPA, which can't keep packed documents apart.
+                    "pack_sequences": False,
                     "optimizer_config": AdamWConfig(lr=0.01, betas=(0.8, 0.9)),
                     "lr_scheduler_config": LRSchedulerConfig(
                         schedule=[
@@ -181,12 +200,59 @@ def test_trainer_initializes_schedule_and_metric_step(
     assert trainer.device == torch.device("cpu")
     assert trainer.total_steps == 3  # Five rows include a final partial batch.
     assert trainer.lr_scheduler.total_steps == 3
+    # The run starts with training, so a resume can continue the checkpoint's run.
+    assert trainer.run is None
+    trainer.train()
+    assert [resumes(init) for init in run.inits] == [{}]
     assert run.definitions == [
         (("global_step",), {}),
         (("train/*",), {"step_metric": "global_step"}),
         (("perf/*",), {"step_metric": "global_step"}),
         (("eval/*",), {"step_metric": "global_step"}),
     ]
+
+
+def test_resume_continues_the_checkpoints_wandb_run(trainer_factory: TrainerFactory) -> None:
+    interrupted, first_run, _ = trainer_factory(max_steps=2, save_steps=1)
+    first_run.id = "crashed-run"
+    interrupted.train()
+    assert interrupted.checkpoint_manager.run is first_run
+
+    # The run logged a row at both updates before the latest checkpoint.
+    resumed, second_run, _ = trainer_factory(max_steps=2, save_steps=1)
+    resumed.train(resume_from_checkpoint=True)
+    assert [resumes(init) for init in second_run.inits] == [{"resume_from": "crashed-run?_step=1"}]
+
+
+def test_resume_starts_a_new_run_when_the_old_one_cannot_be_rewound(
+    trainer_factory: TrainerFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    interrupted, _, _ = trainer_factory(max_steps=1, save_steps=1)
+    interrupted.train()
+
+    resumed, run, _ = trainer_factory(max_steps=1, save_steps=1)
+
+    def init(**kwargs: Any) -> RecordingRun:
+        run.inits.append(kwargs)
+        if "resume_from" in kwargs:
+            raise wandb.errors.CommError("failed to rewind run: run not found")
+        return run
+
+    monkeypatch.setattr("flock.training.core.trainer.wandb.init", init)
+    resumed.train(resume_from_checkpoint=True)
+    assert [resumes(init) for init in run.inits] == [{"resume_from": "run123?_step=0"}, {}]
+    assert resumed.run is run
+
+
+def test_checkpoints_without_a_wandb_run_start_a_new_one(trainer_factory: TrainerFactory) -> None:
+    trainer, _, _ = trainer_factory(max_steps=1, save_steps=1)
+    trainer.train()
+    # Checkpoints saved before run ids were recorded have no such file.
+    (trainer.output_dir / "checkpoint-1/training_state/wandb_run_id.safetensors").unlink()
+
+    resumed, run, _ = trainer_factory(max_steps=1, save_steps=1)
+    resumed.train(resume_from_checkpoint=True)
+    assert [resumes(init) for init in run.inits] == [{}]
 
 
 def test_training_logs_throughput(trainer_factory: TrainerFactory) -> None:
@@ -411,7 +477,8 @@ def test_evaluation_scores_real_tasks_and_logs_at_training_step(
     for parameter in trainer.model.parameters():
         parameter.grad = torch.full_like(parameter, 0.125)
     weights = copy.deepcopy(trainer.model.state_dict())
-    state = copy.deepcopy(trainer.state_dict())
+    # Evaluating opens the run, which a later checkpoint records.
+    state = copy.deepcopy(trainer.state_dict()) | {"wandb_run_id": run.id, "wandb_run_step": 1}
     calls = []
     score_prepared = trainer_module.score_prepared
 
@@ -506,7 +573,11 @@ def test_validation_preserves_training_updates(
         reference_run.metrics
     )
     assert_nested_equal(trainer.model.state_dict(), reference.model.state_dict())
-    assert_nested_equal(trainer.state_dict(), expected_state)
+    # Evaluation logs rows of its own, which a resume rewinds to as well.
+    state = trainer.state_dict()
+    assert state.pop("wandb_run_step") == len(run.metrics)
+    expected_state.pop("wandb_run_step")
+    assert_nested_equal(state, expected_state)
 
 
 def test_unexpected_validation_error_is_not_silenced(
@@ -1208,6 +1279,7 @@ def test_checkpoint_upload_uses_complete_local_folder(
         return pending
 
     monkeypatch.setattr("flock.training.core.checkpoint.save_to_hub", upload)
+    trainer._init_wandb_tracker()  # Training would have started the run.
     save_checkpoint(trainer)
     trainer.checkpoint_manager.finish_checkpoint_uploads()
     assert uploads == [
@@ -2211,6 +2283,7 @@ def test_loss_and_gradients_match_cross_entropy_over_valid_targets(dtype: torch.
     trainer = object.__new__(Trainer)
     trainer.runtime = DistributedRuntime(0, 0, 1, torch.device("cpu"))
     trainer.torch_compile = False
+    trainer.z_loss_weight = 0.0
     loss, losses, count = trainer._calc_batch_loss(logits, labels)
     expected = F.cross_entropy(reference.float()[valid], labels[valid])
     assert count.item() == 4
@@ -2226,12 +2299,40 @@ def test_loss_and_gradients_match_cross_entropy_over_valid_targets(dtype: torch.
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+def test_z_loss_adds_weighted_squared_log_normalizer_over_valid_targets(
+    dtype: torch.dtype,
+) -> None:
+    logits = torch.linspace(-2, 6, 30, dtype=dtype).reshape(2, 3, 5).requires_grad_()
+    reference = logits.detach().clone().requires_grad_()
+    labels = torch.tensor([[1, 2, -100], [-100, 4, 0]])
+    valid = labels != -100
+    trainer = object.__new__(Trainer)
+    trainer.runtime = DistributedRuntime(0, 0, 1, torch.device("cpu"))
+    trainer.torch_compile = False
+    trainer.z_loss_weight = 0.1
+    loss, losses, count = trainer._calc_batch_loss(logits, labels)
+    valid_logits = reference.float()[valid]
+    cross_entropy = F.cross_entropy(valid_logits, labels[valid])
+    expected = cross_entropy + 0.1 * valid_logits.logsumexp(-1).square().mean()
+    assert count.item() == 4
+    torch.testing.assert_close(loss, expected)
+    # Logged losses stay comparable across runs with and without z-loss.
+    torch.testing.assert_close(losses, cross_entropy.detach())
+    loss.backward()
+    expected.backward()
+    torch.testing.assert_close(logits.grad, reference.grad)
+    assert logits.grad is not None
+    assert torch.equal(logits.grad[~valid], torch.zeros_like(logits.grad[~valid]))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
 def test_all_ignored_targets_do_not_produce_nan_loss(dtype: torch.dtype) -> None:
     logits = torch.linspace(-2, 2, 30, dtype=dtype).reshape(2, 3, 5).requires_grad_()
     labels = torch.full((2, 3), -100, dtype=torch.long)
     trainer = object.__new__(Trainer)
     trainer.runtime = DistributedRuntime(0, 0, 1, torch.device("cpu"))
     trainer.torch_compile = False
+    trainer.z_loss_weight = 0.0
     loss, losses, count = trainer._calc_batch_loss(logits, labels)
     assert count.item() == 0
     assert torch.isfinite(loss), (
@@ -2246,9 +2347,10 @@ def test_all_ignored_targets_do_not_produce_nan_loss(dtype: torch.dtype) -> None
     torch.testing.assert_close(logits.grad, torch.zeros_like(logits), atol=0, rtol=0)
 
 
+@pytest.mark.parametrize("z_loss_weight", [0.0, 1e-4], ids=["ce", "z_loss"])
 @pytest.mark.parametrize("compiled_loss", [False, True])
 def test_dummy_batch_has_zero_loss_tokens_and_model_gradients(
-    config: Olmo2Config, tokenizer: TokenizersBackend, compiled_loss: bool
+    config: Olmo2Config, tokenizer: TokenizersBackend, compiled_loss: bool, z_loss_weight: float
 ) -> None:
     batch = LanceBatchCollator(tokenizer, "text").collate_fn([])
     assert batch["input_ids"].tolist() == [[tokenizer.pad_token_id]]
@@ -2260,6 +2362,7 @@ def test_dummy_batch_has_zero_loss_tokens_and_model_gradients(
     trainer = object.__new__(Trainer)
     trainer.runtime = DistributedRuntime(0, 0, 1, torch.device("cpu"))
     trainer.torch_compile = False
+    trainer.z_loss_weight = z_loss_weight
     calc_loss = trainer._calc_batch_loss
     if compiled_loss:
         # Full-graph capture rejects graph breaks in the dummy loss path.
@@ -2314,8 +2417,9 @@ def reference_epoch(
     batches: list[dict[str, torch.Tensor]],
     max_norm: float,
     model_dtype: torch.dtype,
+    z_loss_weight: float,
 ) -> list[tuple[float, float, float]]:
-    """Independent three-update loop: explicit LR values and gradient clipping math."""
+    """Independent three-update loop: explicit LR values, z-loss and gradient clipping math."""
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.01, betas=(0.8, 0.9))
     records = []
     for batch, factor in zip(batches, [1.0, 0.775, 0.325], strict=True):
@@ -2324,8 +2428,12 @@ def reference_epoch(
         # Match the trainer's forward precision, keeping loss and master weights in FP32.
         with torch.autocast("cpu", dtype=model_dtype):
             logits = model(batch)
-        loss = F.cross_entropy(logits.float()[valid], batch["labels"][valid])
-        loss.backward()
+        # Sum, then divide, in the trainer's order: a different order shifts BF16 gradients
+        # by an ulp, which Adam amplifies. The z-loss unit test checks the formula itself.
+        flat, targets, count = logits.float().flatten(0, 1), batch["labels"].flatten(), valid.sum()
+        loss = F.cross_entropy(flat, targets, ignore_index=-100, reduction="sum") / count
+        z_loss = torch.where(targets != -100, flat.logsumexp(-1).square(), 0).sum() / count
+        (loss + z_loss_weight * z_loss).backward()
         grads = []
         for parameter in model.parameters():
             assert parameter.grad is not None
@@ -2353,7 +2461,9 @@ def test_training_updates_and_token_weighted_logging(
     loader = DataLoader(trainer.dataset, batch_size=2, collate_fn=collator.collate_fn)
     batches = list(loader)
     reference = copy.deepcopy(trainer.model)
-    records = reference_epoch(reference, batches, trainer.max_norm, trainer.model_dtype)
+    records = reference_epoch(
+        reference, batches, trainer.max_norm, trainer.model_dtype, trainer.z_loss_weight
+    )
     trainer.model.eval()
     monkeypatch.setattr(trainer, "_get_training_dataloader", lambda: loader)
     trainer.train()
@@ -2578,169 +2688,3 @@ def test_checkpoint_manager_preserves_step_listing_and_selects_by_save_time(
         "checkpoint-2",
     ]
     assert trainer.checkpoint_manager.latest_checkpoint() == trainer.output_dir / "checkpoint-1"
-
-
-def test_chunk_training_resumes_weights_targets_and_sampler(
-    trainer_factory: TrainerFactory,
-    tokenizer: TokenizersBackend,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source = tmp_path / "chunk-source.lance"
-    texts = ["a b c d " * 6, "b c d " * 5, "a b"]
-    lance.write_dataset(pa.table({"text": texts}), str(source))
-    chunks = TokenChunkDataset.prepare(
-        dataset=SafeLanceDataset(str(source), dataset_options={"version": 1}),
-        tokenizer=tokenizer,
-        input_column="text",
-        cache_dir=tmp_path / "tokens",
-        chunk_length=4,
-    )
-    reference, _, _ = trainer_factory(
-        dataset=chunks,
-        batch_size=8,
-        num_workers=0,
-        prefetch_factor=None,
-        output_dir=str(tmp_path / "reference"),
-    )
-    reference.train()
-    assert reference.total_steps == math.ceil(len(chunks) / 8)
-    assert int(reference.state.total_tokens) == sum(
-        len(ids) - 1 for ids in tokenizer(texts, truncation=False)["input_ids"]
-    )
-    interrupted, _, _ = trainer_factory(
-        dataset=chunks,
-        batch_size=8,
-        num_workers=0,
-        prefetch_factor=None,
-        output_dir=str(tmp_path / "interrupted"),
-        save_steps=1,
-    )
-    save = interrupted.checkpoint_manager.save_model
-
-    def save_and_interrupt(*args: Any, **kwargs: Any) -> None:
-        save(*args, **kwargs)
-        if int(interrupted.state.step) == 1:
-            raise KeyboardInterrupt("completed first chunk batch")
-
-    monkeypatch.setattr(interrupted.checkpoint_manager, "save_model", save_and_interrupt)
-    with pytest.raises(KeyboardInterrupt):
-        interrupted.train()
-    resumed, _, _ = trainer_factory(
-        dataset=TokenChunkDataset(cache_dir=tmp_path / "tokens", chunk_length=4),
-        batch_size=8,
-        num_workers=0,
-        prefetch_factor=None,
-        output_dir=str(interrupted.output_dir),
-    )
-    resumed.train(resume_from_checkpoint=True)
-    assert_nested_equal(resumed.model.state_dict(), reference.model.state_dict())
-    assert_nested_equal(resumed.state_dict(), reference.state_dict())
-    # Length alone cannot detect a changed context when both runs have the same batches.
-    changed, _, _ = trainer_factory(
-        dataset=TokenChunkDataset(cache_dir=tmp_path / "tokens", chunk_length=5),
-        batch_size=8,
-        num_workers=0,
-        prefetch_factor=None,
-        output_dir=str(tmp_path / "changed"),
-    )
-    with pytest.raises(ValueError, match="data"):
-        changed.validate_state_dict(resumed.state_dict())
-
-
-def test_chunk_cache_rejects_changed_special_token_policy(
-    trainer_factory: TrainerFactory,
-    tokenizer: TokenizersBackend,
-    tmp_path: Path,
-) -> None:
-    source = tmp_path / "special-source.lance"
-    lance.write_dataset(pa.table({"text": ["a [EOS]"]}), str(source))
-    chunks = TokenChunkDataset.prepare(
-        dataset=SafeLanceDataset(str(source), dataset_options={"version": 1}),
-        tokenizer=tokenizer,
-        input_column="text",
-        cache_dir=tmp_path / "original",
-        chunk_length=8,
-    )
-    reference, _, _ = trainer_factory(dataset=chunks)
-    checkpoint = reference.state_dict()
-    digest = chunks.manifest["tokenizer"]
-    tokenizer(["a", "a b c d"], padding=True, truncation=True, max_length=3)
-    assert TokenChunkDataset.tokenizer_fingerprint(tokenizer) == digest
-
-    tokenizer.split_special_tokens = True
-    with pytest.raises(ValueError, match="tokenizer"):
-        trainer_factory(dataset=chunks)
-    changed = TokenChunkDataset.prepare(
-        dataset=SafeLanceDataset(str(source), dataset_options={"version": 1}),
-        tokenizer=tokenizer,
-        input_column="text",
-        cache_dir=tmp_path / "changed",
-        chunk_length=8,
-    )
-    assert len(changed) == len(chunks)
-    assert changed[0]["_flock_chunk_ids"] != chunks[0]["_flock_chunk_ids"]
-    assert changed.fingerprint != chunks.fingerprint
-    resumed, _, _ = trainer_factory(dataset=changed)
-    with pytest.raises(ValueError, match="data"):
-        resumed.validate_state_dict(checkpoint)
-
-
-def test_packed_chunk_training_trains_every_target_once_and_resumes(
-    trainer_factory: TrainerFactory,
-    tokenizer: TokenizersBackend,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source = tmp_path / "packed-source.lance"
-    texts = ["a b c d a b c d a b [EOS]", "b c [EOS]", "d [EOS]", "a b [EOS]", "c d a [EOS]"]
-    lance.write_dataset(pa.table({"text": texts}), str(source))
-    chunks = TokenChunkDataset.prepare(
-        dataset=SafeLanceDataset(str(source), dataset_options={"version": 1}),
-        tokenizer=tokenizer,
-        input_column="text",
-        cache_dir=tmp_path / "tokens",
-        chunk_length=8,
-    )
-    packed = TokenChunkDataset(cache_dir=tmp_path / "tokens", chunk_length=8, packing=True)
-    assert len(packed) < len(chunks)
-    options: dict[str, Any] = {"batch_size": 2, "num_workers": 0, "prefetch_factor": None}
-    reference, _, _ = trainer_factory(
-        dataset=packed, output_dir=str(tmp_path / "reference"), **options
-    )
-    reference.train()
-    assert reference.total_steps == math.ceil(len(packed) / 2)
-    # Every original next-token target trains once, and padding adds none.
-    assert int(reference.state.total_tokens) == sum(
-        len(ids) - 1 for ids in tokenizer(texts, truncation=False)["input_ids"]
-    )
-
-    interrupted, _, _ = trainer_factory(
-        dataset=packed, output_dir=str(tmp_path / "interrupted"), save_steps=1, **options
-    )
-    save = interrupted.checkpoint_manager.save_model
-
-    def save_and_interrupt(*args: Any, **kwargs: Any) -> None:
-        save(*args, **kwargs)
-        if int(interrupted.state.step) == 1:
-            raise KeyboardInterrupt("completed first packed batch")
-
-    monkeypatch.setattr(interrupted.checkpoint_manager, "save_model", save_and_interrupt)
-    with pytest.raises(KeyboardInterrupt):
-        interrupted.train()
-    # Reopening the cache packs the same rows, so the resumed sampler replays the same suffix.
-    resumed, _, _ = trainer_factory(
-        dataset=TokenChunkDataset(cache_dir=tmp_path / "tokens", chunk_length=8, packing=True),
-        output_dir=str(interrupted.output_dir),
-        **options,
-    )
-    resumed.train(resume_from_checkpoint=True)
-    assert_nested_equal(resumed.model.state_dict(), reference.model.state_dict())
-    assert_nested_equal(resumed.state_dict(), reference.state_dict())
-
-    # Packed rows are different data, so a packed checkpoint must not resume unpacked.
-    unpacked, _, _ = trainer_factory(
-        dataset=chunks, output_dir=str(tmp_path / "unpacked"), **options
-    )
-    with pytest.raises(ValueError, match="data"):
-        unpacked.validate_state_dict(resumed.state_dict())
