@@ -327,22 +327,22 @@ These settings trained `canary-11w4`, and the script above uses them. The ones m
 
 ### Model and data
 
-| Setting | Recommended | Why |
-|---|---|---|
-| Model | `LLAMA32_1B_CONFIG` | Matches Meta's Llama 3.2 1B, with tied input and output embeddings. |
-| `attn_implementation` | `"flash_attention_4"` on Blackwell, `"flash_attention_3"` on Hopper | Packing needs a varlen backend. See [Choose an attention backend](#choose-an-attention-backend). |
-| `tokenizer.model_max_length` | `4096` | Truncates each document. Longer documents aren't split, so their tails are dropped. |
-| `pack_sequences` | `True` (default) | No compute is spent on padding. |
-| Training tokens | 200 per parameter | About 247B tokens for Llama 3.2 1B. |
-| Tokens per update | about 1M, across all ranks | The learning rates below were tuned for this size. |
+| Setting                      | Recommended                                                         | Why                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Model                        | `LLAMA32_1B_CONFIG`                                                 | Matches Meta's Llama 3.2 1B, with tied input and output embeddings.                              |
+| `attn_implementation`        | `"flash_attention_4"` on Blackwell, `"flash_attention_3"` on Hopper | Packing needs a varlen backend. See [Choose an attention backend](#choose-an-attention-backend). |
+| `tokenizer.model_max_length` | `4096`                                                              | Truncates each document. Longer documents aren't split, so their tails are dropped.              |
+| `pack_sequences`             | `True` (default)                                                    | No compute is spent on padding.                                                                  |
+| Training tokens              | 200 per parameter                                                   | About 247B tokens for Llama 3.2 1B.                                                              |
+| Tokens per update            | about 1M, across all ranks                                          | The learning rates below were tuned for this size.                                               |
 
 ### Optimizer
 
-| Parameters | Optimizer | Learning rate | Weight decay | Other |
-|---|---|---|---|---|
-| Attention and MLP matrices | Muon | `6e-3` | `0.1` | `momentum=0.95`, Nesterov (default) |
-| Tied embedding | Muon | `6e-3` | `0.0`, as `embedding_weight_decay` | |
-| Norm weights | AdamW companion | `3e-3` | `0.1` | `betas=(0.9, 0.99)` |
+| Parameters                 | Optimizer       | Learning rate | Weight decay                       | Other                               |
+| -------------------------- | --------------- | ------------- | ---------------------------------- | ----------------------------------- |
+| Attention and MLP matrices | Muon            | `6e-3`        | `0.1`                              | `momentum=0.95`, Nesterov (default) |
+| Tied embedding             | Muon            | `6e-3`        | `0.0`, as `embedding_weight_decay` |                                     |
+| Norm weights               | AdamW companion | `3e-3`        | `0.1`                              | `betas=(0.9, 0.99)`                 |
 
 Following OLMo 2, everything is decayed except the embedding. `AdamWConfig` defaults to PyTorch's `0.01`, so set `weight_decay=0.1` explicitly.
 
@@ -351,38 +351,38 @@ Following OLMo 2, everything is decayed except the embedding. `AdamWConfig` defa
 
 ### Learning-rate schedule
 
-| Phase | Length | Multiplier |
-|---|---|---|
-| Warmup | one token per parameter, about 1,200 updates | linear, `0` to `1` |
-| Stable | until 90% of the run | `1` |
-| Cooldown | the last 10% | `"1-sqrt"`, `1` to `0.01` |
+| Phase    | Length                                       | Multiplier                |
+| -------- | -------------------------------------------- | ------------------------- |
+| Warmup   | one token per parameter, about 1,200 updates | linear, `0` to `1`        |
+| Stable   | until 90% of the run                         | `1`                       |
+| Cooldown | the last 10%                                 | `"1-sqrt"`, `1` to `0.01` |
 
 A warmup-stable-decay schedule holds the peak rate for most of the run, so you can branch a cooldown from any checkpoint in the stable phase. The 1-sqrt cooldown follows [Hägele et al., 2024](https://arxiv.org/abs/2405.18392).
 
 ### Trainer
 
-| Field | Recommended | Why |
-|---|---|---|
-| `model_dtype` | `torch.bfloat16` (default) | BF16 autocast, with FP32 master weights. Supply the model in FP32. |
-| `torch_compile` | `True` | Faster steps after the first few. See [Compile training](#compile-training). |
-| `max_norm` | `1.0` (default) | Clips the global gradient norm. |
-| `z_loss_weight` | `1e-5` (default) | Keeps the output logits from drifting large. The logged loss stays cross-entropy. |
-| `ddp_bucket_cap_mb` | `256` (default) | Measured on H200s; see [Choose a DDP gradient bucket size](#choose-a-ddp-gradient-bucket-size). |
-| `dataloader_num_workers` | `8` | Kept the data wait under 0.5% of each step on GB200 nodes. |
-| `dataloader_prefetch_factor` | `4` (default) | |
-| `seed` | `42` (default) | |
-| `logging_steps` | `10` (default) | |
+| Field                        | Recommended                | Why                                                                                             |
+| ---------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------- |
+| `model_dtype`                | `torch.bfloat16` (default) | BF16 autocast, with FP32 master weights. Supply the model in FP32.                              |
+| `torch_compile`              | `True`                     | Faster steps after the first few. See [Compile training](#compile-training).                    |
+| `max_norm`                   | `1.0` (default)            | Clips the global gradient norm.                                                                 |
+| `z_loss_weight`              | `1e-5` (default)           | Keeps the output logits from drifting large. The logged loss stays cross-entropy.               |
+| `ddp_bucket_cap_mb`          | `256` (default)            | Measured on H200s; see [Choose a DDP gradient bucket size](#choose-a-ddp-gradient-bucket-size). |
+| `dataloader_num_workers`     | `8`                        | Kept the data wait under 0.5% of each step on GB200 nodes.                                      |
+| `dataloader_prefetch_factor` | `4` (default)              |                                                                                                 |
+| `seed`                       | `42` (default)             |                                                                                                 |
+| `logging_steps`              | `10` (default)             |                                                                                                 |
 
 ### Validation and checkpoints
 
-| Field | Recommended | Why |
-|---|---|---|
-| `validation_tasks` | `["fineweb_en", "fineweb_zh_hant"]` | Cheap held-out bits per byte in English and Traditional Chinese. |
-| `validation_limit` | `500` | Keeps each validation to a few minutes. |
-| `validation_batch_tokens` | `16384` | |
-| `validation_steps`, `save_steps` | every 5% of the run | Twenty checkpoints, each scored when it's saved. |
-| `save_to_hub_repo` | a model in your project, such as `"pretrain:llama32-1b"` | Uploads each checkpoint in the background, tagged `checkpoint-<step>`. |
-| `save_total_limit` | `None` (default) | Keeps every local checkpoint. |
+| Field                            | Recommended                                              | Why                                                                    |
+| -------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `validation_tasks`               | `["fineweb_en", "fineweb_zh_hant"]`                      | Cheap held-out bits per byte in English and Traditional Chinese.       |
+| `validation_limit`               | `500`                                                    | Keeps each validation to a few minutes.                                |
+| `validation_batch_tokens`        | `16384`                                                  |                                                                        |
+| `validation_steps`, `save_steps` | every 5% of the run                                      | Twenty checkpoints, each scored when it's saved.                       |
+| `save_to_hub_repo`               | a model in your project, such as `"pretrain:llama32-1b"` | Uploads each checkpoint in the background, tagged `checkpoint-<step>`. |
+| `save_total_limit`               | `None` (default)                                         | Keeps every local checkpoint.                                          |
 
 ### Size each update[[size-each-update]]
 
@@ -470,14 +470,14 @@ Uploads to `save_to_hub_repo` run in the background while training continues. An
 
 Rank zero logs metrics every `logging_steps` updates and at the final update, against `global_step`.
 
-| Metric | Meaning |
-|---|---|
-| `train/loss_mean` | Cross-entropy over the window, weighted by valid targets, across all ranks. The z-loss isn't included. |
-| `train/loss_window_max` | The largest batch-mean loss of any rank in the window. |
-| `train/grad_norm_mean`, `train/grad_norm_window_max` | Gradient norms before clipping. |
-| `train/tokens` | Valid targets since the previous log, across all ranks. Padding and each document's first token don't count. |
-| `train/total_tokens` | Valid targets over the whole run, continuing across a resume. |
-| `train/lr_<group>` | The learning rate the logged update used, per parameter group: `train/lr_muon`, `train/lr_muon_embedding` and `train/lr_adamw` with the recommended optimizer, or `train/lr_adamw` and `train/lr_adamw_embedding` with AdamW alone. |
+| Metric                                               | Meaning                                                                                                                                                                                                                             |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `train/loss_mean`                                    | Cross-entropy over the window, weighted by valid targets, across all ranks. The z-loss isn't included.                                                                                                                              |
+| `train/loss_window_max`                              | The largest batch-mean loss of any rank in the window.                                                                                                                                                                              |
+| `train/grad_norm_mean`, `train/grad_norm_window_max` | Gradient norms before clipping.                                                                                                                                                                                                     |
+| `train/tokens`                                       | Valid targets since the previous log, across all ranks. Padding and each document's first token don't count.                                                                                                                        |
+| `train/total_tokens`                                 | Valid targets over the whole run, continuing across a resume.                                                                                                                                                                       |
+| `train/lr_<group>`                                   | The learning rate the logged update used, per parameter group: `train/lr_muon`, `train/lr_muon_embedding` and `train/lr_adamw` with the recommended optimizer, or `train/lr_adamw` and `train/lr_adamw_embedding` with AdamW alone. |
 
 When nothing has configured logging yet, the trainer logs at INFO level, as `MM-DD HH:MM:SS INFO <logger> rank:<rank> <message>`.
 
@@ -485,14 +485,14 @@ When nothing has configured logging yet, the trainer logs at INFO level, as `MM-
 
 Each log also reports how fast its window trained. A window runs from the previous log to this one, including any validation or save in between, so such a window reads slower than training alone. With `torch_compile`, the first window also includes compilation.
 
-| Metric | Meaning |
-|---|---|
-| `perf/step_seconds` | Mean seconds per update, including the wait for data. |
-| `perf/data_wait_percent` | Share of the window rank zero spent waiting for the next batch. |
-| `perf/tokens_per_second` | Valid targets per second per GPU. |
-| `perf/padded_tokens_per_second` | Input positions per second on rank zero, padding included. |
-| `perf/tflops` | Model TFLOPs per second on rank zero. |
-| `perf/mfu_percent` | `perf/tflops` as a percentage of the GPU's dense 16-bit peak. Logged only with BF16 or FP16 autocast on an A100, H100, H200, B200, B300, GB200 or GB300. |
+| Metric                          | Meaning                                                                                                                                                  |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `perf/step_seconds`             | Mean seconds per update, including the wait for data.                                                                                                    |
+| `perf/data_wait_percent`        | Share of the window rank zero spent waiting for the next batch.                                                                                          |
+| `perf/tokens_per_second`        | Valid targets per second per GPU.                                                                                                                        |
+| `perf/padded_tokens_per_second` | Input positions per second on rank zero, padding included.                                                                                               |
+| `perf/tflops`                   | Model TFLOPs per second on rank zero.                                                                                                                    |
+| `perf/mfu_percent`              | `perf/tflops` as a percentage of the GPU's dense 16-bit peak. Logged only with BF16 or FP16 autocast on an A100, H100, H200, B200, B300, GB200 or GB300. |
 
 FLOPs follow torchtitan's convention, as [`~training.core.models.BaseModel.num_flops_per_token`] describes. In a packed row, attention is counted over each document. In a padded batch, it's counted over the full padded width, so padding counts as work: compare `perf/tokens_per_second` with `perf/padded_tokens_per_second` to see how much of it trained on real tokens. `canary-11w4` held about 0.59 seconds per update and 110K tokens per second per GB200.
 
@@ -520,7 +520,9 @@ For AdamW alone, pass an `AdamWConfig`:
 ```python
 from flock.training import AdamWConfig
 
-optimizer_config = AdamWConfig(lr=1e-3, betas=(0.9, 0.95), weight_decay=0.1, embedding_weight_decay=0.0)
+optimizer_config = AdamWConfig(
+    lr=1e-3, betas=(0.9, 0.95), weight_decay=0.1, embedding_weight_decay=0.0
+)
 ```
 
 `embedding_weight_decay` puts the weights of every `nn.Embedding` in a parameter group of their own, with that decay. With Muon, set it on `MuonConfig`, because the embedding stays in Muon. A tied output projection shares the embedding's weight, so it gets the embedding's decay too.
@@ -571,12 +573,12 @@ Learning rates are kept in tensors and updated in place, so a changing schedule 
 
 `torch_compile_mode` selects the PyTorch mode:
 
-| Mode | Use |
-|---|---|
-| `"default"` | Fuse operations without CUDA graphs. |
-| `"max-autotune-no-cudagraphs"` | Also benchmark kernel choices. The first step takes longer. |
-| `"reduce-overhead"` | Replay CUDA graphs to cut kernel launch overhead. Uses more memory. |
-| `"max-autotune"` | Autotune and replay CUDA graphs. |
+| Mode                           | Use                                                                 |
+| ------------------------------ | ------------------------------------------------------------------- |
+| `"default"`                    | Fuse operations without CUDA graphs.                                |
+| `"max-autotune-no-cudagraphs"` | Also benchmark kernel choices. The first step takes longer.         |
+| `"reduce-overhead"`            | Replay CUDA graphs to cut kernel launch overhead. Uses more memory. |
+| `"max-autotune"`               | Autotune and replay CUDA graphs.                                    |
 
 With CUDA graphs, validation can record a graph for every batch shape it scores. Use a mode without them if that memory matters.
 
@@ -587,14 +589,14 @@ With CUDA graphs, validation can record a graph for every batch shape it scores.
 For a size-specific setting, use the cap for your optimizer. Each gain is the increase in average MFU, in percentage points, over the same optimizer with PyTorch's 25 MiB default.
 
 | OLMo 2 parameters | AdamW cap (MiB) | AdamW gain (pp) | Muon cap (MiB) | Muon gain (pp) |
-| ---------------- | --------------: | --------------: | -------------: | -------------: |
-| 100M             |              64 |           +0.35 |            256 |          +0.27 |
-| 250M             |             256 |           +0.42 |            512 |          +0.55 |
-| 400M             |             256 |           +1.15 |             64 |          +1.08 |
-| 550M             |             512 |           +1.11 |            256 |          +0.63 |
-| 700M             |             256 |           +2.81 |            256 |          +2.90 |
-| 850M             |             256 |           +3.23 |            384 |          +2.35 |
-| 1B               |             128 |           +3.17 |            128 |          +2.49 |
+| ----------------- | --------------: | --------------: | -------------: | -------------: |
+| 100M              |              64 |           +0.35 |            256 |          +0.27 |
+| 250M              |             256 |           +0.42 |            512 |          +0.55 |
+| 400M              |             256 |           +1.15 |             64 |          +1.08 |
+| 550M              |             512 |           +1.11 |            256 |          +0.63 |
+| 700M              |             256 |           +2.81 |            256 |          +2.90 |
+| 850M              |             256 |           +3.23 |            384 |          +2.35 |
+| 1B                |             128 |           +3.17 |            128 |          +2.49 |
 
 The sweep used FA4, BF16, and two nodes with four H200s each. Each GPU processed eight sequences of 4,096 tokens per update. For each model and optimizer, it tested the default, seven caps from 10 to 512 MiB and one cap in between, and averaged five minutes of training after warmup. Repeat runs of the finalists didn't finish, so treat close scores as provisional. When tuning on your hardware, keep the number of ranks and tokens per rank fixed. [Full measurements are in the Flock sweep project](https://flock.cerulean.works/cerulean-labs/ddp-bucket-size-sweep).
 
@@ -637,10 +639,10 @@ Then set `attn_implementation="custom"`.
 
 The model calls one preparer once per forward and passes the result to every layer. `AttentionMetadata` lists the kinds of metadata:
 
-| Kind | Preparer | Packed preparer | Read by |
-|---|---|---|---|
-| Dense mask (`torch.Tensor`) | `prepare_sdpa_mask` | `prepare_packed_sdpa_mask` | `sdpa_attention` |
-| `VarlenMetadata` | `prepare_varlen_metadata` | `prepare_packed_varlen_metadata` | `flash_attention_3`, `flash_attention_4` |
+| Kind                        | Preparer                  | Packed preparer                  | Read by                                  |
+| --------------------------- | ------------------------- | -------------------------------- | ---------------------------------------- |
+| Dense mask (`torch.Tensor`) | `prepare_sdpa_mask`       | `prepare_packed_sdpa_mask`       | `sdpa_attention`                         |
+| `VarlenMetadata`            | `prepare_varlen_metadata` | `prepare_packed_varlen_metadata` | `flash_attention_3`, `flash_attention_4` |
 
 `None` means no padding. To support a new kind, add its type to `AttentionMetadata`. Model code doesn't change.
 
