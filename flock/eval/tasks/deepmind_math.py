@@ -52,21 +52,35 @@ def equal_by_sympy(answer: str, prediction: str) -> bool:
     for node in ast.walk(tree):
         if not isinstance(node, (*plain, *plain_ops)):
             return False
-        if isinstance(node, ast.Constant) and len(str(node.value)) > 100:
+        # Integers and decimals only: `2j` is a complex number to Python.
+        if isinstance(node, ast.Constant) and (
+            type(node.value) not in (int, float) or len(str(node.value)) > 100
+        ):
             return False
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
+            # No power within a power. An exponent is a name or a number, signed or over a
+            # denominator, as every reference's is (`x**2`, `w**(-23)`, `k**(-458/315)`); its
+            # numerator bounds its value.
             inner = [*ast.walk(node.left), *ast.walk(node.right)]
             if any(isinstance(n, ast.BinOp) and isinstance(n.op, ast.Pow) for n in inner):
                 return False
-            exponent = max(
-                (abs(int(n.value)) for n in ast.walk(node.right) if isinstance(n, ast.Constant)),
-                default=0,
-            )
+            exponent = node.right
+            if isinstance(exponent, ast.UnaryOp):
+                exponent = exponent.operand
+            if isinstance(exponent, ast.BinOp) and isinstance(exponent.op, ast.Div):
+                exponent = exponent.left
+            if isinstance(exponent, ast.UnaryOp):
+                exponent = exponent.operand
+            if not isinstance(exponent, ast.Name) and not (
+                isinstance(exponent, ast.Constant) and type(exponent.value) in (int, float)
+            ):
+                return False
             base = max(
                 (len(str(n.value)) for n in ast.walk(node.left) if isinstance(n, ast.Constant)),
                 default=1,
             )
-            digits += exponent * base
+            if isinstance(exponent, ast.Constant):
+                digits += abs(int(exponent.value)) * base
     if digits > 1_000_000:
         return False
 

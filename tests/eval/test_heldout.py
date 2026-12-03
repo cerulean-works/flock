@@ -1,15 +1,17 @@
 import dataclasses
+from types import SimpleNamespace
 
 import pytest
 
 from flock.eval.execution import passes
-from flock.eval.run import EvalConfig, evaluate, score_suites
+from flock.eval.run import EvalConfig, evaluate, score_prepared, score_suites
 from flock.eval.tasks import SUITES, TASKS, GenerativeTask, Suite
 from flock.eval.tasks.bbh import BBH_TASKS, bbh_doc, bbh_grade
 from flock.eval.tasks.deepmind_math import deepmind_math_doc, deepmind_math_grade
 from flock.eval.tasks.lbpp import lbpp_doc
 from flock.eval.tasks.mmlu_pro import MMLU_PRO_TASKS, mmlu_pro_doc
 from flock.eval.tasks.shots.bbh import BBH_SHOTS
+from tests.eval import toy
 from tests.eval.toy import TASK, task_result
 
 
@@ -22,7 +24,8 @@ def test_a_program_passes_only_by_running_its_tests_to_the_end() -> None:
     assert not passes("import os\nos._exit(0)")
     assert not passes("import sys\nsys.exit(0)")
     assert not passes("while True:\n    pass", timeout=0.5)
-    # What a program writes to its descriptors needn't be text.
+    # Printing in a loop holds no memory, and what a program writes needn't be text.
+    assert passes("for _ in range(10**6):\n    print('x' * 1000)", timeout=30)
     assert passes("import os\nos.write(1, b'\\xff')\nos.write(2, b'\\xfe')")
 
 
@@ -92,7 +95,7 @@ def test_deepmind_math_parses_only_plain_math() -> None:
         assert deepmind_math_grade(" " + text, ("5",)).score == 0
     assert deepmind_math_grade(" 2*sqrt(2)", ("sqrt(8)",)).score == 1
     # A power of a power, or one too large to compute, is wrong unevaluated.
-    for text in ("9**9**9", "(2**99)**99", "10**10000000"):
+    for text in ("9**9**9", "(2**99)**99", "10**10000000", "2**(9*9*9*9*9*9*9*9*9*9)", "x**2j"):
         assert deepmind_math_grade(" " + text, ("5",)).score == 0
     assert deepmind_math_grade(" (x + 1)**2", ("x**2 + 2*x + 1",)).score == 1
 
@@ -177,6 +180,10 @@ def test_a_run_scores_a_task_that_runs_code_only_when_asked() -> None:
     ):
         with pytest.raises(ValueError, match="run_code"):
             evaluate(config)
+    # Any other route to its grader needs the same word.
+    code_task = next(task for task in toy.PROMPT_PATHS if task.name == "toy:generative_code")
+    with pytest.raises(ValueError, match="run_code"):
+        score_prepared(None, SimpleNamespace(task=code_task))  # ty: ignore[invalid-argument-type]
     assert TASKS["lbpp"].runs_code
     assert not any(
         task.runs_code

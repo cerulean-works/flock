@@ -28,6 +28,11 @@ os.dup2(null, 1)
 os.dup2(null, 2)
 
 class WriteOnly(io.StringIO):
+    # Kept nowhere, so a program that prints in a loop holds no memory.
+    def write(self, text):
+        return len(text)
+    def writelines(self, lines):
+        pass
     def read(self, *args, **kwargs):
         raise OSError
     def readline(self, *args, **kwargs):

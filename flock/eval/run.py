@@ -85,10 +85,10 @@ class EvalConfig:
             Registry names of the suites to run. Their tasks run after `tasks`, each task once, and each suite and the suites it holds are scored.
         add_bos (`bool`, *optional*, defaults to `False`):
             Passed to [`~eval.model.ScoringModel`]. Set it for Gemma models, as OLMES does.
-        run_code (`bool`, *optional*, defaults to `False`):
-            Score tasks that run the model's continuations as programs (`runs_code`, such as `lbpp`). Their guard is not a sandbox: the programs run as the evaluating user, so set it only where that user's files and network access can be risked. Without it, a run with such a task fails before the model loads.
         tokens (`bool`, *optional*, defaults to `True`):
             With `out`, write each multiple-choice task's per-token values beside its predictions, as `predictions/<task>.tokens.parquet`: each choice's tokens with their values (see [Per-token values](results#per-token-values)).
+        run_code (`bool`, *optional*, defaults to `False`):
+            Score tasks that run the model's continuations as programs (`runs_code`, such as `lbpp`). Their guard is not a sandbox: the programs run as the evaluating user, so set it only where that user's files and network access can be risked. Without it, a run with such a task fails before the model loads.
 
     Raises:
         `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, or `dtype` is not `"bfloat16"` or `"float32"`, before any model loads.
@@ -105,8 +105,8 @@ class EvalConfig:
     command: str | None = None
     suites: tuple[str, ...] = ()
     add_bos: bool = False
-    run_code: bool = False
     tokens: bool = True
+    run_code: bool = dataclasses.field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         if not self.tasks and not self.suites:
@@ -224,6 +224,7 @@ def evaluate(config: EvalConfig) -> Results:
             config.limit,
             config.out,
             config.tokens,
+            run_code=config.run_code,
         )
         for task in tasks
     ]
@@ -399,6 +400,8 @@ def score_task(
     limit: int | None = None,
     out: Path | None = None,
     tokens: bool = False,
+    *,
+    run_code: bool = False,
 ) -> TaskResult:
     """
     Scores one task with an already loaded model. A training loop that scores the same task at many steps calls [`prepare_task`] once and [`score_prepared`] at each step instead, which gives the same result.
@@ -414,13 +417,15 @@ def score_task(
             Write per-doc scores to `out/predictions/<task>.jsonl`. A training loop gives each step its own `out`. No `results.json` is written: that is [`evaluate`]'s job.
         tokens (`bool`, *optional*, defaults to `False`):
             With `out`, also write a multiple-choice task's per-token values, as [`EvalConfig`]'s `tokens`.
+        run_code (`bool`, *optional*, defaults to `False`):
+            Allow a task that runs the model's continuations as programs, as [`EvalConfig`]'s `run_code`.
 
     Raises:
-        `ValueError`: if `limit` is less than 1, or a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`].
+        `ValueError`: if a task runs code without `run_code`, `limit` is less than 1, or a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`].
         `FileExistsError`: if the predictions file already exists, before anything is scored.
     """
     prepared = prepare_task(model, task, limit)
-    return score_prepared(model, prepared, out, tokens)
+    return score_prepared(model, prepared, out, tokens, run_code=run_code)
 
 
 def prepare_task(model: ScoringModel, task: Task, limit: int | None = None) -> PreparedTask:
@@ -484,6 +489,8 @@ def score_prepared(
     prepared: PreparedTask,
     out: Path | None = None,
     tokens: bool = False,
+    *,
+    run_code: bool = False,
 ) -> TaskResult:
     """
     Scores a task from [`prepare_task`] with an already loaded model, as training loops do between steps. The result is the one [`score_task`] gives.
@@ -497,12 +504,17 @@ def score_prepared(
             Write per-doc scores to `out/predictions/<task>.jsonl`. A training loop gives each step its own `out`.
         tokens (`bool`, *optional*, defaults to `False`):
             With `out`, also write a multiple-choice task's per-token values, as [`EvalConfig`]'s `tokens`. Off by default, so a training loop pays for them only when it asks.
+        run_code (`bool`, *optional*, defaults to `False`):
+            Allow a task that runs the model's continuations as programs, as [`EvalConfig`]'s `run_code`.
 
     Raises:
-        `ValueError`: if `model`'s tokenizer isn't the one the task was prepared with, or a multiple-choice task was prepared with another `add_bos`.
+        `ValueError`: if the task runs code without `run_code`, `model`'s tokenizer isn't the one the task was prepared with, or a multiple-choice task was prepared with another `add_bos`.
         `FileExistsError`: if the predictions file or the per-token values already exist, before anything is scored.
     """
     task = prepared.task
+    # Every route to a grader that runs programs passes here, so none runs them unasked.
+    if isinstance(task, GenerativeTask) and task.runs_code and not run_code:
+        raise ValueError(f"{task.name} runs the model's programs; pass run_code to allow it")
     # The token ids are this tokenizer's: another one would score other tokens without an error.
     # Identity, not equality: comparing two vocabularies at every step would cost more than the
     # tokenizing this skips.
