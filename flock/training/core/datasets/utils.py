@@ -105,7 +105,10 @@ class MixDataset(Dataset[dict[str, str]]):
         self.config = config
         self.datasets = datasets
         self.ends = np.cumsum(
-            [source.passes * len(dataset) for source, dataset in zip(config.sources, datasets)]
+            [
+                source.passes * len(dataset)
+                for source, dataset in zip(config.sources, datasets, strict=True)
+            ]
         )
         self._handles: list[lance.LanceDataset] | None = None
 
@@ -129,7 +132,7 @@ class MixDataset(Dataset[dict[str, str]]):
         owners = np.searchsorted(self.ends, positions, side="right")
         texts = [""] * len(indices)
         for owner, (source, dataset, handle) in enumerate(
-            zip(self.config.sources, self.datasets, self._handles)
+            zip(self.config.sources, self.datasets, self._handles, strict=True)
         ):
             slots = np.flatnonzero(owners == owner)
             if not slots.size:
@@ -162,12 +165,9 @@ def get_dataset(config: DatasetConfig | MixConfig) -> SafeLanceDataset | MixData
     This changes the process environment inherited by workers. Local paths
     leave credential configuration untouched.
     """
-    if isinstance(config, MixConfig):
-        return MixDataset(config, [get_dataset(source.dataset) for source in config.sources])
-    if config.uri.startswith(("s3://", "s3a://", "s3n://")):
+    configs = [s.dataset for s in config.sources] if isinstance(config, MixConfig) else [config]
+    if any(c.uri.startswith(("s3://", "s3a://", "s3n://")) for c in configs):
         s3.get_process(org="cerulean-labs", read_only=True)
     # Spawned workers inherit the native credential-process configuration.
-    return SafeLanceDataset(
-        uri=config.uri,
-        dataset_options={"version": config.version},
-    )
+    opened = [SafeLanceDataset(uri=c.uri, dataset_options={"version": c.version}) for c in configs]
+    return MixDataset(config, opened) if isinstance(config, MixConfig) else opened[0]
