@@ -201,10 +201,11 @@ def coqa_doc(row: dict[str, Any]) -> MCDoc:
     )
 
 
-# OLMES's `<task>::xlarge` configs, named `<task>_gen` beside the Gen2MC tasks of `gen2mc.py` (`oe_eval/configs/tasks.py` at f122a7b), OLMo 3 Base Main's
-# GenQA (2512.13961, Table 46): 5 written-out examples (CoQA 0), greedy, each task's own stops,
-# F1, and at most 10,000 docs drawn by `Random(1234)`. Greedy decoding is `Sampling`'s default. Datasets are pinned to the revisions OLMES
-# read on 2026-12-03 (CoQA to its `refs/convert/parquet` commit, as OLMES names that ref).
+# OLMES's `<task>::xlarge` configs (`oe_eval/configs/tasks.py` at f122a7b), OLMo 3 Base Main's
+# GenQA (2512.13961, Table 46), named `<task>_gen` beside the Gen2MC tasks of `gen2mc.py`:
+# 5 written-out examples (CoQA 0), greedy (`Sampling`'s default), each task's own stops, F1, and
+# at most 10,000 docs drawn by `Random(1234)`. Datasets are pinned to the revisions OLMES read on
+# 2026-12-03 (CoQA to its `refs/convert/parquet` commit, as OLMES names that ref).
 GENQA_TASKS = (
     GenerativeTask(
         name="drop_gen",
