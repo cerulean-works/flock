@@ -7,6 +7,7 @@
 	import { tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { showPanelCurves } from '#lib/data/page-reads.ts';
+	import type { RunPage } from '#lib/types.ts';
 	import { flip } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type { ResolvedPathname } from '$app/types';
@@ -50,6 +51,8 @@
 
 	const ws = getWorkspace();
 	let root = $state<HTMLDivElement | null>(null);
+	let paneHeight = $state(0);
+	let paintedPage = $state.raw<RunPage>();
 
 	const mounted = new SvelteSet<string>();
 
@@ -74,14 +77,45 @@
 			? new IntersectionObserver(reveal, { root, rootMargin: '200px 0px' })
 			: null
 	);
+
+	// Warm the next two screens of logged curves after the first plot paints. Cards still
+	// mount at the smaller reveal margin, and folded sections have no cells to observe.
+	const prefetch = $derived(
+		deferCards && active && root && paneHeight && ws.page.historyPending && paintedPage === ws.page
+			? new IntersectionObserver(
+					(entries, source) => {
+						if (source !== prefetch) return;
+						for (const { target, isIntersecting } of entries) {
+							if (!isIntersecting || !root?.contains(target)) continue;
+							source.unobserve(target);
+							const view = ws.panels[Number(target.parentElement!.dataset.panel)];
+							if (view.stream === 'history') showPanelCurves(ws, view, ws.axisOf(view));
+						}
+					},
+					{ root, rootMargin: `${paneHeight * 2}px 0px` }
+				)
+			: null
+	);
+	function firstPaint() {
+		paintedPage = ws.page;
+	}
 	$effect(() => {
 		const current = observer;
 		return () => current?.disconnect();
 	});
+	$effect(() => {
+		const current = prefetch;
+		return () => current?.disconnect();
+	});
 	function watchCard(el: HTMLElement) {
 		const current = observer;
+		const ahead = prefetch;
 		current?.observe(el);
-		return () => current?.unobserve(el);
+		ahead?.observe(el);
+		return () => {
+			current?.unobserve(el);
+			ahead?.unobserve(el);
+		};
 	}
 
 	/**
@@ -483,6 +517,7 @@
 	style:padding-top="{beside && !below ? BAND_H : 0}px"
 	style:--section-h="{HEAD_H}px"
 	bind:this={root}
+	bind:clientHeight={paneHeight}
 	inert={!shown}
 	onscroll={() => {
 		if (ws.cursor) ws.cursor = null;
@@ -607,6 +642,9 @@
 										{active}
 										{root}
 										{dragging}
+										onpaint={deferCards && ws.page.historyPending && paintedPage !== ws.page
+											? firstPaint
+											: undefined}
 										fullscreenHref={panelHref(p)}
 										onfullscreen={(e) => onfullscreen(p, e)}
 										ongrab={(e) => grab(e, sec.key, p)}

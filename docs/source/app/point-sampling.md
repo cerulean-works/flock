@@ -51,7 +51,7 @@ The page appears with the curves of its first 20 runs and its running ones. Then
 1. The other runs' curves, sampled like the first ones.
 2. Every run's system metrics, which no snapshot carries. The **System** section stays folded until they arrive.
 
-On a single run’s **Charts** tab, panels load in your saved order as they approach the visible area. An ended run downloads its logged curves together, so scrolling to another logged metric uses the data already on your device. A running or preempting run reads the logged metrics its approaching panels need, including any metric used for the x axis. Both read up to 2,000 points per metric and load system metrics when their panels approach the visible area.
+On a single run’s **Charts** tab, panels load in your saved order as they approach the visible area. An ended run downloads its logged curves together. A running or preempting run first reads the logged metrics near the visible area, including any metric used for the x axis. Once the first chart is drawn, it fetches logged metrics up to two screens ahead in open sections, so their data can arrive before you scroll to them. Both read up to 2,000 points per metric and load system metrics when their panels approach the visible area.
 
 ## Zooming in
 

@@ -37,11 +37,13 @@
 		active: boolean;
 		/** Intersection root for on-screen detection. */
 		root?: HTMLElement | null;
+		/** The first visible draw with the panel's initial curves resolved. */
+		onpaint?: () => void;
 		/** The panel with unsaved settings, for the editor's preview; else as saved. */
 		view?: PanelView;
 	}
 
-	let { panel, surface, active, root = null, view: preview }: Props = $props();
+	let { panel, surface, active, root = null, onpaint, view: preview }: Props = $props();
 
 	/**
 	 * A line: one run's curve of one of the panel's metrics, or the mean of several runs' with
@@ -280,7 +282,8 @@
 		if (ws.page.layout && (!active || !onScreen)) return;
 		const inputs = [base, series, forecasts, domain, w, h, dpr, smoothes, showOriginal, lineWidth];
 		const priority = active && onScreen ? 'urgent' : 'idle';
-		if (!base || !w || !h || sameItems(inputs, painted)) return;
+		const notify = onpaint && priority === 'urgent' && curves === 'ready' ? onpaint : undefined;
+		if (!base || !w || !h || (!notify && sameItems(inputs, painted))) return;
 		const canvas = base;
 		const opts = {
 			smoothing: smoothes,
@@ -296,7 +299,10 @@
 			key,
 			() => {
 				const surf = prepare(canvas, cw, ch, cdpr);
-				if (surf) drawBase(surf, s, d, opts);
+				if (surf) {
+					drawBase(surf, s, d, opts);
+					notify?.();
+				}
 				painted = inputs;
 			},
 			priority
