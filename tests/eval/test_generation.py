@@ -128,7 +128,8 @@ class FixedLogits(LlamaForCausalLM):
     ) -> SimpleNamespace:
         logits = torch.full((len(input_ids), 1, self.config.vocab_size), -math.inf)
         logits[:, :, self.FIRST : self.FIRST + len(self.NEXT)] = self.NEXT
-        return SimpleNamespace(logits=logits, past_key_values=None)
+        # Any cache will do, since the logits ignore it.
+        return SimpleNamespace(logits=logits, past_key_values=())
 
 
 def test_top_p_keeps_the_tokens_transformers_keeps_in_their_shares(
@@ -231,6 +232,22 @@ def test_generation_refuses_what_it_cannot_decode(
         flock.generate([[5]], GREEDY)
 
 
+def test_generation_refuses_a_model_that_returns_no_cache(
+    monkeypatch: pytest.MonkeyPatch, lm: LlamaForCausalLM, tokenizer: PreTrainedTokenizerFast
+) -> None:
+    # As RWKV returns its `state` instead of a key-value cache.
+    forward = lm.forward
+
+    def without_cache(*args: Any, **kwargs: Any) -> Any:
+        output = forward(*args, **kwargs)
+        output.past_key_values = None
+        return output
+
+    monkeypatch.setattr(lm, "forward", without_cache)
+    with pytest.raises(TypeError, match="no key-value cache"):
+        ScoringModel(lm, tokenizer, name="tiny@0").generate([[5]], GREEDY)
+
+
 @pytest.mark.parametrize(
     ("kwargs", "match"),
     [
@@ -264,6 +281,9 @@ def test_the_task_hash_covers_the_sampling_and_the_samples_but_not_the_grader() 
     hotter = dataclasses.replace(TOY_GENERATIVE.sampling, temperature=1.0)
     assert hashed(dataclasses.replace(TOY_GENERATIVE, sampling=hotter)) != base
     assert hashed(dataclasses.replace(TOY_GENERATIVE, answer=str.upper)) == base
+    # A doc's id keys its samples' draws, so renumbering a doc changes the hash.
+    renumbered = [dataclasses.replace(docs[0], id="other"), *docs[1:]]
+    assert TOY_GENERATIVE.requests(renumbered, shots).hash != base
 
 
 @pytest.mark.parametrize(

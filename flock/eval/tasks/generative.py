@@ -1,9 +1,11 @@
 import dataclasses
-from collections.abc import Callable
+import hashlib
+import json
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from flock.eval.requests import Sampling
-from flock.eval.tasks.base import MultipleChoiceTask
+from flock.eval.requests import Request, Sampling
+from flock.eval.tasks.base import MCDoc, MultipleChoiceTask
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +43,12 @@ class GenerativeTask(MultipleChoiceTask):
                 f"{self.name}: greedy decoding writes one continuation, not {self.samples}"
             )
         MultipleChoiceTask.__post_init__(self)
+
+    def _hash(self, docs: Sequence[MCDoc], requests: Sequence[Request]) -> str:
+        """[`MultipleChoiceTask`]'s hash and the docs' ids, which key each sample's draws, so a renumbered doc changes the hash as it changes the samples."""
+        digest = hashlib.sha256(MultipleChoiceTask._hash(self, docs, requests).encode())
+        digest.update(json.dumps([doc.id for doc in docs]).encode())
+        return digest.hexdigest()
 
     @property
     def _computed_metrics(self) -> tuple[str, ...]:

@@ -22,7 +22,7 @@ OLMo 3 Base Main scores GSM8K by 8 sampled chain-of-thought solutions per proble
 
 ### 055.D1. A generative task is a multiple-choice task with one choice
 
-[`GenerativeTask`] subclasses [`MultipleChoiceTask`], as [`GoldOnlyTask`] does: the doc's single choice holds the prompt as its context and the reference answer as its continuation. Loading, few-shot examples, the prompt text, the hash and the snapshot then come for free, and `gsm8k` reuses `gsm8k_bpb`'s prompt and examples unchanged. The new fields are `sampling` (stops, token cap, temperature, top-p), `samples` and `answer`, the grader. `sampling` and `samples` are in the hash; `answer` is not, as no metric's code is.
+[`GenerativeTask`] subclasses [`MultipleChoiceTask`], as [`GoldOnlyTask`] does: the doc's single choice holds the prompt as its context and the reference answer as its continuation. Loading, few-shot examples, the prompt text, the hash and the snapshot then come for free, and `gsm8k` reuses `gsm8k_bpb`'s prompt and examples unchanged. The new fields are `sampling` (stops, token cap, temperature, top-p), `samples` and `answer`, the grader. `sampling` and `samples` are in the hash; `answer` is not, as no metric's code is. The hash also covers the docs' ids, since they key the samples' draws (D3), which leaves every other task's hash as it was.
 
 ### 055.D2. Decoding is ours, on the model's forward
 
@@ -55,7 +55,8 @@ Each doc's pass@1 is its share of right samples, the unbiased estimator of Chen 
 
 ## 4. How it was actually built
 
-- A Flock model is refused with a `TypeError`, in `evaluate` before any task runs and in `generate`.
+- A Flock model is refused with a `TypeError`, in `evaluate` before any task runs and in `generate`. So is a Hugging Face model whose forward returns no key-value cache, such as RWKV, at its first step.
+- A stop that is a special token, such as `<|im_end|>` for a model that doesn't end on it, is matched in the decoded text, which leaves special tokens out, as vLLM matches stops by default. Such a model writes on past that token.
 - A batch holds up to `batch_tokens` tokens of prompts and their token caps, longest first, which bounds its key-value cache as `batch_tokens` bounds scoring's memory. A small model decodes faster with a larger `--batch-tokens`.
 - The predictions file of a generative task keeps the header of a multiple-choice one; each row holds every sample's text, the answer read from it, whether it is right, its token count and whether it hit the cap. `results.json` is unchanged, so the schema version stays.
 - The tiny test Llama now sets its end-of-sequence id to the tokenizer's, since its default `eos_token_id` of 2 is an ordinary token of the test tokenizer and ended rows early.

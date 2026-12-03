@@ -936,6 +936,8 @@ class ScoringModel:
                 use_cache=True,
                 logits_to_keep=1,
             )
+            # A model split across devices returns logits on its last one, so the pick is made
+            # there and the next input goes back to the first, as `_score` places its tensors.
             logits = output.logits[:, -1].float()
             if draws is None:
                 next_ids = logits.argmax(-1)
@@ -950,9 +952,11 @@ class ScoringModel:
                 # probability passes it, capped at the last kept token, which a threshold rounded
                 # up to the total could step past.
                 cdf = probs.cumsum(-1)
-                passed = (cdf <= draws[:, step, None] * cdf[:, -1:]).sum(-1, keepdim=True)
+                threshold = draws[:, step, None].to(cdf.device) * cdf[:, -1:]
+                passed = (cdf <= threshold).sum(-1, keepdim=True)
                 last_kept = (probs > 0).sum(-1, keepdim=True) - 1
                 next_ids = ids.gather(-1, torch.minimum(passed, last_kept))[:, 0]
+            next_ids = next_ids.to(self.device)
             written[:, step] = next_ids
             steps = step + 1
 
@@ -968,7 +972,11 @@ class ScoringModel:
                 if all(ended):
                     break
 
-            cache = output.past_key_values
+            # Each later step feeds one token, so a model without a key-value cache, such as RWKV,
+            # which returns its `state` instead, would lose the history.
+            cache = getattr(output, "past_key_values", None)
+            if cache is None:
+                raise TypeError(f"{self.name} returns no key-value cache to decode with")
             step_ids = next_ids[:, None]
             mask = torch.cat([mask, mask.new_ones(len(contexts), 1)], dim=-1)
             positions = positions[:, -1:] + 1

@@ -267,7 +267,7 @@
     ]
   },
   "toy:generative": {
-    "hash": "5b7078011a9cf8a20e415ee55758b77c11a01322328b1a2c7560b2e97ffc06d1",
+    "hash": "2e9e65a6b8224b0f325e2fdc8bebc52816d8ebcd6201999a421caf64fd51d2bd",
     "requests": [
       {
         "context": "Question: 臺灣最高的山是哪一座？\nAnswer: 玉山\n\nQuestion: Which gas do plants take in?\nAnswer: carbon dioxide\n\nQuestion: What do bees make?\nAnswer:",
