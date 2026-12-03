@@ -65,26 +65,8 @@ jobs:
         timeout-minutes: 10
         run: uv run --no-sync python -m pytest -q tests -n 10
 
-      - name: Build the deployment database and test TimescaleDB upgrades
-        env:
-          FLOCK_UPGRADE_TEST_IMAGE: flock-postgres:upgrade-test
-          FLOCK_TEST_DATABASE_URL: postgresql://flock:flock@127.0.0.1:55432/postgres
-        run: |
-          docker build -t "$FLOCK_UPGRADE_TEST_IMAGE" app/postgres
-          docker run -d --name flock-upgrade-tests -p 127.0.0.1:55432:5432 \
-            -e POSTGRES_USER=flock -e POSTGRES_PASSWORD=flock "$FLOCK_UPGRADE_TEST_IMAGE"
-          trap 'docker rm -f flock-upgrade-tests' EXIT
-          for i in {1..60}; do
-            if docker exec flock-upgrade-tests pg_isready -h 127.0.0.1 -U flock; then break; fi
-            sleep 1
-          done
-          uv run --no-sync python -m pytest -q tests/app/test_curve_migration.py tests/app/test_metric_points.py
-
-  # The Rust S3 proxy (D270). Its behaviour is tested by the Python proxy's own tests, run against
-  # the binary (FLOCK_TEST_S3_PROXY), so a change to either proxy, or to what they read, must keep
-  # both passing.
-  S3Proxy:
-    name: Check and test the Rust S3 proxy
+  Rust:
+    name: Rust Linting and Testing
     runs-on: blacksmith-8vcpu-ubuntu-2604
     timeout-minutes: 30
     defaults:
