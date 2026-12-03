@@ -3,6 +3,7 @@ from __future__ import annotations
 import pickle
 from collections import Counter
 from dataclasses import replace
+from itertools import pairwise
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -271,6 +272,7 @@ def test_passes_read_fragments_front_to_back_in_a_new_order(
             sources=(MixSource(dataset=DatasetConfig(uri=uri, version=1), passes=2),),
             column="body",
             block_rows=1,  # One-row blocks leave the read order unshuffled.
+            fragment_lanes=1,
         )
     )
     rows = [int(batch[0]) for batch in rank_batches(mix, monkeypatch, seed=3)]
@@ -294,7 +296,7 @@ def test_pass_remainders_rotate_over_streams(
         )
     )
     # Slices of 1 and 2 rows alternate, so neither stream is 100 rows shorter.
-    assert [mix.stream_rows(stream, 2) for stream in (0, 1)] == [[150], [150]]
+    assert [sum(map(sum, mix.lane_rows(stream, 2))) for stream in (0, 1)] == [150, 150]
     rows = [text for batch in rank_batches(mix, monkeypatch, workers=2) for text in batch]
     assert Counter(rows) == {"x0": 100, "x1": 100, "x2": 100}
 
@@ -311,6 +313,102 @@ def test_remainders_rotate_over_sources_too(
     assert mix.steps(batch_size=1, world_size=1, workers=4) == 4
     rows = [text for batch in rank_batches(mix, monkeypatch, workers=4) for text in batch]
     assert sorted(rows) == ["s0", "s1", "s2", "s3"]
+
+
+def test_remainders_balance_streams_whatever_the_fragment_sizes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uri = write(tmp_path / "text", [f"{row:02d}" for row in range(30)], rows_per_file=3)
+    # Fragments of one and two rows in turn, which a rotation by fragment index would give
+    # all to one stream.
+    gone = [f"'{3 * k + j:02d}'" for k in range(10) for j in range(2 - k % 2)]
+    lance.dataset(uri).delete(f"text IN ({', '.join(gone)})")
+    mix = open_stream(
+        MixStreamConfig(
+            sources=(MixSource(dataset=DatasetConfig(uri=uri, version=2)),), column="body"
+        )
+    )
+    assert sorted(sum(map(sum, mix.lane_rows(stream, 2))) for stream in (0, 1)) == [7, 8]
+    rows = [text for batch in rank_batches(mix, monkeypatch, workers=2) for text in batch]
+    assert len(rows) == 14 and len(set(rows)) == 14
+
+
+def test_lanes_feed_a_block_from_several_fragments_each_read_in_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uri = write(tmp_path / "text", [f"{row:03d}" for row in range(160)], rows_per_file=10)
+    rows = []
+    for lanes in (1, 4):
+        mix = open_stream(
+            MixStreamConfig(
+                sources=(MixSource(dataset=DatasetConfig(uri=uri, version=1), passes=2),),
+                column="body",
+                block_rows=8,
+                fragment_lanes=lanes,
+            )
+        )
+        rows.append([int(batch[0]) for batch in rank_batches(mix, monkeypatch, seed=3)])
+    one, four = rows
+    assert Counter(four) == Counter(one) == {row: 2 for row in range(160)}
+    # A block of 8 rows comes from one or two fragments of 10 with one lane, from four with four.
+    assert (
+        max(len({row // 10 for row in one[start : start + 8]}) for start in range(0, 320, 8)) <= 2
+    )
+    assert (
+        min(len({row // 10 for row in four[start : start + 8]}) for start in range(0, 320, 8)) == 4
+    )
+    # Each lane reads its stretch front to back: within a pass, a fragment's rows in one
+    # block all come before its rows in any later block (the order inside a block is shuffled).
+    for read in (four[:160], four[160:]):
+        blocks = [read[start : start + 8] for start in range(0, 160, 8)]
+        for fragment in range(16):
+            seen = [[r for r in block if r // 10 == fragment] for block in blocks]
+            seen = [rows for rows in seen if rows]
+            rows = sorted(row for block in seen for row in block)
+            assert rows == list(range(fragment * 10, fragment * 10 + 10))
+            assert all(max(a) < min(b) for a, b in pairwise(seen))
+
+
+def test_every_stream_reads_a_stretch_of_every_fragment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uri = write(tmp_path / "text", [f"{row:02d}" for row in range(40)], rows_per_file=10)
+    mix = open_stream(
+        MixStreamConfig(
+            sources=(MixSource(dataset=DatasetConfig(uri=uri, version=1)),),
+            column="body",
+            fragment_lanes=1,
+        )
+    )
+    batches = mix.batches(batch_size=1, seed=0, rank=0, world_size=1, workers=2)
+    for worker in range(2):
+        info = SimpleNamespace(id=worker, num_workers=2)
+        monkeypatch.setattr(streaming, "get_worker_info", lambda info=info: info)
+        rows = [int(batch[0]["body"]) for batch in batches]
+        assert {row // 10 for row in rows} == {0, 1, 2, 3}
+        assert len(rows) == 20  # Half of each fragment: five rows of each of the four.
+
+
+def test_a_failed_read_resumes_from_the_row_it_reached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mix = two_source_stream(tmp_path)
+    expected = rank_batches(mix, monkeypatch, workers=2)
+    read = lance.fragment.LanceFragment.to_batches
+    failures = iter(range(3))
+
+    def flaky(fragment, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+        batches = read(fragment, *args, **kwargs)
+        if next(failures, None) is None:
+            yield from batches
+            return
+        # Serve one row, then drop the connection.
+        yield next(iter(batches)).slice(0, 1)
+        raise OSError("connection reset")
+
+    monkeypatch.setattr(lance.fragment.LanceFragment, "to_batches", flaky)
+    monkeypatch.setattr(streaming.time, "sleep", lambda seconds: None)
+    assert rank_batches(mix, monkeypatch, workers=2) == expected
 
 
 def test_seed_fixes_the_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -363,6 +461,8 @@ def test_invalid_streams_are_rejected() -> None:
     source = MixSource(dataset=DatasetConfig(uri="/offline/text.lance", version=1))
     with pytest.raises(ValueError, match="block_rows"):
         MixStreamConfig(sources=(source,), block_rows=0)
+    with pytest.raises(ValueError, match="fragment_lanes"):
+        MixStreamConfig(sources=(source,), fragment_lanes=0)
 
 
 def stream_trainer(
@@ -450,6 +550,15 @@ def test_stream_trainer_resumes_mid_stream_and_keeps_its_loader_settings(
     trainer.mix = MixStream(mix.config, [replace(mix.sources[0], column="other")])
     with pytest.raises(ValueError, match="recipe"):
         load()
+    trainer.mix = MixStream(replace(mix.config, fragment_lanes=2), mix.sources)
+    with pytest.raises(ValueError, match="lanes"):
+        load()
+    # A checkpoint from before lanes split the streams otherwise, so it is refused.
+    state = trainer.state_dict()
+    del state["config"]["stream_fragment_lanes"]
+    trainer.mix = MixStream(replace(mix.config, fragment_lanes=1), mix.sources)
+    with pytest.raises(ValueError, match="lanes"):
+        trainer.validate_state_dict(state)
 
 
 def test_stream_trainer_trains_every_planned_step(

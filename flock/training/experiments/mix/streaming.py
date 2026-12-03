@@ -1,4 +1,5 @@
 import logging
+import time
 from bisect import bisect_right
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -27,17 +28,21 @@ class MixStreamConfig:
         sources (`tuple[MixSource, ...]`): Non-empty sources.
         column (`str`, *optional*, defaults to `"text"`): Key under which each row returns its text.
         block_rows (`int`, *optional*, defaults to `262144`): Rows each loader stream shuffles together.
+        fragment_lanes (`int`, *optional*, defaults to `16`): Places in each source a stream reads side by side, so a block's rows of a source come from that many stretches of the pass (most often that many fragments), each read front to back.
     """
 
     sources: tuple[MixSource, ...]
     column: str = "text"
     block_rows: int = 1 << 18
+    fragment_lanes: int = 16
 
     def __post_init__(self) -> None:
         if not self.sources:
             raise ValueError("a mix needs at least one source")
         if self.block_rows < 1:
             raise ValueError(f"block_rows must be at least 1, got {self.block_rows}")
+        if self.fragment_lanes < 1:
+            raise ValueError(f"fragment_lanes must be at least 1, got {self.fragment_lanes}")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -83,22 +88,41 @@ class MixStream:
     def __len__(self) -> int:
         return sum(source.passes * source.rows for source in self.sources)
 
-    def stream_rows(self, stream: int, streams: int) -> list[int]:
-        """Rows one stream reads from each source: its slice of every pass."""
+    def stream_share(
+        self, index: int, stream: int, streams: int, pass_: int
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """One stream's part of every fragment of a source in one pass, in stored fragment order: the first row it reads in each fragment and how many.
+
+        Each fragment is cut into `streams` stretches in stream order and every stream reads one, so a stream sees every fragment of the source. A fragment's rows past a multiple of `streams` lengthen the stretches of streams in turn, continuing over fragments, passes and earlier sources, so stream totals differ by at most one row whatever the fragment sizes.
+        """
+        source = self.sources[index]
+        rows = source.fragment_rows
+        extra = rows % streams
+        # Rows past a multiple of `streams` before this pass's fragment `k`, over all streams.
+        offset = sum(
+            earlier.passes * int((earlier.fragment_rows % streams).sum())
+            for earlier in self.sources[:index]
+        )
+        turn = (offset + pass_ * int(extra.sum()) + np.cumsum(extra) - extra) % streams
+        # Fragment `k` lengthens streams `turn` to `turn + extra - 1` (mod `streams`); count
+        # those before `stream` to find where its stretch starts.
+        before = np.clip(np.minimum(stream, turn + extra) - turn, 0, None) + np.clip(
+            np.minimum(stream, turn + extra - streams), 0, None
+        )
+        firsts = stream * (rows // streams) + before
+        return firsts, rows // streams + ((stream - turn) % streams < extra)
+
+    def lane_rows(self, stream: int, streams: int) -> list[list[int]]:
+        """Rows one stream reads from each lane of each source: its part of every pass, cut into `fragment_lanes` stretches read side by side."""
+        lanes = self.config.fragment_lanes
         rows = []
-        offset = 0
-        for source in self.sources:
-            # Pass p of a source gives this stream slice (stream + offset + p) % streams, where
-            # `offset` counts the passes of earlier sources, so the slices one row longer than
-            # others rotate over the streams instead of piling onto the same ones.
-            slots = [(stream + offset + pass_) % streams for pass_ in range(source.passes)]
-            rows.append(
-                sum(
-                    (slot + 1) * source.rows // streams - slot * source.rows // streams
-                    for slot in slots
-                )
-            )
-            offset += source.passes
+        for index, source in enumerate(self.sources):
+            per_lane = [0] * lanes
+            for pass_ in range(source.passes):
+                size = int(self.stream_share(index, stream, streams, pass_)[1].sum())
+                for lane in range(lanes):
+                    per_lane[lane] += (lane + 1) * size // lanes - lane * size // lanes
+            rows.append(per_lane)
         return rows
 
     def steps(self, batch_size: int, world_size: int, workers: int) -> int:
@@ -113,7 +137,9 @@ class MixStream:
         """
         per_rank = max(workers, 1)
         streams = world_size * per_rank
-        batches = min(sum(self.stream_rows(c, streams)) // batch_size for c in range(streams))
+        batches = min(
+            sum(map(sum, self.lane_rows(c, streams))) // batch_size for c in range(streams)
+        )
         dropped = len(self) - streams * batches * batch_size
         logger.info(
             f"Mix stream: {streams} streams of {batches} batches; "
@@ -159,7 +185,7 @@ class MixStream:
 class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
     """Yield one rank's batches of a [`MixStream`], each a list of rows.
 
-    Rank `r` with `W` workers owns streams `r * W` to `r * W + W - 1`. Its batch `k` is batch `k // W` of stream `r * W + k % W`. A `DataLoader` with `batch_size=None` takes items from its workers in turn, from worker 0, so after skipping `skip` batches worker `w` reads stream `r * W + (w + skip) % W`. A stream reads its slice of every pass of every source, in pass order. A pass visits the source's fragments in an order seeded by `(seed, source, pass)` and reads each fragment front to back. The stream cuts its rows into blocks of about `block_rows`. A block holds each source's share of the stream in proportion to the rows that source has in it, so every source ends with the stream, and its rows are shuffled with a generator seeded by `(seed, stream, block)`. A thread reads the next block while the current one is served. A resume rereads the block it stopped in.
+    Rank `r` with `W` workers owns streams `r * W` to `r * W + W - 1`. Its batch `k` is batch `k // W` of stream `r * W + k % W`. A `DataLoader` with `batch_size=None` takes items from its workers in turn, from worker 0, so after skipping `skip` batches worker `w` reads stream `r * W + (w + skip) % W`. A stream reads its own stretch of every fragment of every source, pass by pass: each fragment is cut into one stretch per stream. A pass visits the stretches in a fragment order seeded by `(seed, source, pass)`, each stream starting at its own place in it (stream `s` of `S` at position `s * F // S` of `F` fragments), and reads each front to back, and the stream cuts that sequence into `fragment_lanes` parts (lanes) read side by side. The stream cuts its rows into blocks of about `block_rows`. A block holds each source's share of the stream in proportion to the rows that source has in it, taken from its lanes in turn, so every source ends with the stream, and its rows are shuffled with a generator seeded by `(seed, stream, block)`. A thread reads the next block while the current one is served. A resume rereads the block it stopped in.
     """
 
     def __init__(
@@ -208,17 +234,36 @@ class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
             return
 
         handles = [lance.dataset(s.uri, version=s.version) for s in self.mix.sources]
-        source_rows = self.mix.stream_rows(stream, streams)
+        lanes = self.mix.config.fragment_lanes
+        # One reader per lane of each source, in source order.
+        lane_rows = self.mix.lane_rows(stream, streams)
+        source_rows = [sum(rows) for rows in lane_rows]
         total = sum(source_rows)
         block_rows = self.mix.config.block_rows
 
-        # Block j holds rows [ends[j - 1], ends[j]) of each source's sequence: an exact
-        # share of the stream's first min((j + 1) * block_rows, total) rows.
+        # Block j holds rows [ends[j - 1], ends[j]) of each lane's sequence. A source first
+        # gets an exact share of the stream's first min((j + 1) * block_rows, total) rows;
+        # its lanes then take that count in turn, skipping lanes already read to the end,
+        # so the lanes advance together and every count only grows with j.
         def ends(block: int) -> list[int]:
             if block < 0:
-                return [0] * len(source_rows)
+                return [0] * (lanes * len(source_rows))
             covered = min((block + 1) * block_rows, total)
-            return [rows * covered // total for rows in source_rows]
+            out = []
+            for rows, count in zip(lane_rows, (r * covered // total for r in source_rows)):
+                # The deepest level every lane reaches: count spread evenly, capped by length.
+                level = (
+                    bisect_right(
+                        range(max(rows) + 1), count, key=lambda t: sum(min(r, t) for r in rows)
+                    )
+                    - 1
+                )
+                extra = count - sum(min(r, level) for r in rows)
+                for r in rows:
+                    longer = r > level
+                    out.append(min(r, level) + int(longer and extra > 0))
+                    extra -= int(longer)
+            return out
 
         start_row = first * self.batch_size
         # Blocks end in increasing order, so the first one ending past `start_row` is found
@@ -226,9 +271,13 @@ class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
         block = bisect_right(
             range(-(-total // block_rows)), start_row, key=lambda block: sum(ends(block))
         )
+        starts = ends(block - 1)
         readers = [
-            self._read_source(handle, index, stream, streams, start=ends(block - 1)[index])
-            for index, handle in enumerate(handles)
+            self._read_source(
+                handles[index], index, stream, streams, lane, start=starts[index * lanes + lane]
+            )
+            for index in range(len(handles))
+            for lane in range(lanes)
         ]
 
         stop = Event()
@@ -270,35 +319,63 @@ class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
             pool.shutdown(wait=False, cancel_futures=True)
 
     def _read_source(
-        self, handle: lance.LanceDataset, index: int, stream: int, streams: int, start: int
+        self,
+        handle: lance.LanceDataset,
+        index: int,
+        stream: int,
+        streams: int,
+        lane: int,
+        start: int,
     ) -> Iterator[str]:
-        """Yield one source's texts for a stream from row `start` of its slice, pass by pass."""
+        """Yield one lane of one source for a stream from row `start` of it, pass by pass."""
         source = self.mix.sources[index]
-        offset = sum(earlier.passes for earlier in self.mix.sources[:index])
+        lanes = self.mix.config.fragment_lanes
         for pass_ in range(source.passes):
-            slot = (stream + offset + pass_) % streams
-            low, high = slot * source.rows // streams, (slot + 1) * source.rows // streams
+            firsts, sizes = self.mix.stream_share(index, stream, streams, pass_)
+            # The stream reads its stretches in the pass's seeded fragment order, started at its
+            # own place so that streams read different fragments at once; its lanes cut that
+            # sequence into `lanes` consecutive parts.
+            order = np.random.default_rng([self.seed, 0, index, pass_]).permutation(len(sizes))
+            order = np.roll(order, -(stream * len(order) // streams))
+            ends = np.cumsum(sizes[order])
+            size = int(ends[-1]) if len(ends) else 0
+            low, high = lane * size // lanes, (lane + 1) * size // lanes
             if start >= high - low:
                 start -= high - low
                 continue
-            order = np.random.default_rng([self.seed, 0, index, pass_]).permutation(
-                len(source.fragment_ids)
-            )
-            fragment_ends = np.cumsum(source.fragment_rows[order])
             position = low + start
             start = 0
             while position < high:
-                # `right` skips empty fragments, whose end equals the previous one's.
-                slot = int(np.searchsorted(fragment_ends, position, side="right"))
-                fragment_start = int(fragment_ends[slot]) - int(source.fragment_rows[order[slot]])
-                limit = min(high, int(fragment_ends[slot])) - position
-                fragment = handle.get_fragment(int(source.fragment_ids[order[slot]]))
+                # `right` skips empty stretches, whose end equals the previous one's.
+                slot = int(np.searchsorted(ends, position, side="right"))
+                fragment_index = int(order[slot])
+                stretch_start = int(ends[slot]) - int(sizes[fragment_index])
+                limit = min(high, int(ends[slot])) - position
+                fragment = handle.get_fragment(int(source.fragment_ids[fragment_index]))
                 if fragment is None:
                     raise RuntimeError(f"{source.uri} has lost a planned fragment")
-                for batch in fragment.to_batches(
-                    columns=[source.column], offset=position - fragment_start, limit=limit
-                ):
-                    yield from batch.column(0).to_pylist()
+                # Object storage drops requests now and then, so a failed read is retried from
+                # the row it reached, waiting 1, 2, 4 ... 60 s, about six minutes in all.
+                done = 0
+                for attempt in range(12):
+                    try:
+                        # Small batches and readahead: a worker holds every lane of every source.
+                        for batch in fragment.to_batches(
+                            columns=[source.column],
+                            offset=int(firsts[fragment_index]) + position - stretch_start + done,
+                            limit=limit - done,
+                            batch_size=1024,
+                            batch_readahead=2,
+                        ):
+                            texts = batch.column(0).to_pylist()
+                            done += len(texts)
+                            yield from texts
+                        break
+                    except (OSError, ValueError) as error:
+                        if attempt == 11:
+                            raise
+                        logger.warning("Retrying a read of %s: %s", source.uri, error)
+                        time.sleep(min(2**attempt, 60))
                 position += limit
 
 
