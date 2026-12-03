@@ -344,5 +344,6 @@ GENQA_TASKS = (
     ),
 )
 
-# OLMo 3's GenQA score, the mean F1 of its five tasks.
+# OLMo 3's GenQA group (2512.13961, Table 46), the mean F1 of its five tasks. OLMES has no suite of
+# these alone: its `olmo3:base:gen` adds four ranked-choice tasks.
 GENQA = Suite("genqa", GENQA_TASKS)
