@@ -32,6 +32,19 @@ def test_a_program_passes_only_by_running_its_tests_to_the_end() -> None:
     assert passes("import os\nos.write(1, b'\\xff')\nos.write(2, b'\\xfe')")
 
 
+def test_a_program_evaluates_its_annotations_where_they_stand_as_python_3_12_does() -> None:
+    # OLMES runs Python 3.12, where an annotation naming nothing fails at its definition.
+    assert not passes("def f(x: List[int]) -> int:\n    return 1\nassert f([]) == 1")
+    assert not passes("class A:\n    def f(self) -> Dict:\n        return {}")
+    assert not passes("if True:\n    def f() -> T:\n        pass")
+    assert not passes("x: List = []")
+    assert passes("from typing import List\ndef f(x: List[int]) -> int:\n    return 1")
+    assert passes("from __future__ import annotations\ndef f(x: List[int]) -> int:\n    return 1")
+    # As in 3.12, a variable's annotation within a function is never evaluated.
+    assert passes("def f():\n    x: List = []\n    return x\nassert f() == []")
+    assert passes("def f[T](x: T) -> T:\n    return x\nassert f(1) == 1")
+
+
 def test_a_program_runs_with_no_environment_and_destructive_calls_disabled() -> None:
     # No token of the parent reaches it, and it runs in an empty directory.
     assert passes("import os\nassert 'HF_TOKEN' not in os.environ and 'PATH' not in os.environ")

@@ -14,10 +14,54 @@ import tempfile
 # only after the program ran to its end, so a program that exits early, even with `os._exit(0)`,
 # fails.
 _CHILD = """
-import builtins, faulthandler, importlib, io, os, shutil, signal, subprocess, sys, time
+import ast, builtins, copy, faulthandler, importlib, io, os, shutil, signal, subprocess, sys, time
 
 nonce, timeout = sys.argv[1], float(sys.argv[2])
 program = sys.stdin.buffer.read().decode()
+
+def eager(body, in_function):
+    # Python 3.14 defers annotations (PEP 649) and OLMES's 3.12 evaluates them where they stand,
+    # so there `def f(x: List[int])` with no `List` in scope fails. Each function's annotations,
+    # and those of a variable outside a function, are evaluated just before, as 3.12 does.
+    kept = []
+    for node in body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            a = node.args
+            given = [*a.posonlyargs, *a.args, a.vararg, *a.kwonlyargs, a.kwarg]
+            notes = [arg.annotation for arg in given if arg is not None and arg.annotation]
+            notes += [node.returns] if node.returns else []
+            # A generic function's annotations name its type parameters, in scope only within.
+            if notes and not node.type_params:
+                kept.append(ast.Expr(ast.Tuple(copy.deepcopy(notes), ast.Load())))
+            in_body = True
+        elif isinstance(node, ast.AnnAssign) and not in_function:
+            kept.append(ast.Expr(copy.deepcopy(node.annotation)))
+            in_body = in_function
+        else:
+            in_body = in_function and not isinstance(node, ast.ClassDef)
+        for field, value in ast.iter_fields(node):
+            if isinstance(value, list) and value and isinstance(value[0], ast.stmt):
+                setattr(node, field, eager(value, in_body))
+            elif isinstance(value, list):
+                for part in value:
+                    if isinstance(part, (ast.ExceptHandler, ast.match_case)):
+                        part.body = eager(part.body, in_body)
+        kept.append(node)
+    return kept
+
+try:
+    tree = ast.parse(program)
+except (SyntaxError, ValueError):
+    code = program  # Fails as it is, when run.
+else:
+    future = any(
+        isinstance(node, ast.ImportFrom) and node.module == "__future__"
+        and any(alias.name == "annotations" for alias in node.names)
+        for node in tree.body
+    )
+    if not future:
+        tree.body = eager(tree.body, False)
+    code = compile(ast.fix_missing_locations(tree), "<string>", "exec")
 for name in ("numpy", "pandas"):
     if name in program:
         importlib.import_module(name)
@@ -66,7 +110,7 @@ clock = time.monotonic
 start = clock()
 signal.setitimer(signal.ITIMER_REAL, timeout)
 try:
-    exec(program, {})
+    exec(code, {})
 except BaseException:
     pass
 else:
