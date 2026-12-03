@@ -16,7 +16,7 @@ A score describes both the model and the evaluation setup. Changing prompts, dat
 
 To compare English base models with one number, run `base_easy:qa_rc`: the question answering of OLMo 3's Base Easy, as far as it exists here. [Tasks](tasks#suites) lists every suite.
 
-Suite names say how they score. An `rc` suite averages each member's accuracy, so higher is better. A member scores each answer choice's text after the question, and its pick is the choice that ranks first under the task's primary metric, such as `acc_per_char` (see [Metrics](metrics) for each ranking). `lambada` instead checks whether the last word is the model's greedy prediction. A `bpb` suite averages the [bits per byte](metrics) of each gold answer or solution, so lower is better. `base_easy:qa_bpb`, `mmlu:bpb` and `basic_skills:bpb` hold the same tasks as their `rc` suites, so each runs the same forward passes and its results hold the accuracies too. No task generates text, so a benchmark whose answer must be written out, such as math word problems or code, exists only as `bpb`.
+Suite names say how they score. An `rc` suite averages each member's accuracy, so higher is better. A member scores each answer choice's text after the question (WinoGrande instead puts each choice in the sentence and scores the same ending after it), and its pick is the choice that ranks first under the task's primary metric, such as `acc_per_char` (see [Metrics](metrics) for each ranking). `lambada` instead checks whether the last word is the model's greedy prediction. A `bpb` suite averages the [bits per byte](metrics) of each gold answer or solution, so lower is better. `base_easy:qa_bpb`, `mmlu:bpb` and `basic_skills:bpb` hold the same tasks as their `rc` suites, so each runs the same forward passes and its results hold the accuracies too. No task generates text, so a benchmark whose answer must be written out, such as math word problems or code, exists only as `bpb`.
 
 ### What `base_easy:qa_rc` holds
 
@@ -49,7 +49,7 @@ Its score is the unweighted mean of its 22 members. Two members are suites, and 
 
 `mmlu` and `basic_skills` are members of `base_easy:qa_rc`, and you can also run and read each alone. A mean of `base_easy:qa_rc`, `mmlu` and `basic_skills` therefore counts MMLU and basic skills twice: once inside `base_easy:qa_rc` and once on their own.
 
-GSM8K exists only as `gsm8k_bpb`: the bits per byte of the human-written solution, so lower is better. `flock eval` doesn't generate the up to 512 tokens a GSM8K answer needs, so there is no GSM8K accuracy. `gsm8k_bpb` is in no suite.
+GSM8K exists only as `gsm8k_bpb`: the bits per byte of the human-written solution, so lower is better. `flock eval` doesn't generate text, so there is no GSM8K accuracy. `gsm8k_bpb` is in no suite.
 
 ### Where the scores appear
 
@@ -58,7 +58,7 @@ Scores reach the tracker by one of two routes, under the same task and suite nam
 | Route | What it scores | Where the scores go |
 |---|---|---|
 | `flock eval run` on a saved model | Every task of the suites you name, whole splits unless `--limit` is set | `results.json`. With `--wandb-project`, or later with [`flock eval log`](commands#flock-eval-log), also a run of its own with job type `eval`, whose summary holds `<task>/<metric>` and `suites/<suite>`. |
-| The Trainer's in-loop validation | The tasks in `validation_tasks`, every `validation_steps` updates and at the final one, each cut to its first `validation_limit` docs | The training run's history against `global_step`: `eval/<task>/<metric>`, and `eval/suites/<suite>` for each suite whose tasks are all listed. |
+| The Trainer's in-loop validation | The tasks in `validation_tasks`, every `validation_steps` updates and at the final one, each cut to its first `validation_limit` docs | The training run's history against `global_step`: `eval/<task>/<metric>`, and `eval/suites/<suite>` for each suite whose tasks are all listed and that has a score of its own. |
 
 `flock eval` never writes to a training run: its scores stay on their own `eval` run, without the `eval/` prefix. The organization's [leaderboard](../app/api/evals#leaderboard) reads both kinds of run, and shows `suites/<suite>` and `eval/suites/<suite>` as one column.
 
@@ -70,7 +70,7 @@ from flock.eval.tasks import SUITES
 validation_tasks = [task.name for task in SUITES["base_easy:qa_rc"].tasks]
 ```
 
-The same list also logs `eval/suites/mmlu`, `eval/suites/basic_skills` and the `bpb` suites over those tasks (`base_easy:qa_bpb`, `mmlu:bpb` and `basic_skills:bpb`), since each task is scored once and reports every metric. In-loop scores use the training's autocast, and cover only each task's first docs when `validation_limit` is set. Compare two scores only when their task hashes, precision and batching match. [Validate during training](../training/trainer#validate-during-training) has the details.
+The same list also logs `eval/suites/mmlu`, `eval/suites/basic_skills` and the `bpb` suites over those tasks (`base_easy:qa_bpb`, `mmlu:bpb` and `basic_skills:bpb`), since each task is scored once and reports every metric. In-loop scores use the training's autocast, and cover only each task's first docs when `validation_limit` is set. Compare two scores only when their task hashes (and suite hashes, for a suite), precision and batching match. [Validate during training](../training/trainer#validate-during-training) has the details.
 
 ### What it costs
 
