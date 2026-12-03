@@ -1,0 +1,131 @@
+"""DeepMind Mathematics (Saxton et al. 2019, 1904.01557): 56 kinds of school math question, from arithmetic to calculus, scored on the answer the model writes."""
+
+import random
+import re
+import signal
+from typing import Any
+
+from flock.eval.requests import Sampling
+from flock.eval.tasks.base import Choice, Dataset, Fewshot, MCDoc
+from flock.eval.tasks.generative import GenerativeTask, Grade
+from flock.eval.tasks.shots.deepmind_math import DEEPMIND_MATH_SHOTS
+from flock.eval.tasks.suite import Suite
+
+
+def deepmind_math_doc(row: dict[str, Any]) -> MCDoc:
+    """A DeepMind Mathematics row as a generative doc in OLMES's plain format, `Problem:\\n<question>\\n\\nAnswer:`, with its answer as the reference."""
+    # The rows keep the `b'...\\n'` their conversion from bytes left, which OLMES strips.
+    question = re.sub(r"\\n'$", "", re.sub("^b'", "", row["question"]))
+    answer = re.sub(r"\\n'$", "", re.sub("^b'", "", row["answer"]))
+    context = f"Problem:\n{question}\n\nAnswer:"
+    return MCDoc(
+        id=str(row["index"]),
+        choices=(Choice(context, answer),),
+        gold=0,
+        example=f"{context} {answer}",
+    )
+
+
+def equal_by_sympy(answer: str, prediction: str) -> bool:
+    """
+    Whether sympy finds two answers equal, as OLMES's `check_equal` decides: both parse as Python expressions, and where both are expressions they have the same symbols, agree at one random point and sympy's `equals` holds, or else they are equal as parsed. `False` if anything fails or takes over 5 seconds.
+
+    sympy's `parse_expr` evaluates its input as Python, so a prediction is parsed only if it is plainly math: digits, operators, brackets, commas, spaces, names of one letter and `sqrt`. OLMES parses whatever the model wrote.
+    """
+    # ASCII only: Python reads some other letters as ASCII ones, so a full-width `ｅｘｅｃ` is `exec`.
+    names = re.findall(r"[A-Za-z]\w*", prediction)
+    if re.search(r"[^0-9A-Za-z \t\n+\-*/().,]", prediction) or any(
+        len(name) > 1 and name != "sqrt" for name in names
+    ):
+        return False
+
+    def give_up(signum: int, frame: object) -> None:
+        raise TimeoutError
+
+    # Imported here: only DeepMind Mathematics and Minerva grading need sympy.
+    import sympy
+
+    previous = signal.signal(signal.SIGALRM, give_up)
+    signal.alarm(5)
+    try:
+        expected, given = sympy.parse_expr(answer), sympy.parse_expr(prediction)
+        if not isinstance(expected, sympy.Expr) or not isinstance(given, sympy.Expr):
+            return bool(expected == given)
+        if expected.free_symbols != given.free_symbols:
+            return False
+        # OLMES draws the point from numpy's unseeded generator; ours is seeded, so a grade
+        # repeats. Then numpy's `allclose` tolerances, which a NaN fails.
+        point = random.Random(0)
+        expected_at, given_at = expected, given
+        for symbol in expected.free_symbols:
+            value = sympy.Float(point.random())
+            expected_at, given_at = expected_at.subs(symbol, value), given_at.subs(symbol, value)
+        a, b = float(expected_at), float(given_at)
+        if not abs(a - b) <= 1e-8 + 1e-5 * abs(b):
+            return False
+        return bool(expected.equals(given))
+    # Anything else sympy raises on a model's answer is a wrong answer, as there.
+    except Exception:  # noqa: BLE001
+        return False
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def deepmind_math_grade(text: str, references: tuple[str, ...]) -> Grade:
+    """Whether the answer a solution gives equals the doc's, as OLMES's `process_results` of `deepmind_math::olmo3:heldout` decides: the answer after the last `Therefore, the final answer is`, or else the whole text, cleaned, equal to the reference ignoring case, as a yes or no for a true or false, or by [`equal_by_sympy`]."""
+    stated = re.findall(r"(?i)Therefore, the final answer is (.*?)\. I hope it is correct.", text)
+    answer = stated[-1] if stated else text
+
+    # OLMES's `clean_prediction`: no sign-off, no special tokens, no trailing period, and no
+    # delimiters around the whole answer.
+    answer = re.sub(r"\s*\.?\s*I hope it is correct.*", "", answer)
+    for token in "<end_of_turn>", "<|eot_id|>", "<s>", "</s>":
+        answer = re.sub(token, "", answer).strip()
+    answer = re.sub(r"\.\s*$", "", answer).strip()
+    for left, right in ("$", "$"), ("\\(", "\\)"), ("**", "**"), ("***", "***"), ("\\[", "\\]"):
+        answer = re.sub(f"^{re.escape(left)}(.*){re.escape(right)}$", "\\1", answer).strip()
+
+    reference = references[0]
+    if answer.lower() == reference.lower():
+        right = True
+    elif reference.lower() in ("true", "false"):
+        yes_no = {"yes": "true", "no": "false"}.get(answer.lower(), answer.lower())
+        right = yes_no == reference.lower()
+    else:
+        right = equal_by_sympy(reference, answer)
+    return Grade(answer, float(right))
+
+
+# OLMES's `deepmind_math_<category>::olmo3:heldout`, one of OLMo 3's 4 held-out benchmarks
+# (2512.13961), without its chat format, which needs a chat template base models lack: 5
+# examples, one sample at temperature 0.6 and top-p 0.6, up to 2,048 tokens, stopping at a new
+# turn. Scored on OLMES's sample of 100 test rows per category; exact match over one sample is
+# the pass@1 here.
+DEEPMIND_MATH_TASKS = tuple(
+    GenerativeTask(
+        name=f"deepmind_math_{category}",
+        dataset=Dataset(
+            repo="cerulean-works/deepmind-math-sample100",
+            revision="b5d7a18b1bd8d466d1b696626567d5f2a081a6b6",
+            subset=category,
+            split="test",
+            row_index=True,
+            private=True,
+        ),
+        to_doc=deepmind_math_doc,
+        fewshot=Fewshot(rows=DEEPMIND_MATH_SHOTS[category]),
+        sampling=Sampling(
+            max_new_tokens=2048,
+            stops=("Problem:", "Answer:", "Question:", "</s>", "<|eot_id|>"),
+            temperature=0.6,
+            top_p=0.6,
+        ),
+        samples=1,
+        grade=deepmind_math_grade,
+    )
+    for category in DEEPMIND_MATH_SHOTS
+)
+
+# OLMES's `deepmind_math::olmo3:heldout`, the micro average over categories.
+DEEPMIND_MATH = Suite("heldout:deepmind_math", DEEPMIND_MATH_TASKS, micro=True)

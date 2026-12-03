@@ -122,3 +122,9 @@ def test_config_rejects_unknown_validation_tasks(config_values: dict[str, Any]) 
 def test_config_rejects_generative_validation_tasks(config_values: dict[str, Any]) -> None:
     with pytest.raises(ValidationError, match="Generative tasks can't be validated"):
         TrainerConfig(**config_values, validation_tasks=["gsm8k"])
+
+
+def test_config_rejects_held_out_validation_tasks(config_values: dict[str, Any]) -> None:
+    # MMLU-Pro is multiple choice, so only the held-out rule refuses it.
+    with pytest.raises(ValidationError, match="Held-out tasks are reported only"):
+        TrainerConfig(**config_values, validation_tasks=["mmlu_pro_math"])

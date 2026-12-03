@@ -169,7 +169,7 @@ class TrainerConfig(PydanticBaseModel):
     @field_validator("validation_tasks")
     @classmethod
     def validate_tasks(cls, tasks: list[str]) -> list[str]:
-        """Reject task keys absent from the evaluation registry, and generative tasks."""
+        """Reject task keys absent from the evaluation registry, generative tasks and held-out ones."""
         if any(task not in TASKS for task in tasks):
             raise ValueError(
                 f"Invalid validation task(s) specified. Supported tasks are: {list(TASKS.keys())}"
@@ -180,6 +180,13 @@ class TrainerConfig(PydanticBaseModel):
             raise ValueError(
                 f"Generative tasks can't be validated during training: {generative}. "
                 "Export a checkpoint and score it with `flock eval run` instead."
+            )
+        # OLMo 3's held-out benchmarks are reported on a finished model and never steer a run.
+        held_out = {task.name for task in SUITES["heldout"].tasks}
+        reported_only = [task for task in tasks if task in held_out]
+        if reported_only:
+            raise ValueError(
+                f"Held-out tasks are reported only and can't be validated: {reported_only}"
             )
         return tasks
 
