@@ -39,6 +39,9 @@ class Settings:
     timescale: bool = field(
         default=False, doc="start the verified TimescaleDB curve migration (enabled in Compose)"
     )
+    timescale_merge_refresh: bool = field(
+        default=False, doc="use MERGE on the curve refresh worker to reduce WAL on late writes"
+    )
     api_public_url: str | None = field(
         default=None, doc="public API base URL for SDK file uploads; request URL when unset"
     )

@@ -88,9 +88,10 @@ async def install(conn: asyncpg.Connection) -> None:
             max(value) FILTER (WHERE value <> 'NaN'::float8) AS high
         FROM metric_points GROUP BY 1,2 WITH NO DATA
     """)
+    await conn.execute("SELECT install_metric_overviews()")
 
 
-async def maintain(pool: asyncpg.Pool, *, wait: bool = False) -> None:
+async def maintain(pool: asyncpg.Pool, *, wait: bool = False, merge_refresh: bool = False) -> None:
     """Publish a per-run frontier only after the corresponding committed rows are refreshed."""
     async with pool.acquire() as conn:
         if wait:
@@ -98,6 +99,12 @@ async def maintain(pool: asyncpg.Pool, *, wait: bool = False) -> None:
         elif not await conn.fetchval("SELECT pg_try_advisory_lock($1::bigint)", LOCK):
             return
         try:
+            # An older API can finish installing metric_blocks after the expand migration.
+            if not await conn.fetchval("SELECT to_regclass('metric_overviews') IS NOT NULL"):
+                await conn.execute("SELECT install_metric_overviews()")
+            if merge_refresh:
+                # asyncpg resets session GUCs when this worker returns its connection.
+                await conn.execute("SET timescaledb.enable_merge_on_cagg_refresh = on")
             rows = await conn.fetch(
                 """
                 SELECT r.pk,s.stream,coalesce(p.stop,0) AS lo,s.lines/$1*$1 AS hi
@@ -134,6 +141,11 @@ async def maintain(pool: asyncpg.Pool, *, wait: bool = False) -> None:
                     lo,
                     hi if hi <= 2**31 - 1 else None,
                 )
+            # Timescale tracks changes to the lower aggregate, including work by old replicas.
+            # A full refresh window also catches deletes beyond the longest remaining run.
+            await conn.execute(
+                "CALL refresh_continuous_aggregate('metric_overviews', NULL::int, NULL::int)"
+            )
             if rows:
                 await conn.executemany(
                     "INSERT INTO metric_rollup_progress SELECT pk,$2,$3 FROM runs WHERE pk=$1 "
@@ -161,7 +173,7 @@ async def maintain(pool: asyncpg.Pool, *, wait: bool = False) -> None:
 
 # Use one MVCC snapshot for the published frontier, historical blocks and live suffix.
 # A caller can hold older run metadata while an ingest or refresh commits.
-READ = """
+_WANTED = """
     WITH wanted AS MATERIALIZED (
         SELECT m.run_pk,m.key,m.series_id,r.stop,
                least(r.stop/$5*$5,coalesce(p.stop,0)) AS cut
@@ -170,8 +182,12 @@ READ = """
         LEFT JOIN metric_rollup_progress p ON p.run_pk=r.pk AND p.stream=m.stream
         WHERE ($4::text[] IS NULL OR m.key=ANY($4))
     )
+"""
+_BLOCKS = """
     SELECT w.run_pk,w.key,b.first_line,b.n,b.locations,b.samples,b.low,b.high
     FROM wanted w JOIN metric_blocks b ON b.series_id=w.series_id AND b.bucket<w.cut
+"""
+_TAIL = """
     UNION ALL
     SELECT w.run_pk,w.key,t.first_line,t.n,t.locations,t.samples,t.low,t.high
     FROM wanted w CROSS JOIN LATERAL (
@@ -184,6 +200,65 @@ READ = """
         FROM metric_points WHERE series_id=w.series_id AND line>=w.cut AND line<w.stop
     ) t
     ORDER BY 1,2,3
+"""
+
+
+READ = _WANTED + _BLOCKS + _TAIL
+
+# Probe each series' nearest populated blocks outside the axis window. A sparse
+# metric's neighbour can be several thousand lines from the closest dense point.
+# Include the axis block for each such neighbour and the unverified axis suffix.
+RANGE_READ = (
+    _WANTED
+    + """
+    , bounds AS MATERIALIZED (
+        SELECT a.run_pk, coalesce(min(b.bucket) FILTER (WHERE b.high >= $7), a.cut) AS lo,
+               coalesce(max(b.bucket) FILTER (WHERE b.low <= $8), -$5) AS hi
+        FROM wanted a LEFT JOIN metric_blocks b ON b.series_id=a.series_id AND b.bucket<a.cut
+        WHERE a.key=$6 GROUP BY a.run_pk,a.cut
+    ), windows AS (
+        SELECT w.*, coalesce((
+                   SELECT max(bucket) FROM metric_blocks WHERE series_id=w.series_id AND bucket<r.lo
+               ),r.lo) AS lo, coalesce((
+                   SELECT min(bucket) FROM metric_blocks WHERE series_id=w.series_id
+                   AND bucket>r.hi AND bucket<w.cut
+               ),r.hi) AS hi
+        FROM wanted w JOIN bounds r USING (run_pk)
+    ), neighbours AS (
+        SELECT run_pk,array_agg(DISTINCT lo) || array_agg(DISTINCT hi) AS buckets
+        FROM windows GROUP BY run_pk
+    ), ranges AS (
+        SELECT w.*, v.stop AS verified, n.buckets
+        FROM windows w JOIN unnest($1::bigint[],$9::int[]) v(pk,stop) ON v.pk=w.run_pk
+        LEFT JOIN neighbours n ON n.run_pk=w.run_pk AND w.key=$6
+    )
+    SELECT w.run_pk,w.key,b.first_line,b.n,b.locations,b.samples,b.low,b.high
+    FROM ranges w CROSS JOIN LATERAL (
+        SELECT first_line,n,locations,samples,low,high FROM metric_blocks
+        WHERE series_id=w.series_id AND bucket<w.cut AND bucket BETWEEN w.lo AND w.hi
+        UNION ALL
+        SELECT first_line,n,locations,samples,low,high FROM metric_blocks
+        WHERE w.key=$6 AND series_id=w.series_id AND bucket<w.cut
+          AND bucket NOT BETWEEN w.lo AND w.hi
+          AND (bucket>=w.verified/$5*$5 OR bucket=ANY(w.buckets))
+    ) b
+"""
+    + _TAIL
+)
+
+# Publish only evidence from a still-current run cursor. A writer that holds
+# the run lock wins; a subsequent zoom can remember the prefix instead.
+KEEP_AXIS = """
+    WITH current_runs AS MATERIALIZED (
+        SELECT r.pk,v.stop,v.last_value
+        FROM unnest($1::bigint[],$2::int[],$3::float8[]) v(pk,stop,last_value)
+        JOIN runs r ON r.pk=v.pk
+        WHERE v.stop=CASE WHEN $4='history' THEN r.history_line_count ELSE r.events_line_count END
+        ORDER BY r.pk FOR SHARE OF r SKIP LOCKED
+    )
+    INSERT INTO metric_zoom_axes SELECT pk,$4,stop,last_value FROM current_runs
+    ON CONFLICT (run_pk,stream) DO UPDATE SET stop=excluded.stop,last_value=excluded.last_value
+    WHERE metric_zoom_axes.stop<excluded.stop
 """
 
 
@@ -373,23 +448,115 @@ class RollupHistory(History):
         return Curve(x.astype(np.int64) if x_key == "_step" else x, values, lo, hi)
 
 
-async def histories(
-    db: Database, runs: Sequence[Run], keys: Iterable[str] | None, stream: str
-) -> list[History]:
-    records = await db.fetch(
-        READ,
-        [r.pk for r in runs],
-        [r.lines(stream) for r in runs],
-        stream,
-        list(keys) if keys is not None else None,
-        WIDTH,
+def _unpack(records: list[asyncpg.Record], runs: Sequence[Run], stream: str) -> list[History]:
+    out = {r.pk: RollupHistory(r.lines(stream)) for r in runs}
+    for (pk, key), group in groupby(records, key=lambda r: (r["run_pk"], r["key"])):
+        blocks = [r for r in group if r["n"]]
+        out[pk].series[key] = BlockSeries(blocks) if blocks else Series()
+    return [out[r.pk] for r in runs]
+
+
+def _verify_axis(
+    hist: History, key: str, prefix: tuple[int, float] | None
+) -> tuple[bool, float | None]:
+    """Check the suffix after the verified prefix. Missing x values require a full read
+    to find a metric's valid neighbours. An unordered axis uses a mask without neighbours."""
+    start, last = prefix or (0, -np.inf)
+    if start >= hist.n_rows:
+        return True, None
+    axis = hist.series.get(key)
+    if not isinstance(axis, BlockSeries):
+        return False, None
+    offset = int(np.searchsorted(axis.rows, start))
+    rows, values = axis.rows[offset:], axis.vals[offset:]
+    if len(rows) != hist.n_rows - start or rows[0] != start or rows[-1] != hist.n_rows - 1:
+        return False, None
+    # Rows are strictly increasing. Matching endpoints and count prove this suffix is dense.
+    # Keep the one-unit widening for fractional dashboard steps exact in float64.
+    ordered = (
+        values[0] >= last
+        and np.isfinite(values).all()
+        and (key != "_step" or (np.abs(values) < 2**52).all())
+        and (values[1:] >= values[:-1]).all()
     )
+    return bool(ordered), float(values[-1]) if ordered else None
 
-    def unpack() -> list[History]:
-        out = {r.pk: RollupHistory(r.lines(stream)) for r in runs}
-        for (pk, key), group in groupby(records, key=lambda r: (r["run_pk"], r["key"])):
-            blocks = [r for r in group if r["n"]]
-            out[pk].series[key] = BlockSeries(blocks) if blocks else Series()
-        return [out[r.pk] for r in runs]
 
-    return await asyncio.to_thread(unpack)
+async def histories(
+    db: Database,
+    runs: Sequence[Run],
+    keys: Iterable[str] | None,
+    stream: str,
+    *,
+    x_range: tuple[float, float] | None = None,
+    axis: str = "_step",
+) -> list[History]:
+    ids = [r.pk for r in runs]
+    stops = [r.lines(stream) for r in runs]
+    wanted = list(keys) if keys is not None else None
+    if x_range is None or not runs:
+        records = await db.fetch(READ, ids, stops, stream, wanted, WIDTH)
+        return await asyncio.to_thread(_unpack, records, runs, stream)
+
+    lo, hi = x_range
+    if axis == "_step":
+        # Include fractional raw steps that the dashboard truncates into the window.
+        lo, hi = lo - 1, hi + 1
+    remember = axis == ("_step" if stream == "history" else "_runtime")
+    prefixes: dict[int, tuple[int, float]] = {}
+    async with (
+        db.pool.acquire() as conn,
+        conn.transaction(isolation="repeatable_read", readonly=True),
+    ):
+        if remember:
+            prefixes = {
+                pk: (stop, value)
+                for pk, stop, value in await conn.fetch(
+                    "SELECT run_pk,stop,last_value FROM metric_zoom_axes WHERE run_pk=ANY($1) AND stream=$2",
+                    ids,
+                    stream,
+                )
+            }
+        records = await conn.fetch(
+            RANGE_READ,
+            ids,
+            stops,
+            stream,
+            wanted,
+            WIDTH,
+            axis,
+            lo,
+            hi,
+            [prefixes[pk][0] if pk in prefixes else 0 for pk in ids],
+        )
+
+        def unpack_range() -> tuple[list[History], list[int], list[tuple[int, int, float]]]:
+            hists = _unpack(records, runs, stream)
+            fallback, verified = [], []
+            for i, hist in enumerate(hists):
+                prefix = prefixes.get(ids[i])
+                ordered, last = _verify_axis(hist, axis, prefix)
+                if not ordered:
+                    fallback.append(i)
+                elif (
+                    remember
+                    and last is not None
+                    and hist.n_rows - (prefix[0] if prefix else 0) >= WIDTH
+                ):
+                    verified.append((ids[i], hist.n_rows, last))
+            return hists, fallback, verified
+
+        result, fallback, verified = await asyncio.to_thread(unpack_range)
+        if fallback:
+            retry = [runs[i] for i in fallback]
+            records = await conn.fetch(
+                READ, [r.pk for r in retry], [r.lines(stream) for r in retry], stream, wanted, WIDTH
+            )
+            for i, hist in zip(
+                fallback, await asyncio.to_thread(_unpack, records, retry, stream), strict=True
+            ):
+                result[i] = hist
+    if verified:
+        pks, lines, last_values = zip(*verified, strict=True)
+        await db.execute(KEEP_AXIS, pks, lines, last_values, stream)
+    return result

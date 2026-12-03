@@ -61,6 +61,8 @@ Charts zoomed to the same range at the same time share one read. Zooming again b
 
 A zoom on a step metric or on time is mapped back to each run's own steps first, or to its process runtime for system metrics.
 
+On TimescaleDB, Flock uses each historical block's x-axis minimum and maximum to locate the zoom. It reads the matching metric blocks, the nearest populated block on each side and the live tail. On the first zoom, Flock checks that the axis has a finite value on every line and stays in order. For history steps and system runtime, it records its progress after at least 1,024 new lines pass the check. Later zooms start checking from there. Rewinding a run clears its history step check. If the axis has gaps or goes backwards, Flock reads the full series to preserve the plotted points.
+
 ## Kept samples
 
 Sampling a finished run's curve means reading all of its points, which is slow when PostgreSQL has to read them from disk. So Flock keeps what it samples for finished runs: in each API replica's memory, and in PostgreSQL, where every replica and every restart finds it. A page then reads a few kilobytes per curve instead of the whole series. A run that resumes and logs more lines gets new samples. A zoomed range's samples are kept in memory only.

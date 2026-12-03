@@ -8,7 +8,9 @@ import numpy as np
 import pytest
 
 from app.api.scripts.seed_demo import simulate
-from app.api.src.core import metric_points
+from app.api.src.api.dashboard import Piece, Snapshot
+from app.api.src.core import metric_points, metric_rollups
+from app.api.src.core.history import History
 from app.api.src.core.store import ImportedRun
 from tests.app.conftest import EventStream, Flocks, FlockServer, Postgres
 
@@ -197,6 +199,7 @@ def test_materialized_blocks_live_edges_and_late_run(
     point_server: FlockServer, make_flock: Flocks
 ) -> None:
     native = point_server
+    native.store.settings.timescale_merge_refresh = True
     ordinary = make_flock()
     rows = [
         {
@@ -210,9 +213,10 @@ def test_materialized_blocks_live_edges_and_late_run(
     ]
     offset = 70_000
     with closing(native.client()) as a, closing(ordinary.client()) as b:
+        events = [{"_runtime": i / 4, "cpu": i % 19} for i in range(8192)]
         for server, client in [(native, a), (ordinary, b)]:
             client.create_run("p", "first")
-            client.stream("p", "first", rows)
+            client.stream("p", "first", rows, events=events)
             client.stream("p", "first", [{"_step": offset, "loss": -1e13}], offset=offset)
             server.call(server.store.flush())
         assert native.call(native.store.db.fetchval("SELECT count(*) FROM metric_blocks")) > 0
@@ -225,6 +229,39 @@ def test_materialized_blocks_live_edges_and_late_run(
             )
             == 1
         )
+
+        def check_overviews() -> None:
+            expected = native.call(
+                native.store.db.fetch(
+                    "SELECT time_bucket(8192,bucket),series_id,sum(n)::bigint,min(low),max(high) "
+                    "FROM metric_blocks GROUP BY 1,2 ORDER BY 1,2"
+                )
+            )
+            actual = native.call(
+                native.store.db.fetch(
+                    "SELECT bucket,series_id,n,low,high FROM metric_overviews ORDER BY 1,2"
+                )
+            )
+            assert [tuple(row) for row in actual] == [tuple(row) for row in expected]
+
+        check_overviews()
+        for stream, axis, key in [("history", "_timestamp", "loss"), ("system", "_runtime", "cpu")]:
+            start = 1.8e9 + 600 if stream == "history" else 600
+            for lo in (start, start + 100):
+                actual, expected = (
+                    client.run_history(
+                        "p",
+                        "first",
+                        stream=stream,
+                        x=axis,
+                        keys=key,
+                        x_min=lo,
+                        x_max=lo + 30,
+                        max_points=32,
+                    )
+                    for client in (a, b)
+                )
+                assert actual == expected
 
         def same() -> None:
             left, right = a.workspace(max_points=32), b.workspace(max_points=32)
@@ -250,6 +287,7 @@ def test_materialized_blocks_live_edges_and_late_run(
         native.call(native.store.flush())
         assert a.run_history("p", "late", keys="val") == before
         same()
+        check_overviews()
         retired = native.call(
             native.store.db.fetch(
                 "SELECT series_id FROM run_metrics JOIN runs ON runs.pk=run_metrics.run_pk WHERE runs.name='first'"
@@ -259,7 +297,7 @@ def test_materialized_blocks_live_edges_and_late_run(
         assert a.delete("/api/v1/projects/flock/p/runs/first").status in (200, 204)
         native.call(native.store.flush())
         ids = [r[0] for r in retired]
-        for table in ("metric_points", "metric_blocks"):
+        for table in ("metric_points", "metric_blocks", "metric_overviews"):
             assert not native.call(
                 native.store.db.fetchval(
                     f"SELECT EXISTS (SELECT FROM {table} WHERE series_id=ANY($1))", ids
@@ -269,3 +307,106 @@ def test_materialized_blocks_live_edges_and_late_run(
         native.call(native.store.db.execute("TRUNCATE runs CASCADE"))
         native.call(native.store.flush())
         assert native.call(native.store.db.fetchval("SELECT count(*) FROM metric_blocks")) == 0
+        check_overviews()
+
+
+@pytest.mark.parametrize("point_database", ["timescale_native"], indirect=True)
+def test_zoom_reads_matching_blocks_and_sparse_neighbours(point_server: FlockServer) -> None:
+    store = point_server.store
+    with closing(point_server.client()) as api:
+        runs = []
+        for name in ("ordered", "reset", "missing"):
+            api.create_run("p", name)
+            rows = [
+                {
+                    "_step": (i // 2 + 0.5) if name != "reset" or i != 16_380 else 50,
+                    "loss": 10.0 if i % 5 else -1e4,
+                    **({"eval": i + 1.0} if i in (10, 16_380) else {}),
+                }
+                for i in range(16_400)
+            ]
+            if name == "missing":
+                del rows[10]["_step"]
+            api.stream("p", name, rows)
+            run = point_server.call(store.get_run("flock", "p", name))
+            assert run is not None
+            runs.append(run)
+        point_server.call(store.flush())
+        full = point_server.call(store.histories(runs, ["loss", "eval", "_step"]))
+
+        def dashboard_piece(hist: History, key: str, span: tuple[float, float]) -> bytes:
+            return Piece.encode(Snapshot._piece(Snapshot._within(hist.curve(key), span), 32, False))
+
+        for span in [(3072.0, 3300.0), (0.0, 0.0), (8189.0, float("inf")), (-50.0, -1.0)]:
+            zoom = point_server.call(store.histories(runs, ["loss", "eval", "_step"], x_range=span))
+            for i, (hist, reference) in enumerate(zip(zoom, full, strict=True)):
+                for key in ("loss", "eval"):
+                    assert dashboard_piece(hist, key, span) == dashboard_piece(reference, key, span)
+                    curve = hist.sample(key, max_points=32, x_range=span)
+                    expected = reference.sample(key, max_points=32, x_range=span)
+                    np.testing.assert_equal(curve, expected)
+                if i == 0 and span[0] == 3072.0:
+                    assert 0 < hist.series["loss"].n < 5 * metric_rollups.WIDTH
+        # Even with neighbours thousands of lines apart, only their axis blocks are needed.
+        span = (3072.0, 3300.0)
+        (warm,) = point_server.call(
+            store.histories(runs[:1], ["loss", "eval", "_step"], x_range=span)
+        )
+        assert 0 < warm.series["_step"].n < 7 * metric_rollups.WIDTH
+        assert dashboard_piece(warm, "eval", span) == dashboard_piece(full[0], "eval", span)
+        assert point_server.call(
+            store.db.fetchval("SELECT stop FROM metric_zoom_axes WHERE run_pk=$1", runs[0].pk)
+        ) == len(rows)
+        # A backwards step after the verified prefix changes the chart to its mask behavior.
+        api.stream("p", "ordered", [{"_step": 3123, "loss": 1e6}], offset=len(rows))
+        updated = point_server.call(store.get_run("flock", "p", "ordered"))
+        assert updated is not None
+        (grown,) = point_server.call(store.histories([updated], ["loss", "_step"], x_range=span))
+        (reference,) = point_server.call(store.histories([updated], ["loss", "_step"]))
+        assert dashboard_piece(grown, "loss", span) == dashboard_piece(reference, "loss", span)
+        assert grown.series["loss"].vals[-1] == 1e6
+
+        snapshot = api.workspace(
+            path="workspace/curves", runs="ordered", points=32, keys="eval", x_min=3072, x_max=3300
+        )
+        assert snapshot["curves"][("ordered", "eval")][1] == [11, 16381]
+        assert api.run_history("p", "ordered", keys="eval", x_min=3072, x_max=3300)["eval"][
+            "y"
+        ] == [11, 16381]
+
+
+@pytest.mark.parametrize("point_database", ["timescale_native"], indirect=True)
+def test_expand_backfills_an_existing_rollup_database(
+    point_server: FlockServer, make_flock: Flocks
+) -> None:
+    with closing(point_server.client()) as api:
+        api.create_run("p", "existing")
+        api.stream("p", "existing", [{"_step": i, "loss": -i} for i in range(9000)], complete=0)
+    point_server.call(point_server.store.flush())
+    point_server.stop()
+
+    # Restore the previous release's schema while keeping its points, blocks and progress.
+    async def previous_schema() -> None:
+        conn = await asyncpg.connect(point_server.database_url)
+        try:
+            await conn.execute("""
+                DROP MATERIALIZED VIEW metric_overviews;
+                DROP FUNCTION install_metric_overviews();
+                DROP TRIGGER forget_rewound_zoom_axis ON runs;
+                DROP FUNCTION forget_rewound_zoom_axis();
+                DROP TABLE metric_zoom_axes;
+                DELETE FROM schema_migrations WHERE version='0033_metric_overviews';
+            """)
+        finally:
+            await conn.close()
+
+    asyncio.run(previous_schema())
+    upgraded = make_flock(reuse=point_server)
+    upgraded.call(upgraded.store.flush())
+    rows = upgraded.call(
+        upgraded.store.db.fetch("""
+        SELECT o.bucket,o.n,o.low,o.high FROM metric_overviews o JOIN run_metrics USING (series_id)
+        WHERE key='loss' ORDER BY bucket
+    """)
+    )
+    assert [tuple(row) for row in rows] == [(0, 8192, -8191.0, 0.0)]
