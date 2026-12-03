@@ -724,6 +724,8 @@ The [configuration reference](python-api#configuration) lists defaults.
 Each registered [suite](../evals/tasks) whose tasks are all in `validation_tasks`
 is scored at every validation as `flock eval` scores it, and logged as
 `eval/suites/<suite>`. A suite that only groups others has no score.
+[Choose a suite](../evals/run-evaluation#choose-a-suite) shows how to list a
+suite's tasks, and what each validation costs.
 
 Validation also writes a `validation` key to the run's config, in the shapes
 [`flock eval log`](../evals/run-evaluation) uses: `task_hashes`, `suite_members`

@@ -9,6 +9,8 @@ An organization keeps one leaderboard of the runs its members pin, eval runs and
 - **An eval run** that [`flock eval log`](../../evals/run-evaluation) logged: its summary's `<task>/<metric>` and `suites/<suite>`, and its config's hashes and settings.
 - **A training run** with in-loop evals: its `eval/<task>/<metric>` and `eval/suites/<suite>` history at the pinned step, or its last eval step, read as `<task>/<metric>` and `suites/<suite>`. The [Trainer](../../training/trainer#validate-during-training) logs these.
 
+[Choose a suite](../../evals/run-evaluation#choose-a-suite) compares the two routes and what each logs.
+
 Ranks follow the project page's [Evals preset](../explore-runs#evals-preset): competition ranks per column, and a mean rank over the shown columns as a reading order.
 
 | Field | Contents |
