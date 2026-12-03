@@ -58,8 +58,8 @@ class Dataset:
             if self.row_index and "index" in part_rows.column_names:
                 where = f"{self.repo} {self.subset or ''} {part}".replace("  ", " ")
                 raise ValueError(f"{where}: the rows already have an index column")
-            rows += part_rows
-        if not self.row_index:
-            return rows
-
-        return [{**row, "index": position} for position, row in enumerate(rows)]
+            for row in part_rows:
+                if self.row_index:
+                    row["index"] = len(rows)
+                rows.append(row)
+        return rows

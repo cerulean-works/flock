@@ -71,6 +71,10 @@ class GenerativeTask(MultipleChoiceTask):
         """[`MultipleChoiceTask`]'s hash and the docs' ids, which key each sample's draws, so a renumbered doc changes the hash as it changes the samples."""
         digest = hashlib.sha256(MultipleChoiceTask._hash(self, docs, requests).encode())
         digest.update(json.dumps([doc.id for doc in docs]).encode())
+        # The requests run on from doc to doc, so with several references per doc only their
+        # counts say which doc each one grades. Tasks with one reference per doc keep their hash.
+        if any(len(doc.choices) > 1 for doc in docs):
+            digest.update(json.dumps([len(doc.choices) for doc in docs]).encode())
         return digest.hexdigest()
 
     @property

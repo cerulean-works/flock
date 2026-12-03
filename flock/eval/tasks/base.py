@@ -449,9 +449,13 @@ class MultipleChoiceTask:
     @property
     def reads(self) -> set[hub.Pair]:
         """The `(subset, split)` pairs of `dataset` that `load` reads: the scored split, and the few-shot split unless the examples are written out."""
-        pairs = {(self.dataset.subset, split) for split in self.dataset.split.split("+")}
+        splits = [self.dataset.split]
         if self.fewshot is not None and self.fewshot.split is not None:
-            pairs.add((self.dataset.subset, self.fewshot.split))
+            splits.append(self.fewshot.split)
+        # `Dataset.load` reads a split joined with `+` part by part.
+        pairs = set()
+        for split in splits:
+            pairs |= {(self.dataset.subset, part) for part in split.split("+")}
         return pairs
 
     def load(self, limit: int | None = None) -> tuple[list[MCDoc], list[MCDoc]]:

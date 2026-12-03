@@ -298,6 +298,21 @@ def test_the_task_hash_covers_the_sampling_and_the_samples_but_not_the_grader() 
     assert TOY_GENERATIVE.requests(renumbered, shots).hash != base
 
 
+def test_the_task_hash_says_which_doc_each_reference_grades() -> None:
+    def docs(*groups: tuple[str, ...]) -> list[MCDoc]:
+        return [
+            MCDoc(id=str(i), choices=tuple(Choice("Q:", f" {r}") for r in group), gold=0)
+            for i, group in enumerate(groups)
+        ]
+
+    def hashed(*groups: tuple[str, ...]) -> str:
+        return TOY_GENERATIVE.requests(docs(*groups), TOY_GENERATIVE.load()[1]).hash
+
+    # The same requests in the same order, split between the two docs differently.
+    assert hashed(("A", "B"), ("C",)) != hashed(("A",), ("B", "C"))
+    assert hashed(("A", "B"), ("C",)) == hashed(("A", "B"), ("C",))
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
