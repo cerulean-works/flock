@@ -1,5 +1,6 @@
 """Run tasks against a model: the one entry point the CLI and job runners call."""
 
+import dataclasses
 import hashlib
 import json
 import math
@@ -614,12 +615,16 @@ def _score_generative(
 ) -> TaskResult:
     """[`score_prepared`] for a generative task, writing its rows to `predictions` if given."""
     task, requests = prepared.task, prepared.requests
-    # Each doc's samples in turn. A sample's draws are keyed by the task hash, the doc's id and
-    # the sample's index, so they don't depend on the batch, its order or the docs scored with it.
+    # Each doc's samples in turn. A sample's draws are keyed by the task's name and sampling, the
+    # doc's id and prompt, and the sample's index: not the task hash, which covers every doc
+    # scored, so a run with `limit` draws what the full run draws for the same docs.
     contexts, seeds = [], []
-    for doc, context in zip(requests.docs, prepared.contexts, strict=True):
+    setting = [task.name, dataclasses.asdict(task.sampling)]
+    for doc, request, context in zip(
+        requests.docs, requests.requests, prepared.contexts, strict=True
+    ):
         for sample in range(task.samples):
-            key = json.dumps([requests.hash, doc.id, sample]).encode()
+            key = json.dumps([*setting, doc.id, request.context, sample]).encode()
             contexts.append(context)
             seeds.append(int.from_bytes(hashlib.sha256(key).digest()[:8]) >> 1)
 
@@ -648,6 +653,7 @@ def _score_generative(
             predictions, requests, samples, pass_at_1, task.dataset.private
         )
 
+    metrics = {"pass_at_1": statistics.fmean(pass_at_1), "pass_at_1_stderr": stderr}
     # A doc's samples share its context, so the first one's cut is the doc's.
     cut = [generation.tokens_cut for generation in generations[:: task.samples]]
     return TaskResult(
@@ -655,7 +661,7 @@ def _score_generative(
         task_hash=requests.hash,
         dataset=task.dataset,
         primary_metric=task.primary_metric,
-        metrics={"pass_at_1": statistics.fmean(pass_at_1), "pass_at_1_stderr": stderr},
+        metrics={name: value for name, value in metrics.items() if name in task.reported_metrics},
         num_docs=len(requests.docs),
         limit=prepared.limit,
         seconds=seconds,

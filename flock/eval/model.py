@@ -425,9 +425,6 @@ class ScoringModel:
         `ValueError`: if `batch_tokens` or `max_length` is less than 1, `max_length` isn't given and the text config has no `max_position_embeddings`, or `add_bos` is set and the tokenizer has no BOS token.
     """
 
-    # Decoding spends its time on one-token steps that cost about as much at any row count, and
-    # keeps one position's logits, so a batch holds this many times `batch_tokens` tokens.
-    GENERATE_BATCH_FACTOR: ClassVar[int] = 8
     # How often decoding copies its tokens to the host to see whether every row has ended.
     STOP_CHECK_STEPS: ClassVar[int] = 32
 
@@ -803,7 +800,7 @@ class ScoringModel:
         """
         Writes one continuation after each context, in order, with the key-value cache.
 
-        Contexts are decoded longest first, each on its own row of a left-padded batch of at most `GENERATE_BATCH_FACTOR` times `batch_tokens` tokens (contexts plus `max_new_tokens`), under scoring's kernel pin. A context longer than `max_length` less `max_new_tokens` loses tokens from the left, as OLMES's `max_ctx_len`. A row ends at an end-of-sequence token, the tokenizer's or one the model's generation config names, as vLLM and transformers stop, or where a stop appears in its text. The batch ends when every row has ended, which is checked on the host every `STOP_CHECK_STEPS` steps, or after `max_new_tokens`.
+        Contexts are decoded longest first, each on its own row of a left-padded batch of at most `batch_tokens` tokens (contexts plus `max_new_tokens`), which bounds its key-value cache, under scoring's kernel pin. A context longer than `max_length` less `max_new_tokens` loses tokens from the left, as OLMES's `max_ctx_len`. A row ends at an end-of-sequence token, the tokenizer's or one the model's generation config names, as vLLM and transformers stop, or where a stop appears in its text. The batch ends when every row has ended, which is checked on the host every `STOP_CHECK_STEPS` steps, or after `max_new_tokens`.
 
         Sampled decoding draws each row's tokens from uniforms that only its seed decides, one per step, so what a row writes doesn't depend on its batch, its order or the batch size, apart from the rounding of BF16 logits in a padded batch.
 
@@ -867,9 +864,8 @@ class ScoringModel:
         written: list[list[int]] = [[] for _ in kept]
         backend = self.sdpa_backend
         pin = sdpa_kernel(getattr(SDPBackend, backend)) if backend else nullcontext()
-        budget = self.GENERATE_BATCH_FACTOR * self.batch_tokens
         with _eval_mode(self.model), pin:
-            for batch in self._batches(order, lengths, budget):
+            for batch in self._batches(order, lengths):
                 batch_draws = draws[batch] if draws is not None else None
                 rows = self._decode([kept[i] for i in batch], sampling, batch_draws, end_ids)
                 for i, row in zip(batch, rows, strict=True):
@@ -881,9 +877,7 @@ class ScoringModel:
             # An end-of-sequence token ends the row, counts as written, and isn't in the text.
             end = next((n for n, token in enumerate(row) if token in end_ids), len(row))
             text = self.decode(row[:end])
-            # As OLMES's `cut_at_stop_sequence`: before the earliest stop.
-            found = [index for stop in sampling.stops if (index := text.find(stop)) >= 0]
-            if not found:
+            if not any(stop in text for stop in sampling.stops):
                 # A row with neither a stop nor an end-of-sequence token ran to the cap.
                 cap_hit = end == len(row)
                 generations.append(
@@ -892,7 +886,8 @@ class ScoringModel:
                 continue
 
             # The fewest tokens whose text holds a stop, as vLLM stops at the token that completes
-            # one. A longer prefix's text holds whatever a shorter one's does.
+            # one, and the text is cut there, so nothing written after that token is graded. A
+            # longer prefix's text holds whatever a shorter one's does.
             low, high = 1, end
             while low < high:
                 middle = (low + high) // 2
@@ -901,7 +896,9 @@ class ScoringModel:
                     high = middle
                 else:
                     low = middle + 1
-            generations.append(Generation(text[: min(found)], low, False, tokens_cut))
+            text = self.decode(row[:low])
+            cut = min(index for stop in sampling.stops if (index := text.find(stop)) >= 0)
+            generations.append(Generation(text[:cut], low, False, tokens_cut))
 
         return generations
 
@@ -1047,15 +1044,12 @@ class ScoringModel:
 
         return prefix
 
-    def _batches(
-        self, order: list[int], input_lengths: list[int], budget: int | None = None
-    ) -> Iterator[list[int]]:
-        """Splits `order` (longest first) into runs whose padded size fits `budget` tokens, `batch_tokens` if not given, given each request's model-input length."""
-        budget = budget or self.batch_tokens
+    def _batches(self, order: list[int], input_lengths: list[int]) -> Iterator[list[int]]:
+        """Splits `order` (longest first) into runs whose padded size fits `batch_tokens`, given each request's model-input length."""
         batch: list[int] = []
         for i in order:
             # `batch[0]` is the batch's longest request, so every row pads to its length.
-            if batch and (len(batch) + 1) * input_lengths[batch[0]] > budget:
+            if batch and (len(batch) + 1) * input_lengths[batch[0]] > self.batch_tokens:
                 yield batch
                 batch = []
             batch.append(i)

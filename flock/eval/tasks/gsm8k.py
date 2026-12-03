@@ -73,10 +73,10 @@ def gsm8k_answer(text: str) -> str:
     # OLMES's `_extract_answer` and `_clean_short_answer` (`oe_eval/tasks/oe_eval_tasks/gsm8k.py`),
     # which read the model's text and the dataset's answer alike: thousands separators go, and the
     # last number is the answer. OLMES's `[-+]?\d*\.\d+|\d+` drops the sign of an integer, so
-    # `-3` and `3` match; the group keeps it, as olmes issue 61 proposes. Two test answers are
-    # negative.
+    # `-3` and `3` match. Ours keeps an integer's minus sign, as olmes issue 61 proposes, and
+    # matches as OLMES's does otherwise, so `+3` still reads `3`. Two test answers are negative.
     text = re.sub(r"(\d),(\d)", r"\1\2", text)
-    numbers = re.findall(r"[-+]?(?:\d*\.\d+|\d+)", text)
+    numbers = re.findall(r"[-+]?\d*\.\d+|-?\d+", text)
     answer = numbers[-1] if numbers else text
 
     # Then its `regexes_to_ignore` in order, and `ignore_case` (`exact_match_hf_evaluate`).

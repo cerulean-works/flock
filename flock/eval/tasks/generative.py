@@ -13,7 +13,7 @@ class GenerativeTask(MultipleChoiceTask):
 
     It takes [`MultipleChoiceTask`]'s arguments but `unconditional_context`, which it fixes, and loads docs, few-shot examples and contexts as it does. Each doc has one choice: its context is the prompt the model continues, and its continuation is the reference answer, as `answer` gives it from the dataset's own answer.
 
-    Each sample's draws are keyed by the task hash, the doc's id and the sample's index (see [`~eval.model.ScoringModel.generate`]), so a rerun on one machine writes the same continuations.
+    Each sample's draws are keyed by the task's name and `sampling`, the doc's id and prompt, and the sample's index (see [`~eval.model.ScoringModel.generate`]), so a rerun on one machine writes the same continuations, with or without a `limit`.
 
     Args:
         sampling (`Sampling`):

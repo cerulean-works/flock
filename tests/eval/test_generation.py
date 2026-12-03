@@ -91,7 +91,7 @@ def test_generation_does_not_depend_on_batch_size_or_order(
     lm: LlamaForCausalLM, tokenizer: PreTrainedTokenizerFast, sampling: Sampling
 ) -> None:
     one_batch = ScoringModel(lm, tokenizer, name="tiny@0", batch_tokens=4096)
-    # A budget of 8 x 8 tokens fits one row at a time.
+    # A budget of 8 tokens fits one row at a time.
     one_row = ScoringModel(lm, tokenizer, name="tiny@0", batch_tokens=8)
     order = [0, 1, 2, 3]
     reverse = [3, 2, 1, 0]
@@ -174,6 +174,20 @@ def test_a_continuation_is_cut_before_its_first_stop_and_counts_the_token_that_c
     assert generation == Generation(text=before, num_tokens=stop_at, cap_hit=False, tokens_cut=0)
 
 
+def test_the_text_is_cut_at_the_stop_that_ended_the_continuation(
+    scorer: ScoringModel, tokenizer: PreTrainedTokenizerFast
+) -> None:
+    # " ab cd ef" starts first but completes after " cd", which ends the continuation.
+    sampling = Sampling(max_new_tokens=40, stops=(" ab cd ef", " cd"))
+    tokens = tokenizer.encode(" ab cd ef", add_special_tokens=False)
+    stop_at = next(n for n in range(1, len(tokens) + 1) if " cd" in scorer.decode(tokens[:n]))
+    assert stop_at < len(tokens)
+
+    (generation,) = generations_of(scorer, [tokens], sampling)
+
+    assert generation == Generation(text=" ab", num_tokens=stop_at, cap_hit=False, tokens_cut=0)
+
+
 def test_the_end_of_sequence_token_ends_a_continuation_and_the_cap_marks_one_cut_short(
     scorer: ScoringModel, tokenizer: PreTrainedTokenizerFast
 ) -> None:
@@ -222,7 +236,8 @@ def test_generation_refuses_what_it_cannot_decode(
     [
         ({"max_new_tokens": 0}, "max_new_tokens"),
         ({"stops": ("",)}, "empty"),
-        ({"temperature": -0.1}, "negative"),
+        ({"temperature": -0.1}, "temperature"),
+        ({"temperature": math.nan}, "temperature"),
         ({"temperature": 1.0, "top_p": 0.0}, "top_p"),
     ],
 )
@@ -257,6 +272,9 @@ def test_the_task_hash_covers_the_sampling_and_the_samples_but_not_the_grader() 
         ("So the answer is 18.", "18"),
         ("She pays $1,234,567 in all. So the answer is 1,234,567.", "1234567"),
         ("It falls to -3 degrees. So the answer is -3.", "-3"),
+        # A plus sign reads as OLMES reads it: dropped before an integer, kept before a decimal.
+        ("It rose by +3.", "3"),
+        ("It rose by +2.5", "+2.5"),
         ("The ratio is 0.25, or 2.50 dollars.", "2.50"),
         ("He had 5 apples and gave away .5 of one", ".5"),
         ("No number here.", "no number here"),
@@ -339,6 +357,25 @@ def test_a_generative_task_scores_the_share_of_right_samples_and_writes_each_one
     assert result.metrics["pass_at_1_stderr"] == pytest.approx(standard_error)
     assert result.metrics == again.metrics and result.task_hash == again.task_hash
     assert result.truncation.requests == 0
+
+
+def test_a_limited_run_draws_the_samples_the_full_run_draws(
+    scorer: ScoringModel, tmp_path: Path
+) -> None:
+    score_task(scorer, TOY_GENERATIVE, out=tmp_path / "full")
+    score_task(scorer, TOY_GENERATIVE, limit=1, out=tmp_path / "limit")
+
+    def rows(folder: str) -> list[dict[str, Any]]:
+        lines = (tmp_path / folder / "predictions" / "toy:generative.jsonl").read_text()
+        return [json.loads(line) for line in lines.splitlines()[1:]]
+
+    assert rows("limit") == rows("full")[:1]
+
+
+def test_a_generative_task_reports_only_the_metrics_it_names(scorer: ScoringModel) -> None:
+    task = dataclasses.replace(TOY_GENERATIVE, metrics=("pass_at_1",))
+
+    assert set(score_task(scorer, task).metrics) == {"pass_at_1"}
 
 
 def test_evaluate_refuses_a_flock_model_on_a_generative_task_before_scoring(

@@ -93,7 +93,7 @@ class Sampling:
             Nucleus sampling: each token is drawn from the most likely tokens whose probabilities, after the temperature, add up to `top_p`, the smallest such set (Holtzman et al. 2020, arXiv 1904.09751). Unused by greedy decoding.
 
     Raises:
-        `ValueError`: if `max_new_tokens` is below 1, a stop is empty, `temperature` is negative, or `top_p` isn't in (0, 1].
+        `ValueError`: if `max_new_tokens` is below 1, a stop is empty, `temperature` is negative or NaN, or `top_p` isn't in (0, 1].
     """
 
     max_new_tokens: int
@@ -107,8 +107,9 @@ class Sampling:
         # `str.find("")` is 0, which would cut every continuation to nothing.
         if "" in self.stops:
             raise ValueError("a stop can't be empty")
-        if self.temperature < 0:
-            raise ValueError(f"temperature can't be negative, got {self.temperature}")
+        # Written so that NaN fails too.
+        if not self.temperature >= 0:
+            raise ValueError(f"temperature must be 0 or more, got {self.temperature}")
         if not 0 < self.top_p <= 1:
             raise ValueError(f"top_p must be in (0, 1], got {self.top_p}")
 
