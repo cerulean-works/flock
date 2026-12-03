@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 import torch
+import torch.distributed as dist
 from lance.torch.data import SafeLanceDataset
 from torch.utils.data import DataLoader
 from transformers import TokenizersBackend
@@ -52,6 +53,13 @@ class StreamTrainer(Trainer):
             dataset=cast(SafeLanceDataset, planned),
             runtime=runtime,
         )
+        if self.runtime.enabled:
+            # Each rank resolved its tags itself: a tag moved meanwhile would split ranks
+            # over different versions, or leave one waiting in a collective at the end.
+            recipes: list[object] = [None] * self.runtime.world_size
+            dist.all_gather_object(recipes, self.stream_contract["stream_recipe"])
+            if len(set(recipes)) != 1:
+                raise ValueError("Ranks opened different versions of the streamed recipe")
 
     @property
     def stream_contract(self) -> dict[str, int | str | None]:

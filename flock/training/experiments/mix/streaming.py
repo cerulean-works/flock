@@ -3,6 +3,7 @@ from bisect import bisect_right
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import cached_property
 from itertools import islice
 
 import lance
@@ -58,7 +59,7 @@ class StreamSource:
     fragment_ids: np.ndarray
     fragment_rows: np.ndarray
 
-    @property
+    @cached_property
     def rows(self) -> int:
         """Kept rows in one pass."""
         return int(self.fragment_rows.sum())
