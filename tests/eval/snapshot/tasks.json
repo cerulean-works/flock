@@ -2063,9 +2063,11 @@
       "metrics": null,
       "primary_metric": "acc_per_token",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "sub_domain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "domain"
       },
       "to_doc": "flock.eval.tasks.basic_skills.basic_skills_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -2098,9 +2100,11 @@
       "metrics": null,
       "primary_metric": "acc_per_token",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "sub_domain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "domain"
       },
       "to_doc": "flock.eval.tasks.basic_skills.basic_skills_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -2133,9 +2137,11 @@
       "metrics": null,
       "primary_metric": "acc_per_token",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "sub_domain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "domain"
       },
       "to_doc": "flock.eval.tasks.basic_skills.basic_skills_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -2168,9 +2174,11 @@
       "metrics": null,
       "primary_metric": "acc_per_token",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "sub_domain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "domain"
       },
       "to_doc": "flock.eval.tasks.basic_skills.basic_skills_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -2203,9 +2211,11 @@
       "metrics": null,
       "primary_metric": "acc_per_token",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "sub_domain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "domain"
       },
       "to_doc": "flock.eval.tasks.basic_skills.basic_skills_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -2238,9 +2248,11 @@
       "metrics": null,
       "primary_metric": "acc_per_token",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "sub_domain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "domain"
       },
       "to_doc": "flock.eval.tasks.basic_skills.basic_skills_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -6375,7 +6387,9 @@
       "metrics": null,
       "primary_metric": "acc_uncond",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "question_concept"
+        ],
         "native_id": null,
         "subject": null
       },
@@ -6409,7 +6423,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "title"
       },
       "to_doc": "flock.eval.tasks.drcd.drcd_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -6632,7 +6646,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "category_original"
       },
       "to_doc": "flock.eval.tasks.gen2mc.jeopardy_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -6664,7 +6678,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "subtask"
       },
       "to_doc": "flock.eval.tasks.lab_bench.lab_bench_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -6696,7 +6710,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "subtask"
       },
       "to_doc": "flock.eval.tasks.lab_bench.lab_bench_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -6788,9 +6802,12 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "topic_name",
+          "choice_type"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "subject_name"
       },
       "to_doc": "flock.eval.tasks.medical.medmcqa_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -6822,7 +6839,9 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "meta_info"
+        ],
         "native_id": null,
         "subject": null
       },
@@ -6859,7 +6878,7 @@
           "level"
         ],
         "native_id": null,
-        "subject": null
+        "subject": "type"
       },
       "to_doc": "flock.eval.tasks.minerva_math.minerva_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -6894,7 +6913,7 @@
           "level"
         ],
         "native_id": null,
-        "subject": null
+        "subject": "type"
       },
       "to_doc": "flock.eval.tasks.minerva_math.minerva_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -6929,7 +6948,7 @@
           "level"
         ],
         "native_id": null,
-        "subject": null
+        "subject": "type"
       },
       "to_doc": "flock.eval.tasks.minerva_math.minerva_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -6964,7 +6983,7 @@
           "level"
         ],
         "native_id": null,
-        "subject": null
+        "subject": "type"
       },
       "to_doc": "flock.eval.tasks.minerva_math.minerva_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -6999,7 +7018,7 @@
           "level"
         ],
         "native_id": null,
-        "subject": null
+        "subject": "type"
       },
       "to_doc": "flock.eval.tasks.minerva_math.minerva_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -7034,7 +7053,7 @@
           "level"
         ],
         "native_id": null,
-        "subject": null
+        "subject": "type"
       },
       "to_doc": "flock.eval.tasks.minerva_math.minerva_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -7069,7 +7088,7 @@
           "level"
         ],
         "native_id": null,
-        "subject": null
+        "subject": "type"
       },
       "to_doc": "flock.eval.tasks.minerva_math.minerva_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9041,7 +9060,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9075,7 +9094,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9109,7 +9128,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9143,7 +9162,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9177,7 +9196,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9211,7 +9230,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9245,7 +9264,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9279,7 +9298,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9313,7 +9332,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9347,7 +9366,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9381,7 +9400,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9415,7 +9434,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9449,7 +9468,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9483,7 +9502,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9517,7 +9536,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9551,7 +9570,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -9585,7 +9604,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "language"
       },
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
@@ -14008,7 +14027,11 @@
       "metrics": null,
       "primary_metric": "acc_raw",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "nlp_background",
+          "topic_background",
+          "paper_read"
+        ],
         "native_id": null,
         "subject": null
       },
@@ -14143,7 +14166,7 @@
       "row_fields": {
         "meta": [],
         "native_id": null,
-        "subject": null
+        "subject": "title_original"
       },
       "to_doc": "flock.eval.tasks.gen2mc.squad_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -14175,8 +14198,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14209,8 +14241,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14243,8 +14284,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14277,8 +14327,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.english_doc",
@@ -14311,8 +14370,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14345,8 +14413,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14379,8 +14456,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14413,8 +14499,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14447,8 +14542,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14475,8 +14579,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14503,8 +14616,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14531,8 +14653,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14559,8 +14690,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14587,8 +14727,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.english_doc",
@@ -14615,8 +14764,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14643,8 +14801,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14671,8 +14838,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14699,8 +14875,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14727,8 +14912,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14755,8 +14949,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.english_doc",
@@ -14783,8 +14986,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14811,8 +15023,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14839,8 +15060,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14867,8 +15097,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14895,8 +15134,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -14923,8 +15171,17 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
-        "native_id": null,
+        "meta": [
+          "record_id",
+          "number",
+          "publisher",
+          "school_year_semester",
+          "source_dataset",
+          "extraction_method",
+          "rights",
+          "check"
+        ],
+        "native_id": "uid",
         "subject": null
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
@@ -17188,9 +17445,21 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "source",
+          "group_id",
+          "number",
+          "section",
+          "doc_exam",
+          "doc_organizer",
+          "doc_roc_year",
+          "doc_content",
+          "rights",
+          "reading_comprehension",
+          "ocr_uncertain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "doc_subject"
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -17222,9 +17491,21 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "source",
+          "group_id",
+          "number",
+          "section",
+          "doc_exam",
+          "doc_organizer",
+          "doc_roc_year",
+          "doc_content",
+          "rights",
+          "reading_comprehension",
+          "ocr_uncertain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "doc_subject"
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -17256,9 +17537,21 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "source",
+          "group_id",
+          "number",
+          "section",
+          "doc_exam",
+          "doc_organizer",
+          "doc_roc_year",
+          "doc_content",
+          "rights",
+          "reading_comprehension",
+          "ocr_uncertain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "doc_subject"
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -17290,9 +17583,21 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "source",
+          "group_id",
+          "number",
+          "section",
+          "doc_exam",
+          "doc_organizer",
+          "doc_roc_year",
+          "doc_content",
+          "rights",
+          "reading_comprehension",
+          "ocr_uncertain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "doc_subject"
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -17324,9 +17629,21 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "source",
+          "group_id",
+          "number",
+          "section",
+          "doc_exam",
+          "doc_organizer",
+          "doc_roc_year",
+          "doc_content",
+          "rights",
+          "reading_comprehension",
+          "ocr_uncertain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "doc_subject"
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.english_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -17358,9 +17675,21 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "source",
+          "group_id",
+          "number",
+          "section",
+          "doc_exam",
+          "doc_organizer",
+          "doc_roc_year",
+          "doc_content",
+          "rights",
+          "reading_comprehension",
+          "ocr_uncertain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "doc_subject"
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -17392,9 +17721,21 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "source",
+          "group_id",
+          "number",
+          "section",
+          "doc_exam",
+          "doc_organizer",
+          "doc_roc_year",
+          "doc_content",
+          "rights",
+          "reading_comprehension",
+          "ocr_uncertain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "doc_subject"
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -17426,9 +17767,21 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "source",
+          "group_id",
+          "number",
+          "section",
+          "doc_exam",
+          "doc_organizer",
+          "doc_roc_year",
+          "doc_content",
+          "rights",
+          "reading_comprehension",
+          "ocr_uncertain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "doc_subject"
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -17460,9 +17813,21 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "source",
+          "group_id",
+          "number",
+          "section",
+          "doc_exam",
+          "doc_organizer",
+          "doc_roc_year",
+          "doc_content",
+          "rights",
+          "reading_comprehension",
+          "ocr_uncertain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "doc_subject"
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
@@ -17494,9 +17859,21 @@
       "metrics": null,
       "primary_metric": "acc_per_char",
       "row_fields": {
-        "meta": [],
+        "meta": [
+          "source",
+          "group_id",
+          "number",
+          "section",
+          "doc_exam",
+          "doc_organizer",
+          "doc_roc_year",
+          "doc_content",
+          "rights",
+          "reading_comprehension",
+          "ocr_uncertain"
+        ],
         "native_id": null,
-        "subject": null
+        "subject": "doc_subject"
       },
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
