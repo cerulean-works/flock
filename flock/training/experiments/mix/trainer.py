@@ -1,0 +1,135 @@
+import hashlib
+import json
+from collections.abc import Mapping
+from typing import Any, cast
+
+import torch
+import torch.distributed as dist
+from lance.torch.data import SafeLanceDataset
+from torch.utils.data import DataLoader
+from transformers import TokenizersBackend
+
+from flock.training.core.datasets.collators import LanceBatchCollator
+from flock.training.core.distributed import DistributedRuntime
+from flock.training.core.models.base import BaseModel
+from flock.training.core.trainer import Trainer, TrainerConfig
+from flock.training.core.trainer_state import TrainerCheckpoint
+from flock.training.experiments.mix.streaming import MixStream
+
+
+class StreamTrainer(Trainer):
+    """Train on a [`MixStream`], each loader worker reading its own stream of the mix.
+
+    Behaves as `Trainer` in every other way. The core Trainer plans its schedule from `len(dataset)`, so it is given a stand-in of exactly the rows the streams yield, and this class builds the loader. A checkpoint also records `dataloader_num_workers`, the mix's `block_rows` and a fingerprint of its sources (in order, at their resolved versions, with columns and passes), and a resume that changes any of them is refused, since each decides which rows a step reads.
+
+    Args:
+        config ([`training.TrainerConfig`]): Training settings, as for `Trainer`.
+        model ([`training.core.models.BaseModel`]): Model to train.
+        tokenizer (`TokenizersBackend`): Tokenizer with padding and a length limit.
+        mix (`MixStream`): The opened streamed mix, from [`open_stream`].
+        runtime ([`training.core.distributed.DistributedRuntime`], *optional*): Distributed
+            runtime; detected from the environment if `None`.
+    """
+
+    def __init__(
+        self,
+        *,
+        config: TrainerConfig,
+        model: BaseModel,
+        tokenizer: TokenizersBackend,
+        mix: MixStream,
+        runtime: DistributedRuntime | None = None,
+    ) -> None:
+        runtime = runtime if runtime is not None else DistributedRuntime.from_env()
+        self.mix = mix
+        steps = mix.steps(config.batch_size, runtime.world_size, config.dataloader_num_workers)
+        # The Trainer reads only the dataset's length (as `steps` updates of every rank) and
+        # hands the dataset to the loader, which this class builds itself.
+        planned = range(steps * config.batch_size * runtime.world_size)
+        super().__init__(
+            config=config,
+            model=model,
+            tokenizer=tokenizer,
+            dataset=cast(SafeLanceDataset, planned),
+            runtime=runtime,
+        )
+        if self.runtime.enabled:
+            # Each rank resolved its tags itself: a tag moved meanwhile would split ranks
+            # over different versions, or leave one waiting in a collective at the end.
+            recipes: list[object] = [None] * self.runtime.world_size
+            dist.all_gather_object(recipes, self.stream_contract["stream_recipe"])
+            if len(set(recipes)) != 1:
+                raise ValueError("Ranks opened different versions of the streamed recipe")
+
+    @property
+    def stream_contract(self) -> dict[str, int | str | None]:
+        """Loader settings a checkpoint of a streamed mix records beside the Trainer's own."""
+        # The sources in order, at their resolved versions, decide which rows a cursor names.
+        recipe = [
+            [source.uri, source.version, source.column, source.passes]
+            for source in self.mix.sources
+        ]
+        return {
+            "dataloader_num_workers": self.dataloader_num_workers,
+            "stream_block_rows": self.mix.config.block_rows,
+            "stream_recipe": hashlib.sha256(json.dumps(recipe).encode()).hexdigest(),
+        }
+
+    def _get_training_dataloader(self, skip_batches: int = 0) -> DataLoader:
+        """Build a loader whose workers each yield whole batches of their own stream."""
+        collator = LanceBatchCollator(
+            self.tokenizer, self.ds_input_column, pack_sequences=self.pack_sequences
+        )
+        batches = self.mix.batches(
+            batch_size=self.batch_size,
+            seed=self.seed,
+            rank=self.runtime.rank,
+            world_size=self.runtime.world_size,
+            workers=self.dataloader_num_workers,
+            skip=skip_batches,
+            max_batches=self.total_steps,
+        )
+        # As the Trainer's loader, except that `batch_size=None` passes each ready batch
+        # through the collator unbatched.
+        return DataLoader(
+            batches,
+            batch_size=None,
+            num_workers=self.dataloader_num_workers,
+            collate_fn=collator.collate_fn,
+            multiprocessing_context="spawn" if self.dataloader_num_workers > 0 else None,
+            pin_memory=self.device.type == "cuda",
+            prefetch_factor=self.dataloader_prefetch_factor,
+            persistent_workers=self.dataloader_num_workers > 0,
+            generator=torch.Generator().manual_seed(self.seed),
+        )
+
+    def state_dict(self) -> dict[str, Any]:
+        """Return the Trainer's state, with the stream's loader settings in its `config`."""
+        state = super().state_dict()
+        state["config"] = state["config"] | self.stream_contract
+        return state
+
+    def validate_state_dict(
+        self, state: Mapping[str, Any] | TrainerCheckpoint
+    ) -> TrainerCheckpoint:
+        """Refuse a checkpoint whose stream settings differ, then validate the rest as `Trainer`.
+
+        Raises:
+            `ValueError`: If the recipe, loader workers or block rows changed, or as `Trainer` does.
+        """
+        if isinstance(state, TrainerCheckpoint):
+            saved = state.config
+        else:
+            saved = state.get("config", {}) if state else {}
+        if {key: saved.get(key) for key in self.stream_contract} != self.stream_contract:
+            raise ValueError("Checkpoint's streamed recipe, loader workers or block rows changed")
+
+        config = {key: value for key, value in saved.items() if key not in self.stream_contract}
+        if isinstance(state, TrainerCheckpoint):
+            checkpoint = super().validate_state_dict(state.model_copy(update={"config": config}))
+        else:
+            checkpoint = super().validate_state_dict(
+                {**state, "config": config} if state else state
+            )
+        # `load_state_dict` validates the returned checkpoint again, so it keeps the stream keys.
+        return checkpoint.model_copy(update={"config": dict(saved)})
