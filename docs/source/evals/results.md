@@ -136,11 +136,12 @@ A generative task's file has the same header. Each later line is one doc, with e
 | Field | Meaning |
 |---|---|
 | `id` | The doc's id in the dataset. |
-| `pass_at_1` | The doc's share of right samples, the value `results.json` averages. |
+| `pass_at_1` or `f1` | The doc's share of right samples, or its mean sample F1: the value `results.json` averages. |
 | `question` | The doc's own prompt after the examples, as decoded. |
-| `answer` | The doc's answer, as the task's grader reads the dataset's. |
+| `answer` | The doc's first reference answer, as the task reads the dataset's. |
+| `references` | Every reference answer, when the doc has more than one. |
 | `shots` | As for a multiple-choice task. |
-| `samples` | Each sample's `text` (cut before the first stop, without end-of-sequence tokens), the `answer` the grader reads from it, whether it is `correct`, its `num_tokens` (through the token that ended it) and whether it hit the task's token cap without stopping (`cap_hit`). |
+| `samples` | Each sample's `text` (cut before the first stop, without end-of-sequence tokens), the `answer` the grader reads from it, whether it is `correct` (or its `f1`, for a task scored by F1), its `num_tokens` (through the token that ended it) and whether it hit the task's token cap without stopping (`cap_hit`). |
 | `tokens_cut` | The tokens cut from the left of the prompt so that it and the token cap fit the model, 0 if it fit. |
 | `split` to `prompt_hash` | As for a multiple-choice task. |
 
