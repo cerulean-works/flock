@@ -144,19 +144,20 @@ services:
         - traefik.swarm.lbswarm=true
         - traefik.swarm.network=dokploy-network
 
-  # The S3 proxy (D61). It keeps no state and takes no lock. Each worker is one event loop on one
-  # core, so FLOCK_S3_WORKERS sets how many cores it can use, and each has a pool of
-  # FLOCK_S3_POOL_SIZE connections (D143). It fails its health check until the API has applied
-  # the migrations it reads, and Swarm restarts it until then (D145).
+  # The S3 proxy (D61), in Rust (D270). It keeps no state and takes no lock. It is one process:
+  # FLOCK_S3_WORKERS threads, so as many cores, share one pool of FLOCK_S3_POOL_SIZE connections
+  # (D143). It exits until the API has applied the migrations it reads, and Swarm restarts it
+  # until then (D145).
   flock-s3:
-    image: ${FLOCK_IMAGE_PREFIX:-ghcr.io/cerulean-works}/flock-api:${FLOCK_VERSION:-main}
-    command: ["uvicorn", "app.api.src.s3_proxy.app:app", "--host", "0.0.0.0", "--port", "8090", "--workers", "${FLOCK_S3_WORKERS:-4}"]
+    image: ${FLOCK_IMAGE_PREFIX:-ghcr.io/cerulean-works}/flock-s3:${FLOCK_VERSION:-main}
+    # The image's entrypoint is the proxy, so these are its arguments.
+    command: ["--workers", "${FLOCK_S3_WORKERS:-4}"]
     networks:
       - dokploy-network
       - internal
     environment: *s3-environment
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=2)"]
+      test: ["CMD", "/usr/local/bin/flock-s3-proxy", "healthcheck"]
       interval: 10s
       timeout: 3s
       start_period: 10s
@@ -176,10 +177,11 @@ services:
   # the flock-s3-edge-traefik on that node passes requests to the proxy on the same node. Only
   # PostgreSQL traffic crosses the overlay network.
   flock-s3-edge:
-    image: ${FLOCK_IMAGE_PREFIX:-ghcr.io/cerulean-works}/flock-api:${FLOCK_VERSION:-main}
+    image: ${FLOCK_IMAGE_PREFIX:-ghcr.io/cerulean-works}/flock-s3:${FLOCK_VERSION:-main}
     # On SIGTERM it fails /healthz for 5 seconds while it keeps serving, so the node's Traefik
-    # stops sending it requests before it stops taking connections.
-    command: ["python", "-m", "app.api.src.s3_proxy.drain", "5", "uvicorn", "app.api.src.s3_proxy.app:app", "--host", "0.0.0.0", "--port", "8090", "--workers", "${FLOCK_S3_EDGE_WORKERS:-4}"]
+    # stops sending it requests before it stops taking connections. The default of 6 threads
+    # leaves 2 of an edge node's 8 cores to its Traefik, which terminates TLS.
+    command: ["--workers", "${FLOCK_S3_EDGE_WORKERS:-6}", "--drain", "5"]
     networks:
       - internal
       - edge
@@ -197,7 +199,7 @@ services:
       - traefik.http.services.flock-s3-edge.loadbalancer.healthcheck.interval=1s
       - traefik.http.services.flock-s3-edge.loadbalancer.healthcheck.timeout=1s
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=2)"]
+      test: ["CMD", "/usr/local/bin/flock-s3-proxy", "healthcheck"]
       interval: 10s
       timeout: 3s
       start_period: 10s

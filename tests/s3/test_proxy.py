@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 from urllib.parse import unquote
@@ -14,6 +15,7 @@ import httpx
 import pytest
 from botocore.exceptions import ClientError
 
+from tests.app.conftest import RustProxyServer
 from tests.s3.conftest import Creds, S3Env, code, status
 from tests.s3.test_chunked import crc32, frame
 
@@ -306,11 +308,16 @@ def test_bad_credentials_are_refused(env: S3Env) -> None:
 
 
 def test_an_expired_key_is_refused(env: S3Env, clock: Callable[[str], Clock]) -> None:
-    wall = clock("app.api.src.s3_proxy.app")
+    # The Rust proxy runs in its own process, with the real clock.
+    rust = isinstance(env.flock.proxy, RustProxyServer)
+    wall = None if rust else clock("app.api.src.s3_proxy.app")
     bucket = env.bucket()
     creds = env.key("alice", ttl=1)
     env.s3(creds).put_object(Bucket=bucket, Key="x", Body=b"x")
-    wall.advance(2)
+    if wall is None:
+        time.sleep(2)
+    else:
+        wall.advance(2)
     with pytest.raises(ClientError) as error:
         env.s3(creds).get_object(Bucket=bucket, Key="x")
     assert code(error.value) == "ExpiredToken"

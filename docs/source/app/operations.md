@@ -35,8 +35,8 @@ The SDK needs the API's wandb routes, including `/graphql`, `/files/...` and `/s
 | Variable | Default | Meaning |
 |---|---|---|
 | `POSTGRES_PASSWORD` | `flock` | Password of the Compose database user. Compose uses it for PostgreSQL and constructs the API's `FLOCK_DATABASE_URL` from it. Change it before first deployment. On an existing volume, changing this variable alone does not rotate the stored database password. |
-| `FLOCK_VERSION` | `latest` | Shared image tag for `flock-api` and `flock-ui`; both images come from the same release. |
-| `FLOCK_S3_WORKERS` | `4` | Worker processes in the `flock-s3` service. Each one uses at most one CPU core, so raise it for heavy upload or download traffic. Each worker also opens up to `FLOCK_S3_POOL_SIZE` database connections plus one, so keep the total under PostgreSQL's `max_connections` (see [Database connections](#database-connections)). |
+| `FLOCK_VERSION` | `latest` | Shared image tag for `flock-api`, `flock-ui` and `flock-s3`; all three images come from the same release. |
+| `FLOCK_S3_WORKERS` | `4` | Threads of the `flock-s3` proxy. Each one uses at most one CPU core, so raise it for heavy upload or download traffic. The threads share one pool of database connections, so this doesn't change how many the proxy opens (see [Database connections](#database-connections)). |
 | `POSTGRES_SHARED_BUFFERS` | `1GB` | PostgreSQL's shared buffer allocation. |
 | `POSTGRES_EFFECTIVE_CACHE_SIZE` | `3GB` | PostgreSQL's estimate of memory available for caching; it does not allocate that amount. |
 | `POSTGRES_MAX_CONNECTIONS` | `256` | Most connections PostgreSQL accepts. Changing it restarts PostgreSQL. See [Database connections](#database-connections). |
@@ -233,11 +233,11 @@ Each process keeps a pool of connections. It opens them as requests need them, u
 | Process | Pool size | Most connections |
 |---|---|---|
 | Each API replica | `FLOCK_POOL_SIZE` (16) | 16 + 1 = 17 |
-| Each S3 proxy worker | `FLOCK_S3_POOL_SIZE` (4) | 4 + 1 = 5 |
+| Each S3 proxy | `FLOCK_S3_POOL_SIZE` (16) | 16 + 1 = 17 |
 
-The default stack, one API replica and `FLOCK_S3_WORKERS` (4) proxy workers, uses at most 17 + 4 × 5 = 37 connections. During a [Swarm redeploy](deploy-dokploy) the old and new release run side by side, which doubles it to 74. The Compose files set PostgreSQL's `max_connections` to 256 (`POSTGRES_MAX_CONNECTIONS`), which leaves room for more workers, a backup and a `psql` session. If you raise worker counts, replicas or pool sizes, count the overlap too, and raise `POSTGRES_MAX_CONNECTIONS` if needed.
+The default stack, one API replica and one S3 proxy, uses at most 17 + 17 = 34 connections. During a [Swarm redeploy](deploy-dokploy) the old and new release run side by side, which doubles it to 68. The Compose files set PostgreSQL's `max_connections` to 256 (`POSTGRES_MAX_CONNECTIONS`), which leaves room for more proxies, a backup and a `psql` session. If you raise replicas or pool sizes, count the overlap too, and raise `POSTGRES_MAX_CONNECTIONS` if needed. The proxy's thread count (`FLOCK_S3_WORKERS`) doesn't change its connections.
 
-Each [S3 edge node](deploy-dokploy#s3-edge-nodes) adds `FLOCK_S3_EDGE_WORKERS` more proxy workers. Like `flock-s3`, an edge node starts its new task before stopping the old one, so its connections double during a redeploy. Two edge nodes with 4 workers each add 2 × 4 × 5 = 40 connections, and 80 during a redeploy, for 154 in all. The proxy caches what it reads, so a smaller `FLOCK_S3_POOL_SIZE`, such as 2, also works when connections are short.
+Each [S3 edge node](deploy-dokploy#s3-edge-nodes) adds one more proxy. Like `flock-s3`, an edge node starts its new task before stopping the old one, so its connections double during a redeploy. Two edge nodes add 2 × 17 = 34 connections, and 68 during a redeploy, for 136 in all. The proxy caches what it reads, so a smaller `FLOCK_S3_POOL_SIZE`, such as 4, also works when connections are short.
 
 With a pooler such as PgBouncer in transaction mode, which drops `LISTEN`, point `FLOCK_LISTEN_DATABASE_URL` at PostgreSQL directly.
 

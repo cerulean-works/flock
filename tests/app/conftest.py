@@ -2,26 +2,31 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import dataclasses
 import gzip
 import http.client
 import itertools
 import json
 import os
+import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import textwrap
 import threading
 import time
-from collections.abc import Coroutine, Iterator
+from collections.abc import Coroutine, Generator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import asyncpg
+import httpx
 import numpy as np
 import orjson
 import pytest
@@ -668,9 +673,112 @@ class ProxyServer:
             timeout=30
         )
 
+    def notified(self, channel: str, payload: str) -> contextlib.AbstractContextManager[None]:
+        """Wait, on leaving the block, until the proxy has handled a ``payload`` notification
+        on ``channel`` sent inside it."""
+        from tests.conftest import watch_notification
+
+        return watch_notification(self.app.state.proxy.bus, self.loop, channel, payload)
+
     def stop(self) -> None:
         self._server.should_exit = True
         self._thread.join(timeout=30)
+
+
+class RustProxyServer:
+    """The Rust S3 proxy (``app/s3-proxy``), the binary ``FLOCK_TEST_S3_PROXY`` names, run on
+    the flock's database in place of ``ProxyServer``. Its test hooks (``FLOCK_S3_TEST_HOOKS``)
+    say which notifications it has handled and wait for its background writes."""
+
+    def __init__(
+        self,
+        binary: str,
+        settings: Settings,
+        sock: socket.socket,
+        environ: dict[str, str] | None = None,
+    ) -> None:
+        self.port = sock.getsockname()[1]
+        sock.close()  # the binary binds the port itself
+        self.url = f"http://127.0.0.1:{self.port}"
+        self.database_url = settings.database_url
+        self._dir = Path(tempfile.mkdtemp(prefix="flock-s3-proxy-"))
+        self.drain_marker = str(self._dir / "draining")
+        values = {
+            "FLOCK_DATABASE_URL": settings.database_url,
+            "FLOCK_LISTEN_DATABASE_URL": settings.listen_database_url,
+            "FLOCK_WEB_URL": settings.web_url,
+            "FLOCK_S3_UPSTREAM_ENDPOINT": settings.s3_upstream_endpoint,
+            "FLOCK_S3_UPSTREAM_REGION": settings.s3_upstream_region,
+            "FLOCK_S3_UPSTREAM_ACCESS_KEY_ID": settings.s3_upstream_access_key_id,
+            "FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY": settings.s3_upstream_secret_access_key,
+            "FLOCK_S3_PUBLIC_URL": settings.s3_public_url,
+            "FLOCK_S3_POOL_SIZE": str(settings.s3_pool_size),
+            "FLOCK_S3_HOST": "127.0.0.1",
+            "FLOCK_S3_PORT": str(self.port),
+            "FLOCK_S3_WORKERS": "2",
+            "FLOCK_S3_TEST_HOOKS": "1",
+            "FLOCK_DRAIN_MARKER": self.drain_marker,
+        }
+        env = {k: v for k, v in os.environ.items() if not k.startswith("FLOCK_")}
+        env.update({k: v for k, v in values.items() if v})
+        env.update(environ or {})
+        self.process = subprocess.Popen([binary], env=env)
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                if httpx.get(f"{self.url}/healthz", timeout=1).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                pass
+            if time.monotonic() > deadline or self.process.poll() is not None:
+                self.stop()
+                raise RuntimeError("the Rust S3 proxy failed to start")
+            time.sleep(0.02)
+
+    def _log(self) -> list[list[str]]:
+        return httpx.get(f"{self.url}/_flock/notifications", timeout=5).json()
+
+    @contextlib.contextmanager
+    def notified(self, channel: str, payload: str) -> Generator[None]:
+        """Wait, on leaving the block, until the proxy has handled a ``payload`` notification
+        on ``channel`` sent inside it (after a marker of ours, as ``watch_notification``)."""
+        marker = f"marker-{secrets.token_hex(8)}"
+
+        async def notify() -> None:
+            conn = await asyncpg.connect(self.database_url)
+            try:
+                await conn.execute("SELECT pg_notify($1, $2)", channel, marker)
+            finally:
+                await conn.close()
+
+        def seen(after: int, value: str) -> int | None:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                for i, (c, p) in enumerate(self._log()):
+                    if i >= after and (c, p) == (channel, value):
+                        return i
+                time.sleep(0.01)
+            return None
+
+        asyncio.run(notify())
+        start = seen(0, marker)
+        assert start is not None, f"received no {channel} notification for {marker}"
+        yield
+        assert seen(start + 1, payload) is not None, f"received no {channel} for {payload}"
+
+    def flush(self) -> None:
+        """Wait for the proxy's pending last-used writes."""
+        assert httpx.get(f"{self.url}/_flock/flush", timeout=30).status_code == 200
+
+    def stop(self) -> None:
+        if self.process.poll() is None:
+            self.process.send_signal(signal.SIGINT)
+            try:
+                self.process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        shutil.rmtree(self._dir, ignore_errors=True)
 
 
 class S3Flock(FlockServer):
@@ -699,7 +807,13 @@ class S3Flock(FlockServer):
         }
         super().__init__(database_url, files_dir, **{**configured, **settings})
         # The flock has applied the migrations the proxy reads.
-        self.proxy = ProxyServer(dataclasses.replace(self.store.settings, s3_pool_size=8), sock)
+        proxy_settings = dataclasses.replace(self.store.settings, s3_pool_size=8)
+        rust = os.environ.get("FLOCK_TEST_S3_PROXY")
+        self.proxy: ProxyServer | RustProxyServer = (
+            RustProxyServer(rust, proxy_settings, sock)
+            if rust
+            else ProxyServer(proxy_settings, sock)
+        )
 
     def credentials(self, client: Client | None = None, **body: Any) -> dict:
         """An ephemeral S3 key of ``client``'s user (the super admin by default)."""
