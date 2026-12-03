@@ -117,3 +117,8 @@ def test_config_accepts_registered_validation_tasks(config_values: dict[str, Any
 def test_config_rejects_unknown_validation_tasks(config_values: dict[str, Any]) -> None:
     with pytest.raises(ValidationError, match="Invalid validation task"):
         TrainerConfig(**config_values, validation_tasks=["nonexistent-validation-task"])
+
+
+def test_config_rejects_generative_validation_tasks(config_values: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError, match="Generative tasks can't be validated"):
+        TrainerConfig(**config_values, validation_tasks=["gsm8k"])

@@ -23,7 +23,7 @@ from wandb import Run
 
 from flock.eval.model import DEFAULT_BATCH_TOKENS, FlockCausalLM, ScoringModel
 from flock.eval.run import PreparedTask, prepare_task, score_prepared, score_suites
-from flock.eval.tasks import SUITES, TASKS
+from flock.eval.tasks import SUITES, TASKS, GenerativeTask
 from flock.eval.tasks.suite import by_name
 from flock.training.core.checkpoint import CheckpointManager
 from flock.training.core.compilation import compile_if_enabled
@@ -69,7 +69,7 @@ class TrainerConfig(PydanticBaseModel):
         dataloader_num_workers (`int`, *optional*, defaults to `4`):
             Nonnegative number of spawned loader processes per rank.
         validation_tasks (`list[str]`, *optional*, defaults to `[]`):
-            Registered evaluation task keys. An empty list skips evaluation.
+            Registered evaluation task keys, except generative tasks, which a Flock model can't score. An empty list skips evaluation.
         validation_steps (`int`, *optional*):
             Positive evaluation interval. Also evaluates at the final update when set.
         validation_limit (`int`, *optional*): Positive document limit per task.
@@ -169,10 +169,17 @@ class TrainerConfig(PydanticBaseModel):
     @field_validator("validation_tasks")
     @classmethod
     def validate_tasks(cls, tasks: list[str]) -> list[str]:
-        """Reject task keys absent from the evaluation registry."""
+        """Reject task keys absent from the evaluation registry, and generative tasks."""
         if any(task not in TASKS for task in tasks):
             raise ValueError(
                 f"Invalid validation task(s) specified. Supported tasks are: {list(TASKS.keys())}"
+            )
+        # Validation scores the Flock model itself, which keeps no key-value cache to decode with.
+        generative = [task for task in tasks if isinstance(TASKS[task], GenerativeTask)]
+        if generative:
+            raise ValueError(
+                f"Generative tasks can't be validated during training: {generative}. "
+                "Export a checkpoint and score it with `flock eval run` instead."
             )
         return tasks
 
