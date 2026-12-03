@@ -22,7 +22,7 @@ OLMo 3 Base Main scores MATH by sampled solutions graded for equivalence, and fi
 
 ### 056.D1. A grader takes the text and every reference, and returns an answer and a score
 
-055's `answer(text)` read an answer that the run compared with the doc's single reference. F1 needs the references themselves and gives a fraction; Minerva's equivalence needs sympy on both sides. `GenerativeTask.grade(text, references)` now returns a [`Grade`]: the answer read from the text, for the predictions file, and a score in [0, 1]. The task names its metric, `pass_at_1` (pass@1 over the samples whose score is 1) or `f1` (the mean score), and reports it with its standard error. `gsm8k_grade` is 055's comparison under the new signature; `gsm8k`'s requests and hash are unchanged.
+055's `answer(text)` read an answer that the run compared with the doc's single reference. F1 needs the references themselves and gives a fraction; Minerva's equivalence needs sympy on both sides. `GenerativeTask.grade(text, references)` now returns a [`Grade`]: the answer read from the text, for the predictions file, and a score in [0, 1]. The task names its metric, `pass_at_1` (pass@1 over the samples whose score is 1) or `f1` (the mean score), and reports it with its standard error. `gsm8k_grade` is 055's comparison under the new signature; `gsm8k`'s requests and hash are unchanged. The requests of a task run on from doc to doc, so with several references per doc the hash also covers each doc's reference count: `[A, B], [C]` and `[A], [B, C]` grade differently and now hash differently. A task with one reference per doc hashes as before.
 
 ### 056.D2. A doc's references are its choices, sharing one context
 

@@ -59,6 +59,8 @@ The `.tokens.parquet` files hold [per-token values](#per-token-values), for mult
 
 A perplexity task's hash covers its definition (name, dataset, domain and window) and every doc's id and text.
 
+A generative task's hash also covers its decoding settings and sample count, every doc's id, which keys each sample's draws, and, when a doc has several reference answers, how many each doc has, so the same answers split differently between docs hash differently.
+
 ### Suites
 
 `suites` holds the suites the run was given and every suite they hold, each after its members, and is empty for a run of tasks only. Each entry lists its members by name, and every member has its own entry in `tasks` or `suites`, so you can recompute the score: the mean of each member task's `metric` (its `primary_metric` when `metric` is `null`) and each member suite's `score`. A suite that only groups others has a `null` score. A suite's members can grow between versions of `flock eval`, so compare two suite scores only when their `suite_hash`es are equal. `suite_hash` is the sha256 of the JSON object `{"suite": <name>, "metric": <metric>, "scored": <bool>, "members": [[<name>, <hash>], ...]}`, written with Python's `json.dumps(..., sort_keys=True)`, where each member gives its `task_hash` or `suite_hash`. Equal suite hashes mean the same members, all the way down, scored the same requests, so a `limit` shows up too. This is a check of our own: OLMES and lm-evaluation-harness record no hash for a group of tasks.
