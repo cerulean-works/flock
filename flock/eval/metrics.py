@@ -1,4 +1,4 @@
-"""Metrics over scored answer choices, computed as tensor operations on the scores' device."""
+"""Metrics over scored answer choices, computed as tensor operations on the scores' device, and over graded samples."""
 
 import logging
 import math
@@ -89,6 +89,23 @@ def bits_per_byte(logprob: torch.Tensor, num_bytes: torch.Tensor) -> torch.Tenso
     nats_per_byte = -logprob / num_bytes.clamp(min=1)
 
     return nats_per_byte / math.log(2)
+
+
+def pass_at_k(n: int, c: int, k: int) -> float:
+    """
+    The unbiased estimate of pass@k from `n` samples of which `c` are right: the chance that at least one of `k` samples drawn from them without replacement is right, `1 - C(n - c, k) / C(n, k)` (Chen et al. 2021, arXiv 2107.03374, eq. 1), as OLMES's `estimate_pass_at_k_1doc` (`oe_eval/metrics/metric_utils.py`). At `k` 1 it is `c / n`.
+
+    Raises:
+        `ValueError`: if `c` isn't from 0 to `n`, or `k` isn't from 1 to `n`.
+    """
+    if not 0 <= c <= n:
+        raise ValueError(f"{c} right of {n} samples")
+    # OLMES returns 0 for k above n, a number that reads as a score.
+    if not 1 <= k <= n:
+        raise ValueError(f"pass@{k} needs from 1 to {n} samples")
+
+    # Exact in integers: `comb` is 0 when fewer than k samples are wrong.
+    return 1 - math.comb(n - c, k) / math.comb(n, k)
 
 
 def best_choice(score: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:

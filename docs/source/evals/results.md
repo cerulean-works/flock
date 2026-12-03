@@ -51,7 +51,7 @@ The `.tokens.parquet` files hold [per-token values](#per-token-values), for mult
 
 `flock eval run` prints only a summary of this file (each suite's score and the primary metric of each task outside a scored suite, or every metric with `--verbose`), so read the file for the rest. The file is a [`~eval.results.Results`]. Each entry of `tasks` is a [`~eval.results.TaskResult`] plus its `docs_per_second`, which is `null` if the clock measured no time. A metric or suite score that isn't finite, such as a diverged checkpoint's `perplexity`, is written as `null`, since JSON has no infinity (RFC 8259, sec. 6). Each entry of `suites` is a [`~eval.results.SuiteResult`], and `provenance` is described below. The class docstrings at the end of this page define every field.
 
-`dataset.private` says whether the dataset's repository is private, such as the Taiwanese exam sets. A run never uploads a private dataset's predictions to a public tracker project, and it uploads them under `private/`, which only your organization's members read (see [Tracker runs](commands#tracker-runs)). In the run's folder they stay in `predictions/`. Task hashes leave it out, since it changes no request. Files written before schema version 9 have no `private`.
+`dataset.private` says whether the dataset's repository is private, such as the Taiwanese exam sets. A run never uploads a private dataset's predictions to a public tracker project, and it uploads them under `private/`, which only your organization's members read (see [Tracker runs](commands#tracker-runs)). In the run's folder they stay in `predictions/`, and every file a private task writes there (predictions and per-token values, a perplexity task's predictions too) is readable by its owner only. Task hashes leave it out, since it changes no request. Files written before schema version 9 have no `private`.
 
 ### The task hash
 
@@ -126,6 +126,23 @@ Each later line is one doc, with its text and enough to recompute every metric o
 Read rows by their keys. A later schema may add fields to a row, or keys to `meta`, and a reader should skip what it doesn't know, as `flock eval` does. Files written before schema version 12 have none of the last seven fields. A task names the columns `native_id`, `subject` and `meta` come from in its `row_fields` (see [Task definitions](task-definitions#what-a-row-records)).
 
 Text is written as UTF-8, not escaped, so a Chinese task reads as written. Files written before schema version 11 have no header and no `pick`, `question`, `contexts`, `choices` or `shots`. Task hashes don't change: they already cover every scored request, and the text is output, not part of the task's definition. A private dataset's text stays in its predictions file, so it follows that file's privacy rule.
+
+A generative task's file has the same header. Each later line is one doc, with every sample's text, so a fixed grader can score them again without decoding:
+
+```json
+{"id": "0", "pass_at_1": 0.375, "question": "Question: Janet’s ducks lay 16 eggs per day. ...\nAnswer:", "answer": "18", "samples": [{"text": " Janet’s ducks lay 16 eggs per day. ... So the answer is 18.", "answer": "18", "correct": true, "num_tokens": 74, "cap_hit": false}, ...], "tokens_cut": 0, "split": "test", "source_index": 0, "doc_hash": "...", "prompt_hash": "..."}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | The doc's id in the dataset. |
+| `pass_at_1` | The doc's share of right samples, the value `results.json` averages. |
+| `question` | The doc's own prompt after the examples, as decoded. |
+| `answer` | The doc's answer, as the task's grader reads the dataset's. |
+| `shots` | As for a multiple-choice task. |
+| `samples` | Each sample's `text` (cut before the first stop, without end-of-sequence tokens), the `answer` the grader reads from it, whether it is `correct`, its `num_tokens` (through the token that ended it) and whether it hit the task's token cap without stopping (`cap_hit`). |
+| `tokens_cut` | The tokens cut from the left of the prompt so that it and the token cap fit the model, 0 if it fit. |
+| `split` to `prompt_hash` | As for a multiple-choice task. |
 
 A perplexity task's file has no header, and no text, since its docs are whole texts. Its lines have other fields, enough to recompute each of its metrics over any set of docs:
 

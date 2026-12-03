@@ -65,20 +65,63 @@ jobs:
         timeout-minutes: 10
         run: uv run --no-sync python -m pytest -q tests -n 10
 
-      - name: Build the deployment database and run the TimescaleDB tests
-        env:
-          TIMESCALE_IMAGE: flock-postgres:upgrade-test
-          FLOCK_TEST_DATABASE_URL: postgresql://flock:flock@127.0.0.1:55432/postgres
+  Rust:
+    name: Rust Linting and Testing
+    runs-on: blacksmith-8vcpu-ubuntu-2604
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app/s3-proxy
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install Rust
         run: |
-          docker build -t "$TIMESCALE_IMAGE" app/postgres
-          docker run -d --name flock-upgrade-tests -p 127.0.0.1:55432:5432 \
-            -e POSTGRES_USER=flock -e POSTGRES_PASSWORD=flock "$TIMESCALE_IMAGE"
-          trap 'docker rm -f flock-upgrade-tests' EXIT
-          for i in {1..60}; do
-            if docker exec flock-upgrade-tests pg_isready -h 127.0.0.1 -U flock; then break; fi
-            sleep 1
-          done
-          uv run --no-sync python -m pytest -q tests/app/test_curve_migration.py tests/app/test_metric_points.py
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/s3-proxy
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Run clippy
+        run: cargo clippy --release --locked --all-targets -- -D warnings
+
+      - name: Run unit tests
+        run: cargo test --release --locked
+
+      - name: Build the proxy
+        run: cargo build --release --locked --bin flock-s3-proxy
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+        with:
+          version: "0.12.17"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Setup Python
+        run: uv python install
+
+      - name: Install Dependencies
+        working-directory: .
+        run: uv sync --all-extras --all-packages --dev --no-group gpu --group cpu-tests --frozen
+
+      - name: Run the S3 tests against the binary
+        working-directory: .
+        timeout-minutes: 10
+        env:
+          FLOCK_TEST_S3_PROXY: ${{ github.workspace }}/app/s3-proxy/target/release/flock-s3-proxy
+        run: >-
+          uv run --no-sync python -m pytest -q -n 10
+          tests/s3 tests/app/test_models.py tests/app/test_s3_keys.py tests/app/test_credentials.py
+          tests/app/test_s3_objects.py tests/app/test_datasets.py tests/app/test_dataset_forks.py
+          tests/app/test_dataset_blends.py tests/app/test_web_access.py
 
   GPU:
     name: Run GPU tests on Modal

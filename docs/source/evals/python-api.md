@@ -20,6 +20,8 @@ The entry points for running evaluations, and the model wrapper they score with.
 
 [[autodoc]] eval.run.PreparedPerplexity
 
+[[autodoc]] eval.run.PreparedGenerative
+
 ## Scoring
 
 [[autodoc]] eval.model.ScoringModel
@@ -37,6 +39,8 @@ The entry points for running evaluations, and the model wrapper they score with.
 [[autodoc]] eval.requests.Request
 
 [[autodoc]] eval.requests.Scores
+
+[[autodoc]] eval.requests.Generation
 
 ## Comparing
 

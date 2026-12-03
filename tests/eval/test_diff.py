@@ -23,6 +23,7 @@ from flock.eval.results import (
     WrittenResults,
     predictions_name,
     read_results,
+    scale,
     stays_inside,
 )
 from flock.eval.run import EvalConfig, evaluate
@@ -58,11 +59,15 @@ def test_two_models_split_each_tasks_docs_into_four_cells(
     found = diff(a, b)
 
     assert (found.a, found.b) == ("tiny@0", "tiny@1")
-    # Every accuracy task is compared; the perplexity tasks have no per-doc outcome.
-    perplexity = [task.name for task in PROMPT_PATHS if task.name.startswith("toy_text")]
-    assert [task.task for task in found.tasks] == [n for n in names if n not in perplexity]
-    assert found.not_compared == [(name, "not_accuracy") for name in perplexity]
-    for task, result_a, result_b in zip(found.tasks, a.tasks, b.tasks, strict=False):
+    # Every accuracy task is compared. The perplexity tasks have no per-doc outcome, and a
+    # generative task's `pass_at_1` is a share of samples, not a right or wrong doc.
+    uncompared = [task.name for task in PROMPT_PATHS if scale(task.primary_metric) != "accuracy"]
+    assert [task.task for task in found.tasks] == [n for n in names if n not in uncompared]
+    assert found.not_compared == [(name, "not_accuracy") for name in uncompared]
+    results_a = {result.task: result for result in a.tasks}
+    results_b = {result.task: result for result in b.tasks}
+    for task in found.tasks:
+        result_a, result_b = results_a[task.task], results_b[task.task]
         cells = task.both_right + task.both_wrong + len(task.only_a) + len(task.only_b)
         assert cells == task.num_docs == result_a.num_docs
         # Each side's right docs are its accuracy over the task's docs.

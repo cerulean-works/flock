@@ -62,6 +62,10 @@ def lm(tokenizer: PreTrainedTokenizerFast) -> LlamaForCausalLM:
         num_attention_heads=4,
         num_key_value_heads=2,
         max_position_embeddings=128,
+        # Llama's defaults name ids 1 and 2, which are ordinary tokens here; decoding stops at
+        # the generation config's end-of-sequence id.
+        bos_token_id=None,
+        eos_token_id=tokenizer.eos_token_id,
     )
     return LlamaForCausalLM(config).eval()
 
