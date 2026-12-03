@@ -14,7 +14,7 @@ import tempfile
 # only after the program ran to its end, so a program that exits early, even with `os._exit(0)`,
 # fails.
 _CHILD = """
-import builtins, faulthandler, importlib, io, os, shutil, signal, subprocess, sys
+import builtins, faulthandler, importlib, io, os, shutil, signal, subprocess, sys, time
 
 nonce, timeout = sys.argv[1], float(sys.argv[2])
 program = sys.stdin.buffer.read().decode()
@@ -60,6 +60,10 @@ def stop(signum, frame):
 
 sys.stdin = sys.stdout = sys.stderr = WriteOnly()
 signal.signal(signal.SIGALRM, stop)
+# Kept here, so a program that catches the alarm, or replaces `time.monotonic`, still fails
+# once its time is up.
+clock = time.monotonic
+start = clock()
 signal.setitimer(signal.ITIMER_REAL, timeout)
 try:
     exec(program, {})
@@ -67,8 +71,9 @@ except BaseException:
     pass
 else:
     signal.setitimer(signal.ITIMER_REAL, 0)
-    out.write(nonce)
-    out.flush()
+    if clock() - start <= timeout:
+        out.write(nonce)
+        out.flush()
 """
 
 

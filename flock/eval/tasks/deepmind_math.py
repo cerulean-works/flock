@@ -59,17 +59,18 @@ def equal_by_sympy(answer: str, prediction: str) -> bool:
     for node in ast.walk(tree):
         if not isinstance(node, (*plain, *plain_ops)):
             return False
-        # Finite integers and decimals only: `2j` is complex and `1e999` infinite to Python.
-        if isinstance(node, ast.Constant) and (
-            type(node.value) not in (int, float)
-            or not math.isfinite(node.value)
-            or len(str(node.value)) > 100
-        ):
-            return False
+        # Integers of up to 100 digits and finite decimals only: `2j` is complex and `1e999`
+        # infinite to Python.
+        if isinstance(node, ast.Constant):
+            value = node.value
+            if type(value) is int and len(str(value)) > 100:
+                return False
+            if type(value) is not int and (type(value) is not float or not math.isfinite(value)):
+                return False
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
             # No power within a power. An exponent is a name or a number, signed or over a
-            # denominator, as every reference's is (`x**2`, `w**(-23)`, `k**(-458/315)`); its
-            # numerator bounds its value.
+            # positive whole denominator, as every reference's is (`x**2`, `w**(-23)`,
+            # `k**(-458/315)`), so its numerator bounds its value.
             inner = [*ast.walk(node.left), *ast.walk(node.right)]
             if any(isinstance(n, ast.BinOp) and isinstance(n.op, ast.Pow) for n in inner):
                 return False
@@ -77,6 +78,13 @@ def equal_by_sympy(answer: str, prediction: str) -> bool:
             if isinstance(exponent, ast.UnaryOp):
                 exponent = exponent.operand
             if isinstance(exponent, ast.BinOp) and isinstance(exponent.op, ast.Div):
+                denominator = exponent.right
+                if not (
+                    isinstance(denominator, ast.Constant)
+                    and type(denominator.value) is int
+                    and denominator.value >= 1
+                ):
+                    return False
                 exponent = exponent.left
             if isinstance(exponent, ast.UnaryOp):
                 exponent = exponent.operand
@@ -134,7 +142,16 @@ def deepmind_math_grade(text: str, references: tuple[str, ...]) -> Grade:
 
     # OLMES's `clean_prediction`: no sign-off, no special tokens, no trailing period, and no
     # delimiters around the whole answer.
-    answer = re.sub(r"\s*\.?\s*I hope it is correct.*", "", answer)
+    # OLMES's `re.sub(r"\s*\.?\s*I hope it is correct.*", "", ...)` without its backtracking,
+    # which is cubic over a long run of spaces: each sign-off goes to the end of its line, with
+    # the spaces, period and spaces before it.
+    kept, rest = "", answer
+    while "I hope it is correct" in rest:
+        at = rest.index("I hope it is correct")
+        kept += rest[:at].rstrip().removesuffix(".").rstrip()
+        end = rest.find("\n", at)
+        rest = rest[end:] if end >= 0 else ""
+    answer = kept + rest
     # As patterns, as there: `|` in `<|eot_id|>` makes it remove every `<` and `>`.
     for token in "<end_of_turn>", "<|eot_id|>", "<s>", "</s>":
         answer = re.sub(token, "", answer).strip()

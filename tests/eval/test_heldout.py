@@ -24,6 +24,9 @@ def test_a_program_passes_only_by_running_its_tests_to_the_end() -> None:
     assert not passes("import os\nos._exit(0)")
     assert not passes("import sys\nsys.exit(0)")
     assert not passes("while True:\n    pass", timeout=0.5)
+    # Catching the alarm doesn't buy more time.
+    caught = "import time\ntry:\n    time.sleep(5)\nexcept Exception:\n    pass"
+    assert not passes(caught, timeout=0.5)
     # Printing in a loop holds no memory, and what a program writes needn't be text.
     assert passes("for _ in range(10**6):\n    print('x' * 1000)", timeout=30)
     assert passes("import os\nos.write(1, b'\\xff')\nos.write(2, b'\\xfe')")
@@ -83,6 +86,9 @@ def test_deepmind_math_strips_the_byte_wrapping_and_grades_by_value() -> None:
     assert right(" yes", "True")
     assert right(" -2, 10", "-2, 10")
     assert right("Therefore, the final answer is 7. I hope it is correct.", "7")
+    assert right(" 7 .  I hope it is correct, and more.", "7")
+    # A long run of spaces with no sign-off grades at once.
+    assert not right(" " * 100_000 + "x", "7")
     assert not right(" 6", "5")
     assert not right(" x + 1", "y + 1")
     # OLMES strips `<|eot_id|>` as a pattern, which removes any `<` or `>`; kept as there.
@@ -104,6 +110,9 @@ def test_deepmind_math_parses_only_plain_math() -> None:
         "x**1e999",
         "(1,)*10**9",
         "1, (2,)*9",
+        "9" * 400,
+        "2**(9/(1/9))",
+        "x**(1/y)",
     ):
         assert deepmind_math_grade(" " + text, ("5",)).score == 0
     assert deepmind_math_grade(" (x + 1)**2", ("x**2 + 2*x + 1",)).score == 1
