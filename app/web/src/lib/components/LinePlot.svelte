@@ -1,6 +1,6 @@
 <script lang="ts">
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
-	import { curvesState, showCurves, showZoom } from '#lib/data/page-reads.ts';
+	import { curvesState, showPanelCurves, showZoom } from '#lib/data/page-reads.ts';
 	import { hint } from '#lib/hint.svelte.ts';
 	import {
 		computeDomain,
@@ -136,9 +136,7 @@
 	let onScreen = $state(false);
 	$effect(() => {
 		if (!active || !onScreen) return;
-		// A metric chosen as the x axis may have no visible panel of its own.
-		const x = axis.map ? ws.metricOf(view.stream, axis.map) : undefined;
-		showCurves(ws, x === undefined ? view.metrics : [...view.metrics, x]);
+		showPanelCurves(ws, view, axis);
 	});
 
 	/** Whether this panel's curves are still on their way (#215, D241, D269). */

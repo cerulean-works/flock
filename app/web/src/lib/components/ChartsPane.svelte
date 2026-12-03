@@ -5,6 +5,8 @@
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
 	import { tick } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { showPanelCurves } from '#lib/data/page-reads.ts';
 	import { flip } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type { ResolvedPathname } from '$app/types';
@@ -17,6 +19,8 @@
 
 	interface Props {
 		shown: boolean;
+		/** Mount a run's cards as they approach the scroll pane, in their saved order. */
+		deferCards?: boolean;
 		/** Plots are live (shown and not covered by a full-screen panel). */
 		active: boolean;
 		panelHref: (panel: number) => ResolvedPathname;
@@ -35,6 +39,7 @@
 
 	let {
 		shown,
+		deferCards = false,
 		active,
 		panelHref,
 		onfullscreen,
@@ -45,6 +50,39 @@
 
 	const ws = getWorkspace();
 	let root = $state<HTMLDivElement | null>(null);
+
+	const mounted = new SvelteSet<string>();
+
+	function reveal(entries: IntersectionObserverEntry[]) {
+		for (const { target, isIntersecting } of entries) {
+			if (!isIntersecting || !active || !root?.contains(target)) continue;
+			const cell = target.parentElement!;
+			const panel = Number(cell.dataset.panel);
+			if (document.activeElement === target) {
+				void tick().then(() =>
+					cell.querySelector<HTMLAnchorElement>('a[href]')?.focus({ preventScroll: true })
+				);
+			}
+			const view = ws.panels[panel];
+			mounted.add(ws.panelDefs[panel].id);
+			showPanelCurves(ws, view, ws.axisOf(view));
+		}
+	}
+
+	const observer = $derived(
+		deferCards && active && root
+			? new IntersectionObserver(reveal, { root, rootMargin: '200px 0px' })
+			: null
+	);
+	$effect(() => {
+		const current = observer;
+		return () => current?.disconnect();
+	});
+	function watchCard(el: HTMLElement) {
+		const current = observer;
+		current?.observe(el);
+		return () => current?.unobserve(el);
+	}
 
 	/**
 	 * Columns of panels the pane fits across: the list's own tracks, the template a full-width
@@ -555,16 +593,26 @@
 								data-panel={p}
 								animate:flip={{ duration: dragging || !rearranging ? 0 : settle }}
 							>
-								<PanelCard
-									panel={p}
-									{active}
-									{root}
-									{dragging}
-									fullscreenHref={panelHref(p)}
-									onfullscreen={(e) => onfullscreen(p, e)}
-									ongrab={(e) => grab(e, sec.key, p)}
-									onnudge={(by) => nudge(sec.key, p, by)}
-								/>
+								{#if deferCards && !mounted.has(ws.panelDefs[p].id)}
+									<a
+										class="block rounded-xl border border-divider px-4 py-2 text-sm font-medium"
+										style:height="{ws.heightOf(sec.key) + 58}px"
+										href={panelHref(p)}
+										onclick={(e) => onfullscreen(p, e)}
+										{@attach watchCard}>{ws.panelDefs[p].title}</a
+									>
+								{:else}
+									<PanelCard
+										panel={p}
+										{active}
+										{root}
+										{dragging}
+										fullscreenHref={panelHref(p)}
+										onfullscreen={(e) => onfullscreen(p, e)}
+										ongrab={(e) => grab(e, sec.key, p)}
+										onnudge={(by) => nudge(sec.key, p, by)}
+									/>
+								{/if}
 							</div>
 						{/each}
 					</div>

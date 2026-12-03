@@ -5,7 +5,7 @@ import { readEvalResults } from '#lib/server/evals.ts';
 import { projectPath, flock } from '#lib/server/flock.ts';
 import { runActions } from '#lib/server/runs.ts';
 import { snapshotBase64 } from '#lib/server/snapshot.ts';
-import { RUN_POINTS } from '#lib/data/run.ts';
+import { openingCurveQuery } from '#lib/data/run-navigation.ts';
 import type { Billing, RunDetail, RunModels } from '#lib/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -24,7 +24,11 @@ export const load: PageServerLoad = async ({ params, parent, isDataRequest }) =>
 	const member = parent().then(({ shell }) => shell.access !== 'public');
 	const [run, inlineCurves, billing, models] = await Promise.all([
 		flock(path).then((res) => res.json() as Promise<RunDetail>),
-		isDataRequest ? null : flock(`${path}/curves?max_points=${RUN_POINTS}`).then(snapshotBase64),
+		isDataRequest
+			? undefined
+			: flock(`${path}/curves?${openingCurveQuery}`).then((res) =>
+					res.status === 204 ? null : snapshotBase64(res)
+				),
 		member.then((yes) =>
 			yes
 				? optional(

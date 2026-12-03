@@ -33,7 +33,7 @@ export function decodeRunCurves(buffer: ArrayBuffer | null) {
 /** The run's system metrics are named by its detail, then read when their panels open. */
 const systemKeysOf = (run: RunDetail) => plotted(run.system_keys ?? []);
 
-/** Points per curve on a run's page: plenty for one run's panels, and a few MB at most. */
+/** Sample each single-run curve at this resolution, including deferred reads. */
 export const RUN_POINTS = 2000;
 /** Points per curve on evals compare: two runs' panels. */
 export const PAIR_POINTS = 1500;
@@ -69,9 +69,20 @@ export function runWorkspace(
 	now: number
 ): WorkspaceData {
 	const history = decodeRunCurves(buffer);
-	const keys = [...history.series.keys()];
+	const deferred = buffer === null;
+	const keys = deferred ? plotted(run.history_keys ?? []) : [...history.series.keys()];
 	const systemKeys = systemKeysOf(run);
 	const defs = run.metric_defs ?? [];
+	if (deferred) {
+		// Live points can arrive before the first visible panel reads its historical mappings.
+		for (const key of [
+			'_runtime',
+			'_timestamp',
+			...defs.flatMap((d) => (d.step ? [d.step] : []))
+		]) {
+			history.axes.history.set(key, new AxisCurve());
+		}
+	}
 	const { metrics, panels, sections } = metricSections(
 		keys,
 		systemKeys,
@@ -106,13 +117,14 @@ export function runWorkspace(
 				}
 			],
 			metricCount: metrics.length,
+			historyPending: deferred,
 			points: RUN_POINTS,
 			systemPoints: RUN_POINTS,
 			systemPending: systemKeys.length > 0,
 			historyOf: [{ entity: run.entity, project: run.project }],
 			num: EDITABLE.map(() => null),
 			text: EDITABLE.map(([key]) => [run[key]]),
-			series: [...keys.map((k) => history.series.get(k)!), ...systemKeys.map(() => null)],
+			series: [...keys.map((k) => history.series.get(k) ?? null), ...systemKeys.map(() => null)],
 			axes: [history.axes]
 		}
 	};

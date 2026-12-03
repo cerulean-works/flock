@@ -1330,6 +1330,8 @@ export interface RunPage {
 	points?: number;
 	/** System metrics are named, but their curves are still to be read (D241). */
 	systemPending?: boolean;
+	/** A single active run reads historical curves when their panels approach the viewport. */
+	historyPending?: boolean;
 	/**
 	 * Per run, the project it's in, when the curves came from each run's own history read
 	 * (`GET .../runs/{run}/curves`): a run's page and evals compare. A zoom reads them

@@ -189,6 +189,7 @@ For one run, use `GET /runs/{run}/curves`. It returns the same FLK2 snapshot wit
 | `stream` | `history` | Read logged metrics against step, or pass `system` to read system metrics against runtime. |
 | `keys` | All plotted metrics in the stream | Repeat the parameter to select individual metric names. |
 | `max_points` | `2000` | Maximum points per curve, from 32 to 10,000, for either stream. |
+| `finished_only` | `false` | Return HTTP 204 with an empty body for a running or preempting run. Ended runs return their usual snapshot. |
 | `x_min`, `x_max` | Full range | Read the visible range with a neighbouring point on each side. Range reads omit axis mappings. |
 | `mappings` | `true` | Include time and step mappings. Pass `false` when the chart uses its original x-axis or already has its mappings. |
 | `axis` | Run's own step metrics | Repeat to add step metrics defined by another run when comparing logged curves. |

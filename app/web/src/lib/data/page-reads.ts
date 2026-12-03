@@ -114,11 +114,11 @@ const curveQueue = new WeakMap<RunPage, CurveQueue>();
 
 /**
  * Whether metric `m`'s curves are still to be read when its panel is shown: every metric of a
- * projected page (#215), and the system metrics of a page whose system curves are pending
- * (D241; a run's page and evals compare, D269).
+ * projected page (#215), and deferred streams on run and comparison pages.
  */
 const readOnShow = (meta: ProjectMeta, page: RunPage, m: number) =>
-	!!page.layout || (!!page.systemPending && meta.metrics[m]?.stream === 'system');
+	!!page.layout ||
+	(meta.metrics[m]?.stream === 'history' ? !!page.historyPending : !!page.systemPending);
 
 /**
  * Where a panel's curves are: still to be read or being read (`loading`), last read failed
@@ -130,7 +130,7 @@ export function curvesState(
 ): 'loading' | 'failed' | 'ready' {
 	void ws.curvesSettled; // asked again when a read ends
 	const page = ws.page;
-	if (!(page.layout || page.systemPending) || !page.runs.length) return 'ready';
+	if (!page.runs.length) return 'ready';
 	const done = completed.get(page);
 	const failed = failedReads.get(page);
 	let state: 'ready' | 'failed' = 'ready';
@@ -142,11 +142,17 @@ export function curvesState(
 	return state;
 }
 
+/** Include a metric used as x even when it has no panel of its own. */
+export function showPanelCurves(ws: Workspace, view: PanelView, axis: XAxis) {
+	const x = axis.map ? ws.metricOf(view.stream, axis.map) : undefined;
+	showCurves(ws, x === undefined ? view.metrics : [...view.metrics, x]);
+}
+
 /** Coalesce panels becoming visible in the same frame; remember empty series as well. */
 export function showCurves(ws: Workspace, metrics: readonly number[]) {
 	const page = ws.page;
 	const meta = ws.meta;
-	if (!(page.layout || page.systemPending) || !page.runs.length) return;
+	if (!(page.layout || page.systemPending || page.historyPending) || !page.runs.length) return;
 	let done = completed.get(page);
 	if (!done) completed.set(page, (done = new Set()));
 	let queue = curveQueue.get(page);
@@ -218,15 +224,14 @@ async function readCurves(
 	return decodeWorkspace(await res.arrayBuffer(), page.query);
 }
 
-/** Pages whose system `_timestamp` mappings were read: later reads leave them out. */
-const systemTimes = new WeakSet<RunPage>();
+/** Each stream's first successful read fills its mappings; live events extend them. */
+const mappingsRead = { history: new WeakSet<RunPage>(), system: new WeakSet<RunPage>() };
 
 /**
  * Read `indices` of `stream` from each run's own history, as a run's page and evals compare
  * read their curves (`RunPage.historyOf`), at the page's cap with envelopes (D248), and merge
  * them into the page, live points kept after them. Returns the keys of the metrics and axes
- * that got any. The first system read also reads the runs' `_timestamp` mappings, for wall
- * time.
+ * that got any. The first read of each stream includes the runs' axis mappings.
  */
 async function readHistories(
 	meta: ProjectMeta,
@@ -236,8 +241,8 @@ async function readHistories(
 	signal: AbortSignal
 ): Promise<Set<string>> {
 	const keys = indices.map((i) => meta.metrics[i].key);
-	const times = stream === 'system' && !systemTimes.has(page);
-	const params = new URLSearchParams({ stream, mappings: String(times || stream === 'history') });
+	const mappings = !mappingsRead[stream].has(page);
+	const params = new URLSearchParams({ stream, mappings: String(mappings) });
 	for (const key of keys) params.append('keys', key);
 	const points = stream === 'system' ? page.systemPoints : page.points;
 	if (points) params.set('max_points', String(points));
@@ -252,7 +257,7 @@ async function readHistories(
 	const fetched = await Promise.all(reads);
 	const touched = new Set<string>();
 	if (signal.aborted) return touched;
-	if (times) systemTimes.add(page);
+	if (mappings) mappingsRead[stream].add(page);
 	fetched.forEach((history, r) => {
 		if (history) for (const key of mergeCurves(meta, page, history, r)) touched.add(key);
 	});

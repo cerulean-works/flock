@@ -406,6 +406,12 @@ def test_single_run_binary_curves(api: Client) -> None:
     assert not system["mappings"]
     assert api.get("/api/v1/projects/flock/p/runs/missing/curves").status == 404
 
+    opening = "/api/v1/projects/flock/p/runs/r/curves?finished_only=true"
+    deferred = api.get(opening)
+    assert deferred.status == 204 and not deferred.body
+    api.stream("p", "r", complete=0)
+    assert api.workspace(path=path, finished_only="true", keys="loss")["metrics"] == ["loss"]
+
 
 def test_workspace_curves_reads_only_the_projects_runs(api: Client) -> None:
     api.create_run("p", "r")

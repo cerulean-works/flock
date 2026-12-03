@@ -74,6 +74,46 @@ describe('history curves as chart lines (D248)', () => {
 	});
 });
 
+describe('visible history of an active run', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('loads a named curve even if live points arrived first, and keeps them after the snapshot', async () => {
+		const detail = {
+			...run('r'),
+			history_keys: ['loss', '_step', 'acc'],
+			metric_defs: [{ key: 'loss', step: 'acc' }]
+		};
+		const { meta, page } = runWorkspace(detail, null, 0);
+		const ws = new Workspace(
+			() => meta,
+			() => page
+		);
+		expect(meta.metrics.map((m) => m.key)).toEqual(['acc', 'loss']);
+		expect(page.axes[0].history.has('acc')).toBe(true);
+		expect(page.runs[0].lines).toBe(5000);
+		const loss = ws.metricOf('history', 'loss')!;
+		page.series[loss] = new Series(Float32Array.of(10), Float64Array.of(5001));
+		const request = vi.fn(async () => new Response(sampled));
+		vi.stubGlobal('fetch', request);
+		vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+			cb(0);
+			return 1;
+		});
+		expect(curvesState(ws, [loss])).toBe('loading');
+		showCurves(ws, [loss]);
+		await vi.waitFor(() => expect(curvesState(ws, [loss])).toBe('ready'));
+		expect(request).toHaveBeenCalledTimes(1);
+		expect(request).toHaveBeenCalledWith(
+			'/api/projects/acme/bert/runs/r/curves?stream=history&mappings=true&keys=loss&max_points=2000',
+			expect.anything()
+		);
+		expect([...page.series[loss]!.x]).toEqual([0, 2500, 4999, 5001]);
+		expect(page.series[loss]!.y.at(-1)).toBe(10);
+		showCurves(ws, [loss]);
+		expect(request).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe('system curves, read once the System section is shown (D269)', () => {
 	/** A GPU run: two system metrics, named by the run, and the times wandb keeps. */
 	const gpu = (id: string, project = 'bert') =>

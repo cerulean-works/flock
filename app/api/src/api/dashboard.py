@@ -860,6 +860,7 @@ async def get_run_curves(
     keys: Annotated[list[str] | None, Query(description="metric keys to include")] = None,
     max_points: Annotated[int, Query(ge=Snapshot.MIN_POINTS, le=10_000)] = 2000,
     mappings: bool = True,
+    finished_only: bool = False,
     axis: Annotated[
         list[str] | None, Query(description="additional step metrics for comparison")
     ] = None,
@@ -867,6 +868,9 @@ async def get_run_curves(
     x_max: float | None = None,
 ) -> Response:
     """Return one run's chart curves in the FLK2 workspace format, without table columns."""
+    bounds = zoom_range(x_min, x_max)
+    if finished_only and run.active:
+        return Response(status_code=204)
     body = await Snapshot.build(
         store,
         run.project,
@@ -882,7 +886,7 @@ async def get_run_curves(
         metric_keys=keys,
         mappings=mappings,
         extra_axes=axis or (),
-        x_range=zoom_range(x_min, x_max),
+        x_range=bounds,
     )
     return Response(body, media_type="application/octet-stream")
 
