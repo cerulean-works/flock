@@ -20,7 +20,7 @@ from flock.training.experiments.mix.streaming import MixStream
 class StreamTrainer(Trainer):
     """Train on a [`MixStream`], each loader worker reading its own stream of the mix.
 
-    Behaves as `Trainer` in every other way. The core Trainer plans its schedule from `len(dataset)`, so it is given a stand-in of exactly the rows the streams yield, and this class builds the loader. A checkpoint also records `dataloader_num_workers`, the mix's `block_rows` and a fingerprint of its sources (in order, at their resolved versions, with columns and passes), and a resume that changes any of them is refused, since each decides which rows a step reads.
+    Behaves as `Trainer` in every other way. The core Trainer plans its schedule from `len(dataset)`, so it is given a stand-in of exactly the rows the streams yield, and this class builds the loader. A checkpoint also records `dataloader_num_workers`, the mix's `block_rows` and `fragment_lanes` and a fingerprint of its sources (in order, at their resolved versions, with columns and passes), and a resume that changes any of them is refused, since each decides which rows a step reads.
 
     Args:
         config ([`training.TrainerConfig`]): Training settings, as for `Trainer`.
@@ -72,6 +72,7 @@ class StreamTrainer(Trainer):
         return {
             "dataloader_num_workers": self.dataloader_num_workers,
             "stream_block_rows": self.mix.config.block_rows,
+            "stream_fragment_lanes": self.mix.config.fragment_lanes,
             "stream_recipe": hashlib.sha256(json.dumps(recipe).encode()).hexdigest(),
         }
 
@@ -115,14 +116,16 @@ class StreamTrainer(Trainer):
         """Refuse a checkpoint whose stream settings differ, then validate the rest as `Trainer`.
 
         Raises:
-            `ValueError`: If the recipe, loader workers or block rows changed, or as `Trainer` does.
+            `ValueError`: If the recipe, loader workers, block rows or lanes changed, or as `Trainer` does.
         """
         if isinstance(state, TrainerCheckpoint):
             saved = state.config
         else:
             saved = state.get("config", {}) if state else {}
         if {key: saved.get(key) for key in self.stream_contract} != self.stream_contract:
-            raise ValueError("Checkpoint's streamed recipe, loader workers or block rows changed")
+            raise ValueError(
+                "Checkpoint's streamed recipe, loader workers, block rows or lanes changed"
+            )
 
         config = {key: value for key, value in saved.items() if key not in self.stream_contract}
         if isinstance(state, TrainerCheckpoint):

@@ -252,6 +252,7 @@ def test_blocks_hold_each_sources_share_and_sources_end_together(
             ),
             column="body",
             block_rows=10,
+            fragment_lanes=1,  # With lanes a source's share is exact to within the lanes.
         )
     )
     rows = [batch[0] for batch in rank_batches(mix, monkeypatch)]
@@ -271,6 +272,7 @@ def test_passes_read_fragments_front_to_back_in_a_new_order(
             sources=(MixSource(dataset=DatasetConfig(uri=uri, version=1), passes=2),),
             column="body",
             block_rows=1,  # One-row blocks leave the read order unshuffled.
+            fragment_lanes=1,
         )
     )
     rows = [int(batch[0]) for batch in rank_batches(mix, monkeypatch, seed=3)]
@@ -294,7 +296,7 @@ def test_pass_remainders_rotate_over_streams(
         )
     )
     # Slices of 1 and 2 rows alternate, so neither stream is 100 rows shorter.
-    assert [mix.stream_rows(stream, 2) for stream in (0, 1)] == [[150], [150]]
+    assert [sum(map(sum, mix.lane_rows(stream, 2))) for stream in (0, 1)] == [150, 150]
     rows = [text for batch in rank_batches(mix, monkeypatch, workers=2) for text in batch]
     assert Counter(rows) == {"x0": 100, "x1": 100, "x2": 100}
 
@@ -311,6 +313,37 @@ def test_remainders_rotate_over_sources_too(
     assert mix.steps(batch_size=1, world_size=1, workers=4) == 4
     rows = [text for batch in rank_batches(mix, monkeypatch, workers=4) for text in batch]
     assert sorted(rows) == ["s0", "s1", "s2", "s3"]
+
+
+def test_lanes_feed_a_block_from_several_fragments_each_read_in_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uri = write(tmp_path / "text", [f"{row:03d}" for row in range(160)], rows_per_file=10)
+    rows = []
+    for lanes in (1, 4):
+        mix = open_stream(
+            MixStreamConfig(
+                sources=(MixSource(dataset=DatasetConfig(uri=uri, version=1), passes=2),),
+                column="body",
+                block_rows=8,
+                fragment_lanes=lanes,
+            )
+        )
+        rows.append([int(batch[0]) for batch in rank_batches(mix, monkeypatch, seed=3)])
+    one, four = rows
+    assert Counter(four) == Counter(one) == {row: 2 for row in range(160)}
+    # A block of 8 rows comes from one or two fragments of 10 with one lane, from four with four.
+    assert (
+        max(len({row // 10 for row in one[start : start + 8]}) for start in range(0, 320, 8)) <= 2
+    )
+    assert (
+        min(len({row // 10 for row in four[start : start + 8]}) for start in range(0, 320, 8)) == 4
+    )
+    # Each lane still reads its stretch front to back: per pass, every fragment's rows rise.
+    for read in (four[:160], four[160:]):
+        for fragment in range(16):
+            seen = [row for row in read if row // 10 == fragment]
+            assert sorted(seen) == list(range(fragment * 10, fragment * 10 + 10))
 
 
 def test_seed_fixes_the_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -363,6 +396,8 @@ def test_invalid_streams_are_rejected() -> None:
     source = MixSource(dataset=DatasetConfig(uri="/offline/text.lance", version=1))
     with pytest.raises(ValueError, match="block_rows"):
         MixStreamConfig(sources=(source,), block_rows=0)
+    with pytest.raises(ValueError, match="fragment_lanes"):
+        MixStreamConfig(sources=(source,), fragment_lanes=0)
 
 
 def stream_trainer(
@@ -449,6 +484,9 @@ def test_stream_trainer_resumes_mid_stream_and_keeps_its_loader_settings(
     # Another column of the same rows keeps every count, but not the recipe.
     trainer.mix = MixStream(mix.config, [replace(mix.sources[0], column="other")])
     with pytest.raises(ValueError, match="recipe"):
+        load()
+    trainer.mix = MixStream(replace(mix.config, fragment_lanes=2), mix.sources)
+    with pytest.raises(ValueError, match="lanes"):
         load()
 
 
