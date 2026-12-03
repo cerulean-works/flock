@@ -3,6 +3,7 @@
 import dataclasses
 import hashlib
 import json
+import random
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -371,9 +372,13 @@ class MultipleChoiceTask:
             Which rows of the scored split are scored, applied before `limit` and `to_doc`, as lm-evaluation-harness's `process_docs` (`lm_eval/api/task.py`, v0.4.3). Every row if not set. Unlike `process_docs`, it doesn't filter the few-shot split: examples are picked by id, so a task lists only rows it wants shown. Like `to_doc`, it isn't in the task hash, but the docs it keeps are.
         row_fields (`RowFields`, *optional*):
             The columns each prediction row copies: the dataset's own id, a subject and scalars under `meta`. None if not set. It isn't in the task hash.
+        expand (`Callable[[dict], list[dict]]`, *optional*):
+            Turns each row of the scored split into the rows scored, before `keep`, as OLMES makes one CoQA doc of each turn of a story. Each keeps its row's position and `doc_hash`. One row each if not set. Like `to_doc`, it isn't in the task hash, but the docs it makes are.
+        sample (`int`, *optional*):
+            Scores `random.Random(1234).sample(rows, sample)` of the rows `keep` accepts, in the order drawn, where there are more, as OLMES's `limit` with its default `random_subsample_seed` 1234 draws them (`get_eval_docs` in `oe_eval/tasks/base_task.py`). Applied before `limit`. Every row if not set. It isn't in the task hash, but the docs it draws are.
 
     Raises:
-        `ValueError`: if `metrics` is empty or names a metric the task doesn't compute, `primary_metric` isn't reported, a written-out example lacks the `"index"` a `row_index` dataset reads, `fewshot.num_shots` is set on `ids` from a split other than the scored one, or the examples are the scored split's first rows.
+        `ValueError`: if `metrics` is empty or names a metric the task doesn't compute, `primary_metric` isn't reported, `sample` is below 1, a written-out example lacks the `"index"` a `row_index` dataset reads, `fewshot.num_shots` is set on `ids` from a split other than the scored one, or the examples are the scored split's first rows.
     """
 
     name: str
@@ -386,6 +391,8 @@ class MultipleChoiceTask:
     metrics: tuple[str, ...] | None = None
     keep: Callable[[dict[str, Any]], bool] | None = None
     row_fields: RowFields = RowFields()
+    expand: Callable[[dict[str, Any]], list[dict[str, Any]]] | None = None
+    sample: int | None = None
 
     def __post_init__(self) -> None:
         if self.metrics is not None:
@@ -400,6 +407,8 @@ class MultipleChoiceTask:
                 )
         if self.primary_metric not in self.reported_metrics:
             raise ValueError(f"{self.name}: primary_metric must be one of {self.reported_metrics}")
+        if self.sample is not None and self.sample < 1:
+            raise ValueError(f"{self.name}: sample must be at least 1, got {self.sample}")
 
         if self.fewshot is not None:
             # Written-out examples skip `load`, so they carry the index themselves.
@@ -440,14 +449,14 @@ class MultipleChoiceTask:
     @property
     def reads(self) -> set[hub.Pair]:
         """The `(subset, split)` pairs of `dataset` that `load` reads: the scored split, and the few-shot split unless the examples are written out."""
-        pairs = {(self.dataset.subset, self.dataset.split)}
+        pairs = {(self.dataset.subset, split) for split in self.dataset.split.split("+")}
         if self.fewshot is not None and self.fewshot.split is not None:
             pairs.add((self.dataset.subset, self.fewshot.split))
         return pairs
 
     def load(self, limit: int | None = None) -> tuple[list[MCDoc], list[MCDoc]]:
         """
-        Loads the scored split's rows that `keep` accepts, keeping the first `limit` (all if `None`), and the few-shot examples. Each doc to score gets its `source`: its row's position, `doc_hash` and the columns `row_fields` names.
+        Loads the scored split's rows, as `expand` makes them, that `keep` accepts, drawn by `sample`, keeping the first `limit` (all if `None`), and the few-shot examples. Each doc to score gets its `source`: its row's position, `doc_hash` and the columns `row_fields` names.
 
         Returns:
             `tuple[list[MCDoc], list[MCDoc]]`: the docs to score, then the few-shot examples.
@@ -459,17 +468,24 @@ class MultipleChoiceTask:
         if limit is not None and limit < 1:
             raise ValueError(f"limit must be at least 1, got {limit}")
 
-        # Each row with its position in the split, which `keep` doesn't renumber.
-        rows = list(enumerate(self.dataset.load()))
+        # Each row to score with its position in the split and the row as the dataset gives it,
+        # which neither `expand` nor `keep` renumbers.
+        rows = []
+        for index, row in enumerate(self.dataset.load()):
+            for scored in self.expand(row) if self.expand is not None else [row]:
+                rows.append((index, row, scored))
         if self.keep is not None:
-            rows = [(index, row) for index, row in rows if self.keep(row)]
+            rows = [(index, row, scored) for index, row, scored in rows if self.keep(scored)]
+        # OLMES's draw picks positions by the count alone, so drawing the rows draws its docs.
+        if self.sample is not None and len(rows) > self.sample:
+            rows = random.Random(1234).sample(rows, self.sample)
 
         docs = []
         fields = self.row_fields
-        for index, row in rows[:limit]:
+        for index, original, row in rows[:limit]:
             # Read before `to_doc`, which may change the row it is given.
             # The row as the dataset gives it: `row_index` adds the index, which isn't a column.
-            original = dict(row)
+            original = dict(original)
             if self.dataset.row_index:
                 del original["index"]
             # `default=str` as lm-evaluation-harness's `handle_non_serializable` falls back, so a
@@ -580,14 +596,15 @@ class MultipleChoiceTask:
 
     def _hash(self, docs: Sequence[MCDoc], requests: Sequence[Request]) -> str:
         """Returns the sha256 of the definition's data fields, every request and every gold index."""
-        # `to_doc` and `keep` are functions and can't be serialized. What they produce is still
-        # covered: every request and gold index below comes from the docs they make and keep.
+        # `to_doc`, `keep` and `expand` are functions and can't be serialized, and `sample` only
+        # picks rows. What they produce is still covered: every request and gold index below
+        # comes from the docs they make, keep and draw.
         # What a prediction row copies changes no request, and leaving it out keeps the hashes. A
         # generative task's `grade` grades, as a metric does, and no metric's code is hashed.
         fields = {
             field.name: getattr(self, field.name)
             for field in dataclasses.fields(self)
-            if field.name not in ("to_doc", "keep", "row_fields", "grade")
+            if field.name not in ("to_doc", "keep", "row_fields", "grade", "expand", "sample")
         }
         # Who may read the rows changes no request, and leaving it out keeps the hashes of tasks
         # defined before the field existed.

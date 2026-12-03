@@ -17,7 +17,7 @@ class Dataset:
         subset (`str` or `None`):
             The configuration name, for example `ARC-Easy`.
         split (`str`):
-            The split a task is scored on.
+            The split a task is scored on. Several splits joined by `+` (`validation+train`) are read one after another, as `datasets` reads them.
         row_index (`bool`, *optional*, defaults to `False`):
             Whether each row gets its position in its split as `"index"`, for datasets with no id column. A `to_doc` then reads the doc's id as `str(row["index"])`, as OLMES does for MMLU (`oe_eval/tasks/oe_eval_tasks/mmlu.py`). Written-out `Fewshot.rows` don't go through `load`, so they need an `"index"` of their own.
         private (`bool`, *optional*, defaults to `False`):
@@ -33,7 +33,7 @@ class Dataset:
 
     def load(self, split: str | None = None) -> list[dict[str, Any]]:
         """
-        Returns the rows of `split`, defaulting to the scored split.
+        Returns the rows of `split`, defaulting to the scored split, and of each split it joins with `+`, in order.
 
         Raises:
             `ValueError`: if `row_index` is set and the rows already have an `"index"` column.
@@ -46,17 +46,20 @@ class Dataset:
 
         from flock.eval import hub
 
-        if root := hub.root():
-            rows = hub.staged_rows(root, self.repo, self.revision, self.subset, split or self.split)
-        else:
-            rows = datasets.load_dataset(
-                self.repo, self.subset, revision=self.revision, split=split or self.split
-            )
+        root = hub.root()
+        rows = []
+        for part in (split or self.split).split("+"):
+            if root:
+                part_rows = hub.staged_rows(root, self.repo, self.revision, self.subset, part)
+            else:
+                part_rows = datasets.load_dataset(
+                    self.repo, self.subset, revision=self.revision, split=part
+                )
+            if self.row_index and "index" in part_rows.column_names:
+                where = f"{self.repo} {self.subset or ''} {part}".replace("  ", " ")
+                raise ValueError(f"{where}: the rows already have an index column")
+            rows += part_rows
         if not self.row_index:
-            return list(rows)
-
-        if "index" in rows.column_names:
-            where = f"{self.repo} {self.subset or ''} {split or self.split}".replace("  ", " ")
-            raise ValueError(f"{where}: the rows already have an index column")
+            return rows
 
         return [{**row, "index": position} for position, row in enumerate(rows)]
