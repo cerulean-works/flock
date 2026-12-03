@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import cached_property
 from itertools import islice
+from threading import Event
 
 import lance
 import numpy as np
@@ -230,10 +231,16 @@ class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
             for index, handle in enumerate(handles)
         ]
 
+        stop = Event()
+
         def read_block(block: int) -> list[str]:
             texts: list[str] = []
             for reader, low, high in zip(readers, ends(block - 1), ends(block), strict=True):
-                texts.extend(islice(reader, high - low))
+                for text in islice(reader, high - low):
+                    # Process exit joins this thread, so a closed loader stops it here.
+                    if stop.is_set():
+                        return []
+                    texts.append(text)
             order = np.random.default_rng([self.seed, 1, stream, block]).permutation(len(texts))
             return [texts[i] for i in order]
 
@@ -259,6 +266,7 @@ class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
                 position = 0
         finally:
             # A loader closed early must not wait for a block read it will never use.
+            stop.set()
             pool.shutdown(wait=False, cancel_futures=True)
 
     def _read_source(
