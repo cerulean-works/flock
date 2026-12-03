@@ -82,7 +82,7 @@ Each loader worker reads a whole block of `block_rows` rows from the hub before 
 - **Fragments in a block.** A stream reads its own stretch of every fragment and cuts its pass into `fragment_lanes` parts (default 16) read side by side, so each block takes a source's rows from that many places, most often that many fragments, rather than from one fragment for hundreds of steps. Set `fragment_lanes=1` for the reading of the first version (one fragment at a time per stream).
 - **Memory.** Each worker holds two blocks of text: the one it serves and the next, read by a thread.
 - **Tail.** Every stream yields as many whole batches as the shortest one, so ranks take the same number of steps. The rows left over (under one batch and a few rows per stream) are not read; the count is logged.
-- **Resume.** As for `Trainer`, plus the same sources in the same order (tags resolve to the same versions), `dataloader_num_workers`, `block_rows` and `fragment_lanes`; a checkpoint that differs is refused. A checkpoint from before `fragment_lanes` existed counts as `fragment_lanes=1`, so resume it with that setting. A resume rereads the block each stream stopped in and continues with the rows an uninterrupted run reads.
+- **Resume.** As for `Trainer`, plus the same sources in the same order (tags resolve to the same versions), `dataloader_num_workers`, `block_rows` and `fragment_lanes`; a checkpoint that differs is refused. A checkpoint from before `fragment_lanes` existed split the streams otherwise and is refused: finish such a run on the code it started with. A resume rereads the block each stream stopped in and continues with the rows an uninterrupted run reads.
 
 ## What it relies on in the core
 
