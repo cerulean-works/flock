@@ -32,10 +32,10 @@ def definitions(tasks: Mapping[str, Task], suites: Mapping[str, Suite]) -> dict[
             # A module-level function is pinned by where it is defined. A lambda, a closure or a
             # `partial` has no name that changes with what it does, so it fails here until this
             # code says how to pin it.
-            for field in ("to_doc", "keep"):
-                function = getattr(task, field)
-                # `keep` is optional, `to_doc` isn't.
-                if field == "keep" and function is None:
+            for field in ("to_doc", "keep", "answer"):
+                # `keep` is optional, `to_doc` isn't, and only a generative task grades.
+                function = getattr(task, field, None)
+                if field != "to_doc" and function is None:
                     continue
                 if not isinstance(function, FunctionType) or "<" in function.__qualname__:
                     raise TypeError(

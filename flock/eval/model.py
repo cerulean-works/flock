@@ -26,7 +26,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 from transformers import AutoModelForCausalLM, AutoTokenizer, PreTrainedModel
 
 from flock.eval.defaults import DEFAULT_BATCH_TOKENS
-from flock.eval.requests import Request, Scores, TokenValues
+from flock.eval.requests import Generation, Request, Sampling, Scores, TokenValues
 from flock.eval.tokenizer import SentencePieceTokenizer, Tokenizer
 
 # What a model id starts with when it names a version in the Flock registry, or a local folder.
@@ -425,6 +425,12 @@ class ScoringModel:
         `ValueError`: if `batch_tokens` or `max_length` is less than 1, `max_length` isn't given and the text config has no `max_position_embeddings`, or `add_bos` is set and the tokenizer has no BOS token.
     """
 
+    # Decoding spends its time on one-token steps that cost about as much at any row count, and
+    # keeps one position's logits, so a batch holds this many times `batch_tokens` tokens.
+    GENERATE_BATCH_FACTOR: ClassVar[int] = 8
+    # How often decoding copies its tokens to the host to see whether every row has ended.
+    STOP_CHECK_STEPS: ClassVar[int] = 32
+
     def __init__(
         self,
         model: PreTrainedModel | FlockCausalLM,
@@ -766,6 +772,212 @@ class ScoringModel:
 
         return logprob, is_greedy, values.values() if values is not None else None
 
+    def decode(self, token_ids: list[int]) -> str:
+        """The text of written token ids, special tokens skipped, as vLLM's default `skip_special_tokens` and lm-evaluation-harness's `tok_decode` detokenize a continuation."""
+        text = self.tokenizer.decode(token_ids, skip_special_tokens=True)
+        assert isinstance(text, str)  # A list of texts only comes from a batch of id lists.
+        return text
+
+    def encode_contexts(self, contexts: Sequence[str]) -> list[list[int]]:
+        """Each context's token ids for [`generate`]: the text as it is, with no special tokens, as OLMES tokenizes a generation request (`generate_until_verbose` in `oe_eval/models/eleuther_vllm_causallms.py`), and BOS first with `add_bos`. A context with no ids becomes the prefix token, as in [`encode`]."""
+        encoded = []
+        for ids in self.tokenize(list(contexts)):
+            if not ids:
+                encoded.append([self._prefix_token()])
+            elif self.add_bos:
+                bos = self.tokenizer.bos_token_id
+                assert bos is not None  # `__init__` refuses `add_bos` without one.
+                encoded.append([bos, *ids])
+            else:
+                encoded.append(ids)
+
+        return encoded
+
+    @torch.no_grad()  # As in `loglikelihood`.
+    def generate(
+        self,
+        contexts: Sequence[list[int]],
+        sampling: Sampling,
+        seeds: Sequence[int] | None = None,
+    ) -> list[Generation]:
+        """
+        Writes one continuation after each context, in order, with the key-value cache.
+
+        Contexts are decoded longest first, each on its own row of a left-padded batch of at most `GENERATE_BATCH_FACTOR` times `batch_tokens` tokens (contexts plus `max_new_tokens`), under scoring's kernel pin. A context longer than `max_length` less `max_new_tokens` loses tokens from the left, as OLMES's `max_ctx_len`. A row ends at an end-of-sequence token, the tokenizer's or one the model's generation config names, as vLLM and transformers stop, or where a stop appears in its text. The batch ends when every row has ended, which is checked on the host every `STOP_CHECK_STEPS` steps, or after `max_new_tokens`.
+
+        Sampled decoding draws each row's tokens from uniforms that only its seed decides, one per step, so what a row writes doesn't depend on its batch, its order or the batch size, apart from the rounding of BF16 logits in a padded batch.
+
+        Args:
+            contexts (`Sequence[list[int]]`):
+                Token ids, as [`encode_contexts`] gives them.
+            sampling (`Sampling`):
+                How to decode and where to stop.
+            seeds (`Sequence[int]`, *optional*):
+                One seed per context, required unless decoding is greedy.
+
+        Raises:
+            `TypeError`: if the model is a [`FlockCausalLM`], which keeps no key-value cache.
+            `ValueError`: if `max_new_tokens` isn't below `max_length`, a context has no ids, or sampled decoding doesn't get one seed per context.
+        """
+        # Decoding without a cache reads the whole context again at every step, which on a
+        # few-shot prompt of hundreds of tokens costs about a hundred times as much.
+        if not isinstance(self.model, PreTrainedModel):
+            raise TypeError(
+                f"{self.name}: a Flock model keeps no key-value cache to generate with; "
+                "export it to the Hugging Face format to generate"
+            )
+        room = self.max_length - sampling.max_new_tokens
+        if room < 1:
+            raise ValueError(
+                f"{self.name}: max_new_tokens {sampling.max_new_tokens} leaves no room for a "
+                f"context in max_length {self.max_length}"
+            )
+        if any(not ids for ids in contexts):
+            raise ValueError("a context has no token ids")
+        sampled = sampling.temperature > 0
+        if sampled and (seeds is None or len(seeds) != len(contexts)):
+            raise ValueError("sampled decoding needs one seed per context")
+
+        kept = [ids[-room:] for ids in contexts]
+        # The ids that end a row. A model's generation config may name more than its tokenizer,
+        # such as Qwen's, and both engines OLMES runs stop on them.
+        end_ids: set[int] = set()
+        config = getattr(self.model, "generation_config", None)
+        for ids in (self.tokenizer.eos_token_id, getattr(config, "eos_token_id", None)):
+            if isinstance(ids, int):
+                end_ids.add(ids)
+            elif ids:
+                end_ids.update(ids)
+        # One uniform per step for each row, from a generator only its seed sets, drawn on the
+        # host where they repeat on every machine.
+        draws = None
+        if sampled:
+            assert seeds is not None  # Checked above.
+            draws = torch.stack(
+                [
+                    torch.rand(
+                        sampling.max_new_tokens, generator=torch.Generator().manual_seed(seed)
+                    )
+                    for seed in seeds
+                ]
+            )
+
+        lengths = [len(ids) + sampling.max_new_tokens for ids in kept]
+        order = sorted(range(len(kept)), key=lambda i: -lengths[i])
+        written: list[list[int]] = [[] for _ in kept]
+        backend = self.sdpa_backend
+        pin = sdpa_kernel(getattr(SDPBackend, backend)) if backend else nullcontext()
+        budget = self.GENERATE_BATCH_FACTOR * self.batch_tokens
+        with _eval_mode(self.model), pin:
+            for batch in self._batches(order, lengths, budget):
+                batch_draws = draws[batch] if draws is not None else None
+                rows = self._decode([kept[i] for i in batch], sampling, batch_draws, end_ids)
+                for i, row in zip(batch, rows, strict=True):
+                    written[i] = row
+
+        generations = []
+        for ids, kept_ids, row in zip(contexts, kept, written, strict=True):
+            tokens_cut = len(ids) - len(kept_ids)
+            # An end-of-sequence token ends the row, counts as written, and isn't in the text.
+            end = next((n for n, token in enumerate(row) if token in end_ids), len(row))
+            text = self.decode(row[:end])
+            # As OLMES's `cut_at_stop_sequence`: before the earliest stop.
+            found = [index for stop in sampling.stops if (index := text.find(stop)) >= 0]
+            if not found:
+                # A row with neither a stop nor an end-of-sequence token ran to the cap.
+                cap_hit = end == len(row)
+                generations.append(
+                    Generation(text, len(row) if cap_hit else end + 1, cap_hit, tokens_cut)
+                )
+                continue
+
+            # The fewest tokens whose text holds a stop, as vLLM stops at the token that completes
+            # one. A longer prefix's text holds whatever a shorter one's does.
+            low, high = 1, end
+            while low < high:
+                middle = (low + high) // 2
+                prefix = self.decode(row[:middle])
+                if any(stop in prefix for stop in sampling.stops):
+                    high = middle
+                else:
+                    low = middle + 1
+            generations.append(Generation(text[: min(found)], low, False, tokens_cut))
+
+        return generations
+
+    def _decode(
+        self,
+        contexts: list[list[int]],
+        sampling: Sampling,
+        draws: torch.Tensor | None,
+        end_ids: set[int],
+    ) -> list[list[int]]:
+        """The tokens one batch writes after its contexts, greedy, or sampled with `draws` `[rows, max_new_tokens]`, each row's uniform for each step. A row goes on past its end until every row has ended, and [`generate`] cuts it."""
+        # Left-padded, so every row's next token comes from its last position.
+        width = max(len(ids) for ids in contexts)
+        input_ids = torch.tensor([[0] * (width - len(ids)) + ids for ids in contexts])
+        mask = torch.tensor([[0] * (width - len(ids)) + [1] * len(ids) for ids in contexts])
+        positions = (mask.cumsum(-1) - 1).clamp(min=0)
+        step_ids = input_ids.to(self.device, non_blocking=True)
+        mask = mask.to(self.device, non_blocking=True)
+        positions = positions.to(self.device, non_blocking=True)
+        if draws is not None:
+            draws = draws.to(self.device, non_blocking=True)
+
+        written = torch.zeros(
+            len(contexts), sampling.max_new_tokens, dtype=torch.int64, device=self.device
+        )
+        ended = [False] * len(contexts)
+        cache = None
+        steps = 0
+        for step in range(sampling.max_new_tokens):
+            output = self.model(
+                input_ids=step_ids,
+                attention_mask=mask,
+                position_ids=positions,
+                past_key_values=cache,
+                use_cache=True,
+                logits_to_keep=1,
+            )
+            logits = output.logits[:, -1].float()
+            if draws is None:
+                next_ids = logits.argmax(-1)
+            else:
+                # Nucleus sampling after the temperature, keeping tokens as transformers'
+                # `TopPLogitsWarper` and vLLM do: one stays if the tokens more likely than it hold
+                # less than `top_p`. Sorted stably, so tied tokens keep one order on every device.
+                probs = (logits / sampling.temperature).softmax(-1)
+                probs, ids = probs.sort(dim=-1, descending=True, stable=True)
+                probs = probs.where(probs.cumsum(-1) - probs < sampling.top_p, 0.0)
+                # Inverse-CDF sampling with the row's own uniform: the first token whose cumulative
+                # probability passes it, capped at the last kept token, which a threshold rounded
+                # up to the total could step past.
+                cdf = probs.cumsum(-1)
+                passed = (cdf <= draws[:, step, None] * cdf[:, -1:]).sum(-1, keepdim=True)
+                last_kept = (probs > 0).sum(-1, keepdim=True) - 1
+                next_ids = ids.gather(-1, torch.minimum(passed, last_kept))[:, 0]
+            written[:, step] = next_ids
+            steps = step + 1
+
+            # One host copy every few steps: the batch ends once each row holds an
+            # end-of-sequence token or a stop, the test `generate` cuts by.
+            if steps % self.STOP_CHECK_STEPS == 0:
+                for row, tokens in enumerate(written[:, :steps].tolist()):
+                    if not ended[row]:
+                        text = self.decode(tokens)
+                        ended[row] = bool(end_ids & set(tokens)) or any(
+                            stop in text for stop in sampling.stops
+                        )
+                if all(ended):
+                    break
+
+            cache = output.past_key_values
+            step_ids = next_ids[:, None]
+            mask = torch.cat([mask, mask.new_ones(len(contexts), 1)], dim=-1)
+            positions = positions[:, -1:] + 1
+
+        return written[:, :steps].tolist()
+
     def encode_requests(self, requests: Sequence[Request]) -> list[Encoded]:
         """
         [`encode`] for many requests, with one tokenizer call for the distinct contexts and one for the joined texts.
@@ -835,12 +1047,15 @@ class ScoringModel:
 
         return prefix
 
-    def _batches(self, order: list[int], input_lengths: list[int]) -> Iterator[list[int]]:
-        """Splits `order` (longest first) into runs whose padded size fits `batch_tokens`, given each request's model-input length."""
+    def _batches(
+        self, order: list[int], input_lengths: list[int], budget: int | None = None
+    ) -> Iterator[list[int]]:
+        """Splits `order` (longest first) into runs whose padded size fits `budget` tokens, `batch_tokens` if not given, given each request's model-input length."""
+        budget = budget or self.batch_tokens
         batch: list[int] = []
         for i in order:
             # `batch[0]` is the batch's longest request, so every row pads to its length.
-            if batch and (len(batch) + 1) * input_lengths[batch[0]] > self.batch_tokens:
+            if batch and (len(batch) + 1) * input_lengths[batch[0]] > budget:
                 yield batch
                 batch = []
             batch.append(i)

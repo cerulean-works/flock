@@ -582,11 +582,12 @@ class MultipleChoiceTask:
         """Returns the sha256 of the definition's data fields, every request and every gold index."""
         # `to_doc` and `keep` are functions and can't be serialized. What they produce is still
         # covered: every request and gold index below comes from the docs they make and keep.
-        # What a prediction row copies changes no request, and leaving it out keeps the hashes.
+        # What a prediction row copies changes no request, and leaving it out keeps the hashes. A
+        # generative task's `answer` grades, as a metric does, and no metric's code is hashed.
         fields = {
             field.name: getattr(self, field.name)
             for field in dataclasses.fields(self)
-            if field.name not in ("to_doc", "keep", "row_fields")
+            if field.name not in ("to_doc", "keep", "row_fields", "answer")
         }
         # Who may read the rows changes no request, and leaving it out keeps the hashes of tasks
         # defined before the field existed.

@@ -23,8 +23,8 @@ if TYPE_CHECKING:
     import torch
 
     from flock.eval.metrics import ChoiceScores
-    from flock.eval.requests import Scores
-    from flock.eval.tasks.base import MCRequests
+    from flock.eval.requests import Generation, Scores
+    from flock.eval.tasks.base import MCDoc, MCRequests
     from flock.eval.tasks.perplexity import TextDoc
 
 # The layouts `WrittenResults.read` accepts. The Flock app's dashboard reads the same ones, and a
@@ -376,21 +376,112 @@ def prediction_rows(
         for name, per_doc in values.items():
             row[name] = per_doc[i][: len(doc.choices)]
 
-        if doc.source is not None:
-            row["split"] = doc.source.split
-            row["source_index"] = doc.source.index
-            if doc.source.native_id is not None:
-                row["native_id"] = doc.source.native_id
-            if doc.source.subject is not None:
-                row["subject"] = doc.source.subject
-            if doc.source.meta:
-                row["meta"] = doc.source.meta
-            row["doc_hash"] = doc.source.doc_hash
-        # lm-evaluation-harness's `prompt_hash`: the sha256 of its first request's context, few-shot
-        # examples included (`lm_eval/evaluator.py`, v0.4.3). A doc's requests are consecutive.
-        context = requests.requests[first_request].context
-        row["prompt_hash"] = hashlib.sha256(context.encode()).hexdigest()
+        # A doc's requests are consecutive: its first one holds the context it was shown.
+        row.update(_source_fields(doc, requests.requests[first_request].context))
         first_request += len(doc.choices)
+        rows.append(row)
+
+    return rows
+
+
+def _source_fields(doc: MCDoc, context: str) -> dict[str, Any]:
+    """A prediction row's last fields: where `doc` comes from in its dataset, if it was loaded, then lm-evaluation-harness's `prompt_hash`, the sha256 of the doc's first request's `context`, few-shot examples included (`lm_eval/evaluator.py`, v0.4.3)."""
+    fields: dict[str, Any] = {}
+    if doc.source is not None:
+        fields["split"] = doc.source.split
+        fields["source_index"] = doc.source.index
+        if doc.source.native_id is not None:
+            fields["native_id"] = doc.source.native_id
+        if doc.source.subject is not None:
+            fields["subject"] = doc.source.subject
+        if doc.source.meta:
+            fields["meta"] = doc.source.meta
+        fields["doc_hash"] = doc.source.doc_hash
+    fields["prompt_hash"] = hashlib.sha256(context.encode()).hexdigest()
+
+    return fields
+
+
+@dataclass(frozen=True, slots=True)
+class Sample:
+    """
+    One continuation of a generative task's doc, graded.
+
+    Args:
+        generation (`Generation`):
+            The continuation as the model wrote it.
+        answer (`str`):
+            The answer the task reads from it.
+        correct (`bool`):
+            Whether that answer is the doc's.
+    """
+
+    generation: Generation
+    answer: str
+    correct: bool
+
+
+def write_generation_predictions(
+    path: Path,
+    requests: MCRequests,
+    samples: Sequence[Sequence[Sample]],
+    pass_at_1: Sequence[float],
+    private: bool = False,
+) -> None:
+    """
+    Writes a generative task's predictions to `path` as JSON lines, as [`write_predictions`] writes a multiple-choice task's: the same header, then `generation_prediction_rows`.
+
+    Raises:
+        `FileExistsError`: if `path` exists, so two runs never write one file.
+    """
+    prompt = {
+        "description": requests.description,
+        "shots": [{"id": shot.id, "text": shot.example_text} for shot in requests.shots],
+    }
+    rows = [{"prompt": prompt}, *generation_prediction_rows(requests, samples, pass_at_1)]
+    _write_rows(path, rows, mode=0o600 if private else 0o666)
+
+
+def generation_prediction_rows(
+    requests: MCRequests, samples: Sequence[Sequence[Sample]], pass_at_1: Sequence[float]
+) -> list[dict[str, Any]]:
+    """
+    Returns one row per doc of a generative task: its id, `pass_at_1`, the prompt after the few-shot examples as `question`, the reference `answer`, the examples it was shown as `shots` where not every one in order, each sample's `text`, `answer`, `correct`, `num_tokens` and `cap_hit`, the context tokens cut, and the source fields and `prompt_hash` of [`prediction_rows`]. A grader can be rerun on the texts without decoding again.
+
+    Raises:
+        `ValueError`: if `samples` or `pass_at_1` doesn't hold one entry per doc.
+    """
+    docs = requests.docs
+    if len(samples) != len(docs) or len(pass_at_1) != len(docs):
+        raise ValueError(f"{len(docs)} docs but {len(samples)} samples and {len(pass_at_1)} scores")
+    every_shot = tuple(range(len(requests.shots)))
+
+    rows = []
+    for doc, request, shown, doc_samples, score in zip(
+        docs, requests.requests, requests.shown, samples, pass_at_1, strict=True
+    ):
+        choice = doc.choices[0]
+        row: dict[str, Any] = {
+            "id": doc.id,
+            "pass_at_1": score,
+            "question": choice.context,
+            "answer": choice.continuation,
+        }
+        if shown != every_shot:
+            row["shots"] = list(shown)
+        row["samples"] = [
+            {
+                "text": sample.generation.text,
+                "answer": sample.answer,
+                "correct": sample.correct,
+                "num_tokens": sample.generation.num_tokens,
+                "cap_hit": sample.generation.cap_hit,
+            }
+            for sample in doc_samples
+        ]
+        # Every sample of a doc has the same context, so the same cut.
+        row["tokens_cut"] = doc_samples[0].generation.tokens_cut if doc_samples else 0
+        row.update(_source_fields(doc, request.context))
         rows.append(row)
 
     return rows

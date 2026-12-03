@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+import statistics
 import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -13,15 +14,23 @@ import torch
 
 from flock.eval import hub
 from flock.eval.defaults import DEFAULT_BATCH_TOKENS, Dtype
-from flock.eval.metrics import best_choice, bits_per_byte, multiple_choice, ranking_scores
-from flock.eval.model import Encoded, ScoringModel
+from flock.eval.metrics import (
+    best_choice,
+    bits_per_byte,
+    multiple_choice,
+    pass_at_k,
+    ranking_scores,
+)
+from flock.eval.model import Encoded, FlockCausalLM, ScoringModel
 from flock.eval.provenance import Provenance
 from flock.eval.results import (
     Results,
+    Sample,
     SuiteResult,
     TaskResult,
     scale,
     tokens_name,
+    write_generation_predictions,
     write_perplexity_predictions,
     write_predictions,
     write_tokens,
@@ -29,6 +38,7 @@ from flock.eval.results import (
 from flock.eval.tasks import (
     SUITES,
     TASKS,
+    GenerativeTask,
     MCRequests,
     MultipleChoiceTask,
     PerplexityTask,
@@ -117,7 +127,8 @@ def evaluate(config: EvalConfig) -> Results:
 
     Raises:
         `KeyError`: if a task or suite name isn't in its registry.
-        `ValueError`: if two different tasks, or two different suites, to run share a name, a task and a suite share a name, a task is named `suites`, a perplexity task's window is above the model's `max_length`, or a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`].
+        `ValueError`: if two different tasks, or two different suites, to run share a name, a task and a suite share a name, a task is named `suites`, a perplexity task's window is above the model's `max_length`, a generative task's `max_new_tokens` leaves no room below it, or a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`].
+        `TypeError`: if a generative task is run on a Flock model, which can't generate.
         `FileExistsError`: if `config.out` exists and isn't an empty directory.
         `FileNotFoundError`, `OSError`: if `FLOCK_EVAL_HUB` is set and a dataset a task reads isn't staged there, or can't be read there (see `hub.check_staged`).
     """
@@ -157,13 +168,20 @@ def evaluate(config: EvalConfig) -> Results:
         batch_tokens=config.batch_tokens,
         add_bos=config.add_bos,
     )
-    # Checked before scoring, so a model too short for a perplexity task fails in seconds rather
-    # than after every task before it.
+    # Checked before scoring, so a model too short for a perplexity or generative task, or one
+    # that can't generate, fails in seconds rather than after every task before it.
     for task in tasks:
         if isinstance(task, PerplexityTask) and task.window > model.max_length:
             raise ValueError(
                 f"{task.name}: window {task.window} is above {model.name}'s max_length "
                 f"{model.max_length}"
+            )
+        if isinstance(task, GenerativeTask) and isinstance(model.model, FlockCausalLM):
+            raise TypeError(f"{task.name}: a Flock model can't generate; export it to score")
+        if isinstance(task, GenerativeTask) and task.sampling.max_new_tokens >= model.max_length:
+            raise ValueError(
+                f"{task.name}: max_new_tokens {task.sampling.max_new_tokens} leaves no room for a "
+                f"context in {model.name}'s max_length {model.max_length}"
             )
     # A resegmented context fails the same way, not after the tasks before it. Preparing twice
     # costs less than holding every task's tokens at once, and only such a model refuses.
@@ -330,8 +348,36 @@ class PreparedPerplexity:
     token_ids: tuple[list[int], ...]
 
 
+@dataclass(frozen=True, slots=True)
+class PreparedGenerative:
+    """
+    A generative task's requests and their contexts' token ids, built once by [`prepare_task`].
+
+    Args:
+        task (`GenerativeTask`):
+            The task.
+        limit (`int` or `None`):
+            The doc limit it was prepared with, `None` for every doc.
+        tokenizer (`PreTrainedTokenizerBase` or `SentencePieceTokenizer`):
+            The tokenizer `contexts` comes from.
+        add_bos (`bool`):
+            Whether `contexts` start with BOS, as the model's `add_bos` said.
+        requests (`MCRequests`):
+            The docs, one request per doc (its context and reference answer) and the task hash.
+        contexts (`tuple[list[int], ...]`):
+            Each doc's context token ids, in doc order.
+    """
+
+    task: GenerativeTask
+    limit: int | None
+    tokenizer: Tokenizer
+    add_bos: bool
+    requests: MCRequests
+    contexts: tuple[list[int], ...]
+
+
 # What `prepare_task` returns for each kind of task.
-type PreparedTask = PreparedMultipleChoice | PreparedPerplexity
+type PreparedTask = PreparedMultipleChoice | PreparedPerplexity | PreparedGenerative
 
 
 def score_task(
@@ -392,6 +438,18 @@ def prepare_task(model: ScoringModel, task: Task, limit: int | None = None) -> P
 
     docs, shots = task.load(limit)
     requests = task.requests(docs, shots)
+    if isinstance(task, GenerativeTask):
+        # The reference answer isn't scored, so only the contexts are tokenized.
+        if any(len(doc.choices) != 1 for doc in docs):
+            raise ValueError(f"{task.name}: a generative doc has one choice, its reference answer")
+        return PreparedGenerative(
+            task=task,
+            limit=limit,
+            tokenizer=model.tokenizer,
+            add_bos=model.add_bos,
+            requests=requests,
+            contexts=tuple(model.encode_contexts([r.context for r in requests.requests])),
+        )
     return PreparedMultipleChoice(
         task=task,
         limit=limit,
@@ -435,7 +493,7 @@ def score_prepared(
             "prepare it again with this model"
         )
     # A perplexity task is not checked: `add_bos` never changes its windows (024.D2).
-    if isinstance(prepared, PreparedMultipleChoice) and model.add_bos != prepared.add_bos:
+    if not isinstance(prepared, PreparedPerplexity) and model.add_bos != prepared.add_bos:
         raise ValueError(
             f"{task.name} was prepared with add_bos={prepared.add_bos}, but {model.name} has "
             f"add_bos={model.add_bos}; prepare it again with this model"
@@ -450,6 +508,8 @@ def score_prepared(
         raise FileExistsError(f"{out / tokens_name(task.name)} exists: {_ONE_RUN}")
     if isinstance(prepared, PreparedPerplexity):
         return _score_perplexity(model, prepared, predictions)
+    if isinstance(prepared, PreparedGenerative):
+        return _score_generative(model, prepared, predictions)
     token_values = out / tokens_name(task.name) if out is not None and tokens else None
 
     requests = prepared.requests
@@ -546,4 +606,62 @@ def _score_perplexity(
         seconds=seconds,
         # Every token is predicted once, in windows that fit the model, so nothing is cut.
         truncation=Truncation(requests=0, docs=0, max_tokens_cut=0),
+    )
+
+
+def _score_generative(
+    model: ScoringModel, prepared: PreparedGenerative, predictions: Path | None
+) -> TaskResult:
+    """[`score_prepared`] for a generative task, writing its rows to `predictions` if given."""
+    task, requests = prepared.task, prepared.requests
+    # Each doc's samples in turn. A sample's draws are keyed by the task hash, the doc's id and
+    # the sample's index, so they don't depend on the batch, its order or the docs scored with it.
+    contexts, seeds = [], []
+    for doc, context in zip(requests.docs, prepared.contexts, strict=True):
+        for sample in range(task.samples):
+            key = json.dumps([requests.hash, doc.id, sample]).encode()
+            contexts.append(context)
+            seeds.append(int.from_bytes(hashlib.sha256(key).digest()[:8]) >> 1)
+
+    start = time.perf_counter()
+    generations = model.generate(contexts, task.sampling, seeds)
+    seconds = time.perf_counter() - start
+
+    samples, pass_at_1 = [], []
+    for position, doc in enumerate(requests.docs):
+        reference = doc.choices[0].continuation
+        doc_samples = []
+        for generation in generations[position * task.samples : (position + 1) * task.samples]:
+            answer = task.answer(generation.text)
+            doc_samples.append(Sample(generation, answer, answer == reference))
+        samples.append(doc_samples)
+        right = sum(sample.correct for sample in doc_samples)
+        pass_at_1.append(pass_at_k(task.samples, right, 1))
+    # The standard error of the mean over docs, which more samples per doc don't shrink: they
+    # only steady each doc's own share. Undefined for one doc.
+    stderr = math.nan
+    if len(pass_at_1) > 1:
+        stderr = statistics.stdev(pass_at_1) / math.sqrt(len(pass_at_1))
+
+    if predictions is not None:
+        write_generation_predictions(
+            predictions, requests, samples, pass_at_1, task.dataset.private
+        )
+
+    # A doc's samples share its context, so the first one's cut is the doc's.
+    cut = [generation.tokens_cut for generation in generations[:: task.samples]]
+    return TaskResult(
+        task=task.name,
+        task_hash=requests.hash,
+        dataset=task.dataset,
+        primary_metric=task.primary_metric,
+        metrics={"pass_at_1": statistics.fmean(pass_at_1), "pass_at_1_stderr": stderr},
+        num_docs=len(requests.docs),
+        limit=prepared.limit,
+        seconds=seconds,
+        truncation=Truncation(
+            requests=task.samples * sum(tokens > 0 for tokens in cut),
+            docs=sum(tokens > 0 for tokens in cut),
+            max_tokens_cut=max(cut, default=0),
+        ),
     )
