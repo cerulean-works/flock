@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | built, pending review; not yet deployed |
+| Status | deployed 2026-12-03; D274 after its first day in production |
 | Date | 2026-12-03 |
 | Builds on | [009](009-s3-proxy.md) (D61: the proxy), [020](020-zero-downtime-deploys.md) (D142: draining, D143: its pool, D145 and D147/D148: startup and contracts) |
 | Amends | D143 (one pool for the whole process, not one for each worker) |
@@ -71,6 +71,37 @@ built from the repository root. A proxy started before the API applied what it r
 register and exits, and Swarm restarts it (D145, D148), as the Python workers did.
 
 ---
+
+### D274. Room for every connection, and logs to diagnose the proxy with
+
+In production, the first day showed the edge proxies running out of files. Containers start
+with a soft limit of 1024 open files. The Python proxy had that for each of its 4 processes. The
+Rust proxy holds every client and storage connection in one process, and under a heavy Lance
+read it hit the limit. It then couldn't accept connections, so its health check failed and
+Swarm replaced it every few minutes. While no proxy ran on an edge node, the node's Traefik had
+no route and answered 404, which Lance reported as missing files.
+
+- **Files.** At startup the proxy raises its soft limit to the hard limit, as Go programs do, and
+  warns if that's under 65,536. Both proxy services also set `nofile` to 1,048,576 in the compose
+  files.
+- **A line per request**, once its answer ends. It has the request's id, the client, method,
+  path, query (without `X-Amz-*` values), range, status, how it ended (`complete`, `aborted` by
+  the client, or `failed` mid-stream), bytes sent, time to headers and in all, the storage
+  backend's status and time, the key, org and user, and the error. Answers carry the id as
+  `x-amz-request-id`, and S3 errors as `RequestId`. The line is a WARN for a 5xx answer or a
+  stream the backend broke, and INFO for other errors and for answers slower than
+  `FLOCK_S3_SLOW_SECONDS` (10) to start. Other requests are DEBUG, or INFO with
+  `FLOCK_S3_ACCESS_LOG`.
+- **A stats line** every `FLOCK_S3_STATS_SECONDS` (30), with the period's requests by status,
+  upstream and stream errors, client aborts and throughput. It also has the open connections,
+  active requests, open files against the limit, and the database pool, cache and `LISTEN`
+  state. It's a WARN when files pass 80% of the limit, the pool makes requests wait, an accept
+  failed, or `LISTEN` is down.
+- **Accept failures** are logged once a second with their count, not once per attempt.
+- **Startup and shutdown** log the version (the commit, which CI builds in), the settings, and
+  the connections still open.
+- **The edge Traefik** logs every 4xx or 5xx answer, and every answer slower than 10 seconds.
+  That includes the 404 and 503 it gives itself when no healthy proxy runs on its node.
 
 ## 3. Rolling out and back
 

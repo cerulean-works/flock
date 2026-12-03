@@ -160,6 +160,11 @@ impl Directory {
         self.invalidations.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// How many keys, orgs, projects and uploads are cached, for the stats line.
+    pub fn cached_entries(&self) -> usize {
+        self.cache.lock().entries.len()
+    }
+
     /// The upload `ulid` is no longer open: stop letting writes into its folder.
     pub fn forget_upload(&self, ulid: &str) {
         let mut cache = self.cache.lock();

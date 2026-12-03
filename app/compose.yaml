@@ -117,6 +117,14 @@ services:
       FLOCK_POOL_SIZE: ${FLOCK_POOL_SIZE:-}
       FLOCK_S3_POOL_SIZE: ${FLOCK_S3_POOL_SIZE:-}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
+      FLOCK_S3_ACCESS_LOG: ${FLOCK_S3_ACCESS_LOG:-}
+      FLOCK_S3_STATS_SECONDS: ${FLOCK_S3_STATS_SECONDS:-}
+      FLOCK_S3_SLOW_SECONDS: ${FLOCK_S3_SLOW_SECONDS:-}
+    # One process holds every connection, past the 1024 open files containers start with (D274).
+    ulimits:
+      nofile:
+        soft: 1048576
+        hard: 1048576
     healthcheck:
       test: ["CMD", "/usr/local/bin/flock-s3-proxy", "healthcheck"]
       interval: 10s

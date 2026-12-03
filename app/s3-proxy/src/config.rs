@@ -25,8 +25,12 @@ pub struct Settings {
     pub drain_seconds: f64,
     /// While this file exists /healthz fails too, as with the Python proxy under `drain`.
     pub drain_marker: String,
-    /// Whether to log a line for each request.
+    /// Whether to log a line for each request (errors and slow requests are always logged).
     pub access_log: bool,
+    /// Seconds between stats lines (0: none).
+    pub stats_seconds: f64,
+    /// A request whose answer takes this long to start is logged as slow.
+    pub slow_seconds: f64,
     /// Test-only endpoints (`/_flock/notifications`), never in production.
     pub test_hooks: bool,
     pub log_level: String,
@@ -79,6 +83,8 @@ impl Settings {
             drain_seconds: parsed("FLOCK_S3_DRAIN_SECONDS")?.unwrap_or(0.0),
             drain_marker: env("FLOCK_DRAIN_MARKER").unwrap_or_else(|| "/tmp/flock-draining".into()),
             access_log: flag("FLOCK_S3_ACCESS_LOG")?,
+            stats_seconds: parsed("FLOCK_S3_STATS_SECONDS")?.unwrap_or(30.0),
+            slow_seconds: parsed("FLOCK_S3_SLOW_SECONDS")?.unwrap_or(10.0),
             test_hooks: flag("FLOCK_S3_TEST_HOOKS")?,
             log_level: env("FLOCK_LOG_LEVEL").unwrap_or_else(|| "info".into()).to_ascii_lowercase(),
         };

@@ -159,7 +159,8 @@ def test_compose_s3_proxy_service(compose: str) -> None:
 
 def test_swarm_s3_proxies_run_the_rust_image() -> None:
     """Both proxy services of the stack run ``flock-s3`` (D270), with the binary's own health
-    check, and the edge proxy drains for 5 seconds on 6 threads by default (D271, D272)."""
+    check and room for many connections, and the edge proxy drains for 5 seconds on 6 threads by
+    default (D271, D272, D274)."""
     if not shutil.which("docker"):
         pytest.skip("Docker Compose is needed to validate deployment configuration")
     root = Path(__file__).resolve().parents[2]
@@ -188,5 +189,14 @@ def test_swarm_s3_proxies_run_the_rust_image() -> None:
         assert services[name]["healthcheck"]["test"] == check
     assert services["flock-s3"]["command"] == ["--workers", "4"]
     assert services["flock-s3-edge"]["command"] == ["--workers", "6", "--drain", "5"]
+    # One process holds every connection, so both get far more than the default 1024 files (D274).
+    for name in ("flock-s3", "flock-s3-edge"):
+        assert services[name]["ulimits"]["nofile"] == {"soft": 1048576, "hard": 1048576}
+        for setting in ("FLOCK_S3_ACCESS_LOG", "FLOCK_S3_STATS_SECONDS", "FLOCK_S3_SLOW_SECONDS"):
+            assert setting in services[name]["environment"]
+    # The edge Traefik logs failed and slow answers, its own 404s and 503s included.
+    traefik = services["flock-s3-edge-traefik"]["command"]
+    assert "--accesslog=true" in traefik
+    assert "--accesslog.filters.statuscodes=400-599" in traefik
     # The API keeps its own image.
     assert services["api"]["image"] == "ghcr.io/cerulean-works/flock-api:main"

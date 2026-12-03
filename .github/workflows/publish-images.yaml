@@ -89,6 +89,8 @@ jobs:
           context: .
           file: app/s3-proxy/Dockerfile
           push: true
+          build-args: |
+            FLOCK_COMMIT=${{ github.sha }}
           tags: ghcr.io/${{ github.repository_owner }}/flock-s3:${{ github.sha }}
 
       # `main` moves only once every image is pushed, so the stack never pulls an API, a

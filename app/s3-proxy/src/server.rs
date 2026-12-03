@@ -21,7 +21,8 @@ use crate::bus::Bus;
 use crate::config::Settings;
 use crate::directory::Directory;
 use crate::instance::Instance;
-use crate::proxy::Proxy;
+use crate::proxy::{Peer, Proxy};
+use crate::telemetry::{self, STATS};
 use crate::upstream::Upstream;
 
 fn pool(url: &str, size: usize) -> anyhow::Result<Pool> {
@@ -53,14 +54,52 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         web_origin: settings.web_origin(),
         draining: AtomicBool::new(false),
         drain_marker: settings.drain_marker.clone(),
-        access_log: settings.access_log,
+        log: telemetry::Policy {
+            access_log: settings.access_log,
+            slow: Duration::from_secs_f64(settings.slow_seconds.max(0.0)),
+        },
         bus: settings.test_hooks.then(|| bus.clone()),
+    });
+    let stats = (settings.stats_seconds > 0.0).then(|| {
+        let (pool, directory, proxy) = (pool.clone(), directory.clone(), proxy.clone());
+        let every = Duration::from_secs_f64(settings.stats_seconds);
+        tokio::spawn(async move {
+            let mut last = telemetry::Snapshot::take();
+            let mut tick = tokio::time::interval(every);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            tick.tick().await;
+            loop {
+                tick.tick().await;
+                let status = pool.status();
+                last = telemetry::stats_line(
+                    last,
+                    telemetry::Gauges {
+                        pool_size: status.size,
+                        pool_max: status.max_size,
+                        pool_available: status.available,
+                        pool_waiting: status.waiting,
+                        listening: directory.listening.load(Ordering::SeqCst),
+                        cached: directory.cached_entries(),
+                        invalidations: directory.invalidations.load(Ordering::Relaxed),
+                        draining: proxy.draining.load(Ordering::Relaxed),
+                    },
+                );
+            }
+        })
     });
 
     let listener = TcpListener::bind((settings.host.as_str(), settings.port))
         .await
         .with_context(|| format!("binding {}:{}", settings.host, settings.port))?;
     tracing::info!(
+        version = crate::VERSION,
+        pool = settings.pool_size,
+        drain_seconds = settings.drain_seconds,
+        access_log = settings.access_log,
+        stats_seconds = settings.stats_seconds,
+        slow_seconds = settings.slow_seconds,
+        fds = telemetry::open_fds(),
+        fd_limit = STATS.fd_limit.load(Ordering::Relaxed),
         "serving on {}:{} with {} threads (release knows migrations up to {:04})",
         settings.host,
         settings.port,
@@ -71,21 +110,37 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let mut sigterm = signal(SignalKind::terminate())?;
     let mut sigint = signal(SignalKind::interrupt())?;
     let mut drained: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
+    // Accept failures since the last one logged, logged at most once a second.
+    let (mut failed, mut failed_logged) = (0u64, std::time::Instant::now() - Duration::from_secs(1));
     loop {
         tokio::select! {
             accepted = listener.accept() => {
-                let (stream, _) = match accepted {
+                let (stream, peer) = match accepted {
                     Ok(accepted) => accepted,
                     Err(e) => {
                         // Out of file descriptors, say: wait a moment rather than spin.
-                        tracing::warn!("accept failed: {e}");
+                        STATS.accept_errors.fetch_add(1, Ordering::Relaxed);
+                        failed += 1;
+                        if failed_logged.elapsed() >= Duration::from_secs(1) {
+                            tracing::warn!(
+                                failures = failed,
+                                fds = telemetry::open_fds(),
+                                fd_limit = STATS.fd_limit.load(Ordering::Relaxed),
+                                connections = STATS.connections_open.load(Ordering::Relaxed),
+                                "accepting a connection failed: {e}"
+                            );
+                            (failed, failed_logged) = (0, std::time::Instant::now());
+                        }
                         tokio::time::sleep(Duration::from_millis(50)).await;
                         continue;
                     }
                 };
+                STATS.connections_accepted.fetch_add(1, Ordering::Relaxed);
+                STATS.connections_open.fetch_add(1, Ordering::Relaxed);
                 let _ = stream.set_nodelay(true);
                 let proxy = proxy.clone();
-                let service = service_fn(move |request| {
+                let service = service_fn(move |mut request: http::Request<hyper::body::Incoming>| {
+                    request.extensions_mut().insert(Peer(peer));
                     let proxy = proxy.clone();
                     async move { Ok::<_, Infallible>(proxy.handle(request).await) }
                 });
@@ -96,24 +151,43 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
                 let connection = graceful.watch(connection);
                 tokio::spawn(async move {
                     if let Err(e) = connection.await {
-                        tracing::debug!("connection ended: {e}");
+                        tracing::debug!(%peer, "connection ended: {}", telemetry::causes(&e));
                     }
+                    STATS.connections_open.fetch_sub(1, Ordering::Relaxed);
                 });
             }
             _ = sigterm.recv(), if drained.is_none() => {
                 // Fail /healthz while still serving, so a load balancer polling it stops sending
                 // requests; only then stop taking connections (drain.py's protocol).
                 proxy.draining.store(true, Ordering::SeqCst);
-                tracing::info!("draining for {}s before stopping", settings.drain_seconds);
+                tracing::info!(
+                    connections = STATS.connections_open.load(Ordering::Relaxed),
+                    active = STATS.requests_active.load(Ordering::Relaxed),
+                    fds = telemetry::open_fds(),
+                    "SIGTERM: draining for {}s before stopping",
+                    settings.drain_seconds
+                );
                 drained = Some(Box::pin(tokio::time::sleep(Duration::from_secs_f64(settings.drain_seconds))));
             }
             _ = async { drained.as_mut().unwrap().await }, if drained.is_some() => break,
-            _ = sigint.recv() => break,
+            _ = sigint.recv() => {
+                tracing::info!("SIGINT: stopping");
+                break;
+            }
         }
     }
     drop(listener);
-    tracing::info!("stopped taking connections; waiting for open ones");
+    let stopping = std::time::Instant::now();
+    tracing::info!(
+        connections = STATS.connections_open.load(Ordering::Relaxed),
+        active = STATS.requests_active.load(Ordering::Relaxed),
+        "stopped taking connections; waiting for open ones"
+    );
     graceful.shutdown().await;
+    tracing::info!("every connection closed after {:.1}s", stopping.elapsed().as_secs_f64());
+    if let Some(stats) = stats {
+        stats.abort();
+    }
     heartbeat.abort();
     listening.abort();
     directory.tasks.close();

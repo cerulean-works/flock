@@ -34,10 +34,34 @@ different, or are new:
 | `FLOCK_S3_POOL_SIZE` | 16 | database connections of the process (Python: 4 for each worker) |
 | `FLOCK_S3_HOST`, `FLOCK_S3_PORT` | `0.0.0.0`, 8090 | where it listens (or `--host`, `--port`) |
 | `FLOCK_S3_DRAIN_SECONDS` | 0 | on SIGTERM, how long `/healthz` fails while it keeps serving, before it stops taking connections (what `python -m app.api.src.s3_proxy.drain` does). `/healthz` also fails while `FLOCK_DRAIN_MARKER` exists |
-| `FLOCK_S3_ACCESS_LOG` | off | a log line per request |
+| `FLOCK_S3_ACCESS_LOG` | off | a log line for every request; failed and slow ones are always logged |
+| `FLOCK_S3_STATS_SECONDS` | 30 | seconds between stats lines (0: none) |
+| `FLOCK_S3_SLOW_SECONDS` | 10 | a request whose answer takes this long to start is logged as slow |
 | `FLOCK_S3_TEST_HOOKS` | off | test-only endpoints (`/_flock/notifications`, `/_flock/flush`); never in production |
 
 `flock-s3-proxy healthcheck` exits 0 if `/healthz` answers 200, for the image's health check.
+
+## Logs
+
+The proxy logs `key=value` lines (see D274 for what each holds):
+
+- **`request`**: one per request, once its answer ends. Every answer carries its `id` as
+  `x-amz-request-id`, and every S3 error as `RequestId`, so a client's error leads to it. 5xx
+  answers and streams the storage backend broke are WARN. Other errors and slow answers are
+  INFO. The rest are DEBUG unless `FLOCK_S3_ACCESS_LOG` is on.
+- **`stats`**: counters for the last period, and gauges: connections, active requests, open
+  files against `fd_limit`, and the database pool. It's a WARN when something is about to
+  refuse requests.
+- **Startup**: the version (commit), the settings, and the open-file limit, which the proxy
+  raises from the container's soft limit to its hard one.
+
+To find a request, a client's errors, or the stats, from the manager:
+
+```sh
+docker service logs flock-stack-joyfoh_flock-s3-edge 2>&1 | grep 'id=<x-amz-request-id>'
+docker service logs --since 10m flock-stack-joyfoh_flock-s3-edge 2>&1 | grep -E ' WARN | status=5'
+docker service logs --since 10m flock-stack-joyfoh_flock-s3-edge 2>&1 | grep ' stats '
+```
 
 ## Building
 

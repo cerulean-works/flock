@@ -1,9 +1,11 @@
 //! The real S3 server (Ceph RGW in production), reached path-style with the global key.
 
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
 use crate::config::Settings;
 use crate::sigv4::{Signer, uri_encode};
+use crate::telemetry;
 
 pub struct Upstream {
     client: reqwest::Client,
@@ -99,6 +101,14 @@ impl Upstream {
         if let Some(body) = body {
             request = request.body(body);
         }
-        request.send().await
+        let started = std::time::Instant::now();
+        telemetry::STATS.upstream_waiting.fetch_add(1, Relaxed);
+        let sent = request.send().await;
+        telemetry::STATS.upstream_waiting.fetch_sub(1, Relaxed);
+        let took = started.elapsed().as_secs_f64();
+        telemetry::note(|info| {
+            info.upstream = Some((sent.as_ref().map_or(0, |r| r.status().as_u16()), took));
+        });
+        sent
     }
 }

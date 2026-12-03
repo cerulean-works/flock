@@ -9,6 +9,8 @@ fn main() -> std::process::ExitCode {
     if args.first().map(String::as_str) == Some("healthcheck") {
         return flock_s3_proxy::server::healthcheck();
     }
+    // Before any thread starts, so every one sees the raised limit.
+    let fd_limit = flock_s3_proxy::telemetry::raise_fd_limit();
     let settings = match flock_s3_proxy::config::Settings::load(&args) {
         Ok(settings) => settings,
         Err(e) => {
@@ -27,6 +29,14 @@ fn main() -> std::process::ExitCode {
     // Colours only on a terminal: `docker logs` would show their escape codes.
     let ansi = std::io::IsTerminal::is_terminal(&std::io::stdout());
     tracing_subscriber::fmt().with_env_filter(filter).with_target(false).with_ansi(ansi).init();
+    match fd_limit {
+        Some((before, after, hard)) if after < 65536 => tracing::warn!(
+            "open files are limited to {after} (from {before}; hard limit {hard}): raise the container's nofile \
+             ulimit, or busy proxies will refuse connections"
+        ),
+        Some((before, after, hard)) => tracing::info!("open files: limit {after} (from {before}; hard limit {hard})"),
+        None => tracing::warn!("could not read the open-file limit"),
+    }
     let mut runtime = tokio::runtime::Builder::new_multi_thread();
     if let Some(workers) = settings.workers {
         runtime.worker_threads(workers.max(1));
