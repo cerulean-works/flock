@@ -848,7 +848,7 @@ class ScoringModel:
         # One uniform per step for each row, from a generator only its seed sets, drawn on the
         # host where they repeat on every machine.
         draws = None
-        if sampled:
+        if sampled and contexts:
             assert seeds is not None  # Checked above.
             draws = torch.stack(
                 [
@@ -945,7 +945,9 @@ class ScoringModel:
                 # Nucleus sampling after the temperature, keeping tokens as transformers'
                 # `TopPLogitsWarper` and vLLM do: one stays if the tokens more likely than it hold
                 # less than `top_p`. Sorted stably, so tied tokens keep one order on every device.
-                probs = (logits / sampling.temperature).softmax(-1)
+                # Shifted so the largest logit is 0 first, which keeps a tiny temperature finite.
+                shifted = logits - logits.max(-1, keepdim=True).values
+                probs = (shifted / sampling.temperature).softmax(-1)
                 probs, ids = probs.sort(dim=-1, descending=True, stable=True)
                 probs = probs.where(probs.cumsum(-1) - probs < sampling.top_p, 0.0)
                 # Inverse-CDF sampling with the row's own uniform: the first token whose cumulative

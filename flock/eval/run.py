@@ -642,8 +642,8 @@ def _score_generative(
         samples.append(doc_samples)
         right = sum(sample.correct for sample in doc_samples)
         pass_at_1.append(pass_at_k(task.samples, right, 1))
-    # The standard error of the mean over docs, which more samples per doc don't shrink: they
-    # only steady each doc's own share. Undefined for one doc.
+    # The standard error of the mean over docs: more samples per doc shrink its sampling part,
+    # not the docs' real differences. Undefined for one doc.
     stderr = math.nan
     if len(pass_at_1) > 1:
         stderr = statistics.stdev(pass_at_1) / math.sqrt(len(pass_at_1))

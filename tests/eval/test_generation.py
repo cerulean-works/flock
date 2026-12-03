@@ -232,6 +232,14 @@ def test_generation_refuses_what_it_cannot_decode(
         flock.generate([[5]], GREEDY)
 
 
+def test_generation_takes_no_contexts_and_a_tiny_temperature(scorer: ScoringModel) -> None:
+    assert scorer.generate([], SAMPLED, []) == []
+    cold = dataclasses.replace(SAMPLED, temperature=1e-38)
+    (greedy,), (sampled,) = scorer.generate([[5]], GREEDY), scorer.generate([[5]], cold, [7])
+    # Near zero, sampling picks the most likely token, as greedy decoding does.
+    assert sampled.text == greedy.text
+
+
 def test_generation_refuses_a_model_that_returns_no_cache(
     monkeypatch: pytest.MonkeyPatch, lm: LlamaForCausalLM, tokenizer: PreTrainedTokenizerFast
 ) -> None:

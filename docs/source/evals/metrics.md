@@ -25,7 +25,7 @@ A [`~eval.tasks.GenerativeTask`] decodes each doc's prompt several times and gra
 | Metric | Formula |
 |---|---|
 | `pass_at_1` | the mean over docs of each doc's share of right samples, the unbiased pass@1 estimate (Chen et al. 2021), as OLMES's `PassAtK` |
-| `pass_at_1_stderr` | the standard error of that mean over docs: the docs' sample standard deviation over the square root of their count. More samples per doc steady each doc's share but don't shrink it, since docs differ more than samples do |
+| `pass_at_1_stderr` | the standard error of that mean over docs: the docs' sample standard deviation over the square root of their count. It holds both the sampling noise in each doc's share, which more samples per doc shrink, and the docs' real differences, which they don't |
 
 The standard error describes one model's score. Two models scored on the same docs are better compared doc by doc: take each doc's difference in `pass_at_1` from the predictions files, and its mean's standard error. That is smaller than the root of the two standard errors' squares summed whenever the models find the same docs hard. Small models score near zero on GSM8K, so compare them on `gsm8k_bpb` instead.
 
