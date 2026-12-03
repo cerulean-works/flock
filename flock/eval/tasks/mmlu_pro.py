@@ -1,5 +1,6 @@
 """MMLU-Pro (Wang et al. 2024, 2406.01574): exam questions in 14 categories with up to 10 options, scored by the option letter, one task each."""
 
+import functools
 from typing import Any
 
 from flock.eval.tasks.base import Choice, Dataset, Fewshot, MCDoc, MultipleChoiceTask, RowFields
@@ -37,6 +38,11 @@ def mmlu_pro_doc(row: dict[str, Any]) -> MCDoc:
     )
 
 
+def in_category(row: dict[str, Any], category: str) -> bool:
+    """Whether an MMLU-Pro row is in `category`, as OLMES's `test_docs` keeps a category's rows."""
+    return row["category"] == category
+
+
 def mmlu_pro_task(category: str, position: int) -> MultipleChoiceTask:
     """The task of one category, the `position`th in `CATEGORIES`."""
     return MultipleChoiceTask(
@@ -52,7 +58,7 @@ def mmlu_pro_task(category: str, position: int) -> MultipleChoiceTask:
         # normalization and no unconditional scores (`GenericMMLUPro`).
         primary_metric="acc_raw",
         unconditional_context=None,
-        keep=lambda row: row["category"] == category,
+        keep=functools.partial(in_category, category=category),
         # The category's 5 validation rows in order (`fewshot_examples`), which are the
         # `position`th five of the split.
         fewshot=Fewshot(
