@@ -713,7 +713,9 @@ def test_every_registered_task_reads_exactly_the_pairs_it_reports(
     read = []
 
     def record(dataset: Dataset, split: str | None = None) -> list[dict[str, Any]]:
-        read.append((dataset.subset, split or dataset.split))
+        # `Dataset.load` reads each of the splits a `+` joins, and those are the pairs staged.
+        for part in (split or dataset.split).split("+"):
+            read.append((dataset.subset, part))
         return []
 
     monkeypatch.setattr(Dataset, "load", record)
