@@ -395,6 +395,7 @@ def test_a_generative_task_scored_by_f1_grades_each_doc_against_its_references(
     scorer: ScoringModel, tmp_path: Path
 ) -> None:
     task = next(task for task in toy.PROMPT_PATHS if task.name == "toy:generative_f1")
+    assert isinstance(task, GenerativeTask)
 
     result = score_task(scorer, task, out=tmp_path)
 
