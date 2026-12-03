@@ -95,7 +95,16 @@ def test_deepmind_math_parses_only_plain_math() -> None:
         assert deepmind_math_grade(" " + text, ("5",)).score == 0
     assert deepmind_math_grade(" 2*sqrt(2)", ("sqrt(8)",)).score == 1
     # A power of a power, or one too large to compute, is wrong unevaluated.
-    for text in ("9**9**9", "(2**99)**99", "10**10000000", "2**(9*9*9*9*9*9*9*9*9*9)", "x**2j"):
+    for text in (
+        "9**9**9",
+        "(2**99)**99",
+        "10**10000000",
+        "2**(9*9*9*9*9*9*9*9*9*9)",
+        "x**2j",
+        "x**1e999",
+        "(1,)*10**9",
+        "1, (2,)*9",
+    ):
         assert deepmind_math_grade(" " + text, ("5",)).score == 0
     assert deepmind_math_grade(" (x + 1)**2", ("x**2 + 2*x + 1",)).score == 1
 

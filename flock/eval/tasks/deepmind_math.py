@@ -1,6 +1,7 @@
 """DeepMind Mathematics (Saxton et al. 2019, 1904.01557): 56 kinds of school math question, from arithmetic to calculus, scored on the answer the model writes."""
 
 import ast
+import math
 import random
 import re
 import signal
@@ -15,7 +16,9 @@ from flock.eval.tasks.suite import Suite
 
 def deepmind_math_doc(row: dict[str, Any]) -> MCDoc:
     """A DeepMind Mathematics row as a generative doc in OLMES's plain format, `Problem:\\n<question>\\n\\nAnswer:`, with its answer as the reference."""
-    # The rows keep the `b'...\\n'` their conversion from bytes left, which OLMES strips.
+    # The rows keep the `b'...\\n'` their conversion from bytes left, which OLMES strips. It
+    # strips only that quote style, so `algebra__sequence_nth_term`'s questions, which hold an
+    # apostrophe and are written `b"...\\n"`, are shown so there, and here.
     question = re.sub(r"\\n'$", "", re.sub("^b'", "", row["question"]))
     answer = re.sub(r"\\n'$", "", re.sub("^b'", "", row["answer"]))
     context = f"Problem:\n{question}\n\nAnswer:"
@@ -46,15 +49,21 @@ def equal_by_sympy(answer: str, prediction: str) -> bool:
         tree = ast.parse(prediction.strip(), mode="eval")
     except SyntaxError:
         return False
+    # A list of answers (`-2, 10`) is a tuple at the top only: `(1,)*10**9` would be a long one.
+    body = tree.body.elts if isinstance(tree.body, ast.Tuple) else [tree.body]
+    if any(isinstance(n, ast.Tuple) for item in body for n in ast.walk(item)):
+        return False
     plain = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Constant, ast.Name, ast.Call, ast.Tuple)
     plain_ops = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.USub, ast.UAdd, ast.Load)
     digits = 0
     for node in ast.walk(tree):
         if not isinstance(node, (*plain, *plain_ops)):
             return False
-        # Integers and decimals only: `2j` is a complex number to Python.
+        # Finite integers and decimals only: `2j` is complex and `1e999` infinite to Python.
         if isinstance(node, ast.Constant) and (
-            type(node.value) not in (int, float) or len(str(node.value)) > 100
+            type(node.value) not in (int, float)
+            or not math.isfinite(node.value)
+            or len(str(node.value)) > 100
         ):
             return False
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
