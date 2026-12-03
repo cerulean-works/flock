@@ -351,6 +351,26 @@ def test_lanes_feed_a_block_from_several_fragments_each_read_in_order(
             assert all(max(a) < min(b) for a, b in pairwise(seen))
 
 
+def test_every_stream_reads_a_stretch_of_every_fragment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uri = write(tmp_path / "text", [f"{row:02d}" for row in range(40)], rows_per_file=10)
+    mix = open_stream(
+        MixStreamConfig(
+            sources=(MixSource(dataset=DatasetConfig(uri=uri, version=1)),),
+            column="body",
+            fragment_lanes=1,
+        )
+    )
+    batches = mix.batches(batch_size=1, seed=0, rank=0, world_size=1, workers=2)
+    for worker in range(2):
+        info = SimpleNamespace(id=worker, num_workers=2)
+        monkeypatch.setattr(streaming, "get_worker_info", lambda info=info: info)
+        rows = [int(batch[0]["body"]) for batch in batches]
+        assert {row // 10 for row in rows} == {0, 1, 2, 3}
+        assert len(rows) == 20  # Half of each fragment: five rows of each of the four.
+
+
 def test_seed_fixes_the_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     mix = two_source_stream(tmp_path)
     first = rank_batches(mix, monkeypatch, workers=2, batch_size=3, seed=1)
