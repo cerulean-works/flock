@@ -75,3 +75,62 @@ class Scores:
     tokens_cut: torch.Tensor
     is_greedy: torch.Tensor
     continuation_tokens: TokenValues | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Sampling:
+    """
+    How a generative task decodes a continuation after its context, as OLMES's `generation_kwargs` give it (`oe_eval/configs/tasks.py`).
+
+    Args:
+        max_new_tokens (`int`):
+            The most tokens written after the context, OLMES's `max_gen_toks`.
+        stops (`tuple[str, ...]`):
+            Texts that end a continuation where they first appear, OLMES's `stop_sequences`. The continuation is cut before the earliest one. The tokenizer's end-of-sequence tokens always end it too.
+        temperature (`float`, *optional*, defaults to `0.0`):
+            The temperature of each next-token distribution, or 0 for greedy decoding.
+        top_p (`float`, *optional*, defaults to `1.0`):
+            Nucleus sampling: each token is drawn from the most likely tokens whose probabilities, after the temperature, add up to `top_p`, the smallest such set (Holtzman et al. 2020, arXiv 1904.09751). Unused by greedy decoding.
+
+    Raises:
+        `ValueError`: if `max_new_tokens` is below 1, a stop is empty, `temperature` is negative or NaN, or `top_p` isn't in (0, 1].
+    """
+
+    max_new_tokens: int
+    stops: tuple[str, ...]
+    temperature: float = 0.0
+    top_p: float = 1.0
+
+    def __post_init__(self) -> None:
+        if self.max_new_tokens < 1:
+            raise ValueError(f"max_new_tokens must be at least 1, got {self.max_new_tokens}")
+        # `str.find("")` is 0, which would cut every continuation to nothing.
+        if "" in self.stops:
+            raise ValueError("a stop can't be empty")
+        # Written so that NaN fails too.
+        if not self.temperature >= 0:
+            raise ValueError(f"temperature must be 0 or more, got {self.temperature}")
+        if not 0 < self.top_p <= 1:
+            raise ValueError(f"top_p must be in (0, 1], got {self.top_p}")
+
+
+@dataclass(frozen=True, slots=True)
+class Generation:
+    """
+    One continuation a model wrote, on the host.
+
+    Args:
+        text (`str`):
+            The continuation, cut before the first stop, without end-of-sequence tokens.
+        num_tokens (`int`):
+            The tokens written, through the one that ended the continuation: the token that completed a stop or the end-of-sequence token, as vLLM counts a completion's `token_ids`.
+        cap_hit (`bool`):
+            Whether the continuation ran to `max_new_tokens` without a stop or an end-of-sequence token, so it may be cut short.
+        tokens_cut (`int`):
+            Context tokens cut from the left so the context and `max_new_tokens` fit the model.
+    """
+
+    text: str
+    num_tokens: int
+    cap_hit: bool
+    tokens_cut: int

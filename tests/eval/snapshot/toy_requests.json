@@ -266,6 +266,23 @@
       }
     ]
   },
+  "toy:generative": {
+    "hash": "2e9e65a6b8224b0f325e2fdc8bebc52816d8ebcd6201999a421caf64fd51d2bd",
+    "requests": [
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\nAnswer: 玉山\n\nQuestion: Which gas do plants take in?\nAnswer: carbon dioxide\n\nQuestion: What do bees make?\nAnswer:",
+        "continuation": "honey",
+        "doc": "q-1",
+        "gold": true
+      },
+      {
+        "context": "Question: 臺灣最高的山是哪一座？\nAnswer: 玉山\n\nQuestion: Which gas do plants take in?\nAnswer: carbon dioxide\n\nQuestion: 哪一個是水果？\nAnswer:",
+        "continuation": "蘋果",
+        "doc": "q-2",
+        "gold": true
+      }
+    ]
+  },
   "toy:gold_only": {
     "hash": "84a8a48c56252049c42b4d9881c54571d20327845448ea416b29f65b0f8411d7",
     "requests": [
