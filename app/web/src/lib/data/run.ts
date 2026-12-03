@@ -1,49 +1,51 @@
 import { AxisCurve, noAxes } from '#lib/chart/axes.ts';
-import { Series } from '#lib/chart/series.ts';
-import type { HistoryCurve, RunDetail, RunHistory, WorkspaceData } from '#lib/types.ts';
-import { columnDef, hiddenMetrics, metricSections } from './snapshot.ts';
+import type { Series } from '#lib/chart/series.ts';
+import type { RunDetail, RunQuery, WorkspaceData } from '#lib/types.ts';
+import { columnDef, decodeWorkspace, hiddenMetrics, metricSections } from './snapshot.ts';
 
 /** Metrics in plot order, without wandb's bookkeeping (`_step`, `_runtime`, ...). */
 const plotted = (keys: Iterable<string>) => [...keys].filter((k) => !k.startsWith('_')).sort();
 
-/** A stream's curves in plot order. */
-const keysOf = (history: RunHistory) => plotted(Object.keys(history.series));
+const RUN_QUERY: RunQuery = {
+	page: 1,
+	sort: 'created_at',
+	order: 'desc',
+	size: 1,
+	search: '',
+	filters: []
+};
 
-/** The run's system metrics in plot order, named by the run itself: their curves come later. */
-const systemKeysOf = (run: RunDetail) => plotted(run.system_keys ?? []);
-
-/**
- * x-axis mappings this page can draw from: wandb's times, and every step metric. The system
- * stream's (`_timestamp`) starts empty: it comes with the first read of system curves.
- */
-function runAxes(history: RunHistory, steps: Iterable<string>) {
-	const axes = noAxes();
-	for (const key of ['_runtime', '_timestamp', ...steps]) {
-		const s = history.series[key];
-		axes.history.set(key, new AxisCurve(s?.x ?? [], s?.y.map((v) => v ?? NaN) ?? []));
-	}
-	axes.system.set('_timestamp', new AxisCurve());
-	return axes;
+/** Read one run's FLK2 curves by metric name. Series keep their views into the snapshot. */
+export function decodeRunCurves(buffer: ArrayBuffer | null) {
+	const series = new Map<string, Series>();
+	const snapshot = buffer && decodeWorkspace(buffer, RUN_QUERY);
+	if (snapshot)
+		snapshot.meta.metrics.forEach((metric, i) => {
+			const curve = snapshot.page.series[i];
+			if (curve?.n) series.set(metric.key, curve);
+		});
+	const axes = snapshot?.page.axes[0] ?? noAxes();
+	// System curves arrive after the page. Live events can extend this mapping immediately.
+	if (!axes.system.has('_timestamp')) axes.system.set('_timestamp', new AxisCurve());
+	return { series, axes, lines: snapshot?.page.runs[0]?.lines };
 }
 
-const values = (v: (number | null)[]) => Float32Array.from(v, (u) => u ?? NaN);
-
-/**
- * A curve of a run's history as a chart line. One sampled down to `max_points` carries each
- * point's envelope (`lo`, `hi`), so a spike between sampled points still shows (D248).
- */
-export const toSeries = ({ x, y, lo, hi }: HistoryCurve) =>
-	new Series(
-		values(y),
-		Float64Array.from(x),
-		undefined,
-		lo && hi ? { lo: values(lo), hi: values(hi) } : null
-	);
+/** The run's system metrics are named by its detail, then read when their panels open. */
+const systemKeysOf = (run: RunDetail) => plotted(run.system_keys ?? []);
 
 /** Points per curve on a run's page: plenty for one run's panels, and a few MB at most. */
 export const RUN_POINTS = 2000;
 /** Points per curve on evals compare: two runs' panels. */
 export const PAIR_POINTS = 1500;
+
+export function pairCurveParams(a: RunDetail, b: RunDetail) {
+	const params = new URLSearchParams({ max_points: String(PAIR_POINTS) });
+	const axes = new Set(
+		[...(a.metric_defs ?? []), ...(b.metric_defs ?? [])].flatMap((d) => (d.step ? [d.step] : []))
+	);
+	for (const axis of axes) params.append('axis', axis);
+	return params;
+}
 
 /** The run's attributes its dialogs edit, as the workspace's (text) columns. */
 const EDITABLE = [
@@ -61,11 +63,15 @@ const EDITABLE = [
  * Its system metrics are named, from the run, but their curves aren't here: the System section
  * starts folded, and its panels read them from the run's history once shown (D269).
  */
-export function runWorkspace(run: RunDetail, history: RunHistory, now: number): WorkspaceData {
-	const keys = keysOf(history);
+export function runWorkspace(
+	run: RunDetail,
+	buffer: ArrayBuffer | null,
+	now: number
+): WorkspaceData {
+	const history = decodeRunCurves(buffer);
+	const keys = [...history.series.keys()];
 	const systemKeys = systemKeysOf(run);
 	const defs = run.metric_defs ?? [];
-	const steps = new Set(defs.flatMap((d) => (d.step ? [d.step] : [])));
 	const { metrics, panels, sections } = metricSections(
 		keys,
 		systemKeys,
@@ -84,7 +90,7 @@ export function runWorkspace(run: RunDetail, history: RunHistory, now: number): 
 			sections
 		},
 		page: {
-			query: { page: 1, sort: 'created_at', order: 'desc', size: 1, search: '', filters: [] },
+			query: { ...RUN_QUERY },
 			total: 1,
 			projectTotal: 1,
 			active: 0,
@@ -94,7 +100,7 @@ export function runWorkspace(run: RunDetail, history: RunHistory, now: number): 
 					name: run.display_name || run.id,
 					state: run.state,
 					ordinal: 0,
-					lines: run.history_line_count,
+					lines: history.lines ?? run.history_line_count,
 					systemLines: run.system_line_count,
 					defs
 				}
@@ -106,8 +112,8 @@ export function runWorkspace(run: RunDetail, history: RunHistory, now: number): 
 			historyOf: [{ entity: run.entity, project: run.project }],
 			num: EDITABLE.map(() => null),
 			text: EDITABLE.map(([key]) => [run[key]]),
-			series: [...keys.map((k) => toSeries(history.series[k])), ...systemKeys.map(() => null)],
-			axes: [runAxes(history, steps)]
+			series: [...keys.map((k) => history.series.get(k)!), ...systemKeys.map(() => null)],
+			axes: [history.axes]
 		}
 	};
 }
@@ -124,7 +130,7 @@ export function flatten(value: Record<string, unknown>, prefix = ''): [string, u
 /** One side of a pair: the run and its logged metrics' curves. */
 export interface PairSide {
 	run: RunDetail;
-	history: RunHistory;
+	history: ArrayBuffer | null;
 }
 
 /**
@@ -139,20 +145,13 @@ export function pairWorkspace(
 	b: PairSide,
 	now: number
 ): { data: WorkspaceData; only: { a: string[]; b: string[] } } {
-	const shared = (x: RunHistory, y: RunHistory) => {
-		const theirs = new Set(keysOf(y));
-		return keysOf(x).filter((k) => theirs.has(k));
-	};
-	const keys = shared(a.history, b.history);
+	const histories = [decodeRunCurves(a.history), decodeRunCurves(b.history)];
+	const [first, second] = histories.map((h) => h.series);
+	const keys = [...first.keys()].filter((key) => second.has(key));
 	const theirSystem = new Set(systemKeysOf(b.run));
 	const systemKeys = systemKeysOf(a.run).filter((k) => theirSystem.has(k));
-	const without = (x: RunHistory, y: RunHistory) => {
-		const theirs = new Set(keysOf(y));
-		return keysOf(x).filter((k) => !theirs.has(k));
-	};
 	const defsA = a.run.metric_defs ?? [];
 	const defsB = b.run.metric_defs ?? [];
-	const steps = new Set([...defsA, ...defsB].flatMap((d) => (d.step ? [d.step] : [])));
 	const { metrics, panels, sections } = metricSections(
 		keys,
 		systemKeys,
@@ -160,7 +159,10 @@ export function pairWorkspace(
 	);
 	const sides = [a, b];
 	return {
-		only: { a: without(a.history, b.history), b: without(b.history, a.history) },
+		only: {
+			a: [...first.keys()].filter((k) => !second.has(k)),
+			b: [...second.keys()].filter((k) => !first.has(k))
+		},
 		data: {
 			meta: {
 				// A scope of its own: the plot settings set here (the x axis, smoothing) are kept
@@ -186,7 +188,7 @@ export function pairWorkspace(
 					name: `${i ? 'B' : 'A'} · ${s.run.display_name || s.run.id}`,
 					state: s.run.state,
 					ordinal: i,
-					lines: s.run.history_line_count,
+					lines: histories[i].lines ?? s.run.history_line_count,
 					systemLines: s.run.system_line_count,
 					defs: s.run.metric_defs ?? []
 				})),
@@ -197,11 +199,11 @@ export function pairWorkspace(
 				historyOf: sides.map((s) => ({ entity: s.run.entity, project: s.run.project })),
 				num: [],
 				text: [],
-				series: sides.flatMap((s) => [
-					...keys.map((k) => toSeries(s.history.series[k])),
+				series: histories.flatMap((h) => [
+					...keys.map((k) => h.series.get(k)!),
 					...systemKeys.map(() => null)
 				]),
-				axes: sides.map((s) => runAxes(s.history, steps))
+				axes: histories.map((h) => h.axes)
 			}
 		}
 	};

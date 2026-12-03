@@ -180,6 +180,19 @@ Pass `x_min`, `x_max` or both to read the part of the curves a zoomed chart show
 
 Those points are sampled at `points` (or `system_points`) like whole curves: pass the page's caps, and the narrower the range, the more of its logged points come back, down to every one. `N` and the envelope count the range's points only. A run with no line within the range has no curve. The response has no mappings: draw the curves on the page's. Range reads aren't kept in PostgreSQL; each API replica keeps recent ones in its sampled-curve memory.
 
+### Curves of one run[[curves-of-one-run]]
+
+For one run, use `GET /runs/{run}/curves`. It returns the same FLK2 snapshot with one row and no table columns. Its counts and ordinal describe this single-run selection. This is the format the dashboard uses for run charts, comparisons and Home tiles. The [JSON history endpoint](queries#curves) also accepts reads of one run.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `stream` | `history` | Read logged metrics against step, or pass `system` to read system metrics against runtime. |
+| `keys` | All plotted metrics in the stream | Repeat the parameter to select individual metric names. |
+| `max_points` | `2000` | Maximum points per curve, from 32 to 10,000, for either stream. |
+| `x_min`, `x_max` | Full range | Read the visible range with a neighbouring point on each side. Range reads omit axis mappings. |
+| `mappings` | `true` | Include time and step mappings. Pass `false` when the chart uses its original x-axis or already has its mappings. |
+| `axis` | Run's own step metrics | Repeat to add step metrics defined by another run when comparing logged curves. |
+
 ### Decoding a snapshot[[decoding-a-snapshot]]
 
 This TypeScript function decodes a snapshot into its header, its table cells by column, its curves (with their envelopes) by run and metric, and its x-axis mappings by run and key:

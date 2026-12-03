@@ -1,7 +1,9 @@
+import { encode } from './snapshot.fixture.ts';
+import { decodeWorkspace } from './snapshot.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Series } from '#lib/chart/series.ts';
 import type { XAxis } from '#lib/chart/axes.ts';
-import type { ProjectMeta, RunHistory, RunPage, WorkspaceData } from '#lib/types.ts';
+import type { ProjectMeta, RunPage, WorkspaceData } from '#lib/types.ts';
 import {
 	curvesRead,
 	historyParams,
@@ -236,13 +238,18 @@ describe('zoom reads on a run’s page and evals compare (D268)', () => {
 				{ id: 'b', project: 'q' }
 			]);
 			const paths: string[] = [];
-			const answer: RunHistory = {
-				x: '_step',
-				series: {
-					loss: { x: [1189, 1190, 1191], y: [1, 2, null], lo: [0, 2, null], hi: [1, 3, null] },
-					acc: { x: [], y: [] }
-				}
-			};
+			const buffer = encode({
+				runs: [{ id: 'a', name: 'a', ordinal: 0, lines: 5000, system_lines: 0, state: 'running' }],
+				columns: [],
+				numeric: {},
+				text: {},
+				metrics: ['loss', 'acc'],
+				series: [
+					{ x: [1189, 1190, 1191], y: [1, 2, NaN], env: { lo: [0, 2, NaN], hi: [1, 3, NaN] } },
+					null
+				]
+			});
+			const answer = decodeWorkspace(buffer, { ...pair.query, size: 1 });
 			const shown = new Map<string, ZoomCurves | null>();
 			const reads = new ZoomReads(
 				pair,
@@ -255,10 +262,10 @@ describe('zoom reads on a run’s page and evals compare (D268)', () => {
 			const both = { stream: 'history' as const, metrics: [0, 1] };
 			reads.show('p1', zoomRequest(meta, pair, both, STEP, [1190, 1310], [0, 1], noMap));
 			await vi.advanceTimersByTimeAsync(ZOOM_WAIT_MS);
-			const q = 'stream=history&keys=loss%2Cacc&max_points=2000&x_min=1190&x_max=1310';
+			const q = 'stream=history&keys=loss&keys=acc&max_points=2000&x_min=1190&x_max=1310';
 			expect(paths).toEqual([
-				`/api/projects/org/p/runs/a/history?${q}`,
-				`/api/projects/org/q/runs/b/history?${q}`
+				`/api/projects/org/p/runs/a/curves?${q}`,
+				`/api/projects/org/q/runs/b/curves?${q}`
 			]);
 			const curves = shown.get('p1')!;
 			expect([...curves.series.keys()]).toEqual([0, 3]); // loss of a and of b; acc had none

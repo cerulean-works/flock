@@ -1,9 +1,10 @@
+import { encode } from './snapshot.fixture.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Series, slotOf } from '#lib/chart/series.ts';
-import type { RunDetail, RunHistory, WorkspaceData } from '#lib/types.ts';
+import type { RunDetail, WorkspaceData } from '#lib/types.ts';
 import { SYSTEM_SECTION, Workspace } from '#lib/workspace/workspace.svelte.ts';
 import { curvesState, releasePageReads, showCurves } from './page-reads.ts';
-import { PAIR_POINTS, RUN_POINTS, pairWorkspace, runWorkspace, toSeries } from './run.ts';
+import { PAIR_POINTS, RUN_POINTS, pairWorkspace, runWorkspace, decodeRunCurves } from './run.ts';
 
 const run = (id: string) =>
 	({
@@ -23,17 +24,20 @@ const run = (id: string) =>
 	}) as unknown as RunDetail;
 
 /** 5,000 lines read at 3 points, as `max_points=3` sends them: a spike to 9 and a dip to -4. */
-const sampled: RunHistory = {
-	x: '_step',
-	series: {
-		loss: { x: [0, 2500, 4999], y: [1, 1, null], lo: [1, -4, null], hi: [9, 1, null] },
-		acc: { x: [0, 1], y: [0.5, 0.6] }
-	}
-};
+const row = { id: 'r', name: 'r', ordinal: 0, lines: 5000, system_lines: 40, state: 'running' };
+const base = { runs: [row], columns: [], numeric: {}, text: {} };
+const sampled = encode({
+	...base,
+	metrics: ['acc', 'loss'],
+	series: [
+		{ x: [0, 1], y: [0.5, 0.6] },
+		{ x: [0, 2500, 4999], y: [1, 1, NaN], env: { lo: [1, -4, NaN], hi: [9, 1, NaN] } }
+	]
+});
 
 describe('history curves as chart lines (D248)', () => {
 	it('carries a sampled curve envelope', () => {
-		const s = toSeries(sampled.series.loss);
+		const s = decodeRunCurves(sampled).series.get('loss')!;
 		expect(Array.from(s.y)).toEqual([1, 1, NaN]);
 		expect(Array.from(s.envelope!.lo)).toEqual([1, -4, NaN]);
 		expect(Array.from(s.envelope!.hi)).toEqual([9, 1, NaN]);
@@ -42,7 +46,7 @@ describe('history curves as chart lines (D248)', () => {
 	});
 
 	it('leaves a curve sent whole without one', () => {
-		const s = toSeries(sampled.series.acc);
+		const s = decodeRunCurves(sampled).series.get('acc')!;
 		expect(s.envelope).toBeNull();
 		expect([s.min, s.max]).toEqual([0.5, 0.6000000238418579]);
 	});
@@ -80,17 +84,29 @@ describe('system curves, read once the System section is shown (D269)', () => {
 			system_line_count: 40
 		}) as RunDetail;
 	/** A system read of `keys`, at the page's cap, sampled with an envelope. */
-	const systemRead = (keys: string[]): RunHistory => ({
-		x: '_runtime',
-		series: Object.fromEntries(
-			keys.map((k) => [
-				k,
-				k === '_timestamp'
-					? { x: [0, 10, 20], y: [1000, 1010, 1021] }
-					: { x: [0, 10, 20], y: [1, 2, 3], lo: [0, 2, 3], hi: [5, 2, 3] }
-			])
-		)
-	});
+	const systemRead = (keys: string[], mappings: boolean) =>
+		encode({
+			...base,
+			metrics: [],
+			systemMetrics: keys,
+			series: keys.map(() => ({
+				x: [0, 10, 20],
+				y: [1, 2, 3],
+				env: { lo: [0, 2, 3], hi: [5, 2, 3] }
+			})),
+			axes: {
+				keys: [],
+				system: mappings ? ['_timestamp'] : [],
+				curves: mappings
+					? [
+							[
+								[0, 10, 20],
+								[1000, 1010, 1021]
+							]
+						]
+					: []
+			}
+		});
 
 	let fetches: string[];
 	beforeEach(() => {
@@ -104,8 +120,8 @@ describe('system curves, read once the System section is shown (D269)', () => {
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = new URL(String(input), 'http://flock.test');
 				fetches.push(String(input));
-				const keys = url.searchParams.get('keys')!.split(',');
-				return new Response(JSON.stringify(systemRead(keys)));
+				const keys = url.searchParams.getAll('keys');
+				return new Response(systemRead(keys, url.searchParams.get('mappings') === 'true'));
 			})
 		);
 	});
@@ -144,7 +160,7 @@ describe('system curves, read once the System section is shown (D269)', () => {
 		showCurves(ws, [cpu]);
 		await settled();
 		expect(fetches).toEqual([
-			'/api/projects/acme/bert/runs/r/history?stream=system&keys=system.cpu%2C_timestamp&max_points=2000'
+			'/api/projects/acme/bert/runs/r/curves?stream=system&mappings=true&keys=system.cpu&max_points=2000'
 		]);
 		const s = data.page.series[cpu]!;
 		expect(Array.from(s.x)).toEqual([0, 10, 20]);
@@ -155,7 +171,7 @@ describe('system curves, read once the System section is shown (D269)', () => {
 		showCurves(ws, [cpu, gpuMetric]);
 		await settled();
 		expect(fetches.slice(1)).toEqual([
-			'/api/projects/acme/bert/runs/r/history?stream=system&keys=system.gpu.0.gpu&max_points=2000'
+			'/api/projects/acme/bert/runs/r/curves?stream=system&mappings=false&keys=system.gpu.0.gpu&max_points=2000'
 		]);
 		releasePageReads(data.page);
 	});
@@ -238,8 +254,8 @@ describe('system curves, read once the System section is shown (D269)', () => {
 		showCurves(ws, [cpu]);
 		await settled();
 		expect(fetches.map((u) => u.split('?')[0])).toEqual([
-			'/api/projects/acme/bert/runs/a/history',
-			'/api/projects/acme/gpt/runs/b/history'
+			'/api/projects/acme/bert/runs/a/curves',
+			'/api/projects/acme/gpt/runs/b/curves'
 		]);
 		for (const row of [0, 1])
 			expect(data.page.series[slotOf(data.page.metricCount, row, cpu)]!.n).toBe(3);

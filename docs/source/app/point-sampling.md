@@ -42,7 +42,7 @@ The chart draws a sampled line through each point's envelope, as a vertical stro
 
 The envelope format is in the [snapshot reference](api/dashboard#envelopes).
 
-A run's own page, the evals compare page and Home's tiles read curves through the [history API](api/queries#how-curves-are-built) instead, which samples by `max_points` and sends each kept point's envelope as `lo` and `hi`. Those charts draw it the same way.
+The run page, the evals comparison and Home tiles read the same binary curves from the [single-run snapshot](api/dashboard#curves-of-one-run). Their `max_points` applies to each metric in the requested stream.
 
 ## After the page appears
 
@@ -51,7 +51,7 @@ The page appears with the curves of its first 20 runs and its running ones. Then
 1. The other runs' curves, sampled like the first ones.
 2. Every run's system metrics, which no snapshot carries. The **System** section stays folded until they arrive.
 
-A run's own page reads each metric at up to 2,000 points, through the [history API](api/queries#curves).
+A run's own page reads each metric at up to 2,000 points, from its binary snapshot.
 
 ## Zooming in
 

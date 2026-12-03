@@ -53,10 +53,15 @@ export async function relayCurves(path: string, url: URL): Promise<Response> {
 	return relayBinary(await flock(`${path}/curves?${search}`), url);
 }
 
+/** Embed a binary response in page HTML without serializing its bytes as JS numbers. */
+export async function snapshotBase64(res: Response): Promise<string> {
+	return Buffer.from(await res.arrayBuffer()).toString('base64');
+}
+
 async function relayBinary(res: Response, url: URL): Promise<Response> {
 	const headers = { 'cache-control': 'no-store' };
 	if (url.searchParams.get('enc') === 'b64') {
-		const body = Buffer.from(await res.arrayBuffer()).toString('base64');
+		const body = await snapshotBase64(res);
 		return new Response(body, { headers: { ...headers, 'content-type': 'text/plain' } });
 	}
 	return new Response(res.body, {

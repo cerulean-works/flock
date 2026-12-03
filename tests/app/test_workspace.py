@@ -384,6 +384,29 @@ def test_snapshot_sends_whole_steps_as_u32_offsets(api: Client) -> None:
     assert snap["step_x_len"] == 5 and snap["x_len"] == 0
 
 
+def test_single_run_binary_curves(api: Client) -> None:
+    api.create_run("p", "r")
+    api.stream(
+        "p",
+        "r",
+        history_rows(1000, loss=spiky, **{"custom,step": lambda i: i * 2}),
+        events=system_samples(400, {"cpu": float}),
+    )
+    path = "runs/r/curves"
+    snap = api.workspace(path=path, max_points=32, keys="loss", axis="custom,step")
+    assert snap["metrics"] == ["loss"] and not snap["columns"]
+    assert snap["mappings"][("r", "custom,step")] == ([0, 999], [0, 1998])
+    assert snap["runs"][0]["lines"] == 1000
+    assert max(snap["envelopes"][("r", "loss")][1]) == 100
+    zoomed = api.workspace(path=path, keys="custom,step", x_min=20, x_max=25)
+    assert zoomed["curves"][("r", "custom,step")] == (list(range(19, 27)), list(range(38, 54, 2)))
+    assert not zoomed["mappings"]
+    system = api.workspace(path=path, stream="system", keys="cpu", max_points=300, mappings="false")
+    assert len(system["curves"][("r", "cpu")][0]) == 300
+    assert not system["mappings"]
+    assert api.get("/api/v1/projects/flock/p/runs/missing/curves").status == 404
+
+
 def test_workspace_curves_reads_only_the_projects_runs(api: Client) -> None:
     api.create_run("p", "r")
     api.stream("p", "r", history_rows(3, loss=float))

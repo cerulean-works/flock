@@ -1,8 +1,8 @@
 import type { XAxis } from '#lib/chart/axes.ts';
-import type { MetricStream, ProjectMeta, RunHistory, RunPage, WorkspaceData } from '#lib/types.ts';
+import type { MetricStream, ProjectMeta, RunPage, WorkspaceData } from '#lib/types.ts';
 import type { PanelView, Workspace, XRange } from '#lib/workspace/workspace.svelte.ts';
 import { projectUrl } from './cache.ts';
-import { mergeCurves, mergeHistory } from './pending.ts';
+import { mergeCurves } from './pending.ts';
 import { decodeWorkspace } from './snapshot.ts';
 import { curvesRead, historyRead, ZoomReads, zoomRequest } from './zoom-reads.ts';
 
@@ -237,24 +237,24 @@ async function readHistories(
 ): Promise<Set<string>> {
 	const keys = indices.map((i) => meta.metrics[i].key);
 	const times = stream === 'system' && !systemTimes.has(page);
-	if (times) keys.push('_timestamp');
-	const params = new URLSearchParams({ stream, keys: keys.join(',') });
+	const params = new URLSearchParams({ stream, mappings: String(times || stream === 'history') });
+	for (const key of keys) params.append('keys', key);
 	const points = stream === 'system' ? page.systemPoints : page.points;
 	if (points) params.set('max_points', String(points));
 	const reads = page.runs.map(async (run, r) => {
 		const where = page.historyOf?.[r];
 		if (!where) return null;
-		const path = `${projectUrl(where.entity, where.project)}/runs/${encodeURIComponent(run.id)}/history?${params}`;
+		const path = `${projectUrl(where.entity, where.project)}/runs/${encodeURIComponent(run.id)}/curves?${params}`;
 		const res = await fetch(path, { signal });
 		if (!res.ok) throw new Error(`Could not read curves (${res.status})`);
-		return (await res.json()) as RunHistory;
+		return decodeWorkspace(await res.arrayBuffer(), page.query);
 	});
 	const fetched = await Promise.all(reads);
 	const touched = new Set<string>();
 	if (signal.aborted) return touched;
 	if (times) systemTimes.add(page);
 	fetched.forEach((history, r) => {
-		if (history) for (const key of mergeHistory(meta, page, r, stream, history)) touched.add(key);
+		if (history) for (const key of mergeCurves(meta, page, history, r)) touched.add(key);
 	});
 	return touched;
 }
@@ -287,7 +287,9 @@ export function showZoom(
 		// A run's page and evals compare read each run's history; the project's pages its
 		// workspace (D268).
 		const source = page.historyOf
-			? historyRead(meta, page, async (path, own) => (await read(path, own)).json())
+			? historyRead(meta, page, async (path, own) =>
+					decodeWorkspace(await (await read(path, own)).arrayBuffer(), page.query)
+				)
 			: curvesRead(meta, page, async (params, own) => {
 					const res = await read(`${projectUrl(meta.entity, meta.project)}/curves?${params}`, own);
 					return decodeWorkspace(await res.arrayBuffer(), page.query);
