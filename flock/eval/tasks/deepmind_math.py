@@ -71,16 +71,17 @@ def equal_by_sympy(answer: str, prediction: str) -> bool:
                 exponent = exponent.left
             if isinstance(exponent, ast.UnaryOp):
                 exponent = exponent.operand
-            if not isinstance(exponent, ast.Name) and not (
-                isinstance(exponent, ast.Constant) and type(exponent.value) in (int, float)
-            ):
+            if isinstance(exponent, ast.Constant) and isinstance(exponent.value, (int, float)):
+                power = abs(int(exponent.value))
+            elif isinstance(exponent, ast.Name):
+                power = 0
+            else:
                 return False
             base = max(
                 (len(str(n.value)) for n in ast.walk(node.left) if isinstance(n, ast.Constant)),
                 default=1,
             )
-            if isinstance(exponent, ast.Constant):
-                digits += abs(int(exponent.value)) * base
+            digits += power * base
     if digits > 1_000_000:
         return False
 

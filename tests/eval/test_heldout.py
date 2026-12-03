@@ -184,7 +184,8 @@ def test_a_run_scores_a_task_that_runs_code_only_when_asked() -> None:
     code_task = next(task for task in toy.PROMPT_PATHS if task.name == "toy:generative_code")
     with pytest.raises(ValueError, match="run_code"):
         score_prepared(None, SimpleNamespace(task=code_task))  # ty: ignore[invalid-argument-type]
-    assert TASKS["lbpp"].runs_code
+    lbpp = TASKS["lbpp"]
+    assert isinstance(lbpp, GenerativeTask) and lbpp.runs_code
     assert not any(
         task.runs_code
         for task in TASKS.values()
