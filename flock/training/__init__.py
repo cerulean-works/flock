@@ -5,7 +5,7 @@ configurations here. Model implementations and presets live in
 `flock.training.core.models`. Standalone experiments are separate entry points.
 """
 
-from .core.datasets.utils import DatasetConfig, get_dataset
+from .core.datasets.utils import DatasetConfig, MixConfig, MixDataset, MixSource, get_dataset
 from .core.lr_scheduler import LRSchedulerConfig, LRScheduleSegment
 from .core.models import Llama32Config, Olmo2Config
 from .core.optimizers import AdamWConfig, MuonConfig, OptimizerConfig
@@ -17,6 +17,9 @@ __all__ = [
     "LRScheduleSegment",
     "LRSchedulerConfig",
     "Llama32Config",
+    "MixConfig",
+    "MixDataset",
+    "MixSource",
     "MuonConfig",
     "Olmo2Config",
     "OptimizerConfig",

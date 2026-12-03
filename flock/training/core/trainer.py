@@ -29,7 +29,7 @@ from flock.training.core.checkpoint import CheckpointManager
 from flock.training.core.compilation import compile_if_enabled
 from flock.training.core.datasets.collators import LanceBatchCollator
 from flock.training.core.datasets.samplers import BasicBatchSampler
-from flock.training.core.datasets.utils import Batch
+from flock.training.core.datasets.utils import Batch, MixDataset
 from flock.training.core.distributed import DistributedRuntime, master_broadcast, master_only
 from flock.training.core.lr_scheduler import LRSchedulerConfig, StepLRScheduler
 from flock.training.core.models import BaseModel
@@ -204,7 +204,7 @@ class Trainer:
         tokenizer (`TokenizersBackend`):
             Tokenizer configured with a padding token, padding side and maximum
             length. The collator applies padding, truncation and target shifting.
-        dataset (`SafeLanceDataset`): Finite, indexable text rows.
+        dataset (`SafeLanceDataset` or [`training.MixDataset`]): Finite, indexable text rows.
         runtime ([`training.core.distributed.DistributedRuntime`] or `None`, *optional*):
             Distributed runtime. If `None`, detect ranks and device from the environment.
             For multiple ranks, initialize the process group with `distributed_run()`
@@ -224,7 +224,7 @@ class Trainer:
         config: TrainerConfig,
         model: BaseModel,
         tokenizer: TokenizersBackend,
-        dataset: SafeLanceDataset,
+        dataset: SafeLanceDataset | MixDataset,
         runtime: DistributedRuntime | None = None,
     ) -> None:
         """Initialize device placement, optimization and checkpoint storage."""
