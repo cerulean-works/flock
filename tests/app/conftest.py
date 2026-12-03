@@ -444,6 +444,13 @@ class Postgres:
         )
         self.created.append(self.template)
         asyncio.run(Migrations().apply(self.url(self.template)))
+        # Timescale's launcher still visits every database that takes connections, and
+        # CREATE DATABASE fails while anything is connected to its template.
+        self._admin(
+            f"ALTER DATABASE {self.template} WITH ALLOW_CONNECTIONS false",
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+            f"WHERE datname = '{self.template}'",
+        )
 
     def create(self, migrated: bool = True) -> str:
         """A new empty database (migrated: cloned from the migrated template); returns its URL."""
