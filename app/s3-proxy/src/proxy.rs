@@ -258,7 +258,9 @@ impl Proxy {
             parts.headers.insert("x-amz-request-id", id);
         }
         let status = parts.status.as_u16();
-        Response::from_parts(parts, Logged::new(body, trace, status, self.log).boxed_unsync())
+        let length =
+            parts.headers.get(http::header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
+        Response::from_parts(parts, Logged::new(body, trace, status, length, self.log).boxed_unsync())
     }
 
     /// The request as its log line describes it.

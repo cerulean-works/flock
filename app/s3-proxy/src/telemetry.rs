@@ -185,14 +185,22 @@ pub struct Logged {
     trace: Arc<Trace>,
     status: u16,
     bytes: u64,
+    /// The answer's `Content-Length`: hyper drops a body once it has sent that many bytes,
+    /// without polling it to its end.
+    length: Option<u64>,
     policy: Policy,
     done: bool,
 }
 
 impl Logged {
-    pub fn new(inner: Body, trace: Arc<Trace>, status: u16, policy: Policy) -> Self {
+    pub fn new(inner: Body, trace: Arc<Trace>, status: u16, length: Option<u64>, policy: Policy) -> Self {
         STATS.requests_active.fetch_add(1, Relaxed);
-        Self { inner, trace, status, bytes: 0, policy, done: false }
+        Self { inner, trace, status, bytes: 0, length, policy, done: false }
+    }
+
+    /// Whether the whole answer has been sent.
+    fn sent(&self) -> bool {
+        self.inner.is_end_stream() || self.length.is_some_and(|length| self.bytes >= length)
     }
 
     fn finish(&mut self, outcome: &str, failure: Option<String>) {
@@ -231,6 +239,9 @@ impl http_body::Body for Logged {
                     self.bytes += data.len() as u64;
                     STATS.bytes_out.fetch_add(data.len() as u64, Relaxed);
                 }
+                if self.length.is_some_and(|length| self.bytes >= length) {
+                    self.finish("complete", None);
+                }
             }
             Poll::Ready(Some(Err(e))) => {
                 let failure = causes(e.as_ref());
@@ -253,9 +264,9 @@ impl http_body::Body for Logged {
 
 impl Drop for Logged {
     fn drop(&mut self) {
-        // Hyper drops an empty body (HEAD, errors) without polling it; any other body dropped
-        // before its end is a client that went away.
-        if self.inner.is_end_stream() {
+        // Hyper drops an empty body (HEAD, errors) without polling it, and any other once it has
+        // sent its Content-Length; a body dropped before that is a client that went away.
+        if self.sent() {
             self.finish("complete", None);
         } else {
             self.finish("aborted", None);
