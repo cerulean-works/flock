@@ -25,6 +25,7 @@ use crate::directory::{Bucket, Caller, Directory};
 use crate::error::{Failure, S3Error};
 use crate::s3xml;
 use crate::sigv4::{self, EMPTY_SHA256, STREAMING_UNSIGNED_TRAILER, UNSIGNED_PAYLOAD, uri_encode};
+use crate::telemetry::{self, Logged, Trace};
 use crate::upstream::{Upstream, latin1_bytes};
 
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -154,9 +155,13 @@ pub struct Proxy {
     pub web_origin: Option<String>,
     pub draining: AtomicBool,
     pub drain_marker: String,
-    pub access_log: bool,
+    pub log: telemetry::Policy,
     pub bus: Option<Arc<crate::bus::Bus>>,
 }
+
+/// The address a connection came from, which the server puts in each request's extensions.
+#[derive(Clone, Copy)]
+pub struct Peer(pub std::net::SocketAddr);
 
 fn full(body: impl Into<Bytes>) -> Body {
     Full::new(body.into()).map_err(|never| match never {}).boxed_unsync()
@@ -189,12 +194,15 @@ fn xml(status: u16, body: Vec<u8>) -> Response<Body> {
 
 /// An S3 error; HEAD answers carry no body, as S3's don't.
 fn error(code: &str, message: &str, status: u16, resource: &str, head: bool, bucket: Option<&str>) -> Response<Body> {
+    telemetry::note(|info| {
+        info.error.get_or_insert_with(|| format!("{code}: {message}"));
+    });
     if head {
         let mut headers = HeaderMap::new();
         insert(&mut headers, "x-amz-error-code", code);
         return response(status, headers, empty());
     }
-    let request_id = hex::encode(rand::random::<[u8; 8]>());
+    let request_id = telemetry::request_id().unwrap_or_else(telemetry::new_request_id);
     xml(status, s3xml::error_body(code, message, resource, bucket, &request_id))
 }
 
@@ -236,20 +244,52 @@ impl Proxy {
     // ------------------------------------------------------------------ entry point
 
     pub async fn handle(self: Arc<Self>, request: http::Request<Incoming>) -> Response<Body> {
+        use tracing::Instrument;
         let started = Instant::now();
         let (parts, body) = request.into_parts();
+        let trace = Arc::new(Self::trace(&parts, started));
         let mut body = Some(body);
-        let response = self.handle_parts(&parts, &mut body).await;
-        if self.access_log {
-            tracing::info!(
-                "{} {} {} {:.1}ms",
-                parts.method,
-                parts.uri.path(),
-                response.status().as_u16(),
-                started.elapsed().as_secs_f64() * 1000.0
-            );
+        let span = tracing::info_span!("request", id = %trace.id);
+        let response =
+            telemetry::TRACE.scope(trace.clone(), self.handle_parts(&parts, &mut body)).instrument(span).await;
+        trace.info.lock().answered = Some(started.elapsed().as_secs_f64());
+        let (mut parts, body) = response.into_parts();
+        if let Ok(id) = HeaderValue::from_str(&trace.id) {
+            parts.headers.insert("x-amz-request-id", id);
         }
-        response
+        let status = parts.status.as_u16();
+        Response::from_parts(parts, Logged::new(body, trace, status, self.log).boxed_unsync())
+    }
+
+    /// The request as its log line describes it.
+    fn trace(parts: &Parts, started: Instant) -> Trace {
+        let header = |name: &str| parts.headers.get(name).map(|v| latin1(v.as_bytes()));
+        // Traefik puts the client's address in X-Real-Ip; the peer is Traefik.
+        let peer = parts.extensions.get::<Peer>().map(|p| p.0.ip().to_string());
+        let client = header("x-real-ip")
+            .or_else(|| header("x-forwarded-for").map(|f| f.split(',').next().unwrap_or("").trim().to_owned()))
+            .or(peer)
+            .unwrap_or_default();
+        let mut path = parts.uri.path().to_owned();
+        if path.len() > 512 {
+            let mut end = 512;
+            while !path.is_char_boundary(end) {
+                end -= 1;
+            }
+            path.truncate(end);
+            path.push('…');
+        }
+        Trace {
+            id: telemetry::new_request_id(),
+            started,
+            client,
+            method: parts.method.to_string(),
+            path,
+            query: telemetry::loggable_query(parts.uri.query().unwrap_or("")),
+            range: header("range"),
+            length: header("x-amz-decoded-content-length").or_else(|| header("content-length")),
+            info: Default::default(),
+        }
     }
 
     async fn handle_parts(&self, parts: &Parts, body: &mut Option<Incoming>) -> Response<Body> {
@@ -335,7 +375,11 @@ impl Proxy {
             }
             Err(Failure::Chunked(message)) => error("IncompleteBody", &message, 400, &path, head, None),
             Err(Failure::Upstream(e)) => {
-                tracing::warn!("upstream request failed: {e:?}");
+                let kind = telemetry::reqwest_kind(&e);
+                let cause = telemetry::causes(&e);
+                tracing::warn!(kind, "the storage backend failed: {cause}");
+                telemetry::STATS.upstream_errors.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                telemetry::note(|info| info.error = Some(format!("upstream {kind}: {cause}")));
                 error("ServiceUnavailable", "the storage backend failed", 503, &path, head, None)
             }
             Err(Failure::Internal(message)) => {
@@ -361,7 +405,12 @@ impl Proxy {
         let headers: Vec<(String, String)> =
             parts.headers.iter().map(|(n, v)| (n.as_str().to_owned(), latin1(v.as_bytes()))).collect();
         let signed = sigv4::parse_request(method, raw_path, raw_query, &headers, now)?;
+        telemetry::note(|info| info.access_key = Some(signed.access_key_id.clone()));
         let caller = self.directory.authenticate(&signed, now).await?;
+        telemetry::note(|info| {
+            info.org = Some(caller.org.pk);
+            info.user = Some(caller.user);
+        });
         let mut params = Params::new();
         for (k, v) in sigv4::parse_query(raw_query) {
             // x-id: botocore's operation name

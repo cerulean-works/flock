@@ -8,6 +8,9 @@ WORKDIR /src/app/s3-proxy
 COPY app/api/src/db/migrations /src/app/api/src/db/migrations
 COPY app/s3-proxy/Cargo.toml app/s3-proxy/Cargo.lock app/s3-proxy/build.rs ./
 COPY app/s3-proxy/src ./src
+# The commit the proxy logs as its version at startup (CI passes it).
+ARG FLOCK_COMMIT
+ENV FLOCK_COMMIT=${FLOCK_COMMIT}
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/app/s3-proxy/target \
     cargo build --release --locked --bin flock-s3-proxy \

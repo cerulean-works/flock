@@ -9,6 +9,7 @@ fn main() {
         .unwrap_or_else(|_| PathBuf::from("../api/src/db/migrations"));
     println!("cargo:rerun-if-changed={}", dir.display());
     println!("cargo:rerun-if-env-changed=FLOCK_MIGRATIONS_DIR");
+    println!("cargo:rerun-if-env-changed=FLOCK_COMMIT");
     let last = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("can't read the migrations in {}: {e}", dir.display()))
         .filter_map(|entry| {
