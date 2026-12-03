@@ -128,7 +128,7 @@ def evaluate(config: EvalConfig) -> Results:
 
     Raises:
         `KeyError`: if a task or suite name isn't in its registry.
-        `ValueError`: if two different tasks, or two different suites, to run share a name, a task and a suite share a name, a task is named `suites`, a perplexity task's window is above the model's `max_length`, a generative task's `max_new_tokens` leaves no room below it, or a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`].
+        `ValueError`: if two different tasks, or two different suites, to run share a name, a task and a suite share a name, a task is named `suites`, a perplexity task's window is above the model's `max_length`, or a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`].
         `TypeError`: if a generative task is run on a Flock model, which can't generate.
         `FileExistsError`: if `config.out` exists and isn't an empty directory.
         `FileNotFoundError`, `OSError`: if `FLOCK_EVAL_HUB` is set and a dataset a task reads isn't staged there, or can't be read there (see `hub.check_staged`).
@@ -169,8 +169,8 @@ def evaluate(config: EvalConfig) -> Results:
         batch_tokens=config.batch_tokens,
         add_bos=config.add_bos,
     )
-    # Checked before scoring, so a model too short for a perplexity or generative task, or one
-    # that can't generate, fails in seconds rather than after every task before it.
+    # Checked before scoring, so a model too short for a perplexity task, or one that can't
+    # generate, fails in seconds rather than after every task before it.
     for task in tasks:
         if isinstance(task, PerplexityTask) and task.window > model.max_length:
             raise ValueError(
@@ -179,11 +179,6 @@ def evaluate(config: EvalConfig) -> Results:
             )
         if isinstance(task, GenerativeTask) and isinstance(model.model, FlockCausalLM):
             raise TypeError(f"{task.name}: a Flock model can't generate; export it to score")
-        if isinstance(task, GenerativeTask) and task.sampling.max_new_tokens >= model.max_length:
-            raise ValueError(
-                f"{task.name}: max_new_tokens {task.sampling.max_new_tokens} leaves no room for a "
-                f"context in {model.name}'s max_length {model.max_length}"
-            )
     # A resegmented context fails the same way, not after the tasks before it. Preparing twice
     # costs less than holding every task's tokens at once, and only such a model refuses.
     if model.checks_resegmentation:

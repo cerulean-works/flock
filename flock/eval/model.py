@@ -797,7 +797,7 @@ class ScoringModel:
         """
         Writes one continuation after each context, in order, with the key-value cache.
 
-        Contexts are decoded longest first, each on its own row of a left-padded batch of at most `batch_tokens` tokens (contexts plus `max_new_tokens`), which bounds its key-value cache, under scoring's kernel pin. A context longer than `max_length` less `max_new_tokens` loses tokens from the left, as OLMES's `max_ctx_len`. A row ends at an end-of-sequence token, the tokenizer's or one the model's generation config names, as vLLM and transformers stop, or where a stop appears in its text. The batch ends when every row has ended, which is checked on the host every 32 steps, or after `max_new_tokens`.
+        Contexts are decoded longest first, each on its own row of a left-padded batch of at most `batch_tokens` tokens (contexts plus `max_new_tokens`), which bounds its key-value cache, under scoring's kernel pin. A context longer than `max_length` less `max_new_tokens` loses tokens from the left, as OLMES's `max_ctx_len`. Where `max_new_tokens` leaves no room for a context, every context stays whole and a row ends where it fills `max_length`, as a model's length caps a request on vLLM. A row ends at an end-of-sequence token, the tokenizer's or one the model's generation config names, as vLLM and transformers stop, or where a stop appears in its text. The batch ends when every row has ended, which is checked on the host every 32 steps, or after `max_new_tokens`.
 
         Sampled decoding draws each row's tokens from uniforms that only its seed decides, one per step, so what a row writes doesn't depend on its batch, its order or the batch size, apart from the rounding of BF16 logits in a padded batch.
 
@@ -811,7 +811,7 @@ class ScoringModel:
 
         Raises:
             `TypeError`: if the model is a [`FlockCausalLM`], which keeps no key-value cache.
-            `ValueError`: if `max_new_tokens` isn't below `max_length`, a context has no ids, or sampled decoding doesn't get one seed per context.
+            `ValueError`: if a context has no ids, or sampled decoding doesn't get one seed per context.
         """
         # Decoding without a cache reads the whole context again at every step, which on a
         # few-shot prompt of hundreds of tokens costs about a hundred times as much.
@@ -820,19 +820,21 @@ class ScoringModel:
                 f"{self.name}: a Flock model keeps no key-value cache to generate with; "
                 "export it to the Hugging Face format to generate"
             )
-        room = self.max_length - sampling.max_new_tokens
-        if room < 1:
-            raise ValueError(
-                f"{self.name}: max_new_tokens {sampling.max_new_tokens} leaves no room for a "
-                f"context in max_length {self.max_length}"
-            )
         if any(not ids for ids in contexts):
             raise ValueError("a context has no token ids")
         sampled = sampling.temperature > 0
         if sampled and (seeds is None or len(seeds) != len(contexts)):
             raise ValueError("sampled decoding needs one seed per context")
 
+        # Contexts lose tokens from the left to leave room for `max_new_tokens`, as OLMES's
+        # `max_ctx_len`. Where that leaves none, as LBPP's 4,096 tokens on a 4,096-token model,
+        # they stay whole (but for one token to write) and each row ends at `max_length`, as OLMES
+        # with `truncate_context` false lowers `max_gen_toks` instead.
+        room = self.max_length - sampling.max_new_tokens
+        if room < 1:
+            room = self.max_length - 1
         kept = [ids[-room:] for ids in contexts]
+        caps = [min(sampling.max_new_tokens, self.max_length - len(ids)) for ids in kept]
         # The ids that end a row. A model's generation config may name more than its tokenizer,
         # such as Qwen's, and both engines OLMES runs stop on them.
         end_ids: set[int] = set()
@@ -856,7 +858,7 @@ class ScoringModel:
                 ]
             )
 
-        lengths = [len(ids) + sampling.max_new_tokens for ids in kept]
+        lengths = [len(ids) + cap for ids, cap in zip(kept, caps, strict=True)]
         order = sorted(range(len(kept)), key=lambda i: -lengths[i])
         written: list[list[int]] = [[] for _ in kept]
         backend = self.sdpa_backend
@@ -864,9 +866,11 @@ class ScoringModel:
         with _eval_mode(self.model), pin:
             for batch in self._batches(order, lengths):
                 batch_draws = draws[batch] if draws is not None else None
-                rows = self._decode([kept[i] for i in batch], sampling, batch_draws, end_ids)
+                steps = max(caps[i] for i in batch)
+                rows = self._decode([kept[i] for i in batch], sampling, steps, batch_draws, end_ids)
+                # A row with a longer context than others in its batch may write past its cap.
                 for i, row in zip(batch, rows, strict=True):
-                    written[i] = row
+                    written[i] = row[: caps[i]]
 
         generations = []
         for ids, kept_ids, row in zip(contexts, kept, written, strict=True):
@@ -903,10 +907,11 @@ class ScoringModel:
         self,
         contexts: list[list[int]],
         sampling: Sampling,
+        steps: int,
         draws: torch.Tensor | None,
         end_ids: set[int],
     ) -> list[list[int]]:
-        """The tokens one batch writes after its contexts, greedy, or sampled with `draws` `[rows, max_new_tokens]`, each row's uniform for each step. A row goes on past its end until every row has ended, and [`generate`] cuts it."""
+        """The at most `steps` tokens one batch writes after its contexts, greedy, or sampled with `draws` `[rows, max_new_tokens]`, each row's uniform for each step. A row goes on past its end until every row has ended, and [`generate`] cuts it."""
         # Left-padded, so every row's next token comes from its last position.
         width = max(len(ids) for ids in contexts)
         input_ids = torch.tensor([[0] * (width - len(ids)) + ids for ids in contexts])
@@ -918,13 +923,11 @@ class ScoringModel:
         if draws is not None:
             draws = draws.to(self.device, non_blocking=True)
 
-        written = torch.zeros(
-            len(contexts), sampling.max_new_tokens, dtype=torch.int64, device=self.device
-        )
+        written = torch.zeros(len(contexts), steps, dtype=torch.int64, device=self.device)
         ended = [False] * len(contexts)
         cache = None
-        steps = 0
-        for step in range(sampling.max_new_tokens):
+        done = 0
+        for step in range(steps):
             output = self.model(
                 input_ids=step_ids,
                 attention_mask=mask,
@@ -957,12 +960,12 @@ class ScoringModel:
                 next_ids = ids.gather(-1, torch.minimum(passed, last_kept))[:, 0]
             next_ids = next_ids.to(self.device)
             written[:, step] = next_ids
-            steps = step + 1
+            done = step + 1
 
             # One host copy every 32 steps: the batch ends once each row holds an
             # end-of-sequence token or a stop, the test `generate` cuts by.
-            if steps % 32 == 0:
-                for row, tokens in enumerate(written[:, :steps].tolist()):
+            if done % 32 == 0:
+                for row, tokens in enumerate(written[:, :done].tolist()):
                     if not ended[row]:
                         text = self.decode(tokens)
                         ended[row] = bool(end_ids & set(tokens)) or any(
@@ -978,9 +981,11 @@ class ScoringModel:
                 raise TypeError(f"{self.name} returns no key-value cache to decode with")
             step_ids = next_ids[:, None]
             mask = torch.cat([mask, mask.new_ones(len(contexts), 1)], dim=-1)
-            positions = positions[:, -1:] + 1
+            # A row past its cap writes tokens `generate` drops; held at the last position the
+            # model has, they stay valid for a model with learned positions.
+            positions = (positions[:, -1:] + 1).clamp(max=self.max_length - 1)
 
-        return written[:, :steps].tolist()
+        return written[:, :done].tolist()
 
     def encode_requests(self, requests: Sequence[Request]) -> list[Encoded]:
         """
