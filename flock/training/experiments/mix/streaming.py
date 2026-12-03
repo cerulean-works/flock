@@ -92,14 +92,24 @@ class MixStream:
     ) -> tuple[np.ndarray, np.ndarray]:
         """One stream's part of every fragment of a source in one pass, in stored fragment order: the first row it reads in each fragment and how many.
 
-        Each fragment is cut into `streams` stretches and every stream reads one, so a stream sees every fragment of the source. Stretch `(stream + offset + pass + k) % streams` of fragment `k` is this stream's, where `offset` counts the passes of earlier sources: the stretches one row longer than others rotate over streams, fragments and passes.
+        Each fragment is cut into `streams` stretches in stream order and every stream reads one, so a stream sees every fragment of the source. A fragment's rows past a multiple of `streams` lengthen the stretches of streams in turn, continuing over fragments, passes and earlier sources, so stream totals differ by at most one row whatever the fragment sizes.
         """
         source = self.sources[index]
-        offset = sum(earlier.passes for earlier in self.sources[:index])
         rows = source.fragment_rows
-        slots = (stream + offset + pass_ + np.arange(len(rows))) % streams
-        firsts = slots * rows // streams
-        return firsts, (slots + 1) * rows // streams - firsts
+        extra = rows % streams
+        # Rows past a multiple of `streams` before this pass's fragment `k`, over all streams.
+        offset = sum(
+            earlier.passes * int((earlier.fragment_rows % streams).sum())
+            for earlier in self.sources[:index]
+        )
+        turn = (offset + pass_ * int(extra.sum()) + np.cumsum(extra) - extra) % streams
+        # Fragment `k` lengthens streams `turn` to `turn + extra - 1` (mod `streams`); count
+        # those before `stream` to find where its stretch starts.
+        before = np.clip(np.minimum(stream, turn + extra) - turn, 0, None) + np.clip(
+            np.minimum(stream, turn + extra - streams), 0, None
+        )
+        firsts = stream * (rows // streams) + before
+        return firsts, rows // streams + ((stream - turn) % streams < extra)
 
     def lane_rows(self, stream: int, streams: int) -> list[list[int]]:
         """Rows one stream reads from each lane of each source: its part of every pass, cut into `fragment_lanes` stretches read side by side."""

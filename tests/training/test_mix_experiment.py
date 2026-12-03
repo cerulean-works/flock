@@ -315,6 +315,24 @@ def test_remainders_rotate_over_sources_too(
     assert sorted(rows) == ["s0", "s1", "s2", "s3"]
 
 
+def test_remainders_balance_streams_whatever_the_fragment_sizes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uri = write(tmp_path / "text", [f"{row:02d}" for row in range(30)], rows_per_file=3)
+    # Fragments of one and two rows in turn, which a rotation by fragment index would give
+    # all to one stream.
+    gone = [f"'{3 * k + j:02d}'" for k in range(10) for j in range(2 - k % 2)]
+    lance.dataset(uri).delete(f"text IN ({', '.join(gone)})")
+    mix = open_stream(
+        MixStreamConfig(
+            sources=(MixSource(dataset=DatasetConfig(uri=uri, version=2)),), column="body"
+        )
+    )
+    assert sorted(sum(map(sum, mix.lane_rows(stream, 2))) for stream in (0, 1)) == [7, 8]
+    rows = [text for batch in rank_batches(mix, monkeypatch, workers=2) for text in batch]
+    assert len(rows) == 14 and len(set(rows)) == 14
+
+
 def test_lanes_feed_a_block_from_several_fragments_each_read_in_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -513,12 +531,10 @@ def test_stream_trainer_resumes_mid_stream_and_keeps_its_loader_settings(
     trainer.mix = MixStream(replace(mix.config, fragment_lanes=2), mix.sources)
     with pytest.raises(ValueError, match="lanes"):
         load()
-    # A checkpoint from before lanes resumes as one lane, which reads the same rows.
+    # A checkpoint from before lanes split the streams otherwise, so it is refused.
     state = trainer.state_dict()
     del state["config"]["stream_fragment_lanes"]
     trainer.mix = MixStream(replace(mix.config, fragment_lanes=1), mix.sources)
-    trainer.validate_state_dict(state)
-    trainer.mix = mix
     with pytest.raises(ValueError, match="lanes"):
         trainer.validate_state_dict(state)
 
