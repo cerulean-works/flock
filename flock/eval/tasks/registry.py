@@ -6,6 +6,7 @@ from flock.eval.tasks.belebele import BELEBELE_ZHO_HANT
 from flock.eval.tasks.drcd import DRCD_BPB
 from flock.eval.tasks.fineweb import FINEWEB
 from flock.eval.tasks.fineweb_edu import FINEWEB_EDU
+from flock.eval.tasks.genqa import GENQA
 from flock.eval.tasks.gsm8k import GSM8K, GSM8K_BPB
 from flock.eval.tasks.paloma import PALOMA
 from flock.eval.tasks.suite import Suite, Task, by_name
@@ -32,6 +33,7 @@ SUITES: dict[str, Suite] = by_name(
         *FINEWEB.suites,
         *TW_TEXT.suites,
         *TW_TEXT_V1.suites,
+        GENQA,
     )
 )
 
@@ -47,6 +49,7 @@ TASKS: dict[str, Task] = by_name(
         DRCD_BPB,
         GSM8K_BPB,
         GSM8K,
+        *GENQA.tasks,
         BELEBELE_ZHO_HANT,
         *CEVAL_ALL.tasks,
         *CMMLU_ALL.tasks,
