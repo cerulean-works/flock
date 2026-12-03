@@ -122,6 +122,8 @@ class StreamTrainer(Trainer):
             saved = state.config
         else:
             saved = state.get("config", {}) if state else {}
+        # Checkpoints from before lanes read one lane, which their key's absence means.
+        saved = {"stream_fragment_lanes": 1} | dict(saved)
         if {key: saved.get(key) for key in self.stream_contract} != self.stream_contract:
             raise ValueError(
                 "Checkpoint's streamed recipe, loader workers, block rows or lanes changed"

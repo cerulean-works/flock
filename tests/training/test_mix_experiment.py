@@ -3,6 +3,7 @@ from __future__ import annotations
 import pickle
 from collections import Counter
 from dataclasses import replace
+from itertools import pairwise
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -252,7 +253,6 @@ def test_blocks_hold_each_sources_share_and_sources_end_together(
             ),
             column="body",
             block_rows=10,
-            fragment_lanes=1,  # With lanes a source's share is exact to within the lanes.
         )
     )
     rows = [batch[0] for batch in rank_batches(mix, monkeypatch)]
@@ -339,11 +339,16 @@ def test_lanes_feed_a_block_from_several_fragments_each_read_in_order(
     assert (
         min(len({row // 10 for row in four[start : start + 8]}) for start in range(0, 320, 8)) == 4
     )
-    # Each lane still reads its stretch front to back: per pass, every fragment's rows rise.
+    # Each lane reads its stretch front to back: within a pass, a fragment's rows in one
+    # block all come before its rows in any later block (the order inside a block is shuffled).
     for read in (four[:160], four[160:]):
+        blocks = [read[start : start + 8] for start in range(0, 160, 8)]
         for fragment in range(16):
-            seen = [row for row in read if row // 10 == fragment]
-            assert sorted(seen) == list(range(fragment * 10, fragment * 10 + 10))
+            seen = [[r for r in block if r // 10 == fragment] for block in blocks]
+            seen = [rows for rows in seen if rows]
+            rows = sorted(row for block in seen for row in block)
+            assert rows == list(range(fragment * 10, fragment * 10 + 10))
+            assert all(max(a) < min(b) for a, b in pairwise(seen))
 
 
 def test_seed_fixes_the_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -488,6 +493,14 @@ def test_stream_trainer_resumes_mid_stream_and_keeps_its_loader_settings(
     trainer.mix = MixStream(replace(mix.config, fragment_lanes=2), mix.sources)
     with pytest.raises(ValueError, match="lanes"):
         load()
+    # A checkpoint from before lanes resumes as one lane, which reads the same rows.
+    state = trainer.state_dict()
+    del state["config"]["stream_fragment_lanes"]
+    trainer.mix = MixStream(replace(mix.config, fragment_lanes=1), mix.sources)
+    trainer.validate_state_dict(state)
+    trainer.mix = mix
+    with pytest.raises(ValueError, match="lanes"):
+        trainer.validate_state_dict(state)
 
 
 def test_stream_trainer_trains_every_planned_step(

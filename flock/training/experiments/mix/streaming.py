@@ -166,7 +166,7 @@ class MixStream:
 class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
     """Yield one rank's batches of a [`MixStream`], each a list of rows.
 
-    Rank `r` with `W` workers owns streams `r * W` to `r * W + W - 1`. Its batch `k` is batch `k // W` of stream `r * W + k % W`. A `DataLoader` with `batch_size=None` takes items from its workers in turn, from worker 0, so after skipping `skip` batches worker `w` reads stream `r * W + (w + skip) % W`. A stream reads its slice of every pass of every source, in pass order, cut into `fragment_lanes` stretches (lanes) read side by side. A pass visits the source's fragments in an order seeded by `(seed, source, pass)` and reads each fragment front to back. The stream cuts its rows into blocks of about `block_rows`. A block holds each lane's share of the stream in proportion to the rows that lane has in it, so every source ends with the stream, and its rows are shuffled with a generator seeded by `(seed, stream, block)`. A thread reads the next block while the current one is served. A resume rereads the block it stopped in.
+    Rank `r` with `W` workers owns streams `r * W` to `r * W + W - 1`. Its batch `k` is batch `k // W` of stream `r * W + k % W`. A `DataLoader` with `batch_size=None` takes items from its workers in turn, from worker 0, so after skipping `skip` batches worker `w` reads stream `r * W + (w + skip) % W`. A stream reads its slice of every pass of every source, in pass order, cut into `fragment_lanes` stretches (lanes) read side by side. A pass visits the source's fragments in an order seeded by `(seed, source, pass)` and reads each fragment front to back. The stream cuts its rows into blocks of about `block_rows`. A block holds each source's share of the stream in proportion to the rows that source has in it, taken from its lanes in turn, so every source ends with the stream, and its rows are shuffled with a generator seeded by `(seed, stream, block)`. A thread reads the next block while the current one is served. A resume rereads the block it stopped in.
     """
 
     def __init__(
@@ -217,18 +217,34 @@ class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
         handles = [lance.dataset(s.uri, version=s.version) for s in self.mix.sources]
         lanes = self.mix.config.fragment_lanes
         # One reader per lane of each source, in source order.
-        lane_rows = [rows for source in self.mix.lane_rows(stream, streams) for rows in source]
-        total = sum(lane_rows)
+        lane_rows = self.mix.lane_rows(stream, streams)
+        source_rows = [sum(rows) for rows in lane_rows]
+        total = sum(source_rows)
         block_rows = self.mix.config.block_rows
 
-        # Block j holds rows [ends[j - 1], ends[j]) of each lane's sequence: an exact share
-        # of the stream's first min((j + 1) * block_rows, total) rows, so a source's rows in
-        # a block are within `lanes` rows of its share.
+        # Block j holds rows [ends[j - 1], ends[j]) of each lane's sequence. A source first
+        # gets an exact share of the stream's first min((j + 1) * block_rows, total) rows;
+        # its lanes then take that count in turn, skipping lanes already read to the end,
+        # so the lanes advance together and every count only grows with j.
         def ends(block: int) -> list[int]:
             if block < 0:
-                return [0] * len(lane_rows)
+                return [0] * (lanes * len(source_rows))
             covered = min((block + 1) * block_rows, total)
-            return [rows * covered // total for rows in lane_rows]
+            out = []
+            for rows, count in zip(lane_rows, (r * covered // total for r in source_rows)):
+                # The deepest level every lane reaches: count spread evenly, capped by length.
+                level = (
+                    bisect_right(
+                        range(max(rows) + 1), count, key=lambda t: sum(min(r, t) for r in rows)
+                    )
+                    - 1
+                )
+                extra = count - sum(min(r, level) for r in rows)
+                for r in rows:
+                    longer = r > level
+                    out.append(min(r, level) + int(longer and extra > 0))
+                    extra -= int(longer)
+            return out
 
         start_row = first * self.batch_size
         # Blocks end in increasing order, so the first one ending past `start_row` is found
