@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
     from flock.eval.metrics import ChoiceScores
     from flock.eval.requests import Scores
-    from flock.eval.tasks.base import MCRequests
+    from flock.eval.tasks.base import MCDoc, MCRequests
     from flock.eval.tasks.perplexity import TextDoc
 
 # The layouts `WrittenResults.read` accepts. The Flock app's dashboard reads the same ones, and a
@@ -376,24 +376,30 @@ def prediction_rows(
         for name, per_doc in values.items():
             row[name] = per_doc[i][: len(doc.choices)]
 
-        if doc.source is not None:
-            row["split"] = doc.source.split
-            row["source_index"] = doc.source.index
-            if doc.source.native_id is not None:
-                row["native_id"] = doc.source.native_id
-            if doc.source.subject is not None:
-                row["subject"] = doc.source.subject
-            if doc.source.meta:
-                row["meta"] = doc.source.meta
-            row["doc_hash"] = doc.source.doc_hash
-        # lm-evaluation-harness's `prompt_hash`: the sha256 of its first request's context, few-shot
-        # examples included (`lm_eval/evaluator.py`, v0.4.3). A doc's requests are consecutive.
-        context = requests.requests[first_request].context
-        row["prompt_hash"] = hashlib.sha256(context.encode()).hexdigest()
+        # A doc's requests are consecutive: its first one holds the context it was shown.
+        row.update(_source_fields(doc, requests.requests[first_request].context))
         first_request += len(doc.choices)
         rows.append(row)
 
     return rows
+
+
+def _source_fields(doc: MCDoc, context: str) -> dict[str, Any]:
+    """A prediction row's last fields: where `doc` comes from in its dataset, if it was loaded, then lm-evaluation-harness's `prompt_hash`, the sha256 of the doc's first request's `context`, few-shot examples included (`lm_eval/evaluator.py`, v0.4.3)."""
+    fields: dict[str, Any] = {}
+    if doc.source is not None:
+        fields["split"] = doc.source.split
+        fields["source_index"] = doc.source.index
+        if doc.source.native_id is not None:
+            fields["native_id"] = doc.source.native_id
+        if doc.source.subject is not None:
+            fields["subject"] = doc.source.subject
+        if doc.source.meta:
+            fields["meta"] = doc.source.meta
+        fields["doc_hash"] = doc.source.doc_hash
+    fields["prompt_hash"] = hashlib.sha256(context.encode()).hexdigest()
+
+    return fields
 
 
 def perplexity_prediction_rows(
