@@ -1,4 +1,6 @@
 import dataclasses
+import signal
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -8,11 +10,20 @@ from flock.eval.run import EvalConfig, evaluate, score_prepared, score_suites
 from flock.eval.tasks import SUITES, TASKS, GenerativeTask, Suite
 from flock.eval.tasks.bbh import BBH_TASKS, bbh_doc, bbh_grade
 from flock.eval.tasks.deepmind_math import deepmind_math_doc, deepmind_math_grade
+from flock.eval.tasks.generative import time_limit
 from flock.eval.tasks.lbpp import lbpp_doc
 from flock.eval.tasks.mmlu_pro import MMLU_PRO_TASKS, mmlu_pro_doc
 from flock.eval.tasks.shots.bbh import BBH_SHOTS
 from tests.eval import toy
 from tests.eval.toy import TASK, task_result
+
+
+def test_a_grader_time_limit_raises_and_gives_the_alarm_back() -> None:
+    previous = signal.getsignal(signal.SIGALRM)
+    with pytest.raises(TimeoutError), time_limit(1):
+        time.sleep(3)
+    assert signal.getsignal(signal.SIGALRM) is previous
+    assert signal.alarm(0) == 0
 
 
 def test_a_program_passes_only_by_running_its_tests_to_the_end() -> None:

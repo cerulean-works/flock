@@ -158,7 +158,9 @@ def generations_of(
     scorer: ScoringModel, rows: list[list[int]], sampling: Sampling
 ) -> list[Generation]:
     """`generate` on contexts of one token each, with `_decode` writing `rows` instead of the model."""
-    scorer._decode = lambda contexts, sampling, steps, draws, end_ids: rows  # ty: ignore[invalid-assignment]
+    scorer._decode = (  # ty: ignore[invalid-assignment]
+        lambda contexts, sampling, steps, draws, end_ids: rows
+    )
     return scorer.generate([[5]] * len(rows), sampling)
 
 

@@ -4,12 +4,11 @@ import ast
 import math
 import random
 import re
-import signal
 from typing import Any
 
 from flock.eval.requests import Sampling
 from flock.eval.tasks.base import Choice, Dataset, Fewshot, MCDoc
-from flock.eval.tasks.generative import GenerativeTask, Grade
+from flock.eval.tasks.generative import GenerativeTask, Grade, time_limit
 from flock.eval.tasks.shots.deepmind_math import DEEPMIND_MATH_SHOTS
 from flock.eval.tasks.suite import Suite
 
@@ -112,37 +111,31 @@ def equal_by_sympy(answer: str, prediction: str) -> bool:
     if digits > 1_000_000:
         return False
 
-    def give_up(signum: int, frame: object) -> None:
-        raise TimeoutError
-
     # Imported here: only DeepMind Mathematics and Minerva grading need sympy.
     import sympy
 
-    previous = signal.signal(signal.SIGALRM, give_up)
-    signal.alarm(5)
     try:
-        expected, given = sympy.parse_expr(answer), sympy.parse_expr(prediction)
-        if not isinstance(expected, sympy.Expr) or not isinstance(given, sympy.Expr):
-            return bool(expected == given)
-        if expected.free_symbols != given.free_symbols:
-            return False
-        # OLMES draws the point from numpy's unseeded generator; ours is seeded, so a grade
-        # repeats. Then numpy's `allclose` tolerances, which a NaN fails.
-        point = random.Random(0)
-        expected_at, given_at = expected, given
-        for symbol in expected.free_symbols:
-            value = sympy.Float(point.random())
-            expected_at, given_at = expected_at.subs(symbol, value), given_at.subs(symbol, value)
-        a, b = float(expected_at), float(given_at)
-        if not abs(a - b) <= 1e-8 + 1e-5 * abs(b):
-            return False
-        return bool(expected.equals(given))
+        with time_limit(5):
+            expected, given = sympy.parse_expr(answer), sympy.parse_expr(prediction)
+            if not isinstance(expected, sympy.Expr) or not isinstance(given, sympy.Expr):
+                return bool(expected == given)
+            if expected.free_symbols != given.free_symbols:
+                return False
+            # OLMES draws the point from numpy's unseeded generator; ours is seeded, so a grade
+            # repeats. Then numpy's `allclose` tolerances, which a NaN fails.
+            point = random.Random(0)
+            expected_at, given_at = expected, given
+            for symbol in expected.free_symbols:
+                value = sympy.Float(point.random())
+                expected_at = expected_at.subs(symbol, value)
+                given_at = given_at.subs(symbol, value)
+            expected_value, given_value = float(expected_at), float(given_at)
+            if not abs(expected_value - given_value) <= 1e-8 + 1e-5 * abs(given_value):
+                return False
+            return bool(expected.equals(given))
     # Anything else sympy raises on a model's answer is a wrong answer, as there.
     except Exception:  # noqa: BLE001
         return False
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, previous)
 
 
 def deepmind_math_grade(text: str, references: tuple[str, ...]) -> Grade:

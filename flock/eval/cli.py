@@ -109,7 +109,10 @@ def main() -> None:
 @click.option(
     "--run-code",
     is_flag=True,
-    help="Score tasks that run the model's programs, such as lbpp. Not sandboxed: use a node you can risk.",
+    help=(
+        "Score tasks that run the model's programs, such as lbpp. "
+        "Not sandboxed: use a node you can risk."
+    ),
 )
 @click.option(
     "--no-tokens",

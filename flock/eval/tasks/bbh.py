@@ -54,6 +54,7 @@ ANSWER_PHRASINGS = (
     r"(?i)answer:\s*($ANS$)",
     r"(?i)\b($ANS$)\)?\s+is\s+correct",
     r"(?i)\(($ANS$)\)",
+    # Repeated, as in OLMES.
     r"(?i)\b($ANS$)\b",
     r"(?i)\b($ANS$)\b",
     r"(?i).*\b($ANS$)\b",

@@ -1,12 +1,11 @@
 """Minerva MATH (Hendrycks et al. 2021, 2103.03874; Lewkowycz et al. 2022, 2206.14858): competition math problems in 7 subjects, scored on the gold solution or on solutions the model writes."""
 
 import re
-import signal
 from typing import Any
 
 from flock.eval.requests import Sampling
 from flock.eval.tasks.base import Choice, Dataset, Fewshot, GoldOnlyTask, MCDoc, RowFields
-from flock.eval.tasks.generative import GenerativeTask, Grade
+from flock.eval.tasks.generative import GenerativeTask, Grade, time_limit
 from flock.eval.tasks.shots.minerva_math import MINERVA_MATH_SHOTS
 from flock.eval.tasks.suite import Suite
 
@@ -169,27 +168,19 @@ def normalize_final_answer(answer: str) -> str:
 
 def equal_by_sympy(a: str, b: str) -> bool:
     """Whether two normalized answers parse as LaTeX to expressions whose difference sympy simplifies to 0, as lm-evaluation-harness's Minerva `is_equiv` decides: within 5 seconds, and `False` if either doesn't parse or anything fails."""
-
-    def give_up(signum: int, frame: object) -> None:
-        raise TimeoutError
-
     # Imported here: only Minerva grading needs sympy's LaTeX parser and its ANTLR runtime.
     import sympy
     from sympy.parsing.latex import parse_latex
 
-    previous = signal.signal(signal.SIGALRM, give_up)
-    signal.alarm(5)
     try:
-        return sympy.simplify(parse_latex(a) - parse_latex(b)) == 0
+        with time_limit(5):
+            return sympy.simplify(parse_latex(a) - parse_latex(b)) == 0
     # A missing or wrong ANTLR runtime would otherwise grade every answer wrong.
     except ImportError:
         raise
     # Anything else sympy raises on a model's answer is a wrong answer, as there.
     except Exception:  # noqa: BLE001
         return False
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, previous)
 
 
 def equal_as_strings(a: str, b: str) -> bool:

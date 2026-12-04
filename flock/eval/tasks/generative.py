@@ -1,7 +1,9 @@
+import contextlib
 import dataclasses
 import hashlib
 import json
-from collections.abc import Callable, Sequence
+import signal
+from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass
 
 from flock.eval.requests import Request, Sampling
@@ -22,6 +24,22 @@ class Grade:
 
     answer: str
     score: float
+
+
+@contextlib.contextmanager
+def time_limit(seconds: int) -> Generator[None]:
+    """Raise `TimeoutError` inside the block once `seconds` have passed, then restore the caller's alarm handler. Main thread only, as `signal.alarm` is."""
+
+    def give_up(signum: int, frame: object) -> None:
+        raise TimeoutError
+
+    previous = signal.signal(signal.SIGALRM, give_up)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 @dataclass(frozen=True, slots=True)
