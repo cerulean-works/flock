@@ -1,0 +1,217 @@
+import hashlib
+import json
+import math
+import statistics
+from pathlib import Path
+
+import numpy as np
+
+from flock.training.experiments.compare.config import CompareConfig
+from flock.training.experiments.compare.plan import Plan
+
+
+def score_of(result: dict, metric: str) -> float:
+    """A metric of a `results.json`: a suite's score, or a task's bits per byte."""
+    for suite in result["suites"]:
+        if suite["suite"] == metric:
+            return suite["score"]
+    for task in result["tasks"]:
+        if task["task"] == metric:
+            return task["metrics"]["bits_per_byte"]
+    raise KeyError(f"no suite or task {metric} in the results")
+
+
+def verdict(difference: float, floor: float | None) -> str:
+    """The beat rule on a difference in bits per byte, positive when the arm is better."""
+    if floor is None:
+        return "no floor measured"
+    return "better" if difference > floor else "worse" if difference < -floor else "tie"
+
+
+def readout(config: CompareConfig) -> list[dict]:
+    """Append one row per scored arm and size to the results table, with its verdicts against the base.
+
+    An arm counts once all its seeds are scored. Each results file must score the run's own export: the results name the export at its contract, and the export's weights hash to it. Scores are bits per byte (lower is better); a difference is the base's mean minus the arm's, so positive is better. The beat rule (`2 x SD x sqrt(1/kA + 1/kB)`) uses the size's pooled SDs; where the two groups' own SDs differ more than sixfold the verdict with the larger one is stated beside. Rows already in the table (same comparison, arm, size and config) are not written twice.
+
+    Raises:
+        `ValueError`: If a results file does not score its run's export, or the runs were scored by different flock commits.
+    """
+    plan = Plan.load(config)
+    workdir = Path(config.workdir)
+    table = Path(config.results)
+    written = set()
+    if table.exists():
+        for line in table.read_text().splitlines():
+            row = json.loads(line)
+            written.add((row["comparison"], row["arm"], row["size"], row["config_sha256"]))
+
+    groups, provenance, commits = {}, {}, set()
+    for arm in plan.arms:
+        size = config.sizes[arm.size]
+        runs = [config.run_name(arm.arm, arm.size, seed) for seed in size.seeds]
+        paths = [workdir / "runs" / "eval" / run / "results.json" for run in runs]
+        if not all(path.exists() for path in paths):
+            continue
+        per_seed, train_commits = {}, set()
+        for run, path in zip(runs, paths, strict=True):
+            raw = path.read_bytes()
+            result = json.loads(raw)
+            export = workdir / "runs" / run / f"export-{size.updates:06d}"
+            card = json.loads((export / "experiment.json").read_text())
+            with open(export / "model.safetensors", "rb") as handle:
+                weights = hashlib.file_digest(handle, "sha256").hexdigest()
+            if weights != card["contract"] or result["provenance"]["model"] != (
+                f"{export}@{card['contract'][:40]}"
+            ):
+                raise ValueError(f"{path} does not score {run}'s export")
+            commits.add(result["provenance"]["flock_commit"])
+            train_commits.add(card["source"]["flock"].get("flock_commit"))
+            metrics = [*config.metrics]
+            metrics += [t["task"] for t in result["tasks"] if t["task"].startswith("tw_text:")]
+            per_seed[run] = {metric: score_of(result, metric) for metric in metrics}
+            provenance[run] = {
+                "results": str(path),
+                "results_sha256": hashlib.sha256(raw).hexdigest(),
+            }
+        groups[arm.arm, arm.size] = (per_seed, sorted(map(str, train_commits)))
+    if len(commits) > 1:
+        raise ValueError(f"runs were scored by several flock commits: {sorted(commits)}")
+
+    rows = []
+    for (arm_name, size_name), (per_seed, train_commits) in groups.items():
+        if (config.name, arm_name, size_name, config.digest) in written:
+            continue
+        size, arm = config.sizes[size_name], plan.arm(arm_name, size_name)
+        metrics = next(iter(per_seed.values())).keys()
+        mean = {m: statistics.fmean(s[m] for s in per_seed.values()) for m in metrics}
+        sd = {
+            m: statistics.stdev(s[m] for s in per_seed.values()) if len(per_seed) > 1 else None
+            for m in metrics
+        }
+        scores = {
+            m: {"mean": mean[m], "sd": sd[m], "per_seed": {r: s[m] for r, s in per_seed.items()}}
+            for m in metrics
+        }
+        against = None
+        if (
+            config.base is not None
+            and config.base != arm_name
+            and (config.base, size_name) in groups
+        ):
+            base_seeds = groups[config.base, size_name][0]
+            pooled = (
+                {
+                    m: f["pooled_sd"]
+                    for m, f in json.loads(Path(size.floors).read_text())["floors"].items()
+                }
+                if size.floors is not None
+                else {}
+            )
+            k = math.sqrt(1 / len(per_seed) + 1 / len(base_seeds))
+            against = {}
+            for m in metrics:
+                base_values = [s[m] for s in base_seeds.values()]
+                difference = statistics.fmean(base_values) - mean[m]
+                floor = 2 * pooled[m] * k if m in pooled else None
+                entry = {
+                    "difference": difference,
+                    "floors": difference / floor if floor else None,
+                    "verdict": verdict(difference, floor),
+                }
+                # Both groups' own SDs, when each has two or more seeds.
+                base_sd = statistics.stdev(base_values) if len(base_values) > 1 else None
+                own = [v for v in (sd[m], base_sd) if v is not None]
+                if floor is not None and len(own) == 2 and 0 < min(own) < max(own) / 6:
+                    larger = 2 * max(own) * k
+                    entry["with_larger_sd"] = {
+                        "floor": larger,
+                        "verdict": verdict(difference, larger),
+                    }
+                against[m] = entry
+        rows.append(
+            {
+                "comparison": config.name,
+                "arm": arm_name,
+                "size": size_name,
+                "seeds": list(size.seeds),
+                "config_sha256": config.digest,
+                "pipeline": "streamed",
+                "recipe": {
+                    s: {"rows": c.rows, "passes": c.passes, "picked_sha256": c.picked_sha256}
+                    for s, c in arm.cells.items()
+                },
+                "shares": arm.shares,
+                "targets": arm.targets,
+                "train_flock": train_commits,
+                "score_flock": sorted(commits),
+                "scores": scores,
+                "base": config.base,
+                "against_base": against,
+                "floors_source": size.floors,
+                "h200h_planned": len(size.seeds) * size.h200_hours_per_run,
+                "provenance": {run: provenance[run] for run in per_seed},
+            }
+        )
+    table.parent.mkdir(parents=True, exist_ok=True)
+    with open(table, "a") as handle:
+        for row in rows:
+            handle.write(json.dumps(row) + "\n")
+    return rows
+
+
+def ranked(results: Path, metric: str, size: str | None = None) -> list[tuple[float, dict]]:
+    """Every row of the table holding `metric` (at `size`, if given), best (lowest bits per byte) first."""
+    rows = [json.loads(line) for line in results.read_text().splitlines()]
+    scored = [
+        (row["scores"][metric]["mean"], row)
+        for row in rows
+        if metric in row["scores"] and (size is None or row["size"] == size)
+    ]
+    return sorted(scored, key=lambda pair: pair[0])
+
+
+def fit(results: Path, size: str, targets: int, metric: str, minimum: int) -> dict:
+    """Fit `y = c + exp(A . p)` (Olmix's log-linear mixing law, as 343 ran it) to every row at one size and length, and score it by leave-one-out.
+
+    Points are the table's rows at `size` and `targets`, each its seeds' mean; shares cover the union of their sources (absent is zero). `c` is chosen on a grid in [0, min y), each a least-squares fit of `log(y - c)`. Leave-one-out gives the Spearman correlation and RMSE of the held-out predictions.
+
+    Raises:
+        `ValueError`: With fewer than `minimum` points.
+    """
+    rows = [json.loads(line) for line in results.read_text().splitlines()]
+    points = [
+        r for r in rows if r["size"] == size and r["targets"] == targets and metric in r["scores"]
+    ]
+    if len(points) < minimum:
+        raise ValueError(f"{len(points)} points for {metric} at {size}; the fit needs {minimum}")
+    sources = sorted({s for r in points for s in r["shares"]})
+    shares = np.array([[r["shares"].get(s, 0.0) for s in sources] for r in points])
+    y = np.array([r["scores"][metric]["mean"] for r in points])
+
+    def solve(p: np.ndarray, v: np.ndarray) -> tuple[float, np.ndarray]:
+        best = (math.inf, 0.0, np.zeros(p.shape[1]))
+        for c in np.min(v) * np.linspace(0, 0.999, 200):
+            a, *_ = np.linalg.lstsq(p, np.log(v - c), rcond=None)
+            error = float(np.sum((c + np.exp(p @ a) - v) ** 2))
+            if error < best[0]:
+                best = (error, float(c), a)
+        return best[1], best[2]
+
+    held = []
+    for i in range(len(points)):
+        keep = np.arange(len(points)) != i
+        c, a = solve(shares[keep], y[keep])
+        held.append(c + math.exp(shares[i] @ a))
+    # Spearman: the Pearson correlation of the ranks (no ties expected in real scores).
+    ranks = [np.argsort(np.argsort(v)).astype(float) for v in (np.array(held), y)]
+    c, a = solve(shares, y)
+    return {
+        "metric": metric,
+        "size": size,
+        "targets": targets,
+        "points": len(points),
+        "c": float(c),
+        "A": dict(zip(sources, a.tolist(), strict=True)),
+        "loo_spearman": float(np.corrcoef(ranks[0], ranks[1])[0, 1]),
+        "loo_rmse": float(np.sqrt(np.mean((np.array(held) - y) ** 2))),
+    }
