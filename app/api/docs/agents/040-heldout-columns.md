@@ -44,5 +44,8 @@ The snapshot marks a held-out column with `"heldout": true`: a held-out suite's 
 ## 4. How it was actually built
 
 - `heldout` walks members with a set of names already opened, as an uploaded config may nest suites in a loop.
-- The leaderboard gathers members from every row, so a held-out task named only by the headline (`bbh_x/acc_raw`) is flagged and left out of the mean too.
+- Each run's own members are walked and the results unioned, never members merged across runs, so a suite one run lists under a held-out suite and another doesn't hides nothing of the other's. Held-out suites are also named from member keys (`flock eval log` writes members for an unscored suite too), from the headline and, in the snapshot, from the project's column keys.
+- A held-out task named only by the headline (`bbh_x/acc_raw`) is flagged and left out of the mean too.
+- The snapshot reads members only when a held-out suite is named in the project's columns, so a project without one does no extra read.
+- A training run can't log held-out scores (the Trainer refuses held-out validation tasks), so the in-loop `eval/` keys are not matched.
 - Tests: a board with held-out scores answers the same columns, `mean_over` and mean ranks as the same board without them, flags the suite and still ranks it; a headline naming a held-out suite and task shows them and counts neither. A snapshot test checks the marks in every layout, including one that doesn't send the members. Web unit tests cover the column settings: hidden by default, shown and remembered, hidden again, Show all.
