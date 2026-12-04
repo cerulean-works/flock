@@ -47,11 +47,13 @@ async def get_leaderboard(org: OrgDep, store: StoreDep) -> Response:
 
     ``columns`` are the headline columns in order, or with none set the top suites (D211),
     each with its scale and the hash its ranks are under; ``suites`` holds every scored
-    suite's column, ``children`` the member suites it opens to. ``rows`` hold one model each,
-    best mean rank first: ``source`` ``eval`` or ``training`` (in-loop evals at ``step``, with
-    their ``limit``, ``dtype`` and ``batch_tokens`` in ``settings``), ``verified``, every value
-    (``values``) and each column's cell (value, rank, tint and any other hash), and the model's
-    older runs (``older``), unranked. Eval runs scored on other ``settings`` than the instrument
+    suite's column, ``children`` the member suites it opens to, ``heldout`` whether it is a
+    held-out suite or a held-out task's metric, never a default column nor in a mean rank
+    (040). ``rows`` hold one model each, best mean rank first: ``source`` ``eval`` or
+    ``training`` (in-loop evals at ``step``, with their ``limit``, ``dtype`` and
+    ``batch_tokens`` in ``settings``), ``verified``, every value (``values``) and each column's
+    cell (value, rank, tint and any other hash), and the model's older runs (``older``),
+    unranked. Eval runs scored on other ``settings`` than the instrument
     are in ``other_settings``, unranked (D212); in-loop rows are always ranked (E11)."""
     board = Leaderboard(store)
     return JSONResponse(leaderboard(await board.scored(org), await board.headline(org)))
