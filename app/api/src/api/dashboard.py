@@ -450,10 +450,16 @@ class Snapshot:
                 # Curves are sampled in SQL. Only the mapping axes need full arrays for knots.
                 logged_wanted = ["_step", *axes] if axes else []
                 system_wanted = list(History.TIME_KEYS) if system_axes else []
-            hists = await store.histories(read_runs, logged_wanted) if history else nothing
+            hists = (
+                await store.histories(read_runs, logged_wanted, x_range=x_range)
+                if history
+                else nothing
+            )
             if send_system:
                 syss: list[History | None] = list(
-                    await store.histories(read_runs, system_wanted, "system")
+                    await store.histories(
+                        read_runs, system_wanted, "system", x_range=x_range, axis="_runtime"
+                    )
                 )
             else:
                 syss = nothing

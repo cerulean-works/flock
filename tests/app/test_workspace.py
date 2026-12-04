@@ -43,11 +43,11 @@ def test_snapshot_with_chunks_appended_after_run_selection(
             writer.close()
 
     async def histories_after_append(
-        runs: Sequence[Run], keys: list[str] | None = None, stream: str = "history"
+        runs: Sequence[Run], keys: list[str] | None = None, stream: str = "history", **options: Any
     ) -> list[History]:
         assert runs[0].history_line_count == 1
         await asyncio.to_thread(append)
-        return await histories(runs, keys, stream)
+        return await histories(runs, keys, stream, **options)
 
     monkeypatch.setattr(flock.store, "histories", histories_after_append)
     snap = api.workspace()
@@ -209,10 +209,10 @@ def record_histories(flock: FlockServer, monkeypatch: pytest.MonkeyPatch) -> lis
     histories = flock.store.histories
 
     async def recorded(
-        runs: Sequence[Run], keys: list[str] | None = None, stream: str = "history"
+        runs: Sequence[Run], keys: list[str] | None = None, stream: str = "history", **options: Any
     ) -> list[History]:
         read.extend(run.name for run in runs)
-        return await histories(runs, keys, stream)
+        return await histories(runs, keys, stream, **options)
 
     monkeypatch.setattr(flock.store, "histories", recorded)
     return read
@@ -561,9 +561,9 @@ def test_stream_replays_missed_points_then_streams_new_ones(
     histories = flock.store.histories
 
     async def histories_with_overlap(
-        runs: Sequence[Run], keys: list[str] | None = None, stream: str = "history"
+        runs: Sequence[Run], keys: list[str] | None = None, stream: str = "history", **options: Any
     ) -> list[History]:
-        result = await histories(runs, keys, stream)
+        result = await histories(runs, keys, stream, **options)
         # Deliver the write while subscribed but before its replay is sent. This
         # overlap is part of the SSE contract; slower CI scheduling exposed it.
         run = runs[0]

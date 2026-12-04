@@ -47,6 +47,7 @@ def test_compose_configuration(compose: str, configured: bool) -> None:
             FLOCK_VERSION="test-release",
             FLOCK_POOL_SIZE="8",
             FLOCK_GRAVATAR="false",
+            FLOCK_TIMESCALE_MERGE_REFRESH="true",
             POSTGRES_PASSWORD="test-database-password",
         )
     result = subprocess.run(
@@ -80,6 +81,7 @@ def test_compose_configuration(compose: str, configured: bool) -> None:
     }
     assert settings.pool_size == (8 if configured else Settings.pool_size)
     assert settings.gravatar is (not configured)
+    assert settings.timescale_merge_refresh is configured
     password = "test-database-password" if configured else "flock"
     assert services["postgres"]["environment"]["POSTGRES_PASSWORD"] == password
     assert settings.database_url == f"postgresql://flock:{password}@postgres:5432/flock"

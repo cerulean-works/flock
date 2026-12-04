@@ -52,7 +52,16 @@ def rewind_and_relog(server: FlockServer, compact: bool = False) -> None:
             server.call(server.store.compact())
         server.call(server.store.flush())
 
+        if server.store.rollup_storage:
+            api.run_history("p", "r", keys="loss", x_min=10, x_max=50)
+            assert (
+                server.call(server.store.db.fetchval("SELECT stop FROM metric_zoom_axes")) == ROWS
+            )
         body = rewind(api, "r", STEP)
+        if server.store.rollup_storage:
+            assert not server.call(
+                server.store.db.fetchval("SELECT EXISTS (SELECT FROM metric_zoom_axes)")
+            )
         assert "errors" not in body, body
         rewound = body["data"]["rewindRun"]["rewoundRun"]
         # Dropped lines aren't reused: the client goes on one past the old count.
