@@ -29,14 +29,13 @@ def exported(config: CompareConfig, run: str, updates: int) -> bool:
 
 def submit(
     config: CompareConfig,
-    config_path: Path,
     retry: tuple[str, ...] = (),
     dry_run: bool = False,
     arms: tuple[str, ...] = (),
 ) -> None:
     """Submit every planned run that has no export and was never submitted, plus `retry`, packed onto 8-GPU nodes; with `arms`, only those arms' runs.
 
-    A job holds as many runs of one size as fit on 8 GPUs. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, then exits with the first failure.
+    A job holds as many runs of one size as fit on 8 GPUs. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure.
 
     Raises:
         `ValueError`: If a run to retry is not planned, an arm is not built, another submit holds the workdir, or the budget would be passed.
@@ -78,6 +77,11 @@ def submit(
         if unknown := set(arms) - {arm.arm for arm in plan.arms}:
             raise ValueError(f"not planned: {sorted(unknown)}")
 
+        # Jobs read a copy of the config named by its digest: a queued job cannot pick up a file
+        # edited or reused for another comparison after submission.
+        snapshot = workdir / "jobs" / f"config-{config.digest[:16]}.json"
+        snapshot.parent.mkdir(exist_ok=True)
+        snapshot.write_text(config.model_dump_json(indent=1) + "\n")
         for size_name, runs in pending.items():
             size = config.sizes[size_name]
             per_job = max(8 // size.gpus, 1)
@@ -112,7 +116,7 @@ def submit(
                         "-m",
                         "flock.training.experiments.compare",
                         "train",
-                        str(config_path),
+                        str(snapshot),
                         arm,
                         size_label,
                         str(seed),
@@ -128,7 +132,6 @@ def submit(
                 ]
                 job = f"{config.name}-{size_name}-{len(ledger):03d}"
                 script = workdir / "jobs" / f"{job}.sh"
-                script.parent.mkdir(exist_ok=True)
                 script.write_text("\n".join(lines) + "\n")
                 # Wall hours: the runs' planned GPU-hours per GPU, with half again for margin.
                 hours = math.ceil(1.5 * size.h200_hours_per_run / size.gpus)

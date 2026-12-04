@@ -142,6 +142,9 @@ def test_config_refuses_runs_it_could_not_launch_or_tell_apart(tmp_path: Path) -
         make_config(tmp_path, bench={"warmup": 0.01})
     with pytest.raises(ValidationError, match="must set exactly"):
         make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": {"hidden_size": 8}}})
+    with pytest.raises(ValidationError, match="heads must divide"):
+        model = size.model | {"hidden_size": 65}
+        make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": model}})
 
 
 def test_sampled_arms_are_seeded_sum_to_one_and_leave_zero_centers_out(tmp_path: Path) -> None:
@@ -269,17 +272,15 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
     config = make_config(tmp_path)
     plan(config)
     build(config)
-    path = tmp_path / "config.json"
-
     # A second submitter waits for the first rather than reading the same ledger.
     with open(Path(config.workdir) / "submit.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         with pytest.raises(ValueError, match="another submit"):
-            submit(config, path)
+            submit(config)
 
     # Nine one-GPU runs at 2 H200-h each, eight to a node: the second job would pass 17.
     with pytest.raises(ValueError, match="past the budget"):
-        submit(config, path)
+        submit(config)
     ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
     assert [len(job["runs"]) for job in ledger] == [8]
     assert ledger[0]["answer"].startswith("submitted toy-tiny-000 8 3 bash ")
@@ -287,12 +288,16 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
     # A busy GPU stops the job before any run starts; each run sees only its own GPU.
     assert script.index("exit 3") < script.index("torchrun")
     assert "CUDA_VISIBLE_DEVICES=${gpus[7]} " in script
+    # Jobs train from a copy of the config with the planned digest, not the submitted file.
+    snapshot = Path(config.workdir) / "jobs" / f"config-{config.digest[:16]}.json"
+    assert str(snapshot) in script
+    assert CompareConfig.model_validate_json(snapshot.read_text()).digest == config.digest
 
     # `arms` limits a submission to those arms: the one `rep` run left waits.
-    submit(config.model_copy(update={"budget_h200h": 18.0}), path, arms=("base", "more"))
+    submit(config.model_copy(update={"budget_h200h": 18.0}), arms=("base", "more"))
     ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
     assert len(ledger) == 1 or all("rep" not in run for run in ledger[-1]["runs"])
-    submit(config.model_copy(update={"budget_h200h": 18.0}), path)
+    submit(config.model_copy(update={"budget_h200h": 18.0}))
     ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
     assert sorted(run for job in ledger for run in job["runs"]) == sorted(
         config.run_name(a, "tiny", s) for a in ("base", "more", "rep") for s in (0, 1, 2)

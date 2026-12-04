@@ -63,8 +63,9 @@ def build(config: CompareConfig) -> None:
                     lance.LanceOperation.Delete(updated, emptied, "compare"),
                     read_version=clone.version,
                 )
-                done.touch()
-            built = lance.dataset(str(dest))
+                done.write_text(str(lance.dataset(str(dest)).version))
+            # Reopen the version verified against the draw, never a later one.
+            built = lance.dataset(str(dest), version=int(done.read_text()))
             if built.count_rows() != cell.rows:
                 raise ValueError(f"{dest} holds {built.count_rows()} rows, the plan {cell.rows}")
             if source.column not in built.schema.names:

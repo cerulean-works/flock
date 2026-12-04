@@ -58,7 +58,7 @@ def main() -> None:
     elif args.stage == "build":
         build(config)
     elif args.stage == "submit":
-        submit(config, args.config.resolve(), tuple(args.retry), args.dry_run, tuple(args.arms))
+        submit(config, tuple(args.retry), args.dry_run, tuple(args.arms))
     elif args.stage == "train":
         train(config, args.arm, args.size, args.seed)
     elif args.stage == "watch":

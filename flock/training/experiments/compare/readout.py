@@ -21,6 +21,7 @@ INSTRUMENT = (
     "attention",
     "sdpa_backend",
     "transformers",
+    "tokenizer_hash",
 )
 
 
@@ -95,7 +96,8 @@ def readout(config: CompareConfig) -> list[dict]:
             per_seed[run] = {metric: score_of(result, metric) for metric in metrics}
             # What decides a score besides the model: the evaluator and its settings, and each
             # metric's documents (a suite's hash, a task's hash and limit).
-            instrument = {key: result["provenance"][key] for key in INSTRUMENT}
+            # A setting an evaluator does not record reads as null, never as a match by default.
+            instrument = {key: result["provenance"].get(key) for key in INSTRUMENT}
             for suite in result["suites"]:
                 if suite["suite"] in metrics:
                     instrument[suite["suite"]] = suite["suite_hash"]

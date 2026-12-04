@@ -71,6 +71,9 @@ class SizeConfig(_Frozen):
         }
         if set(self.model) != shape:
             raise ValueError(f"model must set exactly {sorted(shape)}")
+        heads, groups = self.model["num_attention_heads"], self.model["num_key_value_heads"]
+        if self.model["hidden_size"] % heads or heads % groups:
+            raise ValueError("heads must divide hidden_size and KV heads must divide heads")
         if len(set(self.seeds)) != len(self.seeds):
             raise ValueError(f"seeds repeat: {self.seeds}")
         return self
