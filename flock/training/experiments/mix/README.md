@@ -71,6 +71,19 @@ mix = open_stream(RECIPE)  # len(mix) == 2_156_033_602
 
 `open_stream` reads only the manifests (under a minute) and pins each tag to its version number.
 
+## Pin a recipe to a manifest
+
+A manifest is a JSON file that pins each source of a recipe to the version its tokens were counted at: per source the URI, tag and version, the kept rows, the passes and the column, and the tokens of its rows per tokenizer. From these it states the targets of the whole recipe and each source's share of them. A row of `n` tokens gives `n + 1` targets (BOS and EOS around the text, less one), whatever the context length; the core Trainer today cuts each row at the context, so it trains on fewer. Write a recipe against a manifest by taking its sources from the file:
+
+```python
+from flock.training.experiments.mix import MixManifest, MixStreamConfig, open_stream
+
+manifest = MixManifest.load("manifest.json")
+mix = open_stream(MixStreamConfig(sources=manifest.recipe), manifest=manifest)
+```
+
+`open_stream` refuses the manifest if the sources differ from `manifest.recipe`, if a tag now names another version, or if a version holds other kept rows, since the counts would no longer describe the rows read. `StreamTrainer` records `manifest.digest` in each checkpoint, where a resume under another manifest is refused, and in the tracker config as `mix_manifest`. Build a manifest with `MixManifest.pin(sources, counts=...)`, which derives the targets and shares; a file whose targets or shares differ from its counts is refused on load. Manifests apply to streamed recipes only, not to `open_mix`.
+
 ## The first batch takes minutes
 
 Each loader worker reads a whole block of `block_rows` rows from the hub before its first batch. With the default 262,144 rows that took 7.5 to 9 minutes on one H200 node (4 workers, three of these sources, under the load of about 75 other jobs reading the hub). A resume waits the same again, since each stream rereads the block it stopped in. After that the reads keep ahead: the loader fed about 760,000 targets per second per rank, far above what a training step consumes, and the 200M test run waited on data for under 0.1 percent of its steps. A smaller `block_rows` shortens the wait in proportion (a quarter of the rows, about a quarter of the wait; not measured) at the cost of a coarser shuffle. With many ranks starting at once, all streams fill their first blocks together, which has not been measured beyond one node.
@@ -87,3 +100,8 @@ Each loader worker reads a whole block of `block_rows` rows from the hub before 
 ## What it relies on in the core
 
 `StreamTrainer` subclasses `Trainer`. It passes the core a stand-in dataset whose length is the rows the streams yield (the core plans its schedule from `len(dataset)` and uses the dataset only for that and its loader), overrides `_get_training_dataloader`, and adds four keys to the checkpoint's `config` through `state_dict` and `validate_state_dict`.
+
+
+## Known limits
+
+- **Rows near a pass end.** A stream's lanes advance together over all passes of a source. Where the lanes of one pass differ in length by a row, a lane can start the next pass while another still holds rows of the current one, so near the end of each pass up to `fragment_lanes - 1` rows per stream (15 by default) are read in the next pass's place. Over the whole run every row is still read exactly `passes` times; a run stopped at a pass boundary may have read up to that many rows per stream twice and missed as many.
