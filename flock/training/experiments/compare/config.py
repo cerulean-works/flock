@@ -1,0 +1,236 @@
+import hashlib
+import json
+from pathlib import Path
+from typing import Annotated, Self
+
+import numpy as np
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+type Share = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class SourceConfig(_Frozen):
+    """One pinned dataset arms draw rows from, with its per-row token counts.
+
+    Args:
+        uri (`str`): Local Lance dataset, the version that `counts` counted.
+        version (`int` or `str`): Lance version number or tag.
+        column (`str`, *optional*, defaults to `"text"`): The text column.
+        counts (`str`): Directory of the counts table: Parquet files under `fragments/`, in row order, with the row's ordinal in `row` and its tokens (no special tokens) in the bench's `tokens_column`.
+        exclude (`str`, *optional*): A `.npy` file of row ordinals no arm may draw, such as rows flagged for a phone number or email.
+    """
+
+    uri: str
+    version: int | str
+    column: str = "text"
+    counts: str
+    exclude: str | None = None
+
+
+class SizeConfig(_Frozen):
+    """One proxy size: its Llama 3.2 shape, length, GPUs and the floors its verdicts use.
+
+    Args:
+        model (`dict[str, int]`): Fields replaced in Meta's Llama 3.2 1B config, such as `hidden_size` and `num_hidden_layers`.
+        updates (`int`): Optimizer updates of every run at this size.
+        tokens_per_update (`int`): Mean trained targets per update; a run trains `updates * tokens_per_update` targets.
+        gpus (`int`): GPUs per run.
+        seeds (`tuple[int, ...]`): Model initialization seeds; every seed reads the same rows.
+        floors (`str`, *optional*): JSON file whose `floors` map each metric to its `pooled_sd`; `None` means no floor measured, and verdicts read so.
+        h200_hours_per_run (`float`): Planned H200-h of one run, training and scoring, for the budget.
+    """
+
+    model: dict[str, int]
+    updates: int = Field(gt=0)
+    tokens_per_update: int = Field(gt=0)
+    gpus: int = Field(gt=0)
+    seeds: tuple[int, ...] = Field(min_length=1)
+    floors: str | None = None
+    h200_hours_per_run: float = Field(gt=0)
+
+    @property
+    def targets(self) -> int:
+        return self.updates * self.tokens_per_update
+
+
+class BenchConfig(_Frozen):
+    """The fixed settings every run of a comparison shares; the defaults are the 400M bench of record (Ak's preset as swept at 20 tokens per parameter).
+
+    A departure from a default is written in the config file, so it is named where it is read.
+
+    Args:
+        context (`int`, *optional*, defaults to `4096`): Tokens per row, BOS and EOS included; longer rows are cut.
+        lr (`float`, *optional*, defaults to `3e-3`): AdamW's rate, for parameters Muon does not update.
+        muon_lr (`float`, *optional*, defaults to `3e-3`): Muon's rate.
+        betas (`tuple[float, float]`, *optional*, defaults to `(0.9, 0.99)`): AdamW's betas.
+        weight_decay (`float`, *optional*, defaults to `0.0`): AdamW's weight decay.
+        muon_weight_decay (`float`, *optional*, defaults to `0.1`): Muon's weight decay.
+        muon_momentum (`float`, *optional*, defaults to `0.95`): Muon's momentum.
+        warmup (`float`, *optional*, defaults to `0.01`): Fraction of the run warming up linearly.
+        decay (`float`, *optional*, defaults to `0.2`): Final fraction of the run decaying linearly to zero.
+        data_seed (`int`, *optional*, defaults to `0`): The reader's seed (fragment orders, block shuffles), the same for every run.
+        draw_seed (`int`, *optional*, defaults to `0`): Seeds which rows arms draw.
+        block_rows (`int`, *optional*, defaults to `262144`): The reader's shuffle block.
+        fragment_lanes (`int`, *optional*, defaults to `16`): The reader's lanes per source.
+        workers (`int`, *optional*, defaults to `4`): Loader workers (streams) per rank.
+        tokens_column (`str`, *optional*, defaults to `"llama"`): Counts column of the model's tokenizer.
+        tokenizer (`str`, *optional*): The counted tokenizer as `repo@revision`, recorded in each manifest.
+        save_steps (`int`, *optional*, defaults to `3000`): Updates between resumable saves.
+    """
+
+    context: int = 4096
+    lr: float = 3e-3
+    muon_lr: float = 3e-3
+    betas: tuple[float, float] = (0.9, 0.99)
+    weight_decay: float = 0.0
+    muon_weight_decay: float = 0.1
+    muon_momentum: float = 0.95
+    warmup: float = 0.01
+    decay: float = 0.2
+    data_seed: int = 0
+    draw_seed: int = 0
+    block_rows: int = 1 << 18
+    fragment_lanes: int = 16
+    workers: int = 4
+    tokens_column: str = "llama"
+    tokenizer: str = "meta-llama/Llama-3.2-1B@4e20de362430cd3b72f300e6b0f18e50e7166e08"
+    save_steps: int = 3000
+
+
+class ArmConfig(_Frozen):
+    """One arm: each source's share of the trained targets, and how often its drawn rows are read.
+
+    Args:
+        shares (`dict[str, float]`): Trained share per source; they sum to one.
+        passes (`dict[str, int]`, *optional*): Reads of each drawn row, by source (default one): a share of `s` at `p` passes draws `s / p` of the targets as unique rows.
+    """
+
+    shares: dict[str, Share]
+    passes: dict[str, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if abs(sum(self.shares.values()) - 1) > 1e-6:
+            raise ValueError(f"shares sum to {sum(self.shares.values())}, not 1")
+        if not set(self.passes) <= set(self.shares):
+            raise ValueError("passes name a source the arm has no share of")
+        return self
+
+
+class SampleConfig(_Frozen):
+    """A seeded swarm of arms whose shares are drawn from a Dirichlet distribution (as 343's swarm, after Olmix).
+
+    Args:
+        center (`dict[str, float]`): Mean share per source.
+        concentration (`float`): Sum of the Dirichlet parameters; larger keeps draws nearer `center`.
+        count (`int`): Arms drawn, named `<prefix>00`, `<prefix>01` and so on.
+        seed (`int`): Seeds the draw.
+        prefix (`str`, *optional*, defaults to `"s"`): Name prefix of the drawn arms.
+    """
+
+    center: dict[str, Share]
+    concentration: float = Field(gt=0)
+    count: int = Field(gt=0, le=1000)
+    seed: int
+    prefix: str = "s"
+
+
+class CompareConfig(_Frozen):
+    """A data comparison: sources, arms, sizes and the bench they share, with where it runs and what it may spend.
+
+    Args:
+        name (`str`): Comparison name; runs are `<name>.<arm>-<size>-s<seed>`.
+        workdir (`str`): Directory every stage reads and writes.
+        sources (`dict[str, SourceConfig]`): Datasets by name.
+        sizes (`dict[str, SizeConfig]`): Proxy sizes; every arm runs at every size.
+        arms (`dict[str, ArmConfig]`, *optional*): Named arms.
+        sample (`SampleConfig`, *optional*): A drawn swarm, added to `arms`.
+        bench (`BenchConfig`, *optional*): Fixed settings; the defaults are the bench of record.
+        base (`str`, *optional*): Arm every verdict is against.
+        metrics (`tuple[str, ...]`, *optional*): Metrics of the verdict, named before any run.
+        budget_h200h (`float`): The submit stage refuses a job that would pass it.
+        submit (`str`): Command that submits one job, formatted with `name`, `gpus`, `hours` and `command`.
+        score (`str`): Command that scores the listed runs' exports, formatted with `workdir` and `runs`.
+        results (`str`): The results table (JSON lines) the read-out appends to.
+        wandb_project (`str`, *optional*, defaults to `"proxy-recipe"`): Tracker project of the runs.
+    """
+
+    name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    workdir: str
+    sources: dict[str, SourceConfig] = Field(min_length=1)
+    sizes: dict[str, SizeConfig] = Field(min_length=1)
+    arms: dict[str, ArmConfig] = Field(default_factory=dict)
+    sample: SampleConfig | None = None
+    bench: BenchConfig = BenchConfig()
+    base: str | None = None
+    metrics: tuple[str, ...] = (
+        "base_easy:qa_bpb",
+        "fineweb_en",
+        "tw_text",
+        "fineweb_zh_hant",
+        "zh_tw:bpb",
+    )
+    budget_h200h: float = Field(gt=0)
+    submit: str
+    score: str
+    results: str
+    wandb_project: str = "proxy-recipe"
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        arms = self.all_arms
+        if not arms:
+            raise ValueError("a comparison needs at least one arm")
+        for name, arm in arms.items():
+            if unknown := set(arm.shares) - set(self.sources):
+                raise ValueError(f"arm {name} names unknown sources {sorted(unknown)}")
+        if self.sample is not None and abs(sum(self.sample.center.values()) - 1) > 1e-6:
+            raise ValueError("the sample's center must sum to 1")
+        if self.base is not None and self.base not in arms:
+            raise ValueError(f"base {self.base} is not an arm")
+        return self
+
+    @classmethod
+    def load(cls, path: str | Path) -> Self:
+        """Read a comparison from a JSON file."""
+        return cls.model_validate_json(Path(path).read_text())
+
+    @property
+    def digest(self) -> str:
+        """SHA-256 of what decides the rows, runs and verdicts, whatever the file's layout.
+
+        The budget and the commands that submit, score and record are left out: raising a budget or moving the results table does not void a plan.
+        """
+        operational = {"budget_h200h", "submit", "score", "results"}
+        decided = self.model_dump(mode="json", exclude=operational)
+        return hashlib.sha256(json.dumps(decided, sort_keys=True).encode()).hexdigest()
+
+    @property
+    def all_arms(self) -> dict[str, ArmConfig]:
+        """The named arms, then the sampled ones in draw order."""
+        if self.sample is None:
+            return dict(self.arms)
+        sources = sorted(self.sample.center)
+        alpha = [self.sample.concentration * self.sample.center[s] for s in sources]
+        # A zero center keeps that source out of every drawn arm.
+        drawn = np.zeros((self.sample.count, len(sources)))
+        positive = [i for i, a in enumerate(alpha) if a > 0]
+        rng = np.random.default_rng(self.sample.seed)
+        drawn[:, positive] = rng.dirichlet([alpha[i] for i in positive], self.sample.count)
+        width = len(str(self.sample.count - 1))
+        sampled = {
+            f"{self.sample.prefix}{k:0{width}d}": ArmConfig(
+                shares={s: float(v) for s, v in zip(sources, row, strict=True) if v > 0}
+            )
+            for k, row in enumerate(drawn)
+        }
+        if clash := set(sampled) & set(self.arms):
+            raise ValueError(f"sampled arm names clash with named arms: {sorted(clash)}")
+        return {**self.arms, **sampled}
+
+    def run_name(self, arm: str, size: str, seed: int) -> str:
+        return f"{self.name}.{arm}-{size}-s{seed}"

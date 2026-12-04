@@ -1,0 +1,183 @@
+import math
+from pathlib import Path
+
+import lance
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+from pydantic import ValidationError
+
+from flock.training.experiments.compare import CompareConfig, plan
+from flock.training.experiments.compare.build import build
+from flock.training.experiments.mix import MixManifest
+
+
+def write_source(root: Path, name: str, tokens: list[int], drop: tuple[int, ...] = ()) -> dict:
+    """A Lance source of rows `<name>-<i>` (deleting `drop` first, as a clean fork does) and its counts table."""
+    uri = root / name
+    lance.write_dataset(pa.table({"text": [f"{name}-{i}" for i in range(len(tokens))]}), uri)
+    if drop:
+        lance.dataset(uri).delete(f"text IN ({', '.join(repr(f'{name}-{i}') for i in drop)})")
+    kept = [t for i, t in enumerate(tokens) if i not in drop]
+    counts = root / f"{name}.counts" / "fragments"
+    counts.mkdir(parents=True)
+    # Two counts files, as the counter writes one per fragment group.
+    half = len(kept) // 2
+    for index, (start, stop) in enumerate(((0, half), (half, len(kept)))):
+        pq.write_table(
+            pa.table(
+                {"row": np.arange(start, stop), "llama": np.array(kept[start:stop], np.int32)}
+            ),
+            counts / f"{index:06d}.parquet",
+        )
+    return {"uri": str(uri), "version": lance.dataset(uri).version, "counts": str(counts.parent)}
+
+
+def make_config(tmp_path: Path, **changes: object) -> CompareConfig:
+    data = tmp_path / "data"
+    if not data.exists():
+        data.mkdir(parents=True)
+        write_source(data, "en", [10] * 400, drop=(0, 5, 7))
+        write_source(data, "zh", [30] * 100 + [5000] * 20)
+        np.save(data / "zh-exclude.npy", np.arange(0, 100, 2))
+    sources = {
+        "en": {"uri": str(data / "en"), "version": 2, "counts": str(data / "en.counts")},
+        "zh": {
+            "uri": str(data / "zh"),
+            "version": 1,
+            "counts": str(data / "zh.counts"),
+            "exclude": str(data / "zh-exclude.npy"),
+        },
+    }
+    fields = {
+        "name": "toy",
+        "workdir": str(tmp_path / "work"),
+        "sources": sources,
+        "sizes": {
+            "tiny": {
+                "model": {"hidden_size": 64},
+                "updates": 4,
+                "tokens_per_update": 400,
+                "gpus": 1,
+                "seeds": [0, 1, 2],
+                "h200_hours_per_run": 2.0,
+            }
+        },
+        "arms": {
+            "base": {"shares": {"en": 0.9, "zh": 0.1}},
+            "more": {"shares": {"en": 0.7, "zh": 0.3}},
+            "rep": {"shares": {"en": 0.7, "zh": 0.3}, "passes": {"zh": 3}},
+        },
+        "bench": {"workers": 1, "block_rows": 16, "fragment_lanes": 2},
+        "base": "base",
+        "metrics": ["tw_text", "fineweb_en"],
+        "budget_h200h": 17.0,
+        "submit": "echo submitted {name} {gpus} {hours} {command}",
+        "score": "echo {workdir} {runs}",
+        "results": str(tmp_path / "results.jsonl"),
+    }
+    (tmp_path / "work").mkdir(parents=True, exist_ok=True)
+    return CompareConfig.model_validate(fields | changes)
+
+
+def test_config_refuses_shares_off_one_unknown_sources_and_a_base_that_is_no_arm(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ValidationError, match="sum to"):
+        make_config(tmp_path, arms={"a": {"shares": {"en": 0.5, "zh": 0.4}}}, base=None)
+    with pytest.raises(ValidationError, match="unknown sources"):
+        make_config(tmp_path, arms={"a": {"shares": {"en": 0.5, "de": 0.5}}}, base=None)
+    with pytest.raises(ValidationError, match="not an arm"):
+        make_config(tmp_path, base="missing")
+    with pytest.raises(ValidationError, match="no share"):
+        make_config(tmp_path, arms={"a": {"shares": {"en": 1.0}, "passes": {"zh": 2}}}, base=None)
+
+
+def test_sampled_arms_are_seeded_sum_to_one_and_leave_zero_centers_out(tmp_path: Path) -> None:
+    sample = {
+        "center": {"en": 0.8, "zh": 0.2, "de": 0.0},
+        "concentration": 10,
+        "count": 12,
+        "seed": 3,
+    }
+    sources = make_config(tmp_path).sources | {"de": make_config(tmp_path).sources["en"]}
+    config = make_config(tmp_path, sample=sample, sources=sources)
+    again = make_config(tmp_path, sample=sample, sources=sources)
+
+    arms = config.all_arms
+    assert list(arms)[3:] == [f"s{k:02d}" for k in range(12)]
+    assert arms == again.all_arms
+    for arm in list(arms.values())[3:]:
+        assert set(arm.shares) == {"en", "zh"}
+        assert math.isclose(sum(arm.shares.values()), 1)
+
+
+def test_digest_ignores_key_order_and_operational_fields(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    reordered = CompareConfig.model_validate(dict(reversed(config.model_dump().items())))
+    assert reordered.digest == config.digest
+    assert make_config(tmp_path, budget_h200h=18.0).digest == config.digest  # operational
+    assert make_config(tmp_path, metrics=["tw_text"]).digest != config.digest
+
+
+def test_plan_draws_nested_rows_holding_each_share_and_skips_excluded_rows(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    planned = plan(config)
+    workdir = Path(config.workdir)
+
+    targets = 4 * 400
+    for arm in planned.arms:
+        shares = config.arms[arm.arm].shares
+        for source, cell in arm.cells.items():
+            need = math.ceil(shares[source] * targets / cell.passes)
+            # The shortest prefix of the draw order holding the share: reached by its last row.
+            assert cell.targets >= need
+            picked = np.load(workdir / cell.picked)
+            assert len(picked) == cell.rows and np.all(np.diff(picked) > 0)
+    zh = {a.arm: set(np.load(workdir / a.cells["zh"].picked).tolist()) for a in planned.arms}
+    assert zh["base"] <= zh["rep"] <= zh["more"]  # every arm takes a prefix of one order
+    assert not any(row % 2 == 0 and row < 100 for rows in zh.values() for row in rows)
+    # Rows over the context train 4,095 targets.
+    assert planned.supply["zh"] == 50 * 31 + 20 * 4095
+    assert planned.arm("rep", "tiny").cells["zh"].passes == 3
+    assert math.isclose(sum(planned.arm("more", "tiny").shares.values()), 1)
+
+
+def test_plan_refuses_short_supply_and_a_workdir_planned_from_another_config(
+    tmp_path: Path,
+) -> None:
+    plan(make_config(tmp_path))
+    with pytest.raises(ValueError, match="planned from config"):
+        plan(make_config(tmp_path, bench={"draw_seed": 1}))
+
+    short = make_config(
+        tmp_path / "short",
+        sizes={
+            "big": make_config(tmp_path)
+            .sizes["tiny"]
+            .model_copy(update={"tokens_per_update": 10**6})
+        },
+    )
+    with pytest.raises(ValueError, match="holds"):
+        plan(short)
+
+
+def test_build_clones_hold_exactly_the_drawn_rows_and_a_rebuild_keeps_them(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    planned = plan(config)
+    build(config)
+    workdir = Path(config.workdir)
+
+    for arm in planned.arms:
+        manifest = MixManifest.load(workdir / "arms" / arm.size / arm.arm / "manifest.json")
+        for pinned, (source, cell) in zip(manifest.sources, arm.cells.items(), strict=True):
+            original = lance.dataset(config.sources[source].uri).to_table()["text"].to_pylist()
+            picked = np.load(workdir / cell.picked)
+            clone = lance.dataset(pinned.uri, version=pinned.version).to_table()["text"]
+            assert clone.to_pylist() == [original[row] for row in picked]
+            assert (pinned.rows, pinned.passes) == (cell.rows, cell.passes)
+
+    before = {p: p.stat().st_mtime_ns for p in workdir.glob("arms/*/*/*/_compare_done")}
+    build(config)
+    assert before == {p: p.stat().st_mtime_ns for p in workdir.glob("arms/*/*/*/_compare_done")}
