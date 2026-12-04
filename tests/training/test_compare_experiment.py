@@ -1,3 +1,4 @@
+import fcntl
 import hashlib
 import json
 import math
@@ -82,7 +83,7 @@ def make_config(tmp_path: Path, **changes: object) -> CompareConfig:
         "arms": {
             "base": {"shares": {"en": 0.9, "zh": 0.1}},
             "more": {"shares": {"en": 0.7, "zh": 0.3}},
-            "rep": {"shares": {"en": 0.7, "zh": 0.3}, "passes": {"zh": 3}},
+            "rep": {"shares": {"en": 0.7, "zh": 0.3}, "passes": {"zh": 3}, "base": "more"},
         },
         # Four updates need wide schedule phases, and toy arms leave many rows unread.
         "bench": {
@@ -183,6 +184,9 @@ def test_plan_draws_nested_rows_holding_each_share_and_skips_excluded_rows(tmp_p
     # Rows over the context train 4,095 targets.
     assert planned.supply["zh"] == 50 * 31 + 20 * 4095
     assert planned.arm("rep", "tiny").cells["zh"].passes == 3
+    # Each source's version is pinned to a number, whatever the config named.
+    for name, source in config.sources.items():
+        assert planned.versions[name] == lance.dataset(source.uri).version
     assert math.isclose(sum(planned.arm("more", "tiny").shares.values()), 1)
 
 
@@ -245,6 +249,12 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
     build(config)
     path = tmp_path / "config.json"
 
+    # A second submitter waits for the first rather than reading the same ledger.
+    with open(Path(config.workdir) / "submit.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with pytest.raises(ValueError, match="another submit"):
+            submit(config, path)
+
     # Nine one-GPU runs at 2 H200-h each, eight to a node: the second job would pass 17.
     with pytest.raises(ValueError, match="past the budget"):
         submit(config, path)
@@ -252,6 +262,10 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
     assert [len(job["runs"]) for job in ledger] == [8]
     assert ledger[0]["answer"].startswith("submitted toy-tiny-000 8 3 bash ")
 
+    # `arms` limits a submission to those arms: the one `rep` run left waits.
+    submit(config.model_copy(update={"budget_h200h": 18.0}), path, arms=("base", "more"))
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert len(ledger) == 1 or all("rep" not in run for run in ledger[-1]["runs"])
     submit(config.model_copy(update={"budget_h200h": 18.0}), path)
     ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
     assert sorted(run for job in ledger for run in job["runs"]) == sorted(
@@ -315,22 +329,30 @@ def test_readout_judges_each_arm_against_the_base_once(tmp_path: Path) -> None:
         {
             "base": {"tw_text": [1.30, 1.31, 1.29], "fineweb_en": [0.80, 0.80, 0.80]},
             "more": {"tw_text": [1.20, 1.21, 1.19], "fineweb_en": [0.81, 0.82, 0.80]},
-            "rep": {"tw_text": [1.30, 1.30, 1.31], "fineweb_en": [0.80, 0.81, 0.79]},
+            "rep": {"tw_text": [1.31, 1.31, 1.31], "fineweb_en": [0.80, 0.81, 0.79]},
         },
     )
+    # The verdicts use the floors as planned, not as the file reads later.
+    floors.write_text(json.dumps({"floors": {"tw_text": {"pooled_sd": 1.0}}}))
 
-    # An arm scored before its base waits for it.
-    base_results = Path(config.workdir) / "runs" / "eval" / config.run_name("base", "tiny", 2)
-    (base_results / "results.json").rename(base_results / "held.json")
-    assert readout(config) == []
-    (base_results / "held.json").rename(base_results / "results.json")
+    # An arm scored before its base waits for it: `rep` waits for `more`, not yet whole.
+    held = Path(config.workdir) / "runs" / "eval" / config.run_name("more", "tiny", 2)
+    (held / "results.json").rename(held / "held.json")
+    first = readout(config)
+    assert [row["arm"] for row in first] == ["base"]
+    (held / "held.json").rename(held / "results.json")
 
-    rows = {row["arm"]: row for row in readout(config)}
+    rows = {row["arm"]: row for row in first + readout(config)}
     floor = 2 * 0.01 * math.sqrt(2 / 3)
     more = rows["more"]["against_base"]
     assert more["tw_text"]["verdict"] == "better"
     assert math.isclose(more["tw_text"]["floors"], 0.10 / floor)
-    assert rows["rep"]["against_base"]["tw_text"]["verdict"] == "tie"
+    # `rep` names its own base: 1.31 against `more`'s 1.20 is worse.
+    assert rows["rep"]["base"] == "more"
+    assert rows["rep"]["against_base"]["tw_text"]["verdict"] == "worse"
+    # A spread against none is more than sixfold: the larger SD's verdict is stated too.
+    assert "with_larger_sd" in rows["rep"]["against_base"]["tw_text"]
+    assert "with_larger_sd" not in more["tw_text"]
     assert more["fineweb_en"]["verdict"] == "no floor measured"
     assert rows["base"]["against_base"] is None
     assert readout(config) == []  # already in the table

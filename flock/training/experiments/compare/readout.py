@@ -82,7 +82,8 @@ def readout(config: CompareConfig) -> list[dict]:
         if (config.name, arm_name, size_name, config.digest) in written:
             continue
         # An arm waits for its base, so a row is written once, with its verdicts.
-        if config.base is not None and (config.base, size_name) not in groups:
+        base = config.base_of(arm_name)
+        if base is not None and (base, size_name) not in groups:
             continue
         size, arm = config.sizes[size_name], plan.arm(arm_name, size_name)
         metrics = next(iter(per_seed.values())).keys()
@@ -96,16 +97,9 @@ def readout(config: CompareConfig) -> list[dict]:
             for m in metrics
         }
         against = None
-        if config.base is not None and config.base != arm_name:
-            base_seeds = groups[config.base, size_name][0]
-            pooled = (
-                {
-                    m: f["pooled_sd"]
-                    for m, f in json.loads(Path(size.floors).read_text())["floors"].items()
-                }
-                if size.floors is not None
-                else {}
-            )
+        if base is not None:
+            base_seeds = groups[base, size_name][0]
+            pooled = plan.floors.get(size_name, {})
             k = math.sqrt(1 / len(per_seed) + 1 / len(base_seeds))
             against = {}
             for m in metrics:
@@ -120,7 +114,7 @@ def readout(config: CompareConfig) -> list[dict]:
                 # Both groups' own SDs, when each has two or more seeds.
                 base_sd = statistics.stdev(base_values) if len(base_values) > 1 else None
                 own = [v for v in (sd[m], base_sd) if v is not None]
-                if floor is not None and len(own) == 2 and 0 < min(own) < max(own) / 6:
+                if floor is not None and len(own) == 2 and max(own) > 6 * min(own):
                     larger = 2 * max(own) * k
                     entry["with_larger_sd"] = {
                         "floor": larger,
@@ -146,7 +140,7 @@ def readout(config: CompareConfig) -> list[dict]:
                 "train_flock": train_commits,
                 "score_flock": sorted(commits),
                 "scores": scores,
-                "base": config.base,
+                "base": base,
                 "against_base": against,
                 "floors_source": size.floors,
                 "h200h_planned": len(size.seeds) * size.h200_hours_per_run,
@@ -205,8 +199,15 @@ def fit(results: Path, size: str, targets: int, metric: str, minimum: int) -> di
         keep = np.arange(len(points)) != i
         c, a = solve(shares[keep], y[keep])
         held.append(c + math.exp(shares[i] @ a))
-    # Spearman: the Pearson correlation of the ranks (no ties expected in real scores).
-    ranks = [np.argsort(np.argsort(v)).astype(float) for v in (np.array(held), y)]
+    # Spearman: the Pearson correlation of the ranks, ties taking their average rank; it is
+    # undefined when either side is constant.
+    ranks = []
+    for v in (np.array(held), y):
+        ordinal = np.empty(len(v))
+        ordinal[np.argsort(v)] = np.arange(len(v))
+        _, tie = np.unique(v, return_inverse=True)
+        ranks.append((np.bincount(tie, ordinal) / np.bincount(tie))[tie])
+    constant = any(np.ptp(r) == 0 for r in ranks)
     c, a = solve(shares, y)
     return {
         "metric": metric,
@@ -215,6 +216,6 @@ def fit(results: Path, size: str, targets: int, metric: str, minimum: int) -> di
         "points": len(points),
         "c": float(c),
         "A": dict(zip(sources, a.tolist(), strict=True)),
-        "loo_spearman": float(np.corrcoef(ranks[0], ranks[1])[0, 1]),
+        "loo_spearman": None if constant else float(np.corrcoef(ranks[0], ranks[1])[0, 1]),
         "loo_rmse": float(np.sqrt(np.mean((np.array(held) - y) ** 2))),
     }

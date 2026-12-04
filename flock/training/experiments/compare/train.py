@@ -10,6 +10,7 @@ from safetensors.torch import load_file
 from transformers import LlamaConfig, LlamaForCausalLM
 
 from flock.training import TrainerConfig
+from flock.training.core.distributed import distributed_run
 from flock.training.core.lr_scheduler import LRSchedulerConfig, LRScheduleSegment
 from flock.training.core.models import LLAMA32_1B_CONFIG, Llama32
 from flock.training.core.optimizers import AdamWConfig, MuonConfig
@@ -67,47 +68,51 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
         raise ValueError(f"{bench.tokenizer} gave no tokenizer")
     run = config.run_name(arm, size, seed)
     output = workdir / "runs" / run
-    trainer = CompareTrainer(
-        config=TrainerConfig(
-            run_name=run,
-            input_column="text",
-            batch_size=planned.batch_rows,
-            max_steps=shape.updates,
-            pack_sequences=True,
-            optimizer_config=MuonConfig(
-                lr=bench.muon_lr,
-                momentum=bench.muon_momentum,
-                weight_decay=bench.muon_weight_decay,
-                companion_optimizer_config=AdamWConfig(
-                    lr=bench.lr, betas=bench.betas, weight_decay=bench.weight_decay
-                ),
-            ),
-            # Warm up linearly, hold, then decay linearly to zero (WSD).
-            lr_scheduler_config=LRSchedulerConfig(
-                schedule=[
-                    LRScheduleSegment(start=0.0, end=bench.warmup, start_ratio=0, end_ratio=1),
-                    LRScheduleSegment(
-                        start=bench.warmup, end=1 - bench.decay, start_ratio=1, end_ratio=1
+    with distributed_run() as runtime:
+        trainer = CompareTrainer(
+            config=TrainerConfig(
+                run_name=run,
+                input_column="text",
+                batch_size=planned.batch_rows,
+                max_steps=shape.updates,
+                pack_sequences=True,
+                optimizer_config=MuonConfig(
+                    lr=shape.muon_lr or bench.muon_lr,
+                    momentum=bench.muon_momentum,
+                    weight_decay=bench.muon_weight_decay,
+                    companion_optimizer_config=AdamWConfig(
+                        lr=shape.lr or bench.lr, betas=bench.betas, weight_decay=bench.weight_decay
                     ),
-                    LRScheduleSegment(start=1 - bench.decay, end=1.0, start_ratio=1, end_ratio=0),
-                ]
+                ),
+                # Warm up linearly, hold, then decay linearly to zero (WSD).
+                lr_scheduler_config=LRSchedulerConfig(
+                    schedule=[
+                        LRScheduleSegment(start=0.0, end=bench.warmup, start_ratio=0, end_ratio=1),
+                        LRScheduleSegment(
+                            start=bench.warmup, end=1 - bench.decay, start_ratio=1, end_ratio=1
+                        ),
+                        LRScheduleSegment(
+                            start=1 - bench.decay, end=1.0, start_ratio=1, end_ratio=0
+                        ),
+                    ]
+                ),
+                dataloader_num_workers=bench.workers,
+                wandb_project=config.wandb_project,
+                # Saves only: the Trainer refuses a fresh start in a directory holding anything.
+                output_dir=str(output / "checkpoints"),
+                save_steps=bench.save_steps,
+                save_total_limit=2,
+                torch_compile=True,
+                seed=bench.data_seed,
             ),
-            dataloader_num_workers=bench.workers,
-            wandb_project=config.wandb_project,
-            # Saves only: the Trainer refuses a fresh start in a directory holding anything.
-            output_dir=str(output / "checkpoints"),
-            save_steps=bench.save_steps,
-            save_total_limit=2,
-            torch_compile=True,
-            seed=bench.data_seed,
-        ),
-        model=model,
-        tokenizer=tokenizer,
-        mix=mix,
-    )
-    trainer.train(resume_from_checkpoint=any((output / "checkpoints").glob("checkpoint-*")))
-    if trainer.runtime.is_master:
-        export(output / "checkpoints" / f"checkpoint-{shape.updates}", output, bench.tokenizer)
+            model=model,
+            tokenizer=tokenizer,
+            mix=mix,
+            runtime=runtime,
+        )
+        trainer.train(resume_from_checkpoint=any((output / "checkpoints").glob("checkpoint-*")))
+        if runtime.is_master:
+            export(output / "checkpoints" / f"checkpoint-{shape.updates}", output, bench.tokenizer)
 
 
 def export(checkpoint: Path, run_dir: Path, tokenizer: str) -> Path:

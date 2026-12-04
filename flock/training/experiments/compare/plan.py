@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Self
 
+import lance
 import numpy as np
 import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict
@@ -85,6 +86,8 @@ class Plan(BaseModel):
     Args:
         config_sha256 (`str`): Digest of the config; later stages refuse another.
         supply (`dict[str, int]`): Trained targets each source holds in one pass, exclusions out.
+        versions (`dict[str, int]`): The numeric Lance version each drawn source resolved to; the build clones it.
+        floors (`dict[str, dict[str, float]]`): Per size, each metric's pooled SD as its floors file held it when planned.
         arms (`list[ArmPlan]`): One entry per arm and size.
     """
 
@@ -92,6 +95,8 @@ class Plan(BaseModel):
 
     config_sha256: str
     supply: dict[str, int]
+    versions: dict[str, int]
+    floors: dict[str, dict[str, float]]
     arms: list[ArmPlan]
 
     @classmethod
@@ -148,11 +153,13 @@ def plan(config: CompareConfig) -> Plan:
                     need = math.ceil(share * size.targets / passes)
                     needs[source][arm_name, size_name] = need
 
-    supply, cells = {}, {}
+    supply, versions, cells = {}, {}, {}
     for source_name, wanted in needs.items():
         if not wanted:
             continue
         source = config.sources[source_name]
+        # A tag can move; the build clones the version the counts were drawn against.
+        versions[source_name] = lance.dataset(source.uri, version=source.version).version
         files = sorted((Path(source.counts) / "fragments").glob("*.parquet"))
         excluded = np.load(source.exclude) if source.exclude is not None else np.empty(0, np.int64)
 
@@ -206,8 +213,11 @@ def plan(config: CompareConfig) -> Plan:
     planned = []
     for size_name, size in config.sizes.items():
         for arm_name, arm in arms.items():
+            # Sorted, so the manifest's source order does not follow the config's key order.
             arm_cells = {
-                s: cells[arm_name, size_name, s] for s, share in arm.shares.items() if share > 0
+                s: cells[arm_name, size_name, s]
+                for s, share in sorted(arm.shares.items())
+                if share > 0
             }
             rows = sum(cell.rows * cell.passes for cell in arm_cells.values())
             # A few spare batches per rank: each stream rounds its rows down to whole batches.
@@ -231,7 +241,18 @@ def plan(config: CompareConfig) -> Plan:
                 )
             planned.append(arm_plan)
 
-    result = Plan(config_sha256=config.digest, supply=supply, arms=planned)
+    floors = {}
+    for size_name, size in config.sizes.items():
+        if size.floors is not None:
+            measured = json.loads(Path(size.floors).read_text())["floors"]
+            floors[size_name] = {m: f["pooled_sd"] for m, f in measured.items()}
+    result = Plan(
+        config_sha256=config.digest,
+        supply=supply,
+        versions=versions,
+        floors=floors,
+        arms=planned,
+    )
     staged = workdir / "plan.json.incomplete"
     staged.write_text(json.dumps(result.model_dump(mode="json"), indent=1) + "\n")
     staged.rename(workdir / "plan.json")

@@ -37,7 +37,7 @@ def build(config: CompareConfig) -> None:
             if not done.exists():
                 if dest.exists():
                     shutil.rmtree(dest)
-                original = lance.dataset(source.uri, version=source.version)
+                original = lance.dataset(source.uri, version=plan.versions[source_name])
                 clone = original.shallow_clone(str(dest), original.version)
                 updated, emptied, start = [], [], 0
                 for fragment in clone.get_fragments():

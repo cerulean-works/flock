@@ -46,6 +46,8 @@ class SizeConfig(_Frozen):
         seeds (`tuple[int, ...]`): Model initialization seeds; every seed reads the same rows.
         floors (`str`, *optional*): JSON file whose `floors` map each metric to its `pooled_sd`; `None` means no floor measured, and verdicts read so.
         h200_hours_per_run (`float`): Planned H200-h of one run, training and scoring, for the budget.
+        lr (`float`, *optional*): AdamW's rate at this size, in place of the bench's.
+        muon_lr (`float`, *optional*): Muon's rate at this size, in place of the bench's.
     """
 
     model: dict[str, int]
@@ -55,6 +57,8 @@ class SizeConfig(_Frozen):
     seeds: tuple[int, ...] = Field(min_length=1)
     floors: str | None = None
     h200_hours_per_run: float = Field(gt=0)
+    lr: float | None = Field(default=None, gt=0)
+    muon_lr: float | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -95,7 +99,7 @@ class BenchConfig(_Frozen):
         draw_seed (`int`, *optional*, defaults to `0`): Seeds which rows arms draw.
         block_rows (`int`, *optional*, defaults to `262144`): The reader's shuffle block.
         fragment_lanes (`int`, *optional*, defaults to `16`): The reader's lanes per source.
-        workers (`int`, *optional*, defaults to `4`): Loader workers (streams) per rank.
+        workers (`int`, *optional*, defaults to `4`): Loader workers (streams) per rank, at least one.
         tokens_column (`str`, *optional*, defaults to `"llama"`): Counts column of the model's tokenizer.
         tokenizer (`str`, *optional*): The counted tokenizer as `repo@revision`, recorded in each manifest.
         save_steps (`int`, *optional*, defaults to `3000`): Updates between resumable saves.
@@ -115,7 +119,7 @@ class BenchConfig(_Frozen):
     draw_seed: int = 0
     block_rows: int = 1 << 18
     fragment_lanes: int = 16
-    workers: int = 4
+    workers: int = Field(default=4, ge=1)
     tokens_column: str = "llama"
     tokenizer: str = "meta-llama/Llama-3.2-1B@4e20de362430cd3b72f300e6b0f18e50e7166e08"
     save_steps: int = 3000
@@ -128,10 +132,12 @@ class ArmConfig(_Frozen):
     Args:
         shares (`dict[str, float]`): Trained share per source; they sum to one.
         passes (`dict[str, int]`, *optional*): Reads of each drawn row, by source (default one): a share of `s` at `p` passes draws `s / p` of the targets as unique rows.
+        base (`str`, *optional*): Arm this one is judged against, in place of the comparison's `base`.
     """
 
     shares: dict[str, Share]
     passes: dict[str, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)
+    base: str | None = None
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -171,7 +177,7 @@ class CompareConfig(_Frozen):
         arms (`dict[str, ArmConfig]`, *optional*): Named arms.
         sample (`SampleConfig`, *optional*): A drawn swarm, added to `arms`.
         bench (`BenchConfig`, *optional*): Fixed settings; the defaults are the bench of record.
-        base (`str`, *optional*): Arm every verdict is against.
+        base (`str`, *optional*): Arm the verdicts are against, unless an arm names its own.
         metrics (`tuple[str, ...]`, *optional*): Metrics of the verdict, named before any run.
         budget_h200h (`float`): The submit stage refuses a job that would pass it.
         submit (`str`): Command that submits one job, formatted with `name`, `gpus`, `hours` and `command`.
@@ -211,8 +217,10 @@ class CompareConfig(_Frozen):
                 raise ValueError(f"arm {name} names unknown sources {sorted(unknown)}")
         if self.sample is not None and abs(sum(self.sample.center.values()) - 1) > 1e-6:
             raise ValueError("the sample's center must sum to 1")
-        if self.base is not None and self.base not in arms:
-            raise ValueError(f"base {self.base} is not an arm")
+        for name in arms:
+            base = self.base_of(name)
+            if base is not None and base not in arms:
+                raise ValueError(f"base {base} is not an arm")
         runs = [
             self.run_name(arm, size_name, seed)
             for size_name, size in self.sizes.items()
@@ -268,6 +276,12 @@ class CompareConfig(_Frozen):
         if clash := set(sampled) & set(self.arms):
             raise ValueError(f"sampled arm names clash with named arms: {sorted(clash)}")
         return {**self.arms, **sampled}
+
+    def base_of(self, arm: str) -> str | None:
+        """The arm `arm` is judged against: its own `base`, else the comparison's; none for the base itself."""
+        named = self.arms.get(arm)
+        base = named.base if named is not None and named.base is not None else self.base
+        return None if base == arm else base
 
     def run_name(self, arm: str, size: str, seed: int) -> str:
         return f"{self.name}.{arm}-{size}-s{seed}"
