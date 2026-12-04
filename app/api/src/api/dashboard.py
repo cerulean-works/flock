@@ -194,13 +194,10 @@ class Snapshot:
         else:
             values = {}
         # Held-out suites start hidden on the page (040): their scores, hashes and members, and
-        # the metrics and hashes of every task the page's runs list under them. Members are read
-        # here when the page doesn't send them.
-        member_keys = [key for key in columns if key.startswith("config.suite_members.")]
-        unsent = [key for key in member_keys if key not in values]
-        read = await query.cells(store.db.pool, project.pk, [run.pk for run in runs], unsent)
-        # Suites by name from the project's columns, so a held-out suite no run of the page logged
-        # is marked too; each run's own members, so no path one run never logged hides a task.
+        # the metrics and hashes of every task the page's runs list under them. Suites are named
+        # from the project's columns, so one no run of the page logged is marked too. Each run's
+        # own members are walked, so no path one run never logged hides a task; they are read
+        # here, only when a held-out suite is named and the page doesn't send them.
         named = []
         for key in columns:
             if key.startswith(("config.suite_members.", "config.suite_hashes.")):
@@ -208,7 +205,10 @@ class Snapshot:
             elif key.startswith("summary.suites/"):
                 named.append(key.removeprefix("summary.suites/"))
         held_out = heldout(named, {})
-        for r in range(len(runs)):
+        member_keys = [key for key in columns if key.startswith("config.suite_members.")]
+        unsent = [key for key in member_keys if key not in values] if held_out else []
+        read = await query.cells(store.db.pool, project.pk, [run.pk for run in runs], unsent)
+        for r in range(len(runs) if held_out else 0):
             members = {}
             for key in member_keys:
                 names = (values[key] if key in values else read[key])[r]

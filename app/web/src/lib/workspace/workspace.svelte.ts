@@ -1155,6 +1155,7 @@ export class Workspace {
 	hiddenColumns = $derived.by((): ReadonlySet<string> => {
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- replaced, never mutated
 		const out = new Set(this.columnPrefs.hidden);
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup, never mutated
 		const shown = new Set(this.columnPrefs.shown);
 		for (const c of this.meta.columns) if (c.heldout && !shown.has(c.key)) out.add(c.key);
 		return out;
@@ -1199,6 +1200,7 @@ export class Workspace {
 	/** Show every column again, the held-out ones too. */
 	showAllColumns() {
 		const shown = this.meta.columns.filter((c) => c.heldout).map((c) => c.key);
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- saved as a list
 		const kept = new Set([...this.columnPrefs.shown, ...shown]);
 		this.#saveColumns({ ...this.columnPrefs, hidden: [], shown: [...kept] });
 	}

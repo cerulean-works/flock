@@ -381,7 +381,7 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
     # Each run's own members, so no path one run never logged hides a task; a suite named only
     # by its members (unscored) or by the headline counts too.
     named = [*suites, *(key for key in headline or [] if "/" not in key)]
-    held_out = set()
+    held_out = heldout(named, {})
     for entry in entries:
         held_out |= heldout([*named, *entry.members], entry.members)
 
