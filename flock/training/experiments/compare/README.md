@@ -42,7 +42,7 @@ Rows are drawn by one seeded number per row and source: every arm takes the shor
 
 ## Results table
 
-One JSON line per arm, size and seed set: comparison, arm, size, seeds, config digest, recipe (rows, passes and the drawn file's digest per source), shares as drawn, targets, the flock commits that trained and scored, scores (mean, SD and each seed) per metric, the base and each metric's difference, floors and verdict, the floors file, planned H200-h and each results file with its SHA-256. A difference is the base's bits per byte minus the arm's: positive is better. The verdict is the beat rule, `2 x SD x sqrt(1/kA + 1/kB)` with the size's pooled SD; where the two groups' own SDs differ more than sixfold, the verdict with the larger SD is stated beside.
+One JSON line per arm, size and seed set: comparison, arm, size, seeds, config digest, recipe (rows, passes and the drawn file's digest per source), shares as drawn, targets drawn, the flock commits that trained and scored, the evaluator's settings and each metric's document hash (every run of a comparison must share them), scores (mean, SD and each seed) per metric, the base and each metric's difference, floors and verdict, the floors file, planned H200-h, and per run its results file with its SHA-256 and the tokens it trained. A difference is the base's bits per byte minus the arm's: positive is better. The verdict is the beat rule, `2 x SD x sqrt(1/kA + 1/kB)` with the size's pooled SD; where the two groups' own SDs differ more than sixfold, the verdict with the larger SD is stated beside.
 
 ## What it relies on
 

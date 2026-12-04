@@ -92,20 +92,23 @@ def submit(
                     )
                 lines = [
                     "set -u",
+                    # Runs split the GPUs the scheduler gave the job, in its order.
+                    'IFS=, read -ra gpus <<< "$CUDA_VISIBLE_DEVICES"',
                     # A node can hand out a GPU another process still fills: stop before training.
                     (
-                        "used=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits"
-                        " | sort -n | tail -1)"
+                        'used=$(nvidia-smi -i "$CUDA_VISIBLE_DEVICES" --query-gpu=memory.used'
+                        " --format=csv,noheader,nounits | sort -n | tail -1)"
                     ),
                     '[ "$used" -lt 2048 ] || { echo "a GPU on $(hostname) holds $used MiB"; exit 3; }',
                     "pids=()",
                 ]
                 for index, (arm, size_label, seed) in enumerate(group):
-                    devices = ",".join(str(index * size.gpus + g) for g in range(size.gpus))
+                    first = index * size.gpus
+                    devices = ",".join(f"${{gpus[{first + g}]}}" for g in range(size.gpus))
                     train = [
                         "torchrun",
                         f"--nproc-per-node={size.gpus}",
-                        f"--master-port={29500 + index}",
+                        "--standalone",
                         "-m",
                         "flock.training.experiments.compare",
                         "train",

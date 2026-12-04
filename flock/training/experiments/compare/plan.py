@@ -159,14 +159,22 @@ def plan(config: CompareConfig) -> Plan:
             continue
         source = config.sources[source_name]
         # A tag can move; the build clones the version the counts were drawn against.
-        versions[source_name] = lance.dataset(source.uri, version=source.version).version
+        dataset = lance.dataset(source.uri, version=source.version)
+        versions[source_name] = dataset.version
         files = sorted((Path(source.counts) / "fragments").glob("*.parquet"))
         excluded = np.load(source.exclude) if source.exclude is not None else np.empty(0, np.int64)
 
-        supply[source_name] = sum(
-            int(t[k].sum())
-            for _, _, _, t, k in _counts(files, excluded, bench.tokens_column, bench.context)
-        )
+        supply[source_name], counted = 0, 0
+        for _, rows, _, targets, kept in _counts(
+            files, excluded, bench.tokens_column, bench.context
+        ):
+            supply[source_name] += int(targets[kept].sum())
+            counted += len(rows)
+        # A missing counts file at the end would leave its rows out of every draw unseen.
+        if counted != dataset.count_rows():
+            raise ValueError(
+                f"{source.counts} counts {counted:,} rows, {source.uri} holds {dataset.count_rows():,}"
+            )
         largest = max(wanted.values())
         if largest > supply[source_name]:
             raise ValueError(

@@ -20,7 +20,13 @@ from flock.training.core.models import LLAMA32_1B_CONFIG, Llama32
 from flock.training.experiments.compare import CompareConfig, plan, train
 from flock.training.experiments.compare.build import build
 from flock.training.experiments.compare.jobs import submit, watch
-from flock.training.experiments.compare.readout import fit, ranked, readout, score_of
+from flock.training.experiments.compare.readout import (
+    INSTRUMENT,
+    fit,
+    ranked,
+    readout,
+    score_of,
+)
 from flock.training.experiments.mix import MixManifest
 
 
@@ -211,6 +217,12 @@ def test_plan_refuses_short_supply_and_a_workdir_planned_from_another_config(
     with pytest.raises(ValueError, match="holds"):
         plan(short)
 
+    # A counts table missing its last file leaves rows out of every draw: refused.
+    partial = make_config(tmp_path / "partial")
+    (Path(partial.sources["en"].counts) / "fragments" / "000001.parquet").unlink()
+    with pytest.raises(ValueError, match=r"counts \d+ rows, .* holds 397"):
+        plan(partial)
+
     strict = make_config(tmp_path / "strict")
     strict = strict.model_copy(update={"bench": strict.bench.model_copy(update={"min_read": 0.99})})
     with pytest.raises(ValueError, match="reads"):
@@ -274,7 +286,7 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
     script = (Path(config.workdir) / "jobs" / "toy-tiny-000.sh").read_text()
     # A busy GPU stops the job before any run starts; each run sees only its own GPU.
     assert script.index("exit 3") < script.index("torchrun")
-    assert "CUDA_VISIBLE_DEVICES=7 " in script
+    assert "CUDA_VISIBLE_DEVICES=${gpus[7]} " in script
 
     # `arms` limits a submission to those arms: the one `rep` run left waits.
     submit(config.model_copy(update={"budget_h200h": 18.0}), path, arms=("base", "more"))
@@ -342,21 +354,28 @@ def fake_scores(
             (export / "experiment.json").write_text(json.dumps(card))
             model = f"{export}@{contract[:40]}"
             if arm in local:
-                model = f"local:{export}@{folder_digest(export)}"
+                model = f"local:{folder_digest(export)}"
+            (workdir / "runs" / run / "loss.jsonl").write_text(
+                json.dumps({"global_step": 4, "train/total_tokens": 1600}) + "\n"
+            )
+            settings = {key: "same" for key in INSTRUMENT}
             result = {
-                "provenance": {"model": model, "flock_commit": "9819a46"},
+                "provenance": {**settings, "model": model, "flock_commit": "9819a46"},
                 "suites": [
                     {
                         "suite": "tw_text",
+                        "suite_hash": "t",
                         "metric": "bits_per_byte",
                         "score": metrics["tw_text"][seed],
                     },
-                    {"suite": "tw_text:ly", "metric": "bits_per_byte", "score": 1.0},
-                    {"suite": "zh_tw", "metric": None, "score": 0.25},
+                    {"suite": "tw_text:ly", "suite_hash": "l", "metric": "bpb", "score": 1.0},
+                    {"suite": "zh_tw", "suite_hash": "z", "metric": None, "score": 0.25},
                 ],
                 "tasks": [
                     {
                         "task": "fineweb_en",
+                        "task_hash": "f",
+                        "limit": None,
                         "metrics": {"bits_per_byte": metrics["fineweb_en"][seed]},
                     }
                 ],
@@ -406,6 +425,7 @@ def test_readout_judges_each_arm_against_the_base_once(tmp_path: Path) -> None:
     assert more["fineweb_en"]["verdict"] == "no floor measured"
     assert rows["base"]["against_base"] is None
     assert rows["rep"]["scores"]["tw_text:ly"]["mean"] == 1.0  # each source's suite is kept
+    assert rows["rep"]["provenance"][config.run_name("rep", "tiny", 0)]["trained_tokens"] == 1600
     # An accuracy suite ranks the other way: it is refused, not read as bits per byte.
     with pytest.raises(ValueError, match="not bits per byte"):
         score_of(json.loads((held / "results.json").read_text()), "zh_tw")
@@ -422,6 +442,15 @@ def test_readout_refuses_results_of_another_export(tmp_path: Path) -> None:
     plan(config)
     fake_scores(config, {"base": {"tw_text": [1.0] * 3, "fineweb_en": [1.0] * 3}})
     run = config.run_name("base", "tiny", 1)
+    results = Path(config.workdir) / "runs" / "eval" / run / "results.json"
+    original = results.read_text()
+    # Scored on fewer documents than the other runs: not one instrument.
+    limited = json.loads(original)
+    limited["tasks"][0]["limit"] = 100
+    results.write_text(json.dumps(limited))
+    with pytest.raises(ValueError, match="different evaluators, settings or documents"):
+        readout(config)
+    results.write_text(original)
     (Path(config.workdir) / "runs" / run / "export-000004" / "model.safetensors").write_bytes(b"x")
     with pytest.raises(ValueError, match="does not score"):
         readout(config)

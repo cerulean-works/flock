@@ -11,6 +11,18 @@ from flock.eval.model import LOCAL, folder_digest
 from flock.training.experiments.compare.config import CompareConfig
 from flock.training.experiments.compare.plan import Plan
 
+# The evaluator settings a results file records that change its scores.
+INSTRUMENT = (
+    "flock_commit",
+    "dtype",
+    "batch_tokens",
+    "max_length",
+    "add_bos",
+    "attention",
+    "sdpa_backend",
+    "transformers",
+)
+
 
 def score_of(result: dict, metric: str) -> float:
     """A metric of a `results.json`: a bits-per-byte suite's score, or a task's bits per byte.
@@ -42,7 +54,7 @@ def readout(config: CompareConfig) -> list[dict]:
     An arm counts once all its seeds are scored. Each results file must score the run's own export: the results name the export at its contract, and the export's weights hash to it. Scores are bits per byte (lower is better); a difference is the base's mean minus the arm's, so positive is better. The beat rule (`2 x SD x sqrt(1/kA + 1/kB)`) uses the size's pooled SDs; where the two groups' own SDs differ more than sixfold the verdict with the larger one is stated beside. Rows already in the table (same comparison, arm, size and config) are not written twice.
 
     Raises:
-        `ValueError`: If a results file does not score its run's export, or the runs were scored by different flock commits.
+        `ValueError`: If a results file does not score its run's export, or the runs were scored with different evaluators, settings or documents (any of `INSTRUMENT`, a suite's hash, a task's hash or limit).
     """
     plan = Plan.load(config)
     workdir = Path(config.workdir)
@@ -53,7 +65,7 @@ def readout(config: CompareConfig) -> list[dict]:
             row = json.loads(line)
             written.add((row["comparison"], row["arm"], row["size"], row["config_sha256"]))
 
-    groups, provenance, commits = {}, {}, set()
+    groups, provenance, instruments = {}, {}, {}
     for arm in plan.arms:
         size = config.sizes[arm.size]
         runs = [config.run_name(arm.arm, arm.size, seed) for seed in size.seeds]
@@ -71,25 +83,39 @@ def readout(config: CompareConfig) -> list[dict]:
             # 158's evaluator names the export at its contract; flock eval at its folder digest.
             model = result["provenance"]["model"]
             scored = (
-                f"local:{export}@{folder_digest(export)}"
+                f"{LOCAL}{folder_digest(export)}"
                 if model.startswith(LOCAL)
                 else f"{export}@{card['contract'][:40]}"
             )
             if weights != card["contract"] or model != scored:
                 raise ValueError(f"{path} does not score {run}'s export")
-            commits.add(result["provenance"]["flock_commit"])
             train_commits.add(card["source"]["flock"].get("flock_commit"))
             metrics = [*config.metrics]
             metrics += [s["suite"] for s in result["suites"] if s["suite"].startswith("tw_text:")]
             per_seed[run] = {metric: score_of(result, metric) for metric in metrics}
+            # What decides a score besides the model: the evaluator and its settings, and each
+            # metric's documents (a suite's hash, a task's hash and limit).
+            instrument = {key: result["provenance"][key] for key in INSTRUMENT}
+            for suite in result["suites"]:
+                if suite["suite"] in metrics:
+                    instrument[suite["suite"]] = suite["suite_hash"]
+            for task in result["tasks"]:
+                if task["task"] in metrics:
+                    instrument[task["task"]] = [task["task_hash"], task["limit"]]
+            instruments[run] = json.dumps(instrument, sort_keys=True)
+            trained = json.loads(
+                (workdir / "runs" / run / "loss.jsonl").read_text().splitlines()[-1]
+            )["train/total_tokens"]
             provenance[run] = {
                 "results": str(path),
                 "results_sha256": hashlib.sha256(raw).hexdigest(),
+                "trained_tokens": int(trained),
             }
         groups[arm.arm, arm.size] = (per_seed, sorted(map(str, train_commits)))
-    if len(commits) > 1:
-        raise ValueError(f"runs were scored by several flock commits: {sorted(commits)}")
+    if len(set(instruments.values())) > 1:
+        raise ValueError("runs were scored with different evaluators, settings or documents")
 
+    instrument = json.loads(next(iter(instruments.values()), "{}"))
     rows = []
     for (arm_name, size_name), (per_seed, train_commits) in groups.items():
         if (config.name, arm_name, size_name, config.digest) in written:
@@ -147,11 +173,12 @@ def readout(config: CompareConfig) -> list[dict]:
                     for s, c in arm.cells.items()
                 },
                 "shares": arm.shares,
-                "targets": arm.targets,
+                "drawn_targets": arm.targets,
                 "read": arm.read,
                 "size_targets": size.targets,
                 "train_flock": train_commits,
-                "score_flock": sorted(commits),
+                "score_flock": [instrument["flock_commit"]],
+                "instrument": instrument,
                 "scores": scores,
                 "base": base,
                 "against_base": against,
