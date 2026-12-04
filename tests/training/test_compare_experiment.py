@@ -270,6 +270,10 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
     ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
     assert [len(job["runs"]) for job in ledger] == [8]
     assert ledger[0]["answer"].startswith("submitted toy-tiny-000 8 3 bash ")
+    script = (Path(config.workdir) / "jobs" / "toy-tiny-000.sh").read_text()
+    # A busy GPU stops the job before any run starts; each run sees only its own GPU.
+    assert script.index("exit 3") < script.index("torchrun")
+    assert "CUDA_VISIBLE_DEVICES=7 " in script
 
     # `arms` limits a submission to those arms: the one `rep` run left waits.
     submit(config.model_copy(update={"budget_h200h": 18.0}), path, arms=("base", "more"))

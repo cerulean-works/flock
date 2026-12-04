@@ -90,7 +90,16 @@ def submit(
                         f"{names} would take the ledger to {spent + cost:.1f} H200-h, "
                         f"past the budget of {config.budget_h200h}"
                     )
-                lines = ["set -u", "pids=()"]
+                lines = [
+                    "set -u",
+                    # A node can hand out a GPU another process still fills: stop before training.
+                    (
+                        "used=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits"
+                        " | sort -n | tail -1)"
+                    ),
+                    '[ "$used" -lt 2048 ] || { echo "a GPU on $(hostname) holds $used MiB"; exit 3; }',
+                    "pids=()",
+                ]
                 for index, (arm, size_label, seed) in enumerate(group):
                     devices = ",".join(str(index * size.gpus + g) for g in range(size.gpus))
                     train = [
