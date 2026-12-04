@@ -1,0 +1,180 @@
+import hashlib
+import json
+import shutil
+from dataclasses import replace
+from pathlib import Path
+
+import torch
+from huggingface_hub import snapshot_download
+from safetensors.torch import load_file
+from transformers import LlamaConfig, LlamaForCausalLM
+
+from flock.training import TrainerConfig
+from flock.training.core.lr_scheduler import LRSchedulerConfig, LRScheduleSegment
+from flock.training.core.models import LLAMA32_1B_CONFIG, Llama32
+from flock.training.core.optimizers import AdamWConfig, MuonConfig
+from flock.training.experiments.compare.config import CompareConfig
+from flock.training.experiments.compare.plan import Plan
+from flock.training.experiments.mix import MixManifest, MixStreamConfig, StreamTrainer, open_stream
+
+
+class CompareTrainer(StreamTrainer):
+    """A [`StreamTrainer`] that also appends every logged window to `loss.jsonl` in its output directory, for the loss watch.
+
+    Args:
+        **kwargs: As for `StreamTrainer`.
+    """
+
+    def _log_metrics(self, metrics_dict: dict[str, int | float]) -> None:
+        super()._log_metrics(metrics_dict)
+        if self.runtime.is_master and self.checkpoint_manager is not None:
+            with open(self.checkpoint_manager.output_dir / "loss.jsonl", "a") as handle:
+                handle.write(json.dumps(metrics_dict) + "\n")
+
+
+def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
+    """Train one run of the comparison from its arm's manifest, then export its final save for scoring.
+
+    The model is Meta's Llama 3.2 1B shape with the size's fields replaced, initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. The export lands at `runs/<run>/export-<update>` in 158's layout: a Hugging Face `LlamaForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
+    """
+    plan = Plan.load(config)
+    planned, shape, bench = plan.arm(arm, size), config.sizes[size], config.bench
+    if seed not in shape.seeds:
+        raise ValueError(f"seed {seed} is not one of {size}'s seeds {shape.seeds}")
+    workdir = Path(config.workdir)
+    manifest = MixManifest.load(workdir / "arms" / size / arm / "manifest.json")
+    mix = open_stream(
+        MixStreamConfig(
+            sources=manifest.recipe,
+            block_rows=bench.block_rows,
+            fragment_lanes=bench.fragment_lanes,
+        ),
+        manifest=manifest,
+    )
+    repo, revision = bench.tokenizer.split("@")
+    model = Llama32(
+        replace(
+            LLAMA32_1B_CONFIG,
+            **shape.model,
+            max_position_embeddings=bench.context,
+            init_seed=seed,
+            hf_repo=snapshot_download(repo, revision=revision, allow_patterns=["*.json"]),
+            attn_implementation="flash_attention_3",
+        )
+    )
+    tokenizer = model.get_hf_tokenizer()
+    if tokenizer is None:
+        raise ValueError(f"{bench.tokenizer} gave no tokenizer")
+    run = config.run_name(arm, size, seed)
+    output = workdir / "runs" / run
+    trainer = CompareTrainer(
+        config=TrainerConfig(
+            run_name=run,
+            input_column="text",
+            batch_size=planned.batch_rows,
+            max_steps=shape.updates,
+            pack_sequences=True,
+            optimizer_config=MuonConfig(
+                lr=bench.muon_lr,
+                momentum=bench.muon_momentum,
+                weight_decay=bench.muon_weight_decay,
+                companion_optimizer_config=AdamWConfig(
+                    lr=bench.lr, betas=bench.betas, weight_decay=bench.weight_decay
+                ),
+            ),
+            # Warm up linearly, hold, then decay linearly to zero (WSD).
+            lr_scheduler_config=LRSchedulerConfig(
+                schedule=[
+                    LRScheduleSegment(start=0.0, end=bench.warmup, start_ratio=0, end_ratio=1),
+                    LRScheduleSegment(
+                        start=bench.warmup, end=1 - bench.decay, start_ratio=1, end_ratio=1
+                    ),
+                    LRScheduleSegment(start=1 - bench.decay, end=1.0, start_ratio=1, end_ratio=0),
+                ]
+            ),
+            dataloader_num_workers=bench.workers,
+            wandb_project=config.wandb_project,
+            output_dir=str(output),
+            save_steps=bench.save_steps,
+            save_total_limit=2,
+            torch_compile=True,
+            seed=bench.data_seed,
+        ),
+        model=model,
+        tokenizer=tokenizer,
+        mix=mix,
+    )
+    trainer.train(resume_from_checkpoint=any(output.glob("checkpoint-*")))
+    if trainer.runtime.is_master:
+        export(output / f"checkpoint-{shape.updates}", output, bench.tokenizer)
+
+
+def export(checkpoint: Path, run_dir: Path, tokenizer: str) -> Path:
+    """Write a Llama checkpoint as `run_dir/export-<update>` in 158's layout, unless it exists.
+
+    flock's `Llama32` saves Hugging Face's parameter names, so the weights are copied after an exact key and shape check. The config is Meta's for the tokenizer's revision with the checkpoint's shape and trained context.
+    """
+    step = int(checkpoint.name.removeprefix("checkpoint-"))
+    destination = run_dir / f"export-{step:06d}"
+    if (destination / "experiment.json").exists():
+        return destination
+    trained = json.loads((checkpoint / "config.json").read_text())
+    repo, revision = tokenizer.split("@")
+    meta = Path(snapshot_download(repo, revision=revision, allow_patterns=["*.json"]))
+    fields = json.loads((meta / "config.json").read_text())
+    for key in (
+        "hidden_size",
+        "intermediate_size",
+        "num_hidden_layers",
+        "num_attention_heads",
+        "num_key_value_heads",
+        "max_position_embeddings",
+        "rope_theta",
+        "rms_norm_eps",
+        "tie_word_embeddings",
+    ):
+        fields[key] = trained[key]
+    fields["head_dim"] = trained["hidden_size"] // trained["num_attention_heads"]
+    fields["torch_dtype"] = "float32"
+    hf_config = LlamaConfig(**{k: v for k, v in fields.items() if k != "architectures"})
+
+    state = {}
+    for shard in sorted(checkpoint.glob("*.safetensors")):
+        state.update(load_file(shard))
+    # A tied head is saved twice or not at all; Hugging Face loads it from the embedding.
+    head = state.pop("lm_head.weight", None) if hf_config.tie_word_embeddings else None
+    if head is not None and not torch.equal(head, state["model.embed_tokens.weight"]):
+        raise ValueError(f"{checkpoint} is tied but its head differs from its embedding")
+    model = LlamaForCausalLM(hf_config)
+    expected = {
+        key: value.shape
+        for key, value in model.state_dict().items()
+        if not (hf_config.tie_word_embeddings and key == "lm_head.weight")
+    }
+    if {key: value.shape for key, value in state.items()} != expected:
+        raise ValueError(f"{checkpoint}'s weights are not a {hf_config.model_type} of its shape")
+    if any(v.dtype != torch.float32 or not torch.isfinite(v).all() for v in state.values()):
+        raise ValueError(f"{checkpoint} holds weights that are not finite FP32")
+    model.load_state_dict(state, strict=False)
+    model.tie_weights()
+
+    staging = destination.with_name(destination.name + ".incomplete")
+    shutil.rmtree(staging, ignore_errors=True)
+    model.save_pretrained(staging, safe_serialization=True)
+    for name in ("tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"):
+        shutil.copy2(meta / name, staging / name)
+    with open(staging / "model.safetensors", "rb") as handle:
+        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+    card = {
+        "contract": digest,
+        "provisional": True,
+        "source": {
+            "checkpoint": str(checkpoint.resolve()),
+            "flock": json.loads((checkpoint / "flock.json").read_text()),
+        },
+        "converted_by": "flock.training.experiments.compare",
+        "tokenizer": tokenizer,
+    }
+    (staging / "experiment.json").write_text(json.dumps(card, indent=2) + "\n")
+    staging.rename(destination)
+    return destination

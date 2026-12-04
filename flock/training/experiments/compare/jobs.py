@@ -1,0 +1,195 @@
+import json
+import logging
+import math
+import shlex
+import statistics
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+from flock.training.experiments.compare.config import CompareConfig
+from flock.training.experiments.compare.plan import Plan
+
+logger = logging.getLogger(__name__)
+
+# Per process when several trainers share a node (a user gets 2,048 threads per node).
+THREAD_CAPS = (
+    "LANCE_CPU_THREADS=2 LANCE_IO_THREADS=4 TOKIO_WORKER_THREADS=2 OPENBLAS_NUM_THREADS=1 "
+    "OMP_NUM_THREADS=2 MKL_NUM_THREADS=2"
+)
+
+
+def exported(config: CompareConfig, run: str, updates: int) -> bool:
+    return (
+        Path(config.workdir) / "runs" / run / f"export-{updates:06d}" / "experiment.json"
+    ).exists()
+
+
+def submit(
+    config: CompareConfig, config_path: Path, retry: tuple[str, ...] = (), dry_run: bool = False
+) -> None:
+    """Submit every planned run that has no export and was never submitted, plus `retry`, packed onto 8-GPU nodes.
+
+    A job holds as many runs of one size as fit on 8 GPUs. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, then exits with the first failure.
+
+    Raises:
+        `ValueError`: If a run to retry is not planned, an arm is not built, or the budget would be passed.
+    """
+    plan = Plan.load(config)
+    workdir = Path(config.workdir)
+    ledger_path = workdir / "ledger.jsonl"
+    ledger = (
+        [json.loads(line) for line in ledger_path.read_text().splitlines()]
+        if ledger_path.exists()
+        else []
+    )
+    submitted = {run for job in ledger for run in job["runs"]}
+    spent = sum(job["h200h"] for job in ledger)
+
+    pending: dict[str, list[tuple[str, str, int]]] = {size: [] for size in config.sizes}
+    planned = set()
+    for arm in plan.arms:
+        if not (workdir / "arms" / arm.size / arm.arm / "manifest.json").exists():
+            raise ValueError(f"{arm.arm} at {arm.size} is not built; run the build stage")
+        size = config.sizes[arm.size]
+        for seed in size.seeds:
+            run = config.run_name(arm.arm, arm.size, seed)
+            planned.add(run)
+            if run in retry or (run not in submitted and not exported(config, run, size.updates)):
+                pending[arm.size].append((arm.arm, arm.size, seed))
+    if unknown := set(retry) - planned:
+        raise ValueError(f"not planned: {sorted(unknown)}")
+
+    for size_name, runs in pending.items():
+        size = config.sizes[size_name]
+        per_job = max(8 // size.gpus, 1)
+        for first in range(0, len(runs), per_job):
+            group = runs[first : first + per_job]
+            names = [config.run_name(*run) for run in group]
+            cost = len(group) * size.h200_hours_per_run
+            if spent + cost > config.budget_h200h:
+                raise ValueError(
+                    f"{names} would take the ledger to {spent + cost:.1f} H200-h, "
+                    f"past the budget of {config.budget_h200h}"
+                )
+            lines = ["set -u", "pids=()"]
+            for index, (arm, size_label, seed) in enumerate(group):
+                devices = ",".join(str(index * size.gpus + g) for g in range(size.gpus))
+                train = [
+                    "torchrun",
+                    f"--nproc-per-node={size.gpus}",
+                    f"--master-port={29500 + index}",
+                    "-m",
+                    "flock.training.experiments.compare",
+                    "train",
+                    str(config_path),
+                    arm,
+                    size_label,
+                    str(seed),
+                ]
+                lines.append(f"CUDA_VISIBLE_DEVICES={devices} {THREAD_CAPS} {shlex.join(train)} &")
+                lines.append("pids+=($!)")
+            lines += [
+                "code=0",
+                'for pid in "${pids[@]}"; do wait "$pid" || code=1; done',
+                "exit $code",
+            ]
+            job = f"{config.name}-{size_name}-{len(ledger):03d}"
+            script = workdir / "jobs" / f"{job}.sh"
+            script.parent.mkdir(exist_ok=True)
+            script.write_text("\n".join(lines) + "\n")
+            # Wall hours: the runs' planned GPU-hours per GPU, with half again for margin.
+            hours = math.ceil(1.5 * size.h200_hours_per_run / size.gpus)
+            command = config.submit.format(
+                name=job, gpus=len(group) * size.gpus, hours=hours, command=f"bash {script}"
+            )
+            print(command)
+            if dry_run:
+                continue
+            answer = subprocess.run(command, shell=True, capture_output=True, text=True, check=True)
+            entry = {
+                "job": job,
+                "runs": names,
+                "h200h": cost,
+                "command": command,
+                "answer": answer.stdout.strip(),
+                "submitted": datetime.now(UTC).isoformat(),
+            }
+            with open(ledger_path, "a") as handle:
+                handle.write(json.dumps(entry) + "\n")
+            ledger.append(entry)
+            spent += cost
+    logger.info(f"Ledger: {spent:.1f} of {config.budget_h200h} H200-h planned")
+
+
+def watch(config: CompareConfig) -> list[dict[str, str | int | float]]:
+    """Read every run's `loss.jsonl` and list rising or nonfinite losses (reported, never stopped).
+
+    The rule of the data-comparison standard: the mean loss over the 100 updates ending at a logged update is above the mean over the 100 updates ending 1,000 updates earlier by more than max(0.3 nats, 5 SD), the SD (ddof 1) being that of the run's non-overlapping 100-update means over the 5,000 updates ending at the earlier window (at least ten of them; with fewer the limit is 0.3). A window needs every logged update in it. A resumed run's rewound lines are replaced by the later ones.
+    """
+    trips: list[dict[str, str | int | float]] = []
+    for log in sorted((Path(config.workdir) / "runs").glob("*/loss.jsonl")):
+        losses: dict[int, float] = {}
+        for line in log.read_text().splitlines():
+            entry = json.loads(line)
+            losses[int(entry["global_step"])] = float(entry["train/loss_mean"])
+        if not losses:
+            continue
+        steps = sorted(losses)
+        every = steps[1] - steps[0] if len(steps) > 1 else 1
+
+        # The mean over the 100 updates ending at each logged update whose window is whole.
+        means = {}
+        for end in steps:
+            ends = range(end - 100 + every, end + 1, every)
+            window = [losses[step] for step in ends if step in losses]
+            if len(window) == len(ends):
+                means[end] = statistics.fmean(window)
+
+        run = log.parent.name
+        for step in steps:
+            if not math.isfinite(losses[step]):
+                trips.append({"run": run, "update": step, "kind": "nonfinite"})
+                break
+            if step not in means or step - 1000 not in means:
+                continue
+            now, before = means[step], means[step - 1000]
+            history = [means[end] for end in range(step - 1000, step - 6000, -100) if end in means]
+            limit = max(0.3, 5 * statistics.stdev(history)) if len(history) >= 10 else 0.3
+            if now - before > limit:
+                trips.append(
+                    {
+                        "run": run,
+                        "update": step,
+                        "kind": "rising",
+                        "rise": now - before,
+                        "limit": limit,
+                    }
+                )
+        print(json.dumps({"run": run, "last_update": steps[-1], "loss": losses[steps[-1]]}))
+    for trip in trips:
+        print(json.dumps(trip), file=sys.stderr)
+    return trips
+
+
+def score(config: CompareConfig, dry_run: bool = False) -> None:
+    """Run the score command once per size on every run whose export exists and has no results yet (one call scores runs of one final update)."""
+    workdir = Path(config.workdir)
+    plan = Plan.load(config)
+    for size_name, size in config.sizes.items():
+        runs = []
+        for arm in plan.arms:
+            if arm.size != size_name:
+                continue
+            for seed in size.seeds:
+                run = config.run_name(arm.arm, size_name, seed)
+                done = (workdir / "runs" / "eval" / run / "results.json").exists()
+                if exported(config, run, size.updates) and not done:
+                    runs.append(run)
+        if not runs:
+            continue
+        command = config.score.format(workdir=shlex.quote(str(workdir)), runs=shlex.join(runs))
+        print(command)
+        if not dry_run:
+            subprocess.run(command, shell=True, check=True)

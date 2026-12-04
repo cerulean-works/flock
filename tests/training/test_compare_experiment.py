@@ -1,4 +1,7 @@
+import hashlib
+import json
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import lance
@@ -6,10 +9,15 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+import torch
 from pydantic import ValidationError
+from transformers import LlamaForCausalLM
 
-from flock.training.experiments.compare import CompareConfig, plan
+from flock.hub.models.files import write_model
+from flock.training.core.models import LLAMA32_1B_CONFIG, Llama32
+from flock.training.experiments.compare import CompareConfig, plan, train
 from flock.training.experiments.compare.build import build
+from flock.training.experiments.compare.jobs import submit, watch
 from flock.training.experiments.mix import MixManifest
 
 
@@ -181,3 +189,101 @@ def test_build_clones_hold_exactly_the_drawn_rows_and_a_rebuild_keeps_them(tmp_p
     before = {p: p.stat().st_mtime_ns for p in workdir.glob("arms/*/*/*/_compare_done")}
     build(config)
     assert before == {p: p.stat().st_mtime_ns for p in workdir.glob("arms/*/*/*/_compare_done")}
+
+
+def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    plan(config)
+    build(config)
+    path = tmp_path / "config.json"
+
+    # Nine one-GPU runs at 2 H200-h each, eight to a node: the second job would pass 17.
+    with pytest.raises(ValueError, match="past the budget"):
+        submit(config, path)
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert [len(job["runs"]) for job in ledger] == [8]
+    assert ledger[0]["answer"].startswith("submitted toy-tiny-000 8 3 bash ")
+
+    submit(config.model_copy(update={"budget_h200h": 18.0}), path)
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert sorted(run for job in ledger for run in job["runs"]) == sorted(
+        config.run_name(a, "tiny", s) for a in ("base", "more", "rep") for s in (0, 1, 2)
+    )
+
+
+def test_watch_reports_a_rise_past_the_limit_and_a_nonfinite_loss(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    runs = Path(config.workdir) / "runs"
+    for name, spike in (("flat", 0.0), ("rising", 0.45), ("broken", math.nan)):
+        (runs / name).mkdir(parents=True)
+        lines = []
+        for step in range(10, 3010, 10):
+            loss = 3.0 + (0.01 if step % 20 else -0.01) + (spike if step > 2500 else 0.0)
+            lines.append(json.dumps({"global_step": step, "train/loss_mean": loss}))
+        (runs / name / "loss.jsonl").write_text("\n".join(lines) + "\n")
+
+    trips = watch(config)
+    assert {t["run"] for t in trips} == {"rising", "broken"}
+    assert next(t for t in trips if t["run"] == "broken")["kind"] == "nonfinite"
+    first = next(t for t in trips if t["run"] == "rising")
+    assert first["kind"] == "rising" and first["update"] == 2570
+
+
+def test_export_gives_hugging_face_llama_the_trained_logits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Meta's config and tokenizer files stand in for the pinned snapshot: no download in tests.
+    meta = tmp_path / "meta"
+    meta.mkdir()
+    # Meta's config.json at the pinned revision, as the export reads it.
+    fields = {
+        "architectures": ["LlamaForCausalLM"],
+        "bos_token_id": 128000,
+        "eos_token_id": 128001,
+        "hidden_act": "silu",
+        "hidden_size": 2048,
+        "intermediate_size": 8192,
+        "max_position_embeddings": 131072,
+        "model_type": "llama",
+        "num_attention_heads": 32,
+        "num_hidden_layers": 16,
+        "num_key_value_heads": 8,
+        "rms_norm_eps": 1e-05,
+        "rope_scaling": {
+            "factor": 32.0,
+            "high_freq_factor": 4.0,
+            "low_freq_factor": 1.0,
+            "original_max_position_embeddings": 8192,
+            "rope_type": "llama3",
+        },
+        "rope_theta": 500000.0,
+        "tie_word_embeddings": True,
+        "vocab_size": 128256,
+    }
+    (meta / "config.json").write_text(json.dumps(fields))
+    for name in ("tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"):
+        (meta / name).write_text("{}")
+    monkeypatch.setattr(train, "snapshot_download", lambda *args, **kwargs: str(meta))
+
+    shape = {"hidden_size": 16, "intermediate_size": 32, "num_hidden_layers": 2}
+    shape |= {"num_attention_heads": 4, "num_key_value_heads": 2, "max_position_embeddings": 64}
+    model = Llama32(replace(LLAMA32_1B_CONFIG, **shape, init_seed=5)).eval()
+    checkpoint = tmp_path / "run" / "checkpoint-7"
+    write_model(model, checkpoint, shard_size=2**30, run=None, step=7, training_state=None)
+
+    export = train.export(checkpoint, tmp_path / "run", "meta-llama/Llama-3.2-1B@rev")
+    assert export.name == "export-000007"
+    card = json.loads((export / "experiment.json").read_text())
+    weights = hashlib.sha256((export / "model.safetensors").read_bytes()).hexdigest()
+    assert card["contract"] == weights
+
+    exported = LlamaForCausalLM.from_pretrained(export, torch_dtype=torch.float32).eval()
+    ids = torch.tensor([[1, 50, 9000, 128000, 7]])
+    positions = torch.arange(ids.shape[1])[None]
+    with torch.no_grad():
+        ours = model(
+            {"input_ids": ids, "attention_mask": torch.ones_like(ids), "position_ids": positions}
+        )
+        theirs = exported(input_ids=ids).logits
+    assert torch.allclose(ours, theirs, atol=1e-5)
+    assert train.export(checkpoint, tmp_path / "run", "x@y") == export  # kept, not rewritten
