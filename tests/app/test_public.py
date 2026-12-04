@@ -31,6 +31,7 @@ READABLE = [
     ("POST", "/p/history/query", {"keys": ["loss"]}),
     ("GET", "/p/runs/r1", None),
     ("GET", "/p/runs/r1/history", None),
+    ("GET", "/p/runs/r1/curves", None),
     ("GET", "/p/runs/r1/logs", None),
     ("GET", "/p/runs/r1/files", None),
     ("GET", "/p/runs/r1/files/config.yaml", None),

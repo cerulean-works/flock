@@ -8,7 +8,7 @@ import {
 } from '#lib/types.ts';
 import type { Workspace } from '#lib/workspace/workspace.svelte.ts';
 import { rememberCell } from './page-reads.ts';
-import { projectUrl } from './cache.ts';
+import { forgetProject, projectUrl } from './cache.ts';
 
 /**
  * Live updates for the page being shown, from Flock's event stream.
@@ -46,6 +46,7 @@ interface PointsEvent {
 }
 
 interface RunEvent {
+	rewound?: boolean;
 	run: string;
 	state: string;
 	lines: number;
@@ -97,12 +98,14 @@ export class LiveConnection {
 	#metrics: Record<MetricStream, Map<string, number>> = { history: new Map(), system: new Map() };
 	#columns = new Map<string, number>();
 	#onproject: (event: ProjectEvent) => void;
+	#revalidate?: () => void;
 	/** Runs counted as gone; a run deleted after being moved away is not counted twice. */
 	#removed = new Set<string>();
 
-	constructor(ws: Workspace, onproject: (event: ProjectEvent) => void) {
+	constructor(ws: Workspace, onproject: (event: ProjectEvent) => void, revalidate?: () => void) {
 		this.#ws = ws;
 		this.#onproject = onproject;
+		this.#revalidate = revalidate;
 	}
 
 	/** Watch the runs of `page`; replaces any previous subscription. */
@@ -131,6 +134,7 @@ export class LiveConnection {
 		this.#flush();
 		this.#source?.close();
 		this.#source = null;
+		this.#page = null;
 	}
 
 	#open() {
@@ -144,6 +148,7 @@ export class LiveConnection {
 		this.#ws.connection = 'connecting';
 
 		source.addEventListener('hello', (e) => {
+			if (this.#retries) this.#revalidate?.();
 			this.#retries = 0;
 			this.#ws.connection = 'live';
 			this.#hello(JSON.parse((e as MessageEvent).data));
@@ -169,7 +174,19 @@ export class LiveConnection {
 			this.#source = null;
 			this.#ws.connection = 'offline';
 			const delay = RETRY_MS[Math.min(this.#retries++, RETRY_MS.length - 1)];
-			this.#timer = setTimeout(() => this.#open(), delay);
+			this.#timer = setTimeout(async () => {
+				// EventSource hides HTTP status. A revoked session cannot get another hello.
+				if (this.#revalidate) {
+					const res = await fetch(projectUrl(meta.entity, meta.project)).catch(() => null);
+					if (this.#page !== page || this.#source) return;
+					if (res && [401, 403, 404].includes(res.status)) {
+						forgetProject(meta.entity, meta.project);
+						this.#revalidate();
+						return;
+					}
+				}
+				this.#open();
+			}, delay);
 		};
 	}
 
@@ -242,6 +259,10 @@ export class LiveConnection {
 		const r = this.#row(data.run);
 		if (r < 0) return;
 		const run = page.runs[r];
+		if (data.rewound) {
+			if (this.#revalidate) this.#revalidate();
+			else this.#ws.newMetrics++;
+		}
 		if (!this.#charts) run.lines = Math.max(run.lines, data.lines);
 		const wasLive = LIVE_STATES.has(run.state);
 		if (run.state !== data.state) {

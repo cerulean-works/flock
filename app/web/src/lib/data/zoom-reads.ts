@@ -1,8 +1,7 @@
 import { Series, slotOf } from '#lib/chart/series.ts';
 import type { XAxis } from '#lib/chart/axes.ts';
-import type { MetricStream, ProjectMeta, RunHistory, RunPage, WorkspaceData } from '#lib/types.ts';
+import type { MetricStream, ProjectMeta, RunPage, WorkspaceData } from '#lib/types.ts';
 import { projectUrl } from './cache.ts';
-import { toSeries } from './run.ts';
 
 /** How long a zoom has to hold before its range is read, so typing a range reads it once. */
 export const ZOOM_WAIT_MS = 200;
@@ -146,7 +145,8 @@ export function historyParams(
 	req: Pick<ZoomRequest, 'stream' | 'from' | 'to' | 'points'>,
 	keys: Iterable<string>
 ): URLSearchParams {
-	const params = new URLSearchParams({ stream: req.stream, keys: [...keys].join(',') });
+	const params = new URLSearchParams({ stream: req.stream });
+	for (const key of keys) params.append('keys', key);
 	if (req.points) params.set('max_points', String(req.points));
 	if (Number.isFinite(req.from)) params.set('x_min', String(req.from));
 	if (Number.isFinite(req.to)) params.set('x_max', String(req.to));
@@ -154,37 +154,34 @@ export function historyParams(
 }
 
 /**
- * Range reads from each run's own history (`GET .../runs/{run}/history`, D268), on a page whose
+ * Range reads from each run's own history (`GET .../runs/{run}/curves`, D268), on a page whose
  * curves came from there (`RunPage.historyOf`): a run's page, and evals compare. `fetch` reads
  * the history at a path; each run is read once, however many rows it's on.
  */
 export function historyRead(
 	meta: ProjectMeta,
 	page: RunPage,
-	fetch: (path: string, signal: AbortSignal) => Promise<RunHistory>
+	fetch: (path: string, signal: AbortSignal) => Promise<WorkspaceData>
 ): ZoomRead {
-	const metricOf = new Map(meta.metrics.map((m, i) => [`${m.stream}:${m.key}`, i]));
 	return async (req, keys, signal) => {
 		const params = historyParams(req, keys);
 		const wanted = new Set(req.runs);
-		const reads = new Map<string, Promise<RunHistory>>();
-		const rows: [number, Promise<RunHistory>][] = [];
+		const reads = new Map<string, Promise<WorkspaceData>>();
+		const rows: [number, Promise<WorkspaceData>][] = [];
 		page.runs.forEach((run, r) => {
 			const where = page.historyOf?.[r];
 			if (!where || !wanted.has(run.id)) return;
-			const path = `${projectUrl(where.entity, where.project)}/runs/${encodeURIComponent(run.id)}/history?${params}`;
+			const path = `${projectUrl(where.entity, where.project)}/runs/${encodeURIComponent(run.id)}/curves?${params}`;
 			let read = reads.get(path);
 			if (!read) reads.set(path, (read = fetch(path, signal)));
 			rows.push([r, read]);
 		});
 		const series = new Map<number, Series>();
-		for (const [r, read] of rows) {
-			for (const [key, curve] of Object.entries((await read).series)) {
-				const m = metricOf.get(`${req.stream}:${key}`);
-				if (m !== undefined && curve.x.length)
-					series.set(slotOf(page.metricCount, r, m), toSeries(curve));
-			}
-		}
+		await Promise.all(
+			rows.map(async ([row, read]) => {
+				for (const [slot, curve] of bySlot(meta, page, await read, row)) series.set(slot, curve);
+			})
+		);
 		return series;
 	};
 }
@@ -294,13 +291,18 @@ export class ZoomReads {
 }
 
 /** The curves of `fetched`, by the slot of `page` they belong in. */
-function bySlot(meta: ProjectMeta, page: RunPage, fetched: WorkspaceData): Map<number, Series> {
+function bySlot(
+	meta: ProjectMeta,
+	page: RunPage,
+	fetched: WorkspaceData,
+	targetRow?: number
+): Map<number, Series> {
 	const series = new Map<number, Series>();
 	const from = fetched.page;
 	const rowOf = new Map(page.runs.map((r, i) => [r.id, i]));
 	const metricOf = new Map(meta.metrics.map((m, i) => [`${m.stream}:${m.key}`, i]));
 	from.runs.forEach((run, fr) => {
-		const r = rowOf.get(run.id);
+		const r = targetRow ?? rowOf.get(run.id);
 		if (r === undefined) return;
 		fetched.meta.metrics.forEach((m, fm) => {
 			const s = from.series[slotOf(from.metricCount, fr, fm)];

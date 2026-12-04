@@ -1,10 +1,11 @@
 import { error } from '@sveltejs/kit';
 import { ITEMS_SCHEMA, RESULT_SCHEMAS, itemTasks } from '#lib/evals.ts';
-import { PAIR_POINTS } from '#lib/data/run.ts';
+import { pairCurveParams } from '#lib/data/run.ts';
+import { snapshotBase64 } from '#lib/server/snapshot.ts';
 import { readEvalResults } from '#lib/server/evals.ts';
 import { flock, flockAnswer, projectPath } from '#lib/server/flock.ts';
 import { accuracySuites, parseSide, type Side, type SideScores } from '#lib/leaderboard.ts';
-import type { ItemDiff, RunDetail, RunHistory } from '#lib/types.ts';
+import type { ItemDiff, RunDetail } from '#lib/types.ts';
 import type { PageServerLoad } from './$types';
 
 const runPath = (entity: string, project: string, run: string) =>
@@ -14,11 +15,10 @@ const runPath = (entity: string, project: string, run: string) =>
  * A run's logged metrics' curves; a run whose curves can't be read charts nothing. Its system
  * metrics' are read in the browser once the System section is opened (D269).
  */
-async function curves(path: string) {
-	const history = await flock(`${path}/history?stream=history&max_points=${PAIR_POINTS}`)
-		.then((res) => res.json() as Promise<RunHistory>)
-		.catch((): RunHistory => ({ x: '_step', series: {} }));
-	return { history };
+function curves(path: string, params: URLSearchParams) {
+	return flock(`${path}/curves?${params}`)
+		.then(snapshotBase64)
+		.catch(() => null);
 }
 
 /**
@@ -61,7 +61,7 @@ async function scoresOf(path: string, side: Side, run: RunDetail): Promise<SideS
  * stream in after the page (031 D209). Without B the page asks for it; without A it lists the
  * viewer's recent pairs (E21).
  */
-export const load: PageServerLoad = async ({ params, url }) => {
+export const load: PageServerLoad = async ({ params, url, isDataRequest }) => {
 	const org = params.org;
 	const sideA = parseSide(url.searchParams.get('a'));
 	const sideB = parseSide(url.searchParams.get('b'));
@@ -76,11 +76,11 @@ export const load: PageServerLoad = async ({ params, url }) => {
 	const pathB = runPath(org, sideB.project, sideB.run);
 	// Both runs first, so one the viewer can't read is the usual 404 (or sign-in), as on its page.
 	const [a, b] = await Promise.all([read(pathA), read(pathB)]);
-	const pairCurves = Promise.all([curves(pathA), curves(pathB)]).then(([ca, cb]) => ({
-		a: ca,
-		b: cb
-	}));
-	pairCurves.catch(() => {});
+	const query = pairCurveParams(a, b);
+	const pairCurves = isDataRequest
+		? null
+		: Promise.all([curves(pathA, query), curves(pathB, query)]);
+
 	// One eval run beside a training run (or any run with no items): only its side has items.
 	const evalSides = (['a', 'b'] as const).filter((s) => (s === 'a' ? a : b).job_type === 'eval');
 	const lone = evalSides.length === 1 ? evalSides[0] : null;

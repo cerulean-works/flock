@@ -1,8 +1,13 @@
 import { projectUrl } from '#lib/data/cache.ts';
-import type { HistoryCurve, RunHistory } from '#lib/types.ts';
+import { decodeRunCurves } from '#lib/data/run.ts';
 
 /** A run's curve as the history read sends it; sampled ones carry envelopes (D248). */
-export type Curve = HistoryCurve;
+export interface Curve {
+	x: ArrayLike<number>;
+	y: Float32Array | (number | null)[];
+	lo?: ArrayLike<number | null>;
+	hi?: ArrayLike<number | null>;
+}
 
 /** Points a tile draws: enough for its shape, little to send. */
 const POINTS = 160;
@@ -18,14 +23,17 @@ export async function runCurves(
 	keys?: string[],
 	signal?: AbortSignal
 ): Promise<Record<string, Curve>> {
-	const search = new URLSearchParams({ max_points: String(POINTS) });
-	if (keys?.length) search.set('keys', keys.join(','));
+	const search = new URLSearchParams({ max_points: String(POINTS), mappings: 'false' });
+	for (const key of keys ?? []) search.append('keys', key);
 	const res = await fetch(
-		`${projectUrl(org, project)}/runs/${encodeURIComponent(run)}/history?${search}`,
+		`${projectUrl(org, project)}/runs/${encodeURIComponent(run)}/curves?${search}`,
 		{ signal }
 	);
 	if (!res.ok) throw new Error(`Flock answered ${res.status}`);
-	return ((await res.json()) as RunHistory).series;
+	const { series } = decodeRunCurves(await res.arrayBuffer());
+	return Object.fromEntries(
+		Array.from(series, ([key, s]) => [key, { x: s.x, y: s.y, ...s.envelope }])
+	);
 }
 
 /** The last finite value, and the change over the last stretch of the curve (a fifth of it). */

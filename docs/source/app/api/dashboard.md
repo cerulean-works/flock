@@ -81,6 +81,7 @@ Each entry of `runs` has:
 | `id` | The run id. |
 | `name` | The display name, or the run id if it has none. |
 | `state` | The run's state. |
+| `instance` | Opaque run identity in a `charts` catalog or a curves response. It changes if someone deletes and recreates the same run id. Pair it with the stream cursor and sampling parameters when caching curves. |
 | `ordinal` | The run's position in the project's creation order, from 0 for the oldest. Deleting or moving runs renumbers it. |
 | `lines` | The number of history lines: the cursor to pass to the [stream](#the-live-stream). |
 | `system_lines` | The number of system samples, the cursor for system metrics. |
@@ -181,6 +182,20 @@ Pass `x_min`, `x_max` or both to read the part of the curves a zoomed chart show
 | `x_min`, `x_max` | Only the points within this range of x, inclusive, plus the last point before it and the first after it, so lines run to the chart's edges. x is `_step` for logged metrics and `_runtime` for system metrics. An end left out is open. `x_min` past `x_max` is a `422`. |
 
 Those points are sampled at `points` (or `system_points`) like whole curves: pass the page's caps, and the narrower the range, the more of its logged points come back, down to every one. `N` and the envelope count the range's points only. A run with no line within the range has no curve. The response has no mappings: draw the curves on the page's. Range reads aren't kept in PostgreSQL; each API replica keeps recent ones in its sampled-curve memory.
+
+### Curves of one run[[curves-of-one-run]]
+
+For one run, use `GET /runs/{run}/curves`. It returns the same FLK2 snapshot with one row and no table columns. Its counts and ordinal describe this single-run selection. This is the format the dashboard uses for run charts, comparisons and Home tiles. The [JSON history endpoint](queries#curves) also accepts reads of one run.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `stream` | `history` | Read logged metrics against step, or pass `system` to read system metrics against runtime. |
+| `keys` | All plotted metrics in the stream | Repeat the parameter to select individual metric names. |
+| `max_points` | `2000` | Maximum points per curve, from 32 to 10,000, for either stream. |
+| `finished_only` | `false` | Return HTTP 204 with an empty body for a running or preempting run. Ended runs return their usual snapshot. |
+| `x_min`, `x_max` | Full range | Read the visible range with a neighbouring point on each side. Range reads omit axis mappings. |
+| `mappings` | `true` | Include time and step mappings. Pass `false` when the chart uses its original x-axis or already has its mappings. |
+| `axis` | Run's own step metrics | Repeat to add step metrics defined by another run when comparing logged curves. |
 
 ### Decoding a snapshot[[decoding-a-snapshot]]
 
@@ -322,7 +337,7 @@ data: {"run":"9fc2v9ee","lines":203,"series":{"loss":{"rows":[200,201,202],"x":[
 
 `rows` are the points' line numbers. The replay and the first live events can overlap, so drop points whose line you already have. Of wandb's own keys, only `_runtime` and `_timestamp` are sent, for the [x-axis mappings](#x-axis-mappings): `history` events carry both, and `system` events carry `_timestamp`. They aren't metrics.
 
-A `run` event comes when a run's state or summary changes, when its client updates its metadata, and when someone edits its attributes. Crash detection sends one too.
+A `run` event comes when a run's state or summary changes, when its client updates its metadata, and when someone edits its attributes. Crash detection sends one too. When a rewind removes history, the event carries `rewound: true` and an advanced `lines` cursor. Reload the run's curves to discard the removed points.
 
 ### When the stream ends[[when-the-stream-ends]]
 
