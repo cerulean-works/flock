@@ -1,3 +1,4 @@
+import fcntl
 import hashlib
 import json
 import math
@@ -6,14 +7,21 @@ from pathlib import Path
 
 import numpy as np
 
+from flock.eval.model import LOCAL, folder_digest
 from flock.training.experiments.compare.config import CompareConfig
 from flock.training.experiments.compare.plan import Plan
 
 
 def score_of(result: dict, metric: str) -> float:
-    """A metric of a `results.json`: a suite's score, or a task's bits per byte."""
+    """A metric of a `results.json`: a bits-per-byte suite's score, or a task's bits per byte.
+
+    Raises:
+        `ValueError`: If the suite reports something other than bits per byte, as an accuracy suite does: verdicts and ranks take lower as better.
+    """
     for suite in result["suites"]:
         if suite["suite"] == metric:
+            if suite["metric"] not in ("bpb", "bits_per_byte"):
+                raise ValueError(f"{metric} reports {suite['metric']}, not bits per byte")
             return suite["score"]
     for task in result["tasks"]:
         if task["task"] == metric:
@@ -60,14 +68,19 @@ def readout(config: CompareConfig) -> list[dict]:
             card = json.loads((export / "experiment.json").read_text())
             with open(export / "model.safetensors", "rb") as handle:
                 weights = hashlib.file_digest(handle, "sha256").hexdigest()
-            if weights != card["contract"] or result["provenance"]["model"] != (
-                f"{export}@{card['contract'][:40]}"
-            ):
+            # 158's evaluator names the export at its contract; flock eval at its folder digest.
+            model = result["provenance"]["model"]
+            scored = (
+                f"local:{export}@{folder_digest(export)}"
+                if model.startswith(LOCAL)
+                else f"{export}@{card['contract'][:40]}"
+            )
+            if weights != card["contract"] or model != scored:
                 raise ValueError(f"{path} does not score {run}'s export")
             commits.add(result["provenance"]["flock_commit"])
             train_commits.add(card["source"]["flock"].get("flock_commit"))
             metrics = [*config.metrics]
-            metrics += [t["task"] for t in result["tasks"] if t["task"].startswith("tw_text:")]
+            metrics += [s["suite"] for s in result["suites"] if s["suite"].startswith("tw_text:")]
             per_seed[run] = {metric: score_of(result, metric) for metric in metrics}
             provenance[run] = {
                 "results": str(path),
@@ -148,7 +161,15 @@ def readout(config: CompareConfig) -> list[dict]:
             }
         )
     table.parent.mkdir(parents=True, exist_ok=True)
-    with open(table, "a") as handle:
+    with open(table, "a+") as handle:
+        # Another readout may have appended since the table was read: recheck under the lock.
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        handle.seek(0)
+        for line in handle.read().splitlines():
+            row = json.loads(line)
+            written.add((row["comparison"], row["arm"], row["size"], row["config_sha256"]))
+        key = ("comparison", "arm", "size", "config_sha256")
+        rows = [row for row in rows if tuple(row[k] for k in key) not in written]
         for row in rows:
             handle.write(json.dumps(row) + "\n")
     return rows

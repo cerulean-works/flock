@@ -160,16 +160,27 @@ def submit(
 
 
 def watch(config: CompareConfig) -> list[dict[str, str | int | float]]:
-    """Read every run's `loss.jsonl` and list rising or nonfinite losses (reported, never stopped).
+    """Read every planned run's `loss.jsonl` and list rising or nonfinite losses (reported, never stopped).
 
-    The rule of the data-comparison standard: the mean loss over the 100 updates ending at a logged update is above the mean over the 100 updates ending 1,000 updates earlier by more than max(0.3 nats, 5 SD), the SD (ddof 1) being that of the run's non-overlapping 100-update means over the 5,000 updates ending at the earlier window (at least ten of them; with fewer the limit is 0.3). A window needs every logged update in it. A resumed run's rewound lines are replaced by the later ones.
+    The rule of the data-comparison standard: the mean loss over the 100 updates ending at a logged update is above the mean over the 100 updates ending 1,000 updates earlier by more than max(0.3 nats, 5 SD), the SD (ddof 1) being that of the run's non-overlapping 100-update means over the 5,000 updates ending at the earlier window (at least ten of them; with fewer the limit is 0.3). A window needs every logged update in it. A resumed run's lines from its save on replace everything the abandoned attempt logged after it.
     """
+    plan = Plan.load(config)
     trips: list[dict[str, str | int | float]] = []
-    for log in sorted((Path(config.workdir) / "runs").glob("*/loss.jsonl")):
+    runs = []
+    for arm in plan.arms:
+        runs += [config.run_name(arm.arm, arm.size, seed) for seed in config.sizes[arm.size].seeds]
+    for run in runs:
+        log = Path(config.workdir) / "runs" / run / "loss.jsonl"
+        if not log.exists():
+            continue
         losses: dict[int, float] = {}
         for line in log.read_text().splitlines():
             entry = json.loads(line)
-            losses[int(entry["global_step"])] = float(entry["train/loss_mean"])
+            step = int(entry["global_step"])
+            # A resumed run logs again from its save: what the abandoned attempt logged after goes.
+            while losses and next(reversed(losses)) >= step:
+                losses.popitem()
+            losses[step] = float(entry["train/loss_mean"])
         if not losses:
             continue
         steps = sorted(losses)
@@ -183,7 +194,6 @@ def watch(config: CompareConfig) -> list[dict[str, str | int | float]]:
             if len(window) == len(ends):
                 means[end] = statistics.fmean(window)
 
-        run = log.parent.name
         for step in steps:
             if not math.isfinite(losses[step]):
                 trips.append({"run": run, "update": step, "kind": "nonfinite"})

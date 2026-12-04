@@ -14,12 +14,13 @@ import torch
 from pydantic import ValidationError
 from transformers import LlamaForCausalLM
 
+from flock.eval.model import folder_digest
 from flock.hub.models.files import write_model
 from flock.training.core.models import LLAMA32_1B_CONFIG, Llama32
 from flock.training.experiments.compare import CompareConfig, plan, train
 from flock.training.experiments.compare.build import build
 from flock.training.experiments.compare.jobs import submit, watch
-from flock.training.experiments.compare.readout import fit, ranked, readout
+from flock.training.experiments.compare.readout import fit, ranked, readout, score_of
 from flock.training.experiments.mix import MixManifest
 
 
@@ -288,23 +289,47 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
 
 def test_watch_reports_a_rise_past_the_limit_and_a_nonfinite_loss(tmp_path: Path) -> None:
     config = make_config(tmp_path)
+    plan(config)
     runs = Path(config.workdir) / "runs"
-    for name, spike in (("flat", 0.0), ("rising", 0.45), ("broken", math.nan)):
-        (runs / name).mkdir(parents=True)
-        lines = []
-        for step in range(10, 3010, 10):
-            loss = 3.0 + (0.01 if step % 20 else -0.01) + (spike if step > 2500 else 0.0)
-            lines.append(json.dumps({"global_step": step, "train/loss_mean": loss}))
-        (runs / name / "loss.jsonl").write_text("\n".join(lines) + "\n")
+    flat, rising, broken = (config.run_name("base", "tiny", s) for s in (0, 1, 2))
+    resumed = config.run_name("more", "tiny", 0)
+
+    def losses(spike: float, steps: range) -> list[str]:
+        return [
+            json.dumps(
+                {
+                    "global_step": step,
+                    "train/loss_mean": 3.0
+                    + (0.01 if step % 20 else -0.01)
+                    + (spike if step > 2500 else 0.0),
+                }
+            )
+            for step in steps
+        ]
+
+    logs = {
+        flat: losses(0.0, range(10, 3010, 10)),
+        rising: losses(0.45, range(10, 3010, 10)),
+        broken: losses(math.nan, range(10, 3010, 10)),
+        # A run that broke, then resumed from its save at 2,000: the abandoned tail is gone.
+        resumed: losses(math.nan, range(10, 3010, 10)) + losses(0.0, range(2010, 2110, 10)),
+        "not-planned": losses(math.nan, range(10, 3010, 10)),
+    }
+    for run, lines in logs.items():
+        (runs / run).mkdir(parents=True)
+        (runs / run / "loss.jsonl").write_text("\n".join(lines) + "\n")
 
     trips = watch(config)
-    assert {t["run"] for t in trips} == {"rising", "broken"}
-    assert next(t for t in trips if t["run"] == "broken")["kind"] == "nonfinite"
-    first = next(t for t in trips if t["run"] == "rising")
+    assert {t["run"] for t in trips} == {rising, broken}
+    assert next(t for t in trips if t["run"] == broken)["kind"] == "nonfinite"
+    first = next(t for t in trips if t["run"] == rising)
     assert first["kind"] == "rising" and first["update"] == 2570
 
 
-def fake_scores(config: CompareConfig, values: dict[str, dict[str, list[float]]]) -> None:
+def fake_scores(
+    config: CompareConfig, values: dict[str, dict[str, list[float]]], local: tuple[str, ...] = ()
+) -> None:
+    """Results files as 158's evaluator writes them, or as `flock eval` does for the `local` arms."""
     workdir = Path(config.workdir)
     for arm, metrics in values.items():
         for seed in (0, 1, 2):
@@ -315,9 +340,20 @@ def fake_scores(config: CompareConfig, values: dict[str, dict[str, list[float]]]
             contract = hashlib.sha256(run.encode()).hexdigest()
             card = {"contract": contract, "source": {"flock": {"flock_commit": "abc"}}}
             (export / "experiment.json").write_text(json.dumps(card))
+            model = f"{export}@{contract[:40]}"
+            if arm in local:
+                model = f"local:{export}@{folder_digest(export)}"
             result = {
-                "provenance": {"model": f"{export}@{contract[:40]}", "flock_commit": "9819a46"},
-                "suites": [{"suite": "tw_text", "score": metrics["tw_text"][seed]}],
+                "provenance": {"model": model, "flock_commit": "9819a46"},
+                "suites": [
+                    {
+                        "suite": "tw_text",
+                        "metric": "bits_per_byte",
+                        "score": metrics["tw_text"][seed],
+                    },
+                    {"suite": "tw_text:ly", "metric": "bits_per_byte", "score": 1.0},
+                    {"suite": "zh_tw", "metric": None, "score": 0.25},
+                ],
                 "tasks": [
                     {
                         "task": "fineweb_en",
@@ -344,6 +380,7 @@ def test_readout_judges_each_arm_against_the_base_once(tmp_path: Path) -> None:
             "more": {"tw_text": [1.20, 1.21, 1.19], "fineweb_en": [0.81, 0.82, 0.80]},
             "rep": {"tw_text": [1.31, 1.31, 1.31], "fineweb_en": [0.80, 0.81, 0.79]},
         },
+        local=("rep",),
     )
     # The verdicts use the floors as planned, not as the file reads later.
     floors.write_text(json.dumps({"floors": {"tw_text": {"pooled_sd": 1.0}}}))
@@ -368,6 +405,10 @@ def test_readout_judges_each_arm_against_the_base_once(tmp_path: Path) -> None:
     assert "with_larger_sd" not in more["tw_text"]
     assert more["fineweb_en"]["verdict"] == "no floor measured"
     assert rows["base"]["against_base"] is None
+    assert rows["rep"]["scores"]["tw_text:ly"]["mean"] == 1.0  # each source's suite is kept
+    # An accuracy suite ranks the other way: it is refused, not read as bits per byte.
+    with pytest.raises(ValueError, match="not bits per byte"):
+        score_of(json.loads((held / "results.json").read_text()), "zh_tw")
     assert readout(config) == []  # already in the table
     assert [row["arm"] for _, row in ranked(Path(config.results), "tw_text")] == [
         "more",
