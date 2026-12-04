@@ -19,7 +19,7 @@ def build(config: CompareConfig) -> None:
     A cell's source is a Lance shallow clone of its dataset with every row the arm did not draw deleted: deletion files only, no row copied, so the clone reads the original's data files, which must stay while it exists. Kept rows keep their stored order. A cell whose clone already holds its drawn rows is kept, so an interrupted build resumes. Each arm's manifest lands at `arms/<size>/<arm>/manifest.json`, and the reader opened on it must give at least the size's updates.
 
     Raises:
-        `ValueError`: If the plan was drawn from another config, a drawn file changed, a clone does not hold its drawn rows, or the reader gives fewer updates than planned.
+        `ValueError`: If the plan was drawn from another config, a drawn file changed, a clone does not hold its drawn rows or the source's column, or the reader gives fewer updates than planned.
     """
     plan = Plan.load(config)
     workdir = Path(config.workdir)
@@ -67,6 +67,8 @@ def build(config: CompareConfig) -> None:
             built = lance.dataset(str(dest))
             if built.count_rows() != cell.rows:
                 raise ValueError(f"{dest} holds {built.count_rows()} rows, the plan {cell.rows}")
+            if source.column not in built.schema.names:
+                raise ValueError(f"{source.uri} has no column {source.column!r}")
             pinned.append(
                 ManifestSource(
                     uri=str(dest),

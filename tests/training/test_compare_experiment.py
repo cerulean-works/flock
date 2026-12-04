@@ -243,6 +243,15 @@ def test_build_clones_hold_exactly_the_drawn_rows_and_a_rebuild_keeps_them(tmp_p
     assert before == {p: p.stat().st_mtime_ns for p in workdir.glob("arms/*/*/*/_compare_done")}
 
 
+def test_build_refuses_a_text_column_the_source_lacks(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    en = config.sources["en"].model_copy(update={"column": "content"})
+    config = config.model_copy(update={"sources": {**config.sources, "en": en}})
+    plan(config)
+    with pytest.raises(ValueError, match="no column 'content'"):
+        build(config)
+
+
 def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path: Path) -> None:
     config = make_config(tmp_path)
     plan(config)
