@@ -396,8 +396,11 @@ def open_stream(config: MixStreamConfig, manifest: MixManifest | None = None) ->
     Raises:
         `ValueError`: If `manifest` is given and the sources differ from it, a tag now names another version, or a version holds other kept rows.
     """
-    if manifest is not None and config.sources != manifest.recipe:
-        raise ValueError("Mix sources differ from the manifest's recipe; use manifest.recipe")
+    if manifest is not None:
+        # Validating again refuses a manifest whose count mappings were changed after it was built.
+        manifest = MixManifest.model_validate(manifest.model_dump())
+        if config.sources != manifest.recipe:
+            raise ValueError("Mix sources differ from the manifest's recipe; use manifest.recipe")
     if any(s.dataset.uri.startswith(("s3://", "s3a://", "s3n://")) for s in config.sources):
         # Spawned workers inherit the native credential-process configuration.
         s3.get_process(org="cerulean-labs", read_only=True)

@@ -1,7 +1,7 @@
 import hashlib
 import json
 from pathlib import Path
-from typing import Self
+from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -19,7 +19,7 @@ class ManifestSource(BaseModel):
         rows (`int`): Kept rows at that version.
         passes (`int`, *optional*, defaults to `1`): Times each row is read.
         column (`str`, *optional*, defaults to `"text"`): The source's text column.
-        tokens (`dict[str, int]`): Tokens of all kept rows with no special tokens, per tokenizer (`"repo@revision"`).
+        tokens (`dict[str, int]`): Tokens of all kept rows with no special tokens, per tokenizer (`"repo@revision"`); at least one tokenizer.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -30,7 +30,7 @@ class ManifestSource(BaseModel):
     rows: int = Field(ge=0)
     passes: int = Field(default=1, ge=1)
     column: str = "text"
-    tokens: dict[str, int]
+    tokens: dict[str, Annotated[int, Field(ge=0)]] = Field(min_length=1)
 
 
 class MixManifest(BaseModel):
@@ -57,6 +57,8 @@ class MixManifest(BaseModel):
         sources: tuple[ManifestSource, ...],
     ) -> tuple[dict[str, int], dict[str, tuple[float, ...]]]:
         """Targets and shares per tokenizer, from each source's tokens, rows and passes."""
+        if not sources:
+            raise ValueError("a manifest needs at least one source")
         tokenizers = sources[0].tokens.keys()
         if any(source.tokens.keys() != tokenizers for source in sources):
             raise ValueError("every source of a manifest needs counts for the same tokenizers")
@@ -64,6 +66,8 @@ class MixManifest(BaseModel):
         for tokenizer in tokenizers:
             per_source = [s.passes * (s.tokens[tokenizer] + s.rows) for s in sources]
             targets[tokenizer] = sum(per_source)
+            if not targets[tokenizer]:
+                raise ValueError("a manifest's sources hold no targets, so shares are undefined")
             shares[tokenizer] = tuple(t / targets[tokenizer] for t in per_source)
         return targets, shares
 

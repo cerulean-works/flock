@@ -205,6 +205,13 @@ def test_manifest_shares_come_exactly_from_counts_and_passes(tmp_path: Path) -> 
     edited["shares"][LLAMA] = [0.5, 0.5]
     with pytest.raises(ValueError, match="differ from what its sources give"):
         MixManifest.model_validate(edited)
+    with pytest.raises(ValueError, match="at least one source"):
+        MixManifest.pin((), counts="receipts")
+    with pytest.raises(ValueError, match="no targets"):
+        MixManifest.pin((ManifestSource(uri="a", version=1, rows=0, tokens={LLAMA: 0}),), "c")
+    for tokens in ({}, {LLAMA: -5}):
+        with pytest.raises(ValueError, match="tokens"):
+            ManifestSource(uri="a", version=1, rows=10, tokens=tokens)
     with pytest.raises(ValueError, match="same tokenizers"):
         MixManifest.pin(
             (
@@ -235,6 +242,12 @@ def test_a_manifest_refuses_a_moved_tag_changed_rows_or_another_recipe(tmp_path:
         open_stream(MixStreamConfig(sources=pinned(rows=10).recipe), manifest=pinned(rows=10))
     with pytest.raises(ValueError, match="differ from the manifest"):
         open_stream(MixStreamConfig(sources=pinned(passes=2).recipe), manifest=manifest)
+
+    # A manifest whose counts were changed in place no longer matches its own totals.
+    stale = pinned()
+    stale.sources[0].tokens[LLAMA] = 1
+    with pytest.raises(ValueError, match="differ from what its sources give"):
+        open_stream(MixStreamConfig(sources=stale.recipe), manifest=stale)
 
     lance.dataset(uri).delete("text = 't0'")
     lance.dataset(uri).tags.update("clean", 2)
