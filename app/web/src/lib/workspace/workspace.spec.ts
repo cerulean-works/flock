@@ -208,6 +208,7 @@ describe('what this browser keeps for a project', () => {
 		ws.setColumnsHidden(['summary.suites/heldout:bbh'], false);
 		expect(shown()).toEqual(['summary.a', 'summary.suites/heldout:bbh']);
 		const again = workspace(runs(1), keys, keys.slice(1));
+		again.restoreLayout();
 		expect(again.hiddenColumns).toEqual(new Set(['summary.bbh_x/acc_raw']));
 
 		ws.setColumnsHidden(['summary.suites/heldout:bbh'], true);

@@ -373,15 +373,17 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
 
     scales = SuiteScales()
     suites = set()
-    members: dict[str, list[str]] = {}
     for row in rows:
         for key in row.scores:
             if key.startswith("suites/"):
                 suites.add(key.removeprefix("suites/"))
-        for suite, names in row.members.items():
-            members.setdefault(suite, []).extend(names)
-    held_out = heldout(suites, members)
     tasks = [key for key in headline or [] if "/" in key]
+    # Each run's own members, so no path one run never logged hides a task; a suite named only
+    # by its members (unscored) or by the headline counts too.
+    named = [*suites, *(key for key in headline or [] if "/" not in key)]
+    held_out = set()
+    for entry in entries:
+        held_out |= heldout([*named, *entry.members], entry.members)
 
     columns: dict[str, Column] = {}
     held = set()
@@ -480,7 +482,9 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
     # runs are ranked in: a suite only an in-loop row scored would take every eval run's mean
     # rank away (D256). With no eval run, over the in-loop rows' columns. A held-out column, a
     # held-out suite or its task's metric, never counts, shown or not (040).
-    held_columns = {key for key in columns if (key.rpartition("/")[0] or key) in held_out}
+    held_columns = {
+        key for key in [*columns, *shown] if (key.rpartition("/")[0] or key) in held_out
+    }
     anchors = comparable or rows
     mean_over = [
         key
@@ -530,7 +534,13 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
                 "heldout": key in held_columns,
             }
             if key in columns
-            else {"key": key, "scale": None, "hash": None, "children": [], "heldout": False}
+            else {
+                "key": key,
+                "scale": None,
+                "hash": None,
+                "children": [],
+                "heldout": key in held_columns,
+            }
             for key in shown
         ],
         "suites": {

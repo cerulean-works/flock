@@ -199,26 +199,33 @@ class Snapshot:
         member_keys = [key for key in columns if key.startswith("config.suite_members.")]
         unsent = [key for key in member_keys if key not in values]
         read = await query.cells(store.db.pool, project.pk, [run.pk for run in runs], unsent)
-        members: dict[str, list[str]] = {}
-        for key in member_keys:
-            for names in values[key] if key in values else read[key]:
+        # Suites by name from the project's columns, so a held-out suite no run of the page logged
+        # is marked too; each run's own members, so no path one run never logged hides a task.
+        named = []
+        for key in columns:
+            if key.startswith(("config.suite_members.", "config.suite_hashes.")):
+                named.append(key.split(".", 2)[2])
+            elif key.startswith("summary.suites/"):
+                named.append(key.removeprefix("summary.suites/"))
+        held_out = heldout(named, {})
+        for r in range(len(runs)):
+            members = {}
+            for key in member_keys:
+                names = (values[key] if key in values else read[key])[r]
                 if isinstance(names, list):
                     suite = key.removeprefix("config.suite_members.")
-                    members.setdefault(suite, []).extend(n for n in names if isinstance(n, str))
-        scored = [
-            key.removeprefix("summary.suites/")
-            for key in columns
-            if key.startswith("summary.suites/")
-        ]
-        held_out = heldout([*members, *scored], members)
+                    members[suite] = [name for name in names if isinstance(name, str)]
+            held_out |= heldout(named, members)
         held_columns = set()
         for key in columns:
             if key.startswith(
                 ("config.suite_members.", "config.suite_hashes.", "config.task_hashes.")
             ):
                 name = key.split(".", 2)[2]
-            else:  # `summary.suites/<suite>`, `summary.<task>/<metric>` or another column
+            elif key.startswith("summary.") and "/" in key:  # a suite's score or a task's metric
                 name = key.removeprefix("summary.").removeprefix("suites/").partition("/")[0]
+            else:
+                continue
             if name in held_out:
                 held_columns.add(key)
         if layout:

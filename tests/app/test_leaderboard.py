@@ -332,6 +332,26 @@ def test_heldout_suites_are_listed_off_by_default_and_never_in_the_mean_rank() -
     assert rows_by_run(shown)["y"]["mean_rank"] == 2.0
 
 
+def test_heldout_is_read_from_each_runs_members_and_the_headline() -> None:
+    # x logs `heldout:bbh` unscored, holding bbh_x; y scores bbh_x and t9 under a suite `s` that
+    # x's members put under the held-out suite and y's don't.
+    x_members = {"a": ["t1", "t2"], "b": ["u1"], "heldout:bbh": ["bbh_x", "s"], "s": []}
+    y_members = {"a": ["t1", "t2"], "b": ["u1"], "s": ["t9"]}
+    scores = suite_scores(0.5, 1.0) | {"bbh_x/acc_raw": 0.1, "t9/acc_raw": 0.2}
+    entries = [
+        scored("x", scores, members=x_members),
+        scored(
+            "y",
+            suite_scores(0.6, 1.2) | {"bbh_x/acc_raw": 0.9, "t9/acc_raw": 0.1},
+            members=y_members,
+        ),
+    ]
+    board = leaderboard(entries, ["a", "bbh_x/acc_raw", "t9/acc_raw", "heldout:mmlu_pro"])
+
+    assert [column["heldout"] for column in board["columns"]] == [False, True, False, True]
+    assert board["mean_over"] == ["a", "t9/acc_raw"]
+
+
 def test_eval_steps_read_in_loop_evals_by_global_step() -> None:
     history = History()
     history.append_rows(

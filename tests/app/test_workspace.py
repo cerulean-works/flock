@@ -695,7 +695,7 @@ def test_heldout_columns_are_marked_to_start_hidden(api: Client) -> None:
     """A held-out suite's columns and its tasks' are marked in every layout (040), members read
     whether the layout sends them or not; another suite's are not."""
     config = {
-        "suite_members": {"a": ["t1"], "heldout:bbh": ["bbh_x"]},
+        "suite_members": {"a": ["t1"], "heldout": ["heldout:bbh"], "heldout:bbh": ["bbh_x"]},
         "suite_hashes": {"a": "ha", "heldout:bbh": "hh"},
         "task_hashes": {"t1": "h1", "bbh_x": "hx"},
         **{f"param{i:02}": i for i in range(20)},
@@ -706,6 +706,7 @@ def test_heldout_columns_are_marked_to_start_hidden(api: Client) -> None:
     held = {
         "summary.suites/heldout:bbh",
         "summary.bbh_x/acc_raw",
+        "config.suite_members.heldout",
         "config.suite_members.heldout:bbh",
         "config.suite_hashes.heldout:bbh",
         "config.task_hashes.bbh_x",
