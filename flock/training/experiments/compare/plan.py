@@ -45,6 +45,8 @@ class ArmPlan(BaseModel):
         size (`str`): Size name.
         cells (`dict[str, Cell]`): Drawn rows per source.
         batch_rows (`int`): Rows per rank per update, chosen so every arm takes the size's updates.
+        gpus (`int`): Ranks of the run.
+        updates (`int`): Updates of the run.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -53,6 +55,8 @@ class ArmPlan(BaseModel):
     size: str
     cells: dict[str, Cell]
     batch_rows: int
+    gpus: int
+    updates: int
 
     @property
     def rows(self) -> int:
@@ -63,6 +67,11 @@ class ArmPlan(BaseModel):
     def targets(self) -> int:
         """Trained targets of all passes of all sources."""
         return sum(cell.targets * cell.passes for cell in self.cells.values())
+
+    @property
+    def read(self) -> float:
+        """Part of the drawn rows the run reads: whole batches of `batch_rows` on every rank."""
+        return self.batch_rows * self.gpus * self.updates / self.rows
 
     @property
     def shares(self) -> dict[str, float]:
@@ -205,9 +214,22 @@ def plan(config: CompareConfig) -> Plan:
             batch_rows = rows // ((size.updates + bench.workers) * size.gpus)
             if batch_rows < 1:
                 raise ValueError(f"{arm_name} at {size_name} has too few rows for its updates")
-            planned.append(
-                ArmPlan(arm=arm_name, size=size_name, cells=arm_cells, batch_rows=batch_rows)
+            arm_plan = ArmPlan(
+                arm=arm_name,
+                size=size_name,
+                cells=arm_cells,
+                batch_rows=batch_rows,
+                gpus=size.gpus,
+                updates=size.updates,
             )
+            # The reader takes sources in proportion all run long, so the unread rows keep the
+            # shares; only the total shrinks, and arms are compared at nearly equal totals.
+            if arm_plan.read < bench.min_read:
+                raise ValueError(
+                    f"{arm_name} at {size_name} reads {arm_plan.read:.4f} of its rows, below "
+                    f"{bench.min_read}: give the size more tokens per update"
+                )
+            planned.append(arm_plan)
 
     result = Plan(config_sha256=config.digest, supply=supply, arms=planned)
     staged = workdir / "plan.json.incomplete"

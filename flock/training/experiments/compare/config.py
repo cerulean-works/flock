@@ -1,5 +1,6 @@
 import hashlib
 import json
+from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Self
 
@@ -7,6 +8,9 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 type Share = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+# Names become path components and run names: one safe component, no `-` run-name ambiguity
+# is left to chance (run names are also checked unique).
+type Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")]
 
 
 class _Frozen(BaseModel):
@@ -35,10 +39,10 @@ class SizeConfig(_Frozen):
     """One proxy size: its Llama 3.2 shape, length, GPUs and the floors its verdicts use.
 
     Args:
-        model (`dict[str, int]`): Fields replaced in Meta's Llama 3.2 1B config, such as `hidden_size` and `num_hidden_layers`.
+        model (`dict[str, int]`): The shape: `hidden_size`, `intermediate_size`, `num_hidden_layers`, `num_attention_heads` and `num_key_value_heads`, replaced in Meta's Llama 3.2 1B config; RoPE and the vocabulary stay Meta's, as the scoring export assumes.
         updates (`int`): Optimizer updates of every run at this size.
         tokens_per_update (`int`): Mean trained targets per update; a run trains `updates * tokens_per_update` targets.
-        gpus (`int`): GPUs per run.
+        gpus (`int`): GPUs per run, on one 8-GPU node.
         seeds (`tuple[int, ...]`): Model initialization seeds; every seed reads the same rows.
         floors (`str`, *optional*): JSON file whose `floors` map each metric to its `pooled_sd`; `None` means no floor measured, and verdicts read so.
         h200_hours_per_run (`float`): Planned H200-h of one run, training and scoring, for the budget.
@@ -47,10 +51,25 @@ class SizeConfig(_Frozen):
     model: dict[str, int]
     updates: int = Field(gt=0)
     tokens_per_update: int = Field(gt=0)
-    gpus: int = Field(gt=0)
+    gpus: int = Field(gt=0, le=8)
     seeds: tuple[int, ...] = Field(min_length=1)
     floors: str | None = None
     h200_hours_per_run: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        shape = {
+            "hidden_size",
+            "intermediate_size",
+            "num_hidden_layers",
+            "num_attention_heads",
+            "num_key_value_heads",
+        }
+        if set(self.model) != shape:
+            raise ValueError(f"model must set exactly {sorted(shape)}")
+        if len(set(self.seeds)) != len(self.seeds):
+            raise ValueError(f"seeds repeat: {self.seeds}")
+        return self
 
     @property
     def targets(self) -> int:
@@ -80,6 +99,7 @@ class BenchConfig(_Frozen):
         tokens_column (`str`, *optional*, defaults to `"llama"`): Counts column of the model's tokenizer.
         tokenizer (`str`, *optional*): The counted tokenizer as `repo@revision`, recorded in each manifest.
         save_steps (`int`, *optional*, defaults to `3000`): Updates between resumable saves.
+        min_read (`float`, *optional*, defaults to `0.98`): Smallest part of an arm's drawn rows its run may read; whole batches leave the rest unread.
     """
 
     context: int = 4096
@@ -99,6 +119,7 @@ class BenchConfig(_Frozen):
     tokens_column: str = "llama"
     tokenizer: str = "meta-llama/Llama-3.2-1B@4e20de362430cd3b72f300e6b0f18e50e7166e08"
     save_steps: int = 3000
+    min_read: float = Field(default=0.98, gt=0, le=1)
 
 
 class ArmConfig(_Frozen):
@@ -136,7 +157,7 @@ class SampleConfig(_Frozen):
     concentration: float = Field(gt=0)
     count: int = Field(gt=0, le=1000)
     seed: int
-    prefix: str = "s"
+    prefix: Name = "s"
 
 
 class CompareConfig(_Frozen):
@@ -161,9 +182,9 @@ class CompareConfig(_Frozen):
 
     name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
     workdir: str
-    sources: dict[str, SourceConfig] = Field(min_length=1)
-    sizes: dict[str, SizeConfig] = Field(min_length=1)
-    arms: dict[str, ArmConfig] = Field(default_factory=dict)
+    sources: dict[Name, SourceConfig] = Field(min_length=1)
+    sizes: dict[Name, SizeConfig] = Field(min_length=1)
+    arms: dict[Name, ArmConfig] = Field(default_factory=dict)
     sample: SampleConfig | None = None
     bench: BenchConfig = BenchConfig()
     base: str | None = None
@@ -192,6 +213,22 @@ class CompareConfig(_Frozen):
             raise ValueError("the sample's center must sum to 1")
         if self.base is not None and self.base not in arms:
             raise ValueError(f"base {self.base} is not an arm")
+        runs = [
+            self.run_name(arm, size_name, seed)
+            for size_name, size in self.sizes.items()
+            for arm in arms
+            for seed in size.seeds
+        ]
+        if len(set(runs)) != len(runs):
+            raise ValueError("two runs would share a name; rename an arm or a size")
+        for size_name, size in self.sizes.items():
+            # The schedule rounds fractions down to whole updates; each phase needs one.
+            ends = [0, int(self.bench.warmup * size.updates)]
+            ends += [int((1 - self.bench.decay) * size.updates), size.updates]
+            if any(later <= earlier for earlier, later in pairwise(ends)):
+                raise ValueError(
+                    f"{size_name}'s {size.updates} updates leave a schedule phase empty"
+                )
         return self
 
     @classmethod

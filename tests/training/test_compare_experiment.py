@@ -65,7 +65,13 @@ def make_config(tmp_path: Path, **changes: object) -> CompareConfig:
         "sources": sources,
         "sizes": {
             "tiny": {
-                "model": {"hidden_size": 64},
+                "model": {
+                    "hidden_size": 64,
+                    "intermediate_size": 128,
+                    "num_hidden_layers": 2,
+                    "num_attention_heads": 4,
+                    "num_key_value_heads": 2,
+                },
                 "updates": 4,
                 "tokens_per_update": 400,
                 "gpus": 1,
@@ -78,7 +84,15 @@ def make_config(tmp_path: Path, **changes: object) -> CompareConfig:
             "more": {"shares": {"en": 0.7, "zh": 0.3}},
             "rep": {"shares": {"en": 0.7, "zh": 0.3}, "passes": {"zh": 3}},
         },
-        "bench": {"workers": 1, "block_rows": 16, "fragment_lanes": 2},
+        # Four updates need wide schedule phases, and toy arms leave many rows unread.
+        "bench": {
+            "workers": 1,
+            "block_rows": 16,
+            "fragment_lanes": 2,
+            "warmup": 0.25,
+            "decay": 0.25,
+            "min_read": 0.5,
+        },
         "base": "base",
         "metrics": ["tw_text", "fineweb_en"],
         "budget_h200h": 17.0,
@@ -101,6 +115,25 @@ def test_config_refuses_shares_off_one_unknown_sources_and_a_base_that_is_no_arm
         make_config(tmp_path, base="missing")
     with pytest.raises(ValidationError, match="no share"):
         make_config(tmp_path, arms={"a": {"shares": {"en": 1.0}, "passes": {"zh": 2}}}, base=None)
+    with pytest.raises(ValidationError, match="pattern"):
+        make_config(tmp_path, arms={"../a": {"shares": {"en": 1.0}}}, base=None)
+
+
+def test_config_refuses_runs_it_could_not_launch_or_tell_apart(tmp_path: Path) -> None:
+    size = make_config(tmp_path).sizes["tiny"]
+    with pytest.raises(ValidationError, match="share a name"):
+        make_config(
+            tmp_path,
+            arms={"a-b": {"shares": {"en": 1.0}}, "a": {"shares": {"en": 1.0}}},
+            sizes={"c": size, "b-c": size},
+            base=None,
+        )
+    with pytest.raises(ValidationError, match="less than or equal to 8"):
+        make_config(tmp_path, sizes={"tiny": size.model_dump() | {"gpus": 9}})
+    with pytest.raises(ValidationError, match="schedule phase empty"):
+        make_config(tmp_path, bench={"warmup": 0.01})
+    with pytest.raises(ValidationError, match="must set exactly"):
+        make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": {"hidden_size": 8}}})
 
 
 def test_sampled_arms_are_seeded_sum_to_one_and_leave_zero_centers_out(tmp_path: Path) -> None:
@@ -158,7 +191,9 @@ def test_plan_refuses_short_supply_and_a_workdir_planned_from_another_config(
 ) -> None:
     plan(make_config(tmp_path))
     with pytest.raises(ValueError, match="planned from config"):
-        plan(make_config(tmp_path, bench={"draw_seed": 1}))
+        plan(
+            make_config(tmp_path, bench=make_config(tmp_path).bench.model_dump() | {"draw_seed": 1})
+        )
 
     short = make_config(
         tmp_path / "short",
@@ -170,6 +205,11 @@ def test_plan_refuses_short_supply_and_a_workdir_planned_from_another_config(
     )
     with pytest.raises(ValueError, match="holds"):
         plan(short)
+
+    strict = make_config(tmp_path / "strict")
+    strict = strict.model_copy(update={"bench": strict.bench.model_copy(update={"min_read": 0.99})})
+    with pytest.raises(ValueError, match="reads"):
+        plan(strict)
 
 
 def test_build_clones_hold_exactly_the_drawn_rows_and_a_rebuild_keeps_them(tmp_path: Path) -> None:
@@ -186,6 +226,13 @@ def test_build_clones_hold_exactly_the_drawn_rows_and_a_rebuild_keeps_them(tmp_p
             clone = lance.dataset(pinned.uri, version=pinned.version).to_table()["text"]
             assert clone.to_pylist() == [original[row] for row in picked]
             assert (pinned.rows, pinned.passes) == (cell.rows, cell.passes)
+
+    # A drawn file replaced by other rows of the same length is refused.
+    cell = planned.arm("base", "tiny").cells["en"]
+    np.save(workdir / cell.picked, np.load(workdir / cell.picked) + 1)
+    with pytest.raises(ValueError, match="not the file the plan drew"):
+        build(config)
+    np.save(workdir / cell.picked, np.load(workdir / cell.picked) - 1)
 
     before = {p: p.stat().st_mtime_ns for p in workdir.glob("arms/*/*/*/_compare_done")}
     build(config)
@@ -272,6 +319,12 @@ def test_readout_judges_each_arm_against_the_base_once(tmp_path: Path) -> None:
         },
     )
 
+    # An arm scored before its base waits for it.
+    base_results = Path(config.workdir) / "runs" / "eval" / config.run_name("base", "tiny", 2)
+    (base_results / "results.json").rename(base_results / "held.json")
+    assert readout(config) == []
+    (base_results / "held.json").rename(base_results / "results.json")
+
     rows = {row["arm"]: row for row in readout(config)}
     floor = 2 * 0.01 * math.sqrt(2 / 3)
     more = rows["more"]["against_base"]
@@ -307,7 +360,7 @@ def test_fit_recovers_a_log_linear_law_and_refuses_too_few_points(tmp_path: Path
             y = 0.9 + math.exp(p @ np.array([-1.0, 0.2, -0.4]))
             row = {
                 "size": "200m",
-                "targets": 100,
+                "size_targets": 100,
                 "shares": dict(zip("abc", p.tolist(), strict=True)),
                 "scores": {"tw_text": {"mean": y}},
             }

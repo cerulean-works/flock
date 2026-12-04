@@ -81,6 +81,9 @@ def readout(config: CompareConfig) -> list[dict]:
     for (arm_name, size_name), (per_seed, train_commits) in groups.items():
         if (config.name, arm_name, size_name, config.digest) in written:
             continue
+        # An arm waits for its base, so a row is written once, with its verdicts.
+        if config.base is not None and (config.base, size_name) not in groups:
+            continue
         size, arm = config.sizes[size_name], plan.arm(arm_name, size_name)
         metrics = next(iter(per_seed.values())).keys()
         mean = {m: statistics.fmean(s[m] for s in per_seed.values()) for m in metrics}
@@ -93,11 +96,7 @@ def readout(config: CompareConfig) -> list[dict]:
             for m in metrics
         }
         against = None
-        if (
-            config.base is not None
-            and config.base != arm_name
-            and (config.base, size_name) in groups
-        ):
+        if config.base is not None and config.base != arm_name:
             base_seeds = groups[config.base, size_name][0]
             pooled = (
                 {
@@ -142,6 +141,8 @@ def readout(config: CompareConfig) -> list[dict]:
                 },
                 "shares": arm.shares,
                 "targets": arm.targets,
+                "read": arm.read,
+                "size_targets": size.targets,
                 "train_flock": train_commits,
                 "score_flock": sorted(commits),
                 "scores": scores,
@@ -173,14 +174,16 @@ def ranked(results: Path, metric: str, size: str | None = None) -> list[tuple[fl
 def fit(results: Path, size: str, targets: int, metric: str, minimum: int) -> dict:
     """Fit `y = c + exp(A . p)` (Olmix's log-linear mixing law, as 343 ran it) to every row at one size and length, and score it by leave-one-out.
 
-    Points are the table's rows at `size` and `targets`, each its seeds' mean; shares cover the union of their sources (absent is zero). `c` is chosen on a grid in [0, min y), each a least-squares fit of `log(y - c)`. Leave-one-out gives the Spearman correlation and RMSE of the held-out predictions.
+    Points are the table's rows at `size` whose configured length is `targets` (`size_targets`), each its seeds' mean; shares cover the union of their sources (absent is zero). `c` is chosen on a grid in [0, min y), each a least-squares fit of `log(y - c)`. Leave-one-out gives the Spearman correlation and RMSE of the held-out predictions.
 
     Raises:
         `ValueError`: With fewer than `minimum` points.
     """
     rows = [json.loads(line) for line in results.read_text().splitlines()]
     points = [
-        r for r in rows if r["size"] == size and r["targets"] == targets and metric in r["scores"]
+        r
+        for r in rows
+        if r["size"] == size and r.get("size_targets") == targets and metric in r["scores"]
     ]
     if len(points) < minimum:
         raise ValueError(f"{len(points)} points for {metric} at {size}; the fit needs {minimum}")

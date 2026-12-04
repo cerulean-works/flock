@@ -106,6 +106,9 @@ def submit(
             )
             print(command)
             if dry_run:
+                # The ledger is left alone; later jobs are numbered and costed as if submitted.
+                ledger.append({"job": job, "runs": names, "h200h": cost})
+                spent += cost
                 continue
             answer = subprocess.run(command, shell=True, capture_output=True, text=True, check=True)
             entry = {

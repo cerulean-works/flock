@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import shutil
 from pathlib import Path
@@ -27,9 +28,10 @@ def build(config: CompareConfig) -> None:
         pinned = []
         for source_name, cell in arm.cells.items():
             source = config.sources[source_name]
+            raw = (workdir / cell.picked).read_bytes()
+            if hashlib.sha256(raw).hexdigest() != cell.picked_sha256:
+                raise ValueError(f"{cell.picked} is not the file the plan drew")
             picked = np.load(workdir / cell.picked)
-            if len(picked) != cell.rows:
-                raise ValueError(f"{cell.picked} holds {len(picked)} rows, the plan {cell.rows}")
             dest = root / source_name
             done = dest / "_compare_done"
             if not done.exists():
@@ -40,7 +42,9 @@ def build(config: CompareConfig) -> None:
                 updated, emptied, start = [], [], 0
                 for fragment in clone.get_fragments():
                     count = fragment.count_rows()
-                    chosen = picked[(picked >= start) & (picked < start + count)] - start
+                    # Picks are sorted: this fragment's are one slice of them.
+                    low, high = np.searchsorted(picked, [start, start + count])
+                    chosen = picked[low:high] - start
                     start += count
                     if not len(chosen):
                         emptied.append(fragment.fragment_id)

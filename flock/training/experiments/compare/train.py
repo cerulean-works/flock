@@ -19,7 +19,7 @@ from flock.training.experiments.mix import MixManifest, MixStreamConfig, StreamT
 
 
 class CompareTrainer(StreamTrainer):
-    """A [`StreamTrainer`] that also appends every logged window to `loss.jsonl` in its output directory, for the loss watch.
+    """A [`StreamTrainer`] that also appends every logged window to `loss.jsonl` beside its output directory, for the loss watch.
 
     Args:
         **kwargs: As for `StreamTrainer`.
@@ -28,7 +28,7 @@ class CompareTrainer(StreamTrainer):
     def _log_metrics(self, metrics_dict: dict[str, int | float]) -> None:
         super()._log_metrics(metrics_dict)
         if self.runtime.is_master and self.checkpoint_manager is not None:
-            with open(self.checkpoint_manager.output_dir / "loss.jsonl", "a") as handle:
+            with open(self.checkpoint_manager.output_dir.parent / "loss.jsonl", "a") as handle:
                 handle.write(json.dumps(metrics_dict) + "\n")
 
 
@@ -94,7 +94,8 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
             ),
             dataloader_num_workers=bench.workers,
             wandb_project=config.wandb_project,
-            output_dir=str(output),
+            # Saves only: the Trainer refuses a fresh start in a directory holding anything.
+            output_dir=str(output / "checkpoints"),
             save_steps=bench.save_steps,
             save_total_limit=2,
             torch_compile=True,
@@ -104,9 +105,9 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
         tokenizer=tokenizer,
         mix=mix,
     )
-    trainer.train(resume_from_checkpoint=any(output.glob("checkpoint-*")))
+    trainer.train(resume_from_checkpoint=any((output / "checkpoints").glob("checkpoint-*")))
     if trainer.runtime.is_master:
-        export(output / f"checkpoint-{shape.updates}", output, bench.tokenizer)
+        export(output / "checkpoints" / f"checkpoint-{shape.updates}", output, bench.tokenizer)
 
 
 def export(checkpoint: Path, run_dir: Path, tokenizer: str) -> Path:
