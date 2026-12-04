@@ -81,6 +81,7 @@ Each entry of `runs` has:
 | `id` | The run id. |
 | `name` | The display name, or the run id if it has none. |
 | `state` | The run's state. |
+| `instance` | Opaque run identity in a `charts` catalog or a curves response. It changes if someone deletes and recreates the same run id. Pair it with the stream cursor and sampling parameters when caching curves. |
 | `ordinal` | The run's position in the project's creation order, from 0 for the oldest. Deleting or moving runs renumbers it. |
 | `lines` | The number of history lines: the cursor to pass to the [stream](#the-live-stream). |
 | `system_lines` | The number of system samples, the cursor for system metrics. |
@@ -334,7 +335,7 @@ data: {"run":"9fc2v9ee","lines":203,"series":{"loss":{"rows":[200,201,202],"x":[
 
 `rows` are the points' line numbers. The replay and the first live events can overlap, so drop points whose line you already have. Of wandb's own keys, only `_runtime` and `_timestamp` are sent, for the [x-axis mappings](#x-axis-mappings): `history` events carry both, and `system` events carry `_timestamp`. They aren't metrics.
 
-A `run` event comes when a run's state or summary changes, when its client updates its metadata, and when someone edits its attributes. Crash detection sends one too.
+A `run` event comes when a run's state or summary changes, when its client updates its metadata, and when someone edits its attributes. Crash detection sends one too. When a rewind removes history, the event carries `rewound: true` and an advanced `lines` cursor. Reload the run's curves to discard the removed points.
 
 ### When the stream ends[[when-the-stream-ends]]
 

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Cookies } from '@sveltejs/kit';
 import { cookieView, VIEW_COOKIE } from '#lib/workspace/project-view.svelte.ts';
 import { flockFilter } from '#lib/workspace/filters.ts';
@@ -19,7 +20,11 @@ export function workspacePreferences({ cookies }: { cookies: Cookies }) {
  * into the HTML (see #lib/data/cache.ts). `inline=N` leaves out the curves of runs past the
  * first N that aren't running, which the page reads afterwards (D238).
  */
-export async function relaySnapshot(path: string, url: URL): Promise<Response> {
+export async function relaySnapshot(
+	path: string,
+	url: URL,
+	validator?: string | null
+): Promise<Response> {
 	const q = readRunQuery(url.searchParams);
 	const search = new URLSearchParams({
 		sort: flockSort(q),
@@ -35,7 +40,28 @@ export async function relaySnapshot(path: string, url: URL): Promise<Response> {
 	if (layout) search.set('layout', layout);
 	const inline = url.searchParams.get('inline');
 	if (inline && /^\d+$/.test(inline)) search.set('inline', inline);
-	return relayBinary(await flock(`${path}?${search}`), url);
+	const response = await flock(`${path}?${search}`);
+	if (!layout || validator === undefined) return relayBinary(response, url);
+	// The read above enforces project access on every validation. Exclude only the render
+	// clock and alignment padding; edits to projected cells or catalog metadata change the tag.
+	const bytes = Buffer.from(await response.arrayBuffer());
+	const end = 8 + bytes.readUInt32LE(4);
+	const header = JSON.parse(bytes.toString('utf8', 8, end));
+	const now = header.now;
+	delete header.now;
+	const tag =
+		'W/"' +
+		createHash('sha256')
+			.update(JSON.stringify(header))
+			.update(bytes.subarray(Math.ceil(end / 8) * 8))
+			.digest('base64url') +
+		'"';
+	const headers = { etag: tag, 'cache-control': 'no-store', 'x-workspace-now': String(now) };
+	if (validator === tag) return new Response(null, { status: 304, headers });
+	const base64 = url.searchParams.get('enc') === 'b64';
+	return new Response(base64 ? bytes.toString('base64') : bytes, {
+		headers: { ...headers, 'content-type': base64 ? 'text/plain' : 'application/octet-stream' }
+	});
 }
 
 /**

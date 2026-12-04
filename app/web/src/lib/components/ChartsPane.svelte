@@ -6,7 +6,7 @@
 	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
 	import { tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { showPanelCurves } from '#lib/data/page-reads.ts';
+	import { showPanelCurves, warmPanels } from '#lib/data/page-reads.ts';
 	import type { RunPage } from '#lib/types.ts';
 	import { flip } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -22,6 +22,8 @@
 		shown: boolean;
 		/** Mount a run's cards as they approach the scroll pane, in their saved order. */
 		deferCards?: boolean;
+		/** Prepare the expanded section pages for the project's next view. */
+		warm?: boolean;
 		/** Plots are live (shown and not covered by a full-screen panel). */
 		active: boolean;
 		panelHref: (panel: number) => ResolvedPathname;
@@ -41,6 +43,7 @@
 	let {
 		shown,
 		deferCards = false,
+		warm = false,
 		active,
 		panelHref,
 		onfullscreen,
@@ -139,6 +142,17 @@
 
 	/** Panels to a page of a section: as many rows as it shows, of as many as the grid fits. */
 	const perPage = (key: string) => columns * ws.sectionRows(key);
+
+	$effect(() => {
+		if (!warm || !root || !paneHeight) return;
+		const panels = ws.sections.flatMap((sec) => {
+			if (ws.collapsed.has(sec.key)) return [];
+			const per = perPage(sec.key);
+			const start = pageStart(ws.sectionStart[sec.key] ?? 0, per, sec.panels.length);
+			return sec.panels.slice(start, start + per);
+		});
+		warmPanels(ws, panels);
+	});
 
 	const countOf = (key: string) => ws.sections.find((s) => s.key === key)?.panels.length ?? 0;
 

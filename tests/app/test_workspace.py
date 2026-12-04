@@ -741,6 +741,7 @@ def test_projected_workspace_keeps_schema_and_reads_selected_curves(api: Client)
         assert ("summary.suites/benchmark" in snap["cells"]) == (layout == "evals")
     selected = api.workspace(path="workspace/curves", runs="r", keys="loss", points=32)
     assert selected["metrics"] == ["loss"]
+    assert selected["runs"][0]["instance"] == api.workspace(layout="charts")["runs"][0]["instance"]
     assert selected["curves"]["r", "loss"] == full["curves"]["r", "loss"]
     assert selected["envelopes"]["r", "loss"] == full["envelopes"]["r", "loss"]
     assert selected["mappings"] == full["mappings"]

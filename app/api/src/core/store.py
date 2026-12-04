@@ -1336,6 +1336,8 @@ class Store:
                 logs,
             )
             data = {"run": name, "state": locked[0], "lines": lines, "updated_at": locked[2]}
+            if cut is not None:
+                data["rewound"] = True
             await live.publish(conn, [live.event_message(project_pk, name, "run", data)])
         return await self.get_run(entity, project_name, name)
 

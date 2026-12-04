@@ -91,6 +91,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// a chosen light or dark page never flashes the other (see #lib/theme.ts).
 	const theme = event.locals.theme;
 	const response = await resolve(event, {
+		filterSerializedResponseHeaders: (name) => name === 'etag',
 		preload: ({ type }) => type === 'js' || type === 'css',
 		transformPageChunk: ({ html }) =>
 			html

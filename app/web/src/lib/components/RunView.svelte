@@ -16,7 +16,7 @@
 	import Columns2Icon from '@lucide/svelte/icons/columns-2';
 	import Rows2Icon from '@lucide/svelte/icons/rows-2';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import type { ComponentProps, Snippet } from 'svelte';
+	import { untrack, type ComponentProps, type Snippet } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { runValues } from '#lib/data/run-values.svelte.ts';
@@ -27,7 +27,7 @@
 	import type { ResolvedPathname } from '$app/types';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import { clearRunPages } from '#lib/data/cache.ts';
+	import { clearRunPages, shareProjectView } from '#lib/data/cache.ts';
 	import { LiveConnection, type ProjectEvent } from '#lib/data/live.ts';
 	import { releasePageReads } from '#lib/data/page-reads.ts';
 	import { EvalsView } from '#lib/evals-view.svelte.ts';
@@ -75,6 +75,7 @@
 	 * makes the workspace (`setWorkspace`) with where its runs come from, and gives the header.
 	 */
 	interface Props {
+		prepareCatalog?: () => Promise<import('#lib/types.ts').WorkspaceData>;
 		chartUI?: typeof import('./chart-view.ts') | null;
 		title: string;
 		/** The header's steps between the project and the title (see PageHeader). */
@@ -121,6 +122,7 @@
 	}
 
 	let {
+		prepareCatalog,
 		chartUI,
 		title,
 		trail,
@@ -149,18 +151,38 @@
 	}: Props = $props();
 
 	const ws = getWorkspace();
+	const livePage = $derived(ws.page);
+	const liveMeta = $derived(ws.meta);
 
-	const live = new LiveConnection(ws, (e) => onproject(e));
+	function revalidate() {
+		clearRunPages();
+		void refreshAll();
+	}
+	const live = new LiveConnection(ws, (e) => onproject(e), revalidate);
 	$effect(() => {
-		const current = ws.page;
+		if (!remember) return;
+		const resume = () => {
+			if (document.visibilityState === 'visible') revalidate();
+		};
+		const restored = (event: PageTransitionEvent) => {
+			if (event.persisted) revalidate();
+		};
+		document.addEventListener('visibilitychange', resume);
+		window.addEventListener('pageshow', restored);
+		return () => {
+			document.removeEventListener('visibilitychange', resume);
+			window.removeEventListener('pageshow', restored);
+		};
+	});
+	$effect(() => {
+		const current = livePage;
 		return () => releasePageReads(current);
 	});
 	$effect(() => {
-		live.connect(
-			ws.meta,
-			ws.page,
-			ws.page.layout ? ws.page.layout === 'charts' : chartsShown || fullscreen != null
-		);
+		const current = livePage;
+		const meta = liveMeta;
+		const charts = current.layout ? current.layout === 'charts' : chartsShown || fullscreen != null;
+		untrack(() => live.connect(meta, current, charts));
 		return () => live.close();
 	});
 
@@ -289,7 +311,20 @@
 		viewOverride = v;
 		if (remember) rememberView(v);
 		ws.cursor = null;
-		void goto(viewHref(v), { replace: true, reset: false }).finally(() => (viewOverride = null));
+		const href = viewHref(v);
+		const catalog =
+			!evals &&
+			prepareCatalog &&
+			(ws.page.layout === 'charts'
+				? Promise.resolve({ meta: ws.meta, page: ws.page })
+				: v !== 'table'
+					? prepareCatalog()
+					: undefined);
+		const release = catalog ? shareProjectView(href, catalog) : undefined;
+		void goto(href, { replace: true, reset: false }).finally(() => {
+			release?.();
+			if (viewOverride === v) viewOverride = null;
+		});
 	}
 
 	/** Set when this tab opened the panel, so closing can pop history instead of pushing. */
@@ -554,9 +589,17 @@
 	/** Where the charts start: past the names, or past the table beside them. */
 	/** A phone: Visualize always stacks, and Charts takes the whole width, without the names. */
 	const phone = new MediaQuery('(max-width: 639px)');
+	const prepareCharts = $derived(remember && ws.page.layout === 'charts' && !evalsShown);
+	const predictVisualize = $derived(prepareCharts && view === 'table');
 	const below = $derived(view === 'visualize' && (stacked || phone.current));
 	const paneLeft = $derived(
-		below ? 0 : view === 'visualize' ? shownTableW : phone.current ? 0 : nameW
+		below || (predictVisualize && (stacked || phone.current))
+			? 0
+			: view === 'visualize' || predictVisualize
+				? shownTableW
+				: phone.current
+					? 0
+					: nameW
 	);
 	/** The phone's row of controls under the bar, whose room the page below makes. */
 	let moreH = $state(0);
@@ -758,13 +801,15 @@
 				/>
 			</div>
 		{/if}
-		{#if chartsShown && chartUI}
+		{#if (chartsShown || prepareCharts) && chartUI}
 			<chartUI.ChartsPane
 				shown={chartsShown}
-				active={chartsShown && fullscreen == null}
+				active={(chartsShown || prepareCharts) && fullscreen == null}
+				deferCards={prepareCharts}
+				warm={prepareCharts}
 				{panelHref}
 				onfullscreen={openPanel}
-				{below}
+				below={below || (predictVisualize && (stacked || phone.current))}
 				pack={false}
 			/>
 		{/if}

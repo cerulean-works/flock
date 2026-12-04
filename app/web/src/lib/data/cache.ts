@@ -3,6 +3,13 @@ import { error } from '@sveltejs/kit';
 import type { RunQuery, WorkspaceData, WorkspaceLayout } from '#lib/types.ts';
 import { base64ToBytes } from '#lib/utils.ts';
 import { runQueryString } from '#lib/workspace/url.ts';
+import {
+	forgetWorkspaceBytes,
+	savedBytes,
+	savedVersion,
+	saveBytes,
+	storageGeneration
+} from './workspace-storage.ts';
 import { decodeWorkspace } from './snapshot.ts';
 
 /**
@@ -30,6 +37,66 @@ type Fetch = typeof fetch;
 
 const MAX_PAGES = 6;
 const pages = new Map<string, Promise<WorkspaceData>>();
+const inFlight = new Set<Promise<WorkspaceData>>();
+export const curveNamespaces = new WeakMap<WorkspaceData['page'], string>();
+let viewer: string | number | undefined;
+let nextView:
+	{ href: string; viewer: typeof viewer; workspace: Promise<WorkspaceData> } | undefined;
+
+/** A tab switch within the live workspace can use its subscribed catalog in the route load. */
+export function shareProjectView(href: string, workspace: Promise<WorkspaceData>) {
+	const entry = { href: new URL(href, location.href).href, viewer, workspace };
+	nextView = entry;
+	return () => {
+		if (nextView === entry) nextView = undefined;
+	};
+}
+
+export function takeProjectView(url: URL, account: string | number) {
+	if (nextView?.href !== url.href || nextView.viewer !== account) return;
+	const { workspace } = nextView;
+	nextView = undefined;
+	return workspace;
+}
+
+export function forgetProject(entity: string, project: string) {
+	clearRunPages();
+	void forgetWorkspaceBytes(`${viewer}|${projectUrl(entity, project)}/`);
+}
+
+async function projectSnapshot(
+	fetchFn: Fetch,
+	url: string,
+	key: string,
+	q: RunQuery,
+	inline: boolean
+) {
+	const started = storageGeneration();
+	const tag = inline ? undefined : await savedVersion(key);
+	let response = await fetchFn(
+		inline ? url + '&enc=b64' : url,
+		tag ? { headers: { 'if-none-match': tag } } : undefined
+	);
+	if (response.status === 304 && tag) {
+		const bytes = await savedBytes(key, tag);
+		if (bytes) {
+			const data = decodeWorkspace(bytes, q);
+			data.meta.now = Number(response.headers.get('x-workspace-now')) || Date.now() / 1000;
+			return data;
+		}
+		response = await fetchFn(url);
+	}
+	if ([401, 403, 404].includes(response.status)) {
+		clearRunPages();
+		void forgetWorkspaceBytes(key.slice(0, key.lastIndexOf('/runs?') + 1));
+	}
+	await checked(response);
+	const bytes = inline ? base64ToBytes(await response.text()).buffer : await response.arrayBuffer();
+	const data = decodeWorkspace(bytes, q);
+	const version = response.headers.get('etag');
+	if (version) void saveBytes(key, version, bytes, started);
+	return data;
+}
 
 async function checked(res: Response) {
 	if (!res.ok) {
@@ -76,31 +143,49 @@ export function loadRunPage(
 	project: string,
 	q: RunQuery,
 	group?: number | null,
-	layout: WorkspaceLayout = 'table'
+	layout: WorkspaceLayout = 'table',
+	account?: string | number,
+	validate = false
 ): Promise<WorkspaceData> {
 	const url = runPageUrl(entity, project, q, group, layout);
 	const inline = !browser || hydrating;
 	hydrating = false;
+	if (browser && account !== undefined && viewer !== account) {
+		clearRunPages();
+		viewer = account;
+	}
+	const key = `${viewer}|${url}`;
 	const run = () =>
-		inline
-			? fetchFn(`${url}&enc=b64`)
-					.then(checked)
-					.then((r) => r.text())
-					.then((text) => decodeWorkspace(base64ToBytes(text).buffer, q))
-			: fetchFn(url)
-					.then(checked)
-					.then((r) => r.arrayBuffer())
-					.then((buf) => decodeWorkspace(buf, q));
+		browser && group == null && viewer !== undefined
+			? projectSnapshot(fetchFn, url, key, q, inline).then((data) => {
+					curveNamespaces.set(data.page, key);
+					return data;
+				})
+			: inline
+				? fetchFn(`${url}&enc=b64`)
+						.then(checked)
+						.then((r) => r.text())
+						.then((text) => decodeWorkspace(base64ToBytes(text).buffer, q))
+				: fetchFn(url)
+						.then(checked)
+						.then((r) => r.arrayBuffer())
+						.then((buf) => decodeWorkspace(buf, q));
 	if (!browser) return run();
 
 	let hit = pages.get(url);
-	if (hit) {
+	if (hit && (!validate || inFlight.has(hit))) {
 		pages.delete(url); // refresh LRU position
 	} else {
-		hit = run();
-		hit.catch(() => {
-			if (pages.get(url) === hit) pages.delete(url);
-		});
+		const read = run();
+		hit = read;
+		inFlight.add(read);
+		void read.then(
+			() => inFlight.delete(read),
+			() => {
+				inFlight.delete(read);
+				if (pages.get(url) === read) pages.delete(url);
+			}
+		);
 	}
 	pages.set(url, hit);
 	while (pages.size > MAX_PAGES) pages.delete(pages.keys().next().value!);
@@ -132,4 +217,5 @@ export function prefetchRunPage(
 /** Forget every cached page, e.g. when new runs shift page boundaries. */
 export function clearRunPages() {
 	pages.clear();
+	nextView = undefined;
 }

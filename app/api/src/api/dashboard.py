@@ -543,6 +543,11 @@ class Snapshot:
                         "name": run.display_name or run.name,
                         "state": run.state,
                         "ordinal": ordinal,
+                        **(
+                            {"instance": f"{run.pk}:{run.created_at}"}
+                            if layout == "charts" or not table
+                            else {}
+                        ),
                         "lines": run.history_line_count,
                         "system_lines": run.events_line_count,
                         "metric_defs": run.metric_defs if not layout or history or system else [],

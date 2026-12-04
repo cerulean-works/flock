@@ -1284,6 +1284,8 @@ export interface RunQuery {
 }
 
 export interface RunInfo {
+	/** Stable across appends, changes when a run id is reused. */
+	instance?: string;
 	/** Flock run id (wandb run name). */
 	id: string;
 	/** Display name. */
