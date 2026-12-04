@@ -15,10 +15,10 @@ Ranks follow the project page's [Evals preset](../explore-runs#evals-preset): co
 
 | Field | Contents |
 |---|---|
-| `columns` | The headline columns in order, or the top suites when none are set. Each has `key`, `scale` (`accuracy`, `bpb`, `bits_per_byte`, ...; `null` when unknown), `hash` (the hash its ranks are under) and `children` (the member suites it opens to). |
-| `suites` | Every scored suite by name, with `scale`, `hash` and `children`, so a column can open. |
+| `columns` | The headline columns in order, or the top suites when none are set, held-out suites left out. Each has `key`, `scale` (`accuracy`, `bpb`, `bits_per_byte`, ...; `null` when unknown), `hash` (the hash its ranks are under), `children` (the member suites it opens to) and `heldout` (whether it is a held-out suite or a held-out task's metric). |
+| `suites` | Every scored suite by name, with `scale`, `hash`, `children` and `heldout`, so a column can open. |
 | `headline` | The headline columns as set, or `null`. |
-| `mean_over` | The columns the mean rank counts: the shown columns that eval runs are ranked in, or with no eval run pinned, those the training runs are ranked in. |
+| `mean_over` | The columns the mean rank counts: the shown columns that eval runs are ranked in, or with no eval run pinned, those the training runs are ranked in. A held-out column never counts. |
 | `settings` | The instrument the eval rows are ranked under: `dtype`, `attention`, `sdpa_backend` and `batch_tokens`. |
 | `rows` | One row per model, best mean rank first. |
 | `other_settings` | Eval rows scored with another instrument. They're never ranked. |
@@ -44,7 +44,7 @@ A training row is always ranked, even though it was scored on fewer documents an
 
 ```json
 {
-  "columns": [{"key": "base_easy:qa_rc", "scale": "accuracy", "hash": "1f3c…", "children": ["arc:rc"]}],
+  "columns": [{"key": "base_easy:qa_rc", "scale": "accuracy", "hash": "1f3c…", "children": ["arc:rc"], "heldout": false}],
   "settings": {"dtype": "bfloat16", "attention": "sdpa", "sdpa_backend": "flash", "batch_tokens": 16384},
   "rows": [
     {"model": "run:acme/llm-pretrain/zli7myil", "source": "training", "state": "finished", "step": 11785, "verified": false,
@@ -68,7 +68,7 @@ Any member may pin or unpin any run. A pin records who added it and when. A run 
 
 ## Headline columns[[headline]]
 
-`GET /orgs/{org}/leaderboard/suites` answers `{"suites"}`, the headline columns in order, or `null`. `PUT` with `{"suites": [...]}` sets them for the whole organization. Each entry is a suite name, such as `base_easy:qa_rc`, or a task's metric as `<task>/<metric>`, such as `fineweb_en/bits_per_byte`. The mean rank counts only these columns. `null` or an empty list shows the top suites again. A repeated or malformed entry answers 422.
+`GET /orgs/{org}/leaderboard/suites` answers `{"suites"}`, the headline columns in order, or `null`. `PUT` with `{"suites": [...]}` sets them for the whole organization. Each entry is a suite name, such as `base_easy:qa_rc`, or a task's metric as `<task>/<metric>`, such as `fineweb_en/bits_per_byte`. The mean rank counts only these columns, never a held-out one. `null` or an empty list shows the top suites again. A repeated or malformed entry answers 422.
 
 ## Eval steps[[eval-steps]]
 
