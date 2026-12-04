@@ -114,8 +114,8 @@ def equal_by_sympy(answer: str, prediction: str) -> bool:
     # Imported here: only DeepMind Mathematics and Minerva grading need sympy.
     import sympy
 
-    try:
-        with time_limit(5):
+    with time_limit(5):
+        try:
             expected, given = sympy.parse_expr(answer), sympy.parse_expr(prediction)
             if not isinstance(expected, sympy.Expr) or not isinstance(given, sympy.Expr):
                 return bool(expected == given)
@@ -133,9 +133,9 @@ def equal_by_sympy(answer: str, prediction: str) -> bool:
             if not abs(expected_value - given_value) <= 1e-8 + 1e-5 * abs(given_value):
                 return False
             return bool(expected.equals(given))
-    # Anything else sympy raises on a model's answer is a wrong answer, as there.
-    except Exception:  # noqa: BLE001
-        return False
+        # Anything else sympy raises on a model's answer is a wrong answer, as there.
+        except Exception:  # noqa: BLE001
+            return False
 
 
 def deepmind_math_grade(text: str, references: tuple[str, ...]) -> Grade:

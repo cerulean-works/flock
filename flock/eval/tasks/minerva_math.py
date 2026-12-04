@@ -172,15 +172,15 @@ def equal_by_sympy(a: str, b: str) -> bool:
     import sympy
     from sympy.parsing.latex import parse_latex
 
-    try:
-        with time_limit(5):
+    with time_limit(5):
+        try:
             return sympy.simplify(parse_latex(a) - parse_latex(b)) == 0
-    # A missing or wrong ANTLR runtime would otherwise grade every answer wrong.
-    except ImportError:
-        raise
-    # Anything else sympy raises on a model's answer is a wrong answer, as there.
-    except Exception:  # noqa: BLE001
-        return False
+        # A missing or wrong ANTLR runtime would otherwise grade every answer wrong.
+        except ImportError:
+            raise
+        # Anything else sympy raises on a model's answer is a wrong answer, as there.
+        except Exception:  # noqa: BLE001
+            return False
 
 
 def equal_as_strings(a: str, b: str) -> bool:
