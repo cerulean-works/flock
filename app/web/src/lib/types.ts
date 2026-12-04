@@ -1187,6 +1187,8 @@ export interface ColumnDef {
 	group: ColumnGroup;
 	kind: ColumnKind;
 	width: number;
+	/** A held-out suite's column or its tasks' (040): hidden until the viewer shows it. */
+	heldout?: boolean;
 }
 
 /**

@@ -122,20 +122,23 @@ describe('parseColumnPrefs', () => {
 	it('reads the hidden keys saved before columns could be moved', () => {
 		expect(parseColumnPrefs(['config.lr', 'state'])).toEqual({
 			hidden: ['config.lr'],
+			shown: [],
 			order: [],
 			groups: []
 		});
 	});
 
-	it('reads hidden keys, column order and group order', () => {
+	it('reads hidden keys, shown held-out keys, column order and group order', () => {
 		const raw = {
 			hidden: ['summary.loss', 'name'],
+			shown: ['summary.suites/heldout:bbh', 7, 'summary.suites/heldout:bbh'],
 			order: ['config.lr', 4, 'config.lr', 'created_at'],
 			groups: ['summary', 'nope', 'info', 'summary'],
 			extra: true
 		};
 		expect(parseColumnPrefs(raw)).toEqual({
 			hidden: ['summary.loss'],
+			shown: ['summary.suites/heldout:bbh'],
 			order: ['config.lr', 'created_at'],
 			groups: ['summary', 'info']
 		});

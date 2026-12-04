@@ -1,6 +1,6 @@
 import math
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Literal
 
@@ -81,6 +81,23 @@ def provenance(config: Mapping[str, Any]) -> tuple[dict, dict, dict]:
             if isinstance(value, str):
                 kept[name] = value
     return members, suite_hashes, task_hashes
+
+
+def heldout(suites: Iterable[str], members: Mapping[str, Sequence[str]]) -> set[str]:
+    """The held-out suites among ``suites``, with every suite and task ``members`` lists under
+    them. They are OLMo 3's held-out benchmarks (2512.13961), ``flock.eval``'s suite
+    ``heldout`` and its ``heldout:<name>`` members: reported beside the others and never used
+    for a decision, so the app shows them only when asked and never counts them in a mean rank
+    (040)."""
+    todo = [suite for suite in suites if suite == "heldout" or suite.startswith("heldout:")]
+    found = set()
+    while todo:
+        name = todo.pop()
+        # Each name opened once: an uploaded config may nest suites in a loop.
+        if name not in found:
+            found.add(name)
+            todo.extend(members.get(name, ()))
+    return found
 
 
 def eval_scored(run: Run, config: dict[str, Any], summary: dict[str, Any]) -> Scored:
@@ -318,7 +335,8 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
     """The org leaderboard over its pinned runs (D252 to D256), ready to send: one row per
     model at its newest comparable run, its older runs nested; columns, ranks and mean ranks as
     the Evals preset makes them (D211 to D213); in-loop rows always ranked (E11); eval runs on
-    other settings hidden and unranked (D212)."""
+    other settings hidden and unranked (D212); held-out columns shown only when the headline
+    names them and never in a mean rank (040)."""
     # One instrument: the settings most eval runs share, taken whole. In-loop rows are exempt
     # and carry their own settings instead.
     evals = [entry for entry in entries if entry.source == "eval"]
@@ -360,6 +378,12 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
             if key.startswith("suites/"):
                 suites.add(key.removeprefix("suites/"))
     tasks = [key for key in headline or [] if "/" in key]
+    # Each run's own members, so no path one run never logged hides a task; a suite named only
+    # by its members (unscored) or by the headline counts too.
+    named = [*suites, *(key for key in headline or [] if "/" not in key)]
+    held_out = heldout(named, {})
+    for entry in entries:
+        held_out |= heldout([*named, *entry.members], entry.members)
 
     columns: dict[str, Column] = {}
     held = set()
@@ -410,7 +434,11 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
             continue
         roots.append(suite)
         reached |= {suite, *below(suite)}
-    top = sorted(roots, key=lambda suite: (columns[suite].scale != "accuracy", suite))
+    # Held-out suites are columns only when the headline names them.
+    top = sorted(
+        (suite for suite in roots if suite not in held_out),
+        key=lambda suite: (columns[suite].scale != "accuracy", suite),
+    )
     shown = list(headline) if headline else top
 
     # Cells: ranked under the column's hash on the usual settings, and in-loop rows always
@@ -452,12 +480,18 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
 
     # One mean rank, a reading order no claim cites (D213), over the shown columns the eval
     # runs are ranked in: a suite only an in-loop row scored would take every eval run's mean
-    # rank away (D256). With no eval run, over the in-loop rows' columns.
+    # rank away (D256). With no eval run, over the in-loop rows' columns. A held-out column, a
+    # held-out suite or its task's metric, never counts, shown or not (040).
+    held_columns = {
+        key for key in [*columns, *shown] if (key.rpartition("/")[0] or key) in held_out
+    }
     anchors = comparable or rows
     mean_over = [
         key
         for key in shown
-        if key in columns and any(cells[id(row)][key]["rank"] is not None for row in anchors)
+        if key in columns
+        and key not in held_columns
+        and any(cells[id(row)][key]["rank"] is not None for row in anchors)
     ]
 
     def described(entry: Scored) -> dict[str, Any]:
@@ -497,13 +531,25 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
                 "scale": columns[key].scale,
                 "hash": columns[key].hash,
                 "children": columns[key].children,
+                "heldout": key in held_columns,
             }
             if key in columns
-            else {"key": key, "scale": None, "hash": None, "children": []}
+            else {
+                "key": key,
+                "scale": None,
+                "hash": None,
+                "children": [],
+                "heldout": key in held_columns,
+            }
             for key in shown
         ],
         "suites": {
-            key: {"scale": column.scale, "hash": column.hash, "children": column.children}
+            key: {
+                "scale": column.scale,
+                "hash": column.hash,
+                "children": column.children,
+                "heldout": key in held_columns,
+            }
             for key, column in columns.items()
             if "/" not in key
         },
