@@ -16,6 +16,7 @@ from app.api.src.api.deps import APIError, ReadableProjectDep, StoreDep, ViewerD
 from app.api.src.api.runs import RunSelection, zoom_range
 from app.api.src.core import metric_points, metric_rollups, query
 from app.api.src.core.history import History, bucket_starts, in_range, sampled_envelope
+from app.api.src.core.leaderboard import heldout
 from app.api.src.core.live import Hub
 from app.api.src.core.metric_defs import step_metrics
 from app.api.src.core.store import Project, Run, Store
@@ -192,6 +193,34 @@ class Snapshot:
             )
         else:
             values = {}
+        # Held-out suites start hidden on the page (040): their scores, hashes and members, and
+        # the metrics and hashes of every task the page's runs list under them. Members are read
+        # here when the page doesn't send them.
+        member_keys = [key for key in columns if key.startswith("config.suite_members.")]
+        unsent = [key for key in member_keys if key not in values]
+        read = await query.cells(store.db.pool, project.pk, [run.pk for run in runs], unsent)
+        members: dict[str, list[str]] = {}
+        for key in member_keys:
+            for names in values[key] if key in values else read[key]:
+                if isinstance(names, list):
+                    suite = key.removeprefix("config.suite_members.")
+                    members.setdefault(suite, []).extend(n for n in names if isinstance(n, str))
+        scored = [
+            key.removeprefix("summary.suites/")
+            for key in columns
+            if key.startswith("summary.suites/")
+        ]
+        held_out = heldout([*members, *scored], members)
+        held_columns = set()
+        for key in columns:
+            if key.startswith(
+                ("config.suite_members.", "config.suite_hashes.", "config.task_hashes.")
+            ):
+                name = key.split(".", 2)[2]
+            else:  # `summary.suites/<suite>`, `summary.<task>/<metric>` or another column
+                name = key.removeprefix("summary.").removeprefix("suites/").partition("/")[0]
+            if name in held_out:
+                held_columns.add(key)
         if layout:
             charts = layout == "charts" or (
                 layout == "group"
@@ -537,7 +566,10 @@ class Snapshot:
                     }
                     for run, ordinal in zip(runs, ordinals, strict=True)
                 ],
-                "columns": [{"key": n, "kind": k} for n, k in zip(columns, kinds, strict=True)],
+                "columns": [
+                    {"key": n, "kind": k, **({"heldout": True} if n in held_columns else {})}
+                    for n, k in zip(columns, kinds, strict=True)
+                ],
                 **({"layout": layout} if layout else {}),
                 "metrics": keys,
                 "metric_runs": metric_runs,

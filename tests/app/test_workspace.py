@@ -691,6 +691,31 @@ def test_wandb_sdk_points_reach_a_dashboard_stream(
     assert api.workspace("live")["runs"][0]["state"] == "finished"
 
 
+def test_heldout_columns_are_marked_to_start_hidden(api: Client) -> None:
+    """A held-out suite's columns and its tasks' are marked in every layout (040), members read
+    whether the layout sends them or not; another suite's are not."""
+    config = {
+        "suite_members": {"a": ["t1"], "heldout:bbh": ["bbh_x"]},
+        "suite_hashes": {"a": "ha", "heldout:bbh": "hh"},
+        "task_hashes": {"t1": "h1", "bbh_x": "hx"},
+        **{f"param{i:02}": i for i in range(20)},
+    }
+    api.create_run("p", "r", config=config)
+    summary = {"suites/a": 0.5, "t1/acc_raw": 0.5, "suites/heldout:bbh": 0.2, "bbh_x/acc_raw": 0.2}
+    api.stream("p", "r", history=[{"_step": 0}], summary=summary, complete=0)
+    held = {
+        "summary.suites/heldout:bbh",
+        "summary.bbh_x/acc_raw",
+        "config.suite_members.heldout:bbh",
+        "config.suite_hashes.heldout:bbh",
+        "config.task_hashes.bbh_x",
+    }
+    for layout in (None, "table", "charts", "evals"):
+        snap = api.workspace(**({"layout": layout} if layout else {}), max_points=32)
+        assert {c["key"] for c in snap["columns"] if c.get("heldout")} == held, layout
+        assert all(c["heldout"] is True for c in snap["columns"] if "heldout" in c)
+
+
 def test_projected_workspace_keeps_schema_and_reads_selected_curves(api: Client) -> None:
     api.create_run("p", "r", config={f"param{i:02}": i for i in range(40)})
     rows = history_rows(240, loss=lambda s: s % 23, other=lambda s: -s)
