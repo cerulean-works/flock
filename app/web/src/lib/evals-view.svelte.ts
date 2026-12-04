@@ -62,7 +62,13 @@ export class EvalsView {
 	readonly table = $derived.by(() => {
 		const ws = this.#ws;
 		void ws.tableVersion;
-		return evalTable(evalRuns(ws), this.hidden);
+		// Held-out suites never count in the mean rank, shown or not (040).
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup, never mutated after
+		const uncounted = new Set(this.hidden);
+		for (const c of ws.meta.columns)
+			if (c.heldout && c.key.startsWith('summary.suites/'))
+				uncounted.add(c.key.slice('summary.suites/'.length));
+		return evalTable(evalRuns(ws), uncounted);
 	});
 
 	/**

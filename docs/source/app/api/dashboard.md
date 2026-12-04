@@ -58,7 +58,7 @@ Every section starts at a multiple of 8 bytes, so you can read each one as a typ
 | `active` | How many of them are active. |
 | `offset` | The `offset` of this page. |
 | `runs` | The runs on the page, in order. See below. |
-| `columns` | The table's columns, as `{"key", "kind"}` objects. See below. |
+| `columns` | The table's columns, as `{"key", "kind"}` objects, with `"heldout": true` on a held-out column. See below. |
 | `metrics` | The names of the metrics the runs on the page logged, sorted. Metrics that only the project's other runs logged aren't listed. Every run on the page has a curve slot for each. |
 | `metric_runs` | For each name in `metrics`, how many runs on the page have points of it, counted for every run even when `inline` leaves its curves out. |
 | `system_metrics` | The names of the system metrics the runs on the page logged, sorted, or an empty list without `system=true`. |
@@ -87,6 +87,8 @@ Each entry of `runs` has:
 | `metric_defs` | The run's metric definitions. See [Metric definitions](#metric-definitions). |
 
 `columns` lists the run attributes `state`, `name`, `created_at`, `updated_at`, `owner`, `tags`, `group`, `job_type`, `notes`, `host`, `program`, `commit`, `sweep` and `exitcode`, leaving out those no run has. Then come the `config.*` columns, then the `summary.*` columns, each sorted by name. `display_name` isn't a column, since it's each run's `name` in `runs`. Neither are `description` and `heartbeat_at`: read them from the [run table](queries#the-run-table).
+
+A held-out column is one of a held-out suite (`heldout` or a name under `heldout:`): its `summary.suites/<suite>` score, its `config.suite_members.<suite>` and `config.suite_hashes.<suite>`, and the `summary.<task>/<metric>` and `config.task_hashes.<task>` columns of every task the page's runs list under it. The web starts these columns hidden.
 
 A column's `kind` tells you how to display it:
 

@@ -1,0 +1,896 @@
+//! Flock's S3 proxy (D53, D54, D61, D69), a port of `app/api/src/s3_proxy/app.py`.
+//!
+//! Clients sign requests with an S3 key from Flock and address their org's buckets by name,
+//! path-style. Each request's signature is checked against the key's derived secret, the key's
+//! expiry and its user's membership, then the request is forwarded to the bucket's upstream name
+//! re-signed with the global key. Object keys pass through untouched, and bodies stream both
+//! ways; only the small XML answers that name the bucket are rewritten.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
+use std::time::Instant;
+
+use bytes::Bytes;
+use futures_util::{StreamExt, TryStreamExt};
+use http::{HeaderMap, HeaderName, HeaderValue, Method, Response, StatusCode, request::Parts};
+use http_body_util::{BodyExt, Empty, Full, StreamBody, combinators::UnsyncBoxBody};
+use hyper::body::{Frame, Incoming};
+use indexmap::IndexMap;
+use md5::{Digest as _, Md5};
+use regex::Regex;
+use sha2::Sha256;
+
+use crate::chunked::{self, DecodeError};
+use crate::directory::{Bucket, Caller, Directory};
+use crate::error::{Failure, S3Error};
+use crate::s3xml;
+use crate::sigv4::{self, EMPTY_SHA256, STREAMING_UNSIGNED_TRAILER, UNSIGNED_PAYLOAD, uri_encode};
+use crate::telemetry::{self, Logged, Trace};
+use crate::upstream::{Upstream, latin1_bytes};
+
+pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
+pub type Body = UnsyncBoxBody<Bytes, BoxError>;
+
+/// Bodies the proxy buffers (DeleteObjects, multipart completions) are small; S3 caps them too.
+const MAX_XML_BODY: usize = 4 * 1024 * 1024;
+
+/// Client headers forwarded upstream; others (ACLs, storage classes, object lock...) aren't the
+/// client's to set.
+const FORWARD_HEADERS: [&str; 16] = [
+    "cache-control",
+    "content-disposition",
+    "content-encoding",
+    "content-language",
+    "content-length",
+    "content-md5",
+    "content-type",
+    "expires",
+    "if-match",
+    "if-modified-since",
+    "if-none-match",
+    "if-unmodified-since",
+    "range",
+    "x-amz-copy-source-range",
+    "x-amz-metadata-directive",
+    "x-amz-sdk-checksum-algorithm",
+];
+const FORWARD_PREFIXES: [&str; 3] = ["x-amz-meta-", "x-amz-checksum-", "x-amz-copy-source-if-"];
+const RESPONSE_HEADERS: [&str; 12] = [
+    "accept-ranges",
+    "cache-control",
+    "content-disposition",
+    "content-encoding",
+    "content-language",
+    "content-length",
+    "content-range",
+    "content-type",
+    "etag",
+    "expires",
+    "last-modified",
+    "x-amz-mp-parts-count",
+];
+const RESPONSE_PREFIXES: [&str; 2] = ["x-amz-meta-", "x-amz-checksum-"];
+// Query parameters each operation accepts; anything else is an unsupported subresource.
+const GET_PARAMS: [&str; 7] = [
+    "partNumber",
+    "response-cache-control",
+    "response-content-disposition",
+    "response-content-encoding",
+    "response-content-language",
+    "response-content-type",
+    "response-expires",
+];
+const LIST_PARTS_PARAMS: [&str; 3] = ["uploadId", "max-parts", "part-number-marker"];
+const LIST_V2_PARAMS: [&str; 8] = [
+    "list-type",
+    "prefix",
+    "delimiter",
+    "max-keys",
+    "continuation-token",
+    "start-after",
+    "encoding-type",
+    "fetch-owner",
+];
+const LIST_V1_PARAMS: [&str; 5] = ["prefix", "delimiter", "max-keys", "marker", "encoding-type"];
+const UPLOAD_PART_PARAMS: [&str; 2] = ["uploadId", "partNumber"];
+/// Response headers a browser's scripts may read: ETag is what completing a multipart upload
+/// needs.
+const CORS_EXPOSE: &str =
+    "ETag, Content-Length, Content-Range, Content-Type, Content-Disposition, Accept-Ranges, Last-Modified";
+const METHODS: [&str; 7] = ["GET", "HEAD", "PUT", "POST", "DELETE", "OPTIONS", "PATCH"];
+
+/// flock-models (D97): written only into an open upload's folder, `{model}/u/{ulid}/…`. A
+/// model's folder may be nested (D158, D161); its segments are lowercase and a ULID is upper
+/// case, so the first `/u/{ulid}/` is the upload's.
+const MODELS: &str = "models";
+static UPLOAD_KEY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)\A(.+?)/u/([0-9A-HJKMNP-TV-Z]{26})/.+\z").unwrap());
+const MODELS_REFUSED: &str = "flock-models is written through flock models push";
+/// flock-datasets (D160): projects' datasets are under `-projects/{pk}/`, written only while the
+/// project is live, by members of its org. (`\n?\z` is Python's `$`.)
+const DATASETS: &str = "datasets";
+static PROJECT_KEY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)\A-projects/(?:([0-9]{1,18})(?:/|\n?\z))?").unwrap());
+
+type Params = IndexMap<String, String>;
+
+/// One authenticated request, for a bucket of the caller's org.
+struct Call<'a> {
+    method: &'a str,
+    bucket: Bucket,
+    /// The decoded object key ("" for the bucket itself).
+    key: String,
+    /// Without SigV4 parameters.
+    params: Params,
+    /// Lowercase names, values one char per byte.
+    headers: &'a [(String, String)],
+    caller: Caller,
+    payload_hash: String,
+    resource: String,
+    body: &'a mut Option<Incoming>,
+}
+
+impl Call<'_> {
+    fn head(&self) -> bool {
+        self.method == "HEAD"
+    }
+
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+    }
+
+    fn chunked(&self) -> bool {
+        self.payload_hash == STREAMING_UNSIGNED_TRAILER
+    }
+
+    fn keys_are(&self, names: &[&str]) -> bool {
+        self.params.len() == names.len() && names.iter().all(|n| self.params.contains_key(*n))
+    }
+}
+
+pub struct Proxy {
+    pub directory: Arc<Directory>,
+    pub upstream: Upstream,
+    pub public_url: Option<String>,
+    pub web_origin: Option<String>,
+    pub draining: AtomicBool,
+    pub drain_marker: String,
+    pub log: telemetry::Policy,
+    pub bus: Option<Arc<crate::bus::Bus>>,
+}
+
+/// The address a connection came from, which the server puts in each request's extensions.
+#[derive(Clone, Copy)]
+pub struct Peer(pub std::net::SocketAddr);
+
+fn full(body: impl Into<Bytes>) -> Body {
+    Full::new(body.into()).map_err(|never| match never {}).boxed_unsync()
+}
+
+fn empty() -> Body {
+    Empty::new().map_err(|never| match never {}).boxed_unsync()
+}
+
+fn response(status: u16, headers: HeaderMap, body: Body) -> Response<Body> {
+    let mut response = Response::new(body);
+    *response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    *response.headers_mut() = headers;
+    response
+}
+
+fn insert(headers: &mut HeaderMap, name: &str, value: &str) {
+    if let (Ok(name), Ok(value)) =
+        (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_bytes(&latin1_bytes(value)))
+    {
+        headers.insert(name, value);
+    }
+}
+
+fn xml(status: u16, body: Vec<u8>) -> Response<Body> {
+    let mut headers = HeaderMap::new();
+    headers.insert(http::header::CONTENT_TYPE, HeaderValue::from_static("application/xml"));
+    response(status, headers, full(body))
+}
+
+/// An S3 error; HEAD answers carry no body, as S3's don't.
+fn error(code: &str, message: &str, status: u16, resource: &str, head: bool, bucket: Option<&str>) -> Response<Body> {
+    telemetry::note(|info| {
+        info.error.get_or_insert_with(|| format!("{code}: {message}"));
+    });
+    if head {
+        let mut headers = HeaderMap::new();
+        insert(&mut headers, "x-amz-error-code", code);
+        return response(status, headers, empty());
+    }
+    let request_id = telemetry::request_id().unwrap_or_else(telemetry::new_request_id);
+    xml(status, s3xml::error_body(code, message, resource, bucket, &request_id))
+}
+
+fn latin1(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| b as char).collect()
+}
+
+/// A time as S3 writes it in listings.
+fn iso(timestamp: f64) -> String {
+    chrono::DateTime::from_timestamp(timestamp as i64, 0)
+        .map(|t| t.format("%Y-%m-%dT%H:%M:%S.000Z").to_string())
+        .unwrap_or_default()
+}
+
+fn unix_now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64()
+}
+
+/// Records the first error a body stream sent upstream fails with, to tell a bad client body
+/// from a failing upstream once the request fails.
+#[derive(Clone, Default)]
+struct BodyError(Arc<parking_lot::Mutex<Option<DecodeError>>>);
+
+impl BodyError {
+    fn record(&self, e: DecodeError) -> DecodeError {
+        self.0.lock().get_or_insert(e.clone());
+        e
+    }
+
+    fn classify(&self, e: reqwest::Error) -> Failure {
+        match self.0.lock().clone() {
+            Some(DecodeError::Chunked(message)) => Failure::Chunked(message),
+            _ => Failure::Upstream(e),
+        }
+    }
+}
+
+impl Proxy {
+    // ------------------------------------------------------------------ entry point
+
+    pub async fn handle(self: Arc<Self>, request: http::Request<Incoming>) -> Response<Body> {
+        use tracing::Instrument;
+        let started = Instant::now();
+        let (parts, body) = request.into_parts();
+        let trace = Arc::new(Self::trace(&parts, started));
+        let mut body = Some(body);
+        let span = tracing::info_span!("request", id = %trace.id);
+        let response =
+            telemetry::TRACE.scope(trace.clone(), self.handle_parts(&parts, &mut body)).instrument(span).await;
+        trace.info.lock().answered = Some(started.elapsed().as_secs_f64());
+        let (mut parts, body) = response.into_parts();
+        if let Ok(id) = HeaderValue::from_str(&trace.id) {
+            parts.headers.insert("x-amz-request-id", id);
+        }
+        let status = parts.status.as_u16();
+        let length =
+            parts.headers.get(http::header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
+        Response::from_parts(parts, Logged::new(body, trace, status, length, self.log).boxed_unsync())
+    }
+
+    /// The request as its log line describes it.
+    fn trace(parts: &Parts, started: Instant) -> Trace {
+        let header = |name: &str| parts.headers.get(name).map(|v| latin1(v.as_bytes()));
+        // Traefik puts the client's address in X-Real-Ip; the peer is Traefik.
+        let peer = parts.extensions.get::<Peer>().map(|p| p.0.ip().to_string());
+        let client = header("x-real-ip")
+            .or_else(|| header("x-forwarded-for").map(|f| f.split(',').next().unwrap_or("").trim().to_owned()))
+            .or(peer)
+            .unwrap_or_default();
+        let mut path = parts.uri.path().to_owned();
+        if path.len() > 512 {
+            let mut end = 512;
+            while !path.is_char_boundary(end) {
+                end -= 1;
+            }
+            path.truncate(end);
+            path.push('…');
+        }
+        Trace {
+            id: telemetry::new_request_id(),
+            started,
+            client,
+            method: parts.method.to_string(),
+            path,
+            query: telemetry::loggable_query(parts.uri.query().unwrap_or("")),
+            range: header("range"),
+            length: header("x-amz-decoded-content-length").or_else(|| header("content-length")),
+            info: Default::default(),
+        }
+    }
+
+    async fn handle_parts(&self, parts: &Parts, body: &mut Option<Incoming>) -> Response<Body> {
+        if !METHODS.contains(&parts.method.as_str()) {
+            return response(405, HeaderMap::new(), full("Method Not Allowed"));
+        }
+        // CORS (D69): only the dashboard's pages may call the proxy from a browser.
+        let origin = parts.headers.get(http::header::ORIGIN).map(|v| latin1(v.as_bytes()));
+        let allowed = origin.is_some() && origin == self.web_origin;
+        if parts.method == Method::OPTIONS {
+            if !allowed {
+                return error(
+                    "AccessForbidden",
+                    "CORSResponse: This CORS request is not allowed.",
+                    403,
+                    "",
+                    false,
+                    None,
+                );
+            }
+            return response(204, preflight(&parts.headers, origin.as_deref().unwrap_or_default()), empty());
+        }
+        let mut response = self.dispatch(parts, body).await;
+        // A request refused before its body was read: the body must go before the connection
+        // can carry another request. Small ones are read; otherwise the connection closes.
+        let refused =
+            response.status().as_u16() >= 400 && (parts.method == Method::PUT || parts.method == Method::POST);
+        if refused
+            && let Some(unread) = body.take()
+            && !discard(unread, MAX_XML_BODY).await
+        {
+            response.headers_mut().insert(http::header::CONNECTION, HeaderValue::from_static("close"));
+        }
+        if allowed {
+            let headers = response.headers_mut();
+            insert(headers, "access-control-allow-origin", origin.as_deref().unwrap_or_default());
+            insert(headers, "access-control-expose-headers", CORS_EXPOSE);
+            insert(headers, "vary", "Origin");
+        }
+        response
+    }
+
+    fn draining(&self) -> bool {
+        self.draining.load(Ordering::Relaxed) || std::path::Path::new(&self.drain_marker).exists()
+    }
+
+    async fn dispatch(&self, parts: &Parts, body: &mut Option<Incoming>) -> Response<Body> {
+        let method = parts.method.as_str();
+        let raw_path = parts.uri.path();
+        let raw_query = parts.uri.query().unwrap_or("");
+        let path = sigv4::unquote(raw_path);
+        let head = method == "HEAD";
+        if path == "/healthz" && method == "GET" {
+            // for the container's healthcheck
+            let mut headers = HeaderMap::new();
+            headers.insert(http::header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
+            if self.draining() {
+                return response(503, headers, full("draining"));
+            }
+            return response(200, headers, full("ok"));
+        }
+        // Test hooks (FLOCK_S3_TEST_HOOKS): the notifications handled so far, and waiting for the
+        // background writes (last_used_at, last_activity_at) to finish.
+        if let Some(log) = self.bus.as_ref().and_then(|bus| bus.log.as_ref()) {
+            if path == "/_flock/notifications" && method == "GET" {
+                let body = serde_json::to_vec(&*log.lock()).unwrap_or_default();
+                return response(200, HeaderMap::new(), full(body));
+            }
+            if path == "/_flock/flush" && method == "GET" {
+                while !self.directory.tasks.is_empty() {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+                return response(200, HeaderMap::new(), full("flushed"));
+            }
+        }
+        let trimmed = path.strip_prefix('/').unwrap_or(&path);
+        let (bucket_name, key) = trimmed.split_once('/').unwrap_or((trimmed, ""));
+        match self.route(parts, raw_path, raw_query, &path, bucket_name, key, body).await {
+            Ok(response) => response,
+            Err(Failure::S3(e)) => {
+                let named = (e.code == "NoSuchBucket").then_some(bucket_name);
+                error(&e.code, &e.message, e.status, &path, head, named)
+            }
+            Err(Failure::Chunked(message)) => error("IncompleteBody", &message, 400, &path, head, None),
+            Err(Failure::Upstream(e)) => {
+                let kind = telemetry::reqwest_kind(&e);
+                let cause = telemetry::causes(&e);
+                tracing::warn!(kind, "the storage backend failed: {cause}");
+                telemetry::STATS.upstream_errors.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                telemetry::note(|info| info.error = Some(format!("upstream {kind}: {cause}")));
+                error("ServiceUnavailable", "the storage backend failed", 503, &path, head, None)
+            }
+            Err(Failure::Internal(message)) => {
+                tracing::error!("request failed: {message}");
+                error("InternalError", "We encountered an internal error. Please try again.", 500, &path, head, None)
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn route(
+        &self,
+        parts: &Parts,
+        raw_path: &str,
+        raw_query: &str,
+        path: &str,
+        bucket_name: &str,
+        key: &str,
+        body: &mut Option<Incoming>,
+    ) -> Result<Response<Body>, Failure> {
+        let method = parts.method.as_str();
+        let now = unix_now();
+        let headers: Vec<(String, String)> =
+            parts.headers.iter().map(|(n, v)| (n.as_str().to_owned(), latin1(v.as_bytes()))).collect();
+        let signed = sigv4::parse_request(method, raw_path, raw_query, &headers, now)?;
+        telemetry::note(|info| info.access_key = Some(signed.access_key_id.clone()));
+        let caller = self.directory.authenticate(&signed, now).await?;
+        telemetry::note(|info| {
+            info.org = Some(caller.org.pk);
+            info.user = Some(caller.user);
+        });
+        let mut params = Params::new();
+        for (k, v) in sigv4::parse_query(raw_query) {
+            // x-id: botocore's operation name
+            if !sigv4::AUTH_PARAMS.contains(&k.as_str()) && k != "x-id" {
+                params.insert(k, v);
+            }
+        }
+        if bucket_name.is_empty() {
+            if method != "GET" || !params.is_empty() {
+                return Err(S3Error::not_implemented("only ListBuckets is supported here").into());
+            }
+            let mut buckets: Vec<&Bucket> = caller.org.buckets.values().collect();
+            buckets.sort_by(|a, b| a.name.cmp(&b.name));
+            return Ok(xml(200, s3xml::list_buckets(buckets.iter().map(|b| (b.name.as_str(), iso(b.created_at))))));
+        }
+        if key.is_empty() && params.is_empty() && (method == "PUT" || method == "DELETE") {
+            return Err(S3Error::not_implemented(
+                "buckets are created and deleted in Flock: use flock s3 buckets, or the organization's page",
+            )
+            .into());
+        }
+        let Some(bucket) = caller.org.bucket(bucket_name).cloned() else {
+            return Err(S3Error::new("NoSuchBucket", "The specified bucket does not exist", 404).into());
+        };
+        let host = parts.headers.get(http::header::HOST).map(|h| latin1(h.as_bytes()));
+        let mut call = Call {
+            method,
+            bucket,
+            key: key.to_owned(),
+            params,
+            headers: &headers,
+            caller,
+            payload_hash: signed.payload_hash,
+            resource: path.to_owned(),
+            body,
+        };
+        if key.is_empty() { self.bucket_op(&mut call).await } else { self.object_op(&mut call, host).await }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    fn writable(call: &Call<'_>) -> Result<(), Failure> {
+        if call.caller.read_only {
+            return Err(S3Error::forbidden("AccessDenied", "Access Denied: this key is read-only").into());
+        }
+        Ok(())
+    }
+
+    fn forwarded(call: &Call<'_>) -> Result<Vec<(String, String)>, Failure> {
+        let mut out: IndexMap<String, String> = IndexMap::new();
+        for (name, value) in call.headers {
+            if FORWARD_HEADERS.contains(&name.as_str()) || FORWARD_PREFIXES.iter().any(|p| name.starts_with(p)) {
+                out.insert(name.clone(), value.clone());
+            }
+        }
+        if call.chunked() {
+            // The upstream gets the decoded body (see `body`), without the framing or the
+            // checksum that only the trailer carried.
+            out.insert("content-length".into(), Self::length(call)?.to_string());
+            let encoding: Vec<String> = out
+                .shift_remove("content-encoding")
+                .unwrap_or_default()
+                .split(',')
+                .filter(|e| e.trim() != "aws-chunked")
+                .map(str::to_owned)
+                .collect();
+            if encoding.iter().any(|e| !e.trim().is_empty()) {
+                out.insert("content-encoding".into(), encoding.join(","));
+            }
+            out.shift_remove("x-amz-sdk-checksum-algorithm");
+        }
+        Ok(out.into_iter().collect())
+    }
+
+    /// The request body as the upstream should get it: aws-chunked bodies decoded.
+    fn body(call: &mut Call<'_>, errors: &BodyError) -> Result<reqwest::Body, Failure> {
+        let incoming = call.body.take();
+        let stream = match incoming {
+            Some(incoming) => incoming.into_data_stream().boxed(),
+            None => futures_util::stream::empty().boxed(),
+        };
+        let errors = errors.clone();
+        if call.chunked() {
+            let length = Self::length(call)?;
+            let trailer = call.header("x-amz-trailer").map(str::to_owned);
+            let decoded = chunked::decode(stream, length, trailer).map_err(move |e| errors.record(e));
+            Ok(reqwest::Body::wrap_stream(decoded))
+        } else {
+            let raw = stream.map_err(move |e| errors.record(DecodeError::Read(e.to_string())));
+            Ok(reqwest::Body::wrap_stream(raw))
+        }
+    }
+
+    fn upstream_hash(call: &Call<'_>) -> String {
+        if call.chunked() { UNSIGNED_PAYLOAD.to_owned() } else { call.payload_hash.clone() }
+    }
+
+    /// The whole (decoded) body, checked against the client's payload hash.
+    async fn read(call: &mut Call<'_>, limit: usize) -> Result<Bytes, Failure> {
+        let errors = BodyError::default();
+        let incoming = call.body.take();
+        let stream = match incoming {
+            Some(incoming) => incoming.into_data_stream().boxed(),
+            None => futures_util::stream::empty().boxed(),
+        };
+        let mut stream = if call.chunked() {
+            let length = Self::length(call)?;
+            let trailer = call.header("x-amz-trailer").map(str::to_owned);
+            chunked::decode(stream, length, trailer).boxed()
+        } else {
+            stream.map_err(|e| DecodeError::Read(e.to_string())).boxed()
+        };
+        let mut body = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| match errors.record(e) {
+                DecodeError::Chunked(m) => Failure::Chunked(m),
+                DecodeError::Read(m) => Failure::Chunked(format!("reading the body failed: {m}")),
+            })?;
+            if body.len() + chunk.len() > limit {
+                return Err(S3Error::new("EntityTooLarge", "the body is too large", 400).into());
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let unsigned = call.payload_hash == UNSIGNED_PAYLOAD || call.chunked();
+        if !unsigned && sigv4::sha256_hex(&body) != call.payload_hash {
+            return Err(
+                S3Error::new("XAmzContentSHA256Mismatch", "the body does not match x-amz-content-sha256", 400).into()
+            );
+        }
+        Ok(body.into())
+    }
+
+    /// The body's length, after decoding for aws-chunked bodies.
+    fn length(call: &Call<'_>) -> Result<u64, Failure> {
+        let header = if call.chunked() { "x-amz-decoded-content-length" } else { "content-length" };
+        call.header(header)
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .ok_or_else(|| S3Error::new("MissingContentLength", "Content-Length is required", 411).into())
+    }
+
+    fn only(call: &Call<'_>, allowed: &[&str]) -> Result<(), Failure> {
+        if let Some(extra) = call.params.keys().filter(|k| !allowed.contains(&k.as_str())).min() {
+            return Err(S3Error::not_implemented(format!("unsupported subresource or parameter: {extra}")).into());
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn send(
+        &self,
+        call: &Call<'_>,
+        method: &str,
+        key: Option<&str>,
+        params: &Params,
+        headers: Vec<(String, String)>,
+        content: Option<reqwest::Body>,
+        payload_hash: &str,
+        errors: &BodyError,
+    ) -> Result<reqwest::Response, Failure> {
+        let params: Vec<(String, String)> = params.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        self.upstream
+            .send(method, Some(&call.bucket.upstream_name), key, &params, headers, content, payload_hash)
+            .await
+            .map_err(|e| errors.classify(e))
+    }
+
+    fn headers(upstream: &reqwest::Response) -> HeaderMap {
+        let mut out = HeaderMap::new();
+        for (name, value) in upstream.headers() {
+            let n = name.as_str();
+            if RESPONSE_HEADERS.contains(&n) || RESPONSE_PREFIXES.iter().any(|p| n.starts_with(p)) {
+                out.append(name.clone(), value.clone());
+            }
+        }
+        out
+    }
+
+    /// An upstream error, passed on with the bucket called by the client's name.
+    fn upstream_error(call: &Call<'_>, status: u16, body: &[u8]) -> Response<Body> {
+        let (code, message) =
+            s3xml::parse_error(body).unwrap_or_else(|| ("InternalError".into(), "the storage backend failed".into()));
+        let message = message.replace(&call.bucket.upstream_name, &call.bucket.name);
+        let named = (code == "NoSuchBucket").then_some(call.bucket.name.as_str());
+        error(&code, &message, status, &call.resource, call.head(), named)
+    }
+
+    /// Stream an upstream answer back as it is (errors with the bucket renamed).
+    async fn relay(call: &Call<'_>, upstream: reqwest::Response) -> Result<Response<Body>, Failure> {
+        let status = upstream.status().as_u16();
+        if status >= 300 && status != 304 {
+            let body = upstream.bytes().await.map_err(Failure::Upstream)?;
+            return Ok(Self::upstream_error(call, status, &body));
+        }
+        let headers = Self::headers(&upstream);
+        if call.head() || status == 204 || status == 304 {
+            return Ok(response(status, headers, empty()));
+        }
+        let stream = upstream.bytes_stream().map_ok(Frame::data).map_err(|e| Box::new(e) as BoxError);
+        Ok(response(status, headers, StreamBody::new(stream).boxed_unsync()))
+    }
+
+    /// A small upstream XML answer with the bucket called by the client's name.
+    async fn renamed(
+        &self,
+        call: &Call<'_>,
+        upstream: reqwest::Response,
+        location: Option<&str>,
+    ) -> Result<Response<Body>, Failure> {
+        let status = upstream.status().as_u16();
+        let mut headers = Self::headers(&upstream);
+        let body = upstream.bytes().await.map_err(Failure::Upstream)?;
+        if status >= 300 {
+            return Ok(Self::upstream_error(call, status, &body));
+        }
+        // CompleteMultipartUpload and the copies can fail after a 200.
+        if let Some((code, message)) = s3xml::parse_error(&body) {
+            return Ok(error(&code, &message, 500, &call.resource, false, None));
+        }
+        let url = location
+            .map(|base| format!("{}/{}/{}", base.trim_end_matches('/'), call.bucket.name, uri_encode(&call.key, true)));
+        let renamed = s3xml::rename(&body, &call.bucket.upstream_name, &call.bucket.name, url.as_deref())
+            .ok_or_else(|| Failure::Internal("the storage backend answered with malformed XML".into()))?;
+        headers.insert(http::header::CONTENT_LENGTH, HeaderValue::from(renamed.len()));
+        Ok(response(200, headers, full(renamed)))
+    }
+
+    // ------------------------------------------------------------------ buckets
+
+    async fn bucket_op(&self, call: &mut Call<'_>) -> Result<Response<Body>, Failure> {
+        let method = call.method;
+        if method == "HEAD" && call.params.is_empty() {
+            // HeadBucket
+            let mut headers = HeaderMap::new();
+            insert(&mut headers, "x-amz-bucket-region", &self.upstream.region);
+            return Ok(response(200, headers, empty()));
+        }
+        if method == "GET" && call.keys_are(&["location"]) {
+            return Ok(xml(200, s3xml::location(&self.upstream.region)));
+        }
+        if method == "GET" && call.params.get("list-type").map(String::as_str) == Some("2") {
+            Self::only(call, &LIST_V2_PARAMS)?;
+            return self.list(call).await;
+        }
+        if method == "GET" && call.params.keys().all(|k| LIST_V1_PARAMS.contains(&k.as_str())) {
+            return self.list(call).await;
+        }
+        if method == "POST" && call.keys_are(&["delete"]) {
+            return self.delete_objects(call).await;
+        }
+        Err(S3Error::not_implemented("this bucket operation is not supported").into())
+    }
+
+    /// ListObjects and ListObjectsV2: keys, prefixes and tokens pass through as they are.
+    async fn list(&self, call: &Call<'_>) -> Result<Response<Body>, Failure> {
+        let params: Params =
+            call.params.iter().filter(|(k, _)| *k != "fetch-owner").map(|(k, v)| (k.clone(), v.clone())).collect();
+        let errors = BodyError::default();
+        let upstream = self.send(call, "GET", None, &params, vec![], None, EMPTY_SHA256, &errors).await?;
+        self.renamed(call, upstream, None).await
+    }
+
+    /// DeleteObjects; the body is buffered to send it with its MD5, which S3 requires.
+    async fn delete_objects(&self, call: &mut Call<'_>) -> Result<Response<Body>, Failure> {
+        Self::writable(call)?;
+        self.models_write(call).await?;
+        let body = Self::read(call, MAX_XML_BODY).await?;
+        let md5 = base64_encode(&Md5::digest(&body));
+        let headers = vec![("content-type".into(), "application/xml".into()), ("content-md5".into(), md5)];
+        let hash = hex::encode(<Sha256 as sha2::Digest>::digest(&body));
+        let params: Params = [("delete".to_owned(), String::new())].into_iter().collect();
+        let errors = BodyError::default();
+        let upstream = self.send(call, "POST", None, &params, headers, Some(body.into()), &hash, &errors).await?;
+        self.renamed(call, upstream, None).await
+    }
+
+    // ------------------------------------------------------------------ objects
+
+    async fn object_op(&self, call: &mut Call<'_>, host: Option<String>) -> Result<Response<Body>, Failure> {
+        let method = call.method;
+        let errors = BodyError::default();
+        if method == "GET" || method == "HEAD" {
+            if call.params.contains_key("uploadId") && method == "GET" {
+                Self::only(call, &LIST_PARTS_PARAMS)?;
+                let upstream =
+                    self.send(call, "GET", Some(&call.key), &call.params, vec![], None, EMPTY_SHA256, &errors).await?;
+                return self.renamed(call, upstream, None).await;
+            }
+            Self::only(call, &GET_PARAMS)?;
+            let headers = Self::forwarded(call)?;
+            let upstream =
+                self.send(call, method, Some(&call.key), &call.params, headers, None, EMPTY_SHA256, &errors).await?;
+            return Self::relay(call, upstream).await;
+        }
+        Self::writable(call)?;
+        self.models_write(call).await?;
+        self.projects_write(call).await?;
+        let copy = call.header("x-amz-copy-source").is_some();
+        if method == "PUT" {
+            if call.params.contains_key("uploadId") || call.params.contains_key("partNumber") {
+                Self::only(call, &UPLOAD_PART_PARAMS)?;
+            } else {
+                Self::only(call, &[])?;
+            }
+            // UploadPartCopy and CopyObject, else UploadPart and PutObject.
+            return if copy { self.copy(call).await } else { self.put(call).await };
+        }
+        if method == "POST" {
+            if call.keys_are(&["uploads"]) {
+                let params: Params = [("uploads".to_owned(), String::new())].into_iter().collect();
+                let headers = Self::forwarded(call)?;
+                let upstream =
+                    self.send(call, "POST", Some(&call.key), &params, headers, None, EMPTY_SHA256, &errors).await?;
+                return self.renamed(call, upstream, None).await;
+            }
+            if call.keys_are(&["uploadId"]) {
+                let body = Self::read(call, MAX_XML_BODY).await?;
+                let mut headers: IndexMap<String, String> = Self::forwarded(call)?.into_iter().collect();
+                headers.insert("content-length".into(), body.len().to_string());
+                headers.shift_remove("x-amz-sdk-checksum-algorithm");
+                let hash = hex::encode(<Sha256 as sha2::Digest>::digest(&body));
+                let upstream = self
+                    .send(
+                        call,
+                        "POST",
+                        Some(&call.key),
+                        &call.params,
+                        headers.into_iter().collect(),
+                        Some(body.into()),
+                        &hash,
+                        &errors,
+                    )
+                    .await?;
+                let base = self.public_url.clone().unwrap_or_else(|| format!("http://{}/", host.unwrap_or_default()));
+                return self.renamed(call, upstream, Some(&base)).await;
+            }
+        }
+        if method == "DELETE" && (call.params.is_empty() || call.keys_are(&["uploadId"])) {
+            let upstream =
+                self.send(call, "DELETE", Some(&call.key), &call.params, vec![], None, EMPTY_SHA256, &errors).await?;
+            return Self::relay(call, upstream).await;
+        }
+        Err(S3Error::not_implemented("this operation is not supported").into())
+    }
+
+    /// Refuse a write to flock-models (D97) unless it's a PUT or a multipart call into an open
+    /// upload of the caller's: never a delete, a copy or a DeleteObjects.
+    async fn models_write(&self, call: &Call<'_>) -> Result<(), Failure> {
+        if call.bucket.managed.as_deref() != Some(MODELS) {
+            return Ok(());
+        }
+        let allowed =
+            call.method == "PUT" || call.method == "POST" || (call.method == "DELETE" && call.keys_are(&["uploadId"]));
+        let found = if call.key.is_empty() { None } else { UPLOAD_KEY.captures(&call.key) };
+        let mut upload = None;
+        if let Some(found) = found.filter(|_| allowed && call.header("x-amz-copy-source").is_none()) {
+            upload = self.directory.open_upload(&found[2]).await?;
+            let caller = &call.caller;
+            if upload
+                .as_ref()
+                .is_some_and(|u| (u.user, u.org, u.prefix.as_str()) != (Some(caller.user), caller.org.pk, &found[1]))
+            {
+                upload = None; // someone else's, or another org's or model's
+            }
+        }
+        let Some(upload) = upload else {
+            return Err(S3Error::forbidden("AccessDenied", MODELS_REFUSED).into());
+        };
+        self.directory.touch_upload(upload.pk);
+        Ok(())
+    }
+
+    /// Refuse a write under `-projects/` of flock-datasets (D160) unless its folder is a live
+    /// project of the caller's org. Deletes (and aborting a multipart upload) are let through,
+    /// so what's there can still be cleaned up.
+    async fn projects_write(&self, call: &Call<'_>) -> Result<(), Failure> {
+        if call.bucket.managed.as_deref() != Some(DATASETS) || call.key.is_empty() || call.method == "DELETE" {
+            return Ok(());
+        }
+        let Some(found) = PROJECT_KEY.captures(&call.key) else {
+            return Ok(());
+        };
+        let project = found.get(1).and_then(|m| m.as_str().parse::<i64>().ok());
+        let ok = match project {
+            Some(pk) => self.directory.live_projects(call.caller.org.pk).await?.contains(&pk),
+            None => false,
+        };
+        if !ok {
+            let folder: Vec<&str> = call.key.splitn(3, '/').take(2).collect();
+            return Err(S3Error::forbidden(
+                "AccessDenied",
+                format!("{}/ isn't a project of this org", folder.join("/")),
+            )
+            .into());
+        }
+        Ok(())
+    }
+
+    /// PutObject and UploadPart, streamed.
+    async fn put(&self, call: &mut Call<'_>) -> Result<Response<Body>, Failure> {
+        let length = Self::length(call)?;
+        let headers = Self::forwarded(call)?;
+        let errors = BodyError::default();
+        let body = if length > 0 { Self::body(call, &errors)? } else { reqwest::Body::from(Bytes::new()) };
+        let hash = Self::upstream_hash(call);
+        let upstream =
+            self.send(call, "PUT", Some(&call.key), &call.params, headers, Some(body), &hash, &errors).await?;
+        Self::relay(call, upstream).await
+    }
+
+    /// CopyObject and UploadPartCopy, from a bucket of the same org.
+    async fn copy(&self, call: &mut Call<'_>) -> Result<Response<Body>, Failure> {
+        let header = call.header("x-amz-copy-source").unwrap_or_default();
+        let source = sigv4::unquote(header);
+        let source = source.trim_start_matches('/');
+        let (source, version) = source.split_once('?').unwrap_or((source, ""));
+        let (source_bucket, source_key) = source.split_once('/').unwrap_or((source, ""));
+        if !version.is_empty() {
+            return Err(S3Error::not_implemented("copying a version of an object is not supported").into());
+        }
+        let Some(found) = call.caller.org.bucket(source_bucket).filter(|_| !source_key.is_empty()) else {
+            return Err(S3Error::new("NoSuchBucket", "The specified bucket does not exist", 404).into());
+        };
+        let mut headers = Self::forwarded(call)?;
+        headers.retain(|(n, _)| n != "x-amz-copy-source");
+        headers.push(("x-amz-copy-source".into(), uri_encode(&format!("/{}/{source_key}", found.upstream_name), true)));
+        let errors = BodyError::default();
+        let upstream =
+            self.send(call, "PUT", Some(&call.key), &call.params, headers, None, EMPTY_SHA256, &errors).await?;
+        self.renamed(call, upstream, None).await
+    }
+}
+
+fn base64_encode(data: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(data)
+}
+
+/// The answer to a CORS preflight from `origin`: the methods S3 clients use, and the headers
+/// asked for that are S3's.
+fn preflight(request: &HeaderMap, origin: &str) -> HeaderMap {
+    let asked = request.get("access-control-request-headers").map(|v| latin1(v.as_bytes())).unwrap_or_default();
+    let names: Vec<String> = asked
+        .split(',')
+        .map(|h| h.trim().to_ascii_lowercase())
+        .filter(|name| {
+            FORWARD_HEADERS.contains(&name.as_str())
+                || FORWARD_PREFIXES.iter().any(|p| name.starts_with(p))
+                || name == "authorization"
+                || name.starts_with("x-amz-")
+        })
+        .collect();
+    let mut headers = HeaderMap::new();
+    insert(&mut headers, "access-control-allow-origin", origin);
+    insert(&mut headers, "access-control-allow-methods", "GET, HEAD, PUT, POST, DELETE");
+    if !names.is_empty() {
+        insert(&mut headers, "access-control-allow-headers", &names.join(", "));
+    }
+    insert(&mut headers, "access-control-max-age", "3600");
+    insert(&mut headers, "vary", "Origin");
+    headers
+}
+
+/// Read what is left of a request's body, unless more than `limit` bytes are; returns whether it
+/// is all read.
+async fn discard(mut body: Incoming, limit: usize) -> bool {
+    let mut size = 0;
+    while let Some(frame) = body.frame().await {
+        match frame {
+            Ok(frame) => {
+                if let Some(data) = frame.data_ref() {
+                    size += data.len();
+                    if size > limit {
+                        return false;
+                    }
+                }
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}

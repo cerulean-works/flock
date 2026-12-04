@@ -14,7 +14,8 @@ const line = (n: number) => new Series(new Float32Array(n).fill(1), steps(n));
  */
 function workspace(
 	runs: { defs: MetricDefinition[]; logged: string[]; axes?: Record<string, number> }[],
-	columns: string[] = []
+	columns: string[] = [],
+	heldout: string[] = []
 ) {
 	const keys = [...new Set(runs.flatMap((r) => r.logged))].sort();
 	const { metrics, panels, sections } = metricSections(keys);
@@ -23,7 +24,7 @@ function workspace(
 		project: 'midterm-nanogpt',
 		pageSize: 100,
 		now: 0,
-		columns: columns.map((key) => columnDef(key, 'num')),
+		columns: columns.map((key) => columnDef(key, 'num', heldout.includes(key))),
 		groups: [],
 		metrics,
 		panels,
@@ -196,6 +197,24 @@ describe('what this browser keeps for a project', () => {
 		// The Evals preset lists only its suites: y moved before x takes x's slot, and x y's.
 		ws.moveColumn('summary', 1, 0, ['summary.suites/x', 'summary.suites/y']);
 		expect(order()).toEqual(['summary.a', 'summary.suites/y', 'summary.b', 'summary.suites/x']);
+	});
+
+	it('hides held-out columns until the viewer shows them, and remembers that', () => {
+		const keys = ['summary.a', 'summary.suites/heldout:bbh', 'summary.bbh_x/acc_raw'];
+		const ws = workspace(runs(1), keys, keys.slice(1));
+		const shown = () => ws.shownColumns.map((i) => ws.meta.columns[i].key);
+		expect(shown()).toEqual(['summary.a']);
+
+		ws.setColumnsHidden(['summary.suites/heldout:bbh'], false);
+		expect(shown()).toEqual(['summary.a', 'summary.suites/heldout:bbh']);
+		const again = workspace(runs(1), keys, keys.slice(1));
+		again.restoreLayout();
+		expect(again.hiddenColumns).toEqual(new Set(['summary.bbh_x/acc_raw']));
+
+		ws.setColumnsHidden(['summary.suites/heldout:bbh'], true);
+		expect(shown()).toEqual(['summary.a']);
+		ws.showAllColumns();
+		expect(shown()).toEqual(keys);
 	});
 
 	it('keeps the line plot settings and reads them back', () => {

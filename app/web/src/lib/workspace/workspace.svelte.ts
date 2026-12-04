@@ -1151,10 +1151,14 @@ export class Workspace {
 		this.columnsByProject[columnsKey(this.meta.entity, this.meta.project)] ?? NO_COLUMN_PREFS
 	);
 
-	/** Keys of this project's hidden columns. */
+	/** Keys of this project's hidden columns: the viewer's, and held-out ones not shown (040). */
 	hiddenColumns = $derived.by((): ReadonlySet<string> => {
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- replaced, never mutated
-		return new Set(this.columnPrefs.hidden);
+		const out = new Set(this.columnPrefs.hidden);
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup, never mutated
+		const shown = new Set(this.columnPrefs.shown);
+		for (const c of this.meta.columns) if (c.heldout && !shown.has(c.key)) out.add(c.key);
+		return out;
 	});
 
 	/** Indices into `meta.columns` of every column, in the viewer's order. */
@@ -1177,18 +1181,28 @@ export class Workspace {
 
 	/** Show or hide some columns (the locked ones always show). */
 	setColumnsHidden(keys: readonly string[], hide: boolean) {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a draft, saved as a list
-		const next = new Set(this.hiddenColumns);
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- drafts, saved as lists
+		const [hidden, shown] = [new Set(this.columnPrefs.hidden), new Set(this.columnPrefs.shown)];
 		for (const k of keys) {
-			if (hide && !LOCKED_COLUMNS.has(k)) next.add(k);
-			else next.delete(k);
+			if (hide && !LOCKED_COLUMNS.has(k)) {
+				hidden.add(k);
+				shown.delete(k);
+			} else {
+				hidden.delete(k);
+				// A held-out column is shown only once the viewer asks for it.
+				const c = this.columnIndex.get(k);
+				if (c !== undefined && this.meta.columns[c].heldout) shown.add(k);
+			}
 		}
-		this.#saveColumns({ ...this.columnPrefs, hidden: [...next] });
+		this.#saveColumns({ ...this.columnPrefs, hidden: [...hidden], shown: [...shown] });
 	}
 
-	/** Show every column again. */
+	/** Show every column again, the held-out ones too. */
 	showAllColumns() {
-		this.#saveColumns({ ...this.columnPrefs, hidden: [] });
+		const shown = this.meta.columns.filter((c) => c.heldout).map((c) => c.key);
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- saved as a list
+		const kept = new Set([...this.columnPrefs.shown, ...shown]);
+		this.#saveColumns({ ...this.columnPrefs, hidden: [], shown: [...kept] });
 	}
 
 	/**

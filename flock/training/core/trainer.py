@@ -400,7 +400,7 @@ class Trainer:
                 # Keep rows up to the last one logged before the save.
                 self.run = (
                     start(resume_from=f"{run_id}?_step={step - 1}")
-                    if step is not None
+                    if step is not None and step > 0
                     else start(id=run_id, resume="allow")
                 )
             except wandb.Error:

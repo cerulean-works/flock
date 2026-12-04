@@ -6,11 +6,93 @@ Run a benchmark with `flock eval`, understand what it measures, and keep results
 
 A **task** defines a benchmark: a pinned dataset, the prompt for each question, any few-shot examples shown before it, and the metrics to report. `arc_easy`, for example, is a multiple-choice science benchmark. A **suite** groups tasks so you can run a broader assessment with one model load.
 
-Flock's scorer measures how likely a model finds a given continuation after a context. For a multiple-choice question, it scores the answer choices rather than generating a free-form answer. A few-shot example is an answered question included in the context to show the expected format. Tasks such as math or code can instead score a supplied gold solution by its likelihood; these are not tests of generated solutions passing an execution harness.
+Flock's scorer measures how likely a model finds a given continuation after a context. For a multiple-choice question, it scores the answer choices rather than generating a free-form answer. A few-shot example is an answered question included in the context to show the expected format. A math or code task can instead score a supplied gold solution by its likelihood. A generative task, such as `gsm8k` or the `minerva_math_gen` suite, has the model write its answer and grades that text instead.
 
 The reported metrics summarize those scores. **Accuracy** is higher-is-better; its normalization determines which choice wins. **Bits per byte (bpb)** measures how much information the model needs to encode the gold continuation, and lower is better. The byte unit lets you compare models with different tokenizers, but only when they score the same benchmark text and setup. Use the task's `primary_metric` first, then the [metric reference](metrics) when interpreting a particular normalization.
 
 A score describes both the model and the evaluation setup. Changing prompts, data or numerical settings can move it. Flock pins model and dataset revisions and records task hashes so you can tell whether two results came from the same instrument. [Scoring behavior](scoring) covers the technical details.
+
+## Choose a suite
+
+To compare English base models with one number, run `base_easy:qa_rc`: the question answering of OLMo 3's Base Easy, as far as it exists here. [Tasks](tasks#suites) lists every suite.
+
+Suite names say how they score. An `rc` suite averages each member's accuracy, so higher is better. A member scores each answer choice's text after the question (WinoGrande instead puts each choice in the sentence and scores the same ending after it), and its pick is the choice that ranks first under the task's primary metric, such as `acc_per_char` (see [Metrics](metrics) for each ranking). `lambada` instead checks whether the last word is the model's greedy prediction. A `bpb` suite averages each member's [bits per byte](metrics) of the gold continuation (the answer, the solution, or for WinoGrande the ending after the right choice), so lower is better. `base_easy:qa_bpb`, `mmlu:bpb` and `basic_skills:bpb` hold the same tasks as their `rc` suites, so each runs the same forward passes and its results hold the accuracies too. A generative suite, such as `minerva_math_gen` or `genqa`, averages each member's `pass_at_1` or `f1` over answers the model writes, so higher is better.
+
+### What `base_easy:qa_rc` holds
+
+Its score is the unweighted mean of its 22 members. Two members are suites, and each counts as one member, whatever its size.
+
+| Member | Benchmark | Docs |
+|---|---|---|
+| `arc_easy` | ARC-Easy | 2,376 |
+| `arc_challenge` | ARC-Challenge | 1,172 |
+| `csqa` | CommonsenseQA | 1,221 |
+| `hellaswag` | HellaSwag | 10,042 |
+| `winogrande` | WinoGrande | 1,267 |
+| `socialiqa` | SocialIQA | 1,954 |
+| `piqa` | PIQA | 1,838 |
+| `sciq` | SciQ | 1,000 |
+| `qasper_yesno` | Qasper yes/no | 319 |
+| `sciriff_yesno` | SciRIFF yes/no | 1,582 |
+| `lab_bench_dbqa` | LAB-Bench DbQA | 520 |
+| `lab_bench_protocolqa` | LAB-Bench ProtocolQA | 108 |
+| `medmcqa` | MedMCQA | 4,183 |
+| `medqa_en` | MedQA (English) | 1,273 |
+| `coqa` | CoQA, as multiple choice | 7,728 |
+| `drop` | DROP, as multiple choice | 8,380 |
+| `jeopardy` | Jeopardy, as multiple choice | 2,099 |
+| `naturalqs` | Natural Questions, as multiple choice | 3,293 |
+| `squad` | SQuAD, as multiple choice | 10,205 |
+| `mmlu` | Suite: the 57 `mmlu_<subject>` tasks | 14,042 |
+| `basic_skills` | Suite: the 6 `basic_skills_<skill>` tasks (arithmetic, coding, common knowledge, logical reasoning, string operations, pattern) | 5,967 |
+| `lambada` | LAMBADA, scored by `acc_greedy` | 5,153 |
+
+`mmlu` and `basic_skills` are members of `base_easy:qa_rc`, and you can also run and read each alone. A mean of `base_easy:qa_rc`, `mmlu` and `basic_skills` therefore counts MMLU and basic skills twice: once inside `base_easy:qa_rc` and once on their own.
+
+GSM8K has two tasks. `gsm8k` is the share of right answers among 8 solutions the model writes per problem, as OLMo 3 reports it, and runs on Hugging Face models only. `gsm8k_bpb` is the bits per byte of the human-written solution, so lower is better, and suits a model too small to solve the problems. Neither is in a suite.
+
+### Where the scores appear
+
+Scores reach the tracker by one of two routes, under the same task and suite names.
+
+| Route | What it scores | Where the scores go |
+|---|---|---|
+| `flock eval run` on a saved model | Every task of the suites you name, all of each task's docs unless `--limit` is set | `results.json`. With `--wandb-project`, or later with [`flock eval log`](commands#flock-eval-log), also a run of its own with job type `eval`, whose summary holds `<task>/<metric>` and `suites/<suite>`. |
+| The Trainer's in-loop validation | The tasks in `validation_tasks`, every `validation_steps` updates and at the final one, each cut to its first `validation_limit` docs | The training run's history against `global_step`: `eval/<task>/<metric>`, and `eval/suites/<suite>` for each suite whose tasks are all listed and that has a score of its own. |
+
+`flock eval` never writes to a training run: its scores stay on their own `eval` run, without the `eval/` prefix. The organization's [leaderboard](../app/api/evals#leaderboard) reads both kinds of run, and shows `suites/<suite>` and `eval/suites/<suite>` as one column.
+
+`validation_tasks` takes task names, not suite names. To log `eval/suites/base_easy:qa_rc`, list all 83 of its tasks:
+
+```python
+from flock.eval.tasks import SUITES
+
+validation_tasks = [task.name for task in SUITES["base_easy:qa_rc"].tasks]
+```
+
+The same list also logs `eval/suites/mmlu`, `eval/suites/basic_skills` and the `bpb` suites over those tasks (`base_easy:qa_bpb`, `mmlu:bpb` and `basic_skills:bpb`), since each task is scored once and reports every metric. In-loop scores use the training's autocast, and cover only each task's first docs when `validation_limit` is set. Compare two scores only when their task hashes (and suite hashes, for a suite), precision and batching match. [Validate during training](../training/trainer#validate-during-training) has the details.
+
+### What it costs
+
+One H200 scored the whole of `base_easy:qa_rc` on two 1B models in BF16 at `--batch-tokens 16384`. The times count the forward passes (each task's `seconds` in `results.json`), not loading the model or tokenizing the data.
+
+| Suite | Docs | OLMo 2 1B | Llama 3.2 1B |
+|---|---|---|---|
+| `base_easy:qa_rc` | 85,722 | 24.5 min | 19.2 min |
+| `mmlu`, inside it | 14,042 | 3.6 min | 2.9 min |
+| `basic_skills`, inside it | 5,967 | 0.4 min | 0.3 min |
+
+Tasks shared by the suites you name run once, so `base_easy:qa_rc`, `mmlu` and `basic_skills` together cost the same as `base_easy:qa_rc` alone.
+
+In a distributed run, rank zero scores each validation while every other GPU of the job waits, so a validation costs its scoring time on every GPU. The table below estimates that cost for a 1B model trained on 8 H200s, from OLMo 2 1B's times above, with each task's time scaled by the share of its docs a limit keeps. These are estimates: the Trainer scores under autocast at its own `validation_batch_tokens` (32768 by default), and a task's first docs need not take its average time.
+
+| `validation_limit` | Docs | Scoring per validation | H200 hours per validation | 10 validations | 40 validations |
+|---|---|---|---|---|---|
+| none | 85,722 | 24.5 min | 3.3 | 33 | 130 |
+| 1000 | 36,989 | 7.8 min | 1.0 | 10 | 42 |
+| 500 | 24,600 | 5.2 min | 0.7 | 7 | 28 |
+
+A run validates every `validation_steps` updates and at its final update. On a run of 400 H200 hours, 40 full validations add about a third to its cost, and 40 at `validation_limit=500` about 7 percent.
 
 ## Run a benchmark
 
@@ -139,7 +221,7 @@ uv run flock eval run \
   --out results/olmo2-base-easy
 ```
 
-You can combine tasks and suites; overlapping tasks run once. A suite can report a mean score or only group other suites, so not every suite has one aggregate number. Check the [catalog](tasks#suites) for membership and aggregation, then inspect `tasks` and `suites` in `results.json` to verify coverage.
+You can combine tasks and suites; overlapping tasks run once. A suite can report a mean score or only group other suites, so not every suite has one aggregate number. [Choose a suite](#choose-a-suite) shows what `base_easy:qa_rc` holds. Check the [catalog](tasks#suites) for membership and aggregation, then inspect `tasks` and `suites` in `results.json` to verify coverage.
 
 ## Log to Flock
 

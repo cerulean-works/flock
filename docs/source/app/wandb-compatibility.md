@@ -13,6 +13,7 @@ What Flock supports of the `wandb` SDK, where it behaves differently from wandb'
 | `run.define_metric(..., step_metric=...)`, with globs, and `hidden=True` | yes. Dashboards plot metrics against their step metric. See [Step metrics](logging-behavior#step-metrics). |
 | `run.config.update`, and changing `run.tags` or `run.notes` | yes |
 | `resume="allow"` and `resume="must"` | yes |
+| `resume_from`, rewinding a run to a `_step` | yes. See [Rewind a run](logging-behavior#rewind-a-run). |
 | Exit codes, preemption, and crash detection | yes |
 | System metrics: CPU, GPU, memory, disk and network samples | yes |
 | Console output | yes |
@@ -56,6 +57,7 @@ Flock answers these GraphQL operations:
 | `Viewer` | Who the wandb key belongs to: the user, their default organization and their organizations. |
 | `UpsertBucket` | Create or update a run. |
 | `RunResumeStatus` | The state of a run to resume: line counts, last lines, summary and config. |
+| `RewindRun` | Drop a run's history after a `_step`, for `resume_from`. |
 | `CreateRunFiles` | Signed upload URLs for run files. |
 | `RunState` | A run's state. |
 

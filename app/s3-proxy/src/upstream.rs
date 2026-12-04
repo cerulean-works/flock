@@ -1,0 +1,114 @@
+//! The real S3 server (Ceph RGW in production), reached path-style with the global key.
+
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::Duration;
+
+use crate::config::Settings;
+use crate::sigv4::{Signer, uri_encode};
+use crate::telemetry;
+
+pub struct Upstream {
+    client: reqwest::Client,
+    endpoint: String,
+    host: String,
+    pub region: String,
+    signer: Signer,
+}
+
+/// A header value as the proxy holds it (one char per byte), back to its bytes.
+pub fn latin1_bytes(value: &str) -> Vec<u8> {
+    value.chars().map(|c| c as u32 as u8).collect()
+}
+
+impl Upstream {
+    pub fn new(settings: &Settings) -> anyhow::Result<Self> {
+        let mut endpoint = settings.upstream_endpoint.clone();
+        if !endpoint.contains("://") {
+            endpoint = format!("https://{endpoint}");
+        }
+        let endpoint = endpoint.trim_end_matches('/').to_owned();
+        let url = reqwest::Url::parse(&endpoint)?;
+        let mut host = url.host_str().unwrap_or_default().to_owned();
+        if let Some(port) = url.port() {
+            host = format!("{host}:{port}");
+        }
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(60))
+            .read_timeout(Duration::from_secs(300))
+            .pool_max_idle_per_host(256)
+            .pool_idle_timeout(Duration::from_secs(60))
+            .tcp_nodelay(true)
+            .http1_only()
+            .build()?;
+        Ok(Self {
+            client,
+            endpoint,
+            host,
+            region: settings.upstream_region.clone(),
+            signer: Signer::new(
+                settings.upstream_access_key_id.clone(),
+                settings.upstream_secret_access_key.clone(),
+                settings.upstream_region.clone(),
+            ),
+        })
+    }
+
+    /// A request for `bucket` (None: the service) or one of its objects, signed globally.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn send(
+        &self,
+        method: &str,
+        bucket: Option<&str>,
+        key: Option<&str>,
+        params: &[(String, String)],
+        headers: Vec<(String, String)>,
+        body: Option<reqwest::Body>,
+        payload_hash: &str,
+    ) -> Result<reqwest::Response, reqwest::Error> {
+        let mut path = String::from("/");
+        if let Some(bucket) = bucket {
+            path.push_str(&uri_encode(bucket, false));
+            if let Some(key) = key {
+                path.push('/');
+                path.push_str(&uri_encode(key, true));
+            }
+        }
+        let query: Vec<String> =
+            params.iter().map(|(k, v)| format!("{}={}", uri_encode(k, false), uri_encode(v, false))).collect();
+        let mut headers = headers;
+        // Ask for the bytes as stored: a compressed response would break ranges and lengths.
+        headers.push(("accept-encoding".into(), "identity".into()));
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+        let signed = self.signer.sign(method, &self.host, &path, params, headers, payload_hash, now);
+        let mut url = self.endpoint.clone();
+        url.push_str(&path);
+        if !query.is_empty() {
+            url.push('?');
+            url.push_str(&query.join("&"));
+        }
+        let method = reqwest::Method::from_bytes(method.as_bytes()).expect("a valid method");
+        let mut map = reqwest::header::HeaderMap::with_capacity(signed.len());
+        for (name, value) in signed {
+            let (Ok(name), Ok(value)) = (
+                reqwest::header::HeaderName::from_bytes(name.as_bytes()),
+                reqwest::header::HeaderValue::from_bytes(&latin1_bytes(&value)),
+            ) else {
+                continue;
+            };
+            map.append(name, value);
+        }
+        let mut request = self.client.request(method, url).headers(map);
+        if let Some(body) = body {
+            request = request.body(body);
+        }
+        let started = std::time::Instant::now();
+        telemetry::STATS.upstream_waiting.fetch_add(1, Relaxed);
+        let sent = request.send().await;
+        telemetry::STATS.upstream_waiting.fetch_sub(1, Relaxed);
+        let took = started.elapsed().as_secs_f64();
+        telemetry::note(|info| {
+            info.upstream = Some((sent.as_ref().map_or(0, |r| r.status().as_u16()), took));
+        });
+        sent
+    }
+}
