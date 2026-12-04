@@ -613,11 +613,13 @@ class MultipleChoiceTask:
         # picks rows. What they produce is still covered: every request and gold index below
         # comes from the docs they make, keep and draw.
         # What a prediction row copies changes no request, and leaving it out keeps the hashes. A
-        # generative task's `grade` grades, as a metric does, and no metric's code is hashed.
+        # generative task's `grade` grades, as a metric does, and no metric's code is hashed;
+        # `runs_code` only says how it grades.
         fields = {
             field.name: getattr(self, field.name)
             for field in dataclasses.fields(self)
-            if field.name not in ("to_doc", "keep", "row_fields", "grade", "expand", "sample")
+            if field.name
+            not in ("to_doc", "keep", "row_fields", "grade", "runs_code", "expand", "sample")
         }
         # Who may read the rows changes no request, and leaving it out keeps the hashes of tasks
         # defined before the field existed.

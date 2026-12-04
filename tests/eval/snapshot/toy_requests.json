@@ -420,6 +420,23 @@
       }
     ]
   },
+  "toy:generative_code": {
+    "hash": "7c2a665372465b41c0e944c094c1084f9fe0083470d85771fa78a0558c95d9b1",
+    "requests": [
+      {
+        "context": "Write Python.\n\nQuestion: What do bees make?\nAnswer:",
+        "continuation": "pass",
+        "doc": "q-1",
+        "gold": true
+      },
+      {
+        "context": "Write Python.\n\nQuestion: 哪一個是水果？\nAnswer:",
+        "continuation": "pass",
+        "doc": "q-2",
+        "gold": true
+      }
+    ]
+  },
   "toy:generative_f1": {
     "hash": "e2b0e48cf8b661f7902e94617d48d2d8faed2ae026591182409c1c0965ff180a",
     "requests": [

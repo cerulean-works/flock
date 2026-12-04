@@ -158,7 +158,9 @@ def generations_of(
     scorer: ScoringModel, rows: list[list[int]], sampling: Sampling
 ) -> list[Generation]:
     """`generate` on contexts of one token each, with `_decode` writing `rows` instead of the model."""
-    scorer._decode = lambda contexts, sampling, draws, end_ids: rows  # ty: ignore[invalid-assignment]
+    scorer._decode = (  # ty: ignore[invalid-assignment]
+        lambda contexts, sampling, steps, draws, end_ids: rows
+    )
     return scorer.generate([[5]] * len(rows), sampling)
 
 
@@ -217,16 +219,49 @@ def test_a_long_context_loses_tokens_from_the_left_to_make_room(
     assert generation.tokens_cut == 30 - (20 - 8)
 
 
+def test_a_cap_past_the_model_length_keeps_contexts_whole_and_ends_rows_at_it(
+    monkeypatch: pytest.MonkeyPatch, lm: LlamaForCausalLM, tokenizer: PreTrainedTokenizerFast
+) -> None:
+    scorer = ScoringModel(lm, tokenizer, name="tiny@0", max_length=20)
+    sampling = Sampling(max_new_tokens=32, stops=("@@@",))
+    decode = ScoringModel._decode
+    widths = []
+
+    def spy(
+        self: ScoringModel,
+        contexts: list[list[int]],
+        sampling: Sampling,
+        steps: int,
+        draws: torch.Tensor | None,
+        end_ids: set[int],
+    ) -> list[list[int]]:
+        widths.append(max(len(ids) for ids in contexts) + steps)
+        return decode(self, contexts, sampling, steps, draws, end_ids)
+
+    monkeypatch.setattr(ScoringModel, "_decode", spy)
+    short, long, too_long = scorer.generate([[5] * 4, [6] * 12, [7] * 25], sampling)
+    # No batch pads past the model's length: rows of different caps aren't batched together.
+    assert widths == [20, 20, 20]
+
+    # Each row fills the model's length, after a context kept whole when it fits at all.
+    assert (short.num_tokens, short.cap_hit, short.tokens_cut) == (16, True, 0)
+    assert (long.num_tokens, long.cap_hit, long.tokens_cut) == (8, True, 0)
+    assert (too_long.num_tokens, too_long.cap_hit, too_long.tokens_cut) == (1, True, 6)
+    # The longer row stopped at its own cap, as it would decoding alone.
+    (alone,) = scorer.generate([[6] * 12], sampling)
+    assert long == alone
+
+
 def test_generation_refuses_what_it_cannot_decode(
     lm: LlamaForCausalLM, tokenizer: PreTrainedTokenizerFast
 ) -> None:
     scorer = ScoringModel(lm, tokenizer, name="tiny@0")
-    with pytest.raises(ValueError, match="no room"):
-        scorer.generate([[5]], Sampling(max_new_tokens=128, stops=()))
     with pytest.raises(ValueError, match="one seed per context"):
         scorer.generate([[5], [6]], SAMPLED, [1])
     with pytest.raises(ValueError, match="no token ids"):
         scorer.generate([[]], GREEDY)
+    with pytest.raises(ValueError, match="no room to write"):
+        ScoringModel(lm, tokenizer, name="tiny@0", max_length=1).generate([[5]], GREEDY)
 
     flock = ScoringModel(FlockCausalLM(lm.model), tokenizer, name="flock:a/b@1", max_length=64)
     with pytest.raises(TypeError, match="key-value cache"):

@@ -26,6 +26,7 @@ from flock.eval.tasks import (
 )
 from flock.eval.tasks.arc import arc_doc
 from flock.eval.tasks.genqa import squad_f1
+from flock.eval.tasks.lbpp import lbpp_grade
 
 # Paloma's row format, as the split "text" of a source with one domain and the split "domains"
 # of a source with two. Longer than one window of `TEXT_TASK`, with multi-byte UTF-8.
@@ -160,6 +161,11 @@ def references_doc(row: dict[str, Any]) -> MCDoc:
     )
 
 
+def code_doc(row: dict[str, Any]) -> MCDoc:
+    """A toy row as a code doc: its question, and a test any program that runs passes."""
+    return MCDoc(id=row["id"], choices=(Choice(gold_doc(row).choices[0].context, "pass"),), gold=0)
+
+
 def two_asks(row: dict[str, Any]) -> list[dict[str, Any]]:
     """A toy row as two rows, the second asking again, as CoQA makes one row per turn."""
     again = {**row, "id": f"{row['id']}-again", "question": f"Again: {row['question']}"}
@@ -244,6 +250,18 @@ PROMPT_PATHS = (
         sampling=Sampling(max_new_tokens=6, stops=("\n",)),
         samples=1,
         grade=squad_f1,
+    ),
+    # Zero-shot continuations after a header, graded by running them with the doc's tests, as
+    # LBPP is.
+    GenerativeTask(
+        name="toy:generative_code",
+        dataset=TASK.dataset,
+        to_doc=code_doc,
+        description="Write Python.\n\n",
+        sampling=Sampling(max_new_tokens=6, stops=("\n",), temperature=0.8, top_p=0.9),
+        samples=2,
+        grade=lbpp_grade,
+        runs_code=True,
     ),
     # Each row made two, then 3 of the 4 drawn by OLMES's `Random(1234)`, as CoQA's turns are.
     dataclasses.replace(TASK, name="toy:expand_sample", expand=two_asks, sample=3),

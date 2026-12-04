@@ -125,7 +125,7 @@ class Generation:
         num_tokens (`int`):
             The tokens written, through the one that ended the continuation: the token that completed a stop or the end-of-sequence token, as vLLM counts a completion's `token_ids`.
         cap_hit (`bool`):
-            Whether the continuation ran to `max_new_tokens` without a stop or an end-of-sequence token, so it may be cut short.
+            Whether the continuation ran to its cap without a stop or an end-of-sequence token, so it may be cut short: `max_new_tokens`, or where it filled the model's `max_length` when `max_new_tokens` leaves no room for a context.
         tokens_cut (`int`):
             Context tokens cut from the left so the context and `max_new_tokens` fit the model.
     """
