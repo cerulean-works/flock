@@ -1,0 +1,6 @@
+*
+!app/api/src/db/migrations
+!app/s3-proxy/Cargo.toml
+!app/s3-proxy/Cargo.lock
+!app/s3-proxy/build.rs
+!app/s3-proxy/src

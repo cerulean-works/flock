@@ -119,12 +119,12 @@ const stringAt = (run: EvalTableRun, key: string) => {
 };
 
 /**
- * The Evals preset's table over a page's runs. `hidden` names suites whose columns the viewer
- * hid: they are still ranked, but the mean rank leaves them out.
+ * The Evals preset's table over a page's runs. `uncounted` names suites the mean rank leaves
+ * out, those whose columns the viewer hid and the held-out ones: they are still ranked.
  */
 export function evalTable(
 	page: EvalTableRun[],
-	hidden: ReadonlySet<string> = new Set()
+	uncounted: ReadonlySet<string> = new Set()
 ): EvalTable {
 	const runs = page.filter((run) =>
 		Object.keys(run.values).some(
@@ -328,7 +328,7 @@ export function evalTable(
 	// convenience for reading the table, which no claim cites. Opened member suites don't count,
 	// so a suite and its members aren't counted twice.
 	const meanOver = top.filter(
-		(suite) => !hidden.has(suite) && rows.some((row) => row.cells[suite].rank !== null)
+		(suite) => !uncounted.has(suite) && rows.some((row) => row.cells[suite].rank !== null)
 	);
 	for (const row of rows) {
 		if (row.differs.length || !meanOver.length) continue;

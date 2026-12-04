@@ -4,7 +4,7 @@ Look up bucket naming, key lifetimes, permissions and protocol support here. To 
 
 ## How it fits together
 
-- **The proxy** is a second service, `app.api.src.s3_proxy.app:app`, from the same image as the API. It speaks the S3 API. It checks each request's signature against a Flock key, checks the key's user still belongs to its organization, renames the bucket, and forwards the request re-signed with the global key. Bodies stream through it both ways.
+- **The proxy** is a second service, `flock-s3`, a Rust program built from `app/s3-proxy` into an image of its own. It speaks the S3 API. It checks each request's signature against a Flock key, checks the key's user still belongs to its organization, renames the bucket, and forwards the request re-signed with the global key. Bodies stream through it both ways.
 - **The API** keeps the records: which buckets exist, who may use them, and the keys. It creates and deletes buckets on the S3 server.
 - **The database** is shared. The proxy reads keys, memberships, buckets and key lifetimes from the API's PostgreSQL, caches them for 10 seconds, and drops its cache as soon as any of them changes (`LISTEN s3_invalidate`). It writes nothing but each key's `last_used_at`. It takes no lock, so you can run as many proxies as you need.
 

@@ -1,9 +1,9 @@
 name: Publish images
 
-# Builds flock-api and flock-ui from the latest commit on main, pushes them to GHCR tagged with
-# the commit SHA, moves the `main` tag to them, then calls Dokploy's deploy webhook (D141). The
-# stack pulls `main`, and `docker stack deploy` resolves it to a digest on every deploy, so a
-# moved tag is an update and a rollback returns to the digest that ran before.
+# Builds flock-api, flock-ui and flock-s3 from the latest commit on main, pushes them to GHCR
+# tagged with the commit SHA, moves the `main` tag to them, then calls Dokploy's deploy webhook
+# (D141). The stack pulls `main`, and `docker stack deploy` resolves it to a digest on every
+# deploy, so a moved tag is an update and a rollback returns to the digest that ran before.
 
 on:
   push:
@@ -81,13 +81,25 @@ jobs:
             FLOCK_WEB_URL=${{ vars.FLOCK_WEB_URL }}
           tags: ghcr.io/${{ github.repository_owner }}/flock-ui:${{ github.sha }}
 
-      # `main` moves only once both images are pushed, so the stack never pulls an API and a
-      # dashboard from different commits.
+      # The S3 proxy (D270). Built from the repository, like flock-api, so the binary knows this
+      # commit's migrations (D147).
+      - name: Build and push flock-s3
+        uses: useblacksmith/build-push-action@v2
+        with:
+          context: .
+          file: app/s3-proxy/Dockerfile
+          push: true
+          build-args: |
+            FLOCK_COMMIT=${{ github.sha }}
+          tags: ghcr.io/${{ github.repository_owner }}/flock-s3:${{ github.sha }}
+
+      # `main` moves only once every image is pushed, so the stack never pulls an API, a
+      # dashboard and a proxy from different commits.
       - name: Move the main tag
         env:
           IMAGES: ghcr.io/${{ github.repository_owner }}
         run: |
-          for image in flock-api flock-ui; do
+          for image in flock-api flock-ui flock-s3; do
             docker buildx imagetools create -t "$IMAGES/$image:main" "$IMAGES/$image:$GITHUB_SHA"
           done
 

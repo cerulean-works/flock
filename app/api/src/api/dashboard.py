@@ -16,6 +16,7 @@ from app.api.src.api.deps import APIError, ReadableProjectDep, StoreDep, ViewerD
 from app.api.src.api.runs import RunSelection, zoom_range
 from app.api.src.core import metric_points, metric_rollups, query
 from app.api.src.core.history import History, bucket_starts, in_range, sampled_envelope
+from app.api.src.core.leaderboard import heldout
 from app.api.src.core.live import Hub
 from app.api.src.core.metric_defs import step_metrics
 from app.api.src.core.store import Project, Run, Store
@@ -192,6 +193,41 @@ class Snapshot:
             )
         else:
             values = {}
+        # Held-out suites start hidden on the page (040): their scores, hashes and members, and
+        # the metrics and hashes of every task the page's runs list under them. Suites are named
+        # from the project's columns, so one no run of the page logged is marked too. Each run's
+        # own members are walked, so no path one run never logged hides a task; they are read
+        # here, only when a held-out suite is named and the page doesn't send them.
+        named = []
+        for key in columns:
+            if key.startswith(("config.suite_members.", "config.suite_hashes.")):
+                named.append(key.split(".", 2)[2])
+            elif key.startswith("summary.suites/"):
+                named.append(key.removeprefix("summary.suites/"))
+        held_out = heldout(named, {})
+        member_keys = [key for key in columns if key.startswith("config.suite_members.")]
+        unsent = [key for key in member_keys if key not in values] if held_out else []
+        read = await query.cells(store.db.pool, project.pk, [run.pk for run in runs], unsent)
+        for r in range(len(runs) if held_out else 0):
+            members = {}
+            for key in member_keys:
+                names = (values[key] if key in values else read[key])[r]
+                if isinstance(names, list):
+                    suite = key.removeprefix("config.suite_members.")
+                    members[suite] = [name for name in names if isinstance(name, str)]
+            held_out |= heldout(named, members)
+        held_columns = set()
+        for key in columns:
+            if key.startswith(
+                ("config.suite_members.", "config.suite_hashes.", "config.task_hashes.")
+            ):
+                name = key.split(".", 2)[2]
+            elif key.startswith("summary.") and "/" in key:  # a suite's score or a task's metric
+                name = key.removeprefix("summary.").removeprefix("suites/").partition("/")[0]
+            else:
+                continue
+            if name in held_out:
+                held_columns.add(key)
         if layout:
             charts = layout == "charts" or (
                 layout == "group"
@@ -537,7 +573,10 @@ class Snapshot:
                     }
                     for run, ordinal in zip(runs, ordinals, strict=True)
                 ],
-                "columns": [{"key": n, "kind": k} for n, k in zip(columns, kinds, strict=True)],
+                "columns": [
+                    {"key": n, "kind": k, **({"heldout": True} if n in held_columns else {})}
+                    for n, k in zip(columns, kinds, strict=True)
+                ],
                 **({"layout": layout} if layout else {}),
                 "metrics": keys,
                 "metric_runs": metric_runs,

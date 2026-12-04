@@ -91,13 +91,18 @@ services:
     stop_grace_period: 15s
 
   # The S3 proxy (D61), off unless started with `--profile s3` and the FLOCK_S3_* settings.
-  # It keeps no state and takes no lock, so it can run as many replicas as needed. Each worker is
-  # one event loop on one core, so FLOCK_S3_WORKERS sets how many cores it can use.
+  # It keeps no state and takes no lock, so it can run as many replicas as needed. It is one Rust
+  # process (D270) with FLOCK_S3_WORKERS threads, so that sets how many cores it can use.
   # Use a Flock-specific service name for DNS on shared ingress networks.
   flock-s3:
-    image: flock-api:${FLOCK_VERSION:-latest}
+    image: flock-s3:${FLOCK_VERSION:-latest}
+    build:
+      # The repository, so the build sees the migrations the proxy registers as known (D147).
+      context: ..
+      dockerfile: app/s3-proxy/Dockerfile
     profiles: [s3]
-    command: ["uvicorn", "app.api.src.s3_proxy.app:app", "--host", "0.0.0.0", "--port", "8090", "--workers", "${FLOCK_S3_WORKERS:-4}"]
+    # The image's entrypoint is the proxy, so these are its arguments.
+    command: ["--workers", "${FLOCK_S3_WORKERS:-4}"]
     environment:
       FLOCK_DATABASE_URL: postgresql://flock:${POSTGRES_PASSWORD:-flock}@postgres:5432/flock
       FLOCK_LISTEN_DATABASE_URL: ${FLOCK_LISTEN_DATABASE_URL:-}
@@ -112,8 +117,16 @@ services:
       FLOCK_POOL_SIZE: ${FLOCK_POOL_SIZE:-}
       FLOCK_S3_POOL_SIZE: ${FLOCK_S3_POOL_SIZE:-}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
+      FLOCK_S3_ACCESS_LOG: ${FLOCK_S3_ACCESS_LOG:-}
+      FLOCK_S3_STATS_SECONDS: ${FLOCK_S3_STATS_SECONDS:-}
+      FLOCK_S3_SLOW_SECONDS: ${FLOCK_S3_SLOW_SECONDS:-}
+    # One process holds every connection, past the 1024 open files containers start with (D274).
+    ulimits:
+      nofile:
+        soft: 1048576
+        hard: 1048576
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=2)"]
+      test: ["CMD", "/usr/local/bin/flock-s3-proxy", "healthcheck"]
       interval: 10s
       timeout: 3s
       start_period: 10s

@@ -140,8 +140,12 @@ def test_compose_s3_proxy_service(compose: str) -> None:
     profiled = services("--profile", "s3")
     assert "s3" not in profiled
     proxy = profiled["flock-s3"]
-    assert proxy["command"][:2] == ["uvicorn", "app.api.src.s3_proxy.app:app"]
-    assert proxy["command"][-2:] == ["--workers", "4"]
+    # The Rust proxy's image (D270), built from the repository so it knows the migrations.
+    assert proxy["image"] == "flock-s3:latest"
+    assert proxy["build"]["context"] == str(root)
+    assert proxy["build"]["dockerfile"] == "app/s3-proxy/Dockerfile"
+    assert proxy["command"] == ["--workers", "4"]
+    assert proxy["healthcheck"]["test"] == ["CMD", "/usr/local/bin/flock-s3-proxy", "healthcheck"]
     s3_settings = {
         f"FLOCK_{field.name.upper()}"
         for field in dataclasses.fields(Settings)
@@ -151,3 +155,48 @@ def test_compose_s3_proxy_service(compose: str) -> None:
     settings = Settings.load(environ=proxy["environment"])
     assert settings.s3_upstream_endpoint == "https://ceph.example.com"
     assert settings.database_url == profiled["api"]["environment"]["FLOCK_DATABASE_URL"]
+
+
+def test_swarm_s3_proxies_run_the_rust_image() -> None:
+    """Both proxy services of the stack run ``flock-s3`` (D270), with the binary's own health
+    check and room for many connections, and the edge proxy drains for 5 seconds on 6 threads by
+    default (D271, D272, D274)."""
+    if not shutil.which("docker"):
+        pytest.skip("Docker Compose is needed to validate deployment configuration")
+    root = Path(__file__).resolve().parents[2]
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("FLOCK_", "POSTGRES_"))}
+    env |= {"FLOCK_POSTGRES_VOLUME": "postgres-data", "FLOCK_FILES_VOLUME": "files"}
+    config = [
+        "docker",
+        "compose",
+        "--env-file",
+        os.devnull,
+        "-f",
+        str(root / "app/compose.swarm.yaml"),
+    ]
+    done = subprocess.run(
+        [*config, "config", "--format", "json"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    services = json.loads(done.stdout)["services"]
+    check = ["CMD", "/usr/local/bin/flock-s3-proxy", "healthcheck"]
+    for name in ("flock-s3", "flock-s3-edge"):
+        assert services[name]["image"] == "ghcr.io/cerulean-works/flock-s3:main"
+        assert services[name]["healthcheck"]["test"] == check
+    assert services["flock-s3"]["command"] == ["--workers", "4"]
+    assert services["flock-s3-edge"]["command"] == ["--workers", "6", "--drain", "5"]
+    # One process holds every connection, so both get far more than the default 1024 files (D274).
+    for name in ("flock-s3", "flock-s3-edge"):
+        assert services[name]["ulimits"]["nofile"] == {"soft": 1048576, "hard": 1048576}
+        for setting in ("FLOCK_S3_ACCESS_LOG", "FLOCK_S3_STATS_SECONDS", "FLOCK_S3_SLOW_SECONDS"):
+            assert setting in services[name]["environment"]
+    # The edge Traefik logs failed and slow answers, its own 404s and 503s included.
+    traefik = services["flock-s3-edge-traefik"]["command"]
+    assert "--accesslog=true" in traefik
+    assert "--accesslog.filters.statuscodes=400-599" in traefik
+    # The API keeps its own image.
+    assert services["api"]["image"] == "ghcr.io/cerulean-works/flock-api:main"
