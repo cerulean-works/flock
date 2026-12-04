@@ -793,6 +793,30 @@
       "metric": "bits_per_byte",
       "scored": true
     },
+    "genqa": {
+      "members": [
+        "drop_gen",
+        "jeopardy_gen",
+        "naturalqs_gen",
+        "squad_gen",
+        "coqa_gen"
+      ],
+      "metric": null,
+      "scored": true
+    },
+    "minerva_math_gen": {
+      "members": [
+        "minerva_math_algebra_gen",
+        "minerva_math_counting_and_probability_gen",
+        "minerva_math_geometry_gen",
+        "minerva_math_intermediate_algebra_gen",
+        "minerva_math_number_theory_gen",
+        "minerva_math_prealgebra_gen",
+        "minerva_math_precalculus_gen"
+      ],
+      "metric": null,
+      "scored": true
+    },
     "mmlu": {
       "members": [
         "mmlu_abstract_algebra",
@@ -1978,6 +2002,7 @@
         "subset": "ARC-Challenge"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "Mercury_SC_415702",
@@ -1998,6 +2023,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.arc.arc_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -2012,6 +2038,7 @@
         "subset": "ARC-Easy"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "MCAS_2007_8_5189",
@@ -2032,6 +2059,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.arc.arc_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -2046,6 +2074,7 @@
         "subset": "arithmetic"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "903",
@@ -2069,6 +2098,7 @@
         "native_id": null,
         "subject": "domain"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.basic_skills.basic_skills_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -2083,6 +2113,7 @@
         "subset": "coding"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "989",
@@ -2106,6 +2137,7 @@
         "native_id": null,
         "subject": "domain"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.basic_skills.basic_skills_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -2120,6 +2152,7 @@
         "subset": "common_knowledge"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "902",
@@ -2143,6 +2176,7 @@
         "native_id": null,
         "subject": "domain"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.basic_skills.basic_skills_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -2157,6 +2191,7 @@
         "subset": "logical_reasoning"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "902",
@@ -2180,6 +2215,7 @@
         "native_id": null,
         "subject": "domain"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.basic_skills.basic_skills_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -2194,6 +2230,7 @@
         "subset": "pattern"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "451",
@@ -2217,6 +2254,7 @@
         "native_id": null,
         "subject": "domain"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.basic_skills.basic_skills_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -2231,6 +2269,7 @@
         "subset": "string_operations"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "902",
@@ -2254,6 +2293,7 @@
         "native_id": null,
         "subject": "domain"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.basic_skills.basic_skills_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -2268,6 +2308,7 @@
         "subset": "zho_Hant"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2288,6 +2329,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.belebele.belebele_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2302,6 +2344,7 @@
         "subset": "accountant"
       },
       "description": "以下是中国关于注册会计师的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2322,6 +2365,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2336,6 +2380,7 @@
         "subset": "advanced_mathematics"
       },
       "description": "以下是中国关于高等数学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2356,6 +2401,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2370,6 +2416,7 @@
         "subset": "art_studies"
       },
       "description": "以下是中国关于艺术学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2390,6 +2437,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2404,6 +2452,7 @@
         "subset": "basic_medicine"
       },
       "description": "以下是中国关于基础医学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2424,6 +2473,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2438,6 +2488,7 @@
         "subset": "business_administration"
       },
       "description": "以下是中国关于工商管理的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2458,6 +2509,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2472,6 +2524,7 @@
         "subset": "chinese_language_and_literature"
       },
       "description": "以下是中国关于中国语言文学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2492,6 +2545,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2506,6 +2560,7 @@
         "subset": "civil_servant"
       },
       "description": "以下是中国关于公务员的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2526,6 +2581,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2540,6 +2596,7 @@
         "subset": "clinical_medicine"
       },
       "description": "以下是中国关于临床医学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2560,6 +2617,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2574,6 +2632,7 @@
         "subset": "college_chemistry"
       },
       "description": "以下是中国关于大学化学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2594,6 +2653,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2608,6 +2668,7 @@
         "subset": "college_economics"
       },
       "description": "以下是中国关于大学经济学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2628,6 +2689,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2642,6 +2704,7 @@
         "subset": "college_physics"
       },
       "description": "以下是中国关于大学物理的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2662,6 +2725,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2676,6 +2740,7 @@
         "subset": "college_programming"
       },
       "description": "以下是中国关于大学编程的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2696,6 +2761,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2710,6 +2776,7 @@
         "subset": "computer_architecture"
       },
       "description": "以下是中国关于计算机组成的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2730,6 +2797,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2744,6 +2812,7 @@
         "subset": "computer_network"
       },
       "description": "以下是中国关于计算机网络的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2764,6 +2833,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2778,6 +2848,7 @@
         "subset": "discrete_mathematics"
       },
       "description": "以下是中国关于离散数学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2798,6 +2869,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2812,6 +2884,7 @@
         "subset": "education_science"
       },
       "description": "以下是中国关于教育学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2832,6 +2905,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2846,6 +2920,7 @@
         "subset": "electrical_engineer"
       },
       "description": "以下是中国关于注册电气工程师的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2866,6 +2941,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2880,6 +2956,7 @@
         "subset": "environmental_impact_assessment_engineer"
       },
       "description": "以下是中国关于环境影响评价工程师的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2900,6 +2977,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2914,6 +2992,7 @@
         "subset": "fire_engineer"
       },
       "description": "以下是中国关于注册消防工程师的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2934,6 +3013,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2948,6 +3028,7 @@
         "subset": "high_school_biology"
       },
       "description": "以下是中国关于高中生物的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -2968,6 +3049,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -2982,6 +3064,7 @@
         "subset": "high_school_chemistry"
       },
       "description": "以下是中国关于高中化学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3002,6 +3085,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3016,6 +3100,7 @@
         "subset": "high_school_chinese"
       },
       "description": "以下是中国关于高中语文的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3036,6 +3121,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3050,6 +3136,7 @@
         "subset": "high_school_geography"
       },
       "description": "以下是中国关于高中地理的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3070,6 +3157,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3084,6 +3172,7 @@
         "subset": "high_school_history"
       },
       "description": "以下是中国关于高中历史的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3104,6 +3193,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3118,6 +3208,7 @@
         "subset": "high_school_mathematics"
       },
       "description": "以下是中国关于高中数学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3138,6 +3229,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3152,6 +3244,7 @@
         "subset": "high_school_physics"
       },
       "description": "以下是中国关于高中物理的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3172,6 +3265,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3186,6 +3280,7 @@
         "subset": "high_school_politics"
       },
       "description": "以下是中国关于高中政治的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3206,6 +3301,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3220,6 +3316,7 @@
         "subset": "ideological_and_moral_cultivation"
       },
       "description": "以下是中国关于思想道德修养与法律基础的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3240,6 +3337,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3254,6 +3352,7 @@
         "subset": "law"
       },
       "description": "以下是中国关于法学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3274,6 +3373,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3288,6 +3388,7 @@
         "subset": "legal_professional"
       },
       "description": "以下是中国关于法律职业资格的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3308,6 +3409,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3322,6 +3424,7 @@
         "subset": "logic"
       },
       "description": "以下是中国关于逻辑学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3342,6 +3445,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3356,6 +3460,7 @@
         "subset": "mao_zedong_thought"
       },
       "description": "以下是中国关于毛泽东思想和中国特色社会主义理论体系概论的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3376,6 +3481,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3390,6 +3496,7 @@
         "subset": "marxism"
       },
       "description": "以下是中国关于马克思主义基本原理的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3410,6 +3517,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3424,6 +3532,7 @@
         "subset": "metrology_engineer"
       },
       "description": "以下是中国关于注册计量师的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3444,6 +3553,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3458,6 +3568,7 @@
         "subset": "middle_school_biology"
       },
       "description": "以下是中国关于初中生物的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3478,6 +3589,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3492,6 +3604,7 @@
         "subset": "middle_school_chemistry"
       },
       "description": "以下是中国关于初中化学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3512,6 +3625,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3526,6 +3640,7 @@
         "subset": "middle_school_geography"
       },
       "description": "以下是中国关于初中地理的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3546,6 +3661,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3560,6 +3676,7 @@
         "subset": "middle_school_history"
       },
       "description": "以下是中国关于初中历史的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3580,6 +3697,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3594,6 +3712,7 @@
         "subset": "middle_school_mathematics"
       },
       "description": "以下是中国关于初中数学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3614,6 +3733,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3628,6 +3748,7 @@
         "subset": "middle_school_physics"
       },
       "description": "以下是中国关于初中物理的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3648,6 +3769,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3662,6 +3784,7 @@
         "subset": "middle_school_politics"
       },
       "description": "以下是中国关于初中政治的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3682,6 +3805,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3696,6 +3820,7 @@
         "subset": "modern_chinese_history"
       },
       "description": "以下是中国关于近代史纲要的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3716,6 +3841,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3730,6 +3856,7 @@
         "subset": "operating_system"
       },
       "description": "以下是中国关于操作系统的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3750,6 +3877,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3764,6 +3892,7 @@
         "subset": "physician"
       },
       "description": "以下是中国关于医师资格的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3784,6 +3913,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3798,6 +3928,7 @@
         "subset": "plant_protection"
       },
       "description": "以下是中国关于植物保护的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3818,6 +3949,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3832,6 +3964,7 @@
         "subset": "probability_and_statistics"
       },
       "description": "以下是中国关于概率统计的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3852,6 +3985,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3866,6 +4000,7 @@
         "subset": "professional_tour_guide"
       },
       "description": "以下是中国关于导游资格的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3886,6 +4021,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3900,6 +4036,7 @@
         "subset": "sports_science"
       },
       "description": "以下是中国关于体育学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3920,6 +4057,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3934,6 +4072,7 @@
         "subset": "tax_accountant"
       },
       "description": "以下是中国关于税务师的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3954,6 +4093,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -3968,6 +4108,7 @@
         "subset": "teacher_qualification"
       },
       "description": "以下是中国关于教师资格的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -3988,6 +4129,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4002,6 +4144,7 @@
         "subset": "urban_and_rural_planner"
       },
       "description": "以下是中国关于注册城乡规划师的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4022,6 +4165,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4036,6 +4180,7 @@
         "subset": "veterinary_medicine"
       },
       "description": "以下是中国关于兽医学的单项选择题，请选出其中的正确答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4056,6 +4201,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4070,6 +4216,7 @@
         "subset": "agronomy"
       },
       "description": "以下是关于农学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4090,6 +4237,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4104,6 +4252,7 @@
         "subset": "anatomy"
       },
       "description": "以下是关于解剖学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4124,6 +4273,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4138,6 +4288,7 @@
         "subset": "ancient_chinese"
       },
       "description": "以下是关于古汉语的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4158,6 +4309,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4172,6 +4324,7 @@
         "subset": "arts"
       },
       "description": "以下是关于艺术学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4192,6 +4345,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4206,6 +4360,7 @@
         "subset": "astronomy"
       },
       "description": "以下是关于天文学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4226,6 +4381,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4240,6 +4396,7 @@
         "subset": "business_ethics"
       },
       "description": "以下是关于商业伦理的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4260,6 +4417,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4274,6 +4432,7 @@
         "subset": "chinese_civil_service_exam"
       },
       "description": "以下是关于中国公务员考试的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4294,6 +4453,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4308,6 +4468,7 @@
         "subset": "chinese_driving_rule"
       },
       "description": "以下是关于中国驾驶规则的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4328,6 +4489,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4342,6 +4504,7 @@
         "subset": "chinese_food_culture"
       },
       "description": "以下是关于中国饮食文化的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4362,6 +4525,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4376,6 +4540,7 @@
         "subset": "chinese_foreign_policy"
       },
       "description": "以下是关于中国外交政策的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4396,6 +4561,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4410,6 +4576,7 @@
         "subset": "chinese_history"
       },
       "description": "以下是关于中国历史的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4430,6 +4597,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4444,6 +4612,7 @@
         "subset": "chinese_literature"
       },
       "description": "以下是关于中国文学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4464,6 +4633,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4478,6 +4648,7 @@
         "subset": "chinese_teacher_qualification"
       },
       "description": "以下是关于中国教师资格的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4498,6 +4669,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4512,6 +4684,7 @@
         "subset": "clinical_knowledge"
       },
       "description": "以下是关于临床知识的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4532,6 +4705,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4546,6 +4720,7 @@
         "subset": "college_actuarial_science"
       },
       "description": "以下是关于大学精算学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4566,6 +4741,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4580,6 +4756,7 @@
         "subset": "college_education"
       },
       "description": "以下是关于大学教育学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4600,6 +4777,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4614,6 +4792,7 @@
         "subset": "college_engineering_hydrology"
       },
       "description": "以下是关于大学工程水文学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4634,6 +4813,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4648,6 +4828,7 @@
         "subset": "college_law"
       },
       "description": "以下是关于大学法律的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4668,6 +4849,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4682,6 +4864,7 @@
         "subset": "college_mathematics"
       },
       "description": "以下是关于大学数学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4702,6 +4885,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4716,6 +4900,7 @@
         "subset": "college_medical_statistics"
       },
       "description": "以下是关于大学医学统计的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4736,6 +4921,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4750,6 +4936,7 @@
         "subset": "college_medicine"
       },
       "description": "以下是关于大学医学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4770,6 +4957,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4784,6 +4972,7 @@
         "subset": "computer_science"
       },
       "description": "以下是关于计算机科学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4804,6 +4993,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4818,6 +5008,7 @@
         "subset": "computer_security"
       },
       "description": "以下是关于计算机安全的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4838,6 +5029,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4852,6 +5044,7 @@
         "subset": "conceptual_physics"
       },
       "description": "以下是关于概念物理学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4872,6 +5065,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4886,6 +5080,7 @@
         "subset": "construction_project_management"
       },
       "description": "以下是关于建设工程管理的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4906,6 +5101,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4920,6 +5116,7 @@
         "subset": "economics"
       },
       "description": "以下是关于经济学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4940,6 +5137,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4954,6 +5152,7 @@
         "subset": "education"
       },
       "description": "以下是关于教育学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -4974,6 +5173,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -4988,6 +5188,7 @@
         "subset": "electrical_engineering"
       },
       "description": "以下是关于电气工程的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5008,6 +5209,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5022,6 +5224,7 @@
         "subset": "elementary_chinese"
       },
       "description": "以下是关于小学语文的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5042,6 +5245,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5056,6 +5260,7 @@
         "subset": "elementary_commonsense"
       },
       "description": "以下是关于小学常识的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5076,6 +5281,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5090,6 +5296,7 @@
         "subset": "elementary_information_and_technology"
       },
       "description": "以下是关于小学信息技术的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5110,6 +5317,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5124,6 +5332,7 @@
         "subset": "elementary_mathematics"
       },
       "description": "以下是关于初等数学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5144,6 +5353,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5158,6 +5368,7 @@
         "subset": "ethnology"
       },
       "description": "以下是关于民族学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5178,6 +5389,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5192,6 +5404,7 @@
         "subset": "food_science"
       },
       "description": "以下是关于食品科学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5212,6 +5425,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5226,6 +5440,7 @@
         "subset": "genetics"
       },
       "description": "以下是关于遗传学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5246,6 +5461,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5260,6 +5476,7 @@
         "subset": "global_facts"
       },
       "description": "以下是关于全球事实的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5280,6 +5497,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5294,6 +5512,7 @@
         "subset": "high_school_biology"
       },
       "description": "以下是关于高中生物的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5314,6 +5533,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5328,6 +5548,7 @@
         "subset": "high_school_chemistry"
       },
       "description": "以下是关于高中化学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5348,6 +5569,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5362,6 +5584,7 @@
         "subset": "high_school_geography"
       },
       "description": "以下是关于高中地理的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5382,6 +5605,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5396,6 +5620,7 @@
         "subset": "high_school_mathematics"
       },
       "description": "以下是关于高中数学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5416,6 +5641,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5430,6 +5656,7 @@
         "subset": "high_school_physics"
       },
       "description": "以下是关于高中物理学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5450,6 +5677,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5464,6 +5692,7 @@
         "subset": "high_school_politics"
       },
       "description": "以下是关于高中政治的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5484,6 +5713,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5498,6 +5728,7 @@
         "subset": "human_sexuality"
       },
       "description": "以下是关于人类性行为的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5518,6 +5749,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5532,6 +5764,7 @@
         "subset": "international_law"
       },
       "description": "以下是关于国际法学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5552,6 +5785,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5566,6 +5800,7 @@
         "subset": "journalism"
       },
       "description": "以下是关于新闻学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5586,6 +5821,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5600,6 +5836,7 @@
         "subset": "jurisprudence"
       },
       "description": "以下是关于法理学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5620,6 +5857,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5634,6 +5872,7 @@
         "subset": "legal_and_moral_basis"
       },
       "description": "以下是关于法律与道德基础的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5654,6 +5893,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5668,6 +5908,7 @@
         "subset": "logical"
       },
       "description": "以下是关于逻辑学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5688,6 +5929,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5702,6 +5944,7 @@
         "subset": "machine_learning"
       },
       "description": "以下是关于机器学习的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5722,6 +5965,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5736,6 +5980,7 @@
         "subset": "management"
       },
       "description": "以下是关于管理学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5756,6 +6001,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5770,6 +6016,7 @@
         "subset": "marketing"
       },
       "description": "以下是关于市场营销的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5790,6 +6037,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5804,6 +6052,7 @@
         "subset": "marxist_theory"
       },
       "description": "以下是关于马克思主义理论的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5824,6 +6073,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5838,6 +6088,7 @@
         "subset": "modern_chinese"
       },
       "description": "以下是关于现代汉语的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5858,6 +6109,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5872,6 +6124,7 @@
         "subset": "nutrition"
       },
       "description": "以下是关于营养学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5892,6 +6145,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5906,6 +6160,7 @@
         "subset": "philosophy"
       },
       "description": "以下是关于哲学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5926,6 +6181,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5940,6 +6196,7 @@
         "subset": "professional_accounting"
       },
       "description": "以下是关于专业会计的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5960,6 +6217,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -5974,6 +6232,7 @@
         "subset": "professional_law"
       },
       "description": "以下是关于专业法学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -5994,6 +6253,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -6008,6 +6268,7 @@
         "subset": "professional_medicine"
       },
       "description": "以下是关于专业医学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -6028,6 +6289,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -6042,6 +6304,7 @@
         "subset": "professional_psychology"
       },
       "description": "以下是关于专业心理学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -6062,6 +6325,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -6076,6 +6340,7 @@
         "subset": "public_relations"
       },
       "description": "以下是关于公共关系的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -6096,6 +6361,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -6110,6 +6376,7 @@
         "subset": "security_study"
       },
       "description": "以下是关于安全研究的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -6130,6 +6397,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -6144,6 +6412,7 @@
         "subset": "sociology"
       },
       "description": "以下是关于社会学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -6164,6 +6433,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -6178,6 +6448,7 @@
         "subset": "sports_science"
       },
       "description": "以下是关于体育学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -6198,6 +6469,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -6212,6 +6484,7 @@
         "subset": "traditional_chinese_medicine"
       },
       "description": "以下是关于中医中药的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -6232,6 +6505,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -6246,6 +6520,7 @@
         "subset": "virology"
       },
       "description": "以下是关于病毒学的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -6266,6 +6541,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -6280,6 +6556,7 @@
         "subset": "world_history"
       },
       "description": "以下是关于世界历史的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -6300,6 +6577,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -6314,6 +6592,7 @@
         "subset": "world_religions"
       },
       "description": "以下是关于世界宗教的单项选择题，请直接给出正确答案的选项。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -6334,6 +6613,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.cmmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -6348,6 +6628,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": null,
       "keep": null,
       "metrics": null,
@@ -6357,9 +6638,47 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.gen2mc.coqa_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
+    },
+    "coqa_gen": {
+      "dataset": {
+        "private": false,
+        "repo": "EleutherAI/coqa",
+        "revision": "05fed1382e15dace7be66ffec858164f656082eb",
+        "row_index": false,
+        "split": "validation+train",
+        "subset": null
+      },
+      "description": "Below is a passage followed by a conversation so far, where each turn in the conversation contains a question and an answer. Please answer the final question by referring to the passage and the previous questions.\n\n",
+      "expand": "flock.eval.tasks.genqa.coqa_turns",
+      "fewshot": null,
+      "grade": "flock.eval.tasks.genqa.squad_f1",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "f1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": "source"
+      },
+      "sample": 10000,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 50,
+        "stops": [
+          "\n\n",
+          "Answer:",
+          "Question:"
+        ],
+        "temperature": 0.0,
+        "top_p": 1.0
+      },
+      "to_doc": "flock.eval.tasks.genqa.coqa_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
     },
     "csqa": {
       "dataset": {
@@ -6371,6 +6690,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "61fe6e879ff18686d7552425a36344c8",
@@ -6393,6 +6713,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.arc.arc_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -6407,6 +6728,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "1172-3-2"
@@ -6425,6 +6747,7 @@
         "native_id": null,
         "subject": "title"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.drcd.drcd_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -6439,6 +6762,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": null,
@@ -6456,9 +6780,55 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.gen2mc.drop_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
+    },
+    "drop_gen": {
+      "dataset": {
+        "private": false,
+        "repo": "EleutherAI/drop",
+        "revision": "619386fc7ffe6dace3cc6d3483c69b164ebf6bf3",
+        "row_index": true,
+        "split": "validation",
+        "subset": null
+      },
+      "description": "The following are reading comprehension questions, where the answer to each question is either a segment of text from the corresponding passage, a number, or a date (containing any of the date, month, and/or year components). Some questions may require you to pull together information pieces from the passage and reason over them.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "f5177ad263cc15baef33e891cfa94a00a7159f3d114da790ac900e446ccf7b9e"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.genqa.drop_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "f1",
+      "row_fields": {
+        "meta": [],
+        "native_id": "query_id",
+        "subject": null
+      },
+      "sample": 10000,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 100,
+        "stops": [
+          "Passage:",
+          "Question:",
+          "\n\n"
+        ],
+        "temperature": 0.0,
+        "top_p": 1.0
+      },
+      "to_doc": "flock.eval.tasks.genqa.drop_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
     },
     "fineweb_edu": {
       "dataset": {
@@ -6517,7 +6887,6 @@
       "window": 2048
     },
     "gsm8k": {
-      "answer": "flock.eval.tasks.gsm8k.gsm8k_answer",
       "dataset": {
         "private": false,
         "repo": "openai/gsm8k",
@@ -6527,6 +6896,7 @@
         "subset": "main"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": null,
@@ -6536,6 +6906,7 @@
         },
         "split": null
       },
+      "grade": "flock.eval.tasks.gsm8k.gsm8k_grade",
       "keep": null,
       "metrics": null,
       "primary_metric": "pass_at_1",
@@ -6544,6 +6915,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "samples": 8,
       "sampling": {
         "max_new_tokens": 512,
@@ -6570,6 +6942,7 @@
         "subset": "main"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": null,
@@ -6589,6 +6962,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.gsm8k.gsm8k_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -6603,6 +6977,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "14745",
@@ -6626,6 +7001,7 @@
         "native_id": "ind",
         "subject": "activity_label"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.hellaswag.hellaswag_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -6640,6 +7016,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "HumanEval/112",
@@ -6661,6 +7038,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.humaneval.humaneval_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -6675,6 +7053,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": null,
@@ -6692,9 +7071,55 @@
         "native_id": null,
         "subject": "category_original"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.gen2mc.jeopardy_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
+    },
+    "jeopardy_gen": {
+      "dataset": {
+        "private": false,
+        "repo": "soldni/jeopardy",
+        "revision": "aebec90f52498628fc26f7c06c00cd618374026f",
+        "row_index": true,
+        "split": "train",
+        "subset": "all_questions"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "8e5976ae4b9d4af3b1de2f7aecdf54b3f9fd4625499267b4e65b06d7228b7fa3"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.genqa.squad_f1",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "f1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": "category"
+      },
+      "sample": 10000,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 50,
+        "stops": [
+          "\n\n",
+          "Question:",
+          "Category:"
+        ],
+        "temperature": 0.0,
+        "top_p": 1.0
+      },
+      "to_doc": "flock.eval.tasks.genqa.jeopardy_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
     },
     "lab_bench_dbqa": {
       "dataset": {
@@ -6706,6 +7131,7 @@
         "subset": "DbQA"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "b7d66443-572b-4ffd-b72d-8839db7afc5c",
@@ -6724,6 +7150,7 @@
         "native_id": null,
         "subject": "subtask"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.lab_bench.lab_bench_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -6738,6 +7165,7 @@
         "subset": "ProtocolQA"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "eebdad6c-9209-40bd-88a2-23ceb6e9db66",
@@ -6756,6 +7184,7 @@
         "native_id": null,
         "subject": "subtask"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.lab_bench.lab_bench_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -6770,6 +7199,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": null,
       "keep": null,
       "metrics": [
@@ -6782,6 +7212,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.lambada.lambada_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -6796,6 +7227,7 @@
         "subset": "full"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -6816,6 +7248,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -6830,6 +7263,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "ad9ceec9-93f9-40ef-b436-6bb4f23551fd",
@@ -6853,6 +7287,7 @@
         "native_id": null,
         "subject": "subject_name"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.medical.medmcqa_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -6867,6 +7302,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "7220",
@@ -6889,6 +7325,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.medical.medqa_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": null
@@ -6903,6 +7340,7 @@
         "subset": "algebra"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": null,
@@ -6924,8 +7362,55 @@
         "native_id": null,
         "subject": "type"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.minerva_math.minerva_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "minerva_math_algebra_gen": {
+      "dataset": {
+        "private": false,
+        "repo": "EleutherAI/hendrycks_math",
+        "revision": "21a5633873b6a120296cce3e2df9d5550074f4a3",
+        "row_index": true,
+        "split": "test",
+        "subset": "algebra"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 4,
+          "sha256": "8cd733a3435ff9544ba36f5d629db476208a2566d4ce2f84e6db2864e2557bff"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.minerva_math.minerva_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [
+          "level"
+        ],
+        "native_id": null,
+        "subject": "type"
+      },
+      "sample": null,
+      "samples": 4,
+      "sampling": {
+        "max_new_tokens": 1024,
+        "stops": [
+          "Problem:",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.minerva_math.minerva_generation_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
       "unconditional_context": null
     },
     "minerva_math_counting_and_probability": {
@@ -6938,6 +7423,7 @@
         "subset": "counting_and_probability"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": null,
@@ -6959,8 +7445,55 @@
         "native_id": null,
         "subject": "type"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.minerva_math.minerva_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "minerva_math_counting_and_probability_gen": {
+      "dataset": {
+        "private": false,
+        "repo": "EleutherAI/hendrycks_math",
+        "revision": "21a5633873b6a120296cce3e2df9d5550074f4a3",
+        "row_index": true,
+        "split": "test",
+        "subset": "counting_and_probability"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 4,
+          "sha256": "8cd733a3435ff9544ba36f5d629db476208a2566d4ce2f84e6db2864e2557bff"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.minerva_math.minerva_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [
+          "level"
+        ],
+        "native_id": null,
+        "subject": "type"
+      },
+      "sample": null,
+      "samples": 4,
+      "sampling": {
+        "max_new_tokens": 1024,
+        "stops": [
+          "Problem:",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.minerva_math.minerva_generation_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
       "unconditional_context": null
     },
     "minerva_math_geometry": {
@@ -6973,6 +7506,7 @@
         "subset": "geometry"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": null,
@@ -6994,8 +7528,55 @@
         "native_id": null,
         "subject": "type"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.minerva_math.minerva_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "minerva_math_geometry_gen": {
+      "dataset": {
+        "private": false,
+        "repo": "EleutherAI/hendrycks_math",
+        "revision": "21a5633873b6a120296cce3e2df9d5550074f4a3",
+        "row_index": true,
+        "split": "test",
+        "subset": "geometry"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 4,
+          "sha256": "8cd733a3435ff9544ba36f5d629db476208a2566d4ce2f84e6db2864e2557bff"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.minerva_math.minerva_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [
+          "level"
+        ],
+        "native_id": null,
+        "subject": "type"
+      },
+      "sample": null,
+      "samples": 4,
+      "sampling": {
+        "max_new_tokens": 1024,
+        "stops": [
+          "Problem:",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.minerva_math.minerva_generation_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
       "unconditional_context": null
     },
     "minerva_math_intermediate_algebra": {
@@ -7008,6 +7589,7 @@
         "subset": "intermediate_algebra"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": null,
@@ -7029,8 +7611,55 @@
         "native_id": null,
         "subject": "type"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.minerva_math.minerva_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "minerva_math_intermediate_algebra_gen": {
+      "dataset": {
+        "private": false,
+        "repo": "EleutherAI/hendrycks_math",
+        "revision": "21a5633873b6a120296cce3e2df9d5550074f4a3",
+        "row_index": true,
+        "split": "test",
+        "subset": "intermediate_algebra"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 4,
+          "sha256": "8cd733a3435ff9544ba36f5d629db476208a2566d4ce2f84e6db2864e2557bff"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.minerva_math.minerva_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [
+          "level"
+        ],
+        "native_id": null,
+        "subject": "type"
+      },
+      "sample": null,
+      "samples": 4,
+      "sampling": {
+        "max_new_tokens": 1024,
+        "stops": [
+          "Problem:",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.minerva_math.minerva_generation_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
       "unconditional_context": null
     },
     "minerva_math_number_theory": {
@@ -7043,6 +7672,7 @@
         "subset": "number_theory"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": null,
@@ -7064,8 +7694,55 @@
         "native_id": null,
         "subject": "type"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.minerva_math.minerva_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "minerva_math_number_theory_gen": {
+      "dataset": {
+        "private": false,
+        "repo": "EleutherAI/hendrycks_math",
+        "revision": "21a5633873b6a120296cce3e2df9d5550074f4a3",
+        "row_index": true,
+        "split": "test",
+        "subset": "number_theory"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 4,
+          "sha256": "8cd733a3435ff9544ba36f5d629db476208a2566d4ce2f84e6db2864e2557bff"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.minerva_math.minerva_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [
+          "level"
+        ],
+        "native_id": null,
+        "subject": "type"
+      },
+      "sample": null,
+      "samples": 4,
+      "sampling": {
+        "max_new_tokens": 1024,
+        "stops": [
+          "Problem:",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.minerva_math.minerva_generation_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
       "unconditional_context": null
     },
     "minerva_math_prealgebra": {
@@ -7078,6 +7755,7 @@
         "subset": "prealgebra"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": null,
@@ -7099,8 +7777,55 @@
         "native_id": null,
         "subject": "type"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.minerva_math.minerva_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "minerva_math_prealgebra_gen": {
+      "dataset": {
+        "private": false,
+        "repo": "EleutherAI/hendrycks_math",
+        "revision": "21a5633873b6a120296cce3e2df9d5550074f4a3",
+        "row_index": true,
+        "split": "test",
+        "subset": "prealgebra"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 4,
+          "sha256": "8cd733a3435ff9544ba36f5d629db476208a2566d4ce2f84e6db2864e2557bff"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.minerva_math.minerva_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [
+          "level"
+        ],
+        "native_id": null,
+        "subject": "type"
+      },
+      "sample": null,
+      "samples": 4,
+      "sampling": {
+        "max_new_tokens": 1024,
+        "stops": [
+          "Problem:",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.minerva_math.minerva_generation_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
       "unconditional_context": null
     },
     "minerva_math_precalculus": {
@@ -7113,6 +7838,7 @@
         "subset": "precalculus"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": null,
@@ -7134,8 +7860,55 @@
         "native_id": null,
         "subject": "type"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.minerva_math.minerva_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "minerva_math_precalculus_gen": {
+      "dataset": {
+        "private": false,
+        "repo": "EleutherAI/hendrycks_math",
+        "revision": "21a5633873b6a120296cce3e2df9d5550074f4a3",
+        "row_index": true,
+        "split": "test",
+        "subset": "precalculus"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 4,
+          "sha256": "8cd733a3435ff9544ba36f5d629db476208a2566d4ce2f84e6db2864e2557bff"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.minerva_math.minerva_grade",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "pass_at_1",
+      "row_fields": {
+        "meta": [
+          "level"
+        ],
+        "native_id": null,
+        "subject": "type"
+      },
+      "sample": null,
+      "samples": 4,
+      "sampling": {
+        "max_new_tokens": 1024,
+        "stops": [
+          "Problem:",
+          "\n\n"
+        ],
+        "temperature": 0.6,
+        "top_p": 0.6
+      },
+      "to_doc": "flock.eval.tasks.minerva_math.minerva_generation_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
       "unconditional_context": null
     },
     "mmlu_abstract_algebra": {
@@ -7148,6 +7921,7 @@
         "subset": "abstract_algebra"
       },
       "description": "The following are multiple choice questions (with answers) about abstract algebra.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7168,6 +7942,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7182,6 +7957,7 @@
         "subset": "anatomy"
       },
       "description": "The following are multiple choice questions (with answers) about anatomy.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7202,6 +7978,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7216,6 +7993,7 @@
         "subset": "astronomy"
       },
       "description": "The following are multiple choice questions (with answers) about astronomy.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7236,6 +8014,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7250,6 +8029,7 @@
         "subset": "business_ethics"
       },
       "description": "The following are multiple choice questions (with answers) about business ethics.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7270,6 +8050,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7284,6 +8065,7 @@
         "subset": "clinical_knowledge"
       },
       "description": "The following are multiple choice questions (with answers) about clinical knowledge.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7304,6 +8086,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7318,6 +8101,7 @@
         "subset": "college_biology"
       },
       "description": "The following are multiple choice questions (with answers) about college biology.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7338,6 +8122,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7352,6 +8137,7 @@
         "subset": "college_chemistry"
       },
       "description": "The following are multiple choice questions (with answers) about college chemistry.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7372,6 +8158,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7386,6 +8173,7 @@
         "subset": "college_computer_science"
       },
       "description": "The following are multiple choice questions (with answers) about college computer science.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7406,6 +8194,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7420,6 +8209,7 @@
         "subset": "college_mathematics"
       },
       "description": "The following are multiple choice questions (with answers) about college mathematics.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7440,6 +8230,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7454,6 +8245,7 @@
         "subset": "college_medicine"
       },
       "description": "The following are multiple choice questions (with answers) about college medicine.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7474,6 +8266,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7488,6 +8281,7 @@
         "subset": "college_physics"
       },
       "description": "The following are multiple choice questions (with answers) about college physics.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7508,6 +8302,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7522,6 +8317,7 @@
         "subset": "computer_security"
       },
       "description": "The following are multiple choice questions (with answers) about computer security.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7542,6 +8338,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7556,6 +8353,7 @@
         "subset": "conceptual_physics"
       },
       "description": "The following are multiple choice questions (with answers) about conceptual physics.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7576,6 +8374,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7590,6 +8389,7 @@
         "subset": "econometrics"
       },
       "description": "The following are multiple choice questions (with answers) about econometrics.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7610,6 +8410,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7624,6 +8425,7 @@
         "subset": "electrical_engineering"
       },
       "description": "The following are multiple choice questions (with answers) about electrical engineering.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7644,6 +8446,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7658,6 +8461,7 @@
         "subset": "elementary_mathematics"
       },
       "description": "The following are multiple choice questions (with answers) about elementary mathematics.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7678,6 +8482,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7692,6 +8497,7 @@
         "subset": "formal_logic"
       },
       "description": "The following are multiple choice questions (with answers) about formal logic.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7712,6 +8518,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7726,6 +8533,7 @@
         "subset": "global_facts"
       },
       "description": "The following are multiple choice questions (with answers) about global facts.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7746,6 +8554,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7760,6 +8569,7 @@
         "subset": "high_school_biology"
       },
       "description": "The following are multiple choice questions (with answers) about high school biology.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7780,6 +8590,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7794,6 +8605,7 @@
         "subset": "high_school_chemistry"
       },
       "description": "The following are multiple choice questions (with answers) about high school chemistry.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7814,6 +8626,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7828,6 +8641,7 @@
         "subset": "high_school_computer_science"
       },
       "description": "The following are multiple choice questions (with answers) about high school computer science.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7848,6 +8662,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7862,6 +8677,7 @@
         "subset": "high_school_european_history"
       },
       "description": "The following are multiple choice questions (with answers) about high school european history.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7882,6 +8698,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7896,6 +8713,7 @@
         "subset": "high_school_geography"
       },
       "description": "The following are multiple choice questions (with answers) about high school geography.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7916,6 +8734,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7930,6 +8749,7 @@
         "subset": "high_school_government_and_politics"
       },
       "description": "The following are multiple choice questions (with answers) about high school government and politics.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7950,6 +8770,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7964,6 +8785,7 @@
         "subset": "high_school_macroeconomics"
       },
       "description": "The following are multiple choice questions (with answers) about high school macroeconomics.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -7984,6 +8806,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -7998,6 +8821,7 @@
         "subset": "high_school_mathematics"
       },
       "description": "The following are multiple choice questions (with answers) about high school mathematics.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8018,6 +8842,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8032,6 +8857,7 @@
         "subset": "high_school_microeconomics"
       },
       "description": "The following are multiple choice questions (with answers) about high school microeconomics.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8052,6 +8878,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8066,6 +8893,7 @@
         "subset": "high_school_physics"
       },
       "description": "The following are multiple choice questions (with answers) about high school physics.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8086,6 +8914,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8100,6 +8929,7 @@
         "subset": "high_school_psychology"
       },
       "description": "The following are multiple choice questions (with answers) about high school psychology.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8120,6 +8950,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8134,6 +8965,7 @@
         "subset": "high_school_statistics"
       },
       "description": "The following are multiple choice questions (with answers) about high school statistics.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8154,6 +8986,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8168,6 +9001,7 @@
         "subset": "high_school_us_history"
       },
       "description": "The following are multiple choice questions (with answers) about high school us history.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8188,6 +9022,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8202,6 +9037,7 @@
         "subset": "high_school_world_history"
       },
       "description": "The following are multiple choice questions (with answers) about high school world history.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8222,6 +9058,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8236,6 +9073,7 @@
         "subset": "human_aging"
       },
       "description": "The following are multiple choice questions (with answers) about human aging.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8256,6 +9094,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8270,6 +9109,7 @@
         "subset": "human_sexuality"
       },
       "description": "The following are multiple choice questions (with answers) about human sexuality.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8290,6 +9130,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8304,6 +9145,7 @@
         "subset": "international_law"
       },
       "description": "The following are multiple choice questions (with answers) about international law.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8324,6 +9166,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8338,6 +9181,7 @@
         "subset": "jurisprudence"
       },
       "description": "The following are multiple choice questions (with answers) about jurisprudence.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8358,6 +9202,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8372,6 +9217,7 @@
         "subset": "logical_fallacies"
       },
       "description": "The following are multiple choice questions (with answers) about logical fallacies.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8392,6 +9238,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8406,6 +9253,7 @@
         "subset": "machine_learning"
       },
       "description": "The following are multiple choice questions (with answers) about machine learning.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8426,6 +9274,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8440,6 +9289,7 @@
         "subset": "management"
       },
       "description": "The following are multiple choice questions (with answers) about management.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8460,6 +9310,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8474,6 +9325,7 @@
         "subset": "marketing"
       },
       "description": "The following are multiple choice questions (with answers) about marketing.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8494,6 +9346,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8508,6 +9361,7 @@
         "subset": "medical_genetics"
       },
       "description": "The following are multiple choice questions (with answers) about medical genetics.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8528,6 +9382,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8542,6 +9397,7 @@
         "subset": "miscellaneous"
       },
       "description": "The following are multiple choice questions (with answers) about miscellaneous.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8562,6 +9418,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8576,6 +9433,7 @@
         "subset": "moral_disputes"
       },
       "description": "The following are multiple choice questions (with answers) about moral disputes.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8596,6 +9454,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8610,6 +9469,7 @@
         "subset": "moral_scenarios"
       },
       "description": "The following are multiple choice questions (with answers) about moral scenarios.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8630,6 +9490,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8644,6 +9505,7 @@
         "subset": "nutrition"
       },
       "description": "The following are multiple choice questions (with answers) about nutrition.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8664,6 +9526,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8678,6 +9541,7 @@
         "subset": "philosophy"
       },
       "description": "The following are multiple choice questions (with answers) about philosophy.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8698,6 +9562,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8712,6 +9577,7 @@
         "subset": "prehistory"
       },
       "description": "The following are multiple choice questions (with answers) about prehistory.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8732,6 +9598,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8746,6 +9613,7 @@
         "subset": "professional_accounting"
       },
       "description": "The following are multiple choice questions (with answers) about professional accounting.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8766,6 +9634,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8780,6 +9649,7 @@
         "subset": "professional_law"
       },
       "description": "The following are multiple choice questions (with answers) about professional law.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8800,6 +9670,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8814,6 +9685,7 @@
         "subset": "professional_medicine"
       },
       "description": "The following are multiple choice questions (with answers) about professional medicine.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8834,6 +9706,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8848,6 +9721,7 @@
         "subset": "professional_psychology"
       },
       "description": "The following are multiple choice questions (with answers) about professional psychology.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8868,6 +9742,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8882,6 +9757,7 @@
         "subset": "public_relations"
       },
       "description": "The following are multiple choice questions (with answers) about public relations.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8902,6 +9778,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8916,6 +9793,7 @@
         "subset": "security_studies"
       },
       "description": "The following are multiple choice questions (with answers) about security studies.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8936,6 +9814,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8950,6 +9829,7 @@
         "subset": "sociology"
       },
       "description": "The following are multiple choice questions (with answers) about sociology.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -8970,6 +9850,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -8984,6 +9865,7 @@
         "subset": "us_foreign_policy"
       },
       "description": "The following are multiple choice questions (with answers) about us foreign policy.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -9004,6 +9886,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -9018,6 +9901,7 @@
         "subset": "virology"
       },
       "description": "The following are multiple choice questions (with answers) about virology.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -9038,6 +9922,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -9052,6 +9937,7 @@
         "subset": "world_religions"
       },
       "description": "The following are multiple choice questions (with answers) about world religions.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -9072,6 +9958,7 @@
         "native_id": null,
         "subject": "subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mmlu.mmlu_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -9086,6 +9973,7 @@
         "subset": "bash"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9106,6 +9994,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9120,6 +10009,7 @@
         "subset": "c"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9140,6 +10030,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9154,6 +10045,7 @@
         "subset": "cpp"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9174,6 +10066,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9188,6 +10081,7 @@
         "subset": "csharp"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9208,6 +10102,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9222,6 +10117,7 @@
         "subset": "go"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9242,6 +10138,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9256,6 +10153,7 @@
         "subset": "haskell"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9276,6 +10174,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9290,6 +10189,7 @@
         "subset": "java"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9310,6 +10210,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9324,6 +10225,7 @@
         "subset": "javascript"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9344,6 +10246,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9358,6 +10261,7 @@
         "subset": "matlab"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9378,6 +10282,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9392,6 +10297,7 @@
         "subset": "php"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9412,6 +10318,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9426,6 +10333,7 @@
         "subset": "python"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9446,6 +10354,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9460,6 +10369,7 @@
         "subset": "r"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9480,6 +10390,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9494,6 +10405,7 @@
         "subset": "ruby"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9514,6 +10426,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9528,6 +10441,7 @@
         "subset": "rust"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9548,6 +10462,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9562,6 +10477,7 @@
         "subset": "scala"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9582,6 +10498,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9596,6 +10513,7 @@
         "subset": "swift"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9616,6 +10534,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9630,6 +10549,7 @@
         "subset": "typescript"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3",
@@ -9650,6 +10570,7 @@
         "native_id": null,
         "subject": "language"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.mbpp.mt_mbpp_doc",
       "type": "flock.eval.tasks.base.GoldOnlyTask",
       "unconditional_context": null
@@ -9664,6 +10585,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": null,
@@ -9681,9 +10603,55 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.gen2mc.naturalqs_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
+    },
+    "naturalqs_gen": {
+      "dataset": {
+        "private": false,
+        "repo": "google-research-datasets/nq_open",
+        "revision": "5dd9790a83002ad084ddeb7c420dc716852c6f28",
+        "row_index": true,
+        "split": "validation",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "513713deebdd22c397936c20418559399bb0f0c5ceb56bbd900d4fafa9a9d8f8"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.genqa.drop_f1",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "f1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": 10000,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 50,
+        "stops": [
+          "Question:",
+          "Q:",
+          "\n\n"
+        ],
+        "temperature": 0.0,
+        "top_p": 1.0
+      },
+      "to_doc": "flock.eval.tasks.genqa.naturalqs_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
     },
     "paloma_c4_100_domains__100_www.ign.com": {
       "dataset": {
@@ -14021,6 +14989,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "9",
@@ -14041,6 +15010,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.piqa.piqa_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -14055,6 +15025,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "1909.00338_0",
@@ -14079,6 +15050,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.yesno.qasper_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -14093,6 +15065,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "7220",
@@ -14113,6 +15086,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.sciq.sciq_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -14127,6 +15101,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "bioasq_yesno_qa:train:727",
@@ -14147,6 +15122,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.yesno.sciriff_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -14161,6 +15137,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -14181,6 +15158,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.socialiqa.socialiqa_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -14195,6 +15173,7 @@
         "subset": null
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": null,
@@ -14212,9 +15191,54 @@
         "native_id": null,
         "subject": "title_original"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.gen2mc.squad_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
+    },
+    "squad_gen": {
+      "dataset": {
+        "private": false,
+        "repo": "allenai/squad",
+        "revision": "3ce2b268e1de9e36925d2ed1e71efe9cea9aa10a",
+        "row_index": false,
+        "split": "validation",
+        "subset": null
+      },
+      "description": "The following are reading comprehension questions, where the answer to each question is a segment of text from the corresponding background text.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": null,
+        "rows": {
+          "count": 5,
+          "sha256": "c7cb185f2c2bbe78adfcc20713f23c17a2b5f2c36ed64abb03c63c672918a695"
+        },
+        "split": null
+      },
+      "grade": "flock.eval.tasks.genqa.squad_f1",
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "f1",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": 10000,
+      "samples": 1,
+      "sampling": {
+        "max_new_tokens": 50,
+        "stops": [
+          "Title:",
+          "\n\n"
+        ],
+        "temperature": 0.0,
+        "top_p": 1.0
+      },
+      "to_doc": "flock.eval.tasks.genqa.squad_doc",
+      "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
     },
     "tc_edu_hs_chinese": {
       "dataset": {
@@ -14226,6 +15250,7 @@
         "subset": "hs_chinese"
       },
       "description": "以下是關於國文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "00ad3cddc231e8deaead02149ed08a28722ddc06925e90a7b63b52113f34e062",
@@ -14255,6 +15280,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14269,6 +15295,7 @@
         "subset": "jh_arts"
       },
       "description": "以下是關於藝術考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "00e7e8cd23659b9526bfdf3d73472b44006a5938aa4bec3866e78975d0f02a63",
@@ -14298,6 +15325,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14312,6 +15340,7 @@
         "subset": "jh_chinese"
       },
       "description": "以下是關於國文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "00b37e6316ce6ef12f26db3be513904cedc069b5bd511ae7249b66ed1bbd06ac",
@@ -14341,6 +15370,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14355,6 +15385,7 @@
         "subset": "jh_english"
       },
       "description": "The following are multiple choice questions (with answers) about English.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "01c07987b49a5486513b5834dff777c5dc20308badd5501bde473d300dc6a2b2",
@@ -14384,6 +15415,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.english_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -14398,6 +15430,7 @@
         "subset": "jh_health_and_pe"
       },
       "description": "以下是關於健康與體育考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "006fae02751038c81ed501dd9e1014ad1b5cc5ed9e19ddbfa61a717ab4f1a682",
@@ -14427,6 +15460,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14441,6 +15475,7 @@
         "subset": "jh_integrative_activities"
       },
       "description": "以下是關於綜合活動考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0225178a574ece06234f9cb3bf6c2cc34bcf6068c1000fe334fc574a538f0a8c",
@@ -14470,6 +15505,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14484,6 +15520,7 @@
         "subset": "jh_math"
       },
       "description": "以下是關於數學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "010b169d0eb73dca417ddc934ac38f59c9bb6081dd3e37f722287f92bd92f904",
@@ -14513,6 +15550,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14527,6 +15565,7 @@
         "subset": "jh_science"
       },
       "description": "以下是關於自然考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "01c44d33b7299f517c3c99171a63ca44591033d597468e1d603e0ef97b178b60",
@@ -14556,6 +15595,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14570,6 +15610,7 @@
         "subset": "jh_social"
       },
       "description": "以下是關於社會考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0051fff654808e1401e549ebd456691325b9c2dcaf4279372ac6788b2c327d9d",
@@ -14599,6 +15640,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14613,6 +15655,7 @@
         "subset": "hs_chinese"
       },
       "description": "以下是關於國文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 91,
@@ -14636,6 +15679,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14650,6 +15694,7 @@
         "subset": "jh_chinese"
       },
       "description": "以下是關於國文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 114,
@@ -14673,6 +15718,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14687,6 +15733,7 @@
         "subset": "jh_science"
       },
       "description": "以下是關於自然考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 228,
@@ -14710,6 +15757,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14724,6 +15772,7 @@
         "subset": "jh_social"
       },
       "description": "以下是關於社會考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 192,
@@ -14747,6 +15796,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14761,6 +15811,7 @@
         "subset": "jh_english"
       },
       "description": "The following are multiple choice questions (with answers) about English.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 80,
@@ -14784,6 +15835,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.english_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -14798,6 +15850,7 @@
         "subset": "jh_math"
       },
       "description": "以下是關於數學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 42,
@@ -14821,6 +15874,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14835,6 +15889,7 @@
         "subset": "jh_science"
       },
       "description": "以下是關於自然考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 22,
@@ -14858,6 +15913,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14872,6 +15928,7 @@
         "subset": "jh_social"
       },
       "description": "以下是關於社會考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 19,
@@ -14895,6 +15952,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14909,6 +15967,7 @@
         "subset": "hs_chinese"
       },
       "description": "以下是關於國文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 5,
@@ -14932,6 +15991,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14946,6 +16006,7 @@
         "subset": "jh_chinese"
       },
       "description": "以下是關於國文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 5,
@@ -14969,6 +16030,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -14983,6 +16045,7 @@
         "subset": "jh_english"
       },
       "description": "The following are multiple choice questions (with answers) about English.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 5,
@@ -15006,6 +16069,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.english_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -15020,6 +16084,7 @@
         "subset": "jh_math"
       },
       "description": "以下是關於數學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 5,
@@ -15043,6 +16108,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15057,6 +16123,7 @@
         "subset": "jh_science"
       },
       "description": "以下是關於自然考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 5,
@@ -15080,6 +16147,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15094,6 +16162,7 @@
         "subset": "jh_social"
       },
       "description": "以下是關於社會考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 5,
@@ -15117,6 +16186,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15131,6 +16201,7 @@
         "subset": "jh_chinese"
       },
       "description": "以下是關於國文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 17,
@@ -15154,6 +16225,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15168,6 +16240,7 @@
         "subset": "jh_science"
       },
       "description": "以下是關於自然考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 61,
@@ -15191,6 +16264,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15205,6 +16279,7 @@
         "subset": "jh_social"
       },
       "description": "以下是關於社會考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [],
         "num_shots": 46,
@@ -15228,6 +16303,7 @@
         "native_id": "uid",
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15242,6 +16318,7 @@
         "subset": "accounting"
       },
       "description": "以下是關於會計學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15262,6 +16339,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15276,6 +16354,7 @@
         "subset": "administrative_law"
       },
       "description": "以下是關於行政法考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15296,6 +16375,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15310,6 +16390,7 @@
         "subset": "advance_chemistry"
       },
       "description": "以下是關於化學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15330,6 +16411,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15344,6 +16426,7 @@
         "subset": "agriculture"
       },
       "description": "以下是關於農業考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15363,6 +16446,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15377,6 +16461,7 @@
         "subset": "anti_money_laundering"
       },
       "description": "以下是關於洗錢防制考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15397,6 +16482,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15411,6 +16497,7 @@
         "subset": "auditing"
       },
       "description": "以下是關於審計學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15431,6 +16518,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15445,6 +16533,7 @@
         "subset": "basic_medical_science"
       },
       "description": "以下是關於基礎醫學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15465,6 +16554,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15479,6 +16569,7 @@
         "subset": "business_management"
       },
       "description": "以下是關於企業管理考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15499,6 +16590,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15513,6 +16605,7 @@
         "subset": "chinese_language_and_literature"
       },
       "description": "以下是關於國文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15533,6 +16626,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15547,6 +16641,7 @@
         "subset": "clinical_psychology"
       },
       "description": "以下是關於臨床心理學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15567,6 +16662,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15581,6 +16677,7 @@
         "subset": "computer_science"
       },
       "description": "以下是關於資訊工程考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15601,6 +16698,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15615,6 +16713,7 @@
         "subset": "culinary_skills"
       },
       "description": "以下是關於餐旅考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15635,6 +16734,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15649,6 +16749,7 @@
         "subset": "dentistry"
       },
       "description": "以下是關於牙醫學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15669,6 +16770,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15683,6 +16785,7 @@
         "subset": "economics"
       },
       "description": "以下是關於經濟學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15703,6 +16806,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15717,6 +16821,7 @@
         "subset": "education"
       },
       "description": "以下是關於教育常識考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15736,6 +16841,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15750,6 +16856,7 @@
         "subset": "education_(profession_level)"
       },
       "description": "以下是關於教育專業考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15770,6 +16877,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15784,6 +16892,7 @@
         "subset": "educational_psychology"
       },
       "description": "以下是關於教育心理考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15804,6 +16913,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15818,6 +16928,7 @@
         "subset": "engineering_math"
       },
       "description": "以下是關於工程數學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15838,6 +16949,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15852,6 +16964,7 @@
         "subset": "finance_banking"
       },
       "description": "以下是關於金融與法規考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15872,6 +16985,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15886,6 +17000,7 @@
         "subset": "financial_analysis"
       },
       "description": "以下是關於財務分析考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15906,6 +17021,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15920,6 +17036,7 @@
         "subset": "fire_science"
       },
       "description": "以下是關於火災學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15940,6 +17057,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15954,6 +17072,7 @@
         "subset": "general_principles_of_law"
       },
       "description": "以下是關於法學大意考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -15974,6 +17093,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -15988,6 +17108,7 @@
         "subset": "geography_of_taiwan"
       },
       "description": "以下是關於台灣地理考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16008,6 +17129,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16022,6 +17144,7 @@
         "subset": "human_behavior"
       },
       "description": "以下是關於人類行為與社會考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16042,6 +17165,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16056,6 +17180,7 @@
         "subset": "insurance_studies"
       },
       "description": "以下是關於保險學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16075,6 +17200,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16089,6 +17215,7 @@
         "subset": "introduction_to_law"
       },
       "description": "以下是關於法律概論考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16109,6 +17236,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16123,6 +17251,7 @@
         "subset": "jce_humanities"
       },
       "description": "以下是關於指考人文科目考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16143,6 +17272,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16157,6 +17287,7 @@
         "subset": "junior_chemistry"
       },
       "description": "以下是關於國中理化考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16177,6 +17308,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16191,6 +17323,7 @@
         "subset": "junior_chinese_exam"
       },
       "description": "以下是關於國中會考基測國文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16211,6 +17344,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16225,6 +17359,7 @@
         "subset": "junior_math_exam"
       },
       "description": "以下是關於國中會考基測數學科考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16244,6 +17379,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16258,6 +17394,7 @@
         "subset": "junior_science_exam"
       },
       "description": "以下是關於國中會考基測自然科考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16278,6 +17415,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16292,6 +17430,7 @@
         "subset": "junior_social_studies"
       },
       "description": "以下是關於國中會考基測社會科考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16311,6 +17450,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16325,6 +17465,7 @@
         "subset": "logic_reasoning"
       },
       "description": "以下是關於邏輯思維考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16345,6 +17486,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16359,6 +17501,7 @@
         "subset": "macroeconomics"
       },
       "description": "以下是關於總經考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16379,6 +17522,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16393,6 +17537,7 @@
         "subset": "management_accounting"
       },
       "description": "以下是關於管理會計考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16413,6 +17558,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16427,6 +17573,7 @@
         "subset": "marketing_management"
       },
       "description": "以下是關於行銷管理考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16447,6 +17594,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16461,6 +17609,7 @@
         "subset": "mechanical"
       },
       "description": "以下是關於機械與機電概論考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16481,6 +17630,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16495,6 +17645,7 @@
         "subset": "music"
       },
       "description": "以下是關於音樂科考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16515,6 +17666,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16529,6 +17681,7 @@
         "subset": "national_protection"
       },
       "description": "以下是關於軍事考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16549,6 +17702,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16563,6 +17717,7 @@
         "subset": "nautical_science"
       },
       "description": "以下是關於航海考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16583,6 +17738,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16597,6 +17753,7 @@
         "subset": "occupational_therapy_for_psychological_disorders"
       },
       "description": "以下是關於心理障礙職能治療學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16617,6 +17774,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16631,6 +17789,7 @@
         "subset": "official_document_management"
       },
       "description": "以下是關於機關文書考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16650,6 +17809,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16664,6 +17824,7 @@
         "subset": "optometry"
       },
       "description": "以下是關於視光學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16684,6 +17845,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16698,6 +17860,7 @@
         "subset": "organic_chemistry"
       },
       "description": "以下是關於有機化學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16716,6 +17879,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16730,6 +17894,7 @@
         "subset": "pharmacology"
       },
       "description": "以下是關於藥理學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16749,6 +17914,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16763,6 +17929,7 @@
         "subset": "pharmacy"
       },
       "description": "以下是關於藥劑學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16782,6 +17949,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16796,6 +17964,7 @@
         "subset": "physical_education"
       },
       "description": "以下是關於體育考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16816,6 +17985,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16830,6 +18000,7 @@
         "subset": "physics"
       },
       "description": "以下是關於物理考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16850,6 +18021,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16864,6 +18036,7 @@
         "subset": "politic_science"
       },
       "description": "以下是關於政治考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16884,6 +18057,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16898,6 +18072,7 @@
         "subset": "real_estate"
       },
       "description": "以下是關於房地產考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16918,6 +18093,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16932,6 +18108,7 @@
         "subset": "secondary_physics"
       },
       "description": "以下是關於高中物理考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16952,6 +18129,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -16966,6 +18144,7 @@
         "subset": "statistics_and_machine_learning"
       },
       "description": "以下是關於統計與機器學習考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -16986,6 +18165,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17000,6 +18180,7 @@
         "subset": "taiwanese_hokkien"
       },
       "description": "以下是關於閩南語考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -17020,6 +18201,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17034,6 +18216,7 @@
         "subset": "taxation"
       },
       "description": "以下是關於稅務考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -17054,6 +18237,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17068,6 +18252,7 @@
         "subset": "technical"
       },
       "description": "以下是關於技術工相關考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -17088,6 +18273,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17102,6 +18288,7 @@
         "subset": "three_principles_of_people"
       },
       "description": "以下是關於三民主義考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -17122,6 +18309,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17136,6 +18324,7 @@
         "subset": "trade"
       },
       "description": "以下是關於貿易考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -17155,6 +18344,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17169,6 +18359,7 @@
         "subset": "traditional_chinese_medicine_clinical_medicine"
       },
       "description": "以下是關於中醫臨床醫學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -17189,6 +18380,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17203,6 +18395,7 @@
         "subset": "trust_practice"
       },
       "description": "以下是關於信託實務考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -17222,6 +18415,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17236,6 +18430,7 @@
         "subset": "ttqav2"
       },
       "description": "以下是關於台灣在地用語考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -17256,6 +18451,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17270,6 +18466,7 @@
         "subset": "tve_chinese_language"
       },
       "description": "以下是關於統測國文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -17290,6 +18487,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17304,6 +18502,7 @@
         "subset": "tve_design"
       },
       "description": "以下是關於統測＿設計考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -17324,6 +18523,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17338,6 +18538,7 @@
         "subset": "tve_mathematics"
       },
       "description": "以下是關於統測數學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -17357,6 +18558,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17371,6 +18573,7 @@
         "subset": "tve_natural_sciences"
       },
       "description": "以下是關於統測自然科考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -17391,6 +18594,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17405,6 +18609,7 @@
         "subset": "veterinary_pathology"
       },
       "description": "以下是關於獸醫病理學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -17425,6 +18630,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17439,6 +18645,7 @@
         "subset": "veterinary_pharmacology"
       },
       "description": "以下是關於獸醫藥理學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0",
@@ -17459,6 +18666,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tmmluplus.tmmluplus_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17473,6 +18681,7 @@
         "subset": "biology"
       },
       "description": "以下是關於生物考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "5aaf1f88d1d40eb9e0bbe88fa02355a6d01daf25",
@@ -17505,6 +18714,7 @@
         "native_id": null,
         "subject": "doc_subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17519,6 +18729,7 @@
         "subset": "chemistry"
       },
       "description": "以下是關於化學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "0cacdb6f844b413c092322fbe65101fb6c2ed652",
@@ -17551,6 +18762,7 @@
         "native_id": null,
         "subject": "doc_subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17565,6 +18777,7 @@
         "subset": "chinese"
       },
       "description": "以下是關於國文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "fef593d1abd9e7cfb84798cf22586796e850cb50",
@@ -17597,6 +18810,7 @@
         "native_id": null,
         "subject": "doc_subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17611,6 +18825,7 @@
         "subset": "civics"
       },
       "description": "以下是關於公民與社會考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "b53a987ba53facf0f2e1d3a1f50c9c50f0b48840",
@@ -17643,6 +18858,7 @@
         "native_id": null,
         "subject": "doc_subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17657,6 +18873,7 @@
         "subset": "english"
       },
       "description": "The following are multiple choice questions (with answers) about English.\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "289ff57fcd9d18a74e55e0f899e3d1f651fddfe0",
@@ -17689,6 +18906,7 @@
         "native_id": null,
         "subject": "doc_subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.english_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "Answer:"
@@ -17703,6 +18921,7 @@
         "subset": "geography"
       },
       "description": "以下是關於地理考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "3615095b6908e9222cfc256228b3db4e5f910493",
@@ -17735,6 +18954,7 @@
         "native_id": null,
         "subject": "doc_subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17749,6 +18969,7 @@
         "subset": "history"
       },
       "description": "以下是關於歷史考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "10945c083c03de5ab7faa69b5e7bbd5079682a2d",
@@ -17781,6 +19002,7 @@
         "native_id": null,
         "subject": "doc_subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17795,6 +19017,7 @@
         "subset": "physics"
       },
       "description": "以下是關於物理考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "6af08f7da27d3680b34d1f2f113bd3193d702d0e",
@@ -17827,6 +19050,7 @@
         "native_id": null,
         "subject": "doc_subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17841,6 +19065,7 @@
         "subset": "science"
       },
       "description": "以下是關於自然考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "ae1a7be761c13539c715eb5c14f7f6e3558e9ddc",
@@ -17873,6 +19098,7 @@
         "native_id": null,
         "subject": "doc_subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -17887,6 +19113,7 @@
         "subset": "social"
       },
       "description": "以下是關於社會考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
       "fewshot": {
         "ids": [
           "2aa5699b6db62c82280661ce61c806dc3251b315",
@@ -17919,6 +19146,7 @@
         "native_id": null,
         "subject": "doc_subject"
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
@@ -19151,6 +20379,7 @@
         "subset": "winogrande_xl"
       },
       "description": "",
+      "expand": null,
       "fewshot": {
         "ids": [
           "19875",
@@ -19171,6 +20400,7 @@
         "native_id": null,
         "subject": null
       },
+      "sample": null,
       "to_doc": "flock.eval.tasks.winogrande.winogrande_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": null

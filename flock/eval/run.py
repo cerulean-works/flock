@@ -364,7 +364,9 @@ class PreparedGenerative:
         add_bos (`bool`):
             Whether `contexts` start with BOS, as the model's `add_bos` said.
         requests (`MCRequests`):
-            The docs, one request per doc (its context and reference answer) and the task hash.
+            The docs, one request per reference answer (the doc's context and the reference) and the task hash.
+        prompts (`tuple[str, ...]`):
+            Each doc's context, few-shot examples included, in doc order.
         contexts (`tuple[list[int], ...]`):
             Each doc's context token ids, in doc order.
     """
@@ -374,6 +376,7 @@ class PreparedGenerative:
     tokenizer: Tokenizer
     add_bos: bool
     requests: MCRequests
+    prompts: tuple[str, ...]
     contexts: tuple[list[int], ...]
 
 
@@ -440,16 +443,22 @@ def prepare_task(model: ScoringModel, task: Task, limit: int | None = None) -> P
     docs, shots = task.load(limit)
     requests = task.requests(docs, shots)
     if isinstance(task, GenerativeTask):
-        # The reference answer isn't scored, so only the contexts are tokenized.
-        if any(len(doc.choices) != 1 for doc in docs):
-            raise ValueError(f"{task.name}: a generative doc has one choice, its reference answer")
+        # A doc's references aren't scored, so only its context is tokenized, once: the context
+        # of its first request, as its choices are consecutive requests.
+        prompts, first = [], 0
+        for doc in docs:
+            if len({choice.context for choice in doc.choices}) != 1:
+                raise ValueError(f"{task.name}: doc {doc.id}: references with different contexts")
+            prompts.append(requests.requests[first].context)
+            first += len(doc.choices)
         return PreparedGenerative(
             task=task,
             limit=limit,
             tokenizer=model.tokenizer,
             add_bos=model.add_bos,
             requests=requests,
-            contexts=tuple(model.encode_contexts([r.context for r in requests.requests])),
+            prompts=tuple(prompts),
+            contexts=tuple(model.encode_contexts(prompts)),
         )
     return PreparedMultipleChoice(
         task=task,
@@ -627,11 +636,11 @@ def _score_generative(
     # scored, so a run with `limit` draws what the full run draws for the same docs.
     contexts, seeds = [], []
     setting = [task.name, dataclasses.asdict(task.sampling)]
-    for doc, request, context in zip(
-        requests.docs, requests.requests, prepared.contexts, strict=True
+    for doc, prompt, context in zip(
+        requests.docs, prepared.prompts, prepared.contexts, strict=True
     ):
         for sample in range(task.samples):
-            key = json.dumps([*setting, doc.id, request.context, sample]).encode()
+            key = json.dumps([*setting, doc.id, prompt, sample]).encode()
             contexts.append(context)
             seeds.append(int.from_bytes(hashlib.sha256(key).digest()[:8]) >> 1)
 
@@ -639,28 +648,31 @@ def _score_generative(
     generations = model.generate(contexts, task.sampling, seeds)
     seconds = time.perf_counter() - start
 
-    samples, pass_at_1 = [], []
+    samples, per_doc = [], []
     for position, doc in enumerate(requests.docs):
-        reference = doc.choices[0].continuation
+        references = tuple(choice.continuation for choice in doc.choices)
         doc_samples = []
         for generation in generations[position * task.samples : (position + 1) * task.samples]:
-            answer = task.answer(generation.text)
-            doc_samples.append(Sample(generation, answer, answer == reference))
+            doc_samples.append(Sample(generation, task.grade(generation.text, references)))
         samples.append(doc_samples)
-        right = sum(sample.correct for sample in doc_samples)
-        pass_at_1.append(pass_at_k(task.samples, right, 1))
+        scores = [sample.grade.score for sample in doc_samples]
+        if task.primary_metric == "pass_at_1":
+            per_doc.append(pass_at_k(task.samples, scores.count(1), 1))
+        else:
+            per_doc.append(statistics.fmean(scores))
     # The standard error of the mean over docs: more samples per doc shrink its sampling part,
     # not the docs' real differences. Undefined for one doc.
     stderr = math.nan
-    if len(pass_at_1) > 1:
-        stderr = statistics.stdev(pass_at_1) / math.sqrt(len(pass_at_1))
+    if len(per_doc) > 1:
+        stderr = statistics.stdev(per_doc) / math.sqrt(len(per_doc))
 
     if predictions is not None:
         write_generation_predictions(
-            predictions, requests, samples, pass_at_1, task.dataset.private
+            predictions, task, requests, prepared.prompts, samples, per_doc
         )
 
-    metrics = {"pass_at_1": statistics.fmean(pass_at_1), "pass_at_1_stderr": stderr}
+    metric = task.primary_metric
+    metrics = {metric: statistics.fmean(per_doc), f"{metric}_stderr": stderr}
     # A doc's samples share its context, so the first one's cut is the doc's.
     cut = [generation.tokens_cut for generation in generations[:: task.samples]]
     return TaskResult(

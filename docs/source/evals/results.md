@@ -59,6 +59,8 @@ The `.tokens.parquet` files hold [per-token values](#per-token-values), for mult
 
 A perplexity task's hash covers its definition (name, dataset, domain and window) and every doc's id and text.
 
+A generative task's hash also covers its decoding settings and sample count, every doc's id, which keys each sample's draws, and, when a doc has several reference answers, how many each doc has, so the same answers split differently between docs hash differently.
+
 ### Suites
 
 `suites` holds the suites the run was given and every suite they hold, each after its members, and is empty for a run of tasks only. Each entry lists its members by name, and every member has its own entry in `tasks` or `suites`, so you can recompute the score: the mean of each member task's `metric` (its `primary_metric` when `metric` is `null`) and each member suite's `score`. A suite that only groups others has a `null` score. A suite's members can grow between versions of `flock eval`, so compare two suite scores only when their `suite_hash`es are equal. `suite_hash` is the sha256 of the JSON object `{"suite": <name>, "metric": <metric>, "scored": <bool>, "members": [[<name>, <hash>], ...]}`, written with Python's `json.dumps(..., sort_keys=True)`, where each member gives its `task_hash` or `suite_hash`. Equal suite hashes mean the same members, all the way down, scored the same requests, so a `limit` shows up too. This is a check of our own: OLMES and lm-evaluation-harness record no hash for a group of tasks.
@@ -136,11 +138,12 @@ A generative task's file has the same header. Each later line is one doc, with e
 | Field | Meaning |
 |---|---|
 | `id` | The doc's id in the dataset. |
-| `pass_at_1` | The doc's share of right samples, the value `results.json` averages. |
+| `pass_at_1` or `f1` | The doc's share of right samples, or its mean sample F1: the value `results.json` averages. |
 | `question` | The doc's own prompt after the examples, as decoded. |
-| `answer` | The doc's answer, as the task's grader reads the dataset's. |
+| `answer` | The doc's first reference answer, as the task reads the dataset's. |
+| `references` | Every reference answer, when the doc has more than one. |
 | `shots` | As for a multiple-choice task. |
-| `samples` | Each sample's `text` (cut before the first stop, without end-of-sequence tokens), the `answer` the grader reads from it, whether it is `correct`, its `num_tokens` (through the token that ended it) and whether it hit the task's token cap without stopping (`cap_hit`). |
+| `samples` | Each sample's `text` (cut before the first stop, without end-of-sequence tokens), the `answer` the grader reads from it, whether it is `correct` (or its `f1`, for a task scored by F1), its `num_tokens` (through the token that ended it) and whether it hit the task's token cap without stopping (`cap_hit`). |
 | `tokens_cut` | The tokens cut from the left of the prompt so that it and the token cap fit the model, 0 if it fit. |
 | `split` to `prompt_hash` | As for a multiple-choice task. |
 
