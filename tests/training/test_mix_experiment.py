@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import pickle
 from collections import Counter
 from dataclasses import replace
@@ -8,7 +10,9 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import lance
+import numpy as np
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 import torch
 
@@ -19,6 +23,8 @@ from flock.training.core.models.olmo2 import Olmo2
 from flock.training.core.optimizers import AdamWConfig
 from flock.training.core.trainer import TrainerConfig
 from flock.training.experiments.mix import (
+    LabelMask,
+    LabelRule,
     ManifestSource,
     MixConfig,
     MixManifest,
@@ -26,6 +32,7 @@ from flock.training.experiments.mix import (
     MixStream,
     MixStreamConfig,
     StreamTrainer,
+    drop_rows,
     open_mix,
     open_stream,
     streaming,
@@ -667,3 +674,264 @@ def test_stream_trainer_trains_every_planned_step(
     assert trainer.total_steps == 10  # One stream of 21 rows: ten batches of two.
     trainer.train()
     assert int(trainer.state.step.item()) == 10
+
+
+def test_a_manifest_without_masks_keeps_the_digest_it_had_before_masks() -> None:
+    manifest = MixManifest.pin(
+        (
+            ManifestSource(uri="a", version=3, rows=10, passes=2, tokens={"llama@1": 90}),
+            ManifestSource(uri="b", tag="clean", version=1, rows=5, tokens={"llama@1": 15}),
+        ),
+        counts="receipts",
+    )
+    # As computed by the code before label masks; 375's manifest of record depends on it.
+    assert manifest.digest == "c06354d39445c2e7be93dcb1111c73e1eae23700b7c81c321f385fc123f54b59"
+
+
+WORDS = "abcd"
+
+
+def labelled(tmp_path: Path) -> tuple[str, list[str], np.ndarray, list[str], np.ndarray]:
+    """A dataset of 30 letter rows with two deleted, its label table and its counts table.
+
+    Returns the dataset, the kept texts, their scores (one null, as NaN), topics and tokens.
+    """
+    texts = [f"{WORDS[row % 4]} {WORDS[row // 4 % 4]}" for row in range(32)]
+    uri = write(tmp_path / "data", [f"{t} {row}" for row, t in enumerate(texts)], rows_per_file=6)
+    # Deleted rows make ordinals differ from physical offsets in two fragments.
+    lance.dataset(uri).delete("text IN ('b a 1', 'c c 26')")
+    kept = lance.dataset(uri).to_table()["text"].to_pylist()
+    scores = np.linspace(0.0, 1.0, len(kept), dtype=np.float32)
+    topics = [["Health", "Science", "Games"][row % 3] for row in range(len(kept))]
+    tokens = np.arange(len(kept), dtype=np.int32) + 2
+
+    labels = tmp_path / "labels"
+    labels.mkdir()
+    files = {}
+    for part, low in enumerate(range(0, len(kept), 11)):
+        high = min(low + 11, len(kept))
+        name = f"{part:05d}.parquet"
+        score = pa.array(scores[low:high]).to_pylist()
+        if low == 0:
+            score[3] = None
+        pq.write_table(
+            pa.table(
+                {
+                    "row": np.arange(low, high, dtype=np.int64),
+                    "score": pa.array(score, pa.float32()),
+                    "topic": topics[low:high],
+                }
+            ),
+            labels / name,
+        )
+        files[name] = hashlib.sha256((labels / name).read_bytes()).hexdigest()
+    (labels / "receipt.json").write_text(
+        json.dumps({"copy": uri, "copy_version": 2, "files": files})
+    )
+
+    counts = tmp_path / "counts" / "fragments"
+    counts.mkdir(parents=True)
+    (counts.parent / "receipt.json").write_text(json.dumps({"local": uri, "local_version": 2}))
+    for part, low in enumerate(range(0, len(kept), 7)):
+        high = min(low + 7, len(kept))
+        rows = np.arange(low, high, dtype=np.int64)
+        pq.write_table(
+            pa.table({"row": rows, "llama": tokens[low:high]}), counts / f"{part:05d}.parquet"
+        )
+    scores = scores.astype(np.float64)
+    scores[3] = np.nan
+    return uri, kept, scores, topics, tokens
+
+
+def test_a_label_rule_keeps_exactly_the_rows_it_names(tmp_path: Path) -> None:
+    uri, texts, scores, topics, _ = labelled(tmp_path)
+    labels, exclude = str(tmp_path / "labels"), str(tmp_path / "score.npy")
+    rule = LabelRule(column="score", op=">=", value=0.5)
+    mask = LabelMask.resolve(uri, 2, labels, rule, exclude)
+
+    kept = scores >= 0.5  # NaN, the null score, fails.
+    assert not kept[3]
+    dropped = np.load(exclude)
+    assert dropped.dtype == np.int64
+    assert dropped.tolist() == np.flatnonzero(~kept).tolist()
+    assert (mask.rows, mask.kept) == (len(texts), int(kept.sum()))
+    assert LabelMask.model_validate_json((tmp_path / "score.json").read_text()) == mask
+    mask.check()
+
+    clone = drop_rows(uri, 2, dropped, str(tmp_path / "clone"), reason="test")
+    read = lance.dataset(str(tmp_path / "clone"), version=clone).to_table()["text"].to_pylist()
+    assert read == [text for text, keep in zip(texts, kept, strict=True) if keep]
+    assert lance.dataset(uri).version == 2  # The original is untouched.
+
+    topic = LabelRule(column="topic", values=("Games", "Health"))
+    LabelMask.resolve(uri, 2, labels, topic, str(tmp_path / "topic.npy"))
+    # A rule on the ordinal itself reads the column once.
+    LabelMask.resolve(uri, 2, labels, LabelRule(column="row", op="<", value=5), exclude)
+    assert np.load(exclude).tolist() == list(range(5, len(texts)))
+    named = [row for row, name in enumerate(topics) if name not in ("Games", "Health")]
+    assert np.load(tmp_path / "topic.npy").tolist() == named
+    # Integer labels beside a null keep their exact values.
+    table = pa.table({"code": pa.array([2**53, 2**53 + 1, None], pa.int64())})
+    # A kept value outside the column's type cannot break the rule, nor can an all-null column.
+    small = pa.table({"code": pa.array([1, 2, None], pa.int8())})
+    assert LabelRule(column="code", values=(300, 1)).keep(small).tolist() == [True, False, False]
+    nulls = pa.table({"code": pa.nulls(2)})
+    big = pa.table({"code": pa.array([2**53 + 1], pa.int64())})
+    assert LabelRule(column="code", op=">", value=0).keep(big).tolist() == [True]
+    assert LabelRule(column="code", values=(1,)).keep(nulls).tolist() == [False, False]
+    assert LabelRule(column="code", values=(2**53 + 1,)).keep(table).tolist() == [
+        False,
+        True,
+        False,
+    ]
+    # The null score fails `!=` too, though NaN differs from every number.
+    LabelMask.resolve(uri, 2, labels, LabelRule(column="score", op="!=", value=9), exclude)
+    assert np.load(exclude).tolist() == [3]
+    # Every row dropped empties whole fragments.
+    everything = LabelRule(column="score", op=">", value=2)
+    LabelMask.resolve(uri, 2, labels, everything, str(tmp_path / "none.npy"))
+    empty = drop_rows(uri, 2, np.load(tmp_path / "none.npy"), str(tmp_path / "empty"), "test")
+    assert lance.dataset(str(tmp_path / "empty"), version=empty).count_rows() == 0
+
+    with pytest.raises(ValueError, match="either op and value"):
+        LabelRule(column="score", op=">=")
+    with pytest.raises(ValueError, match="either op and value"):
+        LabelRule(column="score", op=">=", value=1, values=("a",))
+    with pytest.raises(ValueError, match="local"):
+        LabelMask.resolve("s3://bucket/data", 2, labels, rule, exclude)
+    with pytest.raises(ValueError, match="over"):
+        LabelMask.resolve(uri, 2, labels, rule, str(tmp_path / "labels" / "receipt.npy"))
+    # Version 1 holds other rows, so the receipt naming version 2 refuses it.
+    with pytest.raises(ValueError, match="at version 2"):
+        LabelMask.resolve(uri, 1, labels, rule, exclude)
+    for bad in (
+        np.array([4, 2]),
+        np.array([2, 1], dtype=np.uint32),
+        np.array([[1]]),
+        np.array([0.5]),
+    ):
+        with pytest.raises(ValueError, match="ascending"):
+            drop_rows(uri, 2, bad, str(tmp_path / "unsorted"), "test")
+    # Narrow ordinals work past their own range of fragment starts.
+    narrow = drop_rows(uri, 2, np.array([0, 1], dtype=np.uint8), str(tmp_path / "narrow"), "test")
+    assert lance.dataset(str(tmp_path / "narrow"), version=narrow).count_rows() == 28
+    with pytest.raises(ValueError, match="local path"):
+        drop_rows(uri, 2, dropped, "s3://bucket/clone", "test")
+    pq.write_table(pa.table({"row": [0]}), tmp_path / "labels" / "00000.parquet")
+    with pytest.raises(ValueError, match="differs from its receipt"):
+        LabelMask.resolve(uri, 2, labels, rule, exclude)
+
+
+def masked_mix(tmp_path: Path, rule: LabelRule, name: str, passes: int = 1) -> MixManifest:
+    uri = str(tmp_path / "data")
+    mask = LabelMask.resolve(uri, 2, str(tmp_path / "labels"), rule, str(tmp_path / f"{name}.npy"))
+    source = ManifestSource.masked(
+        mask,
+        dest=str(tmp_path / name),
+        counts=str(tmp_path / "counts"),
+        tokenizers={LLAMA: "llama", DEEPSEEK: "llama"},
+        passes=passes,
+    )
+    return MixManifest.pin((source,), counts="counts")
+
+
+def test_kept_targets_are_the_sum_over_kept_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, texts, scores, _, tokens = labelled(tmp_path)
+    manifest = masked_mix(tmp_path, LabelRule(column="score", op="<", value=0.4), "low", passes=2)
+
+    kept = scores < 0.4
+    (source,) = manifest.sources
+    assert source.rows == kept.sum()
+    # Two tokenizers may share one counts column.
+    assert source.tokens == dict.fromkeys((LLAMA, DEEPSEEK), int(tokens[kept].sum()))
+    assert manifest.targets[LLAMA] == 2 * int((tokens[kept] + 1).sum())
+
+    config = MixStreamConfig(sources=manifest.recipe, column="body")
+    mix = open_stream(config, manifest=manifest)
+    assert mix.manifest == manifest.digest
+    rows = [text for batch in rank_batches(mix, monkeypatch) for text in batch]
+    assert Counter(rows) == {text: 2 for text, keep in zip(texts, kept, strict=True) if keep}
+
+    with pytest.raises(ValueError, match="counts 29 rows, the mask's labels 30"):
+        bad = tmp_path / "short"
+        (bad / "fragments").mkdir(parents=True)
+        (bad / "receipt.json").write_bytes((tmp_path / "counts" / "receipt.json").read_bytes())
+        frames = sorted((tmp_path / "counts" / "fragments").glob("*.parquet"))
+        for path in frames[:-1]:
+            (bad / "fragments" / path.name).write_bytes(path.read_bytes())
+        last = pq.read_table(frames[-1])
+        pq.write_table(last.slice(0, last.num_rows - 1), bad / "fragments" / frames[-1].name)
+        assert source.mask is not None
+        ManifestSource.masked(source.mask, str(tmp_path / "x"), str(bad), {LLAMA: "llama"})
+
+
+def test_a_changed_mask_label_table_or_rule_is_refused(tmp_path: Path) -> None:
+    labelled(tmp_path)
+    manifest = masked_mix(tmp_path, LabelRule(column="score", op=">=", value=0.5), "high")
+    config = MixStreamConfig(sources=manifest.recipe)
+    open_stream(config, manifest=manifest)
+
+    # A rule edited in the manifest no longer matches the record beside the mask.
+    edited = manifest.model_dump(mode="json")
+    edited["sources"][0]["mask"]["rule"]["value"] = 0.6
+    with pytest.raises(ValueError, match="records another mask"):
+        open_stream(config, manifest=MixManifest.model_validate(edited))
+
+    exclude = tmp_path / "high.npy"
+    original = exclude.read_bytes()
+    np.save(exclude, np.load(exclude)[1:])
+    with pytest.raises(ValueError, match="high.npy changed"):
+        open_stream(config, manifest=manifest)
+    exclude.write_bytes(original)
+
+    # Another mask keeping as many rows passes every count, but did not build this clone.
+    other = LabelMask.resolve(
+        str(tmp_path / "data"),
+        2,
+        str(tmp_path / "labels"),
+        LabelRule(column="score", op="<", value=0.52),
+        str(tmp_path / "other.npy"),
+    )
+    assert other.kept == manifest.sources[0].rows
+    edited = manifest.model_dump(mode="json")
+    edited["sources"][0]["mask"] = other.model_dump(mode="json")
+    with pytest.raises(ValueError, match="not built by this mask"):
+        open_stream(config, manifest=MixManifest.model_validate(edited))
+
+    with pytest.raises(ValueError, match="counts .* at version 3"):
+        receipt = tmp_path / "counts" / "receipt.json"
+        receipt.write_text(json.dumps({"local": str(tmp_path / "data"), "local_version": 3}))
+        ManifestSource.masked(
+            other, str(tmp_path / "y"), str(tmp_path / "counts"), {LLAMA: "llama"}
+        )
+
+    receipt = tmp_path / "labels" / "receipt.json"
+    receipt.write_text(receipt.read_text() + " ")
+    with pytest.raises(ValueError, match="receipt.json changed"):
+        open_stream(config, manifest=manifest)
+
+
+def test_a_resume_under_another_rule_is_refused(
+    config: Olmo2Config,
+    tokenizer: TokenizersBackend,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    labelled(tmp_path)
+    mixes = []
+    for name, value in (("half", 0.5), ("third", 0.3)):
+        manifest = masked_mix(tmp_path, LabelRule(column="score", op=">=", value=value), name)
+        mixes.append(open_stream(MixStreamConfig(sources=manifest.recipe), manifest=manifest))
+    trainer = stream_trainer(mixes[0], config, tokenizer, tmp_path, workers=0)
+    manager = trainer.checkpoint_manager
+    assert manager is not None
+    manager.save_model(0, trainer.model, training_state=trainer.state_dict(), blocking=True)
+    saved = manager.load_checkpoint(trainer.output_dir / "checkpoint-0", trainer.model)
+    trainer.validate_state_dict(saved)
+
+    trainer.mix = mixes[1]
+    with pytest.raises(ValueError, match="manifest"):
+        trainer.validate_state_dict(saved)
