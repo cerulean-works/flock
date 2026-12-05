@@ -1,7 +1,8 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { change, projectPath, refused, flock } from '#lib/server/flock.ts';
 import type { Credits } from '#lib/home/credits.ts';
-import { creditsConfigured, creditsSummary } from '#lib/server/credits.ts';
+import { canopyConfigured } from '#lib/server/canopy.ts';
+import { creditsSummary } from '#lib/server/credits.ts';
 import { FEED, RUN_FILTERS, runStateKinds, type RunFilters } from '#lib/data/feed.svelte.ts';
 import type { Budget, FeedPage, Member, OrgInfo, ProjectInfo, RunFacets } from '#lib/types.ts';
 import { formText, monthOf, projectNameError } from '#lib/utils.ts';
@@ -69,8 +70,8 @@ export const load: PageServerLoad = async ({ params, url, depends, locals }) => 
 	};
 	const feeding = read<FeedPage>(`/api/v1/feed?${new URLSearchParams(query)}`);
 	const month = url.searchParams.get('month');
-	// The credit dashboard, when Flock is told where it is, stands in for Flock's own budget.
-	const walleted = creditsConfigured();
+	// Canopy's NCHC wallet, when Flock is told where Canopy is, stands in for Flock's own budget.
+	const walleted = canopyConfigured();
 	const budgeting = walleted
 		? Promise.resolve(null)
 		: read<Budget>(

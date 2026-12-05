@@ -10,37 +10,32 @@ export const variables = defineEnvVars({
 			'Flock as the wandb SDK on your machines reaches it, shown in setup instructions (default: FLOCK_API_URL).',
 		schema: (value) => value?.replace(/\/+$/, '') || undefined
 	},
-	FLOCK_SLURM_URL: {
+	FLOCK_CANOPY_URL: {
 		description:
-			'The Slurm queue dashboard (cerulean-works/slurm-dashboard), as this server reaches it: Home shows its GPU use. Unset, Home leaves it out.',
+			"Canopy (cerulean-works/canopy), as this server reaches it, e.g. on Dokploy's internal network: Home shows its cluster glance, and Home and the org's runs show its NCHC wallet in place of Flock's GPU budget. Unset, Home leaves the cluster out and they show Flock's budget.",
 		schema: (value) => value?.replace(/\/+$/, '') || undefined
 	},
-	FLOCK_SLURM_PUBLIC_URL: {
+	FLOCK_CANOPY_PUBLIC_URL: {
 		description:
-			'The Slurm dashboard as people open it, for Home to link to (default: FLOCK_SLURM_URL).',
+			'Canopy as people open it, for Home to link to its /slurm and /burn pages (default: FLOCK_CANOPY_URL).',
 		schema: (value) => value?.replace(/\/+$/, '') || undefined
 	},
-	FLOCK_SLURM_ACCESS_ID: {
+	FLOCK_CANOPY_ACCESS_ID: {
 		description:
-			'A Cloudflare Access service token id for the Slurm dashboard, when it sits behind Access.',
+			'A Cloudflare Access service token id for Canopy, when this server reaches it through Access.',
 		schema: (value) => value || undefined
 	},
-	FLOCK_SLURM_ACCESS_SECRET: {
-		description: 'The service token secret that goes with FLOCK_SLURM_ACCESS_ID.',
+	FLOCK_CANOPY_ACCESS_SECRET: {
+		description: 'The service token secret that goes with FLOCK_CANOPY_ACCESS_ID.',
 		schema: (value) => value || undefined
 	},
-	FLOCK_CREDITS_URL: {
+	FLOCK_CANOPY_BURN_PROJECT: {
 		description:
-			"The NCHC credit dashboard (cerulean-works/dashboard), as this server reaches it, e.g. on Dokploy's internal network: Home and the org's runs show its wallet in place of Flock's GPU budget. Unset, they show Flock's.",
-		schema: (value) => value?.replace(/\/+$/, '') || undefined
-	},
-	FLOCK_CREDITS_PROJECT: {
-		description:
-			"The iService workspace id the credit dashboard reads (default: the dashboard's own default).",
+			"The iService workspace id Canopy's Burn reads (default: Canopy's own default workspace, not its BURN_PROJECT; set it to the same id when the two must match).",
 		schema: (value) => value || undefined
 	},
-	FLOCK_CREDITS_TOKEN: {
-		description: "The credit dashboard's BURN_API_TOKEN, when it sets one.",
+	FLOCK_CANOPY_BURN_TOKEN: {
+		description: "Canopy's BURN_API_TOKEN, when it sets one.",
 		schema: (value) => value || undefined
 	}
 });

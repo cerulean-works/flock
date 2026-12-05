@@ -262,7 +262,7 @@
 					{:else if data.budget}
 						<BudgetTile budget={data.budget} index={next() + 1} />
 					{/if}
-					<!-- Always its cell: faded when no Slurm dashboard is connected, so the grid keeps its shape. -->
+					<!-- Always its cell: faded when no Canopy is connected, so the grid keeps its shape. -->
 					<ClusterTile cluster={data.cluster} down={data.clusterDown} index={next() + 1} />
 					{#each pinned.slice(0, 1) as pin (`${pin.project}/${pin.run}/${pin.metric}`)}
 						<PlotTile {pin} index={next() + 1} draw={arrive} />

@@ -2,8 +2,9 @@ import { fail, redirect } from '@sveltejs/kit';
 import { refreshUser } from '#lib/server/auth.ts';
 import { change, flock, refused } from '#lib/server/flock.ts';
 import { runsOf } from '#lib/home/runs.ts';
-import { creditsConfigured, creditsSummary } from '#lib/server/credits.ts';
-import { clusterGlance, slurmConfigured } from '#lib/server/slurm.ts';
+import { canopyConfigured } from '#lib/server/canopy.ts';
+import { creditsSummary } from '#lib/server/credits.ts';
+import { clusterGlance } from '#lib/server/slurm.ts';
 import { LIVE_STATES, type Budget, type FeedPage } from '#lib/types.ts';
 import { formText, monthOf } from '#lib/utils.ts';
 import { entityHref } from '#lib/workspace/url.ts';
@@ -40,8 +41,8 @@ export const load: PageServerLoad = async ({ parent, url }) => {
 	const feed = (q: Record<string, string>) =>
 		read<FeedPage>(`/api/v1/feed?${new URLSearchParams({ org, ...q })}`);
 	const now = Date.now() / 1000;
-	// The credit dashboard, when Flock is told where it is, stands in for Flock's own budget.
-	const walleted = creditsConfigured();
+	// Canopy's NCHC wallet, when Flock is told where Canopy is, stands in for Flock's own budget.
+	const walleted = canopyConfigured();
 	// Streamed: the page doesn't wait on another service; its tile fills in when it answers.
 	const credits = walleted ? creditsSummary(null, 10_000) : null;
 	const [mine, everyone, budget, cluster] = await Promise.all([
@@ -49,7 +50,7 @@ export const load: PageServerLoad = async ({ parent, url }) => {
 		// Everyone's, for the team's tile: what teammates have going and just finished.
 		feed({ kinds: RUN_KINDS, limit: '100' }),
 		walleted ? null : read<Budget>(`/api/v1/orgs/${encodeURIComponent(org)}/budget`),
-		// The Slurm dashboard, when Flock is told where it is.
+		// Canopy's Slurm glance, when Flock is told where Canopy is.
 		clusterGlance()
 	]);
 	return {
@@ -65,7 +66,7 @@ export const load: PageServerLoad = async ({ parent, url }) => {
 		credits,
 		cluster,
 		/** Configured but not answering: the ops line says so. */
-		clusterDown: !cluster && slurmConfigured(),
+		clusterDown: !cluster && canopyConfigured(),
 		thisMonth: monthOf(now),
 		/** Relative times are from the server's clock, so SSR and hydration agree. */
 		now

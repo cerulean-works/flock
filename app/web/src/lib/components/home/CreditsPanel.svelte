@@ -42,7 +42,7 @@
 	const monthHref = (m: string) => withParam(page.url, 'month', m === thisMonth ? null : m);
 </script>
 
-<!-- The NCHC wallet as one line in the header, as the credit dashboard reads it; the month's
+<!-- The NCHC wallet as one line in the header, as Canopy's Burn reads it; the month's
      spend by service opens beside it on request. Amber once a fifth of the grant is left. -->
 <Popover.Root bind:open>
 	<Popover.Trigger>
@@ -149,7 +149,7 @@
 			rel="noopener"
 			class="-mt-1 flex items-center gap-1 text-link hover:underline"
 		>
-			Open the credit dashboard <ArrowUpRightIcon class="size-3.5" />
+			Open in Canopy <ArrowUpRightIcon class="size-3.5" />
 		</a>
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	</Popover.Content>
