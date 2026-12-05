@@ -242,10 +242,9 @@ def drop_rows(
         elif dropped:
             # Ordinals count kept rows; a deletion takes physical offsets, the low 32 bits of
             # each kept row's address.
-            offsets = fragment.to_table(columns=[], with_row_address=True)["_rowaddr"]
-            offsets = offsets.to_numpy() & 0xFFFFFFFF
-            dead = np.delete(offsets, chosen) if keep else offsets[chosen]
-            updated.append(fragment.delete_rows(dead.tolist()))
+            addresses = fragment.to_table(columns=[], with_row_address=True)["_rowaddr"].to_numpy()
+            dead = np.delete(addresses, chosen) if keep else addresses[chosen]
+            updated.append(fragment.delete_rows((dead & 0xFFFFFFFF).tolist()))
     built = lance.LanceDataset.commit(
         dest, lance.LanceOperation.Delete(updated, emptied, reason), read_version=clone.version
     )
