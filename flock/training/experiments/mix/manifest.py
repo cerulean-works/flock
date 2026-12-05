@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 from pathlib import Path
 from typing import Annotated, Self
@@ -63,12 +64,16 @@ class ManifestSource(BaseModel):
             `ValueError`: If the mask changed since it was resolved, or the counts table counted another dataset or version or does not cover the mask's rows in order.
         """
         mask.check()
+        # Count and delete from the very bytes whose hash the deletion will record.
+        raw = Path(mask.exclude).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != mask.exclude_sha256:
+            raise ValueError(f"{mask.exclude} changed since the mask was resolved")
+        exclude = np.load(io.BytesIO(raw))
         stated = json.loads((Path(counts) / "receipt.json").read_text())
         if (stated["local"], stated["local_version"]) != (mask.dataset, mask.version):
             raise ValueError(
                 f"{counts} counts {stated['local']} at version {stated['local_version']}"
             )
-        exclude = np.load(mask.exclude)
         tokens, first = dict.fromkeys(tokenizers, 0), 0
         for path in sorted((Path(counts) / "fragments").glob("*.parquet")):
             table = pq.read_table(path, columns=["row", *tokenizers.values()])

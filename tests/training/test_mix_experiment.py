@@ -769,6 +769,11 @@ def test_a_label_rule_keeps_exactly_the_rows_it_names(tmp_path: Path) -> None:
     assert np.load(tmp_path / "topic.npy").tolist() == named
     # Integer labels beside a null keep their exact values.
     table = pa.table({"code": pa.array([2**53, 2**53 + 1, None], pa.int64())})
+    # A kept value outside the column's type cannot break the rule, nor can an all-null column.
+    small = pa.table({"code": pa.array([1, 2, None], pa.int8())})
+    assert LabelRule(column="code", values=(300, 1)).keep(small).tolist() == [True, False, False]
+    nulls = pa.table({"code": pa.nulls(2)})
+    assert LabelRule(column="code", values=(1,)).keep(nulls).tolist() == [False, False]
     assert LabelRule(column="code", values=(2**53 + 1,)).keep(table).tolist() == [
         False,
         True,
@@ -800,6 +805,11 @@ def test_a_label_rule_keeps_exactly_the_rows_it_names(tmp_path: Path) -> None:
     ):
         with pytest.raises(ValueError, match="ascending"):
             drop_rows(uri, 2, bad, str(tmp_path / "unsorted"), "test")
+    # Narrow ordinals work past their own range of fragment starts.
+    narrow = drop_rows(uri, 2, np.array([0, 1], dtype=np.uint8), str(tmp_path / "narrow"), "test")
+    assert lance.dataset(str(tmp_path / "narrow"), version=narrow).count_rows() == 28
+    with pytest.raises(ValueError, match="local path"):
+        drop_rows(uri, 2, dropped, "s3://bucket/clone", "test")
     pq.write_table(pa.table({"row": [0]}), tmp_path / "labels" / "00000.parquet")
     with pytest.raises(ValueError, match="differs from its receipt"):
         LabelMask.resolve(uri, 2, labels, rule, exclude)

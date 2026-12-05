@@ -54,11 +54,12 @@ class LabelRule(BaseModel):
         if self.op is not None and self.value is not None:
             values = labels.cast(pa.float64()).to_numpy(zero_copy_only=False)
             return present & self.COMPARISONS[self.op](values, self.value)
-        # The validator leaves `values` set when there is no comparison. Nulls take a kept value
-        # first, so integer labels stay integers rather than turning into FP64 around a NaN.
-        kept = list(self.values or ())
-        filled = labels.fill_null(kept[0]).to_numpy(zero_copy_only=False)
-        return present & np.isin(filled, kept)
+        # The validator leaves `values` set when there is no comparison. Only labels present are
+        # compared, so integer labels stay integers rather than turning into FP64 around a NaN.
+        passed = np.zeros(len(labels), dtype=bool)
+        found = np.flatnonzero(present)
+        passed[found] = np.isin(labels.take(found).to_numpy(), list(self.values or ()))
+        return passed
 
 
 def _sha256(path: Path) -> str:
@@ -204,6 +205,8 @@ def drop_rows(dataset: str, version: int, exclude: np.ndarray, dest: str, reason
     Raises:
         `ValueError`: If the ordinals are not a one-dimensional integer array, ascending, distinct and in range, or the clone does not hold the rows kept.
     """
+    if "://" in dataset or "://" in dest:
+        raise ValueError(f"drop_rows clones a local copy to a local path, not {dataset} to {dest}")
     original = lance.dataset(dataset, version=version)
     rows = original.count_rows()
     # Compared pairwise, not by `np.diff`, which wraps around on unsigned integers.
@@ -214,6 +217,8 @@ def drop_rows(dataset: str, version: int, exclude: np.ndarray, dest: str, reason
         or np.any(exclude[1:] <= exclude[:-1])
     ):
         raise ValueError(f"exclusions must be distinct integer ordinals in [0, {rows}), ascending")
+    # Narrow unsigned types would overflow below, where fragment starts are subtracted.
+    exclude = exclude.astype(np.int64)
     clone = original.shallow_clone(dest, original.version)
     updated, emptied, start = [], [], 0
     for fragment in clone.get_fragments():
