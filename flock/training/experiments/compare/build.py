@@ -8,7 +8,13 @@ import numpy as np
 
 from flock.training.experiments.compare.config import CompareConfig
 from flock.training.experiments.compare.plan import Plan
-from flock.training.experiments.mix import ManifestSource, MixManifest, MixStreamConfig, open_stream
+from flock.training.experiments.mix import (
+    ManifestSource,
+    MixManifest,
+    MixStreamConfig,
+    drop_rows,
+    open_stream,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -16,10 +22,10 @@ logger = logging.getLogger(__name__)
 def build(config: CompareConfig) -> None:
     """Give every planned arm a zero-copy source per cell and a manifest pinning them.
 
-    A cell's source is a Lance shallow clone of its dataset with every row the arm did not draw deleted: deletion files only, no row copied, so the clone reads the original's data files, which must stay while it exists. Kept rows keep their stored order. A cell whose clone already holds its drawn rows is kept, so an interrupted build resumes. Each arm's manifest lands at `arms/<size>/<arm>/manifest.json`, and the reader opened on it must give at least the size's updates.
+    A cell's source is the mix's `drop_rows` clone of its dataset keeping only the rows the arm drew: deletion files only, no row copied, so the clone reads the original's data files, which must stay while it exists. Kept rows keep their stored order, and the deletion records `compare <config digest>` as its reason. A cell whose clone already holds its drawn rows is kept, so an interrupted build resumes. Each arm's manifest lands at `arms/<size>/<arm>/manifest.json`, and the reader opened on it must give at least the size's updates.
 
     Raises:
-        `ValueError`: If the plan was drawn from another config, a drawn file changed, a clone does not hold its drawn rows or the source's column, or the reader gives fewer updates than planned.
+        `ValueError`: If the plan was drawn from another config, a drawn file changed, the draw is not ascending distinct ordinals of the source, a clone does not hold its drawn rows or the source's column, or the reader gives fewer updates than planned.
     """
     plan = Plan.load(config)
     workdir = Path(config.workdir)
@@ -37,33 +43,15 @@ def build(config: CompareConfig) -> None:
             if not done.exists():
                 if dest.exists():
                     shutil.rmtree(dest)
-                original = lance.dataset(source.uri, version=plan.versions[source_name])
-                clone = original.shallow_clone(str(dest), original.version)
-                updated, emptied, start = [], [], 0
-                for fragment in clone.get_fragments():
-                    count = fragment.count_rows()
-                    # Picks are sorted: this fragment's are one slice of them.
-                    low, high = np.searchsorted(picked, [start, start + count])
-                    chosen = picked[low:high] - start
-                    start += count
-                    if not len(chosen):
-                        emptied.append(fragment.fragment_id)
-                        continue
-                    # Ordinals count kept rows; a deletion takes physical offsets, the low 32
-                    # bits of each kept row's address.
-                    offsets = fragment.to_table(columns=[], with_row_address=True)["_rowaddr"]
-                    offsets = offsets.to_numpy() & 0xFFFFFFFF
-                    dead = np.delete(offsets, chosen)
-                    if len(dead):
-                        updated.append(fragment.delete_rows(dead.tolist()))
-                if start != original.count_rows():
-                    raise ValueError(f"{source.uri} changed while it was cloned")
-                lance.LanceDataset.commit(
+                version = drop_rows(
+                    source.uri,
+                    plan.versions[source_name],
+                    picked,
                     str(dest),
-                    lance.LanceOperation.Delete(updated, emptied, "compare"),
-                    read_version=clone.version,
+                    reason=f"compare {plan.config_sha256}",
+                    keep=True,
                 )
-                done.write_text(str(lance.dataset(str(dest)).version))
+                done.write_text(str(version))
             # Reopen the version verified against the draw, never a later one.
             built = lance.dataset(str(dest), version=int(done.read_text()))
             if built.count_rows() != cell.rows:

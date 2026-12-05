@@ -252,6 +252,8 @@ def test_build_clones_hold_exactly_the_drawn_rows_and_a_rebuild_keeps_them(tmp_p
             clone = lance.dataset(pinned.uri, version=pinned.version).to_table()["text"]
             assert clone.to_pylist() == [original[row] for row in picked]
             assert (pinned.rows, pinned.passes) == (cell.rows, cell.passes)
+            deletion = lance.dataset(pinned.uri).read_transaction(pinned.version)
+            assert deletion.operation.predicate == f"compare {planned.config_sha256}"
 
     # A drawn file replaced by other rows of the same length is refused.
     cell = planned.arm("base", "tiny").cells["en"]

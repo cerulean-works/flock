@@ -10,7 +10,7 @@ An experiment outside the shared training core. A comparison trains small proxie
 | Stage | What it does |
 | --- | --- |
 | `plan` | Draws every arm's rows from the counts tables, checks supply, writes `plan.json` and the drawn row ordinals. The plan pins each source's numeric version and each size's floors as they read then. |
-| `build` | Gives every arm a zero-copy source per dataset (a shallow clone with the undrawn rows deleted) and a manifest; checks the reader gives the planned updates. |
+| `build` | Gives every arm a zero-copy source per dataset (the mix's `drop_rows` clone keeping only the drawn rows, its deletion named `compare <config digest>`) and a manifest; checks the reader gives the planned updates. |
 | `submit` | Packs runs onto 8-GPU nodes and submits them with the config's `submit` command; refuses past `budget_h200h`. Add `--dry-run` to print only, `--retry RUN ...` to resubmit failed runs, `--arms ARM ...` to submit only those arms. One submit runs at a time per workdir. Run it from a shell with no virtual memory limit (`ulimit -v`): Slurm passes the submitter's limits on to the job. |
 | `watch` | Lists rising or nonfinite losses from each run's `loss.jsonl` (reported, never stopped). |
 | `score` | Runs the config's `score` command on every exported run not yet scored. |
