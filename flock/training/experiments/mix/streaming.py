@@ -13,6 +13,7 @@ import numpy as np
 from torch.utils.data import IterableDataset, get_worker_info
 
 from flock.hub import s3
+from flock.training.experiments.mix.manifest import MixManifest
 from flock.training.experiments.mix.recipe import MixSource
 
 logger = logging.getLogger(__name__)
@@ -79,11 +80,15 @@ class MixStream:
     Args:
         config (`MixStreamConfig`): Sources, passes, column and block size.
         sources (`list[StreamSource]`): Each source's fragments, in the config's order.
+        manifest (`str`, *optional*): Digest of the [`MixManifest`] the sources were checked against.
     """
 
-    def __init__(self, config: MixStreamConfig, sources: list[StreamSource]) -> None:
+    def __init__(
+        self, config: MixStreamConfig, sources: list[StreamSource], manifest: str | None = None
+    ) -> None:
         self.config = config
         self.sources = sources
+        self.manifest = manifest
 
     def __len__(self) -> int:
         return sum(source.passes * source.rows for source in self.sources)
@@ -379,14 +384,23 @@ class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
                 position += limit
 
 
-def open_stream(config: MixStreamConfig) -> MixStream:
+def open_stream(config: MixStreamConfig, manifest: MixManifest | None = None) -> MixStream:
     """Plan a streamed mix from its sources' manifests, with read-only `cerulean-labs` credentials for S3 storage.
 
     Each source's version (a tag included) is resolved to its number here, so every loader worker opens the fragments planned. Pass the result to [`StreamTrainer`].
 
     Args:
         config (`MixStreamConfig`): Sources, passes, column and block size.
+        manifest ([`MixManifest`], *optional*): Counted recipe the sources must match: the same sources in order (`manifest.recipe`), each resolving to its pinned version and kept rows.
+
+    Raises:
+        `ValueError`: If `manifest` is given and the sources differ from it, a tag now names another version, or a version holds other kept rows.
     """
+    if manifest is not None:
+        # Validating again refuses a manifest whose count mappings were changed after it was built.
+        manifest = MixManifest.model_validate(manifest.model_dump())
+        if config.sources != manifest.recipe:
+            raise ValueError("Mix sources differ from the manifest's recipe; use manifest.recipe")
     if any(s.dataset.uri.startswith(("s3://", "s3a://", "s3n://")) for s in config.sources):
         # Spawned workers inherit the native credential-process configuration.
         s3.get_process(org="cerulean-labs", read_only=True)
@@ -405,4 +419,15 @@ def open_stream(config: MixStreamConfig) -> MixStream:
                 fragment_rows=np.array([f.num_rows for f in fragments], dtype=np.int64),
             )
         )
-    return MixStream(config, sources)
+    if manifest is None:
+        return MixStream(config, sources)
+
+    # The counts hold only for the rows counted: a moved tag or rewritten version voids them.
+    for pinned, opened in zip(manifest.sources, sources, strict=True):
+        if (opened.version, opened.rows) != (pinned.version, pinned.rows):
+            raise ValueError(
+                f"{pinned.uri} at {pinned.tag or pinned.version} opens version {opened.version} "
+                f"with {opened.rows} kept rows, but the manifest pins version {pinned.version} "
+                f"with {pinned.rows}"
+            )
+    return MixStream(config, sources, manifest=manifest.digest)

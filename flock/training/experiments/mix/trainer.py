@@ -74,7 +74,15 @@ class StreamTrainer(Trainer):
             "stream_block_rows": self.mix.config.block_rows,
             "stream_fragment_lanes": self.mix.config.fragment_lanes,
             "stream_recipe": hashlib.sha256(json.dumps(recipe).encode()).hexdigest(),
+            "stream_manifest": self.mix.manifest,
         }
+
+    def _init_wandb_tracker(self) -> None:
+        """Start or rewind the tracker as `Trainer` does, and record the mix's manifest digest in its config."""
+        super()._init_wandb_tracker()
+        # Rank zero only: other ranks have no run.
+        if self.run is not None:
+            self.run.config.update({"mix_manifest": self.mix.manifest}, allow_val_change=True)
 
     def _get_training_dataloader(self, skip_batches: int = 0) -> DataLoader:
         """Build a loader whose workers each yield whole batches of their own stream."""
@@ -116,7 +124,7 @@ class StreamTrainer(Trainer):
         """Refuse a checkpoint whose stream settings differ, then validate the rest as `Trainer`.
 
         Raises:
-            `ValueError`: If the recipe, loader workers, block rows or lanes changed, or as `Trainer` does.
+            `ValueError`: If the recipe, its manifest, loader workers, block rows or lanes changed, or as `Trainer` does.
         """
         if isinstance(state, TrainerCheckpoint):
             saved = state.config
@@ -124,7 +132,7 @@ class StreamTrainer(Trainer):
             saved = state.get("config", {}) if state else {}
         if {key: saved.get(key) for key in self.stream_contract} != self.stream_contract:
             raise ValueError(
-                "Checkpoint's streamed recipe, loader workers, block rows or lanes changed"
+                "Checkpoint's streamed recipe, manifest, loader workers, block rows or lanes changed"
             )
 
         config = {key: value for key, value in saved.items() if key not in self.stream_contract}

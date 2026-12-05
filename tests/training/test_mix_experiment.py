@@ -19,7 +19,9 @@ from flock.training.core.models.olmo2 import Olmo2
 from flock.training.core.optimizers import AdamWConfig
 from flock.training.core.trainer import TrainerConfig
 from flock.training.experiments.mix import (
+    ManifestSource,
     MixConfig,
+    MixManifest,
     MixSource,
     MixStream,
     MixStreamConfig,
@@ -165,6 +167,92 @@ def two_source_stream(tmp_path: Path, block_rows: int = 8) -> MixStream:
             block_rows=block_rows,
         )
     )
+
+
+LLAMA, DEEPSEEK = "llama@1", "deepseek@1"
+
+
+def test_manifest_shares_come_exactly_from_counts_and_passes(tmp_path: Path) -> None:
+    manifest = MixManifest.pin(
+        (
+            ManifestSource(uri="a", version=3, rows=10, passes=2, tokens={LLAMA: 90, DEEPSEEK: 70}),
+            ManifestSource(
+                uri="b", tag="clean", version=1, rows=5, tokens={LLAMA: 15, DEEPSEEK: 25}
+            ),
+        ),
+        counts="receipts",
+    )
+    # A row of n tokens gives n + 1 targets, read `passes` times.
+    assert manifest.targets == {LLAMA: 2 * 100 + 20, DEEPSEEK: 2 * 80 + 30}
+    assert manifest.shares[LLAMA] == (200 / 220, 20 / 220)
+    for shares in manifest.shares.values():
+        assert sum(shares) == pytest.approx(1)
+    assert manifest.recipe == (
+        MixSource(dataset=DatasetConfig(uri="a", version=3), passes=2),
+        MixSource(dataset=DatasetConfig(uri="b", version="clean")),
+    )
+
+    path = tmp_path / "manifest.json"
+    path.write_text(manifest.model_dump_json(indent=1))
+    loaded = MixManifest.load(path)
+    assert loaded == manifest
+    assert loaded.digest == manifest.digest
+    edited = manifest.model_dump(mode="json")
+    # Key order does not change the digest; any value does.
+    assert MixManifest.model_validate(dict(reversed(edited.items()))).digest == manifest.digest
+    assert MixManifest.pin(manifest.sources, counts="other").digest != manifest.digest
+
+    edited["shares"][LLAMA] = [0.5, 0.5]
+    with pytest.raises(ValueError, match="differ from what its sources give"):
+        MixManifest.model_validate(edited)
+    with pytest.raises(ValueError, match="at least one source"):
+        MixManifest.pin((), counts="receipts")
+    with pytest.raises(ValueError, match="no targets"):
+        MixManifest.pin((ManifestSource(uri="a", version=1, rows=0, tokens={LLAMA: 0}),), "c")
+    for tokens in ({}, {LLAMA: -5}):
+        with pytest.raises(ValueError, match="tokens"):
+            ManifestSource(uri="a", version=1, rows=10, tokens=tokens)
+    with pytest.raises(ValueError, match="same tokenizers"):
+        MixManifest.pin(
+            (
+                ManifestSource(uri="a", version=1, rows=1, tokens={LLAMA: 1}),
+                ManifestSource(uri="b", version=1, rows=1, tokens={DEEPSEEK: 1}),
+            ),
+            counts="receipts",
+        )
+
+
+def test_a_manifest_refuses_a_moved_tag_changed_rows_or_another_recipe(tmp_path: Path) -> None:
+    uri = write(tmp_path / "text", [f"t{row}" for row in range(9)])
+    lance.dataset(uri).tags.create("clean", 1)
+
+    def pinned(rows: int = 9, passes: int = 1) -> MixManifest:
+        source = ManifestSource(
+            uri=uri, tag="clean", version=1, rows=rows, passes=passes, tokens={LLAMA: 9}
+        )
+        return MixManifest.pin((source,), counts="receipts")
+
+    manifest = pinned()
+    mix = open_stream(MixStreamConfig(sources=manifest.recipe), manifest=manifest)
+    assert len(mix) == 9
+    assert mix.manifest == manifest.digest
+    assert open_stream(MixStreamConfig(sources=manifest.recipe)).manifest is None
+
+    with pytest.raises(ValueError, match="manifest pins version 1 with 10"):
+        open_stream(MixStreamConfig(sources=pinned(rows=10).recipe), manifest=pinned(rows=10))
+    with pytest.raises(ValueError, match="differ from the manifest"):
+        open_stream(MixStreamConfig(sources=pinned(passes=2).recipe), manifest=manifest)
+
+    # A manifest whose counts were changed in place no longer matches its own totals.
+    stale = pinned()
+    stale.sources[0].tokens[LLAMA] = 1
+    with pytest.raises(ValueError, match="differ from what its sources give"):
+        open_stream(MixStreamConfig(sources=stale.recipe), manifest=stale)
+
+    lance.dataset(uri).delete("text = 't0'")
+    lance.dataset(uri).tags.update("clean", 2)
+    with pytest.raises(ValueError, match="opens version 2 with 8 kept rows"):
+        open_stream(MixStreamConfig(sources=manifest.recipe), manifest=manifest)
 
 
 def rank_batches(
@@ -553,6 +641,13 @@ def test_stream_trainer_resumes_mid_stream_and_keeps_its_loader_settings(
     trainer.mix = MixStream(replace(mix.config, fragment_lanes=2), mix.sources)
     with pytest.raises(ValueError, match="lanes"):
         load()
+    # The same rows under another manifest were counted as something else.
+    trainer.mix = MixStream(mix.config, mix.sources, manifest="another manifest")
+    with pytest.raises(ValueError, match="manifest"):
+        load()
+    trainer._init_wandb_tracker()
+    assert trainer.run is not None
+    assert trainer.run.config["mix_manifest"] == "another manifest"
     # A checkpoint from before lanes split the streams otherwise, so it is refused.
     state = trainer.state_dict()
     del state["config"]["stream_fragment_lanes"]
