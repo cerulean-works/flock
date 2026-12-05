@@ -54,8 +54,11 @@ class LabelRule(BaseModel):
         if self.op is not None and self.value is not None:
             values = labels.cast(pa.float64()).to_numpy(zero_copy_only=False)
             return present & self.COMPARISONS[self.op](values, self.value)
-        # The validator leaves `values` set when there is no comparison.
-        return present & np.isin(labels.to_numpy(zero_copy_only=False), list(self.values or ()))
+        # The validator leaves `values` set when there is no comparison. Nulls take a kept value
+        # first, so integer labels stay integers rather than turning into FP64 around a NaN.
+        kept = list(self.values or ())
+        filled = labels.fill_null(kept[0]).to_numpy(zero_copy_only=False)
+        return present & np.isin(filled, kept)
 
 
 def _sha256(path: Path) -> str:
@@ -98,10 +101,10 @@ class LabelMask(BaseModel):
     ) -> Self:
         """Apply `rule` to every row of a label table and write the ordinals it drops to `exclude`, with the record beside it.
 
-        A label table is a directory of Parquet files, read in name order, that hold the dataset's rows in order with each row's ordinal in `row`, and a `receipt.json` whose `files` maps each file name to its SHA-256. Each file is checked against the receipt as it is read. Label tables are local, so the dataset must be a local copy.
+        A label table is a directory of Parquet files, read in name order, that hold the dataset's rows in order with each row's ordinal in `row`, and a `receipt.json` naming the dataset and version it labels (`copy` and `copy_version`) and mapping each file name to its SHA-256 (`files`). Each file is checked against the receipt as it is read. Label tables are local, so the dataset must be a local copy.
 
         Raises:
-            `ValueError`: If the dataset is on object storage, a file differs from the receipt, the ordinals do not run from 0 in order, or the table and the dataset hold different numbers of rows.
+            `ValueError`: If the dataset is on object storage, the receipt labels another dataset or version, a file differs from the receipt, the ordinals do not run from 0 in order, or the table and the dataset hold different numbers of rows.
         """
         if "://" in dataset:
             raise ValueError(f"label tables are local: resolve against a local copy, not {dataset}")
@@ -109,7 +112,13 @@ class LabelMask(BaseModel):
             raise ValueError(f"an exclusion file is a .npy, not {exclude}")
         root = Path(labels)
         receipt = (root / "receipt.json").read_bytes()
-        files = json.loads(receipt)["files"]
+        stated = json.loads(receipt)
+        # Row counts alone cannot tell two versions apart, so the receipt must name this one.
+        if (stated["copy"], stated["copy_version"]) != (dataset, version):
+            raise ValueError(
+                f"{labels} labels {stated['copy']} at version {stated['copy_version']}"
+            )
+        files = stated["files"]
         names = sorted(path.name for path in root.glob("*.parquet"))
         if names != sorted(files):
             raise ValueError(f"{labels} holds other Parquet files than its receipt lists")
@@ -149,11 +158,14 @@ class LabelMask(BaseModel):
         out.with_suffix(".json").write_text(mask.model_dump_json(indent=1) + "\n")
         return mask
 
-    def check(self) -> None:
-        """Refuse a mask whose record, label table or exclusion file changed since it was resolved.
+    def check(self, clone: lance.LanceDataset | None = None) -> None:
+        """Refuse a mask whose record, label table or exclusion file changed since it was resolved, or a clone it did not build.
+
+        Args:
+            clone (`lance.LanceDataset`, *optional*): A source said to hold the rows this mask keeps, opened at its pinned version.
 
         Raises:
-            `ValueError`: If the record beside the exclusion file differs from this one, or the label receipt or exclusion file has another SHA-256.
+            `ValueError`: If the record beside the exclusion file differs from this one, the label receipt or exclusion file has another SHA-256, or `clone` is not this mask's deletion over a clone of its dataset.
         """
         record = Path(self.exclude).with_suffix(".json")
         if type(self).model_validate_json(record.read_text()) != self:
@@ -162,9 +174,22 @@ class LabelMask(BaseModel):
             raise ValueError(f"{self.labels} changed since the mask was resolved")
         if _sha256(Path(self.exclude)) != self.exclude_sha256:
             raise ValueError(f"{self.exclude} changed since the mask was resolved")
+        if clone is None:
+            return
+        # The pinned version must be the deletion `drop_rows` made for this mask, over a clone of
+        # the masked dataset: another mask keeping as many rows would pass every count.
+        deletion = clone.read_transaction(clone.version)
+        base = clone.read_transaction(deletion.read_version) if deletion is not None else None
+        built = (
+            getattr(deletion and deletion.operation, "predicate", None),
+            getattr(base and base.operation, "ref_path", None),
+            getattr(base and base.operation, "ref_version", None),
+        )
+        if built != (f"label mask {self.exclude_sha256}", self.dataset, self.version):
+            raise ValueError(f"{clone.uri} at version {clone.version} was not built by this mask")
 
 
-def drop_rows(dataset: str, version: int, exclude: np.ndarray, dest: str) -> int:
+def drop_rows(dataset: str, version: int, exclude: np.ndarray, dest: str, reason: str) -> int:
     """Clone a local Lance dataset at `version` to `dest` without the rows `exclude` lists, and return the clone's version.
 
     The clone is shallow, with deletion files only: no row is copied, kept rows keep their stored order, and the clone reads the original's data files, which must stay while it exists.
@@ -174,14 +199,21 @@ def drop_rows(dataset: str, version: int, exclude: np.ndarray, dest: str) -> int
         version (`int`): Its version whose kept rows the ordinals count.
         exclude (`np.ndarray`): Ascending, distinct row ordinals to drop.
         dest (`str`): New local path of the clone.
+        reason (`str`): Recorded as the deletion's predicate, such as `label mask <SHA-256>`.
 
     Raises:
-        `ValueError`: If an ordinal is out of range or out of order, or the clone does not hold the rows kept.
+        `ValueError`: If the ordinals are not a one-dimensional integer array, ascending, distinct and in range, or the clone does not hold the rows kept.
     """
     original = lance.dataset(dataset, version=version)
     rows = original.count_rows()
-    if len(exclude) and (exclude[0] < 0 or exclude[-1] >= rows or np.any(np.diff(exclude) <= 0)):
-        raise ValueError(f"exclusions must be distinct ordinals in [0, {rows}), ascending")
+    # Compared pairwise, not by `np.diff`, which wraps around on unsigned integers.
+    if (
+        exclude.ndim != 1
+        or not np.issubdtype(exclude.dtype, np.integer)
+        or (len(exclude) and (exclude[0] < 0 or exclude[-1] >= rows))
+        or np.any(exclude[1:] <= exclude[:-1])
+    ):
+        raise ValueError(f"exclusions must be distinct integer ordinals in [0, {rows}), ascending")
     clone = original.shallow_clone(dest, original.version)
     updated, emptied, start = [], [], 0
     for fragment in clone.get_fragments():
@@ -199,7 +231,7 @@ def drop_rows(dataset: str, version: int, exclude: np.ndarray, dest: str) -> int
             dead = offsets.to_numpy()[chosen] & 0xFFFFFFFF
             updated.append(fragment.delete_rows(dead.tolist()))
     built = lance.LanceDataset.commit(
-        dest, lance.LanceOperation.Delete(updated, emptied, "drop_rows"), read_version=clone.version
+        dest, lance.LanceOperation.Delete(updated, emptied, reason), read_version=clone.version
     )
     if built.count_rows() != rows - len(exclude):
         raise ValueError(f"{dest} holds {built.count_rows():,} rows, not {rows - len(exclude):,}")

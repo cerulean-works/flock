@@ -49,7 +49,7 @@ class ManifestSource(BaseModel):
     ) -> Self:
         """Clone the mask's dataset to `dest` without the rows it drops, and pin the clone with the rows and tokens it keeps.
 
-        The tokens are summed over the kept rows of a counts table: Parquet files under `fragments/`, in row order, with each row's ordinal in `row` and its tokens (no special tokens) in one column per tokenizer.
+        The tokens are summed over the kept rows of a counts table: Parquet files under `fragments/`, in row order, with each row's ordinal in `row` and its tokens (no special tokens) in one column per tokenizer, and a `receipt.json` naming the dataset and version counted (`local` and `local_version`).
 
         Args:
             mask ([`LabelMask`]): A resolved label rule.
@@ -60,9 +60,14 @@ class ManifestSource(BaseModel):
             column (`str`, *optional*, defaults to `"text"`): The dataset's text column.
 
         Raises:
-            `ValueError`: If the mask changed since it was resolved, or the counts table does not cover the mask's rows in order.
+            `ValueError`: If the mask changed since it was resolved, or the counts table counted another dataset or version or does not cover the mask's rows in order.
         """
         mask.check()
+        stated = json.loads((Path(counts) / "receipt.json").read_text())
+        if (stated["local"], stated["local_version"]) != (mask.dataset, mask.version):
+            raise ValueError(
+                f"{counts} counts {stated['local']} at version {stated['local_version']}"
+            )
         exclude = np.load(mask.exclude)
         tokens, first = dict.fromkeys(tokenizers, 0), 0
         for path in sorted((Path(counts) / "fragments").glob("*.parquet")):
@@ -79,7 +84,9 @@ class ManifestSource(BaseModel):
             first += len(rows)
         if first != mask.rows:
             raise ValueError(f"{counts} counts {first:,} rows, the mask's labels {mask.rows:,}")
-        version = drop_rows(mask.dataset, mask.version, exclude, dest)
+        version = drop_rows(
+            mask.dataset, mask.version, exclude, dest, reason=f"label mask {mask.exclude_sha256}"
+        )
         return cls(
             uri=dest,
             version=version,

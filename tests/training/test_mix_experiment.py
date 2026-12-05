@@ -725,10 +725,13 @@ def labelled(tmp_path: Path) -> tuple[str, list[str], np.ndarray, list[str], np.
             labels / name,
         )
         files[name] = hashlib.sha256((labels / name).read_bytes()).hexdigest()
-    (labels / "receipt.json").write_text(json.dumps({"files": files}))
+    (labels / "receipt.json").write_text(
+        json.dumps({"copy": uri, "copy_version": 2, "files": files})
+    )
 
     counts = tmp_path / "counts" / "fragments"
     counts.mkdir(parents=True)
+    (counts.parent / "receipt.json").write_text(json.dumps({"local": uri, "local_version": 2}))
     for part, low in enumerate(range(0, len(kept), 7)):
         high = min(low + 7, len(kept))
         rows = np.arange(low, high, dtype=np.int64)
@@ -755,7 +758,7 @@ def test_a_label_rule_keeps_exactly_the_rows_it_names(tmp_path: Path) -> None:
     assert LabelMask.model_validate_json((tmp_path / "score.json").read_text()) == mask
     mask.check()
 
-    clone = drop_rows(uri, 2, dropped, str(tmp_path / "clone"))
+    clone = drop_rows(uri, 2, dropped, str(tmp_path / "clone"), reason="test")
     read = lance.dataset(str(tmp_path / "clone"), version=clone).to_table()["text"].to_pylist()
     assert read == [text for text, keep in zip(texts, kept, strict=True) if keep]
     assert lance.dataset(uri).version == 2  # The original is untouched.
@@ -764,13 +767,20 @@ def test_a_label_rule_keeps_exactly_the_rows_it_names(tmp_path: Path) -> None:
     LabelMask.resolve(uri, 2, labels, topic, str(tmp_path / "topic.npy"))
     named = [row for row, name in enumerate(topics) if name not in ("Games", "Health")]
     assert np.load(tmp_path / "topic.npy").tolist() == named
+    # Integer labels beside a null keep their exact values.
+    table = pa.table({"code": pa.array([2**53, 2**53 + 1, None], pa.int64())})
+    assert LabelRule(column="code", values=(2**53 + 1,)).keep(table).tolist() == [
+        False,
+        True,
+        False,
+    ]
     # The null score fails `!=` too, though NaN differs from every number.
     LabelMask.resolve(uri, 2, labels, LabelRule(column="score", op="!=", value=9), exclude)
     assert np.load(exclude).tolist() == [3]
     # Every row dropped empties whole fragments.
     everything = LabelRule(column="score", op=">", value=2)
     LabelMask.resolve(uri, 2, labels, everything, str(tmp_path / "none.npy"))
-    empty = drop_rows(uri, 2, np.load(tmp_path / "none.npy"), str(tmp_path / "empty"))
+    empty = drop_rows(uri, 2, np.load(tmp_path / "none.npy"), str(tmp_path / "empty"), "test")
     assert lance.dataset(str(tmp_path / "empty"), version=empty).count_rows() == 0
 
     with pytest.raises(ValueError, match="either op and value"):
@@ -779,10 +789,17 @@ def test_a_label_rule_keeps_exactly_the_rows_it_names(tmp_path: Path) -> None:
         LabelRule(column="score", op=">=", value=1, values=("a",))
     with pytest.raises(ValueError, match="local"):
         LabelMask.resolve("s3://bucket/data", 2, labels, rule, exclude)
-    with pytest.raises(ValueError, match="labels 30 rows, .* holds 32"):
+    # Version 1 holds other rows, so the receipt naming version 2 refuses it.
+    with pytest.raises(ValueError, match="at version 2"):
         LabelMask.resolve(uri, 1, labels, rule, exclude)
-    with pytest.raises(ValueError, match="ascending"):
-        drop_rows(uri, 2, np.array([4, 2]), str(tmp_path / "unsorted"))
+    for bad in (
+        np.array([4, 2]),
+        np.array([2, 1], dtype=np.uint32),
+        np.array([[1]]),
+        np.array([0.5]),
+    ):
+        with pytest.raises(ValueError, match="ascending"):
+            drop_rows(uri, 2, bad, str(tmp_path / "unsorted"), "test")
     pq.write_table(pa.table({"row": [0]}), tmp_path / "labels" / "00000.parquet")
     with pytest.raises(ValueError, match="differs from its receipt"):
         LabelMask.resolve(uri, 2, labels, rule, exclude)
@@ -822,6 +839,7 @@ def test_kept_targets_are_the_sum_over_kept_rows(
     with pytest.raises(ValueError, match="counts 29 rows, the mask's labels 30"):
         bad = tmp_path / "short"
         (bad / "fragments").mkdir(parents=True)
+        (bad / "receipt.json").write_bytes((tmp_path / "counts" / "receipt.json").read_bytes())
         frames = sorted((tmp_path / "counts" / "fragments").glob("*.parquet"))
         for path in frames[:-1]:
             (bad / "fragments" / path.name).write_bytes(path.read_bytes())
@@ -849,6 +867,27 @@ def test_a_changed_mask_label_table_or_rule_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="high.npy changed"):
         open_stream(config, manifest=manifest)
     exclude.write_bytes(original)
+
+    # Another mask keeping as many rows passes every count, but did not build this clone.
+    other = LabelMask.resolve(
+        str(tmp_path / "data"),
+        2,
+        str(tmp_path / "labels"),
+        LabelRule(column="score", op="<", value=0.52),
+        str(tmp_path / "other.npy"),
+    )
+    assert other.kept == manifest.sources[0].rows
+    edited = manifest.model_dump(mode="json")
+    edited["sources"][0]["mask"] = other.model_dump(mode="json")
+    with pytest.raises(ValueError, match="not built by this mask"):
+        open_stream(config, manifest=MixManifest.model_validate(edited))
+
+    with pytest.raises(ValueError, match="counts .* at version 3"):
+        receipt = tmp_path / "counts" / "receipt.json"
+        receipt.write_text(json.dumps({"local": str(tmp_path / "data"), "local_version": 3}))
+        ManifestSource.masked(
+            other, str(tmp_path / "y"), str(tmp_path / "counts"), {LLAMA: "llama"}
+        )
 
     receipt = tmp_path / "labels" / "receipt.json"
     receipt.write_text(receipt.read_text() + " ")

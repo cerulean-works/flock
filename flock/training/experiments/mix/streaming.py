@@ -401,9 +401,6 @@ def open_stream(config: MixStreamConfig, manifest: MixManifest | None = None) ->
         manifest = MixManifest.model_validate(manifest.model_dump())
         if config.sources != manifest.recipe:
             raise ValueError("Mix sources differ from the manifest's recipe; use manifest.recipe")
-        for pinned in manifest.sources:
-            if pinned.mask is not None:
-                pinned.mask.check()
     if any(s.dataset.uri.startswith(("s3://", "s3a://", "s3n://")) for s in config.sources):
         # Spawned workers inherit the native credential-process configuration.
         s3.get_process(org="cerulean-labs", read_only=True)
@@ -433,4 +430,6 @@ def open_stream(config: MixStreamConfig, manifest: MixManifest | None = None) ->
                 f"with {opened.rows} kept rows, but the manifest pins version {pinned.version} "
                 f"with {pinned.rows}"
             )
+        if pinned.mask is not None:
+            pinned.mask.check(lance.dataset(opened.uri, version=opened.version))
     return MixStream(config, sources, manifest=manifest.digest)
