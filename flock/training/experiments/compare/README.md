@@ -1,0 +1,57 @@
+# Data comparisons: one config in, a ranked row per arm out
+
+An experiment outside the shared training core. A comparison trains small proxies on several data mixes ("arms") under one fixed bench and judges each against a base arm. Everything that varies between comparisons is in one JSON config: no new Python per comparison.
+
+## How to run a comparison
+
+1. **Write a config** (`CompareConfig`). It names the sources (local Lance datasets with a counts table of tokens per row), the arms (each source's trained share and its passes), the sizes (shape, updates, GPUs, seeds, floors) and the base arm. Fields left out take the bench of record: Ak's 400M Llama 3.2 settings at 20 tokens per parameter (Muon and AdamW at 3e-3, betas 0.9 and 0.99, WSD 1/79/20, 4,096-token rows, three seeds that change only the initialization). A departure from the bench is a field in the file, so it is named where it is read.
+2. **Run the stages**, each `python -m flock.training.experiments.compare <stage> config.json`:
+
+| Stage | What it does |
+| --- | --- |
+| `plan` | Draws every arm's rows from the counts tables, checks supply, writes `plan.json` and the drawn row ordinals. The plan pins each source's numeric version and each size's floors as they read then. |
+| `build` | Gives every arm a zero-copy source per dataset (a shallow clone with the undrawn rows deleted) and a manifest; checks the reader gives the planned updates. |
+| `submit` | Packs runs onto 8-GPU nodes and submits them with the config's `submit` command; refuses past `budget_h200h`. Add `--dry-run` to print only, `--retry RUN ...` to resubmit failed runs, `--arms ARM ...` to submit only those arms. One submit runs at a time per workdir. Run it from a shell with no virtual memory limit (`ulimit -v`): Slurm passes the submitter's limits on to the job. |
+| `watch` | Lists rising or nonfinite losses from each run's `loss.jsonl` (reported, never stopped). |
+| `score` | Runs the config's `score` command on every exported run not yet scored. |
+| `readout` | Appends one row per arm and size to the results table, with its verdicts against the base. |
+
+3. **Read the table:** `python -m flock.training.experiments.compare table results.jsonl tw_text --size 400m` ranks every row ever recorded, from any comparison, on one metric. `fit results.jsonl 200m <targets> tw_text --minimum N` fits Olmix's log-linear mixing law to every row at one size and length, and refuses with fewer than `N` points.
+
+Every stage reads and writes the config's `workdir`. `plan.json` records the config's digest (what decides rows, runs and verdicts; the budget and commands are left out), and every later stage refuses a config whose digest differs: a changed comparison is a new workdir.
+
+## Arms
+
+```json
+"arms": {
+  "fit-b": {"shares": {"dolmino": 0.1225, "dclm": 0.1244, "ultrafw": 0.2466, "fwedu": 0.2343, "zhweb": 0.2579, "synth": 0.0143}},
+  "fit-b-rep4": {
+    "shares": {"dolmino": 0.1225, "dclm": 0.1244, "ultrafw": 0.2466, "fwedu": 0.2343, "zhweb": 0.2579, "synth": 0.0143},
+    "passes": {"zhweb": 4, "synth": 4}
+  }
+}
+```
+
+- **A share** is a source's part of the trained targets (Llama 3.2 tokens with BOS and EOS, each row cut at the context). An arm with share `s` and `p` passes of a source draws `s / p` of the targets as unique rows and reads each `p` times: `fit-b-rep4` above sees a quarter of `fit-b`'s Chinese web four times.
+- **A source swap** is two arms whose shares differ only in the swapped sources.
+- **A swarm** is a `sample` block: `count` arms with shares drawn from a Dirichlet distribution around `center` (as the 343 swarm, after Olmix).
+- **A ladder** is several entries in `sizes`: every arm runs at every size. A size without a `floors` file reads "no floor measured".
+- **Row filters:** a source's `exclude` lists row ordinals no arm draws (rows flagged for a phone number or email, or by a stored label).
+
+Rows are drawn by one seeded number per row and source: every arm takes the shortest prefix of that order holding its targets, so arms that share a source share rows, and a smaller draw is inside a larger one.
+
+## Results table
+
+One JSON line per arm, size and seed set: comparison, arm, size, seeds, config digest, recipe (rows, passes and the drawn file's digest per source), shares as drawn, targets drawn, the flock commits that trained and scored, the evaluator's settings and each metric's document hash (every run of a comparison must share them), scores (mean, SD and each seed) per metric, the base and each metric's difference, floors and verdict, the floors file, planned H200-h, and per run its results file with its SHA-256 and the tokens it trained. A difference is the base's bits per byte minus the arm's: positive is better. The verdict is the beat rule, `2 x SD x sqrt(1/kA + 1/kB)` with the size's pooled SD; where the two groups' own SDs differ more than sixfold, the verdict with the larger SD is stated beside.
+
+## What it relies on
+
+- **The reader of `experiments.mix`:** `open_stream` with a manifest and `StreamTrainer`. Each run's batch is rows per rank, packed with FA3, so `plan` sets each arm's rows per update to give the size's updates; tokens per update then vary by step around the size's `tokens_per_update`.
+- **Counts tables** in the layout of the clean forks' counts: Parquet files under `fragments/`, in row order, with `row` (the ordinal among kept rows) and a token column per tokenizer.
+- **Exports** for scoring in the layout `runs/<run>/export-<update>/` with `experiment.json` naming the weights' SHA-256; the `score` command must leave `runs/eval/<run>/results.json`.
+
+## Known limits
+
+- **Rows over the context are cut,** as the core Trainer cuts them; the cut tail is not trained and not counted.
+- **The reader's limits hold:** rows near a pass end and sources stored in long runs of one kind (see `experiments/mix/README.md`). An arm's sources are subsets of whole forks, so a source stored subset by subset reaches each arm in the same stretches.
+- **Budget** counts planned H200-h per submitted job, not measured hours.
