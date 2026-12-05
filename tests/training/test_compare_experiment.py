@@ -142,6 +142,12 @@ def test_config_refuses_runs_it_could_not_launch_or_tell_apart(tmp_path: Path) -
         make_config(tmp_path, bench={"warmup": 0.01})
     with pytest.raises(ValidationError, match="must set exactly"):
         make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": {"hidden_size": 8}}})
+    with pytest.raises(ValidationError, match="even head width"):
+        model = size.model | {"hidden_size": 12, "num_attention_heads": 4, "num_key_value_heads": 2}
+        make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": model}})
+    with pytest.raises(ValidationError, match="must be positive"):
+        model = size.model | {"num_hidden_layers": 0}
+        make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": model}})
     with pytest.raises(ValidationError, match="heads must divide"):
         model = size.model | {"hidden_size": 65}
         make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": model}})

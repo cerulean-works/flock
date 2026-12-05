@@ -71,9 +71,13 @@ class SizeConfig(_Frozen):
         }
         if set(self.model) != shape:
             raise ValueError(f"model must set exactly {sorted(shape)}")
+        if min(self.model.values()) < 1:
+            raise ValueError(f"model dimensions must be positive: {self.model}")
         heads, groups = self.model["num_attention_heads"], self.model["num_key_value_heads"]
         if self.model["hidden_size"] % heads or heads % groups:
             raise ValueError("heads must divide hidden_size and KV heads must divide heads")
+        if self.model["hidden_size"] // heads % 2:
+            raise ValueError("RoPE needs an even head width (hidden_size / heads)")
         if len(set(self.seeds)) != len(self.seeds):
             raise ValueError(f"seeds repeat: {self.seeds}")
         return self
@@ -215,6 +219,9 @@ class CompareConfig(_Frozen):
         arms = self.all_arms
         if not arms:
             raise ValueError("a comparison needs at least one arm")
+        # Each source's clone sits beside its arm's manifest.
+        if "manifest.json" in self.sources:
+            raise ValueError("manifest.json is the arm manifest's name, not a source's")
         for name, arm in arms.items():
             if unknown := set(arm.shares) - set(self.sources):
                 raise ValueError(f"arm {name} names unknown sources {sorted(unknown)}")

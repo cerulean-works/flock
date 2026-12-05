@@ -142,6 +142,15 @@ def export(checkpoint: Path, run_dir: Path, tokenizer: str) -> Path:
         "tie_word_embeddings",
     ):
         fields[key] = trained[key]
+    # RoPE as trained, not as the tokenizer's repository has it: the scaling changes the logits.
+    fields["rope_scaling"] = {
+        "rope_type": "llama3",
+        "factor": trained["rope_scaling_factor"],
+        "low_freq_factor": trained["rope_low_freq_factor"],
+        "high_freq_factor": trained["rope_high_freq_factor"],
+        "original_max_position_embeddings": trained["rope_original_max_position_embeddings"],
+    }
+    fields.pop("rope_parameters", None)
     fields["head_dim"] = trained["hidden_size"] // trained["num_attention_heads"]
     fields["torch_dtype"] = "float32"
     hf_config = LlamaConfig(**{k: v for k, v in fields.items() if k != "architectures"})
