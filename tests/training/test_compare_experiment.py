@@ -14,11 +14,19 @@ import torch
 from pydantic import ValidationError
 from transformers import LlamaForCausalLM
 
+from flock.eval.model import folder_digest
 from flock.hub.models.files import write_model
 from flock.training.core.models import LLAMA32_1B_CONFIG, Llama32
 from flock.training.experiments.compare import CompareConfig, plan, train
 from flock.training.experiments.compare.build import build
 from flock.training.experiments.compare.jobs import submit, watch
+from flock.training.experiments.compare.readout import (
+    INSTRUMENT,
+    fit,
+    ranked,
+    readout,
+    score_of,
+)
 from flock.training.experiments.mix import MixManifest
 
 
@@ -244,6 +252,9 @@ def test_build_clones_hold_exactly_the_drawn_rows_and_a_rebuild_keeps_them(tmp_p
             clone = lance.dataset(pinned.uri, version=pinned.version).to_table()["text"]
             assert clone.to_pylist() == [original[row] for row in picked]
             assert (pinned.rows, pinned.passes) == (cell.rows, cell.passes)
+            deletion = lance.dataset(pinned.uri).read_transaction(pinned.version)
+            reason = getattr(deletion and deletion.operation, "predicate", None)
+            assert reason == f"compare {planned.config_sha256}"
 
     # A drawn file replaced by other rows of the same length is refused.
     cell = planned.arm("base", "tiny").cells["en"]
@@ -339,6 +350,145 @@ def test_watch_reports_a_rise_past_the_limit_and_a_nonfinite_loss(tmp_path: Path
     assert next(t for t in trips if t["run"] == broken)["kind"] == "nonfinite"
     first = next(t for t in trips if t["run"] == rising)
     assert first["kind"] == "rising" and first["update"] == 2570
+
+
+def fake_scores(
+    config: CompareConfig, values: dict[str, dict[str, list[float]]], local: tuple[str, ...] = ()
+) -> None:
+    """Results files as 158's evaluator writes them, or as `flock eval` does for the `local` arms."""
+    workdir = Path(config.workdir)
+    for arm, metrics in values.items():
+        for seed in (0, 1, 2):
+            run = config.run_name(arm, "tiny", seed)
+            export = workdir / "runs" / run / "export-000004"
+            export.mkdir(parents=True)
+            (export / "model.safetensors").write_bytes(run.encode())
+            contract = hashlib.sha256(run.encode()).hexdigest()
+            card = {"contract": contract, "source": {"flock": {"flock_commit": "abc"}}}
+            (export / "experiment.json").write_text(json.dumps(card))
+            model = f"{export}@{contract[:40]}"
+            if arm in local:
+                model = f"local:{folder_digest(export)}"
+            (workdir / "runs" / run / "loss.jsonl").write_text(
+                json.dumps({"global_step": 4, "train/total_tokens": 1600}) + "\n"
+            )
+            settings = {key: "same" for key in INSTRUMENT}
+            result = {
+                "provenance": {**settings, "model": model, "flock_commit": "9819a46"},
+                "suites": [
+                    {
+                        "suite": "tw_text",
+                        "suite_hash": "t",
+                        "metric": "bits_per_byte",
+                        "score": metrics["tw_text"][seed],
+                    },
+                    {"suite": "tw_text:ly", "suite_hash": "l", "metric": "bpb", "score": 1.0},
+                    {"suite": "zh_tw", "suite_hash": "z", "metric": None, "score": 0.25},
+                ],
+                "tasks": [
+                    {
+                        "task": "fineweb_en",
+                        "task_hash": "f",
+                        "limit": None,
+                        "metrics": {"bits_per_byte": metrics["fineweb_en"][seed]},
+                    }
+                ],
+            }
+            (workdir / "runs" / "eval" / run).mkdir(parents=True)
+            (workdir / "runs" / "eval" / run / "results.json").write_text(json.dumps(result))
+
+
+def test_readout_judges_each_arm_against_the_base_once(tmp_path: Path) -> None:
+    floors = tmp_path / "floors.json"
+    floors.write_text(json.dumps({"floors": {"tw_text": {"pooled_sd": 0.01}}}))
+    config = make_config(tmp_path)
+    config = config.model_copy(
+        update={"sizes": {"tiny": config.sizes["tiny"].model_copy(update={"floors": str(floors)})}}
+    )
+    plan(config)
+    fake_scores(
+        config,
+        {
+            "base": {"tw_text": [1.30, 1.31, 1.29], "fineweb_en": [0.80, 0.80, 0.80]},
+            "more": {"tw_text": [1.20, 1.21, 1.19], "fineweb_en": [0.81, 0.82, 0.80]},
+            "rep": {"tw_text": [1.31, 1.31, 1.31], "fineweb_en": [0.80, 0.81, 0.79]},
+        },
+        local=("rep",),
+    )
+    # The verdicts use the floors as planned, not as the file reads later.
+    floors.write_text(json.dumps({"floors": {"tw_text": {"pooled_sd": 1.0}}}))
+
+    # An arm scored before its base waits for it: `rep` waits for `more`, not yet whole.
+    held = Path(config.workdir) / "runs" / "eval" / config.run_name("more", "tiny", 2)
+    (held / "results.json").rename(held / "held.json")
+    first = readout(config)
+    assert [row["arm"] for row in first] == ["base"]
+    (held / "held.json").rename(held / "results.json")
+
+    rows = {row["arm"]: row for row in first + readout(config)}
+    floor = 2 * 0.01 * math.sqrt(2 / 3)
+    more = rows["more"]["against_base"]
+    assert more["tw_text"]["verdict"] == "better"
+    assert math.isclose(more["tw_text"]["floors"], 0.10 / floor)
+    # `rep` names its own base: 1.31 against `more`'s 1.20 is worse.
+    assert rows["rep"]["base"] == "more"
+    assert rows["rep"]["against_base"]["tw_text"]["verdict"] == "worse"
+    # A spread against none is more than sixfold: the larger SD's verdict is stated too.
+    assert "with_larger_sd" in rows["rep"]["against_base"]["tw_text"]
+    assert "with_larger_sd" not in more["tw_text"]
+    assert more["fineweb_en"]["verdict"] == "no floor measured"
+    assert rows["base"]["against_base"] is None
+    assert rows["rep"]["scores"]["tw_text:ly"]["mean"] == 1.0  # each source's suite is kept
+    assert rows["rep"]["provenance"][config.run_name("rep", "tiny", 0)]["trained_tokens"] == 1600
+    # An accuracy suite ranks the other way: it is refused, not read as bits per byte.
+    with pytest.raises(ValueError, match="not bits per byte"):
+        score_of(json.loads((held / "results.json").read_text()), "zh_tw")
+    assert readout(config) == []  # already in the table
+    assert [row["arm"] for _, row in ranked(Path(config.results), "tw_text")] == [
+        "more",
+        "base",
+        "rep",
+    ]
+
+
+def test_readout_refuses_results_of_another_export(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    plan(config)
+    fake_scores(config, {"base": {"tw_text": [1.0] * 3, "fineweb_en": [1.0] * 3}})
+    run = config.run_name("base", "tiny", 1)
+    results = Path(config.workdir) / "runs" / "eval" / run / "results.json"
+    original = results.read_text()
+    # Scored on fewer documents than the other runs: not one instrument.
+    limited = json.loads(original)
+    limited["tasks"][0]["limit"] = 100
+    results.write_text(json.dumps(limited))
+    with pytest.raises(ValueError, match="different evaluators, settings or documents"):
+        readout(config)
+    results.write_text(original)
+    (Path(config.workdir) / "runs" / run / "export-000004" / "model.safetensors").write_bytes(b"x")
+    with pytest.raises(ValueError, match="does not score"):
+        readout(config)
+
+
+def test_fit_recovers_a_log_linear_law_and_refuses_too_few_points(tmp_path: Path) -> None:
+    rng = np.random.default_rng(0)
+    results = tmp_path / "results.jsonl"
+    with open(results, "w") as handle:
+        for k in range(12):
+            p = rng.dirichlet([2, 2, 2])
+            y = 0.9 + math.exp(p @ np.array([-1.0, 0.2, -0.4]))
+            row = {
+                "size": "200m",
+                "size_targets": 100,
+                "shares": dict(zip("abc", p.tolist(), strict=True)),
+                "scores": {"tw_text": {"mean": y}},
+            }
+            handle.write(json.dumps(row) + "\n")
+
+    fitted = fit(results, "200m", 100, "tw_text", minimum=10)
+    assert fitted["points"] == 12 and fitted["loo_spearman"] > 0.95
+    with pytest.raises(ValueError, match="needs 13"):
+        fit(results, "200m", 100, "tw_text", minimum=13)
 
 
 def test_export_gives_hugging_face_llama_the_trained_logits(

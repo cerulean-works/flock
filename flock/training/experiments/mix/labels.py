@@ -196,17 +196,20 @@ class LabelMask(BaseModel):
             raise ValueError(f"{clone.uri} at version {clone.version} was not built by this mask")
 
 
-def drop_rows(dataset: str, version: int, exclude: np.ndarray, dest: str, reason: str) -> int:
-    """Clone a local Lance dataset at `version` to `dest` without the rows `exclude` lists, and return the clone's version.
+def drop_rows(
+    dataset: str, version: int, ordinals: np.ndarray, dest: str, reason: str, keep: bool = False
+) -> int:
+    """Clone a local Lance dataset at `version` to `dest` without the rows `ordinals` lists (or, with `keep`, with only those rows), and return the clone's version.
 
     The clone is shallow, with deletion files only: no row is copied, kept rows keep their stored order, and the clone reads the original's data files, which must stay while it exists.
 
     Args:
         dataset (`str`): Local Lance dataset.
         version (`int`): Its version whose kept rows the ordinals count.
-        exclude (`np.ndarray`): Ascending, distinct row ordinals to drop.
+        ordinals (`np.ndarray`): Ascending, distinct row ordinals to drop, or to keep with `keep`.
         dest (`str`): New local path of the clone.
         reason (`str`): Recorded as the deletion's predicate, such as `label mask <SHA-256>`.
+        keep (`bool`, *optional*, defaults to `False`): Keep the rows `ordinals` lists and drop every other, which spares a caller drawing a few rows of a large dataset the array of all the rest.
 
     Raises:
         `ValueError`: If the ordinals are not a one-dimensional integer array, ascending, distinct and in range, or the clone does not hold the rows kept.
@@ -217,33 +220,35 @@ def drop_rows(dataset: str, version: int, exclude: np.ndarray, dest: str, reason
     rows = original.count_rows()
     # Compared pairwise, not by `np.diff`, which wraps around on unsigned integers.
     if (
-        exclude.ndim != 1
-        or not np.issubdtype(exclude.dtype, np.integer)
-        or (len(exclude) and (exclude[0] < 0 or exclude[-1] >= rows))
-        or np.any(exclude[1:] <= exclude[:-1])
+        ordinals.ndim != 1
+        or not np.issubdtype(ordinals.dtype, np.integer)
+        or (len(ordinals) and (ordinals[0] < 0 or ordinals[-1] >= rows))
+        or np.any(ordinals[1:] <= ordinals[:-1])
     ):
-        raise ValueError(f"exclusions must be distinct integer ordinals in [0, {rows}), ascending")
+        raise ValueError(f"ordinals must be distinct integers in [0, {rows}), ascending")
     # Narrow unsigned types would overflow below, where fragment starts are subtracted.
-    exclude = exclude.astype(np.int64)
+    ordinals = ordinals.astype(np.int64)
     clone = original.shallow_clone(dest, original.version)
     updated, emptied, start = [], [], 0
     for fragment in clone.get_fragments():
         count = fragment.count_rows()
-        # Exclusions are ascending: this fragment's are one slice of them.
-        low, high = np.searchsorted(exclude, [start, start + count])
-        chosen = exclude[low:high] - start
+        # Ordinals are ascending: this fragment's are one slice of them.
+        low, high = np.searchsorted(ordinals, [start, start + count])
+        chosen = ordinals[low:high] - start
         start += count
-        if len(chosen) == count:
+        dropped = count - len(chosen) if keep else len(chosen)
+        if dropped == count:
             emptied.append(fragment.fragment_id)
-        elif len(chosen):
+        elif dropped:
             # Ordinals count kept rows; a deletion takes physical offsets, the low 32 bits of
             # each kept row's address.
-            offsets = fragment.to_table(columns=[], with_row_address=True)["_rowaddr"]
-            dead = offsets.to_numpy()[chosen] & 0xFFFFFFFF
-            updated.append(fragment.delete_rows(dead.tolist()))
+            addresses = fragment.to_table(columns=[], with_row_address=True)["_rowaddr"].to_numpy()
+            dead = np.delete(addresses, chosen) if keep else addresses[chosen]
+            updated.append(fragment.delete_rows((dead & 0xFFFFFFFF).tolist()))
     built = lance.LanceDataset.commit(
         dest, lance.LanceOperation.Delete(updated, emptied, reason), read_version=clone.version
     )
-    if built.count_rows() != rows - len(exclude):
-        raise ValueError(f"{dest} holds {built.count_rows():,} rows, not {rows - len(exclude):,}")
+    expected = len(ordinals) if keep else rows - len(ordinals)
+    if built.count_rows() != expected:
+        raise ValueError(f"{dest} holds {built.count_rows():,} rows, not {expected:,}")
     return built.version
