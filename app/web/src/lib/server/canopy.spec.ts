@@ -142,6 +142,14 @@ describe('the cluster glance', () => {
 		expect(headersOf(fetch, 0).get('cf-access-client-secret')).toBe('secret');
 	});
 
+	it('follows no redirect, so the Access token stays on Canopy', async () => {
+		env.FLOCK_CANOPY_URL = 'https://canopy.example';
+		const fetch = serve();
+		const { clusterGlance } = await import('./slurm.ts');
+		await clusterGlance();
+		expect((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].redirect).toBe('error');
+	});
+
 	it('is null when Canopy answers an error', async () => {
 		env.FLOCK_CANOPY_URL = 'https://canopy.example';
 		vi.stubGlobal(

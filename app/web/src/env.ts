@@ -30,7 +30,8 @@ export const variables = defineEnvVars({
 		schema: (value) => value || undefined
 	},
 	FLOCK_CANOPY_BURN_PROJECT: {
-		description: "The iService workspace id Canopy's Burn reads (default: Canopy's BURN_PROJECT).",
+		description:
+			"The iService workspace id Canopy's Burn reads (default: Canopy's own default workspace, not its BURN_PROJECT; set it to the same id when the two must match).",
 		schema: (value) => value || undefined
 	},
 	FLOCK_CANOPY_BURN_TOKEN: {

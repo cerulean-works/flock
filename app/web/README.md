@@ -36,7 +36,7 @@ The SvelteKit server talks to Flock; the browser only talks to SvelteKit. Config
 | `FLOCK_CANOPY_URL` | unset | [Canopy](https://github.com/cerulean-works/canopy), as this server reaches it (on Dokploy, its container on `dokploy-network`, port 3000). Home shows its GPUs in use and queue, and Home and the org's runs show its NCHC wallet in place of Flock's GPU budget; unset, the cluster cell says no cluster is connected and Flock's budget shows |
 | `FLOCK_CANOPY_PUBLIC_URL` | `FLOCK_CANOPY_URL` | Canopy as people open it, for Home's links to its `/slurm` and `/burn` pages |
 | `FLOCK_CANOPY_ACCESS_ID`, `FLOCK_CANOPY_ACCESS_SECRET` | unset | A Cloudflare Access service token, when this server reaches Canopy through Access |
-| `FLOCK_CANOPY_BURN_PROJECT` | Canopy's `BURN_PROJECT` | The iService workspace id Canopy's Burn reads |
+| `FLOCK_CANOPY_BURN_PROJECT` | Canopy's default workspace | The iService workspace id Canopy's Burn reads; Canopy's `BURN_PROJECT` is not inherited, so set the same id when the two must match |
 | `FLOCK_CANOPY_BURN_TOKEN` | unset | Canopy's `BURN_API_TOKEN`, when it sets one |
 
 Set the API's `FLOCK_WEB_URL` to this dashboard's public origin for invitation, password reset
