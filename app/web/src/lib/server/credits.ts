@@ -1,19 +1,17 @@
-import { FLOCK_CREDITS_PROJECT, FLOCK_CREDITS_TOKEN, FLOCK_CREDITS_URL } from '$app/env/private';
+import { FLOCK_CANOPY_BURN_PROJECT, FLOCK_CANOPY_BURN_TOKEN } from '$app/env/private';
 
 import type { Credits } from '#lib/home/credits.ts';
-
-/** Whether Flock is told where the credit dashboard is: then it stands in for Flock's budget. */
-export const creditsConfigured = () => !!FLOCK_CREDITS_URL;
+import { canopyConfigured, canopyGet, canopyPage } from '#lib/server/canopy.ts';
 
 /**
- * The dashboard's first answer after a while can be slow (a cold connection through its tunnel,
- * its own snapshot warming up): Home streams the tile in rather than wait, so this can be
- * generous. Past it, the tile says the dashboard didn't answer.
+ * Canopy's first answer after a while can be slow (a cold connection, its Burn snapshot warming
+ * up): Home streams the tile in rather than wait, so this can be generous. Past it, the tile says
+ * Canopy didn't answer.
  */
 const TIMEOUT_MS = 10_000;
 /** A summary this fresh is served as is; the wallet moves slowly. */
 const FRESH_MS = 60_000;
-/** When the dashboard doesn't answer, a summary this old still stands in for it. */
+/** When Canopy doesn't answer, a summary this old still stands in for it. */
 const STALE_MS = 6 * 3_600_000;
 
 /** The last good summary per query, and the fetch in flight, shared by every request. */
@@ -21,17 +19,17 @@ const cache = new Map<string, { at: number; value: Credits }>();
 const inflight = new Map<string, Promise<Credits | null>>();
 
 /**
- * The NCHC wallet and one month's spend (this month by default), from the credit dashboard's
- * snapshot. Null when it isn't configured, or doesn't answer and nothing recent is cached.
+ * The NCHC wallet and one month's spend (this month by default), from Canopy's Burn snapshot.
+ * Null when Canopy isn't configured, or doesn't answer and nothing recent is cached.
  */
 export async function creditsSummary(
 	month?: string | null,
 	/** How long this caller waits; the fetch itself runs on, to fill the cache for the next. */
 	waitMs = 1500
 ): Promise<Credits | null> {
-	if (!FLOCK_CREDITS_URL) return null;
+	if (!canopyConfigured()) return null;
 	const params = new URLSearchParams();
-	if (FLOCK_CREDITS_PROJECT) params.set('project', FLOCK_CREDITS_PROJECT);
+	if (FLOCK_CANOPY_BURN_PROJECT) params.set('project', FLOCK_CANOPY_BURN_PROJECT);
 	if (month && /^\d{4}-\d{2}$/.test(month)) params.set('month', month);
 	const key = params.toString();
 	const hit = cache.get(key);
@@ -56,11 +54,17 @@ export async function creditsSummary(
 
 async function fetchSummary(params: URLSearchParams): Promise<Credits | null> {
 	try {
-		const res = await fetch(`${FLOCK_CREDITS_URL}/api/summary${params.size ? `?${params}` : ''}`, {
-			headers: FLOCK_CREDITS_TOKEN ? { Authorization: `Bearer ${FLOCK_CREDITS_TOKEN}` } : {},
-			signal: AbortSignal.timeout(TIMEOUT_MS)
-		});
-		return res.ok ? ((await res.json()) as Credits) : null;
+		const res = await canopyGet(
+			`/api/burn/summary${params.size ? `?${params}` : ''}`,
+			TIMEOUT_MS,
+			FLOCK_CANOPY_BURN_TOKEN ? { Authorization: `Bearer ${FLOCK_CANOPY_BURN_TOKEN}` } : {}
+		);
+		if (!res.ok) return null;
+		const summary = (await res.json()) as Credits;
+		// Canopy builds its own `url` from the address it was asked at, which is an internal one
+		// when Flock reaches it on Dokploy's network: the link is Canopy's public Burn page instead.
+		const project = encodeURIComponent(summary.project.id);
+		return { ...summary, url: canopyPage(`/burn?project=${project}`) };
 	} catch {
 		return null;
 	}

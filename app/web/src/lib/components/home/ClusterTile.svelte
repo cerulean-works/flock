@@ -19,7 +19,7 @@
 </script>
 
 <!-- A 1x1 number (Apple's small widget): GPUs the clusters' running jobs hold, the queue
-     behind them. Opens the Slurm dashboard. -->
+     behind them. Opens Canopy's Slurm page. -->
 <Tile
 	kind="number"
 	title="Cluster"
@@ -54,14 +54,14 @@
 				</div>
 			{/if}
 		{:else if !down}
-			<!-- No dashboard configured: the cell stays, faded, saying so. -->
+			<!-- No Canopy configured: the cell stays, faded, saying so. -->
 			<p class="text-[15px] font-medium text-muted-foreground">No cluster connected</p>
 			<div class="mt-auto h-1 rounded-full bg-muted"></div>
 		{:else}
 			<p class="flex items-center gap-2 text-[15px] font-medium">
 				<span class="size-1.5 rounded-full bg-state-failed"></span>Cluster not reachable
 			</p>
-			<p class="mt-1.5 text-[12px] text-muted-foreground">The Slurm dashboard didn’t answer</p>
+			<p class="mt-1.5 text-[12px] text-muted-foreground">Canopy didn’t answer</p>
 		{/if}
 	</a>
 </Tile>

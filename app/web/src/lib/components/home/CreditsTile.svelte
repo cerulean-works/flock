@@ -21,8 +21,8 @@
 	);
 </script>
 
-<!-- A 1x1 number, as the credit dashboard reads the NCHC wallet: what's left,
-     and a bar as long as what's left. Opens the dashboard. -->
+<!-- A 1x1 number, as Canopy's Burn reads the NCHC wallet: what's left,
+     and a bar as long as what's left. Opens Canopy's Burn page. -->
 <Tile kind="number" title="Credits" bare {index}>
 	{#if credits}
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- another service -->
@@ -40,7 +40,7 @@
 			<p class="flex items-center gap-2 text-[15px] font-medium">
 				<span class="size-1.5 rounded-full bg-state-failed"></span>Credits not reachable
 			</p>
-			<p class="mt-1.5 text-[12px] text-muted-foreground">The credit dashboard didn’t answer</p>
+			<p class="mt-1.5 text-[12px] text-muted-foreground">Canopy didn’t answer</p>
 		</div>
 	{/if}
 </Tile>

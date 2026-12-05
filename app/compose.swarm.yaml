@@ -61,15 +61,14 @@ services:
     environment:
       FLOCK_API_URL: ${FLOCK_API_URL:-http://flock-api:8080}
       FLOCK_API_PUBLIC_URL: ${FLOCK_API_PUBLIC_URL:-http://localhost:8080}
-      # Home's GPU cell reads the Slurm queue dashboard when this is set (see app/web/README.md).
-      FLOCK_SLURM_URL: ${FLOCK_SLURM_URL:-}
-      FLOCK_SLURM_PUBLIC_URL: ${FLOCK_SLURM_PUBLIC_URL:-}
-      FLOCK_SLURM_ACCESS_ID: ${FLOCK_SLURM_ACCESS_ID:-}
-      FLOCK_SLURM_ACCESS_SECRET: ${FLOCK_SLURM_ACCESS_SECRET:-}
-      # Home's budget cell and the org's runs read the credit dashboard's wallet when this is set.
-      FLOCK_CREDITS_URL: ${FLOCK_CREDITS_URL:-}
-      FLOCK_CREDITS_PROJECT: ${FLOCK_CREDITS_PROJECT:-}
-      FLOCK_CREDITS_TOKEN: ${FLOCK_CREDITS_TOKEN:-}
+      # Home's cluster and credits cells, and the org's runs, read Canopy when this is set
+      # (see app/web/README.md).
+      FLOCK_CANOPY_URL: ${FLOCK_CANOPY_URL:-}
+      FLOCK_CANOPY_PUBLIC_URL: ${FLOCK_CANOPY_PUBLIC_URL:-}
+      FLOCK_CANOPY_ACCESS_ID: ${FLOCK_CANOPY_ACCESS_ID:-}
+      FLOCK_CANOPY_ACCESS_SECRET: ${FLOCK_CANOPY_ACCESS_SECRET:-}
+      FLOCK_CANOPY_BURN_PROJECT: ${FLOCK_CANOPY_BURN_PROJECT:-}
+      FLOCK_CANOPY_BURN_TOKEN: ${FLOCK_CANOPY_BURN_TOKEN:-}
     networks:
       - dokploy-network
       - internal
