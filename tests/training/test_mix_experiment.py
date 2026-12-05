@@ -736,7 +736,7 @@ def labelled(tmp_path: Path) -> tuple[str, list[str], np.ndarray, list[str], np.
         high = min(low + 7, len(kept))
         rows = np.arange(low, high, dtype=np.int64)
         pq.write_table(
-            pa.table({"row": rows, "llama": tokens[low:high]}), counts / f"{part}.parquet"
+            pa.table({"row": rows, "llama": tokens[low:high]}), counts / f"{part:05d}.parquet"
         )
     scores = scores.astype(np.float64)
     scores[3] = np.nan
@@ -799,6 +799,8 @@ def test_a_label_rule_keeps_exactly_the_rows_it_names(tmp_path: Path) -> None:
         LabelRule(column="score", op=">=", value=1, values=("a",))
     with pytest.raises(ValueError, match="local"):
         LabelMask.resolve("s3://bucket/data", 2, labels, rule, exclude)
+    with pytest.raises(ValueError, match="over"):
+        LabelMask.resolve(uri, 2, labels, rule, str(tmp_path / "labels" / "receipt.npy"))
     # Version 1 holds other rows, so the receipt naming version 2 refuses it.
     with pytest.raises(ValueError, match="at version 2"):
         LabelMask.resolve(uri, 1, labels, rule, exclude)

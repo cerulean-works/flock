@@ -108,6 +108,9 @@ class LabelMask(BaseModel):
         if not exclude.endswith(".npy"):
             raise ValueError(f"an exclusion file is a .npy, not {exclude}")
         root = Path(labels)
+        # The record beside the mask must not replace the receipt it cites.
+        if Path(exclude).with_suffix(".json").resolve() == (root / "receipt.json").resolve():
+            raise ValueError(f"{exclude} would write its record over {labels}/receipt.json")
         receipt = (root / "receipt.json").read_bytes()
         stated = json.loads(receipt)
         # Row counts alone cannot tell two versions apart, so the receipt must name this one.

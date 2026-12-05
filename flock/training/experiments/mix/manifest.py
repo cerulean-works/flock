@@ -50,7 +50,7 @@ class ManifestSource(BaseModel):
     ) -> Self:
         """Clone the mask's dataset to `dest` without the rows it drops, and pin the clone with the rows and tokens it keeps.
 
-        The tokens are summed over the kept rows of a counts table: Parquet files under `fragments/`, in row order, with each row's ordinal in `row` and its tokens (no special tokens) in one column per tokenizer, and a `receipt.json` naming the dataset and version counted (`local` and `local_version`).
+        The tokens are summed over the kept rows of a counts table: Parquet files under `fragments/` whose names sort in row order (zero-padded numbers), with each row's ordinal in `row` and its tokens (no special tokens) in one column per tokenizer, and a `receipt.json` naming the dataset and version counted (`local` and `local_version`).
 
         Args:
             mask ([`LabelMask`]): A resolved label rule.
