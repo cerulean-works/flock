@@ -70,8 +70,8 @@ class PerplexityTask:
 
     @property
     def reads(self) -> set[hub.Pair]:
-        """The `(subset, split)` pairs of `dataset` that `load` reads: the scored split."""
-        return {(self.dataset.subset, self.dataset.split)}
+        """The `(subset, split)` pairs of `dataset` that `load` reads: the scored split, each part of one joined with `+`."""
+        return {(self.dataset.subset, part) for part in self.dataset.split.split("+")}
 
     def load(self, limit: int | None = None) -> list[TextDoc]:
         """

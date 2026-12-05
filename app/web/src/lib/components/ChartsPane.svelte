@@ -5,6 +5,9 @@
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
 	import { tick } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { showPanelCurves, warmPanels } from '#lib/data/page-reads.ts';
+	import type { RunPage } from '#lib/types.ts';
 	import { flip } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type { ResolvedPathname } from '$app/types';
@@ -17,6 +20,10 @@
 
 	interface Props {
 		shown: boolean;
+		/** Mount a run's cards as they approach the scroll pane, in their saved order. */
+		deferCards?: boolean;
+		/** Prepare the expanded section pages for the project's next view. */
+		warm?: boolean;
 		/** Plots are live (shown and not covered by a full-screen panel). */
 		active: boolean;
 		panelHref: (panel: number) => ResolvedPathname;
@@ -35,6 +42,8 @@
 
 	let {
 		shown,
+		deferCards = false,
+		warm = false,
 		active,
 		panelHref,
 		onfullscreen,
@@ -45,6 +54,72 @@
 
 	const ws = getWorkspace();
 	let root = $state<HTMLDivElement | null>(null);
+	let paneHeight = $state(0);
+	let paintedPage = $state.raw<RunPage>();
+
+	const mounted = new SvelteSet<string>();
+
+	function reveal(entries: IntersectionObserverEntry[]) {
+		for (const { target, isIntersecting } of entries) {
+			if (!isIntersecting || !active || !root?.contains(target)) continue;
+			const cell = target.parentElement!;
+			const panel = Number(cell.dataset.panel);
+			if (document.activeElement === target) {
+				void tick().then(() =>
+					cell.querySelector<HTMLAnchorElement>('a[href]')?.focus({ preventScroll: true })
+				);
+			}
+			const view = ws.panels[panel];
+			mounted.add(ws.panelDefs[panel].id);
+			showPanelCurves(ws, view, ws.axisOf(view));
+		}
+	}
+
+	const observer = $derived(
+		deferCards && active && root
+			? new IntersectionObserver(reveal, { root, rootMargin: '200px 0px' })
+			: null
+	);
+
+	// Warm the next two screens of logged curves after the first plot paints. Cards still
+	// mount at the smaller reveal margin, and folded sections have no cells to observe.
+	const prefetch = $derived(
+		deferCards && active && root && paneHeight && ws.page.historyPending && paintedPage === ws.page
+			? new IntersectionObserver(
+					(entries, source) => {
+						if (source !== prefetch) return;
+						for (const { target, isIntersecting } of entries) {
+							if (!isIntersecting || !root?.contains(target)) continue;
+							source.unobserve(target);
+							const view = ws.panels[Number(target.parentElement!.dataset.panel)];
+							if (view.stream === 'history') showPanelCurves(ws, view, ws.axisOf(view));
+						}
+					},
+					{ root, rootMargin: `${paneHeight * 2}px 0px` }
+				)
+			: null
+	);
+	function firstPaint() {
+		paintedPage = ws.page;
+	}
+	$effect(() => {
+		const current = observer;
+		return () => current?.disconnect();
+	});
+	$effect(() => {
+		const current = prefetch;
+		return () => current?.disconnect();
+	});
+	function watchCard(el: HTMLElement) {
+		const current = observer;
+		const ahead = prefetch;
+		current?.observe(el);
+		ahead?.observe(el);
+		return () => {
+			current?.unobserve(el);
+			ahead?.unobserve(el);
+		};
+	}
 
 	/**
 	 * Columns of panels the pane fits across: the list's own tracks, the template a full-width
@@ -67,6 +142,17 @@
 
 	/** Panels to a page of a section: as many rows as it shows, of as many as the grid fits. */
 	const perPage = (key: string) => columns * ws.sectionRows(key);
+
+	$effect(() => {
+		if (!warm || !root || !paneHeight) return;
+		const panels = ws.sections.flatMap((sec) => {
+			if (ws.collapsed.has(sec.key)) return [];
+			const per = perPage(sec.key);
+			const start = pageStart(ws.sectionStart[sec.key] ?? 0, per, sec.panels.length);
+			return sec.panels.slice(start, start + per);
+		});
+		warmPanels(ws, panels);
+	});
 
 	const countOf = (key: string) => ws.sections.find((s) => s.key === key)?.panels.length ?? 0;
 
@@ -445,6 +531,7 @@
 	style:padding-top="{beside && !below ? BAND_H : 0}px"
 	style:--section-h="{HEAD_H}px"
 	bind:this={root}
+	bind:clientHeight={paneHeight}
 	inert={!shown}
 	onscroll={() => {
 		if (ws.cursor) ws.cursor = null;
@@ -555,16 +642,29 @@
 								data-panel={p}
 								animate:flip={{ duration: dragging || !rearranging ? 0 : settle }}
 							>
-								<PanelCard
-									panel={p}
-									{active}
-									{root}
-									{dragging}
-									fullscreenHref={panelHref(p)}
-									onfullscreen={(e) => onfullscreen(p, e)}
-									ongrab={(e) => grab(e, sec.key, p)}
-									onnudge={(by) => nudge(sec.key, p, by)}
-								/>
+								{#if deferCards && !mounted.has(ws.panelDefs[p].id)}
+									<a
+										class="block rounded-xl border border-divider px-4 py-2 text-sm font-medium"
+										style:height="{ws.heightOf(sec.key) + 58}px"
+										href={panelHref(p)}
+										onclick={(e) => onfullscreen(p, e)}
+										{@attach watchCard}>{ws.panelDefs[p].title}</a
+									>
+								{:else}
+									<PanelCard
+										panel={p}
+										{active}
+										{root}
+										{dragging}
+										onpaint={deferCards && ws.page.historyPending && paintedPage !== ws.page
+											? firstPaint
+											: undefined}
+										fullscreenHref={panelHref(p)}
+										onfullscreen={(e) => onfullscreen(p, e)}
+										ongrab={(e) => grab(e, sec.key, p)}
+										onnudge={(by) => nudge(sec.key, p, by)}
+									/>
+								{/if}
 							</div>
 						{/each}
 					</div>

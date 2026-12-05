@@ -77,8 +77,19 @@ def test_columns_are_top_suites_with_their_scales_accuracy_first() -> None:
     board = leaderboard([scored("r1", scores, members=members, hashes=hashes)], None)
 
     assert [column["key"] for column in board["columns"]] == ["a", "all_bpb"]
-    assert board["columns"][0] == {"key": "a", "scale": "accuracy", "hash": "ha", "children": []}
-    assert board["suites"]["all_bpb"] == {"scale": "bpb", "hash": "hall", "children": ["b"]}
+    assert board["columns"][0] == {
+        "key": "a",
+        "scale": "accuracy",
+        "hash": "ha",
+        "children": [],
+        "heldout": False,
+    }
+    assert board["suites"]["all_bpb"] == {
+        "scale": "bpb",
+        "hash": "hall",
+        "children": ["b"],
+        "heldout": False,
+    }
     assert board["suites"]["b"]["scale"] == "bpb"
     assert board["headline"] is None
 
@@ -254,6 +265,7 @@ def test_an_older_training_run_without_hashes_is_unverified_but_ranked() -> None
         "scale": "bits_per_byte",
         "hash": "hfineweb_en",
         "children": [],
+        "heldout": False,
     }
     assert rows["canary"]["cells"]["fineweb_en/bits_per_byte"]["rank"] == 2
     assert rows["canary"]["cells"]["fineweb_zh_hant/bits_per_byte"]["rank"] == 1
@@ -278,8 +290,66 @@ def test_the_mean_rank_counts_only_the_headline_columns() -> None:
 def test_a_headline_column_no_run_scored_is_listed_empty() -> None:
     board = leaderboard([scored("x", suite_scores(0.6, 1.4))], ["a", "missing"])
 
-    assert board["columns"][1] == {"key": "missing", "scale": None, "hash": None, "children": []}
+    assert board["columns"][1] == {
+        "key": "missing",
+        "scale": None,
+        "hash": None,
+        "children": [],
+        "heldout": False,
+    }
     assert board["mean_over"] == ["a"]
+
+
+def test_heldout_suites_are_listed_off_by_default_and_never_in_the_mean_rank() -> None:
+    members = {"a": ["t1", "t2"], "b": ["u1"], "heldout:bbh": ["bbh_x", "bbh_y"]}
+    hashes = {"a": "ha", "b": "hb", "heldout:bbh": "hh"}
+
+    def entries(heldout: bool) -> list[Scored]:
+        out = []
+        # y leads every held-out score, which would put it first if they counted.
+        for run, acc, bpb, held in (("x", 0.6, 1.0, 0.1), ("y", 0.5, 1.4, 0.9)):
+            scores = suite_scores(acc, bpb)
+            if heldout:
+                scores |= {"bbh_x/acc_raw": held, "bbh_y/acc_raw": held, "suites/heldout:bbh": held}
+            out.append(scored(run, scores, members=members, hashes=hashes))
+        return out
+
+    plain, held = leaderboard(entries(False), None), leaderboard(entries(True), None)
+
+    assert held["columns"] == plain["columns"]
+    assert held["mean_over"] == plain["mean_over"] == ["a", "b"]
+    for run in "xy":
+        assert rows_by_run(held)[run]["mean_rank"] == rows_by_run(plain)[run]["mean_rank"]
+    # Listed for the headline menu, flagged, and ranked within its own column.
+    assert held["suites"]["heldout:bbh"]["heldout"] is True
+    assert rows_by_run(held)["y"]["cells"]["heldout:bbh"]["rank"] == 1
+
+    # Named by the headline, its columns show and still don't count.
+    columns = ["a", "heldout:bbh", "bbh_x/acc_raw"]
+    shown = leaderboard(entries(True), columns)
+    assert [column["heldout"] for column in shown["columns"]] == [False, True, True]
+    assert shown["mean_over"] == ["a"]
+    assert rows_by_run(shown)["y"]["mean_rank"] == 2.0
+
+
+def test_heldout_is_read_from_each_runs_members_and_the_headline() -> None:
+    # x logs `heldout:bbh` unscored, holding bbh_x; y scores bbh_x and t9 under a suite `s` that
+    # x's members put under the held-out suite and y's don't.
+    x_members = {"a": ["t1", "t2"], "b": ["u1"], "heldout:bbh": ["bbh_x", "s"], "s": []}
+    y_members = {"a": ["t1", "t2"], "b": ["u1"], "s": ["t9"]}
+    scores = suite_scores(0.5, 1.0) | {"bbh_x/acc_raw": 0.1, "t9/acc_raw": 0.2}
+    entries = [
+        scored("x", scores, members=x_members),
+        scored(
+            "y",
+            suite_scores(0.6, 1.2) | {"bbh_x/acc_raw": 0.9, "t9/acc_raw": 0.1},
+            members=y_members,
+        ),
+    ]
+    board = leaderboard(entries, ["a", "bbh_x/acc_raw", "t9/acc_raw", "heldout:mmlu_pro"])
+
+    assert [column["heldout"] for column in board["columns"]] == [False, True, False, True]
+    assert board["mean_over"] == ["a", "t9/acc_raw"]
 
 
 def test_eval_steps_read_in_loop_evals_by_global_step() -> None:

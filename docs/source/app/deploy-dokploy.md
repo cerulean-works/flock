@@ -184,6 +184,20 @@ Then open TCP 443 to clients on the edge nodes.
 
 ### 2. Join the nodes
 
+If the private network carries jumbo frames, first give Docker's bridge to the outside the same MTU on each edge node. Swarm creates that bridge, `docker_gwbridge`, at 1500 bytes when the node joins, unless a network of that name exists already. Every byte the node serves crosses it twice, and at 1500 bytes the node delivers about a quarter of what its network can (see [Use the network's MTU](#s3-edge-mtu)). Read the MTU of the network card, then create the bridge with it:
+
+```bash
+ip -o link show enp3s0 | grep -o 'mtu [0-9]*'
+docker network create --driver bridge --subnet 172.18.0.0/16 \
+  --opt com.docker.network.bridge.name=docker_gwbridge \
+  --opt com.docker.network.bridge.enable_icc=false \
+  --opt com.docker.network.bridge.enable_ip_masquerade=true \
+  --opt com.docker.network.driver.mtu=8942 \
+  docker_gwbridge
+```
+
+Replace `enp3s0` with the node's network card, and `8942` with its MTU. Skip this when the MTU is 1500.
+
 On the manager, print the command that joins a worker:
 
 ```bash
@@ -257,6 +271,46 @@ A deploy that changes the proxy doesn't interrupt S3 on any node:
 
 Port 443 stays open throughout, so the load balancer sees no change. Traefik's own tag is fixed, so it only restarts when its settings in the stack file or `FLOCK_S3_EDGE_DOMAIN` change. It holds port 443, so it stops before its new task starts, and the node refuses connections for a few seconds.
 
+### Use the network's MTU[[s3-edge-mtu]]
+
+A container in the Swarm reaches the outside through `docker_gwbridge`, a bridge on its node. On an edge node, that is both the proxy's connection to the S3 server and Traefik's to clients. Docker creates the bridge with an MTU of 1500 bytes whatever the network card's, so on a network with jumbo frames every container sends packets several times smaller than the network allows. With an 8942-byte network, an edge node delivered about 250 MiB/s with most of its CPU idle, against over 1 GB/s with the bridge at 8942.
+
+Check a node's bridge against its network card:
+
+```bash
+ip -o link show docker_gwbridge | grep -o 'mtu [0-9]*'
+ip -o link show enp3s0 | grep -o 'mtu [0-9]*'
+```
+
+A node that joined with the default bridge has to leave the Swarm to change it, since Swarm only takes the bridge's settings when a node joins. Do one node at a time, so the other keeps serving:
+
+1. Remove the node's address from the load balancer, and wait for the DNS TTL to pass.
+2. On the manager, stop the node's tasks, which drain as in a redeploy:
+
+   ```bash
+   docker node update --availability drain flock-s3-1
+   ```
+
+3. On the node, once `docker ps` shows no task left, leave the Swarm and replace the bridge:
+
+   ```bash
+   docker swarm leave
+   docker network rm docker_gwbridge
+   ```
+
+   Then create the bridge and join again, as in [step 2](#2-join-the-nodes).
+4. On the manager, the node now has a new ID, and its old entry is `Down`. Remove the old entry, and label the new one as in [step 4](#4-label-the-nodes):
+
+   ```bash
+   docker node ls
+   docker node rm <old-id>
+   docker node update --label-add flock-s3=true flock-s3-1
+   ```
+
+5. Check that both tasks run and the node answers, as in [step 4](#4-label-the-nodes), then add it back to the load balancer.
+
+The node keeps its certificate, which Traefik stores in a volume on the node. The manager can't leave the Swarm without ending it, so its bridge keeps 1500 bytes. That's one more reason to send S3 clients only to the edge nodes.
+
 ## Move from Compose[[move-from-compose]]
 
 If Flock already runs as a Dokploy Compose service, the move has one short outage, because the Compose service and the stack can't both use the same domains and the same PostgreSQL volume. Pick a quiet time and tell your users.
@@ -290,5 +344,6 @@ The old and new release share the database for a minute or more while the new on
 | The API refuses to start with `database has contract migrations this release doesn't know` | A release older than the database's schema was deployed. Deploy `main`, or a later commit. |
 | An edge node answers with Traefik's default certificate, `TRAEFIK DEFAULT CERT` | Its Traefik couldn't get a certificate. Read why with `docker service logs flock-stack-abc123_flock-s3-edge-traefik`. Check the settings from [step 3](#3-set-the-certificates-settings), and that the Cloudflare token can edit the zone's DNS. |
 | An edge node answers 404 | Its Traefik has no healthy proxy on the same node. Check the node's `flock-s3-edge` task with `docker service ps`. |
+| An edge node serves a few hundred MiB/s at most, while its CPU is mostly idle | Its `docker_gwbridge` has a smaller MTU than the network. See [Use the network's MTU](#s3-edge-mtu). |
 | A `flock-s3-edge-traefik` task stays pending with `host-mode port already in use` | Something else holds port 443 on the node, such as the Traefik that Dokploy's **Setup Server** starts. Stop it. |
 | A `flock-s3-edge` task can't reach PostgreSQL | UDP 4789 or port 7946 is closed between the node and the manager. Check the firewalls and security groups from [step 1](#1-open-the-ports). |

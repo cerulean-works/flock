@@ -52,8 +52,9 @@ def test_two_models_split_each_tasks_docs_into_four_cells(
     for task in PROMPT_PATHS:
         monkeypatch.setitem(run.TASKS, task.name, task)
     names = tuple(task.name for task in PROMPT_PATHS)
+    # `toy:generative_code` runs the tiny models' text as programs, which fail harmlessly.
     for name in scorers:
-        evaluate(EvalConfig(model=name, tasks=names, out=tmp_path / name))
+        evaluate(EvalConfig(model=name, tasks=names, out=tmp_path / name, run_code=True))
 
     a, b = read_results(str(tmp_path / "tiny@0")), read_results(str(tmp_path / "tiny@1"))
     found = diff(a, b)

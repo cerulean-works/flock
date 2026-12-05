@@ -1336,6 +1336,8 @@ class Store:
                 logs,
             )
             data = {"run": name, "state": locked[0], "lines": lines, "updated_at": locked[2]}
+            if cut is not None:
+                data["rewound"] = True
             await live.publish(conn, [live.event_message(project_pk, name, "run", data)])
         return await self.get_run(entity, project_name, name)
 
@@ -2515,16 +2517,25 @@ class Store:
             log.exception("keeping %d sampled series failed", len(rows))
 
     async def histories(
-        self, runs: Sequence[Run], keys: Iterable[str] | None = None, stream: str = "history"
+        self,
+        runs: Sequence[Run],
+        keys: Iterable[str] | None = None,
+        stream: str = "history",
+        *,
+        x_range: tuple[float, float] | None = None,
+        axis: str = "_step",
     ) -> list[History]:
-        """Series of ``runs`` in ``stream`` ("history" or "system"), with ``keys`` loaded
-        (every metric when None), from their chunks in one query (D78)."""
+        """Load the requested series of each run in the history or system stream (D78).
+        With a zoom, native rollups can omit blocks outside the plotted range and its
+        neighbours. Callers still apply the range when sampling the returned series."""
         if stream not in self.STREAMS:
             raise ValueError(f"unknown series stream {stream!r}")
         if self.point_storage:
             wanted = list(keys) if keys is not None else None
             if self.rollup_storage and wanted != []:
-                return await metric_rollups.histories(self.db, runs, wanted, stream)
+                return await metric_rollups.histories(
+                    self.db, runs, wanted, stream, x_range=x_range, axis=axis
+                )
             return await metric_points.histories(self.db, runs, wanted, stream)
         wanted = None if keys is None else list(dict.fromkeys(keys))
         pks = [run.pk for run in runs]
@@ -2672,7 +2683,11 @@ class Store:
                     break
             self.point_storage = self.rollup_storage = state == "active"
         if self.rollup_storage:
-            await metric_rollups.maintain(self.db.pool, wait=wait_for_rollups)
+            await metric_rollups.maintain(
+                self.db.pool,
+                wait=wait_for_rollups,
+                merge_refresh=self.settings.timescale_merge_refresh,
+            )
 
     async def _work_loop(self) -> None:
         """Every replica does background work every ``WORK_INTERVAL``, or sooner when one of

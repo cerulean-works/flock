@@ -1187,6 +1187,8 @@ export interface ColumnDef {
 	group: ColumnGroup;
 	kind: ColumnKind;
 	width: number;
+	/** A held-out suite's column or its tasks' (040): hidden until the viewer shows it. */
+	heldout?: boolean;
 }
 
 /**
@@ -1284,6 +1286,8 @@ export interface RunQuery {
 }
 
 export interface RunInfo {
+	/** Stable across appends, changes when a run id is reused. */
+	instance?: string;
 	/** Flock run id (wandb run name). */
 	id: string;
 	/** Display name. */
@@ -1330,9 +1334,11 @@ export interface RunPage {
 	points?: number;
 	/** System metrics are named, but their curves are still to be read (D241). */
 	systemPending?: boolean;
+	/** A single active run reads historical curves when their panels approach the viewport. */
+	historyPending?: boolean;
 	/**
 	 * Per run, the project it's in, when the curves came from each run's own history read
-	 * (`GET .../runs/{run}/history`): a run's page and evals compare. A zoom reads them
+	 * (`GET .../runs/{run}/curves`): a run's page and evals compare. A zoom reads them
 	 * there too (D268), not from the project's workspace.
 	 */
 	historyOf?: { entity: string; project: string }[];
@@ -1385,23 +1391,6 @@ export interface RunDetail {
 	history_line_count: number;
 	system_line_count: number;
 	log_line_count: number;
-}
-
-/** A run's curves for one stream (`GET .../runs/{run}/history`); null y values weren't finite. */
-export interface RunHistory {
-	x: string;
-	series: Record<string, HistoryCurve>;
-}
-
-/**
- * One metric's curve from a history read. When it was sampled down to `max_points`, `lo` and
- * `hi` hold, per point, the least and greatest value of the rows it stands for (D248).
- */
-export interface HistoryCurve {
-	x: number[];
-	y: (number | null)[];
-	lo?: (number | null)[];
-	hi?: (number | null)[];
 }
 
 /** A page of a run's console output. */

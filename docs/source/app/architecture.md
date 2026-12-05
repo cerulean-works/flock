@@ -20,6 +20,7 @@ Every request reads what it needs from PostgreSQL, and every write is committed 
 
 What a replica keeps in memory is only ever derived:
 - **Its own dashboards' event streams.** They're fed by PostgreSQL notifications, so they see writes that land on any replica. See [Live updates](#live-updates).
+- **Sampled curves for finished runs.** Replicas can reuse these when a dashboard repeats a request. See [Kept samples](point-sampling#kept-samples).
 - **A short-lived cache of credentials and roles.** Any change to accounts empties it on every replica. See [Authentication cost](#authentication-cost).
 
 Background work, such as compacting curves, purging deleted runs and detecting crashed runs, runs on every replica. Each piece of work is either harmless to repeat or claimed through the database (`FOR UPDATE SKIP LOCKED`), so replicas never need a leader.
@@ -34,13 +35,17 @@ A sort joins the sort keys' values. Ties keep creation order, and with no sort r
 
 This costs storage: 10,000 runs with 1,500 columns are 15 million rows, about 3.8 GB with their indexes. Moving runs between projects rewrites their values, which takes about 3 seconds for 500 such runs.
 
-## Curves: chunks, appended with each request
+## Curve storage and reads[[curves-chunks-appended-with-each-request]]
 
 A run has two series streams: its logged history and its system metrics. Each stream holds one series per metric: line numbers and values. `_step`, `_runtime` and `_timestamp` are series like any other, which is why any metric can be a chart's x-axis.
 
 - **Each request appends a chunk** per metric to PostgreSQL, in the same transaction as the lines it carries. A chunk holds the values as 64-bit floats, preceded by 32-bit line numbers unless the metric was logged on every line. Chunks are stored uncompressed and out of line, since floats barely compress, so reading one needs no decompression.
 - **Compaction merges a run's chunks** into one per metric: when the run finishes, and every 64 requests while it runs. So a curve is usually one row.
-- **Reads** load every requested curve of every run in one query, active and finished runs alike. There is no cache in Flock: PostgreSQL's buffer cache keeps the hot rows in memory.
+- **Packed reads** load the requested series from their chunks. After the [TimescaleDB migration](operations#migrating-metric-curves), the API reads curves from the native layout.
+
+TimescaleDB runs in the same PostgreSQL database. A worker groups metric points into exact 1,024-line blocks. The API combines those blocks with points written since the last refresh and samples the result for the chart. A zoom can use the axis bounds to read a smaller set of blocks. See [Zooming in](point-sampling#zooming-in).
+
+A second continuous aggregate groups the blocks into 8,192-line summaries for SQL queries that need counts and extrema. See [Refreshing curve aggregates](operations#refreshing-curve-aggregates).
 
 The raw lines stay the source of truth. Chunks can always be rebuilt from them.
 

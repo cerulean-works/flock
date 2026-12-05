@@ -137,13 +137,15 @@ export function leafKeys(nodes: readonly ColumnNode[]): string[] {
 /** How the viewer set up a project's table, as kept in this browser. */
 export interface ColumnPrefs {
 	hidden: readonly string[];
+	/** Held-out columns the viewer showed: they start hidden (040). */
+	shown: readonly string[];
 	/** Column keys in the order they were arranged; columns logged since go after them. */
 	order: readonly string[];
 	/** Groups in the order they were arranged. */
 	groups: readonly ColumnGroup[];
 }
 
-export const NO_COLUMN_PREFS: ColumnPrefs = { hidden: [], order: [], groups: [] };
+export const NO_COLUMN_PREFS: ColumnPrefs = { hidden: [], shown: [], order: [], groups: [] };
 
 const isGroup = (g: unknown): g is ColumnGroup => typeof g === 'string' && g in GROUP_LABELS;
 
@@ -160,6 +162,7 @@ export function parseColumnPrefs(raw: unknown): ColumnPrefs {
 	const r = raw as Record<string, unknown>;
 	return {
 		hidden: parseHidden(r.hidden),
+		shown: uniqueStrings(r.shown),
 		order: uniqueStrings(r.order),
 		groups: uniqueStrings(r.groups).filter(isGroup)
 	};

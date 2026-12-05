@@ -10,6 +10,12 @@ import type { RequestHandler } from './$types';
 export const POST: RequestHandler = async ({ cookies, locals, url }) => {
 	if (locals.user) await change('POST', '/api/v1/auth/logout');
 	endSession(cookies);
+	cookies.set('flock_workspace_signout', '1', {
+		path: '/',
+		httpOnly: false,
+		sameSite: 'lax',
+		secure: url.protocol === 'https:'
+	});
 	const next = url.searchParams.get('next');
 	redirect(303, next ? safeNext(next) : '/login');
 };

@@ -5,7 +5,7 @@ from typing import Any
 
 from flock.eval.requests import Sampling
 from flock.eval.tasks.base import Choice, Dataset, Fewshot, GoldOnlyTask, MCDoc
-from flock.eval.tasks.generative import GenerativeTask
+from flock.eval.tasks.generative import GenerativeTask, Grade
 from flock.eval.tasks.shots.gsm8k import GSM8K_SHOTS
 
 
@@ -85,6 +85,12 @@ def gsm8k_answer(text: str) -> str:
     return answer.lower()
 
 
+def gsm8k_grade(text: str, references: tuple[str, ...]) -> Grade:
+    """Whether the number a GSM8K solution gives, as [`gsm8k_answer`] reads it, is the doc's answer."""
+    answer = gsm8k_answer(text)
+    return Grade(answer, float(answer in references))
+
+
 def gsm8k_generation_doc(row: dict[str, Any]) -> MCDoc:
     """A GSM8K row as a generative doc: `gsm8k_doc`'s prompt and few-shot text, and the row's answer as [`gsm8k_answer`] reads it."""
     doc = gsm8k_doc(row)
@@ -118,5 +124,5 @@ GSM8K = GenerativeTask(
         top_p=0.6,
     ),
     samples=8,
-    answer=gsm8k_answer,
+    grade=gsm8k_grade,
 )

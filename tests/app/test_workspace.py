@@ -43,11 +43,11 @@ def test_snapshot_with_chunks_appended_after_run_selection(
             writer.close()
 
     async def histories_after_append(
-        runs: Sequence[Run], keys: list[str] | None = None, stream: str = "history"
+        runs: Sequence[Run], keys: list[str] | None = None, stream: str = "history", **options: Any
     ) -> list[History]:
         assert runs[0].history_line_count == 1
         await asyncio.to_thread(append)
-        return await histories(runs, keys, stream)
+        return await histories(runs, keys, stream, **options)
 
     monkeypatch.setattr(flock.store, "histories", histories_after_append)
     snap = api.workspace()
@@ -209,10 +209,10 @@ def record_histories(flock: FlockServer, monkeypatch: pytest.MonkeyPatch) -> lis
     histories = flock.store.histories
 
     async def recorded(
-        runs: Sequence[Run], keys: list[str] | None = None, stream: str = "history"
+        runs: Sequence[Run], keys: list[str] | None = None, stream: str = "history", **options: Any
     ) -> list[History]:
         read.extend(run.name for run in runs)
-        return await histories(runs, keys, stream)
+        return await histories(runs, keys, stream, **options)
 
     monkeypatch.setattr(flock.store, "histories", recorded)
     return read
@@ -384,6 +384,35 @@ def test_snapshot_sends_whole_steps_as_u32_offsets(api: Client) -> None:
     assert snap["step_x_len"] == 5 and snap["x_len"] == 0
 
 
+def test_single_run_binary_curves(api: Client) -> None:
+    api.create_run("p", "r")
+    api.stream(
+        "p",
+        "r",
+        history_rows(1000, loss=spiky, **{"custom,step": lambda i: i * 2}),
+        events=system_samples(400, {"cpu": float}),
+    )
+    path = "runs/r/curves"
+    snap = api.workspace(path=path, max_points=32, keys="loss", axis="custom,step")
+    assert snap["metrics"] == ["loss"] and not snap["columns"]
+    assert snap["mappings"][("r", "custom,step")] == ([0, 999], [0, 1998])
+    assert snap["runs"][0]["lines"] == 1000
+    assert max(snap["envelopes"][("r", "loss")][1]) == 100
+    zoomed = api.workspace(path=path, keys="custom,step", x_min=20, x_max=25)
+    assert zoomed["curves"][("r", "custom,step")] == (list(range(19, 27)), list(range(38, 54, 2)))
+    assert not zoomed["mappings"]
+    system = api.workspace(path=path, stream="system", keys="cpu", max_points=300, mappings="false")
+    assert len(system["curves"][("r", "cpu")][0]) == 300
+    assert not system["mappings"]
+    assert api.get("/api/v1/projects/flock/p/runs/missing/curves").status == 404
+
+    opening = "/api/v1/projects/flock/p/runs/r/curves?finished_only=true"
+    deferred = api.get(opening)
+    assert deferred.status == 204 and not deferred.body
+    api.stream("p", "r", complete=0)
+    assert api.workspace(path=path, finished_only="true", keys="loss")["metrics"] == ["loss"]
+
+
 def test_workspace_curves_reads_only_the_projects_runs(api: Client) -> None:
     api.create_run("p", "r")
     api.stream("p", "r", history_rows(3, loss=float))
@@ -532,9 +561,9 @@ def test_stream_replays_missed_points_then_streams_new_ones(
     histories = flock.store.histories
 
     async def histories_with_overlap(
-        runs: Sequence[Run], keys: list[str] | None = None, stream: str = "history"
+        runs: Sequence[Run], keys: list[str] | None = None, stream: str = "history", **options: Any
     ) -> list[History]:
-        result = await histories(runs, keys, stream)
+        result = await histories(runs, keys, stream, **options)
         # Deliver the write while subscribed but before its replay is sent. This
         # overlap is part of the SSE contract; slower CI scheduling exposed it.
         run = runs[0]
@@ -691,6 +720,32 @@ def test_wandb_sdk_points_reach_a_dashboard_stream(
     assert api.workspace("live")["runs"][0]["state"] == "finished"
 
 
+def test_heldout_columns_are_marked_to_start_hidden(api: Client) -> None:
+    """A held-out suite's columns and its tasks' are marked in every layout (040), members read
+    whether the layout sends them or not; another suite's are not."""
+    config = {
+        "suite_members": {"a": ["t1"], "heldout": ["heldout:bbh"], "heldout:bbh": ["bbh_x"]},
+        "suite_hashes": {"a": "ha", "heldout:bbh": "hh"},
+        "task_hashes": {"t1": "h1", "bbh_x": "hx"},
+        **{f"param{i:02}": i for i in range(20)},
+    }
+    api.create_run("p", "r", config=config)
+    summary = {"suites/a": 0.5, "t1/acc_raw": 0.5, "suites/heldout:bbh": 0.2, "bbh_x/acc_raw": 0.2}
+    api.stream("p", "r", history=[{"_step": 0}], summary=summary, complete=0)
+    held = {
+        "summary.suites/heldout:bbh",
+        "summary.bbh_x/acc_raw",
+        "config.suite_members.heldout",
+        "config.suite_members.heldout:bbh",
+        "config.suite_hashes.heldout:bbh",
+        "config.task_hashes.bbh_x",
+    }
+    for layout in (None, "table", "charts", "evals"):
+        snap = api.workspace(**({"layout": layout} if layout else {}), max_points=32)
+        assert {c["key"] for c in snap["columns"] if c.get("heldout")} == held, layout
+        assert all(c["heldout"] is True for c in snap["columns"] if "heldout" in c)
+
+
 def test_projected_workspace_keeps_schema_and_reads_selected_curves(api: Client) -> None:
     api.create_run("p", "r", config={f"param{i:02}": i for i in range(40)})
     rows = history_rows(240, loss=lambda s: s % 23, other=lambda s: -s)
@@ -712,6 +767,7 @@ def test_projected_workspace_keeps_schema_and_reads_selected_curves(api: Client)
         assert ("summary.suites/benchmark" in snap["cells"]) == (layout == "evals")
     selected = api.workspace(path="workspace/curves", runs="r", keys="loss", points=32)
     assert selected["metrics"] == ["loss"]
+    assert selected["runs"][0]["instance"] == api.workspace(layout="charts")["runs"][0]["instance"]
     assert selected["curves"]["r", "loss"] == full["curves"]["r", "loss"]
     assert selected["envelopes"]["r", "loss"] == full["envelopes"]["r", "loss"]
     assert selected["mappings"] == full["mappings"]

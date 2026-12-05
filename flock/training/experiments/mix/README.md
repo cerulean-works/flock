@@ -84,6 +84,35 @@ mix = open_stream(MixStreamConfig(sources=manifest.recipe), manifest=manifest)
 
 `open_stream` refuses the manifest if the sources differ from `manifest.recipe`, if a tag now names another version, or if a version holds other kept rows, since the counts would no longer describe the rows read. `StreamTrainer` records `manifest.digest` in each checkpoint, where a resume under another manifest is refused, and in the tracker config as `mix_manifest`. Build a manifest with `MixManifest.pin(sources, counts=...)`, which derives the targets and shares; a file whose targets or shares differ from its counts is refused on load. Manifests apply to streamed recipes only, not to `open_mix`.
 
+## Keep a source's rows by a stored label
+
+A source can keep only the rows whose stored label passes a rule, such as a quality score at a threshold (as DataComp-LM and FineWeb-Edu cut by a classifier score) or a set of topics (as Essential-Web v1.0 filters by taxonomy codes). Nothing is computed or read from the labels at training time: the rule is resolved once into a mask, and the source becomes a clone of the dataset without the dropped rows.
+
+```python
+from flock.training.experiments.mix import LabelMask, LabelRule, ManifestSource, MixManifest
+
+mask = LabelMask.resolve(
+    "/work/<pools>/clean-dclm",
+    1,
+    labels="/work/<pools>/clean-dclm-labels",
+    rule=LabelRule(column="dclm_fasttext_score", op=">=", value=0.1),
+    exclude="/work/<masks>/clean-dclm-fasttext-0.1.npy",
+)
+source = ManifestSource.masked(
+    mask,
+    dest="/work/<sources>/clean-dclm-fasttext-0.1",
+    counts="/work/<pools>/clean-dclm.counts",
+    tokenizers={"meta-llama/Llama-3.2-1B@4e20de36": "llama"},
+)
+manifest = MixManifest.pin((source, ...), counts="...")
+```
+
+- **The rule** (`LabelRule`) names a column of the label table and either a comparison with a number (`op` and `value`, made in FP64, so a cut at 0.1 means 0.1) or the values kept (`values`). A row whose label is null fails every rule.
+- **The mask** (`LabelMask.resolve`) is a `.npy` of the dropped rows' ordinals, ascending, with its record beside it as `.json`: the dataset and version, the label table and the SHA-256 of its `receipt.json`, the rule, the file's SHA-256 and the rows kept. An ordinal is a row's position among the dataset's kept rows in stored fragment order, the key of the label and counts tables. A label table's `receipt.json` names the dataset and version it labels (`copy`, `copy_version`) and each file's SHA-256 (`files`); a mask is resolved only against that version. A data comparison's `exclude` reads the same file, so one mask also leaves those rows out of a comparison's draws.
+- **The source** (`ManifestSource.masked`) is a shallow clone of the dataset with the dropped rows deleted (`drop_rows`): deletion files only, kept rows in their stored order, reading the original's data files, which must stay while the clone exists. Its rows and tokens are summed over the kept rows of the counts table (whose `receipt.json` must name the same dataset and version as `local` and `local_version`), not estimated, and the reader needs no change. The deletion records the mask's SHA-256 as its predicate.
+- **Checks.** `open_stream` refuses a manifest whose mask record, label receipt or mask file changed since the mask was resolved, or whose source at its pinned version is not the deletion that mask made over a clone of its dataset; a rule edited in the manifest no longer matches the record beside the mask. A resume under another rule is refused, since the manifest's digest differs. A manifest without masks keeps the digest it had before masks existed.
+- **Local only.** Label tables are local, so a mask is resolved against a local copy and the clone is written locally; a dataset on object storage is refused. A labelled source on the hub needs its label table and its clone on the hub first.
+
 ## The first batch takes minutes
 
 Each loader worker reads a whole block of `block_rows` rows from the hub before its first batch. With the default 262,144 rows that took 7.5 to 9 minutes on one H200 node (4 workers, three of these sources, under the load of about 75 other jobs reading the hub). A resume waits the same again, since each stream rereads the block it stopped in. After that the reads keep ahead: the loader fed about 760,000 targets per second per rank, far above what a training step consumes, and the 200M test run waited on data for under 0.1 percent of its steps. A smaller `block_rows` shortens the wait in proportion (a quarter of the rows, about a quarter of the wait; not measured) at the cost of a coarser shuffle. With many ranks starting at once, all streams fill their first blocks together, which has not been measured beyond one node.
