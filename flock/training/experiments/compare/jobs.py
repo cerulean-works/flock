@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 # Per process when several trainers share a node (a user gets 2,048 threads per node).
 THREAD_CAPS = (
     "LANCE_CPU_THREADS=2 LANCE_IO_THREADS=4 TOKIO_WORKER_THREADS=2 OPENBLAS_NUM_THREADS=1 "
-    "OMP_NUM_THREADS=2 MKL_NUM_THREADS=2"
+    "OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 RAYON_NUM_THREADS=2 TORCHINDUCTOR_COMPILE_THREADS=1"
 )
 
 
