@@ -61,10 +61,20 @@ async function fetchSummary(params: URLSearchParams): Promise<Credits | null> {
 		);
 		if (!res.ok) return null;
 		const summary = (await res.json()) as Credits;
-		// Canopy builds its own `url` from the address it was asked at, which is an internal one
-		// when Flock reaches it on Dokploy's network: the link is Canopy's public Burn page instead.
-		const project = encodeURIComponent(summary.project.id);
-		return { ...summary, url: canopyPage(`/burn?project=${project}`) };
+		// Only the fields Flock shows reach the browser: Canopy's summary also carries each
+		// member's spend. Its own `url` is built from the address it was asked at, an internal one
+		// when Flock reaches it on Dokploy's network, so the link is Canopy's public Burn page.
+		const { project, generated_at, balance, granted, valid_to, month, runway } = summary;
+		return {
+			project,
+			generated_at,
+			balance,
+			granted,
+			valid_to,
+			month: { month: month.month, spent: month.spent, by_service: month.by_service },
+			runway,
+			url: canopyPage(`/burn?project=${encodeURIComponent(project.id)}`)
+		};
 	} catch {
 		return null;
 	}

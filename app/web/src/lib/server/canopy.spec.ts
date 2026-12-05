@@ -54,7 +54,12 @@ const ANSWERS: Record<string, unknown> = {
 		balance: 900,
 		granted: 1000,
 		valid_to: '2027-06-30',
-		month: { month: '2026-12', spent: 100, by_service: {} },
+		month: {
+			month: '2026-12',
+			spent: 100,
+			by_service: {},
+			by_member: [{ member: 'A', spent: 100 }]
+		},
 		runway: { per_day: 10, out: '2027-03-05' },
 		// Canopy builds it from the address it was asked at: an internal one here.
 		url: 'https://canopy:3000/burn?project=ws-1'
@@ -186,6 +191,17 @@ describe('the credits summary', () => {
 		serve();
 		const { creditsSummary } = await import('./credits.ts');
 		expect((await creditsSummary())?.url).toBe('https://canopy.example/burn?project=ws-1');
+	});
+
+	it("keeps each member's spend on the server", async () => {
+		env.FLOCK_CANOPY_URL = 'https://canopy.example';
+		serve();
+		const { creditsSummary } = await import('./credits.ts');
+		expect((await creditsSummary())?.month).toEqual({
+			month: '2026-12',
+			spent: 100,
+			by_service: {}
+		});
 	});
 
 	it('asks with no query and no token when neither is set', async () => {
