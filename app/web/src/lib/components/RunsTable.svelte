@@ -293,7 +293,16 @@
 	const visibleCols = $derived(range(colStart, colEnd));
 	$effect(() => {
 		const indices = visibleCols.map((c) => shown[c]);
-		showColumns(ws, indices);
+		if (mode === 'charts' && ws.page.layout === 'charts' && ws.group == null) {
+			// The Table tab opens across the full workspace, including its saved column order.
+			const end = Math.min(
+				shown.length,
+				colAt(Math.max(0, (scroller?.closest('main')?.clientWidth ?? viewW) - nameW)) +
+					1 +
+					OVERSCAN_COLS
+			);
+			showColumns(ws, shown.slice(0, end));
+		} else showColumns(ws, indices);
 	});
 	const visibleRows = $derived(range(rowStart, rowEnd));
 

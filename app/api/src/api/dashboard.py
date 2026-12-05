@@ -12,10 +12,11 @@ import orjson
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response, StreamingResponse
 
-from app.api.src.api.deps import APIError, ReadableProjectDep, StoreDep, ViewerDep
+from app.api.src.api.deps import APIError, ReadableProjectDep, ReadableRunDep, StoreDep, ViewerDep
 from app.api.src.api.runs import RunSelection, zoom_range
 from app.api.src.core import metric_points, metric_rollups, query
 from app.api.src.core.history import History, bucket_starts, in_range, sampled_envelope
+from app.api.src.core.leaderboard import heldout
 from app.api.src.core.live import Hub
 from app.api.src.core.metric_defs import step_metrics
 from app.api.src.core.store import Project, Run, Store
@@ -145,7 +146,7 @@ class Snapshot:
         cls,
         store: Store,
         project: Project,
-        selection: RunSelection,
+        selection: RunSelection | Run,
         offset: int,
         limit: int,
         max_points: int,
@@ -158,6 +159,8 @@ class Snapshot:
         system_curves: bool = True,
         layout: WorkspaceLayout | None = None,
         metric_keys: Sequence[str] | None = None,
+        mappings: bool = True,
+        extra_axes: Sequence[str] = (),
         system_cap: int | None = None,
         x_range: tuple[float, float] | None = None,
     ) -> bytes:
@@ -168,7 +171,14 @@ class Snapshot:
         but their curves left out, for the page to read later (D241). ``x_range``: only the
         part of each curve within it, on the curve's own x (``_step``, or ``_runtime`` for
         system metrics), sampled at the same caps, and no mappings: a zoomed chart (D264)."""
-        runs, total = await selection.select(store, project, offset, limit)
+        if isinstance(selection, Run):
+            # A single-run chart has its own cursor. Opening or zooming it needs no project scan.
+            runs, total = [selection], 1
+            ordinals, runs_total, active = [0], 1, int(selection.active)
+        else:
+            runs, total = await selection.select(store, project, offset, limit)
+            ordinals = await store.ordinals(project, runs)
+            runs_total, active = await store.run_counts(project)
         if table:
             found = {c.name: c for c in await query.columns(store.db.pool, project.pk)}
         else:
@@ -192,6 +202,41 @@ class Snapshot:
             )
         else:
             values = {}
+        # Held-out suites start hidden on the page (040): their scores, hashes and members, and
+        # the metrics and hashes of every task the page's runs list under them. Suites are named
+        # from the project's columns, so one no run of the page logged is marked too. Each run's
+        # own members are walked, so no path one run never logged hides a task; they are read
+        # here, only when a held-out suite is named and the page doesn't send them.
+        named = []
+        for key in columns:
+            if key.startswith(("config.suite_members.", "config.suite_hashes.")):
+                named.append(key.split(".", 2)[2])
+            elif key.startswith("summary.suites/"):
+                named.append(key.removeprefix("summary.suites/"))
+        held_out = heldout(named, {})
+        member_keys = [key for key in columns if key.startswith("config.suite_members.")]
+        unsent = [key for key in member_keys if key not in values] if held_out else []
+        read = await query.cells(store.db.pool, project.pk, [run.pk for run in runs], unsent)
+        for r in range(len(runs) if held_out else 0):
+            members = {}
+            for key in member_keys:
+                names = (values[key] if key in values else read[key])[r]
+                if isinstance(names, list):
+                    suite = key.removeprefix("config.suite_members.")
+                    members[suite] = [name for name in names if isinstance(name, str)]
+            held_out |= heldout(named, members)
+        held_columns = set()
+        for key in columns:
+            if key.startswith(
+                ("config.suite_members.", "config.suite_hashes.", "config.task_hashes.")
+            ):
+                name = key.split(".", 2)[2]
+            elif key.startswith("summary.") and "/" in key:  # a suite's score or a task's metric
+                name = key.removeprefix("summary.").removeprefix("suites/").partition("/")[0]
+            else:
+                continue
+            if name in held_out:
+                held_columns.add(key)
         if layout:
             charts = layout == "charts" or (
                 layout == "group"
@@ -221,8 +266,6 @@ class Snapshot:
             if system
             else []
         )
-        ordinals = await store.ordinals(project, runs)
-        runs_total, active = await store.run_counts(project)
         send_system = system and system_curves and not layout
         # Series slots per run: logged metrics, then system metrics when their curves are sent.
         n_runs, n_keys = len(runs), len(keys) + (len(system_keys) if send_system else 0)
@@ -257,14 +300,19 @@ class Snapshot:
         num = np.concatenate(num_blocks) if num_blocks else np.empty(0)
 
         steps = (
-            sorted(set().union(*(step_metrics(run.metric_defs) for run in runs))) if history else []
+            sorted(
+                set(extra_axes).union(*(step_metrics(run.metric_defs) for run in runs))
+                - set(History.TIME_KEYS)
+            )
+            if history
+            else []
         )
         # A range read draws over the page's curves, on the page's own mappings (D264).
-        axes = [*History.TIME_KEYS, *steps] if history and x_range is None else []
-        system_axes = ["_timestamp"] if send_system and x_range is None else []
+        axes = [*History.TIME_KEYS, *steps] if history and mappings and x_range is None else []
+        system_axes = ["_timestamp"] if send_system and mappings and x_range is None else []
         n_axes = len(axes) + len(system_axes)
         logged_wanted = [*keys, "_step", *axes]
-        system_wanted = [*system_keys, *History.TIME_KEYS]
+        system_wanted = [*system_keys, "_runtime", *system_axes]
 
         # Which series each run has, from the chunks' row counts alone (D244): the budget and
         # metric_runs count every run on the page, and their data is only read for the runs
@@ -402,10 +450,16 @@ class Snapshot:
                 # Curves are sampled in SQL. Only the mapping axes need full arrays for knots.
                 logged_wanted = ["_step", *axes] if axes else []
                 system_wanted = list(History.TIME_KEYS) if system_axes else []
-            hists = await store.histories(read_runs, logged_wanted) if history else nothing
+            hists = (
+                await store.histories(read_runs, logged_wanted, x_range=x_range)
+                if history
+                else nothing
+            )
             if send_system:
                 syss: list[History | None] = list(
-                    await store.histories(read_runs, system_wanted, "system")
+                    await store.histories(
+                        read_runs, system_wanted, "system", x_range=x_range, axis="_runtime"
+                    )
                 )
             else:
                 syss = nothing
@@ -531,13 +585,21 @@ class Snapshot:
                         "name": run.display_name or run.name,
                         "state": run.state,
                         "ordinal": ordinal,
+                        **(
+                            {"instance": f"{run.pk}:{run.created_at}"}
+                            if layout == "charts" or not table
+                            else {}
+                        ),
                         "lines": run.history_line_count,
                         "system_lines": run.events_line_count,
                         "metric_defs": run.metric_defs if not layout or history or system else [],
                     }
                     for run, ordinal in zip(runs, ordinals, strict=True)
                 ],
-                "columns": [{"key": n, "kind": k} for n, k in zip(columns, kinds, strict=True)],
+                "columns": [
+                    {"key": n, "kind": k, **({"heldout": True} if n in held_columns else {})}
+                    for n, k in zip(columns, kinds, strict=True)
+                ],
                 **({"layout": layout} if layout else {}),
                 "metrics": keys,
                 "metric_runs": metric_runs,
@@ -836,6 +898,45 @@ async def get_workspace(
         inline,
         system_curves=system_curves,
         layout=layout,
+    )
+    return Response(body, media_type="application/octet-stream")
+
+
+@public.get("/projects/{entity}/{project}/runs/{run}/curves")
+async def get_run_curves(
+    run: ReadableRunDep,
+    store: StoreDep,
+    stream: Literal["history", "system"] = "history",
+    keys: Annotated[list[str] | None, Query(description="metric keys to include")] = None,
+    max_points: Annotated[int, Query(ge=Snapshot.MIN_POINTS, le=10_000)] = 2000,
+    mappings: bool = True,
+    finished_only: bool = False,
+    axis: Annotated[
+        list[str] | None, Query(description="additional step metrics for comparison")
+    ] = None,
+    x_min: float | None = None,
+    x_max: float | None = None,
+) -> Response:
+    """Return one run's chart curves in the FLK2 workspace format, without table columns."""
+    bounds = zoom_range(x_min, x_max)
+    if finished_only and run.active:
+        return Response(status_code=204)
+    body = await Snapshot.build(
+        store,
+        run.project,
+        run,
+        0,
+        1,
+        max_points,
+        points=max_points,
+        system_cap=max_points,
+        table=False,
+        history=stream == "history",
+        system=stream == "system",
+        metric_keys=keys,
+        mappings=mappings,
+        extra_axes=axis or (),
+        x_range=bounds,
     )
     return Response(body, media_type="application/octet-stream")
 

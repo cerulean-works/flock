@@ -107,6 +107,14 @@ def main() -> None:
     help="Start every non-empty context with the tokenizer's BOS token, as OLMES does for Gemma.",
 )
 @click.option(
+    "--run-code",
+    is_flag=True,
+    help=(
+        "Score tasks that run the model's programs, such as lbpp. "
+        "Not sandboxed: use a node you can risk."
+    ),
+)
+@click.option(
     "--no-tokens",
     is_flag=True,
     help="Don't write each task's per-token values beside its predictions.",
@@ -130,6 +138,7 @@ def run(
     batch_tokens: int,
     dtype: Dtype,
     add_bos: bool,
+    run_code: bool,
     no_tokens: bool,
     device: str | None,
     wandb_project: str | None,
@@ -148,6 +157,7 @@ def run(
             batch_tokens=batch_tokens,
             dtype=dtype,
             add_bos=add_bos,
+            run_code=run_code,
             tokens=not no_tokens,
             device=device,
             wandb_project=wandb_project,

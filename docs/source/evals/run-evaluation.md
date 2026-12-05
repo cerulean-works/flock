@@ -6,7 +6,7 @@ Run a benchmark with `flock eval`, understand what it measures, and keep results
 
 A **task** defines a benchmark: a pinned dataset, the prompt for each question, any few-shot examples shown before it, and the metrics to report. `arc_easy`, for example, is a multiple-choice science benchmark. A **suite** groups tasks so you can run a broader assessment with one model load.
 
-Flock's scorer measures how likely a model finds a given continuation after a context. For a multiple-choice question, it scores the answer choices rather than generating a free-form answer. A few-shot example is an answered question included in the context to show the expected format. Tasks such as math or code can instead score a supplied gold solution by its likelihood; these are not tests of generated solutions passing an execution harness.
+Flock's scorer measures how likely a model finds a given continuation after a context. For a multiple-choice question, it scores the answer choices rather than generating a free-form answer. A few-shot example is an answered question included in the context to show the expected format. A math or code task can instead score a supplied gold solution by its likelihood. A generative task, such as `gsm8k` or the `minerva_math_gen` suite, has the model write its answer and grades that text instead.
 
 The reported metrics summarize those scores. **Accuracy** is higher-is-better; its normalization determines which choice wins. **Bits per byte (bpb)** measures how much information the model needs to encode the gold continuation, and lower is better. The byte unit lets you compare models with different tokenizers, but only when they score the same benchmark text and setup. Use the task's `primary_metric` first, then the [metric reference](metrics) when interpreting a particular normalization.
 
@@ -16,7 +16,7 @@ A score describes both the model and the evaluation setup. Changing prompts, dat
 
 To compare English base models with one number, run `base_easy:qa_rc`: the question answering of OLMo 3's Base Easy, as far as it exists here. [Tasks](tasks#suites) lists every suite.
 
-Suite names say how they score. An `rc` suite averages each member's accuracy, so higher is better. A member scores each answer choice's text after the question (WinoGrande instead puts each choice in the sentence and scores the same ending after it), and its pick is the choice that ranks first under the task's primary metric, such as `acc_per_char` (see [Metrics](metrics) for each ranking). `lambada` instead checks whether the last word is the model's greedy prediction. A `bpb` suite averages each member's [bits per byte](metrics) of the gold continuation (the answer, the solution, or for WinoGrande the ending after the right choice), so lower is better. `base_easy:qa_bpb`, `mmlu:bpb` and `basic_skills:bpb` hold the same tasks as their `rc` suites, so each runs the same forward passes and its results hold the accuracies too. No task generates text, so a benchmark whose answer must be written out, such as math word problems or code, exists only as `bpb`.
+Suite names say how they score. An `rc` suite averages each member's accuracy, so higher is better. A member scores each answer choice's text after the question (WinoGrande instead puts each choice in the sentence and scores the same ending after it), and its pick is the choice that ranks first under the task's primary metric, such as `acc_per_char` (see [Metrics](metrics) for each ranking). `lambada` instead checks whether the last word is the model's greedy prediction. A `bpb` suite averages each member's [bits per byte](metrics) of the gold continuation (the answer, the solution, or for WinoGrande the ending after the right choice), so lower is better. `base_easy:qa_bpb`, `mmlu:bpb` and `basic_skills:bpb` hold the same tasks as their `rc` suites, so each runs the same forward passes and its results hold the accuracies too. A generative suite, such as `minerva_math_gen` or `genqa`, averages each member's `pass_at_1` or `f1` over answers the model writes, so higher is better.
 
 ### What `base_easy:qa_rc` holds
 
@@ -49,7 +49,7 @@ Its score is the unweighted mean of its 22 members. Two members are suites, and 
 
 `mmlu` and `basic_skills` are members of `base_easy:qa_rc`, and you can also run and read each alone. A mean of `base_easy:qa_rc`, `mmlu` and `basic_skills` therefore counts MMLU and basic skills twice: once inside `base_easy:qa_rc` and once on their own.
 
-GSM8K exists only as `gsm8k_bpb`: the bits per byte of the human-written solution, so lower is better. `flock eval` doesn't generate text, so there is no GSM8K accuracy. `gsm8k_bpb` is in no suite.
+GSM8K has two tasks. `gsm8k` is the share of right answers among 8 solutions the model writes per problem, as OLMo 3 reports it, and runs on Hugging Face models only. `gsm8k_bpb` is the bits per byte of the human-written solution, so lower is better, and suits a model too small to solve the problems. Neither is in a suite.
 
 ### Where the scores appear
 

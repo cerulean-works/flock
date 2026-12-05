@@ -1,6 +1,6 @@
 import { isHttpError, redirect } from '@sveltejs/kit';
 import { browser } from '$app/env';
-import { loadRunPage } from '#lib/data/cache.ts';
+import { loadRunPage, takeProjectView } from '#lib/data/cache.ts';
 import { isProjectView, lastView } from '#lib/workspace/project-view.svelte.ts';
 import { rememberFilters } from '#lib/workspace/remembered.ts';
 import { applyRunQuery, lastSize, loginHref, readRunQuery } from '#lib/workspace/url.ts';
@@ -22,20 +22,13 @@ export const load: PageLoad = async ({ data, fetch, params, url, parent }) => {
 	const query = readRunQuery(url.searchParams, lastSize(data.pageSize));
 	const explicit = url.searchParams.get('view');
 	const evals = url.searchParams.get('preset') === 'evals';
-	const view = isProjectView(explicit)
-		? explicit
-		: evals
-			? 'table'
-			: lastView(data.projectView);
+	const view = isProjectView(explicit) ? explicit : evals ? 'table' : lastView(data.projectView);
 	const layout =
 		view !== 'table' || url.searchParams.has('panel') ? 'charts' : evals ? 'evals' : 'table';
-	const { meta, page } = await loadRunPage(
-		fetch,
-		params.entity,
-		params.project,
-		query,
-		null,
-		layout
+	const shared = browser ? takeProjectView(url, data.viewer) : undefined;
+	const { meta, page } = await (
+		shared ??
+		loadRunPage(fetch, params.entity, params.project, query, null, layout, data.viewer, true)
 	).catch(async (err: unknown) => {
 		// The session ended since the page was opened: sign in, then come back here. Signed
 		// out, a missing project may be a private one (D116): the same.
@@ -49,6 +42,6 @@ export const load: PageLoad = async ({ data, fetch, params, url, parent }) => {
 		applyRunQuery(search, { ...query, page: Math.max(1, Math.ceil(page.total / query.size)) });
 		redirect(307, `${url.pathname}?${search}`);
 	}
-	const chartUI = layout === 'charts' ? await import('#lib/components/chart-view.ts') : null;
-	return { meta, runs: page, chartUI };
+	const chartUI = page.layout === 'charts' ? await import('#lib/components/chart-view.ts') : null;
+	return { meta, runs: page, chartUI, viewer: data.viewer };
 };

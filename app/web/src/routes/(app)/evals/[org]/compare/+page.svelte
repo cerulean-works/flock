@@ -46,7 +46,7 @@
 		typedIn,
 		withItemsView
 	} from '#lib/evals.ts';
-	import type { ItemDiff, ItemKeep, ItemsView, RunDetail, RunHistory } from '#lib/types.ts';
+	import type { ItemDiff, ItemKeep, ItemsView, RunDetail } from '#lib/types.ts';
 	import { withParam } from '#lib/workspace/url.ts';
 	import { refusalSentence } from '#lib/eval-refusal.ts';
 	import type { PageProps } from './$types';
@@ -88,7 +88,6 @@
 	let keyQuery = $state('');
 
 	// Both runs' curves stream in after the page: until then the charts wait.
-	const NONE: RunHistory = { x: '_step', series: {} };
 	let curves = $state<{ a: Omit<PairSide, 'run'>; b: Omit<PairSide, 'run'> } | null>(null);
 	$effect(() => {
 		const pending = data.curves;
@@ -98,7 +97,7 @@
 				if (data.curves === pending) curves = found;
 			},
 			() => {
-				if (data.curves === pending) curves = { a: { history: NONE }, b: { history: NONE } };
+				if (data.curves === pending) curves = { a: { history: null }, b: { history: null } };
 			}
 		);
 	});
@@ -119,8 +118,8 @@
 	const pair = $derived.by(() => {
 		// Without a pair there is nothing to chart: a stand-in keeps the workspace whole.
 		const run = data.a ?? STANDIN;
-		const a: PairSide = { run, ...(curves?.a ?? { history: NONE }) };
-		const b: PairSide = data.b ? { run: data.b, ...(curves?.b ?? { history: NONE }) } : a;
+		const a: PairSide = { run, ...(curves?.a ?? { history: null }) };
+		const b: PairSide = data.b ? { run: data.b, ...(curves?.b ?? { history: null }) } : a;
 		return pairWorkspace(a, b, now);
 	});
 	const ws = new Workspace(

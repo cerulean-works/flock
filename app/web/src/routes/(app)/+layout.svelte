@@ -9,7 +9,8 @@
 	import LogInIcon from '@lucide/svelte/icons/log-in';
 	import MenuIcon from '@lucide/svelte/icons/menu';
 	import SidebarToggleIcon from '#lib/components/shell/SidebarToggleIcon.svelte';
-	import { afterNavigate } from '$app/navigation';
+	import { afterNavigate, beforeNavigate } from '$app/navigation';
+	import { openingCurveUrl, preloadRunCurves } from '#lib/data/run-navigation.ts';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import LogoMark from '#lib/components/LogoMark.svelte';
@@ -47,6 +48,15 @@
 				?.focus();
 	}
 
+	beforeNavigate(({ from, to, complete }) => {
+		if (
+			to?.route.id !== '/(app)/[entity]/[project]/runs/[run]' ||
+			from?.url.pathname === to.url.pathname
+		)
+			return;
+		const { entity, project, run } = to.params ?? {};
+		if (entity && project && run) preloadRunCurves(openingCurveUrl(entity, project, run), complete);
+	});
 	afterNavigate(() => (drawer = false));
 
 	const signedIn = $derived(!!data.shell.me);

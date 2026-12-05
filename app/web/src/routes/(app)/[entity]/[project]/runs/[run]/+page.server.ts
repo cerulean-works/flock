@@ -4,8 +4,9 @@ import { CREDITS } from '#lib/utils.ts';
 import { readEvalResults } from '#lib/server/evals.ts';
 import { projectPath, flock } from '#lib/server/flock.ts';
 import { runActions } from '#lib/server/runs.ts';
-import { RUN_POINTS } from '#lib/data/run.ts';
-import type { Billing, RunDetail, RunHistory, RunModels } from '#lib/types.ts';
+import { snapshotBase64 } from '#lib/server/snapshot.ts';
+import { openingCurveQuery } from '#lib/data/run-navigation.ts';
+import type { Billing, RunDetail, RunModels } from '#lib/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Something the page can go without: missing (or not allowed) becomes null. */
@@ -15,23 +16,19 @@ const optional = <T>(promise: Promise<T>) =>
 		throw err;
 	});
 
-/**
- * A run with its logged metrics' curves, whoever logged it and the org's currency. The curves
- * are read before the run itself: live updates resume from the run's line counts, so points
- * logged in between are streamed again rather than missed twice over. Its system metrics are
- * named by the run; their curves are read in the browser once the System section is opened
- * (D269), after the run, so the same holds for them.
- *
- * Outside the org there's no price (the run's cost is null, D113) and no checkpoints to list:
- * neither is asked for.
+/** The curve snapshot carries its own live cursor, so the run detail can load alongside it.
+ * Embed the curves for SSR. Client navigations read the binary relay directly.
  */
-export const load: PageServerLoad = async ({ params, parent }) => {
+export const load: PageServerLoad = async ({ params, parent, isDataRequest }) => {
 	const path = `${projectPath(params.entity, params.project)}/runs/${encodeURIComponent(params.run)}`;
 	const member = parent().then(({ shell }) => shell.access !== 'public');
-	const [history, billing, models] = await Promise.all([
-		flock(`${path}/history?stream=history&max_points=${RUN_POINTS}`).then(
-			(res) => res.json() as Promise<RunHistory>
-		),
+	const [run, inlineCurves, billing, models] = await Promise.all([
+		flock(path).then((res) => res.json() as Promise<RunDetail>),
+		isDataRequest
+			? undefined
+			: flock(`${path}/curves?${openingCurveQuery}`).then((res) =>
+					res.status === 204 ? null : snapshotBase64(res)
+				),
 		member.then((yes) =>
 			yes
 				? optional(
@@ -46,14 +43,13 @@ export const load: PageServerLoad = async ({ params, parent }) => {
 			yes ? optional(flock(`${path}/models`).then((res) => res.json() as Promise<RunModels>)) : null
 		)
 	]);
-	const run = (await (await flock(path)).json()) as RunDetail;
 	// A run's results file, for its Results tab (025 D184): any run that has one, whatever its
 	// job type says.
 	const results = await readEvalResults(path);
 	const owner = run.owner_user ?? null;
 	return {
 		run,
-		history,
+		inlineCurves,
 		owner: owner && { id: owner.id, name: owner.name, avatar_url: owner.avatar_url },
 		currency: billing ? (creditsConfigured() ? CREDITS : billing.currency) : null,
 		models,

@@ -51,7 +51,7 @@ interface Header {
 		system_lines: number;
 		metric_defs?: MetricDefinition[];
 	})[];
-	columns: { key: string; kind: ColumnKind }[];
+	columns: { key: string; kind: ColumnKind; heldout?: boolean }[];
 	metrics: string[];
 	/** Per logged metric, the page's runs with points of it, sent curves or not (D238). */
 	metric_runs?: number[];
@@ -97,7 +97,7 @@ const WIDTHS: Record<ColumnKind, number> = {
 	json: 160
 };
 
-export function columnDef(key: string, kind: ColumnKind): ColumnDef {
+export function columnDef(key: string, kind: ColumnKind, heldout = false): ColumnDef {
 	let group: ColumnGroup = 'info';
 	let label = INFO_LABELS[key] ?? key;
 	if (key.startsWith('config.')) {
@@ -108,7 +108,7 @@ export function columnDef(key: string, kind: ColumnKind): ColumnDef {
 		label = key.slice(8);
 	}
 	const width = key === 'name' ? 104 : WIDTHS[kind];
-	return { key, label, group, kind, width };
+	return { key, label, group, kind, width, ...(heldout ? { heldout } : {}) };
 }
 
 const GROUP_LABELS: Record<ColumnGroup, string> = {
@@ -351,7 +351,7 @@ export function decodeWorkspace(buf: ArrayBuffer, query: RunQuery): WorkspaceDat
 	});
 	const defs = header.runs.map((r) => r.metric_defs ?? []);
 
-	const columns = header.columns.map((c) => columnDef(c.key, c.kind));
+	const columns = header.columns.map((c) => columnDef(c.key, c.kind, c.heldout));
 	// No panel for a metric none of the page's runs has points of (a key the server lists, but
 	// whose every curve came back empty): it would only say "No runs plotted". Flock counts them
 	// when it leaves curves out; older Flocks sent every curve, so they're counted here.
