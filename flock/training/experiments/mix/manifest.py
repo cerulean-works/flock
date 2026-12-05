@@ -76,7 +76,7 @@ class ManifestSource(BaseModel):
             )
         tokens, first = dict.fromkeys(tokenizers, 0), 0
         for path in sorted((Path(counts) / "fragments").glob("*.parquet")):
-            table = pq.read_table(path, columns=["row", *tokenizers.values()])
+            table = pq.read_table(path, columns=list(dict.fromkeys(["row", *tokenizers.values()])))
             rows = table["row"].to_numpy()
             if not np.array_equal(rows, np.arange(first, first + len(rows))):
                 raise ValueError(f"{path} does not continue the ordinals at row {first}")

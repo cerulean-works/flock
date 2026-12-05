@@ -765,6 +765,9 @@ def test_a_label_rule_keeps_exactly_the_rows_it_names(tmp_path: Path) -> None:
 
     topic = LabelRule(column="topic", values=("Games", "Health"))
     LabelMask.resolve(uri, 2, labels, topic, str(tmp_path / "topic.npy"))
+    # A rule on the ordinal itself reads the column once.
+    LabelMask.resolve(uri, 2, labels, LabelRule(column="row", op="<", value=5), exclude)
+    assert np.load(exclude).tolist() == list(range(5, len(texts)))
     named = [row for row, name in enumerate(topics) if name not in ("Games", "Health")]
     assert np.load(tmp_path / "topic.npy").tolist() == named
     # Integer labels beside a null keep their exact values.
@@ -773,6 +776,8 @@ def test_a_label_rule_keeps_exactly_the_rows_it_names(tmp_path: Path) -> None:
     small = pa.table({"code": pa.array([1, 2, None], pa.int8())})
     assert LabelRule(column="code", values=(300, 1)).keep(small).tolist() == [True, False, False]
     nulls = pa.table({"code": pa.nulls(2)})
+    big = pa.table({"code": pa.array([2**53 + 1], pa.int64())})
+    assert LabelRule(column="code", op=">", value=0).keep(big).tolist() == [True]
     assert LabelRule(column="code", values=(1,)).keep(nulls).tolist() == [False, False]
     assert LabelRule(column="code", values=(2**53 + 1,)).keep(table).tolist() == [
         False,
@@ -822,7 +827,7 @@ def masked_mix(tmp_path: Path, rule: LabelRule, name: str, passes: int = 1) -> M
         mask,
         dest=str(tmp_path / name),
         counts=str(tmp_path / "counts"),
-        tokenizers={LLAMA: "llama"},
+        tokenizers={LLAMA: "llama", DEEPSEEK: "llama"},
         passes=passes,
     )
     return MixManifest.pin((source,), counts="counts")
@@ -837,8 +842,9 @@ def test_kept_targets_are_the_sum_over_kept_rows(
     kept = scores < 0.4
     (source,) = manifest.sources
     assert source.rows == kept.sum()
-    assert source.tokens == {LLAMA: int(tokens[kept].sum())}
-    assert manifest.targets == {LLAMA: 2 * int((tokens[kept] + 1).sum())}
+    # Two tokenizers may share one counts column.
+    assert source.tokens == dict.fromkeys((LLAMA, DEEPSEEK), int(tokens[kept].sum()))
+    assert manifest.targets[LLAMA] == 2 * int((tokens[kept] + 1).sum())
 
     config = MixStreamConfig(sources=manifest.recipe, column="body")
     mix = open_stream(config, manifest=manifest)
@@ -901,7 +907,7 @@ def test_a_changed_mask_label_table_or_rule_is_refused(tmp_path: Path) -> None:
 
     receipt = tmp_path / "labels" / "receipt.json"
     receipt.write_text(receipt.read_text() + " ")
-    with pytest.raises(ValueError, match="labels changed"):
+    with pytest.raises(ValueError, match="receipt.json changed"):
         open_stream(config, manifest=manifest)
 
 

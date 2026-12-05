@@ -52,7 +52,8 @@ class LabelRule(BaseModel):
         # Nulls turn into NaN or None below, and NaN passes `!=`: test presence on its own.
         present = ~labels.is_null().to_numpy(zero_copy_only=False)
         if self.op is not None and self.value is not None:
-            values = labels.cast(pa.float64()).to_numpy(zero_copy_only=False)
+            # Unsafe: integers past 2**53 round to FP64, as the rule says, rather than raise.
+            values = labels.cast(pa.float64(), safe=False).to_numpy(zero_copy_only=False)
             return present & self.COMPARISONS[self.op](values, self.value)
         # The validator leaves `values` set when there is no comparison. Only labels present are
         # compared, so integer labels stay integers rather than turning into FP64 around a NaN.
@@ -60,11 +61,6 @@ class LabelRule(BaseModel):
         found = np.flatnonzero(present)
         passed[found] = np.isin(labels.take(found).to_numpy(), list(self.values or ()))
         return passed
-
-
-def _sha256(path: Path) -> str:
-    with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 class LabelMask(BaseModel):
@@ -130,7 +126,9 @@ class LabelMask(BaseModel):
             raw = (root / name).read_bytes()
             if hashlib.sha256(raw).hexdigest() != files[name]:
                 raise ValueError(f"{root / name} differs from its receipt")
-            table = pq.read_table(pa.BufferReader(raw), columns=["row", rule.column])
+            table = pq.read_table(
+                pa.BufferReader(raw), columns=list(dict.fromkeys(["row", rule.column]))
+            )
             rows = table["row"].to_numpy()
             if not np.array_equal(rows, np.arange(first, first + len(rows))):
                 raise ValueError(f"{root / name} does not continue the ordinals at row {first}")
@@ -144,6 +142,8 @@ class LabelMask(BaseModel):
         out = Path(exclude)
         staged = out.with_name(f".{out.name}-{uuid.uuid4().hex}.npy")
         np.save(staged, np.concatenate(dropped))
+        with staged.open("rb") as handle:
+            digest = hashlib.file_digest(handle, "sha256").hexdigest()
         mask = cls(
             dataset=dataset,
             version=version,
@@ -151,7 +151,7 @@ class LabelMask(BaseModel):
             labels_sha256=hashlib.sha256(receipt).hexdigest(),
             rule=rule,
             exclude=exclude,
-            exclude_sha256=_sha256(staged),
+            exclude_sha256=digest,
             rows=first,
             kept=first - sum(len(part) for part in dropped),
         )
@@ -171,10 +171,13 @@ class LabelMask(BaseModel):
         record = Path(self.exclude).with_suffix(".json")
         if type(self).model_validate_json(record.read_text()) != self:
             raise ValueError(f"{record} records another mask than this one")
-        if _sha256(Path(self.labels) / "receipt.json") != self.labels_sha256:
-            raise ValueError(f"{self.labels} changed since the mask was resolved")
-        if _sha256(Path(self.exclude)) != self.exclude_sha256:
-            raise ValueError(f"{self.exclude} changed since the mask was resolved")
+        for path, digest in (
+            (Path(self.labels) / "receipt.json", self.labels_sha256),
+            (Path(self.exclude), self.exclude_sha256),
+        ):
+            with path.open("rb") as handle:
+                if hashlib.file_digest(handle, "sha256").hexdigest() != digest:
+                    raise ValueError(f"{path} changed since the mask was resolved")
         if clone is None:
             return
         # The pinned version must be the deletion `drop_rows` made for this mask, over a clone of
