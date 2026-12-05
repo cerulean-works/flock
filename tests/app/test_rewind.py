@@ -10,7 +10,9 @@ import pytest
 from tests.app.test_metric_points import point_database, point_server  # noqa: F401
 
 if TYPE_CHECKING:
-    from tests.app.conftest import Client, FlockServer
+    from collections.abc import Callable
+
+    from tests.app.conftest import Client, EventStream, FlockServer
 
 REWIND = """
 mutation RewindRun($runName: String!, $entity: String, $project: String,
@@ -50,7 +52,16 @@ def rewind_and_relog(server: FlockServer, compact: bool = False) -> None:
             server.call(server.store.compact())
         server.call(server.store.flush())
 
+        if server.store.rollup_storage:
+            api.run_history("p", "r", keys="loss", x_min=10, x_max=50)
+            assert (
+                server.call(server.store.db.fetchval("SELECT stop FROM metric_zoom_axes")) == ROWS
+            )
         body = rewind(api, "r", STEP)
+        if server.store.rollup_storage:
+            assert not server.call(
+                server.store.db.fetchval("SELECT EXISTS (SELECT FROM metric_zoom_axes)")
+            )
         assert "errors" not in body, body
         rewound = body["data"]["rewindRun"]["rewoundRun"]
         # Dropped lines aren't reused: the client goes on one past the old count.
@@ -74,6 +85,25 @@ def rewind_and_relog(server: FlockServer, compact: bool = False) -> None:
         events = server.call(db.fetch("SELECT line, data FROM events ORDER BY line"))
         assert [line for line, _ in events] == [0, 1500, 1501]  # after the stored ones
         assert '"gpu": -1' in events[-1][1]
+
+
+def test_catalog_and_stream_invalidate_rewritten_curves(
+    api: Client, events: Callable[..., EventStream]
+) -> None:
+    api.create_run("p", "r")
+    api.stream("p", "r", [{"_step": i, "loss": i} for i in range(3)])
+    first = api.workspace(layout="charts")["runs"][0]
+    stream = events("p", runs=f"r:{first['lines']}:0", history=False)
+    assert stream.next()[0] == "hello"
+    result = rewind(api, "r", 1)
+    assert "errors" not in result
+    kind, event = stream.next()
+    assert kind == "run" and event["rewound"] and event["lines"] > first["lines"]
+    api.stream("p", "r", [{"_step": 2, "loss": -2}], offset=event["lines"])
+    current = api.workspace(layout="charts")["runs"][0]
+    assert current["instance"] == first["instance"] and current["lines"] > first["lines"]
+    curves = api.workspace(path="workspace/curves", runs="r", keys="loss", points=32)
+    assert curves["curves"]["r", "loss"] == ([0, 1, 2], [0, 1, -2])
 
 
 def test_rewind_drops_history_after_the_step(flock: FlockServer) -> None:

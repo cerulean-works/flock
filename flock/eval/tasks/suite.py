@@ -38,7 +38,7 @@ def pins(tasks: Iterable[Task]) -> dict[tuple[str, str], set[Pair]]:
 @dataclass(frozen=True, slots=True)
 class Suite:
     """
-    A named group of tasks and suites. A scored suite's score is the unweighted mean of its members' scores, as OLMES's `macro` aggregate (`oe_eval/tasks/aggregate_tasks.py`).
+    A named group of tasks and suites. A scored suite's score is the unweighted mean of its members' scores, as OLMES's `macro` aggregate (`oe_eval/tasks/aggregate_tasks.py`), or with `micro` their mean weighted by each task's docs, as its `micro` aggregate.
 
     A member task's score is its `metric`, or its primary metric if `metric` isn't set. A member suite's score is its own score, under its own `metric`. A scored suite's members share one scale: all accuracies, or all one other metric such as `bpb`, since those don't average.
 
@@ -51,15 +51,18 @@ class Suite:
             The metric read from every member task. Each task's primary metric if not set. Member suites keep their own, so a suite with a `metric` holds only tasks and suites with the same `metric`, such as MMLU's `bpb` group inside `base_easy:qa_bpb`.
         scored (`bool`, *optional*, defaults to `True`):
             Whether the suite has a score. An unscored suite only groups suites whose scores don't average, such as an accuracy and a `bpb`, so that one name runs them all.
+        micro (`bool`, *optional*, defaults to `False`):
+            Whether the score weighs each member task by the docs it scored, so that it is the mean over all their docs, as OLMES scores BBH, MMLU-Pro and DeepMind Math. Its members are tasks only.
 
     Raises:
-        `ValueError`: if `members` is empty or repeats a name, a member task doesn't report the metric read from it, members mix scales, `metric` is set next to a member suite with another `metric`, or `scored` is `False` with a `metric` or a direct member task. Also if a scored suite holds an unscored one, or two different tasks, or two different suites, under it share a name.
+        `ValueError`: if `members` is empty or repeats a name, a member task doesn't report the metric read from it, members mix scales, `metric` is set next to a member suite with another `metric`, `scored` is `False` with a `metric` or a direct member task, or `micro` is set on an unscored suite or one holding a suite. Also if a scored suite holds an unscored one, or two different tasks, or two different suites, under it share a name.
     """
 
     name: str
     members: tuple[Task | Suite, ...]
     metric: str | None = None
     scored: bool = True
+    micro: bool = False
 
     def __post_init__(self) -> None:
         names = [member.name for member in self.members]
@@ -68,6 +71,9 @@ class Suite:
         if len(set(names)) != len(names):
             raise ValueError(f"{self.name}: members repeat a name: {names}")
 
+        # A suite's docs are its tasks' docs only when it holds no suite.
+        if self.micro and (not self.scored or any(isinstance(m, Suite) for m in self.members)):
+            raise ValueError(f"{self.name}: a micro suite is scored and holds only tasks")
         if not self.scored:
             # An unscored suite only groups suites whose scores don't average, so one name runs
             # them all.
@@ -149,25 +155,32 @@ class Suite:
 
         return tuple(by_name(suites).values())
 
-    def score(self, metrics: Mapping[str, Mapping[str, float]]) -> float:
+    def score(
+        self,
+        metrics: Mapping[str, Mapping[str, float]],
+        num_docs: Mapping[str, int] | None = None,
+    ) -> float:
         """
-        Returns the mean of the members' scores, given each task's metrics by task name.
+        Returns the mean of the members' scores, or with `micro` their mean weighted by their docs, given each task's metrics, and for a `micro` suite at any depth each task's doc count, by task name.
 
         Raises:
-            `ValueError`: if the suite is unscored.
-            `KeyError`: if `metrics` lacks a member task or the metric read from it.
+            `ValueError`: if the suite is unscored, or a `micro` suite gets no `num_docs`.
+            `KeyError`: if `metrics` lacks a member task or the metric read from it, or `num_docs` a member of a `micro` suite.
         """
         if not self.scored:
             raise ValueError(f"{self.name}: an unscored suite has no score")
+        if self.micro and num_docs is None:
+            raise ValueError(f"{self.name}: a micro suite weighs its tasks by num_docs")
 
-        member_scores = []
+        member_scores, weights = [], []
         for member in self.members:
             if isinstance(member, Suite):
-                member_scores.append(member.score(metrics))
+                member_scores.append(member.score(metrics, num_docs))
             else:
                 member_scores.append(metrics[member.name][self.metric or member.primary_metric])
+            weights.append(num_docs[member.name] if num_docs is not None and self.micro else 1)
 
-        return sum(member_scores) / len(member_scores)
+        return sum(s * w for s, w in zip(member_scores, weights, strict=True)) / sum(weights)
 
 
 def source_suite(benchmark: str, dataset: Dataset, domains: tuple[str, ...]) -> Suite:

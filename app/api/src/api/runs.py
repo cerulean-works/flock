@@ -386,7 +386,9 @@ async def query_history(
     else:
         selected = (await body.select(store, project, limit=body.limit))[0]
     x = body.x_axis
-    histories = await store.histories(selected, [*body.keys, x], body.stream)
+    histories = await store.histories(
+        selected, [*body.keys, x], body.stream, x_range=x_range, axis=x
+    )
 
     def response() -> Response:
         out = []
@@ -583,7 +585,9 @@ async def get_run_history(
     x_range = zoom_range(x_min, x_max)
     x = x or ("_step" if stream == "history" else "_runtime")  # system samples have no _step
     names = [key.strip() for key in (keys or "").split(",") if key.strip()]
-    (hist,) = await store.histories([run], [*names, x] if names else None, stream)
+    (hist,) = await store.histories(
+        [run], [*names, x] if names else None, stream, x_range=x_range, axis=x
+    )
 
     def response() -> Response:
         series = _curve_values(hist, names or hist.keys(), x, max_points, x_range)

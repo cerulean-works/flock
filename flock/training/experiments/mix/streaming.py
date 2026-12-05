@@ -391,10 +391,10 @@ def open_stream(config: MixStreamConfig, manifest: MixManifest | None = None) ->
 
     Args:
         config (`MixStreamConfig`): Sources, passes, column and block size.
-        manifest ([`MixManifest`], *optional*): Counted recipe the sources must match: the same sources in order (`manifest.recipe`), each resolving to its pinned version and kept rows.
+        manifest ([`MixManifest`], *optional*): Counted recipe the sources must match: the same sources in order (`manifest.recipe`), each resolving to its pinned version and kept rows, and each label mask unchanged.
 
     Raises:
-        `ValueError`: If `manifest` is given and the sources differ from it, a tag now names another version, or a version holds other kept rows.
+        `ValueError`: If `manifest` is given and the sources differ from it, a tag now names another version, a version holds other kept rows, or a source's label mask, label table or exclusion file changed.
     """
     if manifest is not None:
         # Validating again refuses a manifest whose count mappings were changed after it was built.
@@ -430,4 +430,6 @@ def open_stream(config: MixStreamConfig, manifest: MixManifest | None = None) ->
                 f"with {opened.rows} kept rows, but the manifest pins version {pinned.version} "
                 f"with {pinned.rows}"
             )
+        if pinned.mask is not None:
+            pinned.mask.check(lance.dataset(opened.uri, version=opened.version))
     return MixStream(config, sources, manifest=manifest.digest)

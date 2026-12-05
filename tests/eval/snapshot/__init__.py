@@ -1,6 +1,7 @@
 """Pins every registered task's definition and the requests the toy tasks render, as JSON files beside this module."""
 
 import dataclasses
+import functools
 import hashlib
 import json
 from collections.abc import Iterable, Mapping
@@ -32,16 +33,25 @@ def definitions(tasks: Mapping[str, Task], suites: Mapping[str, Suite]) -> dict[
             # A module-level function is pinned by where it is defined. A lambda, a closure or a
             # `partial` has no name that changes with what it does, so it fails here until this
             # code says how to pin it.
-            for field in ("to_doc", "keep", "answer"):
-                # `keep` is optional, `to_doc` isn't, and only a generative task grades.
+            for field in ("to_doc", "keep", "expand", "grade"):
+                # `keep` and `expand` are optional, `to_doc` isn't, and only a generative task
+                # grades.
                 function = getattr(task, field, None)
                 if field != "to_doc" and function is None:
                     continue
+                # A `partial` of one with keywords only, as BBH's grader takes its subtask, is
+                # pinned by the function and its keywords.
+                keywords = {}
+                if isinstance(function, functools.partial) and not function.args:
+                    function, keywords = function.func, function.keywords
                 if not isinstance(function, FunctionType) or "<" in function.__qualname__:
                     raise TypeError(
                         f"{name}: {field} must be a module-level function, got {function!r}"
                     )
                 definition[field] = f"{function.__module__}.{function.__qualname__}"
+                if keywords:
+                    arguments = ", ".join(f"{key}={keywords[key]!r}" for key in sorted(keywords))
+                    definition[field] += f"({arguments})"
             # Rows written out in a task's module are long and reviewed where they are written.
             if task.fewshot is not None and task.fewshot.rows:
                 rows = json.dumps(task.fewshot.rows, sort_keys=True).encode()

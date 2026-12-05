@@ -22,6 +22,9 @@ export interface BoardColumn {
 	scale: Scale | null;
 	hash: string | null;
 	children: string[];
+	/** A held-out suite or its task's metric (040): a column only when the headline names it,
+	 * never in the mean rank. */
+	heldout: boolean;
 }
 
 export interface BoardEntry {

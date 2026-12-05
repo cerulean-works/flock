@@ -87,7 +87,7 @@ const project = (visibility: ProjectInfo['visibility']): ProjectInfo => ({
 
 /** The project's page, public or not, seen with `access`. */
 function open(visibility: ProjectInfo['visibility'], access: 'member' | 'public') {
-	const { meta, page: runs } = runWorkspace(RUN, { x: '_step', series: {} }, 1_790_000_200);
+	const { meta, page: runs } = runWorkspace(RUN, null, 1_790_000_200);
 	const data = {
 		meta,
 		runs,
@@ -297,7 +297,7 @@ describe('a run’s menu', () => {
 			return new Response(JSON.stringify({ id: 7, name: body.name }), { status: 201 });
 		});
 		vi.stubGlobal('fetch', fetch);
-		const { meta, page: runs } = runWorkspace(RUN, { x: '_step', series: {} }, 1_790_000_200);
+		const { meta, page: runs } = runWorkspace(RUN, null, 1_790_000_200);
 		const data = {
 			meta,
 			runs,

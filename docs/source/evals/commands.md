@@ -23,6 +23,7 @@ uv run flock eval run \
 | `--batch-tokens` | `32768` | The most padded tokens in one forward pass. Lower it if the GPU runs out of memory. Compare only runs with the same value. See [Batching and precision](scoring#batching-and-precision). |
 | `--dtype` | `bfloat16` | The weights' dtype, `bfloat16` or `float32`. Log-softmax runs in float32 either way. Compare only runs with the same value. |
 | `--add-bos` | off | Start every non-empty context with the tokenizer's BOS token. Set it for Gemma models, as OLMES does. Compare only runs with the same value. See [Tokenizing a request](scoring#tokenizing-a-request). |
+| `--run-code` | off | Score tasks that run the model's continuations as programs, such as `lbpp`. A run that reaches one without this flag fails before the model loads. The programs run as you, under a guard that is not a sandbox: pass it only on a compute node whose files you can lose. |
 | `--no-tokens` | off | Don't write each multiple-choice task's [per-token values](results#per-token-values) beside its predictions. They change no score, and they cost scoring time and disk: see the page. |
 | `--device` | `cuda` if available, else `cpu` | The torch device. |
 | `--wandb-project` | off | Also log the run to this project through the `wandb` SDK, with `results.json` and the predictions as files of the run. [Connect the SDK](../cli/sign-in#wandb-sdk) first so it goes to Flock. See [Tracker runs](#tracker-runs). |

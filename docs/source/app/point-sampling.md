@@ -42,7 +42,7 @@ The chart draws a sampled line through each point's envelope, as a vertical stro
 
 The envelope format is in the [snapshot reference](api/dashboard#envelopes).
 
-A run's own page, the evals compare page and Home's tiles read curves through the [history API](api/queries#how-curves-are-built) instead, which samples by `max_points` and sends each kept point's envelope as `lo` and `hi`. Those charts draw it the same way.
+The run page, the evals comparison and Home tiles read the same binary curves from the [single-run snapshot](api/dashboard#curves-of-one-run). Their `max_points` applies to each metric in the requested stream.
 
 ## After the page appears
 
@@ -51,7 +51,7 @@ The page appears with the curves of its first 20 runs and its running ones. Then
 1. The other runs' curves, sampled like the first ones.
 2. Every run's system metrics, which no snapshot carries. The **System** section stays folded until they arrive.
 
-A run's own page reads each metric at up to 2,000 points, through the [history API](api/queries#curves).
+On a single run’s **Charts** tab, panels load in your saved order as they approach the visible area. An ended run downloads its logged curves together. A running or preempting run first reads the logged metrics near the visible area, including any metric used for the x axis. Once the first chart is drawn, it fetches logged metrics up to two screens ahead in open sections, so their data can arrive before you scroll to them. Both read up to 2,000 points per metric and load system metrics when their panels approach the visible area.
 
 ## Zooming in
 
@@ -60,6 +60,8 @@ When you drag to zoom a chart, or set its x range in the panel's settings, and t
 Charts zoomed to the same range at the same time share one read. Zooming again before a read finishes cancels it. A zoom to more than half of what the chart's curves span reads nothing, as it would get barely more points than the page has; nor does a chart whose curves the page already has at every point.
 
 A zoom on a step metric or on time is mapped back to each run's own steps first, or to its process runtime for system metrics.
+
+On TimescaleDB, Flock uses each historical block's x-axis minimum and maximum to locate the zoom. It reads the matching metric blocks, the nearest populated block on each side and the live tail. On the first zoom, Flock checks that the axis has a finite value on every line and stays in order. For history steps and system runtime, it records its progress after at least 1,024 new lines pass the check. Later zooms start checking from there. Rewinding a run clears its history step check. If the axis has gaps or goes backwards, Flock reads the full series to preserve the plotted points.
 
 ## Kept samples
 

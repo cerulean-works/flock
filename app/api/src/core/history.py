@@ -190,7 +190,8 @@ class History:
             return np.full(len(rows), np.nan)
         if int(xs.rows[-1]) == xs.n - 1 and int(rows[-1]) < xs.n:
             return xs.vals[rows]  # dense x (``_step``, ``_runtime``, ...): row == position
-        if xs.rows[0] > 0:
+        # A zoom can retain the first block and the live tail of a much longer axis.
+        if xs.rows[0] > 0 or xs.n * 2 < self.n_rows:
             pos = np.searchsorted(xs.rows, rows)
             pos = np.minimum(pos, xs.n - 1)
             return np.where(xs.rows[pos] == rows, xs.vals[pos], np.nan)

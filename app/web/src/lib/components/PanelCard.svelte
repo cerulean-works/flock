@@ -17,6 +17,7 @@
 		panel: number;
 		active: boolean;
 		root: HTMLElement | null;
+		onpaint?: () => void;
 		fullscreenHref: ResolvedPathname;
 		onfullscreen: (e: MouseEvent) => void;
 		/** Picked up to be moved (pointer down on the header); the grid does the moving. */
@@ -31,6 +32,7 @@
 		panel,
 		active,
 		root,
+		onpaint,
 		fullscreenHref,
 		onfullscreen,
 		ongrab,
@@ -165,7 +167,7 @@
 	<Card.Content class="flex flex-col gap-1.5 pl-1.5">
 		<PanelLegend {view} />
 		<div style:height="{height}px">
-			<LinePlot bind:this={plot} {panel} surface="grid" {active} {root} />
+			<LinePlot bind:this={plot} {panel} surface="grid" {active} {root} {onpaint} />
 		</div>
 	</Card.Content>
 	<!-- Resizes the section's panels; double-click goes back to the default height. A focusable

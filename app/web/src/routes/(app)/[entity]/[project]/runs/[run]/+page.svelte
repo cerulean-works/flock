@@ -255,14 +255,17 @@
 
 	{#if tab === 'charts'}
 		{#if ws.meta.metrics.length}
-			<ChartsPane
-				shown
-				active={fullscreen == null}
-				beside={false}
-				pack={false}
-				{panelHref}
-				onfullscreen={openPanel}
-			/>
+			{#key base}
+				<ChartsPane
+					deferCards
+					shown
+					active={fullscreen == null}
+					beside={false}
+					pack={false}
+					{panelHref}
+					onfullscreen={openPanel}
+				/>
+			{/key}
 		{:else}
 			<!-- A live run may still log some; an ended one never will. -->
 			{#if LIVE_STATES.has(runState)}

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import random
 from typing import TYPE_CHECKING
 
 import datasets
@@ -21,7 +22,7 @@ from flock.eval.tasks import (
 )
 from flock.eval.tasks.arc import ARC_EASY, arc_doc
 
-from .toy import ROWS, TASK, not_about_bees
+from .toy import ROWS, TASK, not_about_bees, two_asks
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -67,6 +68,40 @@ def test_keep_filters_scored_rows_before_limit_and_leaves_examples_and_hash_alon
     # The predicate isn't hashed, but the docs it keeps are.
     assert task.requests(docs, shots).hash == TASK.requests(docs, shots).hash
     assert task.requests(*task.load()).hash != TASK.requests(*TASK.load()).hash
+
+
+def test_expand_makes_several_docs_of_a_row_that_keep_its_source() -> None:
+    task = dataclasses.replace(TASK, expand=two_asks)
+
+    docs, _ = task.load()
+
+    assert [doc.id for doc in docs] == ["q-1", "q-1-again", "q-2", "q-2-again"]
+    assert docs[1].choices[0].context == "Question: Again: What do bees make?\nAnswer:"
+    # Both docs of a row point at it: its position and its hash as the dataset gives it.
+    assert docs[0].source == docs[1].source
+    assert [doc.source.index for doc in docs if doc.source is not None] == [0, 0, 1, 1]
+    # Not hashed itself, but the docs it makes are.
+    assert task.requests(*task.load(limit=2)).hash != TASK.requests(*TASK.load()).hash
+
+
+def test_sample_draws_olmes_docs_in_its_order_before_limit_and_isnt_hashed() -> None:
+    task = dataclasses.replace(TASK, expand=two_asks, sample=3)
+    every = [doc.id for doc in dataclasses.replace(task, sample=None).load()[0]]
+
+    docs, _ = task.load()
+
+    # OLMES's `Random(1234).sample(docs, limit)` over the expanded docs, in the order drawn.
+    assert [doc.id for doc in docs] == random.Random(1234).sample(every, 3)
+    assert [doc.id for doc in task.load(limit=2)[0]] == [doc.id for doc in docs[:2]]
+    # As many or more than the rows: every doc, in its order.
+    assert [doc.id for doc in dataclasses.replace(task, sample=4).load()[0]] == every
+    unsampled = dataclasses.replace(task, sample=None)
+    assert task.requests(docs, []).hash == unsampled.requests(docs, []).hash
+
+
+def test_sample_refuses_below_one() -> None:
+    with pytest.raises(ValueError, match="sample must be at least 1"):
+        dataclasses.replace(TASK, sample=0)
 
 
 @pytest.mark.parametrize("limit", [0, -1])
@@ -306,10 +341,13 @@ def test_tasks_reading_one_repo_agree_on_whether_it_is_private() -> None:
     for task in TASKS.values():
         private = private_by_repo.setdefault(task.dataset.repo, task.dataset.private)
         assert task.dataset.private == private, task.name
-    # The repos that answer an anonymous read with 401 on the Hugging Face Hub (2026-11-21).
+    # The repos that answer an anonymous read with 401 on the Hugging Face Hub (2026-11-21; the
+    # held-out copies 2026-12-03).
     assert {repo for repo, private in private_by_repo.items() if private} == {
         "cerulean-works/cmmlu",
+        "cerulean-works/deepmind-math-sample100",
         "cerulean-works/fineweb-2-zh-dev",
+        "cerulean-works/lbpp-decoded",
         "cerulean-works/tc-edu-exams",
         "cerulean-works/tw-mock-exams",
         "cerulean-works/tw-text-v0",

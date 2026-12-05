@@ -103,6 +103,59 @@ no route and answered 404, which Lance reported as missing files.
 - **The edge Traefik** logs every 4xx or 5xx answer, and every answer slower than 10 seconds.
   That includes the 404 and 503 it gives itself when no healthy proxy runs on its node.
 
+### D275. Containers on edge nodes use the network's jumbo frames
+
+Each edge node served about 250 MiB/s however many clients read from it. The node, the proxy
+and NCHC weren't the limit:
+
+- An edge node sent 1.4 GB/s of plain TCP to the other, and downloaded 1.1 GB/s from NCHC with
+  `curl`.
+- The same `curl`, run in the proxy container's network namespace at the same moment, got a
+  quarter of the host's throughput, with 20 times the retransmissions and reordering.
+- Forcing the host's `curl` to the container's segment size (an MSS of 1448) cut it by the
+  same factor of 4 to 5.
+
+The servers' network carries 8942-byte frames end to end, to NCHC, between nodes, and to
+clients in the same cloud. Docker ignores that: `docker_gwbridge`, which carries a swarm
+container's traffic to the outside, uses 1500 bytes, so the proxy's downloads from NCHC and
+Traefik's answers to clients go out in segments 6 times smaller. On a 16-core host on the same
+network, the proxy in a container reached:
+
+| Path to NCHC | GET 256 MiB ×32 | Range 1 MiB ×64 |
+|---|---|---|
+| Direct, no proxy | 969 / 728 MiB/s | 1160 / 845 MiB/s |
+| Proxy on the host's network | 967 / 640 | 1031 / 761 |
+| Proxy on a 1500-byte bridge | 484 / 375 | 418 / 348 |
+| Proxy on an 8942-byte bridge | 1085 / 715 | 792 / 726 |
+
+The two figures are back-to-back cycles, since NCHC's own throughput drifts. The hop between
+Traefik and the proxy stays on one node and doesn't touch the network card, and its size made
+no measurable difference, so the overlay networks keep their default.
+
+Swarm creates `docker_gwbridge` when a node joins, and only takes its settings from a network of
+that name created before. So each edge node creates it with the network's MTU before joining.
+A node already in the Swarm leaves, recreates it and joins again
+([deploy guide](../../../../docs/source/app/deploy-dokploy.md#s3-edge-mtu)). The manager can't
+leave without taking the Swarm with it, which is another reason S3 clients should only be sent
+to the edge nodes.
+
+With the change, each edge node serves clients on other hosts 0.65–1.0 GB/s, from about 250 MiB/s
+before, and its network card is then the limit:
+
+- With the client on the edge node itself, so the card only receives, the proxy and Traefik serve
+  1.3–1.6 GB/s. That's the rate the node's host downloads from NCHC with `curl`, and the rate inside
+  either container.
+- Serving clients elsewhere, the card receives from NCHC and sends to clients at about 1 GB/s
+  each. Adding a download on the host then splits that 1 GB/s rather than adding to it, while the
+  node's CPUs stay over half idle.
+- Plain TCP, with no container, gets the same: an edge node sends 1.4–2.5 GB/s or receives
+  1.3–1.6 GB/s alone, but both at once total 1.8–2.4 GB/s, varying from one run to the next, with
+  its CPUs over two thirds idle. Downloads from NCHC also vary: in one window, lb-1's host got
+  828 MiB/s from NCHC directly, while its proxy received 902 MiB/s.
+- The VMs' virtio cards have one queue pair, with a 256-slot ring. Smaller segments
+  (`gso_max_size` of 32 or 17 KB) made it slower. More throughput per node needs multiqueue cards
+  (`hw_vif_multiqueue_enabled` in OpenStack) or more edge nodes.
+
 ## 3. Rolling out and back
 
 Deploying this changes `flock-s3` and `flock-s3-edge` to the new image. The tasks start first and
