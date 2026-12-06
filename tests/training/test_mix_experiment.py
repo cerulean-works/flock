@@ -815,6 +815,15 @@ def test_a_label_rule_keeps_exactly_the_rows_it_names(tmp_path: Path) -> None:
     # Narrow ordinals work past their own range of fragment starts.
     narrow = drop_rows(uri, 2, np.array([0, 1], dtype=np.uint8), str(tmp_path / "narrow"), "test")
     assert lance.dataset(str(tmp_path / "narrow"), version=narrow).count_rows() == 28
+    # The keep form holds the rows the drop form drops, across fragments, and none or all of them.
+    held = drop_rows(uri, 2, dropped, str(tmp_path / "held"), "test", keep=True)
+    read = lance.dataset(str(tmp_path / "held"), version=held).to_table()["text"].to_pylist()
+    assert read == [text for text, keep in zip(texts, kept, strict=True) if not keep]
+    none = drop_rows(uri, 2, np.array([], dtype=np.int64), str(tmp_path / "held0"), "t", keep=True)
+    assert lance.dataset(str(tmp_path / "held0"), version=none).count_rows() == 0
+    every = np.arange(len(texts))
+    whole = drop_rows(uri, 2, every, str(tmp_path / "held1"), "test", keep=True)
+    assert lance.dataset(str(tmp_path / "held1"), version=whole).count_rows() == len(texts)
     with pytest.raises(ValueError, match="local path"):
         drop_rows(uri, 2, dropped, "s3://bucket/clone", "test")
     pq.write_table(pa.table({"row": [0]}), tmp_path / "labels" / "00000.parquet")

@@ -1,0 +1,551 @@
+import fcntl
+import hashlib
+import json
+import math
+from dataclasses import replace
+from pathlib import Path
+
+import lance
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+import torch
+from pydantic import ValidationError
+from transformers import LlamaForCausalLM
+
+from flock.eval.model import folder_digest
+from flock.hub.models.files import write_model
+from flock.training.core.models import LLAMA32_1B_CONFIG, Llama32
+from flock.training.experiments.compare import CompareConfig, plan, train
+from flock.training.experiments.compare.build import build
+from flock.training.experiments.compare.jobs import submit, watch
+from flock.training.experiments.compare.readout import (
+    INSTRUMENT,
+    fit,
+    ranked,
+    readout,
+    score_of,
+)
+from flock.training.experiments.mix import MixManifest
+
+
+def write_source(root: Path, name: str, tokens: list[int], drop: tuple[int, ...] = ()) -> dict:
+    """A Lance source of rows `<name>-<i>` (deleting `drop` first, as a clean fork does) and its counts table."""
+    uri = root / name
+    lance.write_dataset(pa.table({"text": [f"{name}-{i}" for i in range(len(tokens))]}), uri)
+    if drop:
+        lance.dataset(uri).delete(f"text IN ({', '.join(repr(f'{name}-{i}') for i in drop)})")
+    kept = [t for i, t in enumerate(tokens) if i not in drop]
+    counts = root / f"{name}.counts" / "fragments"
+    counts.mkdir(parents=True)
+    # Two counts files, as the counter writes one per fragment group.
+    half = len(kept) // 2
+    for index, (start, stop) in enumerate(((0, half), (half, len(kept)))):
+        pq.write_table(
+            pa.table(
+                {"row": np.arange(start, stop), "llama": np.array(kept[start:stop], np.int32)}
+            ),
+            counts / f"{index:06d}.parquet",
+        )
+    return {"uri": str(uri), "version": lance.dataset(uri).version, "counts": str(counts.parent)}
+
+
+def make_config(tmp_path: Path, **changes: object) -> CompareConfig:
+    data = tmp_path / "data"
+    if not data.exists():
+        data.mkdir(parents=True)
+        write_source(data, "en", [10] * 400, drop=(0, 5, 7))
+        write_source(data, "zh", [30] * 100 + [5000] * 20)
+        np.save(data / "zh-exclude.npy", np.arange(0, 100, 2))
+    sources = {
+        "en": {"uri": str(data / "en"), "version": 2, "counts": str(data / "en.counts")},
+        "zh": {
+            "uri": str(data / "zh"),
+            "version": 1,
+            "counts": str(data / "zh.counts"),
+            "exclude": str(data / "zh-exclude.npy"),
+        },
+    }
+    fields = {
+        "name": "toy",
+        "workdir": str(tmp_path / "work"),
+        "sources": sources,
+        "sizes": {
+            "tiny": {
+                "model": {
+                    "hidden_size": 64,
+                    "intermediate_size": 128,
+                    "num_hidden_layers": 2,
+                    "num_attention_heads": 4,
+                    "num_key_value_heads": 2,
+                },
+                "updates": 4,
+                "tokens_per_update": 400,
+                "gpus": 1,
+                "seeds": [0, 1, 2],
+                "h200_hours_per_run": 2.0,
+            }
+        },
+        "arms": {
+            "base": {"shares": {"en": 0.9, "zh": 0.1}},
+            "more": {"shares": {"en": 0.7, "zh": 0.3}},
+            "rep": {"shares": {"en": 0.7, "zh": 0.3}, "passes": {"zh": 3}, "base": "more"},
+        },
+        # Four updates need wide schedule phases, and toy arms leave many rows unread.
+        "bench": {
+            "workers": 1,
+            "block_rows": 16,
+            "fragment_lanes": 2,
+            "warmup": 0.25,
+            "decay": 0.25,
+            "min_read": 0.5,
+        },
+        "base": "base",
+        "metrics": ["tw_text", "fineweb_en"],
+        "budget_h200h": 17.0,
+        "submit": "echo submitted {name} {gpus} {hours} {command}",
+        "score": "echo {workdir} {runs}",
+        "results": str(tmp_path / "results.jsonl"),
+    }
+    (tmp_path / "work").mkdir(parents=True, exist_ok=True)
+    return CompareConfig.model_validate(fields | changes)
+
+
+def test_config_refuses_shares_off_one_unknown_sources_and_a_base_that_is_no_arm(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ValidationError, match="sum to"):
+        make_config(tmp_path, arms={"a": {"shares": {"en": 0.5, "zh": 0.4}}}, base=None)
+    with pytest.raises(ValidationError, match="unknown sources"):
+        make_config(tmp_path, arms={"a": {"shares": {"en": 0.5, "de": 0.5}}}, base=None)
+    with pytest.raises(ValidationError, match="not an arm"):
+        make_config(tmp_path, base="missing")
+    with pytest.raises(ValidationError, match="no share"):
+        make_config(tmp_path, arms={"a": {"shares": {"en": 1.0}, "passes": {"zh": 2}}}, base=None)
+    with pytest.raises(ValidationError, match="pattern"):
+        make_config(tmp_path, arms={"../a": {"shares": {"en": 1.0}}}, base=None)
+
+
+def test_config_refuses_runs_it_could_not_launch_or_tell_apart(tmp_path: Path) -> None:
+    size = make_config(tmp_path).sizes["tiny"]
+    with pytest.raises(ValidationError, match="share a name"):
+        make_config(
+            tmp_path,
+            arms={"a-b": {"shares": {"en": 1.0}}, "a": {"shares": {"en": 1.0}}},
+            sizes={"c": size, "b-c": size},
+            base=None,
+        )
+    with pytest.raises(ValidationError, match="less than or equal to 8"):
+        make_config(tmp_path, sizes={"tiny": size.model_dump() | {"gpus": 9}})
+    with pytest.raises(ValidationError, match="schedule phase empty"):
+        make_config(tmp_path, bench={"warmup": 0.01})
+    with pytest.raises(ValidationError, match="must set exactly"):
+        make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": {"hidden_size": 8}}})
+    with pytest.raises(ValidationError, match="even head width"):
+        model = size.model | {"hidden_size": 12, "num_attention_heads": 4, "num_key_value_heads": 2}
+        make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": model}})
+    with pytest.raises(ValidationError, match="must be positive"):
+        model = size.model | {"num_hidden_layers": 0}
+        make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": model}})
+    with pytest.raises(ValidationError, match="heads must divide"):
+        model = size.model | {"hidden_size": 65}
+        make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": model}})
+
+
+def test_sampled_arms_are_seeded_sum_to_one_and_leave_zero_centers_out(tmp_path: Path) -> None:
+    sample = {
+        "center": {"en": 0.8, "zh": 0.2, "de": 0.0},
+        "concentration": 10,
+        "count": 12,
+        "seed": 3,
+    }
+    sources = make_config(tmp_path).sources | {"de": make_config(tmp_path).sources["en"]}
+    config = make_config(tmp_path, sample=sample, sources=sources)
+    again = make_config(tmp_path, sample=sample, sources=sources)
+
+    arms = config.all_arms
+    assert list(arms)[3:] == [f"s{k:02d}" for k in range(12)]
+    assert arms == again.all_arms
+    for arm in list(arms.values())[3:]:
+        assert set(arm.shares) == {"en", "zh"}
+        assert math.isclose(sum(arm.shares.values()), 1)
+
+
+def test_digest_ignores_key_order_and_operational_fields(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    reordered = CompareConfig.model_validate(dict(reversed(config.model_dump().items())))
+    assert reordered.digest == config.digest
+    assert make_config(tmp_path, budget_h200h=18.0).digest == config.digest  # operational
+    assert make_config(tmp_path, metrics=["tw_text"]).digest != config.digest
+
+
+def test_plan_draws_nested_rows_holding_each_share_and_skips_excluded_rows(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    planned = plan(config)
+    workdir = Path(config.workdir)
+
+    targets = 4 * 400
+    for arm in planned.arms:
+        shares = config.arms[arm.arm].shares
+        for source, cell in arm.cells.items():
+            need = math.ceil(shares[source] * targets / cell.passes)
+            # The shortest prefix of the draw order holding the share: reached by its last row.
+            assert cell.targets >= need
+            picked = np.load(workdir / cell.picked)
+            assert len(picked) == cell.rows and np.all(np.diff(picked) > 0)
+    zh = {a.arm: set(np.load(workdir / a.cells["zh"].picked).tolist()) for a in planned.arms}
+    assert zh["base"] <= zh["rep"] <= zh["more"]  # every arm takes a prefix of one order
+    assert not any(row % 2 == 0 and row < 100 for rows in zh.values() for row in rows)
+    # Rows over the context train 4,095 targets.
+    assert planned.supply["zh"] == 50 * 31 + 20 * 4095
+    assert planned.arm("rep", "tiny").cells["zh"].passes == 3
+    # Each source's version is pinned to a number, whatever the config named.
+    for name, source in config.sources.items():
+        assert planned.versions[name] == lance.dataset(source.uri).version
+    assert math.isclose(sum(planned.arm("more", "tiny").shares.values()), 1)
+
+
+def test_plan_refuses_short_supply_and_a_workdir_planned_from_another_config(
+    tmp_path: Path,
+) -> None:
+    plan(make_config(tmp_path))
+    with pytest.raises(ValueError, match="planned from config"):
+        plan(
+            make_config(tmp_path, bench=make_config(tmp_path).bench.model_dump() | {"draw_seed": 1})
+        )
+
+    short = make_config(
+        tmp_path / "short",
+        sizes={
+            "big": make_config(tmp_path)
+            .sizes["tiny"]
+            .model_copy(update={"tokens_per_update": 10**6})
+        },
+    )
+    with pytest.raises(ValueError, match="holds"):
+        plan(short)
+
+    # A counts table missing its last file leaves rows out of every draw: refused.
+    partial = make_config(tmp_path / "partial")
+    (Path(partial.sources["en"].counts) / "fragments" / "000001.parquet").unlink()
+    with pytest.raises(ValueError, match=r"counts \d+ rows, .* holds 397"):
+        plan(partial)
+
+    strict = make_config(tmp_path / "strict")
+    strict = strict.model_copy(update={"bench": strict.bench.model_copy(update={"min_read": 0.99})})
+    with pytest.raises(ValueError, match="reads"):
+        plan(strict)
+
+
+def test_build_clones_hold_exactly_the_drawn_rows_and_a_rebuild_keeps_them(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    planned = plan(config)
+    build(config)
+    workdir = Path(config.workdir)
+
+    for arm in planned.arms:
+        manifest = MixManifest.load(workdir / "arms" / arm.size / arm.arm / "manifest.json")
+        for pinned, (source, cell) in zip(manifest.sources, arm.cells.items(), strict=True):
+            original = lance.dataset(config.sources[source].uri).to_table()["text"].to_pylist()
+            picked = np.load(workdir / cell.picked)
+            clone = lance.dataset(pinned.uri, version=pinned.version).to_table()["text"]
+            assert clone.to_pylist() == [original[row] for row in picked]
+            assert (pinned.rows, pinned.passes) == (cell.rows, cell.passes)
+            deletion = lance.dataset(pinned.uri).read_transaction(pinned.version)
+            reason = getattr(deletion and deletion.operation, "predicate", None)
+            assert reason == f"compare {planned.config_sha256}"
+
+    # A drawn file replaced by other rows of the same length is refused.
+    cell = planned.arm("base", "tiny").cells["en"]
+    np.save(workdir / cell.picked, np.load(workdir / cell.picked) + 1)
+    with pytest.raises(ValueError, match="not the file the plan drew"):
+        build(config)
+    np.save(workdir / cell.picked, np.load(workdir / cell.picked) - 1)
+
+    before = {p: p.stat().st_mtime_ns for p in workdir.glob("arms/*/*/*/_compare_done")}
+    build(config)
+    assert before == {p: p.stat().st_mtime_ns for p in workdir.glob("arms/*/*/*/_compare_done")}
+
+
+def test_build_refuses_a_text_column_the_source_lacks(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    en = config.sources["en"].model_copy(update={"column": "content"})
+    config = config.model_copy(update={"sources": {**config.sources, "en": en}})
+    plan(config)
+    with pytest.raises(ValueError, match="no column 'content'"):
+        build(config)
+
+
+def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    plan(config)
+    build(config)
+    # A second submitter waits for the first rather than reading the same ledger.
+    with open(Path(config.workdir) / "submit.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with pytest.raises(ValueError, match="another submit"):
+            submit(config)
+
+    # Nine one-GPU runs at 2 H200-h each, eight to a node: the second job would pass 17.
+    with pytest.raises(ValueError, match="past the budget"):
+        submit(config)
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert [len(job["runs"]) for job in ledger] == [8]
+    assert ledger[0]["answer"].startswith("submitted toy-tiny-000 8 3 bash ")
+    script = (Path(config.workdir) / "jobs" / "toy-tiny-000.sh").read_text()
+    # A busy GPU stops the job before any run starts; each run sees only its own GPU.
+    assert script.index("exit 3") < script.index("torchrun")
+    assert "CUDA_VISIBLE_DEVICES=${gpus[7]} " in script
+    # Jobs train from a copy of the config with the planned digest, not the submitted file.
+    snapshot = Path(config.workdir) / "jobs" / f"config-{config.digest[:16]}.json"
+    assert str(snapshot) in script
+    assert CompareConfig.model_validate_json(snapshot.read_text()).digest == config.digest
+
+    # `arms` limits a submission to those arms: the one `rep` run left waits.
+    submit(config.model_copy(update={"budget_h200h": 18.0}), arms=("base", "more"))
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert len(ledger) == 1 or all("rep" not in run for run in ledger[-1]["runs"])
+    submit(config.model_copy(update={"budget_h200h": 18.0}))
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert sorted(run for job in ledger for run in job["runs"]) == sorted(
+        config.run_name(a, "tiny", s) for a in ("base", "more", "rep") for s in (0, 1, 2)
+    )
+
+
+def test_watch_reports_a_rise_past_the_limit_and_a_nonfinite_loss(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    plan(config)
+    runs = Path(config.workdir) / "runs"
+    flat, rising, broken = (config.run_name("base", "tiny", s) for s in (0, 1, 2))
+    resumed = config.run_name("more", "tiny", 0)
+
+    def losses(spike: float, steps: range) -> list[str]:
+        return [
+            json.dumps(
+                {
+                    "global_step": step,
+                    "train/loss_mean": 3.0
+                    + (0.01 if step % 20 else -0.01)
+                    + (spike if step > 2500 else 0.0),
+                }
+            )
+            for step in steps
+        ]
+
+    logs = {
+        flat: losses(0.0, range(10, 3010, 10)),
+        rising: losses(0.45, range(10, 3010, 10)),
+        broken: losses(math.nan, range(10, 3010, 10)),
+        # A run that broke, then resumed from its save at 2,000: the abandoned tail is gone.
+        resumed: losses(math.nan, range(10, 3010, 10)) + losses(0.0, range(2010, 2110, 10)),
+        "not-planned": losses(math.nan, range(10, 3010, 10)),
+    }
+    for run, lines in logs.items():
+        (runs / run).mkdir(parents=True)
+        (runs / run / "loss.jsonl").write_text("\n".join(lines) + "\n")
+
+    trips = watch(config)
+    assert {t["run"] for t in trips} == {rising, broken}
+    assert next(t for t in trips if t["run"] == broken)["kind"] == "nonfinite"
+    first = next(t for t in trips if t["run"] == rising)
+    assert first["kind"] == "rising" and first["update"] == 2570
+
+
+def fake_scores(
+    config: CompareConfig, values: dict[str, dict[str, list[float]]], local: tuple[str, ...] = ()
+) -> None:
+    """Results files as 158's evaluator writes them, or as `flock eval` does for the `local` arms."""
+    workdir = Path(config.workdir)
+    for arm, metrics in values.items():
+        for seed in (0, 1, 2):
+            run = config.run_name(arm, "tiny", seed)
+            export = workdir / "runs" / run / "export-000004"
+            export.mkdir(parents=True)
+            (export / "model.safetensors").write_bytes(run.encode())
+            contract = hashlib.sha256(run.encode()).hexdigest()
+            card = {"contract": contract, "source": {"flock": {"flock_commit": "abc"}}}
+            (export / "experiment.json").write_text(json.dumps(card))
+            model = f"{export}@{contract[:40]}"
+            if arm in local:
+                model = f"local:{folder_digest(export)}"
+            (workdir / "runs" / run / "loss.jsonl").write_text(
+                json.dumps({"global_step": 4, "train/total_tokens": 1600}) + "\n"
+            )
+            settings = {key: "same" for key in INSTRUMENT}
+            result = {
+                "provenance": {**settings, "model": model, "flock_commit": "9819a46"},
+                "suites": [
+                    {
+                        "suite": "tw_text",
+                        "suite_hash": "t",
+                        "metric": "bits_per_byte",
+                        "score": metrics["tw_text"][seed],
+                    },
+                    {"suite": "tw_text:ly", "suite_hash": "l", "metric": "bpb", "score": 1.0},
+                    {"suite": "zh_tw", "suite_hash": "z", "metric": None, "score": 0.25},
+                ],
+                "tasks": [
+                    {
+                        "task": "fineweb_en",
+                        "task_hash": "f",
+                        "limit": None,
+                        "metrics": {"bits_per_byte": metrics["fineweb_en"][seed]},
+                    }
+                ],
+            }
+            (workdir / "runs" / "eval" / run).mkdir(parents=True)
+            (workdir / "runs" / "eval" / run / "results.json").write_text(json.dumps(result))
+
+
+def test_readout_judges_each_arm_against_the_base_once(tmp_path: Path) -> None:
+    floors = tmp_path / "floors.json"
+    floors.write_text(json.dumps({"floors": {"tw_text": {"pooled_sd": 0.01}}}))
+    config = make_config(tmp_path)
+    config = config.model_copy(
+        update={"sizes": {"tiny": config.sizes["tiny"].model_copy(update={"floors": str(floors)})}}
+    )
+    plan(config)
+    fake_scores(
+        config,
+        {
+            "base": {"tw_text": [1.30, 1.31, 1.29], "fineweb_en": [0.80, 0.80, 0.80]},
+            "more": {"tw_text": [1.20, 1.21, 1.19], "fineweb_en": [0.81, 0.82, 0.80]},
+            "rep": {"tw_text": [1.31, 1.31, 1.31], "fineweb_en": [0.80, 0.81, 0.79]},
+        },
+        local=("rep",),
+    )
+    # The verdicts use the floors as planned, not as the file reads later.
+    floors.write_text(json.dumps({"floors": {"tw_text": {"pooled_sd": 1.0}}}))
+
+    # An arm scored before its base waits for it: `rep` waits for `more`, not yet whole.
+    held = Path(config.workdir) / "runs" / "eval" / config.run_name("more", "tiny", 2)
+    (held / "results.json").rename(held / "held.json")
+    first = readout(config)
+    assert [row["arm"] for row in first] == ["base"]
+    (held / "held.json").rename(held / "results.json")
+
+    rows = {row["arm"]: row for row in first + readout(config)}
+    floor = 2 * 0.01 * math.sqrt(2 / 3)
+    more = rows["more"]["against_base"]
+    assert more["tw_text"]["verdict"] == "better"
+    assert math.isclose(more["tw_text"]["floors"], 0.10 / floor)
+    # `rep` names its own base: 1.31 against `more`'s 1.20 is worse.
+    assert rows["rep"]["base"] == "more"
+    assert rows["rep"]["against_base"]["tw_text"]["verdict"] == "worse"
+    # A spread against none is more than sixfold: the larger SD's verdict is stated too.
+    assert "with_larger_sd" in rows["rep"]["against_base"]["tw_text"]
+    assert "with_larger_sd" not in more["tw_text"]
+    assert more["fineweb_en"]["verdict"] == "no floor measured"
+    assert rows["base"]["against_base"] is None
+    assert rows["rep"]["scores"]["tw_text:ly"]["mean"] == 1.0  # each source's suite is kept
+    assert rows["rep"]["provenance"][config.run_name("rep", "tiny", 0)]["trained_tokens"] == 1600
+    # An accuracy suite ranks the other way: it is refused, not read as bits per byte.
+    with pytest.raises(ValueError, match="not bits per byte"):
+        score_of(json.loads((held / "results.json").read_text()), "zh_tw")
+    assert readout(config) == []  # already in the table
+    assert [row["arm"] for _, row in ranked(Path(config.results), "tw_text")] == [
+        "more",
+        "base",
+        "rep",
+    ]
+
+
+def test_readout_refuses_results_of_another_export(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    plan(config)
+    fake_scores(config, {"base": {"tw_text": [1.0] * 3, "fineweb_en": [1.0] * 3}})
+    run = config.run_name("base", "tiny", 1)
+    results = Path(config.workdir) / "runs" / "eval" / run / "results.json"
+    original = results.read_text()
+    # Scored on fewer documents than the other runs: not one instrument.
+    limited = json.loads(original)
+    limited["tasks"][0]["limit"] = 100
+    results.write_text(json.dumps(limited))
+    with pytest.raises(ValueError, match="different evaluators, settings or documents"):
+        readout(config)
+    results.write_text(original)
+    (Path(config.workdir) / "runs" / run / "export-000004" / "model.safetensors").write_bytes(b"x")
+    with pytest.raises(ValueError, match="does not score"):
+        readout(config)
+
+
+def test_fit_recovers_a_log_linear_law_and_refuses_too_few_points(tmp_path: Path) -> None:
+    rng = np.random.default_rng(0)
+    results = tmp_path / "results.jsonl"
+    with open(results, "w") as handle:
+        for k in range(12):
+            p = rng.dirichlet([2, 2, 2])
+            y = 0.9 + math.exp(p @ np.array([-1.0, 0.2, -0.4]))
+            row = {
+                "size": "200m",
+                "size_targets": 100,
+                "shares": dict(zip("abc", p.tolist(), strict=True)),
+                "scores": {"tw_text": {"mean": y}},
+            }
+            handle.write(json.dumps(row) + "\n")
+
+    fitted = fit(results, "200m", 100, "tw_text", minimum=10)
+    assert fitted["points"] == 12 and fitted["loo_spearman"] > 0.95
+    with pytest.raises(ValueError, match="needs 13"):
+        fit(results, "200m", 100, "tw_text", minimum=13)
+
+
+def test_export_gives_hugging_face_llama_the_trained_logits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Meta's config and tokenizer files stand in for the pinned snapshot: no download in tests.
+    meta = tmp_path / "meta"
+    meta.mkdir()
+    # Meta's config.json at the pinned revision, as the export reads it.
+    fields = {
+        "architectures": ["LlamaForCausalLM"],
+        "bos_token_id": 128000,
+        "eos_token_id": 128001,
+        "hidden_act": "silu",
+        "hidden_size": 2048,
+        "intermediate_size": 8192,
+        "max_position_embeddings": 131072,
+        "model_type": "llama",
+        "num_attention_heads": 32,
+        "num_hidden_layers": 16,
+        "num_key_value_heads": 8,
+        "rms_norm_eps": 1e-05,
+        "rope_scaling": {
+            "factor": 32.0,
+            "high_freq_factor": 4.0,
+            "low_freq_factor": 1.0,
+            "original_max_position_embeddings": 8192,
+            "rope_type": "llama3",
+        },
+        "rope_theta": 500000.0,
+        "tie_word_embeddings": True,
+        "vocab_size": 128256,
+    }
+    (meta / "config.json").write_text(json.dumps(fields))
+    for name in ("tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"):
+        (meta / name).write_text("{}")
+    monkeypatch.setattr(train, "snapshot_download", lambda *args, **kwargs: str(meta))
+
+    shape = {"hidden_size": 16, "intermediate_size": 32, "num_hidden_layers": 2}
+    shape |= {"num_attention_heads": 4, "num_key_value_heads": 2, "max_position_embeddings": 64}
+    model = Llama32(replace(LLAMA32_1B_CONFIG, **shape, init_seed=5)).eval()
+    checkpoint = tmp_path / "run" / "checkpoint-7"
+    write_model(model, checkpoint, shard_size=2**30, run=None, step=7, training_state=None)
+
+    export = train.export(checkpoint, tmp_path / "run", "meta-llama/Llama-3.2-1B@rev")
+    assert export.name == "export-000007"
+    card = json.loads((export / "experiment.json").read_text())
+    weights = hashlib.sha256((export / "model.safetensors").read_bytes()).hexdigest()
+    assert card["contract"] == weights
+
+    exported = LlamaForCausalLM.from_pretrained(export, torch_dtype=torch.float32).eval()
+    ids = torch.tensor([[1, 50, 9000, 128000, 7]])
+    positions = torch.arange(ids.shape[1])[None]
+    with torch.no_grad():
+        ours = model(
+            {"input_ids": ids, "attention_mask": torch.ones_like(ids), "position_ids": positions}
+        )
+        theirs = exported(input_ids=ids).logits
+    assert torch.allclose(ours, theirs, atol=1e-5)
+    assert train.export(checkpoint, tmp_path / "run", "x@y") == export  # kept, not rewritten
