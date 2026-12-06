@@ -13,7 +13,7 @@ A recipe is read in one of two ways:
 | `MixStreamConfig`, `open_stream` and `StreamTrainer` | each fragment front to back, shuffled in blocks | training straight from hub URIs |
 | `MixConfig` and `open_mix` | rows at random positions, shuffled across the whole mix | local copies |
 
-Object storage serves random reads at tens of rows per second, so a run from the hub streams. The rest of this page uses the streamed reader. [Train on local copies](#train-on-local-copies) covers `open_mix`.
+Object storage serves random reads slowly, so a run from the hub streams. The rest of this page uses the streamed reader. [Train on local copies](#train-on-local-copies) covers `open_mix`.
 
 ## Try a local run
 
@@ -29,7 +29,7 @@ import torch
 from tokenizers import Tokenizer, models, pre_tokenizers
 from transformers import TokenizersBackend
 
-from flock.training import AdamWConfig, DatasetConfig, LRSchedulerConfig, LRScheduleSegment
+from flock.training import AdamWConfig, LRSchedulerConfig, LRScheduleSegment
 from flock.training import Olmo2Config, TrainerConfig
 from flock.training.core.models import Olmo2
 from flock.training.experiments.mix import (
@@ -173,7 +173,7 @@ print(manifest.targets[LLAMA], manifest.shares[LLAMA])
 
 ### Write the training script
 
-Save this as `train.py`. It is the [pretraining script](trainer#write-the-training-script) with the dataset replaced by the manifest's recipe:
+Save this as `train.py`. It follows the [pretraining script](trainer#write-the-training-script), shortened, with the dataset replaced by the manifest's recipe:
 
 ```python
 from dataclasses import replace
@@ -222,7 +222,7 @@ if __name__ == "__main__":
 
 `StreamTrainer` takes the same arguments as `Trainer`, with `mix=` in place of `dataset=`. Start it as any run, for example `uv run torchrun --standalone --nproc-per-node=8 train.py`.
 
-- **`open_stream` reads only the datasets' manifests,** which takes under a minute, and resolves each tag to its version number so every loader worker opens the same fragments. It sets up read-only S3 credentials for `cerulean-labs` by itself.
+- **`open_stream` reads only the datasets' manifests,** not their rows, and resolves each tag to its version number so every loader worker opens the same fragments. It sets up read-only S3 credentials for `cerulean-labs` by itself.
 - **The manifest is checked before training.** `open_stream` refuses it if the sources differ from `manifest.recipe`, if a tag now names another version, or if a version holds other kept rows, since the counts would no longer describe the rows read.
 - **`batch_size` counts rows per rank,** as for `Trainer`. The run's length is the rows the streams yield. See [How the stream is planned](mixes-and-streams#how-the-stream-is-planned).
 
@@ -231,12 +231,12 @@ if __name__ == "__main__":
 Each rank logs how the mix was split before training starts:
 
 ```text
-Mix stream: 32 streams of 41207 batches; 1931 of 26476572 rows fill no whole batch and are not read
+Mix stream: 32 streams of 3885 batches; 255 of 15913215 rows fill no whole batch and are not read
 ```
 
-Every loader worker reads one stream, so 4 workers on 8 ranks make 32 streams. Every stream yields as many whole batches as the shortest one, so the ranks take the same number of steps, and the rows left over aren't read.
+This is the manifest above on 8 ranks with a `batch_size` of 128. Every loader worker reads one stream, so 4 workers on 8 ranks make 32 streams. Every stream yields as many whole batches as the shortest one, so the ranks take the same number of steps, and the rows left over aren't read.
 
-The first batch takes minutes. Each loader worker reads a whole block of `block_rows` rows (262,144 by default) before it yields anything, and on a busy hub that took 7.5 to 9 minutes on one node. After that, reading keeps ahead of training. A smaller `block_rows` shortens the wait, at the cost of a coarser shuffle.
+The first batch takes minutes. Each loader worker reads a whole block of `block_rows` rows (262,144 by default) from the hub before it yields anything. After that, a thread reads the next block while the current one is served. A smaller `block_rows` shortens the wait, at the cost of a coarser shuffle.
 
 The tracker config records the manifest's digest as `mix_manifest`, so you can tell which recipe a run trained on.
 
@@ -277,6 +277,8 @@ A source can keep only the rows whose stored label passes a rule, such as a qual
 
 ```python
 from flock.training.experiments.mix import LabelMask, LabelRule, ManifestSource
+
+LLAMA = "meta-llama/Llama-3.2-1B@4e20de362430cd3b72f300e6b0f18e50e7166e08"
 
 mask = LabelMask.resolve(
     "/data/dclm",

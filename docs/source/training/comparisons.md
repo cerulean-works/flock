@@ -42,7 +42,7 @@ A config is a `CompareConfig`, read from JSON with `CompareConfig.load`. Unknown
 | `tokens_per_update` | required | Mean trained targets per update. A run trains `updates * tokens_per_update` targets. |
 | `gpus` | required | GPUs per run, 1 to 8, on one node. |
 | `seeds` | required | Distinct model initialization seeds, at least one. |
-| `floors` | none | JSON file whose `floors` map each metric to an object with its `pooled_sd`. Without it the verdicts read `no floor measured`. |
+| `floors` | none | JSON file whose `floors` map each metric to an object with its `pooled_sd`. `plan` reads it once and keeps the values. Without it the verdicts read `no floor measured`. |
 | `h200_hours_per_run` | required | Planned H200 hours of one run, training and scoring, for the budget. |
 | `lr` | the bench's | AdamW's rate at this size. |
 | `muon_lr` | the bench's | Muon's rate at this size. |
@@ -101,7 +101,7 @@ Each stage is `python -m flock.training.experiments.compare <stage> <config>`, e
 | `plan` | `config` | Draws every arm's rows, checks supply and writes `plan.json`. A workdir that already holds a plan of this config returns it unchanged. |
 | `build` | `config` | Clones each arm's sources keeping only the drawn rows, writes each arm's manifest and checks that the reader gives the size's updates. An interrupted build resumes. |
 | `submit` | `config [--dry-run] [--retry RUN ...] [--arms ARM ...]` | Packs runs onto 8-GPU jobs and submits them within the budget. |
-| `train` | `config arm size seed` | Trains one run and exports it. Submitted jobs call it; you don't run it by hand. |
+| `train` | `config arm size seed` | Trains one run and exports it. Submitted jobs call it, so you don't run it by hand. |
 | `watch` | `config` | Lists rising or nonfinite losses. |
 | `score` | `config [--dry-run]` | Runs the `score` command on every exported run with no results. |
 | `readout` | `config` | Appends one row per scored arm and size to the results table. |
@@ -118,7 +118,7 @@ Each arm's rows per rank per update is `rows // ((updates + workers) * gpus)`, c
 
 ### submit
 
-A job holds as many runs of one size as fit on 8 GPUs, side by side. Before training, the job stops if any of its GPUs already holds 2,048 MiB or more. It runs each run with `torchrun` on its share of the GPUs and the thread pools capped, and exits non-zero if any run failed. A job's planned cost is its runs times `h200_hours_per_run`, and its wall time is `ceil(1.5 * h200_hours_per_run / gpus)` hours.
+A job holds as many runs of one size as fit on 8 GPUs, side by side. It runs each run with `torchrun` on its share of the GPUs, and exits non-zero if any run failed. The `submit` command wraps the job script, so your cluster's settings go there. A job's planned cost is its runs times `h200_hours_per_run`, and its wall time is `ceil(1.5 * h200_hours_per_run / gpus)` hours.
 
 - **Skipped runs.** A run already exported or in the ledger isn't submitted again, unless `--retry` names it.
 - **`--dry-run`** writes the job scripts and prints the commands, but submits nothing and leaves the ledger alone.
@@ -131,7 +131,7 @@ The model is Meta's Llama 3.2 1B config with the size's shape, trained at `conte
 
 ### watch
 
-A loss trips when the mean over the 100 updates ending at a logged update is above the mean over the 100 updates ending 1,000 updates earlier by more than the larger of 0.3 nats and 5 SDs. The SD is that of the run's non-overlapping 100-update means over the 5,000 updates ending at the earlier window, with at least ten of them; with fewer, the limit is 0.3. A nonfinite loss also trips. Trips are reported on standard error and never stop a run.
+A loss trips when the mean over the 100 updates ending at a logged update is above the mean over the 100 updates ending 1,000 updates earlier by more than the larger of 0.3 nats and 5 SDs. The SD is that of the run's non-overlapping 100-update means over the 5,000 updates ending at the earlier window, with at least ten of them. With fewer, the limit is 0.3. A nonfinite loss also trips. Trips are reported on standard error and never stop a run.
 
 ## Workdir
 
@@ -139,14 +139,15 @@ A loss trips when the mean over the 100 updates ending at a logged update is abo
 |---|---|---|
 | `plan.json` | `plan` | The config's digest, each source's supply and resolved version, each size's floors as read then, and every arm's cells and batch. |
 | `plan/<size>/<arm>/<source>.npy` | `plan` | The drawn row ordinals, ascending. |
-| `arms/<size>/<arm>/<source>/` | `build` | The zero-copy clone of the source keeping the drawn rows. Its deletion records `compare <config digest>`. |
+| `arms/<size>/<arm>/<source>/` | `build` | The zero-copy clone of the source keeping the drawn rows. Its deletion records `compare <config digest>`, and the `_compare_done` file in it, holding the clone's version, marks it built. |
 | `arms/<size>/<arm>/manifest.json` | `build` | The arm's [manifest](mixes-and-streams#manifests). |
-| `jobs/config-<digest>.json` | `submit` | The copy of the config that jobs read, so a queued job can't pick up an edited file. |
+| `jobs/config-<digest prefix>.json` | `submit` | The copy of the config that jobs read, so a queued job can't pick up an edited file. The name holds the digest's first 16 characters. |
 | `jobs/<name>-<size>-<NNN>.sh` | `submit` | One job's script. |
+| `submit.lock` | `submit` | The lock that lets one `submit` run at a time. |
 | `ledger.jsonl` | `submit` | One line per submitted job: its runs, planned H200 hours, command, the scheduler's answer and time. |
 | `runs/<run>/checkpoints/` | `train` | The run's saves. |
 | `runs/<run>/loss.jsonl` | `train` | Every logged window's metrics, which `watch` reads. |
-| `runs/<run>/export-<update>/` | `train` | The export that `score` evaluates. |
+| `runs/<run>/export-<update>/` | `train` | The export that `score` evaluates, with the update padded to six digits, such as `export-005000`. |
 | `runs/eval/<run>/results.json` | the `score` command | The run's `flock eval run` results. |
 
 ## Results table
@@ -186,4 +187,4 @@ Scores are bits per byte, so lower is better. A difference is the base's mean mi
 - **The reader's limits hold.** Rows near a pass end and sources stored in long runs of one kind behave as [Mixes and streams](mixes-and-streams#what-isnt-done) describes. An arm's sources are subsets of whole datasets in stored order, so a source stored subset by subset reaches each arm in the same stretches.
 - **Updates count rows, not tokens.** A run's batch is rows per rank, packed, so the tokens of an update vary by step around `tokens_per_update`.
 - **Seeds vary only the initialization.** Every seed of an arm reads the same drawn rows in the same order, so the spread between seeds, and floors measured from it, leave out the noise of drawing other rows.
-- **The budget counts planned hours.** `budget_h200h` is checked against each job's planned cost, not the hours it used.
+- **The budget counts planned hours.** `budget_h200h` is checked against each job's planned cost, not the hours it used. A failed or cancelled job keeps its planned hours in the ledger, and a retried run is costed again.

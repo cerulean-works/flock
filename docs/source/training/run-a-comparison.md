@@ -63,7 +63,7 @@ Save this as `edu-share.json`. It compares two mixes of web, educational and cod
 
 - **A share** is a source's part of the trained targets. `code-rep2` has the same shares as `base`, but draws half as many unique code rows and reads each twice.
 - **A size** is the model's shape, replaced in Meta's Llama 3.2 1B config, with its length (`updates` times `tokens_per_update` targets) and the seeds. Seeds change only the initialization: every seed of an arm reads the same rows.
-- **`floors`** is the measured seed-to-seed spread that the verdicts use. Leave it out until it's measured, and the verdicts read `no floor measured`.
+- **`floors`** is the measured seed-to-seed spread that the verdicts use. `plan` reads it once and keeps it, and the file's path is part of the comparison, so name it before you plan. Without it, the verdicts read `no floor measured`.
 - **The training settings** that every run shares (optimizer, learning rates, schedule, context, reader) take the defaults of [`bench`](comparisons#bench). Set a key under `bench` only to depart from them, so the departure is named in the file.
 - **`submit`** and **`score`** are shell commands, formatted with the values in braces. Activate the workspace's environment in the job, since the job script calls `torchrun`.
 
@@ -117,7 +117,7 @@ It prints each run's last update and loss, and a line on standard error for each
 
 ## Score the runs[[score-the-runs]]
 
-Every run ends by exporting its final save to `runs/<run>/export-<update>/` in the workdir. The `score` stage calls the config's `score` command once per size, with every exported run of that size that has no results yet:
+Every run ends by exporting its final save to `runs/<run>/export-<update>/` in the workdir, with the update padded to six digits, such as `export-005000`. The `score` stage calls the config's `score` command once per size, with every exported run of that size that has no results yet:
 
 ```bash
 uv run python -m flock.training.experiments.compare score edu-share.json
@@ -129,12 +129,13 @@ The command must leave each run's results at `runs/eval/<run>/results.json` in t
 #!/bin/bash
 # score.sh WORKDIR RUN...: score each run's export into WORKDIR/runs/eval/RUN.
 set -euo pipefail
+source "$HOME/flock/.venv/bin/activate"
 workdir=$1
 shift
 for run in "$@"; do
   folder=$(ls -d "$workdir/runs/$run"/export-* | tail -n 1)
-  uv run flock eval run \
-    --model "$(uv run flock eval digest "$folder")" \
+  flock eval run \
+    --model "$(flock eval digest "$folder")" \
     --suite base_easy:qa_bpb --task fineweb_en --task fineweb_zh_hant \
     --suite tw_text --suite zh_tw:bpb \
     --out "$workdir/runs/eval/$run"
@@ -169,7 +170,7 @@ uv run python -m flock.training.experiments.compare table /shared/compare/result
   3  1.0006  edu-share.base (150m, streamed)
 ```
 
-Each line is the rank, the mean over seeds, the comparison and arm, the size and the verdict against that row's base.
+Each line is the rank, the mean over seeds, the comparison and arm, the size and pipeline, and the verdict against that row's base.
 
 ## Change a comparison
 

@@ -52,6 +52,7 @@ A manifest pins each source of a streamed recipe to the version its tokens were 
    "rows": 1000,
    "passes": 1,
    "column": "text",
+   "mask": null,
    "tokens": {"meta-llama/Llama-3.2-1B@4e20de362430cd3b72f300e6b0f18e50e7166e08": 990000}
   }
  ],
