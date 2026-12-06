@@ -170,10 +170,11 @@ def plan(config: CompareConfig) -> Plan:
         rule_of = {key: arms[key[0]].keep.get(source_name) for key in wanted}
         rules = {rule for rule in rule_of.values() if rule is not None}
         loo = config.leave_one_out
-        every = None
+        every, left_out = None, set()
         if loo is not None and loo.source == source_name:
             every = LabelRule(column=loo.column, values=loo.values)
             rules.add(every)
+            left_out = {(f"{loo.prefix}{v}", size) for v in loo.values for size in config.sizes}
         dropped: dict[LabelRule | None, np.ndarray] = {None: np.empty(0, np.int64)}
         for rule in rules:
             # The config refuses a keep rule on a source without a label table.
@@ -193,13 +194,9 @@ def plan(config: CompareConfig) -> Plan:
             )
         # A left-out value no drawable row holds would make its arm the base under another name.
         # Other keep rules may keep every row: their arms differ from the base in other ways.
-        if every is not None and loo is not None:
-            left_out = {
-                (f"{loo.prefix}{value}", size) for value in loo.values for size in config.sizes
-            }
-            for key in left_out & set(rule_of):
-                if not len(np.setdiff1d(dropped[rule_of[key]], excluded)):
-                    raise ValueError(f"{key[0]} drops no drawable row of {source_name}")
+        for key in left_out & set(rule_of):
+            if not len(np.setdiff1d(dropped[rule_of[key]], excluded)):
+                raise ValueError(f"{key[0]} drops no drawable row of {source_name}")
 
         # Unique targets the largest arm under each rule needs, and what the rule leaves drawable.
         largest: dict[LabelRule | None, int] = {}
