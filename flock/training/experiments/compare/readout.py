@@ -81,7 +81,7 @@ def readout(config: CompareConfig) -> list[dict]:
             card = json.loads((export / "experiment.json").read_text())
             with open(export / "model.safetensors", "rb") as handle:
                 weights = hashlib.file_digest(handle, "sha256").hexdigest()
-            # 158's evaluator names the export at its contract; flock eval at its folder digest.
+            # A score by path names the export at its contract; flock eval at its folder digest.
             model = result["provenance"]["model"]
             scored = (
                 f"{LOCAL}{folder_digest(export)}"
@@ -216,7 +216,7 @@ def ranked(results: Path, metric: str, size: str | None = None) -> list[tuple[fl
 
 
 def fit(results: Path, size: str, targets: int, metric: str, minimum: int) -> dict:
-    """Fit `y = c + exp(A . p)` (Olmix's log-linear mixing law, as 343 ran it) to every row at one size and length, and score it by leave-one-out.
+    """Fit `y = c + exp(A . p)` (Olmix's log-linear mixing law) to every row at one size and length, and score it by leave-one-out.
 
     Points are the table's rows at `size` whose configured length is `targets` (`size_targets`), each its seeds' mean; shares cover the union of their sources (absent is zero). `c` is chosen on a grid in [0, min y), each a least-squares fit of `log(y - c)`. Leave-one-out gives the Spearman correlation and RMSE of the held-out predictions.
 

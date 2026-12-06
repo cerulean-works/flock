@@ -36,7 +36,7 @@ class CompareTrainer(StreamTrainer):
 def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
     """Train one run of the comparison from its arm's manifest, then export its final save for scoring.
 
-    The model is Meta's Llama 3.2 1B shape with the size's fields replaced, initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. The export lands at `runs/<run>/export-<update>` in 158's layout: a Hugging Face `LlamaForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
+    The model is Meta's Llama 3.2 1B shape with the size's fields replaced, initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. The export lands at `runs/<run>/export-<update>`: a Hugging Face `LlamaForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
     """
     plan = Plan.load(config)
     planned, shape, bench = plan.arm(arm, size), config.sizes[size], config.bench
@@ -118,7 +118,7 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
 
 
 def export(checkpoint: Path, run_dir: Path, tokenizer: str) -> Path:
-    """Write a Llama checkpoint as `run_dir/export-<update>` in 158's layout, unless it exists.
+    """Write a Llama checkpoint as `run_dir/export-<update>` for scoring, unless it exists.
 
     flock's `Llama32` saves Hugging Face's parameter names, so the weights are copied after an exact key and shape check. The config is Meta's for the tokenizer's revision with the checkpoint's shape and trained context.
     """

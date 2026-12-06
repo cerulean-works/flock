@@ -294,9 +294,9 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
     assert [len(job["runs"]) for job in ledger] == [8]
     assert ledger[0]["answer"].startswith("submitted toy-tiny-000 8 3 bash ")
     script = (Path(config.workdir) / "jobs" / "toy-tiny-000.sh").read_text()
-    # A busy GPU stops the job before any run starts; each run sees only its own GPU.
-    assert script.index("exit 3") < script.index("torchrun")
-    assert "CUDA_VISIBLE_DEVICES=${gpus[7]} " in script
+    # The script holds one torchrun line per run, each seeing only its own GPU.
+    assert script.count("torchrun") == 8
+    assert "CUDA_VISIBLE_DEVICES=${gpus[7]} torchrun " in script
     # Jobs train from a copy of the config with the planned digest, not the submitted file.
     snapshot = Path(config.workdir) / "jobs" / f"config-{config.digest[:16]}.json"
     assert str(snapshot) in script

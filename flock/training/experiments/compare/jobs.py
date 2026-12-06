@@ -14,12 +14,6 @@ from flock.training.experiments.compare.plan import Plan
 
 logger = logging.getLogger(__name__)
 
-# Per process when several trainers share a node (a user gets 2,048 threads per node).
-THREAD_CAPS = (
-    "LANCE_CPU_THREADS=2 LANCE_IO_THREADS=4 TOKIO_WORKER_THREADS=2 OPENBLAS_NUM_THREADS=1 "
-    "OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 RAYON_NUM_THREADS=2 TORCHINDUCTOR_COMPILE_THREADS=1"
-)
-
 
 def exported(config: CompareConfig, run: str, updates: int) -> bool:
     return (
@@ -35,7 +29,7 @@ def submit(
 ) -> None:
     """Submit every planned run that has no export and was never submitted, plus `retry`, packed onto 8-GPU nodes; with `arms`, only those arms' runs.
 
-    A job holds as many runs of one size as fit on 8 GPUs. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure.
+    A job holds as many runs of one size as fit on 8 GPUs. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure. The job script holds only those runs: the cluster's settings (thread caps, network, compile caches, a check that the GPUs are free) belong to the `submit` command, which wraps the script.
 
     Raises:
         `ValueError`: If a run to retry is not planned, an arm is not built, another submit holds the workdir, or the budget would be passed.
@@ -98,12 +92,6 @@ def submit(
                     "set -u",
                     # Runs split the GPUs the scheduler gave the job, in its order.
                     'IFS=, read -ra gpus <<< "$CUDA_VISIBLE_DEVICES"',
-                    # A node can hand out a GPU another process still fills: stop before training.
-                    (
-                        'used=$(nvidia-smi -i "$CUDA_VISIBLE_DEVICES" --query-gpu=memory.used'
-                        " --format=csv,noheader,nounits | sort -n | tail -1)"
-                    ),
-                    '[ "$used" -lt 2048 ] || { echo "a GPU on $(hostname) holds $used MiB"; exit 3; }',
                     "pids=()",
                 ]
                 for index, (arm, size_label, seed) in enumerate(group):
@@ -121,9 +109,7 @@ def submit(
                         size_label,
                         str(seed),
                     ]
-                    lines.append(
-                        f"CUDA_VISIBLE_DEVICES={devices} {THREAD_CAPS} {shlex.join(train)} &"
-                    )
+                    lines.append(f"CUDA_VISIBLE_DEVICES={devices} {shlex.join(train)} &")
                     lines.append("pids+=($!)")
                 lines += [
                     "code=0",
