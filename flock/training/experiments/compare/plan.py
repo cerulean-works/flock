@@ -191,6 +191,10 @@ def plan(config: CompareConfig) -> Plan:
                 f"{len(stray):,} drawable rows of {source_name} hold a {every.column} "
                 f"outside leave_one_out's values"
             )
+        # A rule that drops no drawable row would make its arm the base under another name.
+        for rule in rules - {every}:
+            if not len(np.setdiff1d(dropped[rule], excluded)):
+                raise ValueError(f"{rule} drops no drawable row of {source_name}")
 
         # Unique targets the largest arm under each rule needs, and what the rule leaves drawable.
         largest: dict[LabelRule | None, int] = {}
@@ -242,25 +246,28 @@ def plan(config: CompareConfig) -> Plan:
         by_draw = np.argsort(draws, kind="stable")
         rows, tokens, targets = rows[by_draw], tokens[by_draw], targets[by_draw]
 
-        for (arm_name, size_name), need in wanted.items():
-            # A rule's dropped rows are skipped in the one order, so its arm still holds every
+        for rule in largest:
+            # A rule's dropped rows are skipped in the one order, so its arms still hold every
             # row that an arm with the same targets and no rule draws, but the dropped ones.
-            allowed = ~np.isin(rows, dropped[rule_of[arm_name, size_name]])
-            arm_rows, arm_tokens = rows[allowed], tokens[allowed]
+            allowed = ~np.isin(rows, dropped[rule])
+            rule_rows, rule_tokens = rows[allowed], tokens[allowed]
             reached = np.cumsum(targets[allowed])
-            count = int(np.searchsorted(reached, need)) + 1
-            picked = np.sort(arm_rows[:count])
-            path = Path("plan") / size_name / arm_name / f"{source_name}.npy"
-            (workdir / path).parent.mkdir(parents=True, exist_ok=True)
-            np.save(workdir / path, picked)
-            cells[arm_name, size_name, source_name] = Cell(
-                rows=count,
-                tokens=int(arm_tokens[:count].sum()),
-                targets=int(reached[count - 1]),
-                passes=arms[arm_name].passes.get(source_name, 1),
-                picked=str(path),
-                picked_sha256=hashlib.sha256((workdir / path).read_bytes()).hexdigest(),
-            )
+            for (arm_name, size_name), need in wanted.items():
+                if rule_of[arm_name, size_name] != rule:
+                    continue
+                count = int(np.searchsorted(reached, need)) + 1
+                picked = np.sort(rule_rows[:count])
+                path = Path("plan") / size_name / arm_name / f"{source_name}.npy"
+                (workdir / path).parent.mkdir(parents=True, exist_ok=True)
+                np.save(workdir / path, picked)
+                cells[arm_name, size_name, source_name] = Cell(
+                    rows=count,
+                    tokens=int(rule_tokens[:count].sum()),
+                    targets=int(reached[count - 1]),
+                    passes=arms[arm_name].passes.get(source_name, 1),
+                    picked=str(path),
+                    picked_sha256=hashlib.sha256((workdir / path).read_bytes()).hexdigest(),
+                )
         logger.info(f"Drew {len(wanted)} arms from {source_name} ({supply[source_name]:,})")
 
     planned = []

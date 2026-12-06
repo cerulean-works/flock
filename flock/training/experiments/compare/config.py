@@ -328,7 +328,9 @@ class CompareConfig(_Frozen):
                     raise ValueError(f"leave_one_out's arm {name} clashes with a named arm")
                 others = tuple(v for v in loo.values if v != value)
                 rule = LabelRule(column=loo.column, values=others)
-                arms[name] = base.model_copy(update={"keep": {loo.source: rule}, "base": loo.base})
+                # The base's rules on other sources stay, so only the left-out value differs.
+                keep = base.keep | {loo.source: rule}
+                arms[name] = base.model_copy(update={"keep": keep, "base": loo.base})
         if self.sample is None:
             return arms
         sources = sorted(self.sample.center)
@@ -351,8 +353,15 @@ class CompareConfig(_Frozen):
 
     def base_of(self, arm: str) -> str | None:
         """The arm `arm` is judged against: its own `base`, else the comparison's; none for the base itself."""
-        named = self.all_arms.get(arm)
-        base = named.base if named is not None and named.base is not None else self.base
+        # Named and leave-one-out arms carry their own base; sampled arms take the comparison's.
+        # Read from the config, not `all_arms`, which redraws the whole swarm on every call.
+        loo = self.leave_one_out
+        if arm in self.arms and self.arms[arm].base is not None:
+            base = self.arms[arm].base
+        elif loo is not None and arm in {f"{loo.prefix}{value}" for value in loo.values}:
+            base = loo.base
+        else:
+            base = self.base
         return None if base == arm else base
 
     def run_name(self, arm: str, size: str, seed: int) -> str:

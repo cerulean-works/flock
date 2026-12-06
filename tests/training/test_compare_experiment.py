@@ -343,6 +343,45 @@ def test_leave_one_out_arms_drop_one_writer_refill_pro_rata_and_nest_with_the_ba
     assert set(np.array(formats)[np.load(Path(by_format.workdir) / picked)]) == {"faq"}
 
 
+def test_leave_one_out_keeps_the_base_filter_on_another_source(tmp_path: Path) -> None:
+    data = tmp_path / "labelled"
+    data.mkdir()
+    syn = write_source(data, "syn", [1] * 600)
+    syn["labels"] = write_labels(syn, {"writer": ["a", "b"] * 300})
+    tag = write_source(data, "tag", [1] * 1800)
+    tag["labels"] = write_labels(tag, {"kind": ["x", "y", "z"] * 600})
+    sources = make_config(tmp_path).sources | {"syn": syn, "tag": tag}
+    shares = {"en": 0.4, "syn": 0.3, "tag": 0.3}
+    only_x = {"column": "kind", "values": ["x"]}
+    loo = {"base": "base", "source": "syn", "column": "writer", "values": ["a", "b"]}
+    config = make_config(
+        tmp_path,
+        sources=sources,
+        arms={"base": {"shares": shares, "keep": {"tag": only_x}}},
+        leave_one_out=loo,
+    )
+
+    planned = plan(config)
+    workdir = Path(config.workdir)
+    base_tag = np.load(workdir / planned.arm("base", "tiny").cells["tag"].picked)
+    assert set(base_tag % 3) == {0}
+    for arm in ("no-a", "no-b"):
+        assert config.all_arms[arm].keep["tag"] == config.arms["base"].keep["tag"]
+        # Only the left-out writer differs: the other source draws the base's rows.
+        tag_rows = np.load(workdir / planned.arm(arm, "tiny").cells["tag"].picked)
+        assert np.array_equal(tag_rows, base_tag)
+
+    # A listed value no drawable row holds would make its arm the base under another name.
+    extra = make_config(
+        tmp_path / "extra",
+        sources=sources,
+        arms={"base": {"shares": shares}},
+        leave_one_out=loo | {"values": ["a", "b", "c"]},
+    )
+    with pytest.raises(ValueError, match="drops no drawable row"):
+        plan(extra)
+
+
 def test_leave_one_out_refuses_values_that_miss_a_row_and_arms_it_cannot_name(
     tmp_path: Path,
 ) -> None:
