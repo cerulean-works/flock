@@ -38,6 +38,8 @@ guide:
   sections:
   - local: evals/run-evaluation
     title: Evaluate a model and read its scores
+  - local: evals/tiers
+    title: "Choose a tier: decide, report or held out"
   - local: evals/evaluate-checkpoint
     title: Evaluate a training checkpoint in memory
   - local: evals/add-task
