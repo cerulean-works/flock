@@ -38,7 +38,7 @@ English tasks follow OLMo 3's capability for each task (Table 45), read as commo
 
 ### 058.D5. What is shown beside a macro is never inside it
 
-`report` is unscored and holds the two macros and, beside them, English mathematics, `base_easy:code_bpb`, `paloma` (per source, as Paloma defines no mean), `tw_text`, `drcd_bpb` through `report:zh:drcd_bpb`, `genqa` (whose multiple-choice forms already count in reading and knowledge) and `ceval` (Simplified Chinese, shown and not compared). Text and code are bits per byte, lower is better, and don't average with accuracies.
+`report` is unscored and holds the two macros and, beside them, English mathematics, `base_easy:code_bpb`, `paloma` (per source, as Paloma defines no mean), `tw_text`, `drcd_bpb` through `report:zh:drcd_bpb`, `genqa` (whose multiple-choice forms already count in reading and knowledge) and `ceval` (Simplified Chinese, shown for reference and never the basis of a claim; `flock eval compare` and the leaderboard still read it like any suite). Text and code are bits per byte, lower is better, and don't average with accuracies.
 
 ---
 
@@ -54,6 +54,6 @@ English tasks follow OLMo 3's capability for each task (Table 45), read as commo
 ## 4. How it was actually built
 
 - `decide` and `report` are each one module, `tasks/decide.py` and `tasks/report.py`, whose suites the registry lists through `.suites`. Every task they hold was registered already.
-- The tc-edu and mock parts are chosen by dataset subset, as `tc_edu:cap` chooses its five, with one tuple of reading subjects for both sets.
+- The tc-edu and mock parts name each subject by its dataset subset, so a subject added to either set later joins no domain until it is placed in one.
 - The snapshot's diff adds 20 suites and removes or changes nothing.
 - `report` holds generative tasks, so a Flock model, which keeps no key-value cache, is refused before scoring with `--suite report`; the guide says to score a Hugging Face copy.

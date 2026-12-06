@@ -56,21 +56,22 @@ KNOWLEDGE_EN = Suite(
 MATHEMATICS_EN = Suite("report:en:mathematics", (GSM8K,))
 REPORT_EN = Suite("report:en", (COMMONSENSE_EN, READING_EN, KNOWLEDGE_EN))
 
-# tc-edu and the 學測 mocks are split by subject between reading (國文 and English) and knowledge;
-# each part is one benchmark of its domain, the mean of its subjects (058.D3). No Traditional
-# Chinese commonsense task exists, so `report:zh` has three domains, never an empty one as zero.
-READING_SUBJECTS = ("hs_chinese", "jh_chinese", "jh_english", "chinese", "english")
+# tc-edu and the 學測 mocks are split by subject between reading (國文 and English), knowledge and
+# mathematics, each subject named, so a subject added later lands in no domain by accident. Each
+# part is one benchmark of its domain, the mean of its subjects (058.D3). No Traditional Chinese
+# commonsense task exists, so `report:zh` has three domains, never an empty one as zero.
+TC_EDU = {task.dataset.subset: task for task in TC_EDU_TASKS}
+TW_MOCK_EXAMS = {task.dataset.subset: task for task in TW_MOCK_EXAMS_TASKS}
 READING_ZH = Suite(
     "report:zh:reading",
     (
         BELEBELE_ZHO_HANT,
         Suite(
             "report:zh:reading:tc_edu",
-            tuple(task for task in TC_EDU_TASKS if task.dataset.subset in READING_SUBJECTS),
+            (TC_EDU["hs_chinese"], TC_EDU["jh_chinese"], TC_EDU["jh_english"]),
         ),
         Suite(
-            "report:zh:reading:tw_mock_exams",
-            tuple(task for task in TW_MOCK_EXAMS_TASKS if task.dataset.subset in READING_SUBJECTS),
+            "report:zh:reading:tw_mock_exams", (TW_MOCK_EXAMS["chinese"], TW_MOCK_EXAMS["english"])
         ),
     ),
 )
@@ -81,28 +82,40 @@ KNOWLEDGE_ZH = Suite(
         Suite(
             "report:zh:knowledge:tc_edu",
             tuple(
-                task
-                for task in TC_EDU_TASKS
-                if task.dataset.subset not in (*READING_SUBJECTS, "jh_math")
+                TC_EDU[subject]
+                for subject in (
+                    "jh_science",
+                    "jh_social",
+                    "jh_arts",
+                    "jh_health_and_pe",
+                    "jh_integrative_activities",
+                )
             ),
         ),
         Suite(
             "report:zh:knowledge:tw_mock_exams",
             tuple(
-                task for task in TW_MOCK_EXAMS_TASKS if task.dataset.subset not in READING_SUBJECTS
+                TW_MOCK_EXAMS[subject]
+                for subject in (
+                    "social",
+                    "science",
+                    "history",
+                    "civics",
+                    "biology",
+                    "geography",
+                    "physics",
+                    "chemistry",
+                )
             ),
         ),
     ),
 )
-MATHEMATICS_ZH = Suite(
-    "report:zh:mathematics",
-    tuple(task for task in TC_EDU_TASKS if task.dataset.subset == "jh_math"),
-)
+MATHEMATICS_ZH = Suite("report:zh:mathematics", (TC_EDU["jh_math"],))
 REPORT_ZH = Suite("report:zh", (READING_ZH, KNOWLEDGE_ZH, MATHEMATICS_ZH))
 
 # One name runs both languages and what is shown beside their macros, never inside: English
 # mathematics until it joins, code and text BPB, DRCD, GenQA (whose Gen2MC forms already count)
-# and C-Eval, which is shown and never compared (058.D5).
+# and C-Eval, Simplified Chinese, shown for reference and never the basis of a claim (058.D5).
 REPORT = Suite(
     "report",
     (

@@ -1738,8 +1738,8 @@
     },
     "report:zh:reading:tw_mock_exams": {
       "members": [
-        "tw_mock_exams_english",
-        "tw_mock_exams_chinese"
+        "tw_mock_exams_chinese",
+        "tw_mock_exams_english"
       ],
       "metric": null,
       "micro": false,

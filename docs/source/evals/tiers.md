@@ -35,7 +35,7 @@ uv run flock eval run \
 
 Each task runs once, even when both suites hold it. Compare only runs with the same `--dtype` and `--batch-tokens`. Both tiers read private datasets of the Cerulean organization (`tw_text`, `fineweb_zh_hant`, `tc_edu` and the 學測 mocks), so you need a Hugging Face token of a member in the environment.
 
-`report` holds two generative tasks, `gsm8k` and the `genqa` suite. They decode with a key-value cache, which a Flock model doesn't keep, so a `flock:` model is refused before scoring. Score a Hugging Face copy of the checkpoint instead.
+`report` holds six generative tasks: `gsm8k` and the five tasks of `genqa`. They decode with a key-value cache, which a Flock model doesn't keep, so a run that reaches them on a `flock:` model fails after the model loads and before any task is scored, `decide`'s included. For a Flock checkpoint, run `decide` on its own, and score `report` on a Hugging Face copy of the checkpoint.
 
 ## decide
 
@@ -83,11 +83,13 @@ There is no chance correction. A domain of four-option questions starts near 25 
 
 | Domain | Suite | Benchmarks |
 |---|---|---|
-| reading | `report:zh:reading` | `belebele_zho_hant`; tc-edu's 國文 and English (`report:zh:reading:tc_edu`); the mocks' 國文 and English (`report:zh:reading:tw_mock_exams`) |
-| knowledge | `report:zh:knowledge` | `tmmluplus`; tc-edu's science, social studies, arts, health and PE, and integrative activities (`report:zh:knowledge:tc_edu`)¹; the mocks' other eight subjects (`report:zh:knowledge:tw_mock_exams`) |
-| mathematics | `report:zh:mathematics` | `tc_edu_jh_math`¹ |
+| reading | `report:zh:reading` | `belebele_zho_hant`; tc-edu's 國文 and English (`report:zh:reading:tc_edu`)²; the mocks' 國文 and English (`report:zh:reading:tw_mock_exams`) |
+| knowledge | `report:zh:knowledge` | `tmmluplus`; tc-edu's science, social studies, arts, health and PE, and integrative activities (`report:zh:knowledge:tc_edu`)²; the mocks' other eight subjects (`report:zh:knowledge:tw_mock_exams`) |
+| mathematics | `report:zh:mathematics` | `tc_edu_jh_math`² |
 
 `report:zh` is the mean of these three domains. No Traditional Chinese commonsense task exists, so that domain is left out rather than counted as zero.
+
+² tc-edu's items are mostly publishers' question-bank items: of its 9,000 test items, 34 come from real 會考 papers and 185 from 基測 papers. Its scores tell you how a model does on school subjects as publishers test them, not how it would score on the 會考.
 
 ### Beside the macros
 
@@ -101,7 +103,7 @@ These are scored in the same run and never averaged into a macro:
 | `tw_text` | Taiwan text, one score per source and their mean | lower |
 | `report:zh:drcd_bpb` | DRCD reading comprehension, as the gold answer's `bpb` | lower |
 | `genqa` | five question-answering sets with answers the model writes, scored by F1. Their multiple-choice forms already count in reading and knowledge. | higher |
-| `ceval` | C-Eval, in Simplified Chinese. Shown, not compared. | higher |
+| `ceval` | C-Eval, in Simplified Chinese. Shown for reference: don't base a claim about a model on it. | higher |
 
 ## Held out
 
