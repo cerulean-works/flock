@@ -342,8 +342,9 @@ def test_tasks_reading_one_repo_agree_on_whether_it_is_private() -> None:
         private = private_by_repo.setdefault(task.dataset.repo, task.dataset.private)
         assert task.dataset.private == private, task.name
     # The repos that answer an anonymous read with 401 on the Hugging Face Hub (2026-11-21; the
-    # held-out copies 2026-12-03).
+    # held-out copies 2026-12-03; the 會考 papers 2026-12-06).
     assert {repo for repo, private in private_by_repo.items() if private} == {
+        "cerulean-works/cap-exams",
         "cerulean-works/cmmlu",
         "cerulean-works/deepmind-math-sample100",
         "cerulean-works/fineweb-2-zh-dev",
