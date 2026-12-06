@@ -8,7 +8,7 @@ Everything that varies between comparisons is in one JSON config, so a new compa
 
 You need:
 
-- **Each source as a local Lance dataset with a counts table**: the tokens of each row, in the layout of [Counts tables](mixes-and-streams#counts-tables). The plan draws rows by their token counts, so the counts must be of the version the config names. Arms read zero-copy clones of the sources, so the datasets must stay in place while the comparison runs.
+- **Each source as a local Lance dataset with a counts table**: the tokens of each row, in the layout of [Counts tables](mixes-and-streams#counts-tables). The plan draws rows by their token counts, so the counts must be of the version the config names. `plan` reads no receipt and checks only the row count. Arms read zero-copy clones of the sources, so the datasets must stay in place while the comparison runs.
 - **A Slurm cluster of 8-GPU Hopper nodes.** Runs train with FlashAttention 3 and `torch.compile`, and every job runs on one node.
 - **Access** to the Llama 3.2 tokenizer on Hugging Face (`meta-llama/Llama-3.2-1B`), and a [sign-in](../cli/sign-in) for the tracker, on the nodes.
 - **A scoring command** that evaluates a run's export with `flock eval run`. See [Score the runs](#score-the-runs).
@@ -74,7 +74,7 @@ uv run python -m flock.training.experiments.compare plan edu-share.json
 uv run python -m flock.training.experiments.compare build edu-share.json
 ```
 
-`plan` draws every arm's rows from the counts tables and writes `plan.json` with the drawn row ordinals to the workdir. It refuses an arm that a source can't supply. Each source's rows are ordered by one seeded number per row, and every arm takes the shortest prefix of that order that holds its targets. So arms that share a source share rows, and a smaller draw sits inside a larger one.
+`plan` draws every arm's rows from the counts tables and writes the drawn row ordinals to the workdir, with `plan.json` recording each draw's file and SHA-256. It refuses an arm that a source can't supply. Each source's rows are ordered by one seeded number per row, and every arm takes the shortest prefix of that order that holds its targets. So arms that share a source share rows, and a smaller draw sits inside a larger one.
 
 `build` gives every arm a zero-copy clone of each of its sources that keeps only the drawn rows, and a [manifest](mixes-and-streams#manifests) that pins them. It checks that the reader gives every arm the size's updates. Both stages log as they go:
 
@@ -142,7 +142,7 @@ for run in "$@"; do
 done
 ```
 
-Score every run of a comparison with the same command. The read-out refuses runs scored with different evaluator settings or task documents, and results that don't name their run's export. `tw_text` and `zh_tw:bpb` read private datasets: see [Scoring Taiwan Traditional Chinese text](../evals/tw-text) and [Tasks](../evals/tasks) for access.
+Score every run of a comparison with the same command. The read-out refuses runs scored with different evaluator settings or task documents, and results that don't name their run's export. `fineweb_zh_hant`, `tw_text` and `zh_tw:bpb` read private datasets: see [Scoring Taiwan Traditional Chinese text](../evals/tw-text) and [Tasks](../evals/tasks) for access.
 
 ## Read the results
 

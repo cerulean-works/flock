@@ -222,7 +222,7 @@ if __name__ == "__main__":
 
 `StreamTrainer` takes the same arguments as `Trainer`, with `mix=` in place of `dataset=`. Start it as any run, for example `uv run torchrun --standalone --nproc-per-node=8 train.py`.
 
-- **`open_stream` reads only the datasets' manifests,** not their rows, and resolves each tag to its version number so every loader worker opens the same fragments. It sets up read-only S3 credentials for `cerulean-labs` by itself.
+- **`open_stream` reads only the datasets' metadata,** not their rows, and resolves each tag to its version number so every loader worker opens the same fragments. It sets up read-only S3 credentials for `cerulean-labs` by itself.
 - **The manifest is checked before training.** `open_stream` refuses it if the sources differ from `manifest.recipe`, if a tag now names another version, or if a version holds other kept rows, since the counts would no longer describe the rows read.
 - **`batch_size` counts rows per rank,** as for `Trainer`. The run's length is the rows the streams yield. See [How the stream is planned](mixes-and-streams#how-the-stream-is-planned).
 

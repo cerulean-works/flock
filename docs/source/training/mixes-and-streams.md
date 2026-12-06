@@ -40,7 +40,7 @@ A manifest pins each source of a streamed recipe to the version its tokens were 
 
 ### The manifest file
 
-`MixManifest.model_dump_json()` writes the file and `MixManifest.load` reads it. A source with a mask also holds a `mask` object, the record of [`LabelMask`].
+`MixManifest.model_dump_json()` writes the file and `MixManifest.load` reads it. Every source holds `mask`: `null`, or for a masked source the record of [`LabelMask`].
 
 ```json
 {
@@ -52,8 +52,8 @@ A manifest pins each source of a streamed recipe to the version its tokens were 
    "rows": 1000,
    "passes": 1,
    "column": "text",
-   "mask": null,
-   "tokens": {"meta-llama/Llama-3.2-1B@4e20de362430cd3b72f300e6b0f18e50e7166e08": 990000}
+   "tokens": {"meta-llama/Llama-3.2-1B@4e20de362430cd3b72f300e6b0f18e50e7166e08": 990000},
+   "mask": null
   }
  ],
  "targets": {"meta-llama/Llama-3.2-1B@4e20de362430cd3b72f300e6b0f18e50e7166e08": 991000},
@@ -113,7 +113,7 @@ The clone `ManifestSource.masked` writes is a deletion over a shallow clone: no 
 - **Rows past the context are cut.** The core Trainer truncates each row to the tokenizer's `model_max_length`, and the cut tail isn't trained. A manifest's targets count every token of every row, so they overstate what a run trains on when rows are longer than the context.
 - **Rows near a pass end can fall in the next pass.** A stream's lanes advance together over all passes of a source. Where the lanes of one pass differ in length by a row, one lane can start the next pass while another still holds rows of the current one. Near the end of each pass, up to `fragment_lanes - 1` rows per stream (15 by default) are read as part of the next pass. Over the whole run each row is still read `passes` times, apart from the rows the tail drops, but a run stopped at a nominal pass end may have seen some rows twice and missed as many.
 - **A source stored in long runs of one kind reaches training in stretches.** The reader mixes a source only by its per-pass fragment order, its lanes and its blocks. A source stored subset by subset, with each subset in one contiguous stretch of fragments, therefore reaches training a few subsets at a time, and the mean row length of what is read drifts over the run. More streams, or a source rewritten in shuffled order, reduce the drift.
-- **Label tables are local.** A mask is resolved against a local copy, and its clone is written locally. A dataset on object storage is refused, so a labelled source on the hub needs its label table and its clone on the hub first.
+- **Label tables are local.** A mask is resolved against a local copy, and its clone is written locally. A dataset on object storage is refused, so mask a local copy.
 - **`open_mix` checks no counts.** Manifests apply to the streamed reader only.
 
 ## Python API

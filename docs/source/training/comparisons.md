@@ -14,7 +14,7 @@ A config is a `CompareConfig`, read from JSON with `CompareConfig.load`. Unknown
 | `sizes` | required | [Sizes](#sizes) by name, at least one. Every arm runs at every size. |
 | `arms` | `{}` | [Arms](#arms) by name. |
 | `sample` | none | A [swarm](#sample) of drawn arms, added to `arms`. A comparison needs at least one arm, named or drawn. |
-| `bench` | the bench of record | The [settings every run shares](#bench). |
+| `bench` | the defaults below | The [settings every run shares](#bench). |
 | `base` | none | The arm the verdicts are against, unless an arm names its own. |
 | `metrics` | `["base_easy:qa_bpb", "fineweb_en", "tw_text", "fineweb_zh_hant", "zh_tw:bpb"]` | Suites or tasks of the verdicts, each scored in bits per byte. |
 | `budget_h200h` | required | Planned H200 hours past which `submit` refuses a job. |
@@ -30,7 +30,7 @@ A config is a `CompareConfig`, read from JSON with `CompareConfig.load`. Unknown
 | `uri` | required | Local Lance dataset. |
 | `version` | required | Version number or tag. `plan` resolves it to a number and records it. |
 | `column` | `"text"` | The text column. |
-| `counts` | required | The [counts table](mixes-and-streams#counts-tables) of that version, with the bench's `tokens_column`. Its rows must number the dataset's. |
+| `counts` | required | The [counts table](mixes-and-streams#counts-tables) of that version, with the bench's `tokens_column`. `plan` reads no receipt: it checks only that the table's rows number the dataset's. |
 | `exclude` | none | A `.npy` of row ordinals no arm draws, such as a [label mask's](mixes-and-streams#exclusion-files-and-their-records) dropped rows. |
 
 ### Sizes[[sizes]]
