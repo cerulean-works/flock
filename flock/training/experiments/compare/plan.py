@@ -191,10 +191,15 @@ def plan(config: CompareConfig) -> Plan:
                 f"{len(stray):,} drawable rows of {source_name} hold a {every.column} "
                 f"outside leave_one_out's values"
             )
-        # A rule that drops no drawable row would make its arm the base under another name.
-        for rule in rules - {every}:
-            if not len(np.setdiff1d(dropped[rule], excluded)):
-                raise ValueError(f"{rule} drops no drawable row of {source_name}")
+        # A left-out value no drawable row holds would make its arm the base under another name.
+        # Other keep rules may keep every row: their arms differ from the base in other ways.
+        if every is not None and loo is not None:
+            left_out = {
+                (f"{loo.prefix}{value}", size) for value in loo.values for size in config.sizes
+            }
+            for key in left_out & set(rule_of):
+                if not len(np.setdiff1d(dropped[rule_of[key]], excluded)):
+                    raise ValueError(f"{key[0]} drops no drawable row of {source_name}")
 
         # Unique targets the largest arm under each rule needs, and what the rule leaves drawable.
         largest: dict[LabelRule | None, int] = {}
