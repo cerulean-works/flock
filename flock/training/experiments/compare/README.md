@@ -37,6 +37,24 @@ Every stage reads and writes the config's `workdir`. `plan.json` records the con
 - **A swarm** is a `sample` block: `count` arms with shares drawn from a Dirichlet distribution around `center` (as the 343 swarm, after Olmix).
 - **A ladder** is several entries in `sizes`: every arm runs at every size. A size without a `floors` file reads "no floor measured".
 - **Row filters:** a source's `exclude` lists row ordinals no arm draws (rows flagged for a phone number or email, or by a stored label).
+- **Leave one out** is a `leave_one_out` block: one arm per value of a labelled column, each the base arm with that value's rows of one source never drawn (below).
+- **An arm-level label filter** is an arm's `keep`: per source, a rule on the source's label table (`LabelRule` of `experiments.mix`); the arm fills that source's share from the rows the rule keeps.
+
+### Leave one out
+
+```json
+"sources": {"synth": {"uri": "...", "version": 1, "counts": "...", "labels": "/work/<sources>/synth-labels"}},
+"arms": {"syn30": {"shares": {"dclm": 0.5, "zhweb": 0.3, "synth": 0.2}}},
+"leave_one_out": {"base": "syn30", "source": "synth", "column": "writer",
+                  "values": ["writer-a", "writer-b", "writer-c"]}
+```
+
+This adds the arms `no-writer-a`, `no-writer-b` and `no-writer-c`, each judged against `syn30`. An arm keeps the base's shares and passes and draws `synth` only from rows whose `writer` is one of the other values. The draw stays uniform over the rows left, so the remaining values fill the freed share in proportion to what they held in the base; the source's share and the total do not change. A value that also decides another column moves it: leaving out a writer who wrote only one format shifts the format mix, which `plan` does not report.
+
+- **The label table** is the one a mix label mask reads (`experiments/mix/README.md`): Parquet files of the dataset's rows in order with `row` and the label columns, and a `receipt.json` naming the dataset and version. `plan` resolves each arm's rule into a mask under `plan/masks/`, checked against that receipt.
+- **`values` lists every value** the column holds over the source's drawable rows; `plan` refuses a row with another, which would sit in the base and in no arm. Arms are named `<prefix><value>` (`prefix` defaults to `no-`), so a value must be a safe name.
+- **Nested draws hold:** an arm skips the dropped rows in the source's one seeded order, so it holds every row of the base's draw but the dropped ones.
+- **The same block leaves out a format, a topic or a source class:** name another column of the label table.
 
 Rows are drawn by one seeded number per row and source: every arm takes the shortest prefix of that order holding its targets, so arms that share a source share rows, and a smaller draw is inside a larger one.
 
