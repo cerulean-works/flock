@@ -1,7 +1,5 @@
 <script lang="ts">
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import FolderIcon from '@lucide/svelte/icons/folder';
-	import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
+	import { Icon } from '@cerulean-works/ui';
 	import PickerList from '#lib/components/PickerList.svelte';
 	import { DATASETS_BUCKET, datasetCall, datasetsApi, pathError } from '#lib/datasets.ts';
 	import { folderApi, modelNameError } from '#lib/models.ts';
@@ -129,7 +127,7 @@
 	}
 </script>
 
-<div class="overflow-hidden rounded-lg border border-input text-[13px]">
+<div class="overflow-hidden rounded-lg border border-input text-body">
 	<!-- Where the items go: each step back up is a click away. -->
 	<div
 		class="flex min-h-9 flex-wrap items-center gap-0.5 border-b border-input bg-muted/40 px-1.5 py-1"
@@ -149,7 +147,7 @@
 			{root}
 		</button>
 		{#each crumbs as crumb, i (crumb.path)}
-			<ChevronRightIcon class="size-3.5 flex-none text-faint" aria-hidden="true" />
+			<Icon name="chevron-right" size="sm" class="flex-none text-faint" aria-hidden="true" />
 			<button
 				type="button"
 				class={[
@@ -181,16 +179,16 @@
 		onup={target ? () => go(crumbs.at(-2)?.path ?? '') : undefined}
 	>
 		{#snippet row(f: { name: string; path: string })}
-			<FolderIcon class="size-4 flex-none text-muted-foreground" />
+			<Icon name="folder" class="flex-none text-muted-foreground" />
 			<span class="truncate">{f.name}/</span>
 		{/snippet}
 		{#snippet actions()}
 			{#if naming}
 				<div class="flex h-8 items-center gap-2 px-3">
-					<FolderPlusIcon class="size-4 flex-none text-muted-foreground" />
+					<Icon name="folder-plus" class="flex-none text-muted-foreground" />
 					<!-- svelte-ignore a11y_autofocus -->
 					<input
-						class="h-6 min-w-0 flex-1 rounded border border-input bg-transparent px-1.5 outline-none focus-visible:border-ring"
+						class="rounded h-6 min-w-0 flex-1 border border-input bg-transparent px-1.5"
 						aria-label="New folder name"
 						placeholder="e.g., archive"
 						autocomplete="off"
@@ -211,7 +209,7 @@
 						onblur={addFolder}
 					/>
 				</div>
-				{#if draftError}<p class="px-3 pb-1 text-xs text-destructive" role="alert">
+				{#if draftError}<p class="px-3 pb-1 text-small text-destructive" role="alert">
 						{draftError}
 					</p>{/if}
 			{:else}
@@ -225,7 +223,7 @@
 						naming = true;
 					}}
 				>
-					<FolderPlusIcon class="size-4 flex-none" />
+					<Icon name="folder-plus" class="flex-none" />
 					New folder
 				</button>
 			{/if}

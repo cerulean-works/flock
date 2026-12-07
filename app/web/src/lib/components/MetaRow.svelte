@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { cn } from '#lib/utils.js';
+	import { cn } from '@cerulean-works/ui';
 
 	let { class: className, children }: { class?: string; children: Snippet } = $props();
 </script>
@@ -9,7 +9,7 @@
      with middle dots. Fill it with MetaItem. -->
 <div
 	class={cn(
-		'flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted-foreground',
+		'flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-body text-muted-foreground',
 		className
 	)}
 >

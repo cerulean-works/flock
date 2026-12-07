@@ -1,7 +1,6 @@
 <script lang="ts">
+	import { Button, Dialog } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { dateTime } from '#lib/utils.ts';
 	import CopyBlock from './CopyBlock.svelte';
@@ -63,7 +62,9 @@
 							<Button {...props} variant="outline">Cancel</Button>
 						{/snippet}
 					</Dialog.Close>
-					<Button type="submit" pending={mutation.pending}>Create reset link</Button>
+					<Button variant="primary" type="submit" pending={mutation.pending}
+						>Create reset link</Button
+					>
 				</Dialog.Footer>
 			</form>
 		{/if}

@@ -1,7 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import XIcon from '@lucide/svelte/icons/x';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import { nameOf } from '#lib/storage.ts';
 	import type { UploadQueue } from '#lib/uploads.svelte.ts';
 	import { bytes, count } from '#lib/utils.ts';
@@ -21,7 +19,7 @@
 <!-- One row per file: its progress, and a way to cancel it while it runs. -->
 {#if queue.uploads.length}
 	<section class="bg-card px-4 py-3" aria-label="Uploads">
-		<div class="flex h-7 items-center gap-2 text-[13px]">
+		<div class="flex h-7 items-center gap-2 text-body">
 			<h2 class="font-medium">
 				{active ? `Uploading ${count(active, 'file')}` : 'Uploads'}
 			</h2>
@@ -39,10 +37,10 @@
 		<ul class="mt-1 grid gap-1.5">
 			{#each queue.uploads as upload (upload.id)}
 				{@const share = upload.size ? upload.sent / upload.size : 1}
-				<li class="grid grid-cols-[1fr_auto] items-center gap-x-3 text-[13px]">
+				<li class="grid grid-cols-[1fr_auto] items-center gap-x-3 text-body">
 					<div class="min-w-0">
 						<div class="flex items-baseline gap-2">
-							<span class="truncate font-mono text-[12.5px]" {@attach hint(upload.key)}
+							<span class="truncate font-mono text-small" {@attach hint(upload.key)}
 								>{nameOf(upload.key)}</span
 							>
 							<span
@@ -87,9 +85,8 @@
 							aria-label="Cancel uploading {nameOf(upload.key)}"
 							{@attach hint('Cancel')}
 							onclick={() => upload.cancel()}
-						>
-							<XIcon />
-						</Button>
+							icon="x"
+						/>
 					{:else}
 						<span class="size-6"></span>
 					{/if}

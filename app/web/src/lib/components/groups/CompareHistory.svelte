@@ -90,7 +90,7 @@
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col gap-3" bind:this={root}>
-	<ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+	<ul class="flex flex-wrap gap-x-4 gap-y-1 text-small text-muted-foreground">
 		{#each lines as l, i (l.run)}
 			<li
 				class={[
@@ -112,14 +112,14 @@
 		{/each}
 	</ul>
 	{#if uneven}
-		<p class="-mt-1 text-xs text-muted-foreground">
+		<p class="-mt-1 text-small text-muted-foreground">
 			These runs trained for different numbers of steps, so a curve that sits lower can still end
 			worse. The values above are where each run ended, which is what the table ranks.
 		</p>
 	{/if}
 	<div class="min-h-0 flex-1">
 		{#if panel === -1}
-			<div class="grid h-full place-items-center text-[13px] text-faint">
+			<div class="grid h-full place-items-center text-body text-faint">
 				{metric} was logged as a summary only: it has no history to chart
 			</div>
 		{:else}

@@ -1,7 +1,5 @@
 <script lang="ts">
-	import XIcon from '@lucide/svelte/icons/x';
-	import { toast } from 'svelte-sonner';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import { Button, Icon, toast } from '@cerulean-works/ui';
 	import { datasetsHref } from '#lib/datasets.ts';
 	import { endedText, importsAt, progressText } from '#lib/hf.ts';
 	import type { HFImportList } from '#lib/hf.svelte.ts';
@@ -48,15 +46,15 @@
 {#if rows.length}
 	<ul class="mb-5 grid gap-2" aria-label="Imports from Hugging Face">
 		{#each rows as job (job.id)}
-			<li class="bg-card px-3 py-2.5 text-[13.5px]">
+			<li class="bg-card px-3 py-2.5 text-body">
 				{#if job.state === 'running'}
 					<div class="flex items-center gap-3">
 						<div class="min-w-0 flex-1">
 							<p class="truncate">
-								Importing <span class="font-mono text-[12.5px]">{job.repo}</span> into
-								<span class="font-mono text-[12.5px]">{job.dest}</span>
+								Importing <span class="font-mono text-small">{job.repo}</span> into
+								<span class="font-mono text-small">{job.dest}</span>
 							</p>
-							<p class="mt-0.5 text-[12.5px] text-muted-foreground tabular-nums">
+							<p class="mt-0.5 text-small text-muted-foreground tabular-nums">
 								{progressText(job)}
 							</p>
 						</div>
@@ -106,9 +104,8 @@
 							class="size-7"
 							aria-label="Hide"
 							onclick={() => list.hide(job.id)}
-						>
-							<XIcon />
-						</Button>
+							icon="x"
+						/>
 					</div>
 				{/if}
 			</li>

@@ -1,5 +1,5 @@
+import { toast } from '@cerulean-works/ui';
 import { SvelteMap } from 'svelte/reactivity';
-import { toast } from 'svelte-sonner';
 import { invalidateAll } from '$app/navigation';
 import type { ProjectInfo } from '#lib/types.ts';
 

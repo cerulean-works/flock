@@ -1,9 +1,6 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import SearchIcon from '@lucide/svelte/icons/search';
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import { tick, type Snippet } from 'svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 
 	/**
 	 * A search in a view bar: an icon until it's wanted, then a field that stays open while it has
@@ -115,9 +112,8 @@
 		aria-label={label}
 		{@attach hint(keys ? `${label}  ${keys}` : label)}
 		onclick={() => void focus()}
-	>
-		<SearchIcon />
-	</Button>
+		icon="search"
+	/>
 {:else}
 	<label
 		class={[
@@ -126,12 +122,12 @@
 			className
 		]}
 	>
-		<SearchIcon class="size-3.5 flex-none text-muted-foreground" />
+		<Icon name="search" size="sm" class="flex-none text-muted-foreground" />
 		<input
 			bind:this={input}
 			bind:value
 			type="search"
-			class="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"
+			class="h-full min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"
 			{placeholder}
 			aria-label={label}
 			autocomplete="off"
@@ -148,7 +144,7 @@
 		{#if clearable && value}
 			<button
 				type="button"
-				class="grid size-6 flex-none place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+				class="rounded grid size-6 flex-none place-items-center text-muted-foreground hover:text-foreground"
 				aria-label="Clear the search"
 				onmousedown={(e) => e.preventDefault()}
 				onclick={() => {
@@ -156,7 +152,7 @@
 					input?.focus();
 				}}
 			>
-				<XIcon class="size-3.5" />
+				<Icon name="x" size="sm" />
 			</button>
 		{/if}
 	</label>

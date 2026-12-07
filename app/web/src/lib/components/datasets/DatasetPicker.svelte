@@ -1,9 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import DatabaseIcon from '@lucide/svelte/icons/database';
-	import FolderIcon from '@lucide/svelte/icons/folder';
+	import { Icon, hint } from '@cerulean-works/ui';
 	import PickerField from '#lib/components/PickerField.svelte';
 	import PickerList from '#lib/components/PickerList.svelte';
 	import { datasetCall, datasetsApi } from '#lib/datasets.ts';
@@ -137,38 +133,36 @@
 
 <PickerField bind:open {onOpenChange} {disabled} aria-label={ariaLabel}>
 	{#if pick === 'folder'}
-		<FolderIcon class="size-3.5 shrink-0 text-muted-foreground" />
-		<span class="min-w-0 flex-1 truncate font-mono text-[12.5px]" {@attach hint(value)}
+		<Icon name="folder" size="sm" class="shrink-0 text-muted-foreground" />
+		<span class="min-w-0 flex-1 truncate font-mono text-small" {@attach hint(value)}
 			>{value || 'flock-datasets'}</span
 		>
 	{:else if value}
-		<DatabaseIcon class="size-3.5 shrink-0 text-muted-foreground" />
-		<span class="min-w-0 flex-1 truncate font-mono text-[12.5px]" {@attach hint(value)}
-			>{value}</span
-		>
+		<Icon name="database" size="sm" class="shrink-0 text-muted-foreground" />
+		<span class="min-w-0 flex-1 truncate font-mono text-small" {@attach hint(value)}>{value}</span>
 	{:else}
 		<span class="min-w-0 flex-1 truncate text-muted-foreground">{placeholder}</span>
 	{/if}
 	{#snippet list()}
 		<nav
 			aria-label="Folder"
-			class="flex min-w-0 items-center gap-0.5 border-b border-divider px-2 py-1 text-xs text-muted-foreground"
+			class="flex min-w-0 items-center gap-0.5 border-b border-divider px-2 py-1 text-small text-muted-foreground"
 		>
 			<button
 				type="button"
 				aria-label="Up a folder"
 				class="rounded p-0.5 hover:bg-accent disabled:opacity-40"
 				disabled={!at}
-				onclick={() => load(parentOf(at))}><ArrowUpIcon class="size-3.5" /></button
+				onclick={() => load(parentOf(at))}><Icon name="arrow-up" size="sm" /></button
 			>
 			<button type="button" class="rounded px-1 hover:bg-accent" onclick={() => load('')}
 				>flock-datasets</button
 			>
 			{#each crumbs as name, i (i)}
-				<ChevronRightIcon class="size-3 shrink-0" />
+				<Icon name="chevron-right" size="xs" class="shrink-0" />
 				<button
 					type="button"
-					class="min-w-0 truncate rounded px-1 hover:bg-accent"
+					class="rounded min-w-0 truncate px-1 hover:bg-accent"
 					onclick={() => load(crumbs.slice(0, i + 1).join('/'))}>{name}</button
 				>
 			{/each}
@@ -190,44 +184,44 @@
 		>
 			{#snippet row(r: Row)}
 				{#if r.dataset}
-					<DatabaseIcon class="size-3.5 shrink-0 text-muted-foreground" />
+					<Icon name="database" size="sm" class="shrink-0 text-muted-foreground" />
 					<span class="min-w-0 flex-1 truncate">{r.name}</span>
 					{#if r.dataset.origin}
-						<span class="rounded bg-secondary px-1 text-[11px] text-muted-foreground"
+						<span class="rounded bg-secondary px-1 text-micro text-muted-foreground"
 							>{r.dataset.origin}</span
 						>
 					{/if}
 					{#if r.dataset.version !== null}
-						<span class="shrink-0 text-xs text-muted-foreground tabular-nums"
+						<span class="shrink-0 text-small text-muted-foreground tabular-nums"
 							>v{r.dataset.version}</span
 						>
 					{/if}
 				{:else}
-					<FolderIcon class="size-3.5 shrink-0 text-muted-foreground" />
+					<Icon name="folder" size="sm" class="shrink-0 text-muted-foreground" />
 					<span class="min-w-0 flex-1 truncate">{r.name}/</span>
-					<ChevronRightIcon class="size-3.5 shrink-0 text-muted-foreground" />
+					<Icon name="chevron-right" size="sm" class="shrink-0 text-muted-foreground" />
 				{/if}
 			{/snippet}
 			{#snippet actions()}
 				{#if cursor && !loading && !error}
 					<button
 						type="button"
-						class="mx-1 mb-1 rounded-md px-2 py-1 text-left text-xs text-link outline-none hover:bg-accent focus-visible:bg-accent"
+						class="mx-1 mb-1 rounded-md px-2 py-1 text-left text-small text-link outline-none hover:bg-accent focus-visible:bg-accent"
 						onclick={() => load(at, true)}>Show more</button
 					>
 				{/if}
 				{#if pick === 'folder'}
 					<button
 						type="button"
-						class="flex w-full items-center gap-2 border-t border-divider px-3 py-1.5 text-left text-[13px] outline-none hover:bg-accent focus-visible:bg-accent"
+						class="flex w-full items-center gap-2 border-t border-divider px-3 py-1.5 text-left text-body outline-none hover:bg-accent focus-visible:bg-accent"
 						onclick={() => {
 							value = at;
 							open = false;
 						}}
 					>
-						<FolderIcon class="size-3.5 shrink-0 text-muted-foreground" />
+						<Icon name="folder" size="sm" class="shrink-0 text-muted-foreground" />
 						<span class="min-w-0 flex-1 truncate"
-							>Put it in <span class="font-mono text-[12.5px]">{at || 'flock-datasets'}</span></span
+							>Put it in <span class="font-mono text-small">{at || 'flock-datasets'}</span></span
 						>
 					</button>
 				{/if}

@@ -1,12 +1,7 @@
 <script lang="ts">
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
-	import ShieldIcon from '@lucide/svelte/icons/shield';
+	import { Button, DropdownMenu, Icon } from '@cerulean-works/ui';
 	import ShieldOffIcon from '@lucide/svelte/icons/shield-off';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { enhance } from '$app/forms';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { UserInfo } from '#lib/types.ts';
 	import ConfirmDialog from './ConfirmDialog.svelte';
@@ -37,15 +32,14 @@
 				size="icon-sm"
 				aria-label="{user.name} actions"
 				disabled={promoting.pending}
-			>
-				<EllipsisIcon />
-			</Button>
+				icon="ellipsis"
+			/>
 		{/snippet}
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="end" class="w-56">
 		{#if !user.is_superadmin}
-			<DropdownMenu.Item onSelect={() => promote?.requestSubmit()}>
-				<ShieldIcon /> Make super admin
+			<DropdownMenu.Item onSelect={() => promote?.requestSubmit()} icon="shield">
+				Make super admin
 			</DropdownMenu.Item>
 		{:else if self}
 			<DropdownMenu.Item onSelect={() => (demotingSelf = true)}>
@@ -57,12 +51,12 @@
 			</DropdownMenu.Item>
 		{/if}
 		{#if !self}
-			<DropdownMenu.Item onSelect={() => (resetting = true)}>
-				<KeyRoundIcon /> Password reset link…
+			<DropdownMenu.Item onSelect={() => (resetting = true)} icon="key-round">
+				Password reset link…
 			</DropdownMenu.Item>
 			<DropdownMenu.Separator />
-			<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)}>
-				<Trash2Icon /> Delete account…
+			<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
+				Delete account…
 			</DropdownMenu.Item>
 		{/if}
 	</DropdownMenu.Content>

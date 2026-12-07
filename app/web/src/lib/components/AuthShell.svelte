@@ -26,12 +26,12 @@
 	style:--sky-night="url({skyNight})"
 >
 	<div
-		class="relative w-full max-w-90 rounded-2xl bg-background px-8 pt-10 pb-8 shadow-[0_1px_2px_rgb(0_0_0/0.08),0_24px_64px_-12px_rgb(0_0_0/0.4)] ring-1 ring-foreground/8"
+		class="rounded-2xl relative w-full max-w-90 bg-background px-8 pt-10 pb-8 shadow-[0_1px_2px_rgb(0_0_0/0.08),0_24px_64px_-12px_rgb(0_0_0/0.4)] ring-1 ring-foreground/8"
 	>
 		<div class="flex justify-center">
 			{#if mark}{@render mark()}{:else}<LogoMark class="size-8" />{/if}
 		</div>
-		<h1 class="mt-5 text-center text-[22px] leading-7 font-medium tracking-[-0.015em] text-balance">
+		<h1 class="mt-5 text-center text-title leading-7 font-medium tracking-[-0.015em] text-balance">
 			{title}
 		</h1>
 		{@render children?.()}

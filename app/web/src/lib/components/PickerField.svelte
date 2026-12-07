@@ -1,8 +1,7 @@
 <script lang="ts">
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import { Icon, Popover } from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';
-	import * as Popover from '#lib/components/ui/popover/index.js';
-	import { cn } from '#lib/utils.ts';
+	import { cn } from '@cerulean-works/ui';
 
 	/**
 	 * A picker's field: a select-like button showing the value, which opens its list in a popover.
@@ -45,13 +44,14 @@
 				type="button"
 				aria-label={ariaLabel}
 				class={cn(
-					'group/field flex h-8 w-full min-w-0 items-center gap-2 rounded-lg border border-input bg-transparent px-2.5 text-left text-sm transition-colors outline-none hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 data-[state=open]:border-ring dark:bg-input/30',
+					'group/field flex h-8 w-full min-w-0 items-center gap-2 rounded-lg border border-input bg-transparent px-2.5 text-left text-body transition-colors hover:bg-muted/60 disabled:pointer-events-none disabled:opacity-50 data-[state=open]:border-ring dark:bg-input/30',
 					className
 				)}
 			>
 				{@render children()}
-				<ChevronDownIcon
-					class="size-4 flex-none text-muted-foreground transition-transform group-hover/field:text-foreground group-data-[state=open]/field:rotate-180"
+				<Icon
+					name="chevron-down"
+					class="flex-none text-muted-foreground transition-transform group-hover/field:text-foreground group-data-[state=open]/field:rotate-180"
 				/>
 			</button>
 		{/snippet}

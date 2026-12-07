@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { hint } from '@cerulean-works/ui';
 	import { signedMargin } from '#lib/evals.ts';
 	import { scheme } from '#lib/theme.svelte.ts';
 	import type { ItemKeep, ItemSuites } from '#lib/types.ts';
@@ -192,7 +192,7 @@
 			     or to the left near the window's right edge. Fixed, so the scrolling row can't clip it. -->
 			{@const flip = pointer.x > window.innerWidth - 260}
 			<span
-				class="pointer-events-none fixed z-50 grid max-w-64 -translate-y-full rounded-md border bg-popover px-2 py-1 font-mono text-[11px] leading-snug shadow-md"
+				class="shadow-md pointer-events-none fixed z-50 grid max-w-64 -translate-y-full rounded-md border bg-popover px-2 py-1 font-mono text-micro leading-snug"
 				style:left={flip ? null : `${pointer.x + 10}px`}
 				style:right={flip ? `${window.innerWidth - pointer.x + 10}px` : null}
 				style:top="{pointer.y - 10}px"
@@ -214,16 +214,13 @@
 			</span>
 		{:else if under}
 			<span
-				class="pointer-events-none absolute inset-x-0 bottom-1 mx-auto w-fit rounded bg-popover/90 px-1 text-[11px] whitespace-nowrap tabular-nums shadow-sm"
+				class="rounded shadow-sm pointer-events-none absolute inset-x-0 bottom-1 mx-auto w-fit bg-popover/90 px-1 text-micro whitespace-nowrap tabular-nums"
 				>{label(under)} {suite.counts[under] ?? 0}</span
 			>
 		{/if}
 	</div>
 	<figcaption
-		class={[
-			'truncate font-mono text-[11px]',
-			current ? 'text-foreground' : 'text-muted-foreground'
-		]}
+		class={['truncate font-mono text-micro', current ? 'text-foreground' : 'text-muted-foreground']}
 		{@attach hint(suite.suite)}
 	>
 		{suite.suite}

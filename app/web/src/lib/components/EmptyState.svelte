@@ -38,12 +38,12 @@
 	<div class={['px-5 pt-[12vh] pb-16', className]}>
 		<div class="mx-auto w-full max-w-[36rem]">
 			<div class="text-center">
-				<h2 class="text-[20px] leading-[1.2] font-medium tracking-[-0.01em] text-balance">
+				<h2 class="text-title leading-[1.2] font-medium tracking-[-0.01em] text-balance">
 					{title}
 				</h2>
 				{#if lead}
 					<p
-						class="mx-auto mt-2 max-w-[30rem] text-[14px] leading-[1.45] text-balance text-muted-foreground"
+						class="mx-auto mt-2 max-w-[30rem] text-body leading-[1.45] text-balance text-muted-foreground"
 					>
 						{@render lead()}
 					</p>
@@ -54,7 +54,7 @@
 			{/if}
 			{#if actions}
 				<div
-					class="mt-6 flex flex-wrap items-center justify-center gap-2 text-center text-[13px] text-balance text-muted-foreground"
+					class="mt-6 flex flex-wrap items-center justify-center gap-2 text-center text-body text-balance text-muted-foreground"
 				>
 					{@render actions()}
 				</div>

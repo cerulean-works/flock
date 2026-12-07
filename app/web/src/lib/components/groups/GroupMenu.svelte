@@ -1,9 +1,5 @@
 <script lang="ts">
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import { Button, DropdownMenu, Icon } from '@cerulean-works/ui';
 	import { editGroupHref } from '#lib/groups.ts';
 	import DeleteGroupDialog from './DeleteGroupDialog.svelte';
 
@@ -30,22 +26,21 @@
 				size="icon-xs"
 				class={className}
 				aria-label="{group.name} actions"
-			>
-				<EllipsisIcon />
-			</Button>
+				icon="ellipsis"
+			/>
 		{/snippet}
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="end" class="w-44">
 		<DropdownMenu.Item>
 			{#snippet child({ props })}
 				<a {...props} href={editGroupHref(entity, project, group.id)}>
-					<PencilIcon /> Edit group…
+					<Icon name="pencil" /> Edit group…
 				</a>
 			{/snippet}
 		</DropdownMenu.Item>
 		<DropdownMenu.Separator />
-		<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)}>
-			<Trash2Icon /> Delete group…
+		<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
+			Delete group…
 		</DropdownMenu.Item>
 	</DropdownMenu.Content>
 </DropdownMenu.Root>

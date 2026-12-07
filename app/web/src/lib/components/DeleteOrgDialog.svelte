@@ -1,9 +1,6 @@
 <script lang="ts">
+	import { AlertDialog, Button, Checkbox, Label } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { OrgInfo } from '#lib/types.ts';
 	import { count } from '#lib/utils.ts';

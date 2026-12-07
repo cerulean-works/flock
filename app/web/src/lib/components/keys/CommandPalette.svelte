@@ -1,5 +1,5 @@
 <script lang="ts">
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import { Dialog } from '@cerulean-works/ui';
 	import CommandMenu from './CommandMenu.svelte';
 
 	let {

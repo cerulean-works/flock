@@ -60,7 +60,7 @@
 </script>
 
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
+	import { toast } from '@cerulean-works/ui';
 	import type { ClassValue } from 'svelte/elements';
 
 	/** Markdown text, shown as HTML with anything that could run (scripts, handlers) taken out. */

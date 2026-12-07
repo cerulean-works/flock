@@ -1,13 +1,8 @@
 <script lang="ts">
-	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
-	import SquareIcon from '@lucide/svelte/icons/square';
+	import { Button, Icon, toast } from '@cerulean-works/ui';
 	import { onMount, tick } from 'svelte';
-	import { toast } from 'svelte-sonner';
 	import { goto, invalidate } from '$app/navigation';
 	import EmptyState from '#lib/components/EmptyState.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import {
 		GROUPS,
 		GroupsError,
@@ -229,7 +224,7 @@
 		class="mt-0.5 flex size-7 flex-none items-center justify-center rounded-full border border-divider bg-card text-primary"
 		aria-hidden="true"
 	>
-		<SparklesIcon class="size-3.5" />
+		<Icon name="sparkles" size="sm" />
 	</span>
 {/snippet}
 
@@ -242,9 +237,9 @@
 					ablation. Pick its runs with filters and by hand, and Flock shows only what varies.
 				{/snippet}
 				<div
-					class="flex items-start gap-3 rounded-xl border border-divider bg-card px-4 py-3.5 text-[13px] text-muted-foreground"
+					class="flex items-start gap-3 rounded-xl border border-divider bg-card px-4 py-3.5 text-body text-muted-foreground"
 				>
-					<SparklesIcon class="mt-0.5 size-4 flex-none text-faint" />
+					<Icon name="sparkles" class="mt-0.5 flex-none text-faint" />
 					<p>
 						{refused
 							? 'The assistant that proposes groups isn’t available to you here.'
@@ -253,7 +248,7 @@
 					</p>
 				</div>
 				{#snippet actions()}
-					<Button onclick={() => onmanual()}>Make a group by hand</Button>
+					<Button variant="primary" onclick={() => onmanual()}>Make a group by hand</Button>
 				{/snippet}
 			</EmptyState>
 		{:else if !rows.length}
@@ -275,7 +270,7 @@
 				{#each turns as turn, i (i)}
 					{#if turn.kind === 'user'}
 						<div
-							class="ml-16 justify-self-end rounded-2xl rounded-br-md bg-secondary px-4 py-2.5 text-[15px] leading-[1.45] whitespace-pre-wrap"
+							class="rounded-2xl ml-16 justify-self-end rounded-br-md bg-secondary px-4 py-2.5 text-large leading-[1.45] whitespace-pre-wrap"
 						>
 							{turn.text}
 						</div>
@@ -286,10 +281,10 @@
 								class="grid flex-1 gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3"
 								role="alert"
 							>
-								<p class="text-[15px]">{turn.text}</p>
+								<p class="text-large">{turn.text}</p>
 								{#if isLatestError(i)}
 									<div class="flex flex-wrap items-center gap-2">
-										<Button size="sm" onclick={() => propose()}>Try again</Button>
+										<Button variant="primary" size="sm" onclick={() => propose()}>Try again</Button>
 										<Button size="sm" variant="ghost" onclick={() => onmanual()}>
 											Make a group by hand
 										</Button>
@@ -303,7 +298,7 @@
 						<div class="flex gap-3">
 							{@render avatar()}
 							<div class="grid min-w-0 flex-1 gap-3">
-								<p class="text-[15px] leading-[1.55] whitespace-pre-wrap">{a.message}</p>
+								<p class="text-large leading-[1.55] whitespace-pre-wrap">{a.message}</p>
 								{#if live}
 									{#each a.proposals as p, k (p.id)}
 										{#if !removed[p.id]}
@@ -322,7 +317,7 @@
 										{/if}
 									{/each}
 									{#if a.proposals.length}
-										<p class="text-[13px] text-muted-foreground">
+										<p class="text-body text-muted-foreground">
 											{#if ungrouped}
 												{count(ungrouped, 'run')}
 												{ungrouped === 1 ? 'stays' : 'stay'} ungrouped, still on Compare and the Runs
@@ -346,11 +341,12 @@
 									<div class="rounded-xl border border-divider">
 										<button
 											type="button"
-											class="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[13px] outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50"
+											class="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-body hover:bg-muted/50"
 											aria-expanded={!!expanded[i]}
 											onclick={() => (expanded[i] = !expanded[i])}
 										>
-											<ChevronRightIcon
+											<Icon
+												name="chevron-right"
 												class={[
 													'size-3.5 flex-none text-muted-foreground transition-transform',
 													expanded[i] && 'rotate-90'
@@ -396,9 +392,9 @@
 						</div>
 						{#if live && a.proposals.length && !pending}
 							<div
-								class="sticky bottom-36 z-10 ml-10 flex flex-wrap items-center gap-2 rounded-xl border border-divider bg-card px-3 py-2.5 shadow-md"
+								class="shadow-md sticky bottom-36 z-10 ml-10 flex flex-wrap items-center gap-2 rounded-xl border border-divider bg-card px-3 py-2.5"
 							>
-								<Button disabled={creating || !chosen.length} onclick={create}>
+								<Button variant="primary" disabled={creating || !chosen.length} onclick={create}>
 									{#if creating}
 										Creating {Math.min(createdCount + 1, chosen.length)} of {chosen.length}…
 									{:else if createdCount}
@@ -418,14 +414,14 @@
 									Edit manually
 								</Button>
 								{#if createdCount && !creating}
-									<span class="text-[13px] text-muted-foreground">
+									<span class="text-body text-muted-foreground">
 										{createdCount} created.
 										<a class="text-foreground hover:underline" href={groupsHref(entity, project)}>
 											Go to Compare
 										</a>
 									</span>
 								{:else}
-									<span class="ml-auto text-xs text-muted-foreground">
+									<span class="ml-auto text-small text-muted-foreground">
 										Nothing is saved until you create them.
 									</span>
 								{/if}
@@ -439,10 +435,10 @@
 					<div class="flex gap-3" role="status">
 						{@render avatar()}
 						<div class="grid min-w-0 flex-1 gap-3">
-							<p class="flex items-baseline gap-2 text-[15px]">
+							<p class="flex items-baseline gap-2 text-large">
 								<span class="thinking">{thinkingText(seconds, rows.length, varying, !!latest)}</span
 								>
-								<span class="text-xs text-faint tabular-nums">{seconds}s</span>
+								<span class="text-small text-faint tabular-nums">{seconds}s</span>
 							</p>
 							{#each [0, 1] as k (k)}
 								<div
@@ -452,8 +448,8 @@
 									<span
 										class="absolute inset-y-0 left-0 w-[3px] animate-pulse bg-muted-foreground/25"
 									></span>
-									<span class="h-4 w-48 animate-pulse rounded bg-muted"></span>
-									<span class="h-3 w-80 max-w-full animate-pulse rounded bg-muted"></span>
+									<span class="rounded h-4 w-48 animate-pulse bg-muted"></span>
+									<span class="rounded h-3 w-80 max-w-full animate-pulse bg-muted"></span>
 									<span class="flex gap-1">
 										{#each [0, 1, 2, 3, 4] as c (c)}
 											<span
@@ -478,7 +474,7 @@
 		>
 			<div class="pointer-events-auto mx-auto w-full max-w-[44rem] px-5 pb-5">
 				<form
-					class="flex items-end gap-2 rounded-2xl border border-input bg-card py-2 pr-2 pl-4 shadow-sm focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
+					class="rounded-2xl shadow-sm flex items-end gap-2 border border-input bg-card py-2 pr-2 pl-4 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
 					onsubmit={send}
 				>
 					<label class="min-w-0 flex-1">
@@ -488,7 +484,7 @@
 							bind:value={text}
 							{onkeydown}
 							rows="1"
-							class="[field-sizing:content] max-h-40 min-h-7 w-full resize-none bg-transparent py-1 text-[15px] leading-6 outline-none placeholder:text-faint"
+							class="[field-sizing:content] max-h-40 min-h-7 w-full resize-none bg-transparent py-1 text-large leading-6 outline-none placeholder:text-faint"
 							placeholder={latest
 								? 'Ask for changes, e.g. “merge the two LR sweeps”'
 								: 'Describe how to group your runs'}></textarea>
@@ -503,27 +499,27 @@
 							title="Stop"
 							onclick={() => controller?.abort()}
 						>
-							<SquareIcon class="size-3 fill-current" />
+							<Icon name="square" size="xs" class="fill-current" />
 						</Button>
 					{:else}
 						<Button
+							variant="primary"
 							type="submit"
 							size="icon"
 							class="rounded-full"
 							aria-label="Send"
 							disabled={!text.trim() || creating}
-						>
-							<ArrowUpIcon />
-						</Button>
+							icon="arrow-up"
+						/>
 					{/if}
 				</form>
 				{#if !asked}
 					<div class="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
-						<span class="mr-1 text-xs text-faint">Try</span>
+						<span class="mr-1 text-small text-faint">Try</span>
 						{#each prompts as s (s)}
 							<button
 								type="button"
-								class="rounded-full border border-divider bg-card px-3 py-1 text-[13px] text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
+								class="rounded-full border border-divider bg-card px-3 py-1 text-body text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
 								disabled={pending || creating}
 								onclick={() => void propose(s)}
 							>
@@ -532,7 +528,7 @@
 						{/each}
 					</div>
 				{:else}
-					<p class="mt-2 text-center text-xs text-faint">
+					<p class="mt-2 text-center text-small text-faint">
 						Enter to send · Shift+Enter for a new line
 					</p>
 				{/if}

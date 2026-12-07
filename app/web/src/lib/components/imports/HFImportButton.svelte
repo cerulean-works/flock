@@ -1,8 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import DownloadIcon from '@lucide/svelte/icons/download';
-	import { toast } from 'svelte-sonner';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import { Button, Icon, hint, toast } from '@cerulean-works/ui';
 	import type { HFImportList } from '#lib/hf.svelte.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import type { HFImport } from '#lib/types.ts';
@@ -35,8 +32,8 @@
 	size="bar"
 	{@attach hint('Import from Hugging Face')}
 	onclick={() => (open = true)}
->
-	<DownloadIcon /><span class="max-sm:sr-only">Import from HF</span>
+	icon="download"
+	><span class="max-sm:sr-only">Import from HF</span>
 </Button>
 {#if kind === 'dataset'}
 	<HFDatasetDialog bind:open {scope} {folder} onstarted={started} />

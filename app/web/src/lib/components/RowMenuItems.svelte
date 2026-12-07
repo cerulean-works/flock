@@ -1,11 +1,5 @@
 <script lang="ts">
-	import BlendIcon from '@lucide/svelte/icons/blend';
-	import DownloadIcon from '@lucide/svelte/icons/download';
-	import GitForkIcon from '@lucide/svelte/icons/git-fork';
-	import FolderInputIcon from '@lucide/svelte/icons/folder-input';
-	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import { DropdownMenu, Icon } from '@cerulean-works/ui';
 
 	/**
 	 * A data list row's menu items (D133), for its ⋯ and a right-click alike: the row's own, or,
@@ -33,28 +27,29 @@
 </script>
 
 {#if many}
-	<DropdownMenu.Label class="text-xs font-normal text-muted-foreground">{many}</DropdownMenu.Label>
+	<DropdownMenu.GroupHeading class="text-small font-normal text-muted-foreground"
+		>{many}</DropdownMenu.GroupHeading
+	>
 	{#if onblend}
-		<DropdownMenu.Item onSelect={onblend}><BlendIcon /> Blend…</DropdownMenu.Item>
+		<DropdownMenu.Item onSelect={onblend} icon="blend">Blend…</DropdownMenu.Item>
 	{/if}
 {:else}
 	{#if ondownload}
-		<DropdownMenu.Item onSelect={ondownload}><DownloadIcon /> Download</DropdownMenu.Item>
+		<DropdownMenu.Item onSelect={ondownload} icon="download">Download</DropdownMenu.Item>
 	{/if}
 	{#if onfork}
-		<DropdownMenu.Item onSelect={onfork}><GitForkIcon /> Fork…</DropdownMenu.Item>
+		<DropdownMenu.Item onSelect={onfork} icon="git-fork">Fork…</DropdownMenu.Item>
 	{/if}
 	{#if onrename}
-		<DropdownMenu.Item onSelect={onrename}><PencilIcon /> Rename…</DropdownMenu.Item>
+		<DropdownMenu.Item onSelect={onrename} icon="pencil">Rename…</DropdownMenu.Item>
 	{/if}
 {/if}
 {#if onmove}
-	<DropdownMenu.Item onSelect={onmove}><FolderInputIcon /> Move…</DropdownMenu.Item>
+	<DropdownMenu.Item onSelect={onmove} icon="folder-input">Move…</DropdownMenu.Item>
 {/if}
 {#if ondelete}
 	{#if before}<DropdownMenu.Separator />{/if}
-	<DropdownMenu.Item variant="destructive" onSelect={ondelete}>
-		<Trash2Icon />
+	<DropdownMenu.Item variant="destructive" onSelect={ondelete} icon="trash">
 		{many ? `Delete ${many}…` : 'Delete…'}
 	</DropdownMenu.Item>
 {/if}

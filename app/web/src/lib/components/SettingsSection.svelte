@@ -24,7 +24,7 @@
 	<h2 id="{id}-heading" class={['flex items-baseline gap-2', SETTINGS_HEADING]}>
 		{title}
 		{#if count != null}
-			<span class="text-[13px] font-normal text-muted-foreground tabular-nums"
+			<span class="text-body font-normal text-muted-foreground tabular-nums"
 				>{count.toLocaleString('en-US')}</span
 			>
 		{/if}

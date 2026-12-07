@@ -33,15 +33,15 @@
 			<p class="flex items-baseline gap-1">
 				<span
 					class={[
-						'text-[28px] leading-none font-semibold tracking-[-0.02em] tabular-nums',
+						'text-display leading-none font-semibold tracking-[-0.02em] tabular-nums',
 						over && 'text-state-preempting'
 					]}>{cluster.allocated}</span
 				>
 				{#if cluster.capacity}
-					<span class="text-[15px] text-muted-foreground tabular-nums">/{cluster.capacity}</span>
+					<span class="text-large text-muted-foreground tabular-nums">/{cluster.capacity}</span>
 				{/if}
 			</p>
-			<p class="mt-1.5 text-[12px] text-muted-foreground">
+			<p class="mt-1.5 text-small text-muted-foreground">
 				{#if over}<span class="text-state-preempting">{over} over capacity</span>{:else}GPUs in use{/if}
 				· {cluster.pending} queued
 			</p>
@@ -55,13 +55,13 @@
 			{/if}
 		{:else if !down}
 			<!-- No Canopy configured: the cell stays, faded, saying so. -->
-			<p class="text-[15px] font-medium text-muted-foreground">No cluster connected</p>
+			<p class="text-large font-medium text-muted-foreground">No cluster connected</p>
 			<div class="mt-auto h-1 rounded-full bg-muted"></div>
 		{:else}
-			<p class="flex items-center gap-2 text-[15px] font-medium">
+			<p class="flex items-center gap-2 text-large font-medium">
 				<span class="size-1.5 rounded-full bg-state-failed"></span>Cluster not reachable
 			</p>
-			<p class="mt-1.5 text-[12px] text-muted-foreground">Canopy didn’t answer</p>
+			<p class="mt-1.5 text-small text-muted-foreground">Canopy didn’t answer</p>
 		{/if}
 	</a>
 </Tile>

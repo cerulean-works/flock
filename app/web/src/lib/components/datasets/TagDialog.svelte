@@ -1,8 +1,7 @@
 <script lang="ts">
+	import { Input, toast } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { DatasetError, datasetCall, datasetsApi, tagError } from '#lib/datasets.ts';
-	import { toast } from 'svelte-sonner';
 	import AnchoredForm from '../AnchoredForm.svelte';
 
 	interface Props {

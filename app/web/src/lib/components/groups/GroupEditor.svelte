@@ -1,17 +1,12 @@
 <script lang="ts">
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import { Button, Checkbox, Icon, Tabs, hint, toast } from '@cerulean-works/ui';
 	import { onMount, type Snippet } from 'svelte';
-	import { toast } from 'svelte-sonner';
 	import { goto, invalidate } from '$app/navigation';
 	import FilterChip from '#lib/components/FilterChip.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import RunFilters from '#lib/components/RunFilters.svelte';
-	import { hint } from '#lib/hint.svelte.ts';
 	import StateBadge from '#lib/components/StateBadge.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import {
 		GROUPS,
 		GroupsError,
@@ -536,7 +531,7 @@
 	const NAME_CELL =
 		'sticky left-0 z-2 flex flex-none items-center gap-2.5 pr-3 pl-4 shadow-[inset_-1px_0_0_var(--divider)]';
 	const CELL = 'flex min-w-0 items-center overflow-hidden px-3 whitespace-nowrap';
-	const BUTTON_FOCUS = 'outline-none focus-visible:ring-3 focus-visible:ring-ring/50';
+	const BUTTON_FOCUS = '';
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col">
@@ -557,7 +552,7 @@
 			<label class="flex min-w-0 max-sm:flex-1">
 				<span class="sr-only">Group name</span>
 				<input
-					class="-mx-1 field-sizing-content h-6 max-w-80 min-w-24 truncate rounded px-1 text-[13px] leading-5 font-medium text-foreground shadow-[inset_0_-1px_0_var(--border)] outline-none placeholder:text-faint hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:shadow-none {BUTTON_FOCUS}"
+					class="rounded -mx-1 field-sizing-content h-6 max-w-80 min-w-24 truncate px-1 text-body leading-5 font-medium text-foreground shadow-[inset_0_-1px_0_var(--border)] outline-none placeholder:text-faint hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:shadow-none {BUTTON_FOCUS}"
 					aria-label="Group name"
 					value={name}
 					oninput={(e) => (typed = e.currentTarget.value)}
@@ -570,7 +565,7 @@
 			<!-- What the group would be, by how each run came to be in or out (D223): one muted
 			     line, each count's square the tint of its rows. -->
 			<p
-				class="flex min-w-0 items-center gap-x-3 truncate text-[13px] text-muted-foreground tabular-nums max-md:hidden"
+				class="flex min-w-0 items-center gap-x-3 truncate text-body text-muted-foreground tabular-nums max-md:hidden"
 				role="status"
 			>
 				{#each tallies as t (t.label)}
@@ -597,9 +592,8 @@
 					aria-label="Delete group"
 					{@attach hint('Delete group (its runs stay)')}
 					onclick={() => (confirmDelete = true)}
-				>
-					<Trash2Icon />
-				</Button>
+					icon="trash"
+				/>
 			{/if}
 			<Button
 				variant="quiet"
@@ -609,6 +603,7 @@
 				Cancel
 			</Button>
 			<Button
+				variant="primary"
 				size="bar"
 				disabled={saving || !name.trim() || (!group && total === 0)}
 				onclick={save}
@@ -647,13 +642,13 @@
 			role="group"
 		>
 			<span
-				class="mr-1 text-xs text-muted-foreground"
+				class="mr-1 text-small text-muted-foreground"
 				{@attach hint('Runs matching this join the group; All runs still lists every run')}
 				>Rule</span
 			>
 			{#if rawFilter}
 				<span
-					class="h-6 truncate rounded-md bg-muted px-2 py-0.5 font-mono text-[12px] leading-5"
+					class="h-6 truncate rounded-md bg-muted px-2 py-0.5 font-mono text-small leading-5"
 					{@attach hint('This filter can’t be edited here; setting filters replaces it')}
 				>
 					{JSON.stringify(rawFilter)}
@@ -671,9 +666,9 @@
 	<div class="flex min-h-0 flex-1">
 		<main class="flex min-w-0 flex-1 flex-col">
 			<div class="relative min-h-0 flex-1">
-				<div class="absolute inset-0 overflow-auto overscroll-contain text-[13px]">
+				<div class="absolute inset-0 overflow-auto overscroll-contain text-body">
 					<div
-						class="sticky top-0 z-3 flex h-9 items-stretch border-b bg-background text-xs font-medium text-muted-foreground"
+						class="sticky top-0 z-3 flex h-9 items-stretch border-b bg-background text-small font-medium text-muted-foreground"
 						style:min-width="{tableW}px"
 					>
 						<div class={[NAME_CELL, 'bg-background']} style:width="{NAME_W}px">
@@ -767,7 +762,7 @@
 						<div class="flex h-9 items-center pl-4" style:min-width="{tableW}px">
 							<button
 								type="button"
-								class="sticky left-4 text-xs text-link hover:underline"
+								class="sticky left-4 text-small text-link hover:underline"
 								onclick={() => (limit += PAGE)}
 							>
 								Show {Math.min(PAGE, shown.length - limit)} more of {shown.length - limit}

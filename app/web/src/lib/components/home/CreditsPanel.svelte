@@ -1,12 +1,6 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
-	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import { Button, Icon, Popover, hint } from '@cerulean-works/ui';
 	import { page } from '$app/state';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { CREDIT_SERVICES, credits as fmt, type Credits } from '#lib/home/credits.ts';
 	import { monthName, shiftMonth } from '#lib/utils.ts';
 	import { withParam } from '#lib/workspace/url.ts';
@@ -60,14 +54,14 @@
 			>
 				{fmt(credits.balance)} NTD credits left
 				{#if !current}<span class="text-muted-foreground">· {monthName(month)}</span>{/if}
-				<ChevronDownIcon class={['transition-transform', open && 'rotate-180']} />
+				<Icon name="chevron-down" class={['transition-transform', open && 'rotate-180']} />
 			</Button>
 		{/snippet}
 	</Popover.Trigger>
 	<Popover.Content
 		align="end"
 		collisionPadding={16}
-		class="grid w-[min(20rem,calc(100vw-2rem))] grid-cols-1 gap-5 p-4 text-[13px]"
+		class="grid w-[min(20rem,calc(100vw-2rem))] grid-cols-1 gap-5 p-4 text-body"
 		aria-labelledby="credits-title"
 	>
 		<div class="-mt-1 -mr-1 flex h-7 items-center gap-1">
@@ -81,9 +75,8 @@
 				data-sveltekit-noscroll
 				aria-label="Previous month"
 				{@attach hint('Previous month')}
-			>
-				<ChevronLeftIcon />
-			</Button>
+				icon="chevron-left"
+			/>
 			<span class="w-26 text-center text-muted-foreground tabular-nums">{monthName(month)}</span>
 			<Button
 				variant="quiet"
@@ -94,14 +87,13 @@
 				aria-label="Next month"
 				{@attach hint('Next month')}
 				aria-disabled={current}
-			>
-				<ChevronRightIcon />
-			</Button>
+				icon="chevron-right"
+			/>
 		</div>
 
 		<div class="grid gap-2">
 			<p class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-				<span class="text-[24px] leading-none tracking-[-0.02em] tabular-nums">
+				<span class="text-title leading-none tracking-[-0.02em] tabular-nums">
 					{fmt(credits.balance)}
 				</span>
 			</p>
@@ -118,7 +110,7 @@
 		</div>
 
 		<div>
-			<h3 class="flex text-xs font-medium text-muted-foreground">
+			<h3 class="flex text-small font-medium text-muted-foreground">
 				<span class="flex-1">Spent in {monthName(month)}</span>
 				<span class="tabular-nums">{fmt(credits.month.spent)}</span>
 			</h3>
@@ -149,7 +141,7 @@
 			rel="noopener"
 			class="-mt-1 flex items-center gap-1 text-link hover:underline"
 		>
-			Open in Canopy <ArrowUpRightIcon class="size-3.5" />
+			Open in Canopy <Icon name="arrow-up-right" size="sm" />
 		</a>
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	</Popover.Content>

@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Checkbox, hint } from '@cerulean-works/ui';
 	import { page as appPage } from '$app/state';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import type { EvalTableRow } from '#lib/eval-table.ts';
 	import type { EvalsView } from '#lib/evals-view.svelte.ts';
 	import { runHref } from '#lib/workspace/url.ts';
@@ -75,7 +74,7 @@
 {/snippet}
 
 {#snippet empty()}
-	<p class="m-4 max-w-[68ch] bg-card px-4 py-6 text-[13px] text-muted-foreground">
+	<p class="m-4 max-w-[68ch] bg-card px-4 py-6 text-body text-muted-foreground">
 		No run on this page has a suite score. Eval runs logged with
 		<code class="font-mono text-[0.95em] text-foreground">flock eval log</code> show here, one row each.
 	</p>

@@ -1,8 +1,5 @@
 <script lang="ts">
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import { hint } from '#lib/hint.svelte.ts';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import { Button, DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 
 	// The floating pager's "100 per page" control, after a divider: the runs table's and Home's.
 	interface Props {
@@ -40,13 +37,13 @@
 				{@attach hint(label)}
 			>
 				{size} per page
-				<ChevronDownIcon class="text-muted-foreground" />
+				<Icon name="chevron-down" class="text-muted-foreground" />
 			</Button>
 		{/snippet}
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content side="top" align="end" class="w-40">
 		<DropdownMenu.Group>
-			<DropdownMenu.Label>{label}</DropdownMenu.Label>
+			<DropdownMenu.GroupHeading>{label}</DropdownMenu.GroupHeading>
 			<DropdownMenu.RadioGroup value={String(size)} onValueChange={pick}>
 				{#each sizes as n (n)}
 					<DropdownMenu.RadioItem value={String(n)}>{n}</DropdownMenu.RadioItem>

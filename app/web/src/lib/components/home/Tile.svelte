@@ -50,13 +50,13 @@
 
 <!-- A filled block with no border (the settled blocks rule): a label, then what it holds. -->
 <section
-	class={['tile group/tile flex min-w-0 flex-col rounded-2xl bg-card p-4', SPAN[kind], className]}
+	class={['tile group/tile rounded-2xl flex min-w-0 flex-col bg-card p-4', SPAN[kind], className]}
 	style:--i={index}
 	aria-label={title}
 	{...rest}
 >
 	{#if !bare}
-		<header class="mb-3 flex h-5 min-w-0 items-center gap-2 text-[12px] text-muted-foreground">
+		<header class="mb-3 flex h-5 min-w-0 items-center gap-2 text-small text-muted-foreground">
 			{#if href}
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- built with resolve() -->
 				<a {href} class="min-w-0 truncate hover:text-foreground">{title}</a>

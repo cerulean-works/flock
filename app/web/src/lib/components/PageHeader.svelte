@@ -1,6 +1,5 @@
 <script lang="ts">
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Icon, hint } from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';
 	import { page } from '$app/state';
 	import OrgMark from '#lib/components/shell/OrgMark.svelte';
@@ -85,8 +84,7 @@
 	]);
 	/** No crumbs before the title (the org's included): a top-level page. */
 	const alone = $derived(!steps.length && !(withOrg && org && orgName && title !== orgName));
-	const CRUMB =
-		'min-w-0 truncate rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50';
+	const CRUMB = 'min-w-0 truncate rounded-sm text-muted-foreground hover:text-foreground';
 </script>
 
 <!--
@@ -107,7 +105,7 @@
 						<div class="flex flex-none items-center">{@render leading()}</div>
 					{/if}
 					<h1
-						class="min-w-0 truncate text-[34px] leading-[1.15] font-normal tracking-[-0.025em]"
+						class="min-w-0 truncate text-display leading-[1.15] font-normal tracking-[-0.025em]"
 						{title}
 					>
 						{title}
@@ -118,7 +116,7 @@
 				</div>
 				{#if subtitle}
 					<div
-						class="min-w-0 truncate text-[13px] text-muted-foreground tabular-nums max-sm:hidden"
+						class="min-w-0 truncate text-body text-muted-foreground tabular-nums max-sm:hidden"
 						{@attach hint(subtitleTitle)}
 					>
 						{@render subtitle()}
@@ -142,7 +140,7 @@
 		     page's marks and actions. Nothing wraps, so moving between pages never shifts them. -->
 		<div
 			class={[
-				'flex h-10 items-center gap-x-2 pr-4 pl-5 text-[13px]',
+				'flex h-10 items-center gap-x-2 pr-4 pl-5 text-body',
 				!toolbar && 'border-b border-divider'
 			]}
 		>
@@ -160,12 +158,14 @@
 						<OrgMark
 							name={orgName}
 							src={page.data.shell?.orgAvatar}
-							class="size-4 self-center rounded-[4px] text-[9px]"
+							class="size-4 self-center rounded-[4px] text-micro"
 						/>
 						{orgName}
 					</a>
-					<ChevronRightIcon
-						class="size-3.5 flex-none self-center text-faint max-sm:hidden"
+					<Icon
+						name="chevron-right"
+						size="sm"
+						class="flex-none self-center text-faint max-sm:hidden"
 						aria-hidden="true"
 					/>
 				{/if}
@@ -173,7 +173,8 @@
 					<!-- On a phone only the step before the title stays: where this page is. -->
 					{@const far = (i < steps.length - 1 || !phoneTrail) && 'max-sm:hidden'}
 					<a href={step.href} class={[far, CRUMB]} {@attach hint(step.label)}>{step.label}</a>
-					<ChevronRightIcon
+					<Icon
+						name="chevron-right"
 						class={['size-3.5 flex-none self-center text-faint', far]}
 						aria-hidden="true"
 					/>
@@ -193,7 +194,7 @@
 					<h1
 						class={[
 							'min-w-0 truncate leading-5 font-medium text-foreground',
-							alone ? 'text-[16px] tracking-[-0.015em]' : 'text-[13px]'
+							alone ? 'text-large tracking-[-0.015em]' : 'text-body'
 						]}
 						{@attach hint(subtitleTitle ?? title)}
 					>
@@ -210,7 +211,7 @@
 				{/if}
 			</nav>
 			{#if subtitle}
-				<div class="min-w-0 truncate text-[13px] text-muted-foreground max-sm:hidden">
+				<div class="min-w-0 truncate text-body text-muted-foreground max-sm:hidden">
 					{@render subtitle()}
 				</div>
 			{/if}

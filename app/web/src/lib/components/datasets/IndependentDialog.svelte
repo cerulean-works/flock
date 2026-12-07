@@ -1,8 +1,6 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
+	import { AlertDialog, Button, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { DatasetError, datasetCall, datasetRef, datasetsApi } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import type { DatasetJob } from '#lib/types.ts';
@@ -82,7 +80,7 @@
 		>
 			<ConfirmField id="independent-path" text={path} bind:value={typed} disabled={pending} />
 			{#if pending && job}
-				<p class="text-[13px] text-muted-foreground tabular-nums">
+				<p class="text-body text-muted-foreground tabular-nums">
 					Copying… {Math.round(job.progress * 100)}%
 				</p>
 			{/if}
@@ -90,7 +88,7 @@
 			{#if command}<CopyBlock code={command} lang="bash" />{/if}
 			<AlertDialog.Footer>
 				<AlertDialog.Cancel disabled={pending}>Cancel</AlertDialog.Cancel>
-				<Button type="submit" disabled={typed !== path || pending} {pending}>
+				<Button variant="primary" type="submit" disabled={typed !== path || pending} {pending}>
 					Make independent
 				</Button>
 			</AlertDialog.Footer>

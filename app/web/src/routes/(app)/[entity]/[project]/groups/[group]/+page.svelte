@@ -1,8 +1,6 @@
 <script lang="ts">
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import PencilIcon from '@lucide/svelte/icons/pencil';
+	import { Button, DropdownMenu, Icon, toast } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
-	import { toast } from 'svelte-sonner';
 	import { goto, invalidate, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
@@ -15,9 +13,6 @@
 	import RunView from '#lib/components/RunView.svelte';
 	import type { DisplaySetting } from '#lib/components/ViewSettings.svelte';
 	import DeleteGroupDialog from '#lib/components/groups/DeleteGroupDialog.svelte';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { clearRunPages } from '#lib/data/cache.ts';
 	import type { ProjectEvent } from '#lib/data/live.ts';
 	import {
@@ -374,8 +369,8 @@
 								? `Group actions, ${count(group.new_count, 'new match', 'new matches')}`
 								: 'Group actions'}
 							title="Group actions"
+							icon="ellipsis"
 						>
-							<EllipsisIcon />
 							{#if group.new_count > 0}
 								<span
 									class="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-state-preempting"
@@ -386,11 +381,13 @@
 					{/snippet}
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="start" class="w-72">
-					<DropdownMenu.Label class="font-normal text-muted-foreground">{about}</DropdownMenu.Label>
+					<DropdownMenu.GroupHeading class="font-normal text-muted-foreground"
+						>{about}</DropdownMenu.GroupHeading
+					>
 					<DropdownMenu.Separator />
 					<DropdownMenu.Item>
 						{#snippet child({ props })}
-							<a {...props} href={editHref()}><PencilIcon /> Edit group</a>
+							<a {...props} href={editHref()}><Icon name="pencil" /> Edit group</a>
 						{/snippet}
 					</DropdownMenu.Item>
 					{#if group.new_count > 0}
@@ -404,8 +401,8 @@
 						</DropdownMenu.Item>
 					{/if}
 					<DropdownMenu.Separator />
-					<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)}>
-						<Trash2Icon /> Delete group…
+					<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
+						Delete group…
 					</DropdownMenu.Item>
 				</DropdownMenu.Content>
 			</DropdownMenu.Root>

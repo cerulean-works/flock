@@ -1,7 +1,6 @@
 <script lang="ts">
+	import { Input, Label } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { slugify } from '#lib/utils.ts';
 
 	interface Props {
@@ -46,7 +45,7 @@
 		aria-invalid={invalid}
 		required
 	/>
-	<p class="text-xs leading-relaxed text-muted-foreground">You can change it later.</p>
+	<p class="text-small leading-relaxed text-muted-foreground">You can change it later.</p>
 </div>
 <div class="grid gap-2">
 	<Label for="{prefix}-id">ID</Label>
@@ -62,12 +61,12 @@
 			edited = !!id;
 		}}
 		maxlength={128}
-		class={['font-mono text-[13px]', large && 'h-9']}
+		class={['font-mono text-body', large && 'h-9']}
 		aria-invalid={invalid}
 		required
 	/>
-	<p class="text-xs leading-relaxed text-muted-foreground">
-		Used in links and as the wandb <code class="rounded bg-muted px-1 py-px font-mono text-[11px]"
+	<p class="text-small leading-relaxed text-muted-foreground">
+		Used in links and as the wandb <code class="rounded bg-muted px-1 py-px font-mono text-micro"
 			>entity</code
 		>. It can’t be changed later.
 	</p>

@@ -1,6 +1,6 @@
 <script lang="ts">
+	import { Icon } from '@cerulean-works/ui';
 	import Building2Icon from '@lucide/svelte/icons/building-2';
-	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
@@ -113,12 +113,12 @@
 -->
 <div class="grid gap-px">
 	<a class={item} href={org ? entityHref(org) : resolve('/(app)')}>
-		<ChevronLeftIcon /> Back
+		<Icon name="chevron-left" /> Back
 	</a>
 </div>
 {#each groups as group (group.label)}
 	<div class="mt-5 flex h-7 items-center pl-2">
-		<h2 class="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">
+		<h2 class="min-w-0 flex-1 truncate text-small font-medium text-muted-foreground">
 			{group.label}
 		</h2>
 	</div>

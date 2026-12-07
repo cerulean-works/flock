@@ -12,10 +12,9 @@
 </script>
 
 <script lang="ts">
+	import { Popover, hint } from '@cerulean-works/ui';
 	import FunnelIcon from '@lucide/svelte/icons/funnel';
 	import type { ComponentProps } from 'svelte';
-	import { hint } from '#lib/hint.svelte.ts';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import ColumnFilterPanel from './ColumnFilterPanel.svelte';
 
 	/**
@@ -42,7 +41,7 @@
 				{...trigger}
 				type="button"
 				class={[
-					'relative grid h-5 flex-none place-items-center overflow-hidden rounded outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-[state=open]:bg-muted',
+					'rounded relative grid h-5 flex-none place-items-center overflow-hidden hover:bg-muted hover:text-foreground data-[state=open]:bg-muted',
 					// Room only while it's wanted (the header's hover or focus, open, or filtering).
 					props.active
 						? 'w-5 text-primary'
@@ -56,7 +55,7 @@
 			</button>
 		{/snippet}
 	</Popover.Trigger>
-	<Popover.Content align="start" class="w-64 gap-0 p-0 text-[13px] font-normal text-foreground">
+	<Popover.Content align="start" class="w-64 gap-0 p-0 text-body font-normal text-foreground">
 		<ColumnFilterPanel
 			{...props}
 			values={readValues?.() ?? props.values}

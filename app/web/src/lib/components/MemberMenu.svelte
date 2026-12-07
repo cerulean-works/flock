@@ -1,12 +1,6 @@
 <script lang="ts">
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
-	import LogOutIcon from '@lucide/svelte/icons/log-out';
-	import UserMinusIcon from '@lucide/svelte/icons/user-minus';
-	import UserCogIcon from '@lucide/svelte/icons/user-cog';
+	import { Button, DropdownMenu, Icon } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { Member } from '#lib/types.ts';
 	import ConfirmDialog from './ConfirmDialog.svelte';
@@ -51,15 +45,13 @@
 					size="icon-sm"
 					aria-label="{member.name} actions"
 					disabled={changing.pending}
-				>
-					<EllipsisIcon />
-				</Button>
+					icon="ellipsis"
+				/>
 			{/snippet}
 		</DropdownMenu.Trigger>
 		<DropdownMenu.Content align="end" class="w-56">
 			{#if admin}
-				<DropdownMenu.Item onSelect={() => roleForm?.requestSubmit()}>
-					<UserCogIcon />
+				<DropdownMenu.Item onSelect={() => roleForm?.requestSubmit()} icon="user-cog">
 					{#if self}
 						{role === 'admin' ? 'Make me an admin' : 'Step down to member'}
 					{:else}
@@ -67,19 +59,23 @@
 					{/if}
 				</DropdownMenu.Item>
 				{#if !self}
-					<DropdownMenu.Item onSelect={() => (resetting = true)}>
-						<KeyRoundIcon /> Password reset link…
+					<DropdownMenu.Item onSelect={() => (resetting = true)} icon="key-round">
+						Password reset link…
 					</DropdownMenu.Item>
 				{/if}
 				<DropdownMenu.Separator />
 			{/if}
 			{#if self}
-				<DropdownMenu.Item variant="destructive" onSelect={() => (removing = true)}>
-					<LogOutIcon /> Leave {org}…
+				<DropdownMenu.Item variant="destructive" onSelect={() => (removing = true)} icon="log-out">
+					Leave {org}…
 				</DropdownMenu.Item>
 			{:else}
-				<DropdownMenu.Item variant="destructive" onSelect={() => (removing = true)}>
-					<UserMinusIcon /> Remove from {org}…
+				<DropdownMenu.Item
+					variant="destructive"
+					onSelect={() => (removing = true)}
+					icon="user-minus"
+				>
+					Remove from {org}…
 				</DropdownMenu.Item>
 			{/if}
 		</DropdownMenu.Content>

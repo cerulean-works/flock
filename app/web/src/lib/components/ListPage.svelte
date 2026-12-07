@@ -57,7 +57,7 @@
 		{#if location}
 			{@render location()}
 		{:else if heading}
-			<h2 class="text-[13px] font-medium whitespace-nowrap max-sm:sr-only">{heading}</h2>
+			<h2 class="text-body font-medium whitespace-nowrap max-sm:sr-only">{heading}</h2>
 		{/if}
 	</div>
 	{#if controls}

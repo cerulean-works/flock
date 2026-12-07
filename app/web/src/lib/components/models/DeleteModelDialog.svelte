@@ -1,9 +1,7 @@
 <script lang="ts">
+	import { AlertDialog, Button, toast } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { TRASH_DAYS, modelApi, modelCall, modelsHref } from '#lib/models.ts';
 	import type { ModelInfo } from '#lib/types.ts';
 	import { count } from '#lib/utils.ts';

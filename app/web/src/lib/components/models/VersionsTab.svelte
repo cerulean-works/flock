@@ -1,14 +1,8 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Button, DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import EyeIcon from '@lucide/svelte/icons/eye';
 	import FootprintsIcon from '@lucide/svelte/icons/footprints';
-	import StarIcon from '@lucide/svelte/icons/star';
-	import TagIcon from '@lucide/svelte/icons/tag';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import type { ResolvedPathname } from '$app/types';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { DialogSubject } from '#lib/data/dialog-subject.svelte.ts';
 	import { modelApi, modelCall, runPathHref, sortTags } from '#lib/models.ts';
 	import type { ModelInfo, ModelVersion, ModelVersionsPage } from '#lib/types.ts';
@@ -95,7 +89,7 @@
 				href={versionHref(String(v.number))}
 				aria-label="View version {v.number}">v{v.number}</a
 			>
-			{#if v.primary}<span class="ml-1.5 text-[12px] text-muted-foreground">Primary</span>{/if}
+			{#if v.primary}<span class="ml-1.5 text-small text-muted-foreground">Primary</span>{/if}
 		</span>
 	{:else if id === 'tags'}
 		{#if v.tags.length}
@@ -137,32 +131,34 @@
 	<DropdownMenu.Item>
 		{#snippet child({ props })}
 			<a {...props} href={versionHref(String(v.number))}>
-				<EyeIcon /> View
+				<Icon name="eye" /> View
 			</a>
 		{/snippet}
 	</DropdownMenu.Item>
 	<DropdownMenu.Item
 		disabled={v.primary}
 		onSelect={() => promoting.show({ number: v.number, current: info.primary })}
+		icon="star"
 	>
-		<StarIcon /> Make primary
+		Make primary
 	</DropdownMenu.Item>
 	<DropdownMenu.Item
 		onSelect={() => {
 			tagAnchor = openMenuTrigger();
 			tagging.show(v.number);
 		}}
+		icon="tag"
 	>
-		<TagIcon /> Add tag…
+		Add tag…
 	</DropdownMenu.Item>
 	<DropdownMenu.Separator />
-	<DropdownMenu.Item variant="destructive" onSelect={() => deleting.show(v)}>
-		<Trash2Icon /> Delete…
+	<DropdownMenu.Item variant="destructive" onSelect={() => deleting.show(v)} icon="trash">
+		Delete…
 	</DropdownMenu.Item>
 {/snippet}
 
 {#snippet more()}
-	{#if failed}<p class="text-[13px] text-destructive" role="alert">{failed}</p>{/if}
+	{#if failed}<p class="text-body text-destructive" role="alert">{failed}</p>{/if}
 	{#if cursor !== null}
 		<Button variant="quiet" size="bar" onclick={() => load(true)} pending={loading}
 			>Load more</Button
@@ -171,11 +167,11 @@
 {/snippet}
 
 {#if failed && !loaded}
-	<p class="px-5 pt-5 text-[13px] text-destructive" role="alert">{failed}</p>
+	<p class="px-5 pt-5 text-body text-destructive" role="alert">{failed}</p>
 {:else if !loaded}
 	<div class="px-5 pt-5"><Skeleton /></div>
 {:else if !versions.length}
-	<p class="px-5 pt-5 text-[13px] text-muted-foreground">No versions yet.</p>
+	<p class="px-5 pt-5 text-body text-muted-foreground">No versions yet.</p>
 {:else}
 	<!-- The list tables' look (Gate 2): 36px rows to the edges, the row opens its version. -->
 	<DataTable

@@ -1,6 +1,6 @@
 <script lang="ts">
+	import { Select } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { datasetCall, datasetsApi } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import type { DatasetVersion, VersionsPage } from '#lib/types.ts';
@@ -107,7 +107,7 @@
 		</Select.Item>
 		<Select.Separator />
 		{#if failed}
-			<p class="px-2 py-1.5 text-xs text-destructive">{failed}</p>
+			<p class="px-2 py-1.5 text-small text-destructive">{failed}</p>
 		{:else if versions === null}
 			<Skeleton shape="lines" class="px-2" />
 		{:else}
@@ -116,18 +116,18 @@
 					<span class="w-8 shrink-0 tabular-nums">v{v.version}</span>
 					<span class="flex min-w-0 flex-1 flex-wrap gap-1">
 						{#each v.tags as tag (tag)}
-							<span class="rounded bg-secondary px-1.5 text-[11px] text-secondary-foreground"
+							<span class="rounded bg-secondary px-1.5 text-micro text-secondary-foreground"
 								>{tag}</span
 							>
 						{/each}
 					</span>
-					<span class="shrink-0 text-xs text-muted-foreground tabular-nums">{rowsOf(v)}</span>
+					<span class="shrink-0 text-small text-muted-foreground tabular-nums">{rowsOf(v)}</span>
 				</Select.Item>
 			{/each}
 			{#if cursor !== null}
 				<button
 					type="button"
-					class="w-full rounded-md px-1.5 py-1 text-left text-xs text-link hover:bg-accent"
+					class="w-full rounded-md px-1.5 py-1 text-left text-small text-link hover:bg-accent"
 					onclick={older}>Show older versions</button
 				>
 			{/if}

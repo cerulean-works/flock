@@ -1,6 +1,5 @@
 <script lang="ts">
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
+	import { Button, Icon } from '@cerulean-works/ui';
 	import FilterChip from '#lib/components/FilterChip.svelte';
 	import CopyBlock from '#lib/components/CopyBlock.svelte';
 	import ColumnFilter, { type FilterValue } from '#lib/components/ColumnFilter.svelte';
@@ -13,7 +12,6 @@
 	import ListPage from '#lib/components/ListPage.svelte';
 	import ProjectDialog from '#lib/components/ProjectDialog.svelte';
 	import WandbKeyCreator from '#lib/components/WandbKeyCreator.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { pollFeed, RUN_STATES, type RunFilters } from '#lib/data/feed.svelte.ts';
@@ -134,7 +132,7 @@
 		<span class={['min-w-0 flex-1 truncate', c.align === 'end' && 'text-right']}>{c.label}</span>
 		{#if c.id === 'started'}
 			<span class="grid size-4 flex-none place-items-center">
-				<ArrowDownIcon class="size-3 text-foreground" aria-label="newest first" />
+				<Icon name="arrow-down" size="xs" class="text-foreground" aria-label="newest first" />
 			</span>
 		{/if}
 		{#if f}
@@ -188,8 +186,8 @@
 				</li>
 			</ol>
 			{#snippet actions()}
-				<Button variant="ghost" onclick={() => (creating = true)}>
-					<PlusIcon /> Create an empty project
+				<Button variant="ghost" onclick={() => (creating = true)} icon="plus">
+					Create an empty project
 				</Button>
 			{/snippet}
 		</EmptyState>

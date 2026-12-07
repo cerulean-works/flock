@@ -25,12 +25,12 @@
 <span class={['inline-flex flex-none items-center gap-1', className]}>
 	{#each parts as k, i (i)}
 		{#if k === 'then'}
-			<span class="text-[11px] text-muted-foreground">then</span>
+			<span class="text-micro text-muted-foreground">then</span>
 		{:else}
 			<kbd
 				class={[
-					'grid place-items-center border border-border px-1 font-sans text-[11px] leading-none text-muted-foreground',
-					size === 'sm' ? 'h-4 min-w-4 rounded-[4px]' : 'h-5 min-w-5 rounded'
+					'grid place-items-center border border-border px-1 font-sans text-micro leading-none text-muted-foreground',
+					size === 'sm' ? 'h-4 min-w-4 rounded-[4px]' : 'rounded h-5 min-w-5'
 				]}>{k}</kbd
 			>
 		{/if}

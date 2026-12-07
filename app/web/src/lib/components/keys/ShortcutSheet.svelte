@@ -1,6 +1,6 @@
 <script lang="ts">
+	import { Dialog } from '@cerulean-works/ui';
 	import Keys from '#lib/components/Keys.svelte';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
 
 	import { page } from '$app/state';
 
@@ -58,12 +58,12 @@
 <!-- The '?' sheet (Nov 24): every key, in place of the hints that sat under lists. -->
 <Dialog.Root bind:open>
 	<Dialog.Content class="max-h-[80vh] gap-0 overflow-y-auto p-0 sm:max-w-md">
-		<Dialog.Title class="px-5 pt-4 pb-2 text-[15px] font-medium">Keyboard shortcuts</Dialog.Title>
+		<Dialog.Title class="px-5 pt-4 pb-2 text-large font-medium">Keyboard shortcuts</Dialog.Title>
 		<div class="grid gap-4 px-5 pb-5">
 			{#each GROUPS as [name, keys] (name)}
 				<section>
-					<h3 class="mb-1 text-xs font-medium text-muted-foreground">{name}</h3>
-					<dl class="grid grid-cols-[1fr_auto] gap-y-1 text-[13px]">
+					<h3 class="mb-1 text-small font-medium text-muted-foreground">{name}</h3>
+					<dl class="grid grid-cols-[1fr_auto] gap-y-1 text-body">
 						{#each keys as [key, what] (key)}
 							<dt>{what}</dt>
 							<dd class="flex justify-end"><Keys keys={key} size="md" /></dd>

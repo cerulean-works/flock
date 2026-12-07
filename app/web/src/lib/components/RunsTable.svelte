@@ -34,11 +34,10 @@
 </script>
 
 <script lang="ts">
-	import GripHorizontalIcon from '@lucide/svelte/icons/grip-horizontal';
+	import { Checkbox, DropdownMenu, Icon, cellHints, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { STATE_DOT } from '#lib/data/run-values.svelte.ts';
-	import { hint, cellHints } from '#lib/hint.svelte.ts';
 	import { page as appPage } from '$app/state';
 	import { showColumns } from '#lib/data/page-reads.ts';
 	import { prefetchRunPage } from '#lib/data/cache.ts';
@@ -70,7 +69,6 @@
 	import { goto } from '$app/navigation';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import Avatar from './Avatar.svelte';
 	import ColumnFilter from './ColumnFilter.svelte';
 	import HeaderMenu from './HeaderMenu.svelte';
@@ -81,7 +79,6 @@
 	import RunMenu from './RunMenu.svelte';
 	import RunMenuItems from './RunMenuItems.svelte';
 	import NewGroupForm from './groups/NewGroupForm.svelte';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import StateBadge from './StateBadge.svelte';
 
 	interface Props {
@@ -801,7 +798,7 @@
 		style:width={compact ? '100%' : `${nameW + totalW}px`}
 	>
 		<div
-			class="header flex items-stretch border-b text-xs font-medium text-muted-foreground"
+			class="header flex items-stretch border-b text-small font-medium text-muted-foreground"
 			style:height="{HEAD_H}px"
 		>
 			<!-- Above the headers that scroll under it, and their controls. -->
@@ -864,7 +861,7 @@
 							class="pointer-events-none absolute top-0 left-1/2 flex h-3 -translate-x-1/2 items-center text-faint opacity-0 group-hover/h:opacity-100"
 							aria-hidden="true"
 						>
-							<GripHorizontalIcon class="size-3.5" />
+							<Icon name="grip-horizontal" size="sm" />
 						</span>
 					{/if}
 					<!-- The name, then its sort and filter beside it: after it on text columns, before
@@ -916,7 +913,7 @@
 			<!-- The header, following the pointer. -->
 			<div
 				class={[
-					'pointer-events-none absolute z-4 flex items-center gap-1 rounded-md bg-popover px-3 text-xs font-medium text-foreground shadow-lg ring-1 ring-foreground/15',
+					'shadow-lg pointer-events-none absolute z-4 flex items-center gap-1 rounded-md bg-popover px-3 text-small font-medium text-foreground ring-1 ring-foreground/15',
 					isNumeric(col) && 'justify-end'
 				]}
 				style:top="{BAND_H + 4}px"
@@ -959,7 +956,7 @@
 				(charting && ws.focus === r) || cursor === r || (menuOpen && menuAt?.row === r)}
 			<div
 				class={[
-					'row group/row absolute inset-x-0 flex h-(--row-h) items-stretch border-b border-divider text-[13px] tabular-nums',
+					'row group/row absolute inset-x-0 flex h-(--row-h) items-stretch border-b border-divider text-body tabular-nums',
 					focused ? 'bg-muted' : selected ? 'bg-selection/45' : 'hover:bg-muted',
 					cursor === r && 'shadow-[inset_2px_0_0_var(--ring)]'
 				]}
@@ -1014,7 +1011,7 @@
 							<span class="flex min-w-0" title={ws.nameOf(r)}>
 								<span class="truncate">{head}</span><span class="flex-none">{tail}</span>
 							</span>
-							<span class="flex items-center gap-1.5 text-xs text-muted-foreground">
+							<span class="flex items-center gap-1.5 text-small text-muted-foreground">
 								<span class={['size-1.5 flex-none rounded-full', STATE_DOT[state] ?? 'bg-faint']}
 								></span>
 								<span class="capitalize">{state}</span>
@@ -1045,7 +1042,7 @@
 						class={[
 							CELL,
 							isNumeric(col) && 'justify-end',
-							(col.key === 'name' || col.key === 'commit') && 'font-mono text-[12.5px]'
+							(col.key === 'name' || col.key === 'commit') && 'font-mono text-small'
 						]}
 						style:width="{widths[c]}px"
 					>
@@ -1055,7 +1052,7 @@
 							{@const id = userAt(c, r)}
 							{@const person = id == null ? undefined : ws.people.get(id)}
 							{#if person}
-								<Avatar name={person.name} src={person.avatar_url} class="mr-2 size-4 text-[8px]" />
+								<Avatar name={person.name} src={person.avatar_url} class="mr-2 size-4 text-micro" />
 								<span class="truncate" data-cell-hint aria-description={person.email ?? undefined}
 									>{person.name}</span
 								>

@@ -1,7 +1,7 @@
 <script lang="ts">
+	import { tabsListVariants, tabsTriggerClass } from '@cerulean-works/ui';
 	import type { ResolvedPathname } from '$app/types';
-	import { tabsListVariants, tabsTriggerClass } from '#lib/components/ui/tabs/index.js';
-	import { cn } from '#lib/utils.ts';
+	import { cn } from '@cerulean-works/ui';
 
 	interface Props {
 		/** What the choice is about, for screen readers. */

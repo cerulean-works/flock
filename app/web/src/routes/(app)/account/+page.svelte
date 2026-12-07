@@ -1,16 +1,14 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import MonitorIcon from '@lucide/svelte/icons/monitor';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import SunIcon from '@lucide/svelte/icons/sun';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { enhance } from '$app/forms';
 	import KeysSection from '#lib/components/KeysSection.svelte';
 	import ProfileSettings from '#lib/components/ProfileSettings.svelte';
 	import SettingsPage from '#lib/components/SettingsPage.svelte';
 	import SettingsSection from '#lib/components/SettingsSection.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { ACCOUNT_SECTIONS, settingsTarget } from '#lib/settings.ts';
 	import type { Theme } from '#lib/theme.ts';
@@ -68,7 +66,7 @@
 								{org.role === 'admin' ? 'Admin' : 'Member'}
 							</Badge>
 							{#if org.name === data.profile.default_org}
-								<span class="ml-auto text-xs text-muted-foreground">
+								<span class="ml-auto text-small text-muted-foreground">
 									default for <code class="font-mono">wandb.init</code>
 								</span>
 							{:else}
@@ -112,9 +110,9 @@
 			<p class="text-muted-foreground">
 				Machines signed in with <code class="font-mono text-[0.9em]">flock login</code>.
 			</p>
-			<table class="mt-4 w-full table-fixed border-collapse text-[13px]">
+			<table class="mt-4 w-full table-fixed border-collapse text-body">
 				<thead>
-					<tr class="h-9 border-b border-divider text-left text-xs text-muted-foreground">
+					<tr class="h-9 border-b border-divider text-left text-small text-muted-foreground">
 						<th class="pr-2 font-normal">Machine</th>
 						<th class="hidden w-40 px-2 font-normal sm:table-cell">Signed in</th>
 						<th class="w-32 px-2 font-normal">Last used</th>
@@ -144,9 +142,8 @@
 										class="text-muted-foreground hover:text-destructive"
 										aria-label="Revoke the sign-in of {name}"
 										{@attach hint('Sign this machine out')}
-									>
-										<Trash2Icon />
-									</Button>
+										icon="trash"
+									/>
 								</form>
 							</td>
 						</tr>

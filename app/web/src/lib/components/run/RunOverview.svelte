@@ -1,7 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import SearchIcon from '@lucide/svelte/icons/search';
+	import { Icon, hint } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
@@ -91,17 +89,19 @@
 		<Properties label={title}>
 			<details class="group/list" open>
 				<summary
-					class="-mx-2 flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md px-2 text-[13px] select-none hover:bg-muted/60 [&::-webkit-details-marker]:hidden"
+					class="-mx-2 flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md px-2 text-body select-none hover:bg-muted/60 [&::-webkit-details-marker]:hidden"
 				>
-					<ChevronRightIcon
-						class="size-3.5 flex-none text-muted-foreground transition-transform group-open/list:rotate-90"
+					<Icon
+						name="chevron-right"
+						size="sm"
+						class="flex-none text-muted-foreground transition-transform group-open/list:rotate-90"
 					/>
 					<span class="font-medium">{title}</span>
 					<span class="text-muted-foreground tabular-nums">{all.length}</span>
 					{#if q == null}
 						<button
 							type="button"
-							class="-mr-1 ml-auto grid size-6 place-items-center rounded text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+							class="rounded -mr-1 ml-auto grid size-6 place-items-center text-muted-foreground hover:bg-muted hover:text-foreground"
 							aria-label="Search {title.toLowerCase()} keys"
 							{@attach hint(`Search ${title.toLowerCase()} keys`)}
 							onclick={(e) => {
@@ -109,7 +109,7 @@
 								void openSearch(title, e.currentTarget.closest('details'));
 							}}
 						>
-							<SearchIcon class="size-3.5" />
+							<Icon name="search" size="sm" />
 						</button>
 					{/if}
 				</summary>
@@ -124,7 +124,7 @@
 							onclose={() => closeSearch(title)}
 						>
 							{#snippet trailing()}
-								<span class="flex-none pr-1.5 text-xs text-muted-foreground tabular-nums"
+								<span class="flex-none pr-1.5 text-small text-muted-foreground tabular-nums"
 									>{rows.length}</span
 								>
 							{/snippet}
@@ -133,13 +133,13 @@
 				{/if}
 				<!-- Keys take what the longest needs, up to two fifths; values the rest. -->
 				<dl
-					class="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 pt-1 pb-1 font-mono text-[12px] leading-6"
+					class="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 pt-1 pb-1 font-mono text-small leading-6"
 				>
 					{#each rows as [key, value] (key)}
 						{@const shown = formatValue(value)}
 						<!-- Copy on hover over the value's end (the full value): the value keeps the room. -->
 						<div
-							class="group/prop col-span-2 -mx-2 grid grid-cols-subgrid rounded px-2 hover:bg-muted"
+							class="group/prop rounded col-span-2 -mx-2 grid grid-cols-subgrid px-2 hover:bg-muted"
 						>
 							<dt class="truncate text-muted-foreground" {@attach hint(key)}>{key}</dt>
 							<dd class="relative flex min-w-0 items-center justify-end">
@@ -157,7 +157,7 @@
 							</dd>
 						</div>
 					{:else}
-						<p class="col-span-2 py-1 font-sans text-[13px] text-muted-foreground">
+						<p class="col-span-2 py-1 font-sans text-body text-muted-foreground">
 							No matching keys
 						</p>
 					{/each}
@@ -180,7 +180,7 @@
 			{#if failed && onlogs}
 				<button
 					type="button"
-					class="rounded-sm text-link underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+					class="rounded-sm text-link underline-offset-3 hover:underline"
 					onclick={onlogs}>See logs</button
 				>
 			{/if}
@@ -216,7 +216,7 @@
 				<Avatar
 					name={owner.name}
 					src={owner.avatar_url}
-					class="size-4 flex-none self-center text-[8px]"
+					class="size-4 flex-none self-center text-micro"
 				/>
 				<span class="truncate">{owner.name}</span>
 			</span>

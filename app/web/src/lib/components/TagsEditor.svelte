@@ -1,6 +1,5 @@
 <script lang="ts">
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Icon } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { runValues } from '#lib/data/run-values.svelte.ts';
 	import { changeTags } from '#lib/workspace/run-edits.ts';
@@ -91,7 +90,7 @@
 <!-- Keys typed here stay here: a menu around it would take letters and arrows for its own. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-	class="text-[13px]"
+	class="text-body"
 	onkeydown={(e) => {
 		if (e.key !== 'Escape' && e.key !== 'Tab') e.stopPropagation();
 	}}
@@ -106,7 +105,7 @@
 			{@const some = n < ids.length}
 			<span
 				class={[
-					'inline-flex h-6 max-w-full items-center rounded-md bg-muted text-xs',
+					'inline-flex h-6 max-w-full items-center rounded-md bg-muted text-small',
 					some && 'text-muted-foreground'
 				]}
 			>
@@ -129,7 +128,7 @@
 					aria-label="Remove {tag}"
 					onclick={() => removeTag(tag)}
 				>
-					<XIcon class="size-3" />
+					<Icon name="x" size="xs" />
 				</button>
 			</span>
 		{/each}
@@ -162,16 +161,16 @@
 					onclick={() => addTag(o.tag)}
 				>
 					{#if o.runs < 0}
-						<PlusIcon class="size-3.5 flex-none text-muted-foreground" />
+						<Icon name="plus" size="sm" class="flex-none text-muted-foreground" />
 						<span class="min-w-0 flex-1 truncate">Create “{o.tag}”</span>
 					{:else}
 						<span class="min-w-0 flex-1 truncate">{o.tag}</span>
-						<span class="text-xs text-muted-foreground tabular-nums">{o.runs}</span>
+						<span class="text-small text-muted-foreground tabular-nums">{o.runs}</span>
 					{/if}
 				</button>
 			</li>
 		{:else}
-			<li class="px-2 py-2 text-xs text-muted-foreground">
+			<li class="px-2 py-2 text-small text-muted-foreground">
 				{known.length ? 'No other tags' : 'Type a tag, then Enter'}
 			</li>
 		{/each}

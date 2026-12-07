@@ -1,10 +1,7 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Button, DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import TagIcon from '@lucide/svelte/icons/tag';
 	import type { ResolvedPathname } from '$app/types';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { DialogSubject } from '#lib/data/dialog-subject.svelte.ts';
 	import { datasetCall, datasetsApi } from '#lib/datasets.ts';
 	import type { DatasetVersion, VersionsPage } from '#lib/types.ts';
@@ -105,7 +102,7 @@
 			<p class="whitespace-pre-line text-muted-foreground">{message}</p>
 		{/if}
 		{#each extra(v.properties) as [key, value] (key)}
-			<p class="text-[12px] leading-5">
+			<p class="text-small leading-5">
 				<span class="font-mono text-faint">{key}</span>
 				<span class="text-muted-foreground">{value}</span>
 			</p>
@@ -126,7 +123,7 @@
 				{/if}
 				{#if v.kept_for}
 					<span
-						class="text-xs whitespace-nowrap text-muted-foreground"
+						class="text-small whitespace-nowrap text-muted-foreground"
 						{@attach hint("Forks or blends read this version, so it's never cleaned up (D173).")}
 					>
 						kept for {v.kept_for} dataset{v.kept_for === 1 ? '' : 's'}
@@ -147,13 +144,14 @@
 			tagAnchor = openMenuTrigger();
 			tagging.show(v.version);
 		}}
+		icon="tag"
 	>
-		<TagIcon /> Add tag…
+		Add tag…
 	</DropdownMenu.Item>
 {/snippet}
 
 {#snippet more()}
-	{#if failed}<p class="text-[13px] text-destructive" role="alert">{failed}</p>{/if}
+	{#if failed}<p class="text-body text-destructive" role="alert">{failed}</p>{/if}
 	{#if cursor !== null}
 		<Button variant="quiet" size="bar" onclick={() => load(true)} pending={loading}
 			>Load more</Button
@@ -162,7 +160,7 @@
 {/snippet}
 
 {#if failed && !loaded}
-	<p class="px-5 pt-5 text-[13px] text-destructive" role="alert">{failed}</p>
+	<p class="px-5 pt-5 text-body text-destructive" role="alert">{failed}</p>
 {:else if !loaded}
 	<div class="px-5 pt-5"><Skeleton /></div>
 {:else}

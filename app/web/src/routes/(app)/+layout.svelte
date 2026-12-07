@@ -1,13 +1,6 @@
 <script lang="ts">
+	import { Button, Icon, Sheet, hint } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
-	import { hint } from '#lib/hint.svelte.ts';
-	import ActivityIcon from '@lucide/svelte/icons/activity';
-	import BoxIcon from '@lucide/svelte/icons/box';
-	import DatabaseIcon from '@lucide/svelte/icons/database';
-	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
-	import LayersIcon from '@lucide/svelte/icons/layers';
-	import LogInIcon from '@lucide/svelte/icons/log-in';
-	import MenuIcon from '@lucide/svelte/icons/menu';
 	import SidebarToggleIcon from '#lib/components/shell/SidebarToggleIcon.svelte';
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import { openingCurveUrl, preloadRunCurves } from '#lib/data/run-navigation.ts';
@@ -19,8 +12,6 @@
 	import OrgMark from '#lib/components/shell/OrgMark.svelte';
 	import Sidebar from '#lib/components/shell/Sidebar.svelte';
 	import WorkspaceSwitcher from '#lib/components/shell/WorkspaceSwitcher.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Sheet from '#lib/components/ui/sheet/index.js';
 	import { datasetsHref } from '#lib/datasets.ts';
 	import { groupsHref } from '#lib/groups.ts';
 	import { modelsHref } from '#lib/models.ts';
@@ -104,7 +95,7 @@
 <!-- Past the sidebar to the page, for the keyboard: shown on the first Tab. -->
 <a
 	href="#content"
-	class="fixed top-2 left-2 z-50 -translate-y-16 rounded-md bg-background px-3 py-1.5 text-[13px] font-medium shadow-md outline-none focus-visible:translate-y-0 focus-visible:ring-3 focus-visible:ring-ring/50"
+	class="shadow-md fixed top-2 left-2 z-50 -translate-y-16 rounded-md bg-background px-3 py-1.5 text-body font-medium focus-visible:translate-y-0"
 	>Skip to content</a
 >
 <div class="flex h-full">
@@ -157,7 +148,7 @@
 			</div>
 			{#if outside && data.shell.org}
 				<a
-					class="mt-3 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+					class="mt-3 rounded-md"
 					href={entityHref(data.shell.org)}
 					aria-label={data.shell.orgName ?? data.shell.org}
 					{@attach hint(data.shell.orgName ?? data.shell.org)}
@@ -173,9 +164,8 @@
 					aria-current={onRuns ? 'page' : undefined}
 					aria-label="Runs"
 					{@attach hint('Runs  G then R')}
-				>
-					<ActivityIcon />
-				</Button>
+					icon="activity"
+				/>
 			{/if}
 			{#if data.shell.s3 && data.shell.org && !outside}
 				<Button
@@ -188,9 +178,8 @@
 					href={datasetsHref(data.shell.org)}
 					aria-label="Datasets"
 					{@attach hint('Datasets  G then D')}
-				>
-					<DatabaseIcon />
-				</Button>
+					icon="database"
+				/>
 				<Button
 					variant="ghost"
 					size="icon-sm"
@@ -201,9 +190,8 @@
 					href={modelsHref(data.shell.org)}
 					aria-label="Models"
 					{@attach hint('Models  G then M')}
-				>
-					<BoxIcon />
-				</Button>
+					icon="box"
+				/>
 				<Button
 					variant="ghost"
 					size="icon-sm"
@@ -214,9 +202,8 @@
 					href={storageHref(data.shell.org)}
 					aria-label="Storage"
 					{@attach hint('Storage  G then S')}
-				>
-					<HardDriveIcon />
-				</Button>
+					icon="hard-drive"
+				/>
 			{/if}
 			{#if groupsProject && data.shell.org}
 				<!-- The project's own page, apart from the org's. -->
@@ -229,9 +216,8 @@
 					aria-label="Groups in {groupsProject}"
 					aria-current={onGroups ? 'page' : undefined}
 					title="Groups"
-				>
-					<LayersIcon />
-				</Button>
+					icon="layers"
+				/>
 			{/if}
 			<div class="mt-auto py-2">
 				{#if signedIn}
@@ -250,9 +236,8 @@
 						data-sveltekit-reload
 						aria-label="Sign in"
 						{@attach hint('Sign in')}
-					>
-						<LogInIcon />
-					</Button>
+						icon="log-in"
+					/>
 				{/if}
 			</div>
 		</aside>
@@ -268,15 +253,11 @@
 				aria-label="Show sidebar"
 				{@attach hint('Show sidebar')}
 				onclick={() => (drawer = true)}
-			>
-				<MenuIcon />
-			</Button>
-			<a
-				href={resolve('/(app)')}
-				class="flex items-center gap-2 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-			>
+				icon="menu"
+			/>
+			<a href={resolve('/(app)')} class="flex items-center gap-2 rounded-md">
 				<LogoMark class="size-4" />
-				<span class="text-[16px] font-semibold tracking-[-0.015em]">Flock</span>
+				<span class="text-large font-semibold tracking-[-0.015em]">Flock</span>
 			</a>
 		</header>
 		{@render children()}

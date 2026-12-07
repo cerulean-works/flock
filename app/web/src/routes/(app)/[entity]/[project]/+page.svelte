@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { toast } from '@cerulean-works/ui';
 	import { accountHref } from '#lib/settings.ts';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { isHttpError } from '@sveltejs/kit';
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import { toast } from 'svelte-sonner';
 	import CopyBlock from '#lib/components/CopyBlock.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import LiveStatus from '#lib/components/LiveStatus.svelte';

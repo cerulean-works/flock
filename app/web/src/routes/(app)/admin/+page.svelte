@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Button, Dialog, Icon, hint } from '@cerulean-works/ui';
 	import LogInIcon from '@lucide/svelte/icons/log-in';
 	import MailIcon from '@lucide/svelte/icons/mail';
-	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import Avatar from '#lib/components/Avatar.svelte';
@@ -14,8 +13,6 @@
 	import UserMenu from '#lib/components/UserMenu.svelte';
 	import WandbImportFields from '#lib/components/WandbImportFields.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { dateTime, formText, orgDisplayNameError, orgIdError, relativeTime } from '#lib/utils.ts';
 	import { wandbImport } from '#lib/wandb.ts';
@@ -61,8 +58,8 @@
 </svelte:head>
 
 {#snippet newOrg()}
-	<Button variant="outline" size="sm" onclick={() => (creating = true)}>
-		<PlusIcon /> New organization
+	<Button variant="outline" size="sm" onclick={() => (creating = true)} icon="plus">
+		New organization
 	</Button>
 {/snippet}
 
@@ -73,7 +70,7 @@
 				<div
 					class={[
 						ORG_GRID,
-						'hidden h-10 border-b border-divider text-xs font-medium text-muted-foreground sm:grid'
+						'hidden h-10 border-b border-divider text-small font-medium text-muted-foreground sm:grid'
 					]}
 				>
 					<span>Name</span>
@@ -88,10 +85,10 @@
 								class="flex min-w-0 items-center gap-2.5 font-medium hover:text-link"
 								href={entityHref(org.name)}
 							>
-								<OrgMark name={org.display_name} src={org.avatar_url} class="size-6 text-[13px]" />
+								<OrgMark name={org.display_name} src={org.avatar_url} class="size-6 text-body" />
 								<span class="truncate">{org.display_name}</span>
 								{#if org.display_name !== org.name}
-									<span class="truncate font-mono text-[12px] font-normal text-muted-foreground">
+									<span class="truncate font-mono text-small font-normal text-muted-foreground">
 										{org.name}
 									</span>
 								{/if}
@@ -128,7 +125,7 @@
 			<div
 				class={[
 					USER_GRID,
-					'h-10 border-t border-b border-divider text-xs font-medium text-muted-foreground'
+					'h-10 border-t border-b border-divider text-small font-medium text-muted-foreground'
 				]}
 			>
 				<span>Name</span>
@@ -144,7 +141,7 @@
 							<div class="min-w-0 flex-1">
 								<p class="flex items-center gap-2">
 									<span class="truncate font-medium">{user.name}</span>
-									{#if user.id === me}<span class="text-[13px] text-muted-foreground">(you)</span
+									{#if user.id === me}<span class="text-body text-muted-foreground">(you)</span
 										>{/if}
 									{#if user.is_superadmin}
 										<Badge variant="secondary" class="text-foreground">Super admin</Badge>
@@ -157,7 +154,7 @@
 							</div>
 						</div>
 						<p
-							class="hidden truncate text-[13px] text-muted-foreground md:block"
+							class="hidden truncate text-body text-muted-foreground md:block"
 							{@attach hint(user.orgs.map((o) => `${o.name} (${o.role})`).join(', '))}
 						>
 							<!-- Spaced with margins: Svelte trims whitespace at the edges of tags. -->
@@ -172,7 +169,7 @@
 							{/each}
 						</p>
 						<span
-							class="hidden text-[13px] text-muted-foreground sm:block"
+							class="hidden text-body text-muted-foreground sm:block"
 							{@attach hint(`Joined ${dateTime(user.created_at)}`)}
 						>
 							{relativeTime(user.created_at, data.now)}
@@ -217,7 +214,9 @@
 						<Button {...props} variant="outline">Cancel</Button>
 					{/snippet}
 				</Dialog.Close>
-				<Button type="submit" pending={creation.pending}>Create organization</Button>
+				<Button variant="primary" type="submit" pending={creation.pending}
+					>Create organization</Button
+				>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

@@ -1,10 +1,5 @@
 <script lang="ts">
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import FolderInputIcon from '@lucide/svelte/icons/folder-input';
-	import GitCompareArrowsIcon from '@lucide/svelte/icons/git-compare-arrows';
-	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import TagIcon from '@lucide/svelte/icons/tag';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import { Button, DropdownMenu, Icon } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { goto, invalidateAll, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
@@ -23,8 +18,6 @@
 	import RunResults from '#lib/components/run/RunResults.svelte';
 	import StateBadge from '#lib/components/StateBadge.svelte';
 	import TagsEditor from '#lib/components/TagsEditor.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { projectUrl } from '#lib/data/cache.ts';
 	import { releasePageReads } from '#lib/data/page-reads.ts';
 	import { LiveConnection, type ProjectEvent } from '#lib/data/live.ts';
@@ -175,26 +168,30 @@
 	<DropdownMenu.Root>
 		<DropdownMenu.Trigger>
 			{#snippet child({ props })}
-				<Button {...props} variant="ghost" size="icon-sm" aria-label="Run actions">
-					<EllipsisIcon />
-				</Button>
+				<Button
+					{...props}
+					variant="ghost"
+					size="icon-sm"
+					aria-label="Run actions"
+					icon="ellipsis"
+				/>
 			{/snippet}
 		</DropdownMenu.Trigger>
 		<DropdownMenu.Content align="start" class="w-48">
-			<DropdownMenu.Item onSelect={() => ws.openDialog('edit', 0)}>
-				<PencilIcon /> Edit run…
+			<DropdownMenu.Item onSelect={() => ws.openDialog('edit', 0)} icon="pencil">
+				Edit run…
 			</DropdownMenu.Item>
 			<DropdownMenu.Sub>
-				<DropdownMenu.SubTrigger><TagIcon /> Tags</DropdownMenu.SubTrigger>
+				<DropdownMenu.SubTrigger icon="tag">Tags</DropdownMenu.SubTrigger>
 				<DropdownMenu.SubContent class="w-72 p-0" sideOffset={6}>
 					<TagsEditor ids={[ws.page.runs[0].id]} />
 				</DropdownMenu.SubContent>
 			</DropdownMenu.Sub>
-			<DropdownMenu.Item onSelect={() => ws.openDialog('move', 0)}>
-				<FolderInputIcon /> Move to project…
+			<DropdownMenu.Item onSelect={() => ws.openDialog('move', 0)} icon="folder-input">
+				Move to project…
 			</DropdownMenu.Item>
-			<DropdownMenu.Item onSelect={() => compare()}>
-				<GitCompareArrowsIcon /> Compare with…
+			<DropdownMenu.Item onSelect={() => compare()} icon="git-compare-arrows">
+				Compare with…
 			</DropdownMenu.Item>
 			{@const board = leaderboardAction(ws, [0])}
 			{#if board}
@@ -204,8 +201,12 @@
 				</DropdownMenu.Item>
 			{/if}
 			<DropdownMenu.Separator />
-			<DropdownMenu.Item variant="destructive" onSelect={() => ws.openDialog('delete', 0)}>
-				<Trash2Icon /> Delete run…
+			<DropdownMenu.Item
+				variant="destructive"
+				onSelect={() => ws.openDialog('delete', 0)}
+				icon="trash"
+			>
+				Delete run…
 			</DropdownMenu.Item>
 		</DropdownMenu.Content>
 	</DropdownMenu.Root>
@@ -229,8 +230,9 @@
 				size="bar"
 				data-sveltekit-preload-data="tap"
 				href={compareHref(data.run.entity, data.run.project, data.run.id)}
+				icon="git-compare-arrows"
 			>
-				<GitCompareArrowsIcon /> Compare with…
+				Compare with…
 			</Button>
 		{:else if tab === 'logs'}
 			<!-- The log's own controls land here. -->

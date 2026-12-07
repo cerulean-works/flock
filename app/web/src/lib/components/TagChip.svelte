@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Icon, hint } from '@cerulean-works/ui';
 
 	interface Props {
 		tag: string;
@@ -25,7 +24,7 @@
 <svelte:element
 	this={as}
 	class={[
-		'group/tag inline-flex h-6 max-w-full min-w-0 items-center gap-1 rounded-full bg-muted text-xs text-foreground ring-1 ring-border ring-inset',
+		'group/tag inline-flex h-6 max-w-full min-w-0 items-center gap-1 rounded-full bg-muted text-small text-foreground ring-1 ring-border ring-inset',
 		onremove ? 'px-2 group-focus-within/tag:pr-1 group-hover/tag:pr-1 pointer-coarse:pr-1' : 'px-2'
 	]}
 >
@@ -37,7 +36,7 @@
 			aria-label="Remove the tag {tag}"
 			onclick={onremove}
 		>
-			<XIcon class="size-3" />
+			<Icon name="x" size="xs" />
 		</button>
 	{/if}
 </svelte:element>

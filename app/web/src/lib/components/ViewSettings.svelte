@@ -14,12 +14,7 @@
 </script>
 
 <script lang="ts">
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
-	import { hint } from '#lib/hint.svelte.ts';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
+	import { Button, DropdownMenu, Icon, Popover, hint } from '@cerulean-works/ui';
 	import { LOCKED_COLUMNS } from '#lib/workspace/columns.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import ColumnsMenu from './ColumnsMenu.svelte';
@@ -68,9 +63,8 @@
 				size="icon-bar"
 				aria-label={hiddenCount ? `${label}, ${hiddenCount} columns hidden` : label}
 				{@attach hint(hiddenCount ? `${label}: ${hiddenCount} columns hidden` : label)}
-			>
-				<SlidersHorizontalIcon />
-			</Button>
+				icon="sliders-horizontal"
+			/>
 		{/snippet}
 	</Popover.Trigger>
 	<Popover.Content
@@ -86,7 +80,7 @@
 				aria-label="Display"
 			>
 				{#each display as d (d.label)}
-					<div class="flex h-8 items-center gap-2 pl-1.5 text-[13px]">
+					<div class="flex h-8 items-center gap-2 pl-1.5 text-body">
 						<span class="min-w-0 flex-1 truncate text-muted-foreground" {@attach hint(d.title)}
 							>{d.label}</span
 						>
@@ -101,7 +95,7 @@
 										aria-label="{d.label}: {shown(d)}"
 									>
 										<span class="min-w-0 truncate text-foreground">{shown(d)}</span>
-										<ChevronDownIcon class="text-muted-foreground" />
+										<Icon name="chevron-down" class="text-muted-foreground" />
 									</Button>
 								{/snippet}
 							</DropdownMenu.Trigger>
@@ -134,7 +128,7 @@
 						role="tab"
 						aria-selected={tab === value}
 						class={[
-							'-mb-px border-b-2 text-[13px] outline-none focus-visible:text-foreground',
+							'-mb-px border-b-2 text-body outline-none focus-visible:text-foreground',
 							tab === value
 								? 'border-foreground text-foreground'
 								: 'border-transparent text-muted-foreground hover:text-foreground'

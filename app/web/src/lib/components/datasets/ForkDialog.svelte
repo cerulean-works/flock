@@ -1,10 +1,6 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
+	import { Button, Dialog, Input, Label, toast } from '@cerulean-works/ui';
 	import { goto } from '$app/navigation';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import {
 		datasetCall,
 		datasetRef,
@@ -133,7 +129,7 @@
 					<Label for="fork-name">Name</Label>
 					<Input
 						id="fork-name"
-						class="font-mono text-[13px]"
+						class="font-mono text-body"
 						bind:value={toName}
 						disabled={pending}
 						autocomplete="off"
@@ -146,7 +142,7 @@
 				<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
 					Cancel
 				</Button>
-				<Button type="submit" {pending}>Fork</Button>
+				<Button variant="primary" type="submit" {pending}>Fork</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

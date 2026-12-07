@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Input } from '#lib/components/ui/input/index.js';
+	import { Input } from '@cerulean-works/ui';
 	import { bucketCall, folderNameError, s3Uri } from '#lib/storage.ts';
 	import AnchoredForm from '../AnchoredForm.svelte';
 

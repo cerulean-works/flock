@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
-	import { Slider } from '#lib/components/ui/slider/index.js';
+	import { Label, Select } from '@cerulean-works/ui';
+	import Slider from '#lib/components/Slider.svelte';
 	import {
 		NO_SMOOTHING,
 		SMOOTHING_METHODS,
@@ -63,7 +62,7 @@
 	</div>
 	{#if shown.type !== 'none'}
 		<div class="grid gap-2">
-			<div class="flex items-center justify-between gap-4 text-sm">
+			<div class="flex items-center justify-between gap-4 text-body">
 				<span class={['text-muted-foreground', inherits && 'opacity-50']}>{method.param}</span>
 				<output class="text-muted-foreground tabular-nums">{format(shown)}</output>
 			</div>

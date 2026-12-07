@@ -26,16 +26,16 @@
      left, its shape filling the rest (a 2x1 strip). -->
 <div class="flex min-h-0 flex-1 gap-4">
 	<div class="flex w-32 flex-none flex-col">
-		<div class="-mt-1 mb-2 min-w-0 truncate text-[12px] text-muted-foreground">
+		<div class="-mt-1 mb-2 min-w-0 truncate text-small text-muted-foreground">
 			{#if label}{@render label()}{:else}{metric}{/if}
 		</div>
-		<span class="text-[22px] leading-none font-medium tracking-[-0.01em] tabular-nums">
+		<span class="text-title leading-none font-medium tracking-[-0.01em] tabular-nums">
 			{r.last == null ? '–' : formatNumber(r.last)}
 		</span>
 		{#if r.delta != null && r.delta !== 0}
 			<span
 				class={[
-					'mt-1.5 text-[12px] tabular-nums',
+					'mt-1.5 text-small tabular-nums',
 					good ? 'text-state-finished' : 'text-muted-foreground'
 				]}
 			>

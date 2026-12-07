@@ -11,11 +11,11 @@
 
 {#if failures.length}
 	<div class="grid gap-1.5" role="alert">
-		<p class="text-[13px] text-destructive">{summary}</p>
-		<ul class="max-h-40 overflow-y-auto border-y border-divider py-1 text-[13px]">
+		<p class="text-body text-destructive">{summary}</p>
+		<ul class="max-h-40 overflow-y-auto border-y border-divider py-1 text-body">
 			{#each failures as f (f.path)}
 				<li class="py-0.5">
-					<span class="font-mono text-[12.5px] break-all">{f.path}</span>
+					<span class="font-mono text-small break-all">{f.path}</span>
 					{#if f.error}<span class="block text-muted-foreground">{f.error}</span>{/if}
 				</li>
 			{/each}

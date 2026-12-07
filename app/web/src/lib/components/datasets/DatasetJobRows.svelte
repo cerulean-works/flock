@@ -1,7 +1,5 @@
 <script lang="ts">
-	import XIcon from '@lucide/svelte/icons/x';
-	import { toast } from 'svelte-sonner';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import { Button, Icon, toast } from '@cerulean-works/ui';
 	import { jobText, jobsAt } from '#lib/forks.ts';
 	import type { DatasetJobList } from '#lib/forks.svelte.ts';
 	import type { Scope } from '#lib/scope.ts';
@@ -36,7 +34,7 @@
 	<!-- One muted line a job, over the folder's table: no fill, a × to hide it; one that went well is a toast instead. -->
 	<ul class="mb-3 grid gap-0.5" aria-label="Blends">
 		{#each rows as job (job.id)}
-			<li class="group/job flex min-h-7 items-center gap-3 text-[13px] text-muted-foreground">
+			<li class="group/job flex min-h-7 items-center gap-3 text-body text-muted-foreground">
 				<p class="min-w-0 truncate tabular-nums">
 					{jobText(job)}
 				</p>
@@ -72,9 +70,8 @@
 						class="size-6"
 						aria-label="Hide"
 						onclick={() => list.hide(job.id)}
-					>
-						<XIcon />
-					</Button>
+						icon="x"
+					/>
 				{/if}
 			</li>
 		{/each}

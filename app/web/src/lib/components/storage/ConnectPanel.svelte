@@ -43,24 +43,24 @@
 	The body of the Storage page's Connect dialog.
 -->
 <div class="min-w-0">
-	<dl class="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 text-[13px]">
+	<dl class="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 text-body">
 		<dt class="text-muted-foreground">Endpoint</dt>
 		<dd class="flex min-w-0 items-center gap-1">
-			<span class="truncate font-mono text-[12.5px]">{endpoint}</span>
+			<span class="truncate font-mono text-small">{endpoint}</span>
 			<CopyButton text={endpoint} label="Copy endpoint" />
 		</dd>
 		<dt class="text-muted-foreground">Region</dt>
-		<dd class="font-mono text-[12.5px]">{region}</dd>
+		<dd class="font-mono text-small">{region}</dd>
 	</dl>
 	<div class="mt-4 grid gap-3">
 		{#each snippets as s (s.label)}
 			<div class="grid gap-1.5">
-				<p class="text-[13px] text-muted-foreground">{s.label}</p>
+				<p class="text-body text-muted-foreground">{s.label}</p>
 				<CopyBlock code={s.code} lang={s.lang} />
 			</div>
 		{/each}
 	</div>
-	<p class="mt-3 text-[13px] text-muted-foreground">
+	<p class="mt-3 text-body text-muted-foreground">
 		Tools that can’t run <code class="font-mono text-[0.9em]">flock</code> need a long-lived key.
 		You can create one on your
 		<a

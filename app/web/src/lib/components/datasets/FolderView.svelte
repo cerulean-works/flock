@@ -1,16 +1,14 @@
 <script lang="ts">
+	import { Button, hint, toast } from '@cerulean-works/ui';
 	import { accountHref } from '#lib/settings.ts';
-	import { hint } from '#lib/hint.svelte.ts';
 	import OriginMark from './OriginMark.svelte';
 	import type { Scope } from '#lib/scope.ts';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import { untrack } from 'svelte';
-	import { toast } from 'svelte-sonner';
 	import { bucketCall } from '#lib/storage.ts';
 	import { invalidateAll } from '$app/navigation';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import {
 		DATASETS_BUCKET,
 		type DatasetItem,
@@ -315,7 +313,7 @@
 		<Button variant="outline" onclick={more} pending={loading}>Load more</Button>
 	{/if}
 	{#if failed}
-		<span class="text-[13px] text-destructive" role="alert">{failed}</span>
+		<span class="text-body text-destructive" role="alert">{failed}</span>
 	{/if}
 {/snippet}
 

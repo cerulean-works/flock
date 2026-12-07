@@ -1,11 +1,7 @@
 <script lang="ts">
+	import { Button, Dialog, Input, Label, Textarea } from '@cerulean-works/ui';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { ProjectInfo, Visibility } from '#lib/types.ts';
 	import { formText, projectNameError } from '#lib/utils.ts';
@@ -108,11 +104,11 @@
 					aria-invalid={!!mutation.error}
 				/>
 				{#if !editable}
-					<p class="text-xs text-muted-foreground">
+					<p class="text-small text-muted-foreground">
 						Only admins of {entity} can rename it or change its description.
 					</p>
 				{:else if locked}
-					<p class="text-xs text-muted-foreground">
+					<p class="text-small text-muted-foreground">
 						Can’t be renamed while {project?.active_run_count}
 						{project?.active_run_count === 1 ? 'run is' : 'runs are'} running.
 					</p>
@@ -134,7 +130,7 @@
 			<!-- Whoever creates a project may publish it, as its creator (D118). -->
 			{#if !project || publisher}
 				<fieldset class="grid gap-2">
-					<legend class="mb-2 text-sm leading-none font-medium">Visibility</legend>
+					<legend class="mb-2 text-body leading-none font-medium">Visibility</legend>
 					{#each visibilities as v (v.value)}
 						<label
 							class="flex cursor-pointer items-start gap-3 rounded-lg border border-input px-3 py-2.5 has-checked:border-ring has-checked:bg-muted/60 has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
@@ -147,8 +143,8 @@
 								class="mt-0.5 accent-primary outline-none"
 							/>
 							<span class="grid gap-0.5">
-								<span class="text-sm font-medium">{v.label}</span>
-								<span class="text-xs text-muted-foreground">{v.hint}</span>
+								<span class="text-body font-medium">{v.label}</span>
+								<span class="text-small text-muted-foreground">{v.hint}</span>
 							</span>
 						</label>
 					{/each}
@@ -161,7 +157,7 @@
 						<Button {...props} variant="outline">Cancel</Button>
 					{/snippet}
 				</Dialog.Close>
-				<Button type="submit" pending={mutation.pending}>
+				<Button variant="primary" type="submit" pending={mutation.pending}>
 					{project ? 'Save' : 'Create project'}
 				</Button>
 			</Dialog.Footer>

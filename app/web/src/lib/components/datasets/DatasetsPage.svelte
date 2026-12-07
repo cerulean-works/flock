@@ -1,8 +1,7 @@
 <script lang="ts">
-	import BlendIcon from '@lucide/svelte/icons/blend';
+	import { Button, Icon } from '@cerulean-works/ui';
 	import ListPage from '#lib/components/ListPage.svelte';
 	import { headerTrail } from '#lib/storage.ts';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import HFImportButton from '#lib/components/imports/HFImportButton.svelte';
 	import HFImportRows from '#lib/components/imports/HFImportRows.svelte';
 	import { crumbs, nameOf } from '#lib/datasets.ts';
@@ -74,8 +73,8 @@
 {#snippet actions()}
 	<!-- Quiet actions, as on every header. -->
 	{#if writer}
-		<Button variant="quiet" size="bar" onclick={() => blend()}>
-			<BlendIcon /> <span class="max-sm:sr-only">New blend</span>
+		<Button variant="quiet" size="bar" onclick={() => blend()} icon="blend">
+			<span class="max-sm:sr-only">New blend</span>
 		</Button>
 	{/if}
 	<NewFolderButton {scope} path={data.path} />

@@ -1,6 +1,5 @@
 <script lang="ts">
-	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import { Icon, Tabs } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -8,7 +7,6 @@
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import AutoGroups from '#lib/components/groups/AutoGroups.svelte';
 	import GroupEditor from '#lib/components/groups/GroupEditor.svelte';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { fromFlockFilter, groupsHref, newGroupHref, rowsOf, type Proposal } from '#lib/groups.ts';
 	import type { PageProps } from './$types';
 
@@ -73,10 +71,10 @@
 	<Tabs.Root value={tab} onValueChange={(v) => show(v as Tab)}>
 		<Tabs.List aria-label="How to make groups">
 			<Tabs.Trigger value="auto" title="The assistant proposes groups">
-				<SparklesIcon />Auto
+				<Icon name="sparkles" />Auto
 			</Tabs.Trigger>
 			<Tabs.Trigger value="manual" title="Pick runs with filters and by hand">
-				<SlidersHorizontalIcon />Manual
+				<Icon name="sliders-horizontal" />Manual
 			</Tabs.Trigger>
 		</Tabs.List>
 	</Tabs.Root>

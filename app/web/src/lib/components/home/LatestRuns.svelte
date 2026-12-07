@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { hint } from '@cerulean-works/ui';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import DataTable, { type Column, ROW_LINK } from '#lib/components/DataTable.svelte';
 	import InlinePager from '#lib/components/InlinePager.svelte';
@@ -84,7 +84,7 @@
 					<Avatar
 						name={item.actor.name}
 						src={item.actor.avatar_url}
-						class="size-4 flex-none text-[8px] sm:hidden"
+						class="size-4 flex-none text-micro sm:hidden"
 					/>
 				{/if}
 				<a
@@ -106,7 +106,7 @@
 					<Avatar
 						name={item.actor.name}
 						src={item.actor.avatar_url}
-						class="size-4 flex-none text-[8px]"
+						class="size-4 flex-none text-micro"
 					/>
 					<span class="truncate">{item.actor.name}</span>
 				</span>

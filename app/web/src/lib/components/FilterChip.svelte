@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Icon, hint } from '@cerulean-works/ui';
 	import type { ChipParts } from '#lib/workspace/filters.ts';
 
 	/**
@@ -17,7 +16,7 @@
 	let { parts, onremove, onclick }: Props = $props();
 
 	const text = $derived([parts.label, parts.op, parts.value].filter(Boolean).join(' '));
-	const FOCUS = 'outline-none focus-visible:ring-3 focus-visible:ring-ring/50';
+	const FOCUS = '';
 </script>
 
 {#snippet body()}
@@ -26,7 +25,7 @@
 	{#if parts.value}<span class="min-w-0 truncate text-foreground">{parts.value}</span>{/if}
 {/snippet}
 
-<span class="inline-flex h-6 max-w-80 min-w-0 items-center rounded-md bg-muted text-xs">
+<span class="inline-flex h-6 max-w-80 min-w-0 items-center rounded-md bg-muted text-small">
 	{#if onclick}
 		<button
 			type="button"
@@ -47,6 +46,6 @@
 		aria-label="Remove filter {text}"
 		onclick={onremove}
 	>
-		<XIcon class="size-3" />
+		<Icon name="x" size="xs" />
 	</button>
 </span>

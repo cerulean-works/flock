@@ -1,3 +1,4 @@
+import { toast } from '@cerulean-works/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page as screen } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -8,7 +9,6 @@ import { columnDef } from '#lib/data/snapshot.ts';
 import { page, refreshAll, resetApp } from '#lib/testing/app.svelte.ts';
 import type { ProjectInfo, RunDetail } from '#lib/types.ts';
 import Page from './+page.svelte';
-import { toast } from 'svelte-sonner';
 
 vi.mock('$app/forms', () => import('#lib/testing/app.svelte.ts'));
 vi.mock('$app/navigation', () => import('#lib/testing/app.svelte.ts'));

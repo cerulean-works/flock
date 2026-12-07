@@ -1,4 +1,4 @@
-import { toast } from 'svelte-sonner';
+import { toast } from '@cerulean-works/ui';
 import { SvelteMap } from 'svelte/reactivity';
 import { invalidateAll } from '$app/navigation';
 import type { Pin } from '#lib/leaderboard.ts';

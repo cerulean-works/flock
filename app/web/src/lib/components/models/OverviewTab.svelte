@@ -53,15 +53,15 @@
 {#snippet table(title: string, read: Read)}
 	{@const rows = fields(read)}
 	<section class="mt-8 first:mt-0" aria-label={title}>
-		<h2 class="text-[13px] font-medium">{title}</h2>
+		<h2 class="text-body font-medium">{title}</h2>
 		{#if read === null}
 			<Skeleton shape="lines" class="mt-2" />
 		{:else if 'error' in read}
-			<p class="mt-2 text-[13px] text-destructive" role="alert">{read.error}</p>
+			<p class="mt-2 text-body text-destructive" role="alert">{read.error}</p>
 		{:else if rows === null}
-			<p class="mt-2 text-[13px] text-muted-foreground">This file isn’t a JSON object.</p>
+			<p class="mt-2 text-body text-muted-foreground">This file isn’t a JSON object.</p>
 		{:else}
-			<table class="mt-1 w-full border-collapse font-mono text-[12.5px]">
+			<table class="mt-1 w-full border-collapse font-mono text-small">
 				<tbody>
 					{#each rows as [key, value] (key)}
 						<tr class="border-b border-divider">
@@ -80,13 +80,13 @@
 <!-- The version's README and config files (its facts are in the page's properties pane). -->
 <div class="max-w-3xl">
 	{#if !has('README.md')}
-		<p class="mb-8 text-[13px] text-muted-foreground">
+		<p class="mb-8 text-body text-muted-foreground">
 			No README. Add a README.md to the folder you push to describe it.
 		</p>
 	{:else if readme === null}
 		<Skeleton shape="lines" count={6} class="mb-8" />
 	{:else if 'error' in readme}
-		<p class="mb-8 text-[13px] text-destructive" role="alert">{readme.error}</p>
+		<p class="mb-8 text-body text-destructive" role="alert">{readme.error}</p>
 	{:else}
 		<div class="mb-8"><Markdown text={readme.text} /></div>
 	{/if}

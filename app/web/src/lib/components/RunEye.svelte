@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { hint } from '@cerulean-works/ui';
 	interface Props {
 		/** Run color; omitted for the "all runs" toggle. */
 		color?: string;

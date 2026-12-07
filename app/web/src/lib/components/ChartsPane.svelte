@@ -1,9 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
+	import { AlertDialog, Button, Icon, hint } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { showPanelCurves, warmPanels } from '#lib/data/page-reads.ts';
@@ -11,8 +7,6 @@
 	import { flip } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type { ResolvedPathname } from '$app/types';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { pageStart, ROWS_MAX, ROWS_MIN } from '#lib/workspace/layout.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import PanelCard from './PanelCard.svelte';
@@ -573,13 +567,13 @@
 					class={[
 						'group/section relative flex h-(--section-h) items-center gap-1 border-b bg-background',
 						packed ? 'pl-5' : '-mx-5 px-5',
-						moving ? 'cursor-grabbing shadow-xl ring-1 ring-foreground/20' : 'cursor-grab'
+						moving ? 'shadow-xl cursor-grabbing ring-1 ring-foreground/20' : 'cursor-grab'
 					]}
 					onpointerdown={(e) => grabSection(e, sec.key)}
 				>
 					<button
 						class={[
-							'absolute top-1/2 left-0.5 grid h-6 w-4 -translate-y-1/2 cursor-[inherit] place-items-center rounded text-faint transition-opacity outline-none hover:text-muted-foreground focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50',
+							'rounded absolute top-1/2 left-0.5 grid h-6 w-4 -translate-y-1/2 cursor-[inherit] place-items-center text-faint transition-opacity hover:text-muted-foreground focus-visible:opacity-100',
 							moving ? 'opacity-100' : 'opacity-0 group-hover/section:opacity-100'
 						]}
 						data-grip
@@ -587,7 +581,7 @@
 						{@attach hint('Drag to move')}
 						onkeydown={(e) => nudgeSection(e, sec.key)}
 					>
-						<GripVerticalIcon class="size-3.5" />
+						<Icon name="grip-vertical" size="sm" />
 					</button>
 					<Button
 						variant="ghost"
@@ -595,16 +589,17 @@
 						onclick={() => ws.toggleSection(sec.key)}
 						aria-expanded={open}
 					>
-						<ChevronDownIcon
+						<Icon
+							name="chevron-down"
 							class={['text-muted-foreground transition-transform', !open && '-rotate-90']}
 						/>
-						<h2 class="truncate text-[13px] font-medium" title={sec.key}>
+						<h2 class="truncate text-body font-medium" title={sec.key}>
 							{sec.key}
 						</h2>
-						<span class="text-[13px] font-normal text-muted-foreground tabular-nums">{count}</span>
+						<span class="text-body font-normal text-muted-foreground tabular-nums">{count}</span>
 					</Button>
 					{#if open && count > per}
-						<span class="mr-1 text-[13px] text-muted-foreground tabular-nums">
+						<span class="mr-1 text-body text-muted-foreground tabular-nums">
 							{from + 1}–{from + slice.length} of {count}
 						</span>
 						<Button
@@ -613,18 +608,16 @@
 							aria-label="Previous panels"
 							disabled={from === 0}
 							onclick={() => showFrom(sec.key, from - per)}
-						>
-							<ChevronLeftIcon />
-						</Button>
+							icon="chevron-left"
+						/>
 						<Button
 							variant="quiet"
 							size="icon-bar"
 							aria-label="Next panels"
 							disabled={from + per >= count}
 							onclick={() => showFrom(sec.key, from + per)}
-						>
-							<ChevronRightIcon />
-						</Button>
+							icon="chevron-right"
+						/>
 					{/if}
 				</header>
 				{#if open}
@@ -644,7 +637,7 @@
 							>
 								{#if deferCards && !mounted.has(ws.panelDefs[p].id)}
 									<a
-										class="block rounded-xl border border-divider px-4 py-2 text-sm font-medium"
+										class="block rounded-xl border border-divider px-4 py-2 text-body font-medium"
 										style:height="{ws.heightOf(sec.key) + 58}px"
 										href={panelHref(p)}
 										onclick={(e) => onfullscreen(p, e)}
@@ -697,7 +690,7 @@
 						>
 							<span
 								class={[
-									'relative rounded-full border bg-background px-2 text-[11px] leading-4 text-muted-foreground tabular-nums transition-opacity',
+									'relative rounded-full border bg-background px-2 text-micro leading-4 text-muted-foreground tabular-nums transition-opacity',
 									resizing
 										? 'border-ring text-foreground opacity-100'
 										: 'opacity-0 group-hover/rows:opacity-100 group-focus-visible/rows:opacity-100'
@@ -733,7 +726,7 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>Keep pinned</AlertDialog.Cancel>
-			<Button onclick={() => ws.answerUnpin(true)}>Unpin</Button>
+			<Button variant="primary" onclick={() => ws.answerUnpin(true)}>Unpin</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

@@ -1,8 +1,6 @@
 <script lang="ts">
+	import { AlertDialog, Button, toast } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import { toast } from 'svelte-sonner';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { modelApi, modelCall, modelRef } from '#lib/models.ts';
 	import FormError from '../FormError.svelte';
 
@@ -56,7 +54,7 @@
 		<FormError {error} />
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-			<Button onclick={promote} {pending}>Make primary</Button>
+			<Button variant="primary" onclick={promote} {pending}>Make primary</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

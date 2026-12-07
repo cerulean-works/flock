@@ -1,8 +1,7 @@
 <script lang="ts">
+	import { Input, toast } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { modelApi, modelCall, modelNameError, modelsHref } from '#lib/models.ts';
 	import AnchoredForm from '../AnchoredForm.svelte';
 
@@ -68,7 +67,7 @@
 	<Input
 		aria-label="New name"
 		placeholder="e.g., olmo2-1b-sft"
-		class="font-mono text-base sm:text-[13px]"
+		class="font-mono text-large sm:text-body"
 		bind:value={to}
 		disabled={pending}
 		autocomplete="off"

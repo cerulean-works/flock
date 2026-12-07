@@ -1,8 +1,6 @@
 <script lang="ts">
-	import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
-	import { toast } from 'svelte-sonner';
+	import { Button, Icon, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { DATASETS_BUCKET, datasetCall, datasetsApi } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import type { DatasetLocation } from '#lib/types.ts';
@@ -57,8 +55,9 @@
 	disabled={pending}
 	bind:ref={button}
 	onclick={show}
+	icon="folder-plus"
 >
-	<FolderPlusIcon /> <span class="max-sm:sr-only">New folder</span>
+	<span class="max-sm:sr-only">New folder</span>
 </Button>
 <CreateFolderDialog
 	bind:open

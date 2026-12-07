@@ -1,7 +1,7 @@
+import { toast } from '@cerulean-works/ui';
 import type { SubmitFunction } from '$app/forms';
 import { goto } from '$app/navigation';
 import type { ResolvedPathname } from '$app/types';
-import { toast } from 'svelte-sonner';
 import { clearRunPages } from './cache.ts';
 
 interface Options<T> {

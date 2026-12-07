@@ -1,8 +1,7 @@
 <script lang="ts">
-	import PlusIcon from '@lucide/svelte/icons/plus';
+	import { DropdownMenu, Icon } from '@cerulean-works/ui';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import type { Group, GroupList } from '#lib/groups.ts';
 	import { openNewGroup } from '#lib/workspace/new-group.svelte.ts';
 	import { addToGroup } from '#lib/workspace/run-edits.ts';
@@ -38,9 +37,9 @@
 </script>
 
 {#if rows.length > 1}
-	<DropdownMenu.Label class="text-xs font-normal text-muted-foreground">
+	<DropdownMenu.GroupHeading class="text-small font-normal text-muted-foreground">
 		{rows.length} selected
-	</DropdownMenu.Label>
+	</DropdownMenu.GroupHeading>
 {/if}
 {#each actions as a (a.key)}
 	{#if a.destructive}<DropdownMenu.Separator />{/if}
@@ -86,8 +85,10 @@
 						{/each}
 						{#if typed && !exact}
 							<!-- Nothing named so: make it (the form starts with the name). -->
-							<DropdownMenu.Item onSelect={() => openNewGroup(ws, rows, openMenuTrigger(), typed)}>
-								<PlusIcon />
+							<DropdownMenu.Item
+								onSelect={() => openNewGroup(ws, rows, openMenuTrigger(), typed)}
+								icon="plus"
+							>
 								<span class="truncate">Create “{typed}”…</span>
 							</DropdownMenu.Item>
 						{/if}
@@ -95,8 +96,8 @@
 					<DropdownMenu.Separator class="my-0" />
 				{/if}
 				<div class="p-1">
-					<DropdownMenu.Item onSelect={() => openNewGroup(ws, rows, openMenuTrigger())}>
-						<PlusIcon /> New group…
+					<DropdownMenu.Item onSelect={() => openNewGroup(ws, rows, openMenuTrigger())} icon="plus">
+						New group…
 					</DropdownMenu.Item>
 				</div>
 			</DropdownMenu.SubContent>

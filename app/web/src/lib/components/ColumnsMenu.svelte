@@ -1,14 +1,9 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
-	import LockIcon from '@lucide/svelte/icons/lock';
+	import { Button, Checkbox, Icon, hint } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import MenuSearch from './MenuSearch.svelte';
 	import { toggle } from '#lib/utils.ts';
 	import {
@@ -252,7 +247,7 @@
 
 	const ROW = 'flex h-8 items-center gap-1.5 rounded-md pr-2';
 	const ICON_BTN =
-		'grid size-5 flex-none place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50';
+		'grid size-5 flex-none place-items-center rounded text-muted-foreground hover:text-foreground disabled:opacity-50';
 	const indent = (depth: number) => `${4 + depth * 16}px`;
 </script>
 
@@ -263,19 +258,19 @@
 			class="grid size-5 flex-none place-items-center text-faint"
 			{@attach hint('Always shown, always first')}
 		>
-			<LockIcon class="size-3" />
+			<Icon name="lock" size="xs" />
 		</span>
 	{:else if searching}
 		<span class="size-5 flex-none"></span>
 	{:else}
 		<button
-			class="grid size-5 flex-none cursor-[inherit] touch-none place-items-center rounded text-faint outline-none hover:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+			class="rounded grid size-5 flex-none cursor-[inherit] touch-none place-items-center text-faint hover:text-muted-foreground"
 			data-grip
 			aria-label="Move {label} (arrow keys)"
 			{@attach hint('Drag to move')}
 			onkeydown={(e) => nudge(e, parent, n)}
 		>
-			<GripVerticalIcon class="size-3.5" />
+			<Icon name="grip-vertical" size="sm" />
 		</button>
 	{/if}
 {/snippet}
@@ -290,7 +285,7 @@
 				'rounded-md',
 				!parent && 'mt-1 first:mt-0',
 				moving
-					? 'relative z-2 bg-popover shadow-lg ring-1 ring-foreground/15'
+					? 'shadow-lg relative z-2 bg-popover ring-1 ring-foreground/15'
 					: 'transition-transform'
 			]}
 			style:transform={moving ? `translateY(${drag!.y}px)` : null}
@@ -321,7 +316,10 @@
 						disabled={searching}
 						onclick={() => toggle(expanded, n.id)}
 					>
-						<ChevronRightIcon class={['size-3.5 transition-transform', isOpen && 'rotate-90']} />
+						<Icon
+							name="chevron-right"
+							class={['size-3.5 transition-transform', isOpen && 'rotate-90']}
+						/>
 					</button>
 					<Checkbox
 						checked={state === 'all'}
@@ -331,13 +329,13 @@
 						aria-label="Show every column in {n.name}"
 					/>
 					<button
-						class="min-w-0 flex-1 truncate rounded text-left font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-default"
+						class="rounded min-w-0 flex-1 truncate text-left font-medium disabled:cursor-default"
 						disabled={searching}
 						onclick={() => toggle(expanded, n.id)}
 					>
 						{n.name}
 					</button>
-					<span class="flex-none text-xs text-faint tabular-nums">
+					<span class="flex-none text-small text-faint tabular-nums">
 						{shownHere}/{n.keys.length}
 					</span>
 				</div>
@@ -367,7 +365,7 @@
 					/>
 					<button
 						class={[
-							'min-w-0 flex-1 truncate rounded text-left outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50',
+							'rounded min-w-0 flex-1 truncate text-left hover:underline',
 							!shown && 'text-muted-foreground'
 						]}
 						{@attach hint(`Jump to ${n.key}`)}
@@ -390,7 +388,7 @@
 		label="Search columns"
 		onkeydown={onsearchkey}
 	/>
-	<div class="min-h-0 flex-1 overflow-y-auto p-2 text-[13px]" bind:this={scroller}>
+	<div class="min-h-0 flex-1 overflow-y-auto p-2 text-body" bind:this={scroller}>
 		{#if nodes.length}
 			<ul class="relative" aria-label="Columns">{@render level(nodes, '', 0)}</ul>
 		{:else}
@@ -399,7 +397,7 @@
 	</div>
 	<p class="sr-only" aria-live="polite">{status}</p>
 	<div class="flex flex-wrap items-center gap-1 border-t py-1.5 pr-1.5 pl-3">
-		<span class="mr-auto text-xs text-muted-foreground tabular-nums">
+		<span class="mr-auto text-small text-muted-foreground tabular-nums">
 			{total - hiddenCount} of {total} shown
 		</span>
 		<Button

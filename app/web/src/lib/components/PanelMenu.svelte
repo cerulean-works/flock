@@ -1,14 +1,7 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import DownloadIcon from '@lucide/svelte/icons/download';
-	import PencilIcon from '@lucide/svelte/icons/pencil';
+	import { Button, DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 	import Settings2Icon from '@lucide/svelte/icons/settings-2';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import PinIcon from '@lucide/svelte/icons/pin';
-	import PinOffIcon from '@lucide/svelte/icons/pin-off';
 	import { pins } from '#lib/home/pins.svelte.ts';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 
 	interface Props {
@@ -57,9 +50,11 @@
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="end" class="w-56">
 		<DropdownMenu.Group>
-			<DropdownMenu.Label class="truncate">{ws.panels[panel].title}</DropdownMenu.Label>
-			<DropdownMenu.Item onSelect={() => ws.editPanel(panel)}>
-				<PencilIcon /> Edit panel…
+			<DropdownMenu.GroupHeading class="truncate"
+				>{ws.panels[panel].title}</DropdownMenu.GroupHeading
+			>
+			<DropdownMenu.Item onSelect={() => ws.editPanel(panel)} icon="pencil">
+				Edit panel…
 			</DropdownMenu.Item>
 			{#if logToggle}
 				<DropdownMenu.CheckboxItem
@@ -80,18 +75,18 @@
 			{@const p = pin}
 			<DropdownMenu.Separator />
 			<DropdownMenu.Item onSelect={() => pins.toggle(p)}>
-				{#if pinned}<PinOffIcon /> Unpin from Home{:else}<PinIcon /> Pin to Home{/if}
+				{#if pinned}<Icon name="pin-off" /> Unpin from Home{:else}<Icon name="pin" /> Pin to Home{/if}
 			</DropdownMenu.Item>
 		{/if}
 		<DropdownMenu.Separator />
 		<DropdownMenu.Group>
-			<DropdownMenu.Item onSelect={onpng}><DownloadIcon /> Download PNG</DropdownMenu.Item>
-			<DropdownMenu.Item onSelect={oncsv}><DownloadIcon /> Download CSV</DropdownMenu.Item>
+			<DropdownMenu.Item onSelect={onpng} icon="download">Download PNG</DropdownMenu.Item>
+			<DropdownMenu.Item onSelect={oncsv} icon="download">Download CSV</DropdownMenu.Item>
 		</DropdownMenu.Group>
 		{#if ws.isCustom(panel)}
 			<DropdownMenu.Separator />
-			<DropdownMenu.Item variant="destructive" onSelect={() => ws.deletePanel(panel)}>
-				<Trash2Icon /> Delete panel
+			<DropdownMenu.Item variant="destructive" onSelect={() => ws.deletePanel(panel)} icon="trash">
+				Delete panel
 			</DropdownMenu.Item>
 		{/if}
 	</DropdownMenu.Content>

@@ -1,10 +1,7 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import BoxIcon from '@lucide/svelte/icons/box';
-	import FolderIcon from '@lucide/svelte/icons/folder';
+	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { folderApi, modelCall, modelsHref, pushSnippet } from '#lib/models.ts';
 	import { nameOf, parentOf } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
@@ -182,7 +179,7 @@
 		footer={cursor || failed ? footer : undefined}
 	>
 		{#snippet lead(r)}
-			{#if r.kind === 'model'}<BoxIcon />{:else}<FolderIcon />{/if}
+			{#if r.kind === 'model'}<Icon name="box" />{:else}<Icon name="folder" />{/if}
 		{/snippet}
 		{#snippet cell(r, column)}
 			{#if column === 'name'}
@@ -242,7 +239,7 @@
 		<Button variant="outline" onclick={more} pending={loading}>Load more</Button>
 	{/if}
 	{#if failed}
-		<span class="text-[13px] text-destructive" role="alert">{failed}</span>
+		<span class="text-body text-destructive" role="alert">{failed}</span>
 	{/if}
 {/snippet}
 

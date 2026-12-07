@@ -1,18 +1,15 @@
 <script lang="ts" module>
 	/** The floating pager's pill, on the runs table and under Home's feed alike. */
 	export const PAGER_PILL =
-		'flex h-10 items-center gap-1 rounded-xl bg-popover py-1 pr-1 pl-3.5 text-[13px] tabular-nums shadow-md ring-1 ring-foreground/10';
+		'flex h-10 items-center gap-1 rounded-xl bg-popover py-1 pr-1 pl-3.5 text-body tabular-nums shadow-md ring-1 ring-foreground/10';
 </script>
 
 <script lang="ts">
-	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import { prefetchRunPage } from '#lib/data/cache.ts';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { hint } from '#lib/hint.svelte.ts';
 	import PagerRange from './PagerRange.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import type { RunQuery } from '#lib/types.ts';
 	import { applyRunQuery, PAGE_SIZES, rememberSize } from '#lib/workspace/url.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
@@ -69,9 +66,8 @@
 			aria-label="Previous page"
 			{@attach hint('Previous page')}
 			data-sveltekit-preload-data={false}
-		>
-			<ChevronLeftIcon />
-		</Button>
+			icon="chevron-left"
+		/>
 		<Button
 			variant="ghost"
 			size="icon-sm"
@@ -83,8 +79,7 @@
 			aria-label="Next page"
 			{@attach hint('Next page')}
 			data-sveltekit-preload-data={false}
-		>
-			<ChevronRightIcon />
-		</Button>
+			icon="chevron-right"
+		/>
 		<PageSizeMenu size={q.size} sizes={PAGE_SIZES} label="Runs per page" onsize={resize} />
 	</nav>{/if}

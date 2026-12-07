@@ -1,9 +1,7 @@
 <script lang="ts">
+	import { AlertDialog, Button, toast } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { datasetCall, datasetsApi, datasetsHref, nameOf, parentOf } from '#lib/datasets.ts';
 	import FormError from '../FormError.svelte';
 	import ConfirmField from '../ConfirmField.svelte';

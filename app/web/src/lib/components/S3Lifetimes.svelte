@@ -1,8 +1,7 @@
 <script lang="ts">
+	import { Label, Select } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { MAX_LIFETIMES, ephemeralChoices, fits, lifetimeLabel } from '#lib/s3.ts';
 	import type { OrgInfo } from '#lib/types.ts';

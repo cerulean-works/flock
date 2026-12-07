@@ -1,8 +1,8 @@
 <script lang="ts">
+	import { Tabs } from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import PageHeader from '#lib/components/PageHeader.svelte';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { evalsCompareHref, evalsHref } from '#lib/leaderboard.ts';
 
 	/**

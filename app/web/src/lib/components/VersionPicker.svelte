@@ -114,7 +114,7 @@
 	bind:open
 	{onOpenChange}
 	aria-label="Version {version}{(tagged ?? mark) ? `, ${tagged ?? mark}` : ''}"
-	class="h-7 w-auto gap-1 border-transparent bg-transparent px-2 text-[13px] font-normal text-subtle hover:bg-muted hover:text-foreground data-[state=open]:border-transparent data-[state=open]:bg-muted dark:bg-transparent"
+	class="h-7 w-auto gap-1 border-transparent bg-transparent px-2 text-body font-normal text-subtle hover:bg-muted hover:text-foreground data-[state=open]:border-transparent data-[state=open]:bg-muted dark:bg-transparent"
 >
 	<span class="tabular-nums"
 		>v{version}{#if tagged ?? mark}<span class="text-muted-foreground"
@@ -137,7 +137,7 @@
 		>
 			{#snippet row(c: Choice)}
 				<span class="flex-none tabular-nums">v{c.version}</span>
-				<span class="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground"
+				<span class="min-w-0 flex-1 truncate text-right text-small text-muted-foreground"
 					>{words(c.names)}</span
 				>
 			{/snippet}

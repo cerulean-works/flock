@@ -1,7 +1,7 @@
 <script lang="ts">
+	import { hint } from '@cerulean-works/ui';
 	import type { Component, Snippet } from 'svelte';
-	import { hint } from '#lib/hint.svelte.ts';
-	import { cn } from '#lib/utils.js';
+	import { cn } from '@cerulean-works/ui';
 
 	interface Props {
 		/** A lucide icon drawn small before the text. */
@@ -28,8 +28,8 @@
 	{@attach hint(title)}
 	class={cn(
 		'inline-flex max-w-full min-w-0 items-center gap-1.5 tabular-nums',
-		mono && 'font-mono text-[12px] text-foreground/80',
-		chip && 'h-5 rounded-full bg-muted px-2 text-[12px] font-medium text-foreground',
+		mono && 'font-mono text-small text-foreground/80',
+		chip && 'h-5 rounded-full bg-muted px-2 text-small font-medium text-foreground',
 		href && 'hover:text-link',
 		className
 	)}

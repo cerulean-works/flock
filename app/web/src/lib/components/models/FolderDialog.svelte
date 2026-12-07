@@ -1,10 +1,6 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
+	import { Button, Dialog, Input, Label, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { nameOf, parentOf } from '#lib/datasets.ts';
 	import { modelCall, modelNameError, modelsApi } from '#lib/models.ts';
 	import { type Scope, scopeLabel } from '#lib/scope.ts';

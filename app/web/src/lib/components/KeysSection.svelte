@@ -1,17 +1,14 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Button, Icon, Tabs, hint } from '@cerulean-works/ui';
 	import Building2Icon from '@lucide/svelte/icons/building-2';
 	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import TerminalIcon from '@lucide/svelte/icons/terminal';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { groupKeys } from '#lib/s3.ts';
 	import type { KeysTab, S3Config, S3Key, WandbKey } from '#lib/types.ts';
@@ -78,9 +75,8 @@
 			class="text-muted-foreground hover:text-destructive"
 			aria-label={label}
 			{@attach hint('Revoke this key')}
-		>
-			<Trash2Icon />
-		</Button>
+			icon="trash"
+		/>
 	</form>
 {/snippet}
 
@@ -91,7 +87,7 @@
 			{#each keys as key (key.id)}
 				<li class="flex h-12 items-center gap-4">
 					<span class="min-w-0 flex-1 truncate font-medium">{key.name}</span>
-					<span class="font-mono text-[12.5px] text-muted-foreground">{key.prefix}…</span>
+					<span class="font-mono text-small text-muted-foreground">{key.prefix}…</span>
 					<span class="w-24 text-muted-foreground" {@attach hint(dateTime(key.created_at))}>
 						{relativeTime(key.created_at, now)}
 					</span>
@@ -104,9 +100,8 @@
 							class="text-muted-foreground hover:text-destructive"
 							aria-label="Delete key {key.name}"
 							{@attach hint('Delete this key')}
-						>
-							<Trash2Icon />
-						</Button>
+							icon="trash"
+						/>
 					</form>
 				</li>
 			{/each}
@@ -146,7 +141,7 @@
 										{#if key.read_only}<MetaItem icon={LockIcon}>Read-only</MetaItem>{/if}
 									</MetaRow>
 								</div>
-								<span class="hidden w-36 text-[13px] text-muted-foreground sm:block">
+								<span class="hidden w-36 text-body text-muted-foreground sm:block">
 									{key.expires_at === null
 										? 'Never expires'
 										: `${duration(key.expires_at - now)} left`}
@@ -177,7 +172,7 @@
 										</MetaItem>
 									</MetaRow>
 								</div>
-								<span class="hidden w-36 text-[13px] text-muted-foreground sm:block">
+								<span class="hidden w-36 text-body text-muted-foreground sm:block">
 									{Number.isFinite(used) ? `Used ${relativeTime(used, now)}` : 'Not used yet'}
 								</span>
 								{@render revoke(

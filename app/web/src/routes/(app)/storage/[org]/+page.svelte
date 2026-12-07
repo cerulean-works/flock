@@ -1,15 +1,9 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import BoxIcon from '@lucide/svelte/icons/box';
-	import DatabaseIcon from '@lucide/svelte/icons/database';
-	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
-	import HistoryIcon from '@lucide/svelte/icons/history';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import { DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 	import BucketHistory from '#lib/components/storage/BucketHistory.svelte';
 	import ConnectDialog from '#lib/components/storage/ConnectDialog.svelte';
 	import CreateBucket from '#lib/components/storage/CreateBucket.svelte';
 	import DeleteBucketDialog from '#lib/components/storage/DeleteBucketDialog.svelte';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { datasetsHref } from '#lib/datasets.ts';
 	import { modelsHref } from '#lib/models.ts';
 	import { objectHref } from '#lib/storage.ts';
@@ -61,7 +55,8 @@
 		{menu}
 		hasMenu={(b) => b.deleted_at === undefined}
 	>
-		{#snippet lead(bucket)}<HardDriveIcon
+		{#snippet lead(bucket)}<Icon
+				name="hard-drive"
 				class={bucket.deleted_at === undefined ? undefined : 'text-faint'}
 			/>{/snippet}
 		{#snippet cell(bucket, column)}
@@ -74,20 +69,20 @@
 							'This bucket is being emptied and removed. Its name can be used again once that’s done.'
 						)}
 					>
-						<span class="truncate font-mono text-[13px]">{bucket.name}</span>
-						<span class="flex-none text-[12px]">being deleted</span>
+						<span class="truncate font-mono text-body">{bucket.name}</span>
+						<span class="flex-none text-small">being deleted</span>
 					</span>
 				{:else}
 					<span class="flex min-w-0 items-center gap-2">
 						<a
-							class={['truncate font-mono text-[13px] hover:text-link', ROW_LINK]}
+							class={['truncate font-mono text-body hover:text-link', ROW_LINK]}
 							href={objectHref(params.org, bucket.name)}
 						>
 							{bucket.name}
 						</a>
 						{#if bucket.managed}
 							<span
-								class="text-[12px] text-muted-foreground"
+								class="text-small text-muted-foreground"
 								{@attach hint(
 									bucket.managed === 'models'
 										? 'Flock created this bucket for the Models tab'
@@ -122,7 +117,7 @@
 		<DropdownMenu.Item>
 			{#snippet child({ props })}
 				<a {...props} href={datasetsHref(params.org)}>
-					<DatabaseIcon /> Open in Datasets
+					<Icon name="database" /> Open in Datasets
 				</a>
 			{/snippet}
 		</DropdownMenu.Item>
@@ -130,18 +125,18 @@
 		<DropdownMenu.Item>
 			{#snippet child({ props })}
 				<a {...props} href={modelsHref(params.org)}>
-					<BoxIcon /> Open in Models
+					<Icon name="box" /> Open in Models
 				</a>
 			{/snippet}
 		</DropdownMenu.Item>
 	{/if}
-	<DropdownMenu.Item onSelect={() => (history = bucket.name)}>
-		<HistoryIcon /> History
+	<DropdownMenu.Item onSelect={() => (history = bucket.name)} icon="rotate-ccw-clock">
+		History
 	</DropdownMenu.Item>
 	{#if admin && !bucket.managed}
 		<DropdownMenu.Separator />
-		<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = bucket.name)}>
-			<Trash2Icon /> Delete bucket…
+		<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = bucket.name)} icon="trash">
+			Delete bucket…
 		</DropdownMenu.Item>
 	{/if}
 {/snippet}

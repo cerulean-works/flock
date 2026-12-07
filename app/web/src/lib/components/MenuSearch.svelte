@@ -107,7 +107,7 @@
 		spellcheck="false"
 		autocomplete="off"
 		{...rest}
-		class="h-full min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-faint disabled:opacity-50"
+		class="h-full min-w-0 flex-1 bg-transparent text-body text-foreground outline-none placeholder:text-faint disabled:opacity-50"
 		onkeydown={keydown}
 	/>
 </div>

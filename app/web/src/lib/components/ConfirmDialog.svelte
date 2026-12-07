@@ -1,7 +1,6 @@
 <script lang="ts">
+	import { AlertDialog, Button } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import FormError from './FormError.svelte';
 

@@ -27,20 +27,20 @@
 	{#if credits}
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- another service -->
 		<a href={credits.url} target="_blank" rel="noopener" class="flex flex-1 flex-col">
-			<p class="text-[28px] leading-none font-semibold tracking-[-0.02em] tabular-nums">
+			<p class="text-display leading-none font-semibold tracking-[-0.02em] tabular-nums">
 				{fmt(credits.balance)}
 			</p>
-			<p class="mt-1.5 text-[12px] text-muted-foreground">NTD credits left</p>
+			<p class="mt-1.5 text-small text-muted-foreground">NTD credits left</p>
 			<div class="mt-auto h-1 overflow-hidden rounded-full bg-muted">
 				<div class="bar h-full rounded-full {tone}" style:width="{left * 100}%"></div>
 			</div>
 		</a>
 	{:else if down}
 		<div class="flex flex-1 flex-col">
-			<p class="flex items-center gap-2 text-[15px] font-medium">
+			<p class="flex items-center gap-2 text-large font-medium">
 				<span class="size-1.5 rounded-full bg-state-failed"></span>Credits not reachable
 			</p>
-			<p class="mt-1.5 text-[12px] text-muted-foreground">Canopy didn’t answer</p>
+			<p class="mt-1.5 text-small text-muted-foreground">Canopy didn’t answer</p>
 		</div>
 	{/if}
 </Tile>

@@ -1,13 +1,8 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Button, DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 	import { SCROLL_FADE, scrollFade } from '#lib/scroll-fade.ts';
-	import ArrowDownUpIcon from '@lucide/svelte/icons/arrow-down-up';
 	import ArrowDownWideNarrowIcon from '@lucide/svelte/icons/arrow-down-wide-narrow';
-	import FlameIcon from '@lucide/svelte/icons/flame';
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import Skeleton from '#lib/components/Skeleton.svelte';
-	import XIcon from '@lucide/svelte/icons/x';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import PageNumbers from '#lib/components/PageNumbers.svelte';
 	import PickerField from '#lib/components/PickerField.svelte';
@@ -15,9 +10,6 @@
 	import ResizeHandle from '#lib/components/ResizeHandle.svelte';
 	import ItemChoiceRow from './ItemChoiceRow.svelte';
 	import ItemsMap from './ItemsMap.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import { docIdParts, shownQuestion, signedMargin, tokenNote, typedIn } from '#lib/evals.ts';
 	import type {
 		EvalItem,
@@ -446,9 +438,9 @@
 
 <div class="grid grid-cols-[minmax(0,1fr)] gap-3" bind:this={root}>
 	{#if title}
-		<h2 id="items-title" class="flex items-baseline gap-2 text-[15px] font-medium">
+		<h2 id="items-title" class="flex items-baseline gap-2 text-large font-medium">
 			{title}
-			{#if summary}<span class="text-[13px] font-normal text-muted-foreground tabular-nums"
+			{#if summary}<span class="text-body font-normal text-muted-foreground tabular-nums"
 					>{summary}</span
 				>{/if}
 		</h2>
@@ -476,7 +468,7 @@
 					role="radio"
 					aria-checked={k.keep === keep}
 					class={[
-						'relative flex h-full flex-none items-center gap-1.5 px-0.5 text-[13px] font-medium whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset aria-checked:text-foreground',
+						'relative flex h-full flex-none items-center gap-1.5 px-0.5 text-body font-medium whitespace-nowrap text-muted-foreground hover:text-foreground aria-checked:text-foreground',
 						'after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-foreground after:opacity-0 after:transition-opacity aria-checked:after:opacity-100',
 						lifted === k.keep && 'text-foreground'
 					]}
@@ -510,7 +502,7 @@
 					);
 				}}
 				aria-label="Task: {task}"
-				class="h-7 w-auto max-w-60 gap-1 rounded-md border-0 bg-transparent px-2 text-[13px] text-subtle hover:bg-muted data-[state=open]:bg-muted max-sm:max-w-28 dark:bg-transparent [&>svg]:size-3.5"
+				class="h-7 w-auto max-w-60 gap-1 rounded-md border-0 bg-transparent px-2 text-body text-subtle hover:bg-muted data-[state=open]:bg-muted max-sm:max-w-28 dark:bg-transparent [&>svg]:size-3.5"
 			>
 				<span class="min-w-0 truncate">{task}</span>
 				{#snippet list()}
@@ -536,7 +528,9 @@
 					>
 						{#snippet row(t: (typeof tasks)[number])}
 							<span class="min-w-0 flex-1 truncate">{t.task}</span>
-							<span class="text-xs text-muted-foreground tabular-nums">{t.counts[keep] ?? ''}</span>
+							<span class="text-small text-muted-foreground tabular-nums"
+								>{t.counts[keep] ?? ''}</span
+							>
 						{/snippet}
 					</PickerList>
 				{/snippet}
@@ -546,18 +540,23 @@
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger>
 					{#snippet child({ props })}
-						<Button {...props} variant="quiet" size="bar" aria-label="Tint: {tint.label}">
-							<FlameIcon />
+						<Button
+							{...props}
+							variant="quiet"
+							size="bar"
+							aria-label="Tint: {tint.label}"
+							icon="flame"
+						>
 							<span class="max-sm:sr-only"
 								><span class="text-muted-foreground">Tint</span> {tint.label}</span
 							>
-							<ChevronDownIcon class="size-3.5" />
+							<Icon name="chevron-down" size="sm" />
 						</Button>
 					{/snippet}
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end" class="w-72">
 					<DropdownMenu.Group>
-						<DropdownMenu.Label>Tint an opened doc's tokens by</DropdownMenu.Label>
+						<DropdownMenu.GroupHeading>Tint an opened doc's tokens by</DropdownMenu.GroupHeading>
 						<DropdownMenu.RadioGroup value={heat} onValueChange={(v) => (heat = v as TokenHeat)}>
 							{#each heats as h (h.heat)}
 								<DropdownMenu.RadioItem value={h.heat} {@attach hint(h.hint)}
@@ -573,17 +572,19 @@
 					{#snippet child({ props })}
 						{@const order = ORDERS.find((o) => o.sort === sort) ?? ORDERS[0]}
 						<Button {...props} variant="quiet" size="bar" aria-label="Order: {order.label}">
-							{#if sort === 'margin'}<ArrowDownWideNarrowIcon />{:else}<ArrowDownUpIcon />{/if}
+							{#if sort === 'margin'}<ArrowDownWideNarrowIcon />{:else}<Icon
+									name="arrow-down-up"
+								/>{/if}
 							<span class="max-sm:sr-only"
 								><span class="text-muted-foreground">Order</span> {order.label}</span
 							>
-							<ChevronDownIcon class="size-3.5" />
+							<Icon name="chevron-down" size="sm" />
 						</Button>
 					{/snippet}
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end" class="w-60">
 					<DropdownMenu.Group>
-						<DropdownMenu.Label>Order the docs by</DropdownMenu.Label>
+						<DropdownMenu.GroupHeading>Order the docs by</DropdownMenu.GroupHeading>
 						<DropdownMenu.RadioGroup
 							value={sort}
 							onValueChange={(v) => setSort(v as 'margin' | 'doc')}
@@ -600,7 +601,7 @@
 		</div>
 	</div>
 	{#if summary && !title}
-		<p class="text-xs text-muted-foreground tabular-nums">{summary}</p>
+		<p class="text-small text-muted-foreground tabular-nums">{summary}</p>
 	{/if}
 
 	{#if other}
@@ -628,7 +629,7 @@
 		<div class={['relative overflow-x-auto', SCROLL_FADE, bleed && 'bleed']} {@attach scrollFade}>
 			<table
 				class={[
-					'w-full table-fixed border-t border-divider text-[13px]',
+					'w-full table-fixed border-t border-divider text-body',
 					bleed && '[&_tr>*:first-child]:pl-5'
 				]}
 				style:min-width="{tableWidth}px"
@@ -643,7 +644,7 @@
 					<!-- The empty cell each row ends with, kept narrow now the Question column fills. -->
 					<col style:width="0px" />
 				</colgroup>
-				<thead class="border-b text-xs text-muted-foreground">
+				<thead class="border-b text-small text-muted-foreground">
 					<tr>
 						{@render head('Doc', 'doc')}
 						{@render head('Question', null)}
@@ -687,13 +688,14 @@
 							>
 								<button
 									type="button"
-									class="flex max-w-full scroll-mb-20 items-center gap-1 font-mono text-[12px] outline-none"
+									class="flex max-w-full scroll-mb-20 items-center gap-1 font-mono text-small outline-none"
 									aria-label={row.id}
 									aria-expanded={shown}
 									data-item={row.id}
 									onclick={() => toggle(row.id)}
 								>
-									<ChevronRightIcon
+									<Icon
+										name="chevron-right"
 										class={['size-3.5 flex-none transition-transform', shown && 'rotate-90']}
 									/>
 									<!-- Cut in the middle: the tail that tells docs apart always shows. -->
@@ -719,16 +721,16 @@
 									<!-- Right or wrong by the icon's shape, then what the run picked. -->
 									<span class="flex items-start gap-2">
 										{#if answer.correct}
-											<CheckIcon class="mt-0.5 size-3.5 flex-none text-state-finished" />
+											<Icon name="check" size="sm" class="mt-0.5 flex-none text-state-finished" />
 										{:else}
-											<XIcon class="mt-0.5 size-3.5 flex-none text-destructive" />
+											<Icon name="x" size="sm" class="mt-0.5 flex-none text-destructive" />
 										{/if}
 										<span class="sr-only">{answer.correct ? 'right:' : 'wrong:'}</span>
 										<span class="line-clamp-2 min-w-0 flex-1">{answer.pick_text ?? '–'}</span>
 										{#if answer.margin != null}
 											<!-- A tint per sign, as strong as the margin is wide on this page. -->
 											<span
-												class="rounded px-1 font-mono text-[12px] tabular-nums"
+												class="rounded px-1 font-mono text-small tabular-nums"
 												style:background-color="color-mix(in srgb, var({answer.margin >= 0
 													? '--state-finished'
 													: '--destructive'}) {Math.round(
@@ -740,7 +742,7 @@
 								</td>
 							{/each}
 							{#if other}
-								<td class="px-3 py-1.5 text-right font-mono text-[12px] tabular-nums">
+								<td class="px-3 py-1.5 text-right font-mono text-small tabular-nums">
 									{m[0] != null && m[1] != null ? signedMargin(m[0] - m[1]) : '–'}
 								</td>
 							{/if}

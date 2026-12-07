@@ -3,7 +3,7 @@
 	let { connection }: { connection: 'connecting' | 'live' | 'offline' } = $props();
 </script>
 
-<span class="connection flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+<span class="connection flex items-center gap-1.5 text-small text-muted-foreground" role="status">
 	<span
 		class={[
 			'size-[7px] rounded-full',

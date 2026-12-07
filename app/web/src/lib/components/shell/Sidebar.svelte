@@ -1,25 +1,9 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import HouseIcon from '@lucide/svelte/icons/house';
-	import BoxIcon from '@lucide/svelte/icons/box';
-	import DatabaseIcon from '@lucide/svelte/icons/database';
-	import FolderIcon from '@lucide/svelte/icons/folder';
-	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
-	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import SearchIcon from '@lucide/svelte/icons/search';
-	import ActivityIcon from '@lucide/svelte/icons/activity';
-	import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
+	import { Button, Icon, Popover, hint, toast } from '@cerulean-works/ui';
 	import { evalsHref } from '#lib/leaderboard.ts';
-	import LogInIcon from '@lucide/svelte/icons/log-in';
 	import { untrack } from 'svelte';
-	import LayersIcon from '@lucide/svelte/icons/layers';
-	import XIcon from '@lucide/svelte/icons/x';
-	import { toast } from 'svelte-sonner';
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import PickerList from '#lib/components/PickerList.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -27,7 +11,6 @@
 	import ProjectDialog from '#lib/components/ProjectDialog.svelte';
 	import ProjectMenu from '#lib/components/ProjectMenu.svelte';
 	import GroupMenu from '#lib/components/groups/GroupMenu.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { datasetsHref } from '#lib/datasets.ts';
 	import {
 		GROUPS,
@@ -48,7 +31,7 @@
 	import { pinnedAt, pinnedFirst, setPinned } from '#lib/project-pins.svelte.ts';
 	import { storageHref } from '#lib/storage.ts';
 	import type { Access, OrgEntry, ProjectInfo } from '#lib/types.ts';
-	import { cn } from '#lib/utils.ts';
+	import { cn } from '@cerulean-works/ui';
 	import { entityHref, loginHref, projectHref } from '#lib/workspace/url.ts';
 	import OrgMark from './OrgMark.svelte';
 	import SettingsNav from './SettingsNav.svelte';
@@ -193,12 +176,12 @@
 	// Every row is 28px of 13px text, led by a 24px slot with its 16px icon centred, so icons and
 	// labels each start on one edge. Nested rows step in by one slot, under their parent's label.
 	const ITEM =
-		'flex h-7 items-center gap-2 rounded-md px-1 text-[13px] text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium [&_svg]:size-4 [&_svg]:flex-none [&_svg]:stroke-[1.75] [&_svg]:text-muted-foreground [&>svg]:mx-1';
+		'flex h-7 items-center gap-2 rounded-md px-1 text-body text-sidebar-foreground hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium [&_svg]:size-4 [&_svg]:flex-none [&_svg]:stroke-[1.75] [&_svg]:text-muted-foreground [&>svg]:mx-1';
 	// A group's color square (or Ungrouped's hollow one) in the same 24px slot.
 	const SQUARE = 'mx-[8px] size-2 flex-none rounded-[2px]';
 	// The muted count, or live mark, at a row's right end: 24px wide, where its menu shows on hover.
 	const END =
-		'grid h-6 min-w-6 flex-none place-items-center px-1 text-xs font-normal text-muted-foreground tabular-nums';
+		'grid h-6 min-w-6 flex-none place-items-center px-1 text-small font-normal text-muted-foreground tabular-nums';
 
 	let suggesting = $state(false);
 </script>
@@ -214,7 +197,7 @@
 				? 'page'
 				: undefined}
 		>
-			<ActivityIcon /> Runs
+			<Icon name="activity" /> Runs
 		</a>
 		{#if groupList}
 			<!-- Groups and its children, always expanded (D215). -->
@@ -224,7 +207,7 @@
 					href={groupsHref(org, project)}
 					aria-current={route === groupRoute ? 'page' : undefined}
 				>
-					<LayersIcon />
+					<Icon name="layers" />
 					<span class="flex-1">Groups</span>
 				</a>
 				{#if !outside}
@@ -236,9 +219,8 @@
 						aria-label="New group"
 						aria-current={route === `${groupRoute}/new` ? 'page' : undefined}
 						{@attach hint('New group')}
-					>
-						<PlusIcon />
-					</Button>
+						icon="plus"
+					/>
 				{/if}
 			</div>
 			<ul class="ml-6 grid grid-cols-1 gap-px">
@@ -300,8 +282,8 @@
 						<Popover.Root bind:open={suggesting}>
 							<Popover.Trigger
 								class={cn(ITEM, 'w-full text-muted-foreground aria-expanded:bg-sidebar-accent')}
+								icon="sparkles"
 							>
-								<SparklesIcon />
 								<span class="min-w-0 flex-1 truncate text-left">Suggested</span>
 								<span class={END}>{suggestions.length}</span>
 							</Popover.Trigger>
@@ -310,7 +292,7 @@
 									{#each suggestions as s (s.signature)}
 										<li class="group/suggestion relative">
 											<a
-												class="flex min-h-8 items-center gap-2 rounded-md px-2 py-1 pr-8 text-[13px] outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+												class="flex min-h-8 items-center gap-2 rounded-md px-2 py-1 pr-8 text-body hover:bg-muted"
 												href={suggestionHref(org, s)}
 												onclick={() => (suggesting = false)}
 												{@attach hint(
@@ -332,9 +314,8 @@
 												aria-label="Dismiss suggestion {s.name}"
 												{@attach hint('Dismiss')}
 												onclick={() => dismiss(org, s)}
-											>
-												<XIcon />
-											</Button>
+												icon="x"
+											/>
 										</li>
 									{/each}
 								</ul>
@@ -351,14 +332,14 @@
 				href={datasetsHref(scope)}
 				aria-current={route?.startsWith(`${projectRoute}/datasets`) ? 'page' : undefined}
 			>
-				<DatabaseIcon /> Datasets
+				<Icon name="database" /> Datasets
 			</a>
 			<a
 				class={ITEM}
 				href={modelsHref(scope)}
 				aria-current={route?.startsWith(`${projectRoute}/models`) ? 'page' : undefined}
 			>
-				<BoxIcon /> Models
+				<Icon name="box" /> Models
 			</a>
 		{/if}
 	</div>
@@ -368,12 +349,9 @@
 	<!-- 40px, level with the content's header row. The mark sits in the rows' icon slot and the
 	     name on their labels' edge. -->
 	<div class="flex h-10 flex-none items-center gap-1 px-2">
-		<a
-			href={resolve('/(app)')}
-			class="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-		>
+		<a href={resolve('/(app)')} class="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-1">
 			<LogoMark class="mx-1 size-4" />
-			<span class="text-[16px] font-semibold tracking-[-0.015em]">Flock</span>
+			<span class="text-large font-semibold tracking-[-0.015em]">Flock</span>
 		</a>
 		{#if oncollapse}
 			<Button
@@ -384,7 +362,7 @@
 				{@attach hint(drawer ? 'Close menu' : 'Hide sidebar  [')}
 				onclick={oncollapse}
 			>
-				{#if drawer}<XIcon />{:else}<SidebarToggleIcon open />{/if}
+				{#if drawer}<Icon name="x" />{:else}<SidebarToggleIcon open />{/if}
 			</Button>
 		{/if}
 	</div>
@@ -411,7 +389,7 @@
 						<OrgMark
 							name={orgName ?? org}
 							src={orgAvatar}
-							class="mx-1 size-4 rounded-[4px] text-[9px]"
+							class="mx-1 size-4 rounded-[4px] text-micro"
 						/>
 						<span class="min-w-0 flex-1 truncate">{orgName ?? org}</span>
 					</a>
@@ -423,7 +401,7 @@
 						aria-current={route === '/(app)' ? 'page' : undefined}
 						{@attach hint('Go to Home  G then H')}
 					>
-						<HouseIcon /> Home
+						<Icon name="house" /> Home
 					</a>
 					<a
 						class={ITEM}
@@ -431,7 +409,7 @@
 						aria-current={route === '/(app)/[entity]' ? 'page' : undefined}
 						{@attach hint('Go to Runs  G then R')}
 					>
-						<ActivityIcon /> Runs
+						<Icon name="activity" /> Runs
 					</a>
 					<a
 						class={ITEM}
@@ -439,7 +417,7 @@
 						aria-current={route?.startsWith('/(app)/evals/') ? 'page' : undefined}
 						{@attach hint('Go to Evals  G then E')}
 					>
-						<FlaskConicalIcon /> Evals
+						<Icon name="flask-conical" /> Evals
 					</a>
 					{#if s3}
 						<a
@@ -448,7 +426,7 @@
 							aria-current={route?.startsWith('/(app)/datasets/') ? 'page' : undefined}
 							{@attach hint('Go to Datasets  G then D')}
 						>
-							<DatabaseIcon /> Datasets
+							<Icon name="database" /> Datasets
 						</a>
 						<a
 							class={ITEM}
@@ -456,14 +434,14 @@
 							aria-current={route?.startsWith('/(app)/models/') ? 'page' : undefined}
 							{@attach hint('Go to Models  G then M')}
 						>
-							<BoxIcon /> Models
+							<Icon name="box" /> Models
 						</a>
 						<a
 							class={ITEM}
 							href={storageHref(org)}
 							aria-current={route?.startsWith('/(app)/storage/') ? 'page' : undefined}
 						>
-							<HardDriveIcon /> Storage
+							<Icon name="hard-drive" /> Storage
 						</a>
 					{/if}
 				{/if}
@@ -472,7 +450,7 @@
 			{#if org}
 				<!-- Its actions show while the section is hovered or focused, as Linear's do. -->
 				<div class="group/section mt-5 flex h-7 items-center gap-0.5 pr-0.5 pl-2">
-					<h2 class="flex-1 text-xs font-medium text-muted-foreground">
+					<h2 class="flex-1 text-small font-medium text-muted-foreground">
 						{outside ? 'Public projects' : 'Projects'}
 					</h2>
 					<Popover.Root
@@ -495,9 +473,8 @@
 									]}
 									aria-label="Search projects"
 									{@attach hint('Search projects')}
-								>
-									<SearchIcon />
-								</Button>
+									icon="search"
+								/>
 							{/snippet}
 						</Popover.Trigger>
 						<Popover.Content align="start" class="w-64 gap-0 p-0">
@@ -517,7 +494,7 @@
 								}}
 							>
 								{#snippet row(p: (typeof projects)[number])}
-									<FolderIcon class="size-4 flex-none text-muted-foreground" />
+									<Icon name="folder" class="flex-none text-muted-foreground" />
 									<span class="min-w-0 flex-1 truncate">{p.name}</span>
 								{/snippet}
 							</PickerList>
@@ -531,9 +508,8 @@
 							aria-label="New project"
 							{@attach hint('New project')}
 							onclick={() => (creating = true)}
-						>
-							<PlusIcon />
-						</Button>
+							icon="plus"
+						/>
 					{/if}
 				</div>
 				<!-- One column no wider than the sidebar, so a long name truncates instead of widening every row. -->
@@ -555,9 +531,11 @@
 									     nested under it. The pin button covers the icon while the row is hovered. -->
 									{#if pinned}<FolderPinIcon
 											class={cn(!outside && 'group-hover/project:invisible')}
-										/>{:else if here}<FolderOpenIcon
+										/>{:else if here}<Icon
+											name="folder-open"
 											class={cn(!outside && 'group-hover/project:invisible')}
-										/>{:else}<FolderIcon
+										/>{:else}<Icon
+											name="folder"
 											class={cn(!outside && 'group-hover/project:invisible')}
 										/>{/if}
 									<span class="min-w-0 flex-1 truncate">{p.name}</span>
@@ -582,7 +560,7 @@
 								{#if !outside}
 									<button
 										type="button"
-										class="absolute inset-y-0 left-1 my-auto grid size-6 place-items-center rounded-sm text-muted-foreground opacity-0 outline-none group-hover/project:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-4 [&_svg]:stroke-[1.75]"
+										class="absolute inset-y-0 left-1 my-auto grid size-6 place-items-center rounded-sm text-muted-foreground opacity-0 group-hover/project:opacity-100 hover:text-foreground focus-visible:opacity-100 [&_svg]:size-4 [&_svg]:stroke-[1.75]"
 										aria-label={pinned ? `Unpin ${p.name}` : `Pin ${p.name}`}
 										aria-pressed={pinned}
 										{@attach hint(pinned ? 'Unpin' : 'Pin to top')}
@@ -603,14 +581,14 @@
 							{#if here}{@render children(org, p.name)}{/if}
 						</li>
 					{:else}
-						<li class="px-2 py-1 text-[13px] text-muted-foreground">
+						<li class="px-2 py-1 text-body text-muted-foreground">
 							{outside ? 'No public projects' : 'No projects yet'}
 						</li>
 					{/each}
 				</ul>
 				{#if ordered.length > shown.length}
 					<button
-						class="mt-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+						class="mt-1 px-2 text-small text-muted-foreground hover:text-foreground"
 						onclick={() => (showAll = true)}
 					>
 						Show {ordered.length - shown.length} more
@@ -625,7 +603,7 @@
 							href={projectHref(org, project)}
 							aria-current={route === projectRoute ? 'page' : undefined}
 						>
-							<FolderOpenIcon />
+							<Icon name="folder-open" />
 							<span class="min-w-0 flex-1 truncate">{project}</span>
 						</a>
 						{@render children(org, project)}
@@ -640,8 +618,14 @@
 			<!-- The org and who is signed in. From outside the org, it names only the viewer's own. -->
 			<WorkspaceSwitcher org={outside ? null : org} {orgs} stay={!inOrg} />
 		{:else}
-			<Button variant="outline" class="w-full" href={loginHref(page.url)} data-sveltekit-reload>
-				<LogInIcon /> Sign in
+			<Button
+				variant="outline"
+				class="w-full"
+				href={loginHref(page.url)}
+				data-sveltekit-reload
+				icon="log-in"
+			>
+				Sign in
 			</Button>
 		{/if}
 	</div>

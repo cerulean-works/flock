@@ -1,12 +1,8 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { AlertDialog, Button, Checkbox, Label, hint } from '@cerulean-works/ui';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import BoxIcon from '@lucide/svelte/icons/box';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { datasetsHref } from '#lib/datasets.ts';
 	import { modelsHref } from '#lib/models.ts';
@@ -114,13 +110,13 @@
 				{#each items as item (`${item.kind}/${item.path}`)}
 					{@const Icon = item.kind === 'dataset' ? DatabaseIcon : BoxIcon}
 					<li
-						class="flex items-center gap-2.5 border-b border-divider px-3 py-2 text-[13.5px] last:border-0"
+						class="flex items-center gap-2.5 border-b border-divider px-3 py-2 text-body last:border-0"
 					>
 						<Icon class="size-3.5 flex-none text-faint" aria-label={item.kind} />
-						<span class="min-w-0 flex-1 truncate font-mono text-[12.5px]" {@attach hint(item.path)}
+						<span class="min-w-0 flex-1 truncate font-mono text-small" {@attach hint(item.path)}
 							>{item.path}</span
 						>
-						<span class="flex-none text-xs text-muted-foreground tabular-nums"
+						<span class="flex-none text-small text-muted-foreground tabular-nums"
 							>{bytes(item.bytes)}</span
 						>
 					</li>
@@ -138,7 +134,7 @@
 				{/if}
 			</AlertDialog.Description>
 			{#if storage && kept}
-				<p class="text-sm text-muted-foreground" role="status">
+				<p class="text-body text-muted-foreground" role="status">
 					{kept} ({bytes(storage.bytes)})
 					{storage.datasets + storage.models === 1 ? 'is' : 'are'} deleted with this project. Move anything
 					you want to keep to Workspace first, from its

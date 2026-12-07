@@ -1,11 +1,8 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Button, Input, Label, hint } from '@cerulean-works/ui';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import AuthShell from '#lib/components/AuthShell.svelte';
 	import FormError from '#lib/components/FormError.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { dateTime, relativeTime } from '#lib/utils.ts';
 	import type { PageProps } from './$types';
 
@@ -36,7 +33,7 @@
 >
 	{#if data.step === 'confirm'}
 		{@const request = data.request}
-		<dl class="mt-7 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 text-[13px]">
+		<dl class="mt-7 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 text-body">
 			<dt class="text-muted-foreground">Code</dt>
 			<dd class="font-mono">{request.user_code}</dd>
 			<dt class="text-muted-foreground">Machine</dt>
@@ -61,7 +58,7 @@
 			{/if}
 		</dl>
 
-		<p class="mt-6 rounded-lg bg-muted px-3 py-2 text-[13px] leading-relaxed text-muted-foreground">
+		<p class="mt-6 rounded-lg bg-muted px-3 py-2 text-body leading-relaxed text-muted-foreground">
 			Only authorize if you ran <code class="font-mono text-foreground">flock login</code> yourself and
 			your terminal shows the same code. This machine will act as you.
 		</p>
@@ -69,7 +66,14 @@
 		<form method="POST" class="mt-6 grid gap-3" use:enhance={submitting}>
 			<input type="hidden" name="code" value={request.user_code} />
 			<FormError error={form?.error ?? null} />
-			<Button type="submit" name="approve" value="true" class="h-9 w-full" disabled={pending}>
+			<Button
+				variant="primary"
+				type="submit"
+				name="approve"
+				value="true"
+				class="h-9 w-full"
+				disabled={pending}
+			>
 				Authorize
 			</Button>
 			<Button
@@ -86,7 +90,7 @@
 	{:else if data.step !== 'done'}
 		<form method="GET" class="mt-7 grid gap-3">
 			<div class="grid gap-1.5">
-				<Label for="code" class="text-[13px]"
+				<Label for="code" class="text-body"
 					>Code from <code class="font-mono">flock login</code></Label
 				>
 				<Input
@@ -102,7 +106,7 @@
 				/>
 			</div>
 			<FormError error={data.error ?? form?.error ?? null} />
-			<Button type="submit" class="mt-2 h-9 w-full">Continue</Button>
+			<Button variant="primary" type="submit" class="mt-2 h-9 w-full">Continue</Button>
 		</form>
 	{/if}
 </AuthShell>

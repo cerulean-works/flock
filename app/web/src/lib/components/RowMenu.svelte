@@ -5,9 +5,8 @@
 </script>
 
 <script lang="ts">
+	import { DropdownMenu, Icon } from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 
 	interface Props {
 		/** The row's name, for the button's label. */
@@ -21,9 +20,7 @@
 
 <!-- A list row's ⋯ menu (D133): shown on row hover, always on touch screens, and while open. -->
 <DropdownMenu.Root>
-	<DropdownMenu.Trigger class={ROW_MENU_TRIGGER} aria-label="Actions for {name}">
-		<EllipsisIcon class="size-4" />
-	</DropdownMenu.Trigger>
+	<DropdownMenu.Trigger class={ROW_MENU_TRIGGER} aria-label="Actions for {name}" icon="ellipsis" />
 	<DropdownMenu.Content align="end" class="w-48">
 		{@render children()}
 	</DropdownMenu.Content>

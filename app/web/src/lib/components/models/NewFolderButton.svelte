@@ -1,8 +1,6 @@
 <script lang="ts">
-	import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
+	import { Button, Icon, Input } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { modelCall, modelNameError, modelsApi } from '#lib/models.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import AnchoredForm from '../AnchoredForm.svelte';
@@ -50,8 +48,9 @@
 	size="bar"
 	bind:ref={button}
 	onclick={() => (open = !open)}
+	icon="folder-plus"
 >
-	<FolderPlusIcon /> <span class="max-sm:sr-only">New folder</span>
+	<span class="max-sm:sr-only">New folder</span>
 </Button>
 <AnchoredForm
 	bind:open

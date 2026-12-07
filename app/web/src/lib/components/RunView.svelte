@@ -11,11 +11,7 @@
 </script>
 
 <script lang="ts">
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import ClipboardCheckIcon from '@lucide/svelte/icons/clipboard-check';
-	import Columns2Icon from '@lucide/svelte/icons/columns-2';
-	import Rows2Icon from '@lucide/svelte/icons/rows-2';
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import { Button, Icon, Tabs, hint } from '@cerulean-works/ui';
 	import { untrack, type ComponentProps, type Snippet } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -25,13 +21,10 @@
 	import { leaderboardAction, runActions } from '#lib/workspace/run-actions.ts';
 	import { addToGroup, changeTags, deleteTag } from '#lib/workspace/run-edits.ts';
 	import type { ResolvedPathname } from '$app/types';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { clearRunPages, shareProjectView } from '#lib/data/cache.ts';
 	import { LiveConnection, type ProjectEvent } from '#lib/data/live.ts';
 	import { releasePageReads } from '#lib/data/page-reads.ts';
 	import { EvalsView } from '#lib/evals-view.svelte.ts';
-	import { hint } from '#lib/hint.svelte.ts';
 	import type { Crumb } from '#lib/storage.ts';
 	import { clampWidth, NAME_W, saveWidth, STACKED_COOKIE, TABLE_H, TABLE_W } from '#lib/widths.ts';
 	import {
@@ -640,7 +633,7 @@
 					>
 						<!-- The layout mark only while Visualize is open, where a second click flips it. -->
 						{#if view === 'visualize'}
-							{#if stacked}<Rows2Icon />{:else}<Columns2Icon />{/if}
+							{#if stacked}<Icon name="rows-2" />{:else}<Icon name="columns-2" />{/if}
 						{/if}
 						Visualize
 					</Tabs.Trigger>
@@ -672,9 +665,8 @@
 					aria-label="More controls"
 					aria-expanded={more}
 					onclick={() => (more = !more)}
-				>
-					<EllipsisIcon />
-				</Button>
+					icon="ellipsis"
+				/>
 				<div
 					bind:clientHeight={moreH}
 					class={[
@@ -693,9 +685,8 @@
 							aria-label="Add panel"
 							{@attach hint('Add panel')}
 							onclick={() => ws.newPanel()}
-						>
-							<PlusIcon />
-						</Button>
+							icon="plus"
+						/>
 					{/if}
 					<RunSearch />
 					<RunFilters bind:this={filterControl} />
@@ -713,9 +704,8 @@
 							)}
 							data-sveltekit-replacestate
 							{@attach hint('Evals: runs by suite, ranked')}
-						>
-							<ClipboardCheckIcon />
-						</Button>
+							icon="clipboard-check"
+						/>
 					{/if}
 					<ViewSettings
 						columns={!tableShown
@@ -904,7 +894,7 @@
 	<!-- How two chips join; a click switches this one: and joins them with or, or splits. -->
 	<button
 		type="button"
-		class="rounded px-1 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+		class="rounded px-1 text-small text-muted-foreground hover:bg-muted hover:text-foreground"
 		aria-label={word === 'and' ? 'and: match either instead' : 'or: match both instead'}
 		{@attach hint(word === 'and' ? 'Match either instead' : 'Match both instead')}
 		onclick={() => flipAfter(k)}

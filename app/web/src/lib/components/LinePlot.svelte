@@ -1,7 +1,6 @@
 <script lang="ts">
-	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
+	import { Icon, hint } from '@cerulean-works/ui';
 	import { curvesState, showPanelCurves, showZoom } from '#lib/data/page-reads.ts';
-	import { hint } from '#lib/hint.svelte.ts';
 	import {
 		computeDomain,
 		drawBase,
@@ -645,7 +644,7 @@
 <div
 	class={[
 		'plot relative h-full min-h-0 text-muted-foreground tabular-nums select-none',
-		surface === 'grid' ? 'text-[11px]' : 'text-[12.5px]'
+		surface === 'grid' ? 'text-micro' : 'text-small'
 	]}
 	style:--gutter="{gutter}px"
 	style:--below="{below}px"
@@ -696,13 +695,17 @@
 		{/if}
 		{#if !series.length}
 			<div
-				class="pointer-events-none absolute inset-0 grid place-items-center text-[13px] text-faint"
+				class="pointer-events-none absolute inset-0 grid place-items-center text-body text-faint"
 			>
 				{#if curves === 'loading'}
 					<span class="flex items-center gap-1.5" role="status">
 						<!-- Spun only on screen: dozens of panels can wait below the fold, and each
 						     spinning icon keeps the browser repainting for as long as the page is open. -->
-						{#if active && onScreen}<LoaderCircleIcon class="size-3.5 animate-spin" />{/if}
+						{#if active && onScreen}<Icon
+								name="loader-circle"
+								size="sm"
+								class="animate-spin"
+							/>{/if}
 						Loading…
 					</span>
 				{:else if curves === 'failed'}
@@ -728,7 +731,7 @@
 	<span
 		class={[
 			'absolute right-1.5 bottom-0 left-(--gutter) truncate text-right',
-			surface === 'grid' ? 'text-[10.5px] leading-[14px]' : 'text-[11.5px] leading-4',
+			surface === 'grid' ? 'text-micro leading-[14px]' : 'text-micro leading-4',
 			config.xLabel ? 'text-foreground/80' : 'text-faint'
 		]}
 		{@attach hint(xLabel)}>{xLabel}</span

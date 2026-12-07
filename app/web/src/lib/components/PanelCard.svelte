@@ -1,12 +1,7 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
-	import Maximize2Icon from '@lucide/svelte/icons/maximize-2';
-	import PinIcon from '@lucide/svelte/icons/pin';
-	import PinOffIcon from '@lucide/svelte/icons/pin-off';
+	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import type { ResolvedPathname } from '$app/types';
 	import { downloadCsv, downloadPng } from '#lib/chart/export.ts';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { getWorkspace, MAX_PLOT_H, MIN_PLOT_H } from '#lib/workspace/workspace.svelte.ts';
 	import LinePlot from './LinePlot.svelte';
@@ -109,7 +104,7 @@
 		<Card.Title class="flex min-w-0 items-center leading-7" {@attach hint(view.title)}>
 			<button
 				class={[
-					'-ml-1.5 grid h-6 w-4 flex-none cursor-[inherit] place-items-center rounded text-faint transition-opacity outline-none hover:text-muted-foreground focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50',
+					'rounded -ml-1.5 grid h-6 w-4 flex-none cursor-[inherit] place-items-center text-faint transition-opacity hover:text-muted-foreground focus-visible:opacity-100',
 					dragging ? 'opacity-100' : 'opacity-0 group-hover/card:opacity-100'
 				]}
 				data-grip
@@ -117,14 +112,19 @@
 				{@attach hint('Drag to move')}
 				onkeydown={gripKey}
 			>
-				<GripVerticalIcon class="size-3.5" />
+				<Icon name="grip-vertical" size="sm" />
 			</button>
 			<span class="min-w-0 truncate">
 				<span class="font-normal text-muted-foreground">{view.title.slice(0, view.prefix)}</span
 				>{view.title.slice(view.prefix)}
 			</span>
 			{#if pinned}
-				<PinIcon class="ml-1.5 size-3 flex-none text-muted-foreground" aria-label="Pinned" />
+				<Icon
+					name="pin"
+					size="xs"
+					class="ml-1.5 flex-none text-muted-foreground"
+					aria-label="Pinned"
+				/>
 			{/if}
 		</Card.Title>
 		<Card.Action
@@ -145,7 +145,7 @@
 				aria-label={pinned ? `Unpin ${view.title}` : `Pin ${view.title} to the front`}
 				aria-pressed={pinned}
 			>
-				{#if pinned}<PinOffIcon />{:else}<PinIcon />{/if}
+				{#if pinned}<Icon name="pin-off" />{:else}<Icon name="pin" />{/if}
 			</Button>
 			<Button
 				variant="ghost"
@@ -154,9 +154,8 @@
 				onclick={onfullscreen}
 				{@attach hint('Full screen')}
 				aria-label="{view.title} full screen"
-			>
-				<Maximize2Icon />
-			</Button>
+				icon="maximize-2"
+			/>
 			<PanelMenu
 				{panel}
 				onpng={() => downloadPng(plot?.snapshot() ?? null, view.title)}

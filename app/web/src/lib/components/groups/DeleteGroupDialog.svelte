@@ -1,9 +1,7 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
+	import { AlertDialog, Button, toast } from '@cerulean-works/ui';
 	import { goto, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { GROUPS, GroupsError, groupsApi, groupsCall, groupsHref } from '#lib/groups.ts';
 
 	/**

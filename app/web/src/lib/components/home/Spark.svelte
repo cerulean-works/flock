@@ -137,7 +137,7 @@
 	{/if}
 	{#if hovered}
 		<span
-			class="pointer-events-none absolute top-0 rounded bg-popover px-1.5 py-0.5 text-[11px] whitespace-nowrap tabular-nums shadow ring-1 ring-divider"
+			class="rounded shadow pointer-events-none absolute top-0 bg-popover px-1.5 py-0.5 text-micro whitespace-nowrap tabular-nums ring-1 ring-divider"
 			style:left="{(sx(hovered[0]) / W) * 100}%"
 			style:transform="translateX({sx(hovered[0]) > W / 2 ? '-105%' : '5%'})"
 		>

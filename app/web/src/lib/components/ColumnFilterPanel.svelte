@@ -1,9 +1,8 @@
 <script lang="ts">
-	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
+	import { Button, Icon } from '@cerulean-works/ui';
 	import { onDestroy } from 'svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import type { FilterValue } from './ColumnFilter.svelte';
 
 	interface Props {
@@ -104,15 +103,19 @@
 	}
 
 	const FIELD =
-		'h-7 w-full min-w-0 rounded-md bg-muted/60 px-2 text-[13px] text-foreground outline-none placeholder:text-faint focus-visible:ring-3 focus-visible:ring-ring/50';
+		'h-7 w-full min-w-0 rounded-md bg-muted/60 px-2 text-body text-foreground placeholder:text-faint';
 </script>
 
 <div class={['flex h-9 items-center justify-between pr-1.5', onback ? 'pl-1' : 'pl-3']}>
 	<span class="flex min-w-0 items-center gap-1">
 		{#if onback}
-			<Button variant="quiet" size="icon-bar" aria-label="Back to the columns" onclick={onback}>
-				<ArrowLeftIcon />
-			</Button>
+			<Button
+				variant="quiet"
+				size="icon-bar"
+				aria-label="Back to the columns"
+				onclick={onback}
+				icon="arrow-left"
+			/>
 		{/if}
 		<span class="truncate font-medium">Filter: {label}</span>
 	</span>
@@ -148,16 +151,16 @@
 						<Avatar
 							name={o.person.name}
 							src={o.person.avatar_url}
-							class="size-4 flex-none text-[8px]"
+							class="size-4 flex-none text-micro"
 						/>
 					{/if}
 					<span class="min-w-0 flex-1 truncate">{o.label}</span>
 					{#if o.count !== undefined}
-						<span class="text-xs text-muted-foreground tabular-nums">{o.count}</span>
+						<span class="text-small text-muted-foreground tabular-nums">{o.count}</span>
 					{/if}
 				</label>
 			{:else}
-				<p class="px-1.5 py-2 text-center text-xs text-muted-foreground">No values</p>
+				<p class="px-1.5 py-2 text-center text-small text-muted-foreground">No values</p>
 			{/each}
 		</div>
 	</div>
@@ -178,7 +181,7 @@
 	<!-- Dates stack: a date and time field needs the panel's width, or its picker icon covers it. -->
 	<div class={['grid gap-2 px-3 pb-3', !date && 'grid-cols-2']}>
 		{#each ['min', 'max'] as const as k, i (k)}
-			<label class="grid gap-1 text-xs text-muted-foreground">
+			<label class="grid gap-1 text-small text-muted-foreground">
 				{k === 'min' ? (date ? 'From' : 'At least') : date ? 'To' : 'At most'}
 				<!-- svelte-ignore a11y_autofocus -->
 				<input

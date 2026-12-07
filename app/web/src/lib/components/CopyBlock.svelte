@@ -36,7 +36,7 @@
 	<!-- eslint-disable svelte/no-at-html-tags -- highlight.js escapes the code it marks up -->
 	<pre
 		class={[
-			'py-3.5 pr-12 pl-4 font-mono text-[13px] leading-[1.65] [tab-size:4]',
+			'py-3.5 pr-12 pl-4 font-mono text-body leading-[1.65] [tab-size:4]',
 			wrap ? 'break-words whitespace-pre-wrap' : 'overflow-x-auto'
 		]}><code class={lang ? `hljs language-${lang}` : undefined}
 			>{#if html !== null}{@html html}{:else}{code}{/if}</code

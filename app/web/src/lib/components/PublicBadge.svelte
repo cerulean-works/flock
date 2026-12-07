@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import GlobeIcon from '@lucide/svelte/icons/globe';
+	import { Icon, hint } from '@cerulean-works/ui';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { cn } from '#lib/utils.js';
+	import { cn } from '@cerulean-works/ui';
 
 	interface Props {
 		/** What anyone with the link can see of it, for its hover text. */
@@ -20,5 +19,5 @@
 	class={cn('public-badge text-muted-foreground', className)}
 	{@attach hint(`Anyone with the link can see ${what}`)}
 >
-	<GlobeIcon /> Public
+	<Icon name="globe" /> Public
 </Badge>

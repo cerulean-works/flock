@@ -29,7 +29,7 @@
 	{#each items as { value, label, href, Icon } (value)}
 		<a
 			class={[
-				'inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] whitespace-nowrap',
+				'inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-body whitespace-nowrap',
 				value === current
 					? 'bg-muted font-medium text-foreground'
 					: 'text-muted-foreground hover:bg-muted hover:text-foreground'

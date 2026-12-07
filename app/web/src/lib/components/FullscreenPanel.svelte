@@ -1,17 +1,8 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Button, Dialog, Icon, Label, Separator, Switch, hint } from '@cerulean-works/ui';
 	import type { ResolvedPathname } from '$app/types';
 	import { downloadCsv, downloadPng } from '#lib/chart/export.ts';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Separator } from '#lib/components/ui/separator/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import LinePlot from './LinePlot.svelte';
 	import PanelLegend from './PanelLegend.svelte';
@@ -45,11 +36,11 @@
 	>
 		<header class="flex items-end gap-4 border-b border-divider px-7 pt-5 pb-4">
 			<div class="min-w-0 flex-1">
-				<Dialog.Description class="text-[13px]">
+				<Dialog.Description class="text-body">
 					Panel {position} of {section.panels.length} in {view.section}
 				</Dialog.Description>
 				<Dialog.Title
-					class="mt-0.5 truncate text-[34px] leading-[1.15] font-normal tracking-[-0.025em]"
+					class="mt-0.5 truncate text-display leading-[1.15] font-normal tracking-[-0.025em]"
 				>
 					{view.title}
 				</Dialog.Title>
@@ -66,8 +57,8 @@
 					/>
 					<Label for="fullscreen-log">Log scale</Label>
 				</div>
-				<Button variant="outline" onclick={() => ws.editPanel(panel)}>
-					<PencilIcon /> Edit panel
+				<Button variant="outline" onclick={() => ws.editPanel(panel)} icon="pencil">
+					Edit panel
 				</Button>
 				<PanelMenu
 					{panel}
@@ -85,9 +76,8 @@
 					aria-label="Previous panel"
 					{@attach hint('Previous panel (←)')}
 					data-sveltekit-replacestate
-				>
-					<ChevronLeftIcon />
-				</Button>
+					icon="chevron-left"
+				/>
 				<Button
 					variant="ghost"
 					size="icon-sm"
@@ -97,9 +87,8 @@
 					aria-label="Next panel"
 					{@attach hint('Next panel (→)')}
 					data-sveltekit-replacestate
-				>
-					<ChevronRightIcon />
-				</Button>
+					icon="chevron-right"
+				/>
 				<Button
 					variant="ghost"
 					size="icon-sm"
@@ -107,24 +96,23 @@
 					onclick={onclose}
 					aria-label="Close full screen"
 					{@attach hint('Close (Esc)')}
-				>
-					<XIcon />
-				</Button>
+					icon="x"
+				/>
 			</div>
 		</header>
 		<div class="flex min-h-0 flex-1">
 			<div class="flex min-w-0 flex-1 flex-col pt-6 pr-6 pb-3 pl-3">
-				<PanelLegend {view} metricsOnly class="mb-3 ml-16 text-[13px]" />
+				<PanelLegend {view} metricsOnly class="mb-3 ml-16 text-body" />
 				<div class="min-h-0 flex-1">
 					<LinePlot bind:this={plot} {panel} surface="fullscreen" active={true} />
 				</div>
-				<p class="mt-2.5 ml-16 text-xs text-faint">
+				<p class="mt-2.5 ml-16 text-small text-faint">
 					Drag to zoom, double-click to reset, or click a line to pin its run
 				</p>
 			</div>
 			<!-- As wide as a run's overview, its text on the same 16px inset as its heading. -->
 			<aside class="flex w-[22rem] flex-none flex-col border-l border-divider" aria-label="Runs">
-				<p class="px-4 pt-3.5 pb-2.5 text-[13px] text-muted-foreground">
+				<p class="px-4 pt-3.5 pb-2.5 text-body text-muted-foreground">
 					{ws.visible.length} of {ws.page.runs.length} runs plotted
 				</p>
 				<ul class="flex-1 overflow-y-auto px-2 pb-4">
@@ -132,7 +120,7 @@
 						{@const shown = !ws.hidden.has(run.id)}
 						<li
 							class={[
-								'flex h-[30px] items-center gap-2 rounded-md px-2 text-[13px]',
+								'flex h-[30px] items-center gap-2 rounded-md px-2 text-body',
 								ws.focus === row && 'bg-accent'
 							]}
 							onpointerenter={() => (ws.hover = row)}

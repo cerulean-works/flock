@@ -1,7 +1,6 @@
 <script lang="ts">
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Icon, hint } from '@cerulean-works/ui';
 	import { fade } from 'svelte/transition';
-	import { hint } from '#lib/hint.svelte.ts';
 	import CurveFace from '#lib/components/home/CurveFace.svelte';
 	import Tile from '#lib/components/home/Tile.svelte';
 	import { runCurves, type Curve } from '#lib/home/curves.ts';
@@ -93,12 +92,12 @@
 		{/if}
 		<button
 			type="button"
-			class="-mr-1 grid size-5 place-items-center rounded opacity-0 group-hover/tile:opacity-100 hover:bg-muted focus-visible:opacity-100"
+			class="rounded -mr-1 grid size-5 place-items-center opacity-0 group-hover/tile:opacity-100 hover:bg-muted focus-visible:opacity-100"
 			aria-label="Unpin"
 			{@attach hint('Unpin')}
 			onclick={() => pins.remove(pin)}
 		>
-			<XIcon class="size-3.5" />
+			<Icon name="x" size="sm" />
 		</button>
 	{/snippet}
 	{#if shown}
@@ -115,6 +114,6 @@
 			{/key}
 		</div>
 	{:else if missing}
-		<p class="text-[12px] text-muted-foreground">Not logged</p>
+		<p class="text-small text-muted-foreground">Not logged</p>
 	{/if}
 </Tile>

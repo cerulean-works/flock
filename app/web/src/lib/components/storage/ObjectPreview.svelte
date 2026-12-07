@@ -73,11 +73,11 @@
 
 <div class="min-w-0">
 	{#if !preview.kind}
-		<p class="bg-card px-4 py-6 text-center text-[13px] text-muted-foreground">
+		<p class="bg-card px-4 py-6 text-center text-body text-muted-foreground">
 			This file type can’t be previewed.
 		</p>
 	{:else if error}
-		<p class="bg-card px-4 py-6 text-[13px] text-destructive" role="alert">{error}</p>
+		<p class="bg-card px-4 py-6 text-body text-destructive" role="alert">{error}</p>
 	{:else if url && preview.kind === 'image'}
 		<!-- Always an <img>, SVG included: an image's scripts never run there. -->
 		<div class="grid place-items-center bg-card p-4">
@@ -94,14 +94,14 @@
 		<Markdown text={shown.body} class="pt-1" />
 	{:else if shown}
 		<pre
-			class="max-h-[70vh] w-fit max-w-[min(100%,60rem)] min-w-[min(100%,36rem)] overflow-auto bg-card px-4 py-3 font-mono text-[12.5px] leading-relaxed whitespace-pre"><code
+			class="max-h-[70vh] w-fit max-w-[min(100%,60rem)] min-w-[min(100%,36rem)] overflow-auto bg-card px-4 py-3 font-mono text-small leading-relaxed whitespace-pre"><code
 				>{shown.body}</code
 			></pre>
 	{:else}
 		<Skeleton shape="block" class="h-64" />
 	{/if}
 	{#if text !== null && truncated}
-		<p class="mt-2 text-[13px] text-muted-foreground">
+		<p class="mt-2 text-body text-muted-foreground">
 			Showing the first {bytes(PREVIEW_BYTES)} of {bytes(object.size)}.
 			<button class="text-link underline-offset-3 hover:underline" onclick={ondownload}>
 				Download the whole file

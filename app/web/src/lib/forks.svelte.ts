@@ -1,6 +1,6 @@
+import { toast } from '@cerulean-works/ui';
 /* eslint-disable svelte/prefer-svelte-reactivity -- the sets here are replaced, never changed in place */
 import { goto, invalidateAll } from '$app/navigation';
-import { toast } from 'svelte-sonner';
 import { datasetCall, datasetsApi, refHref } from './datasets.ts';
 import { jobText } from './forks.ts';
 import type { DatasetJob } from './types.ts';

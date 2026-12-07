@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { ClassValue } from 'svelte/elements';
-	import { cn } from '#lib/utils.ts';
+	import { cn } from '@cerulean-works/ui';
 
 	interface Props {
 		name: string;
@@ -30,7 +30,7 @@
      the antialiased edge as a dark hairline. -->
 <span
 	class={cn(
-		'grid size-7 flex-none place-items-center rounded-full text-[11px] font-medium text-white',
+		'grid size-7 flex-none place-items-center rounded-full text-micro font-medium text-white',
 		!shown && 'bg-deep dark:bg-selection',
 		className
 	)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, Input, Label, hint } from '@cerulean-works/ui';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
 	import AuthDivider from '#lib/components/AuthDivider.svelte';
@@ -7,10 +8,6 @@
 	import GoogleButton from '#lib/components/GoogleButton.svelte';
 	import LogoMark from '#lib/components/LogoMark.svelte';
 	import OrgMark from '#lib/components/shell/OrgMark.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { hint } from '#lib/hint.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form, params }: PageProps = $props();
@@ -42,7 +39,7 @@
 				<OrgMark
 					name={data.invite.org_display_name}
 					src={data.invite.org_avatar_url}
-					class="size-10 text-[20px]"
+					class="size-10 text-title"
 				/>
 			</span>
 		{:else}
@@ -58,23 +55,23 @@
 			<form method="POST" action="?/join" class="mt-7 grid gap-3" use:enhance={submitting}>
 				<input type="hidden" name="org" value={invite.org} />
 				<FormError error={form?.error ?? null} />
-				<Button type="submit" class="h-9 w-full" {pending}>
+				<Button variant="primary" type="submit" class="h-9 w-full" {pending}>
 					{`Join as ${as}`}
 				</Button>
 			</form>
 		{:else if data.user}
-			<p
-				class="mt-7 rounded-lg bg-muted px-3 py-2 text-[13px] leading-relaxed text-muted-foreground"
-			>
+			<p class="mt-7 rounded-lg bg-muted px-3 py-2 text-body leading-relaxed text-muted-foreground">
 				You’re signed in as <span class="text-foreground">{data.user.email}</span>. Sign out to
 				accept as {invite.email}.
 			</p>
 			<form method="POST" action="/logout?{new URLSearchParams({ next: here })}" class="mt-3">
-				<Button type="submit" class="h-9 w-full">Sign out and continue</Button>
+				<Button variant="primary" type="submit" class="h-9 w-full">Sign out and continue</Button>
 			</form>
 		{:else if invite.account_exists}
 			<div class="mt-7 grid gap-3">
-				<Button class="h-9 w-full" href={loginHref}>Sign in as {invite.email}</Button>
+				<Button variant="primary" class="h-9 w-full" href={loginHref}
+					>Sign in as {invite.email}</Button
+				>
 				{#if data.google}<GoogleButton invite={params.token} />{/if}
 			</div>
 		{:else}
@@ -93,11 +90,11 @@
 			>
 				<input type="hidden" name="org" value={invite.org} />
 				<div class="grid gap-1.5">
-					<Label for="email" class="text-[13px]">Email</Label>
+					<Label for="email" class="text-body">Email</Label>
 					<Input id="email" value={invite.email} class="h-9" readonly disabled />
 				</div>
 				<div class="grid gap-1.5">
-					<Label for="name" class="text-[13px]">Name</Label>
+					<Label for="name" class="text-body">Name</Label>
 					<Input
 						id="name"
 						name="name"
@@ -108,7 +105,7 @@
 					/>
 				</div>
 				<div class="grid gap-1.5">
-					<Label for="password" class="text-[13px]">Password</Label>
+					<Label for="password" class="text-body">Password</Label>
 					<Input
 						id="password"
 						name="password"
@@ -120,7 +117,9 @@
 					/>
 				</div>
 				<FormError error={form?.error ?? null} />
-				<Button type="submit" class="mt-2 h-9 w-full" {pending}>Create account and join</Button>
+				<Button variant="primary" type="submit" class="mt-2 h-9 w-full" {pending}
+					>Create account and join</Button
+				>
 			</form>
 		{/if}
 	{/if}

@@ -1,14 +1,10 @@
 <script lang="ts" generics="T extends string">
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import PanelRightIcon from '@lucide/svelte/icons/panel-right';
+	import { Button, Icon, Tabs, hint } from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';
-	import { hint } from '#lib/hint.svelte.ts';
 	import { layerOpen, typing } from '#lib/keys.svelte.ts';
 	import Page from '#lib/components/Page.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { pane } from '#lib/components/pane.svelte.ts';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import type { Crumb } from '#lib/storage.ts';
 
 	interface Props {
@@ -96,9 +92,8 @@
 			aria-pressed={pane.open}
 			{@attach hint(pane.open ? 'Hide properties  ]' : 'Show properties  ]')}
 			onclick={() => (pane.open = !pane.open)}
-		>
-			<PanelRightIcon />
-		</Button>
+			icon="panel-right"
+		/>
 	{/if}
 {/snippet}
 
@@ -200,7 +195,7 @@
 				<!-- On a phone the pane folds into one row above the content, so the content leads. -->
 				<button
 					type="button"
-					class="flex h-9 w-full items-center gap-2 px-5 text-left text-[13px] outline-none focus-visible:bg-muted md:hidden"
+					class="flex h-9 w-full items-center gap-2 px-5 text-left text-body outline-none focus-visible:bg-muted md:hidden"
 					aria-expanded={details}
 					aria-controls="detail-properties"
 					onclick={() => (details = !details)}
@@ -211,7 +206,8 @@
 							>{@render summary()}</span
 						>
 					{/if}
-					<ChevronDownIcon
+					<Icon
+						name="chevron-down"
 						class={[
 							'ml-auto size-4 flex-none text-muted-foreground transition-transform',
 							details && 'rotate-180'

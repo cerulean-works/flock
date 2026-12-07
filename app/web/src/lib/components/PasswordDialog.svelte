@@ -1,9 +1,6 @@
 <script lang="ts">
+	import { Button, Dialog, Input, Label } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { UserInfo } from '#lib/types.ts';
 	import FormError from './FormError.svelte';
@@ -72,7 +69,7 @@
 					minlength={8}
 					required
 				/>
-				<p class="text-xs text-muted-foreground">At least 8 characters.</p>
+				<p class="text-small text-muted-foreground">At least 8 characters.</p>
 			</div>
 			<div class="grid gap-2">
 				<Label for="confirm-password">Confirm new password</Label>
@@ -91,7 +88,7 @@
 						<Button {...props} variant="outline">Cancel</Button>
 					{/snippet}
 				</Dialog.Close>
-				<Button type="submit" pending={saving.pending}>
+				<Button variant="primary" type="submit" pending={saving.pending}>
 					{profile.has_password ? 'Change password' : 'Set password'}
 				</Button>
 			</Dialog.Footer>

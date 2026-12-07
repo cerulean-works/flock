@@ -23,9 +23,9 @@
 <div>
 	<div class="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
 		<div class="flex min-w-0 flex-1 items-baseline gap-3">
-			<h2 {id} class="min-w-0 truncate text-2xl tracking-[-0.01em]">{title}</h2>
+			<h2 {id} class="min-w-0 truncate text-title tracking-[-0.01em]">{title}</h2>
 			{#if meta}
-				<span class="flex-none text-[13px] text-muted-foreground tabular-nums">
+				<span class="flex-none text-body text-muted-foreground tabular-nums">
 					{@render meta()}
 				</span>
 			{/if}

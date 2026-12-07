@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import FileIcon from '@lucide/svelte/icons/file';
+	import { Icon, hint } from '@cerulean-works/ui';
 	import { onMount } from 'svelte';
 	import type { ResolvedPathname } from '$app/types';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -44,7 +43,7 @@
 	{#if id === 'name'}
 		<!-- The link covers the row. Plain text and images open; anything else downloads. -->
 		<a
-			class={[ROW_LINK, 'block truncate font-mono text-[12.5px]']}
+			class={[ROW_LINK, 'block truncate font-mono text-small']}
 			href={fileUrl(f.name)}
 			target="_blank"
 			rel="noopener"
@@ -60,7 +59,7 @@
 	{/if}
 {/snippet}
 
-{#snippet lead()}<FileIcon />{/snippet}
+{#snippet lead()}<Icon name="file" />{/snippet}
 
 <!-- The list tables' look, as a model's files: full-bleed rows under a sticky header. -->
 <div class="@container absolute inset-0 overflow-y-auto pb-16">

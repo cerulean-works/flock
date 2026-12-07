@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { hint } from '@cerulean-works/ui';
 	import { runPathHref, sortTags } from '#lib/models.ts';
 	import type { ModelInfo, ModelVersionDetail } from '#lib/types.ts';
 	import { bytes, dateTime } from '#lib/utils.ts';

@@ -1,9 +1,6 @@
 <script lang="ts">
+	import { AlertDialog, Button, Icon, toast } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import BoxIcon from '@lucide/svelte/icons/box';
-	import { toast } from 'svelte-sonner';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { TRASH_DAYS, modelApi, modelCall, modelRef } from '#lib/models.ts';
 	import { count } from '#lib/utils.ts';
 	import ConfirmField from '../ConfirmField.svelte';
@@ -85,11 +82,11 @@
 						: 'weren’t'} deleted."
 				/>
 			{:else}
-				<ul class="max-h-48 overflow-y-auto border-y border-divider py-1 text-[13px]">
+				<ul class="max-h-48 overflow-y-auto border-y border-divider py-1 text-body">
 					{#each names.slice(0, LISTED) as name (name)}
 						<li class="flex items-center gap-2 py-0.5">
-							<BoxIcon class="size-4 flex-none text-muted-foreground" />
-							<span class="truncate font-mono text-[12.5px]">{modelRef(scope, name)}</span>
+							<Icon name="box" class="flex-none text-muted-foreground" />
+							<span class="truncate font-mono text-small">{modelRef(scope, name)}</span>
 						</li>
 					{/each}
 					{#if names.length > LISTED}
@@ -107,7 +104,7 @@
 			{/if}
 			<AlertDialog.Footer>
 				{#if failures.length}
-					<Button type="button" onclick={() => (open = false)}>Close</Button>
+					<Button variant="primary" type="button" onclick={() => (open = false)}>Close</Button>
 				{:else}
 					<AlertDialog.Cancel disabled={pending}>Cancel</AlertDialog.Cancel>
 					<Button

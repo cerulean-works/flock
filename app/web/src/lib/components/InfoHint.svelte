@@ -1,5 +1,5 @@
 <script lang="ts">
-	import InfoIcon from '@lucide/svelte/icons/info';
+	import { Icon } from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';
 
 	/**
@@ -14,16 +14,16 @@
 <span class="group/hint relative inline-flex">
 	<button
 		type="button"
-		class="rounded-full text-faint outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+		class="rounded-full text-faint hover:text-foreground focus-visible:text-foreground"
 		aria-label={label}
 		aria-describedby={id}
 	>
-		<InfoIcon class="size-3.5" />
+		<Icon name="info" size="sm" />
 	</button>
 	<span
 		{id}
 		role="tooltip"
-		class="invisible absolute top-full left-1/2 z-50 mt-1.5 w-60 -translate-x-1/2 rounded-md border bg-popover px-2.5 py-2 text-xs leading-snug font-normal text-popover-foreground opacity-0 shadow-md transition-opacity group-focus-within/hint:visible group-focus-within/hint:opacity-100 group-hover/hint:visible group-hover/hint:opacity-100"
+		class="shadow-md invisible absolute top-full left-1/2 z-50 mt-1.5 w-60 -translate-x-1/2 rounded-md border bg-popover px-2.5 py-2 text-small leading-snug font-normal text-popover-foreground opacity-0 transition-opacity group-focus-within/hint:visible group-focus-within/hint:opacity-100 group-hover/hint:visible group-hover/hint:opacity-100"
 	>
 		{@render children()}
 	</span>

@@ -1,10 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
+	import { Button, Icon, Input, Label, Select, hint } from '@cerulean-works/ui';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { expiryChoices } from '#lib/s3.ts';
 	import type { S3KeyCreated } from '#lib/types.ts';
@@ -64,10 +59,10 @@
 		<SecretField label="Access key ID" value={created.access_key_id} copy />
 		<SecretField label="Secret access key" value={created.secret_access_key} copy />
 		<SecretField label="Endpoint" value={created.endpoint} />
-		<p class="text-[13px] text-muted-foreground">Copy the secret now. It won’t be shown again.</p>
+		<p class="text-body text-muted-foreground">Copy the secret now. It won’t be shown again.</p>
 		<div>
-			<Button variant="outline" onclick={() => (created = null)}>
-				<KeyRoundIcon /> Create another
+			<Button variant="outline" onclick={() => (created = null)} icon="key-round">
+				Create another
 			</Button>
 		</div>
 	</div>
@@ -87,10 +82,10 @@
 		onclosed={() => mutation.reset()}
 	>
 		{#snippet trigger(props)}
-			<Button {...props} variant="outline"><KeyRoundIcon /> Create S3 key</Button>
+			<Button {...props} variant="outline" icon="key-round">Create S3 key</Button>
 		{/snippet}
-		<div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-[13px]">
-			<Label for="s3-key-name" class="text-[13px] font-normal text-muted-foreground">Name</Label>
+		<div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-body">
+			<Label for="s3-key-name" class="text-body font-normal text-muted-foreground">Name</Label>
 			<Input
 				id="s3-key-name"
 				name="name"
@@ -99,7 +94,7 @@
 				autocomplete="off"
 				maxlength={128}
 			/>
-			<Label for="s3-key-org" class="text-[13px] font-normal text-muted-foreground">
+			<Label for="s3-key-org" class="text-body font-normal text-muted-foreground">
 				Organization
 			</Label>
 			<div>
@@ -115,7 +110,7 @@
 					</Select.Content>
 				</Select.Root>
 			</div>
-			<Label for="s3-key-expiry" class="text-[13px] font-normal text-muted-foreground">
+			<Label for="s3-key-expiry" class="text-body font-normal text-muted-foreground">
 				Expires after
 			</Label>
 			<div>
@@ -138,7 +133,7 @@
 					</Select.Content>
 				</Select.Root>
 			</div>
-			<Label for="s3-key-permissions" class="text-[13px] font-normal text-muted-foreground">
+			<Label for="s3-key-permissions" class="text-body font-normal text-muted-foreground">
 				Permissions
 			</Label>
 			<div>

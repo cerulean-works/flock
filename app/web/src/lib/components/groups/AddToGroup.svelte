@@ -1,12 +1,7 @@
 <script lang="ts">
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import PlusIcon from '@lucide/svelte/icons/plus';
+	import { Button, Checkbox, Icon, Popover, toast } from '@cerulean-works/ui';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
-	import { toast } from 'svelte-sonner';
 	import { invalidate } from '$app/navigation';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import {
 		GROUPS,
 		GroupsError,
@@ -85,14 +80,14 @@
 	<Popover.Trigger>
 		{#snippet child({ props })}
 			<Button {...props} variant="outline" size="xs" class="flex-none">
-				Add to group <ChevronDownIcon class="text-muted-foreground" />
+				Add to group <Icon name="chevron-down" class="text-muted-foreground" />
 			</Button>
 		{/snippet}
 	</Popover.Trigger>
 	<Popover.Content align="start" class="w-72 gap-1 p-1.5" aria-label="Add {run.name} to groups">
 		<div class="grid gap-0.5 px-2 pt-1.5 pb-1">
 			<span class="truncate font-medium">Add {run.name} to</span>
-			<span class="text-xs text-muted-foreground">Pick any number of groups.</span>
+			<span class="text-small text-muted-foreground">Pick any number of groups.</span>
 		</div>
 		{#if groups.length > 5}
 			<MenuSearch
@@ -114,10 +109,10 @@
 					<Checkbox {checked} onCheckedChange={(on) => toggle(g.id, on)} />
 					<span class="size-2 flex-none rounded-[2px]" style:background={g.color}></span>
 					<span class="min-w-0 flex-1 truncate">{g.name}</span>
-					<span class="text-xs text-muted-foreground tabular-nums">{g.run_count}</span>
+					<span class="text-small text-muted-foreground tabular-nums">{g.run_count}</span>
 				</label>
 			{:else}
-				<p class="px-2 py-1.5 text-xs text-muted-foreground">
+				<p class="px-2 py-1.5 text-small text-muted-foreground">
 					{groups.length ? 'No matching groups' : 'No groups yet'}
 				</p>
 			{/each}
@@ -126,13 +121,13 @@
 			class="flex h-8 items-center gap-2.5 rounded-md px-2 text-foreground hover:bg-muted [&_svg]:size-4 [&_svg]:text-muted-foreground"
 			href={newGroupHref(entity, project, { runs: [run.id] })}
 		>
-			<PlusIcon /> New group with this run…
+			<Icon name="plus" /> New group with this run…
 		</a>
 		<div class="mt-0.5 flex items-center gap-2 border-t border-divider px-1 pt-2 pb-1">
-			<span class="flex-1 text-xs leading-snug text-muted-foreground">
+			<span class="flex-1 text-small leading-snug text-muted-foreground">
 				Added by hand, so it stays even if it doesn’t match a group’s filters.
 			</span>
-			<Button size="sm" disabled={!chosen.length || pending} onclick={add}>
+			<Button variant="primary" size="sm" disabled={!chosen.length || pending} onclick={add}>
 				Add to {chosen.length || ''}
 			</Button>
 		</div>

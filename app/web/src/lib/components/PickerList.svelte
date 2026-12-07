@@ -1,6 +1,5 @@
 <script lang="ts" generics="T">
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
+	import { Icon } from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
 
@@ -102,7 +101,7 @@
 	{onkeydown}
 	{onback}
 />
-<div class={['overflow-y-auto p-1 text-[13px]', height]}>
+<div class={['overflow-y-auto p-1 text-body', height]}>
 	<div id="{uid}-list" role="listbox" aria-label={noun}>
 		{#each options as option, i (key(option))}
 			<!-- The keys are the search box's; a press keeps the focus there. -->
@@ -119,20 +118,20 @@
 				onclick={() => onpick(option)}
 			>
 				{#if current}
-					<CheckIcon class={['size-3.5 flex-none', !current(option) && 'invisible']} />
+					<Icon name="check" class={['size-3.5 flex-none', !current(option) && 'invisible']} />
 				{/if}
 				{@render row(option)}
 			</div>
 		{/each}
 	</div>
 	{#if error}
-		<p class="px-2 py-2 text-xs text-destructive" role="alert">{error}</p>
+		<p class="px-2 py-2 text-small text-destructive" role="alert">{error}</p>
 	{:else if loading}
-		<p class="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground">
-			<LoaderCircleIcon class="size-3.5 animate-spin" /> Loading…
+		<p class="flex items-center gap-2 px-2 py-2 text-small text-muted-foreground">
+			<Icon name="loader-circle" size="sm" class="animate-spin" /> Loading…
 		</p>
 	{:else if !options.length}
-		<p class="px-2 py-2 text-xs text-muted-foreground">
+		<p class="px-2 py-2 text-small text-muted-foreground">
 			{`No ${noun} ${query.trim() ? 'match' : 'here'}.`}
 		</p>
 	{/if}

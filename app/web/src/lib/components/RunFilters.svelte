@@ -1,18 +1,11 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import BracketsIcon from '@lucide/svelte/icons/brackets';
-	import ListFilterIcon from '@lucide/svelte/icons/list-filter';
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Button, Icon, Popover, Select, hint } from '@cerulean-works/ui';
 
 	import MenuSearch from './MenuSearch.svelte';
 	import { columnLabel } from '#lib/workspace/columns.ts';
 	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import type { ColumnDef, ColumnKind, RunQuery, RunState } from '#lib/types.ts';
 	import {
 		countConditions,
@@ -357,14 +350,14 @@
 				<li>
 					<button
 						type="button"
-						class="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] outline-none hover:bg-muted focus-visible:bg-muted"
+						class="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-body outline-none hover:bg-muted focus-visible:bg-muted"
 						onclick={() => pickField(f.key)}
 					>
 						<span class="min-w-0 flex-1 truncate">{f.name}</span>
 					</button>
 				</li>
 			{:else}
-				<li class="px-2 py-2 text-[13px] text-muted-foreground">No column matches</li>
+				<li class="px-2 py-2 text-body text-muted-foreground">No column matches</li>
 			{/each}
 		</ul>
 		<div class="flex items-center border-t border-divider p-1">
@@ -411,7 +404,11 @@
 		{isRoot ? 'where' : ''}
 	{:else if i === 1}
 		<Select.Root type="single" value={g.match} onValueChange={(v) => (g.match = v as FilterMatch)}>
-			<Select.Trigger size="sm" class="h-6 gap-1 px-1.5 text-xs" aria-label="Join conditions with">
+			<Select.Trigger
+				size="sm"
+				class="h-6 gap-1 px-1.5 text-small"
+				aria-label="Join conditions with"
+			>
 				{g.match === 'any' ? 'or' : 'and'}
 			</Select.Trigger>
 			<Select.Content>
@@ -438,7 +435,7 @@
 			onValueChange={(key) => setKey(d, key)}
 			placeholder="e.g., config.lr"
 			aria-label="Column"
-			class="font-mono text-[12.5px]"
+			class="font-mono text-small"
 			mono
 		/>
 		<Select.Root type="single" value={d.op} onValueChange={(v) => (d.op = v as FilterOp)}>
@@ -472,9 +469,8 @@
 			aria-label="Remove condition"
 			{@attach hint('Remove')}
 			onclick={() => remove(g, d.id, parent)}
-		>
-			<XIcon />
-		</Button>
+			icon="x"
+		/>
 	</div>
 {/snippet}
 
@@ -487,7 +483,7 @@
 				     condition (inside its border and padding). -->
 				<span
 					class={[
-						'flex h-8 items-center justify-end text-xs text-muted-foreground',
+						'flex h-8 items-center justify-end text-small text-muted-foreground',
 						isDraftGroup(d) && 'mt-[9px]'
 					]}
 				>
@@ -497,8 +493,8 @@
 					<div class="grid gap-2 rounded-lg border border-dashed bg-muted/40 p-2">
 						{@render items(d, g)}
 						<div class="flex items-center justify-between">
-							<Button variant="ghost" size="xs" onclick={() => addCondition(d)}>
-								<PlusIcon /> Add condition
+							<Button variant="ghost" size="xs" onclick={() => addCondition(d)} icon="plus">
+								Add condition
 							</Button>
 							<Button
 								variant="ghost"
@@ -529,11 +525,11 @@
 					class="relative"
 					aria-label={count ? `Filter runs, ${count} applied` : 'Filter runs'}
 					{@attach hint(count ? describeFilters(applied, kindOf, true, people) : 'Filter  F')}
+					icon="list-filter"
 				>
-					<ListFilterIcon />
 					{#if count}
 						<span
-							class="absolute -top-1 -right-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-primary px-1 text-[10px] leading-none font-medium text-primary-foreground tabular-nums"
+							class="absolute -top-1 -right-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-primary px-1 text-micro leading-none font-medium text-primary-foreground tabular-nums"
 							aria-hidden="true"
 						>
 							{count}
@@ -546,7 +542,7 @@
 			bind:ref={content}
 			align="end"
 			collisionPadding={16}
-			class={mode === 'pick' ? 'w-72 gap-0 p-0 text-[13px]' : 'w-[min(38rem,calc(100vw-2rem))] p-3'}
+			class={mode === 'pick' ? 'w-72 gap-0 p-0 text-body' : 'w-[min(38rem,calc(100vw-2rem))] p-3'}
 			onOpenAutoFocus={(e) => {
 				e.preventDefault();
 				if (mode === 'pick') {
@@ -568,16 +564,17 @@
 					{@render items(root, undefined)}
 					<FormError {error} />
 					<div class="flex items-center gap-1">
-						<Button variant="quiet" size="bar" onclick={() => addCondition(root)}>
-							<PlusIcon /> Add condition
+						<Button variant="quiet" size="bar" onclick={() => addCondition(root)} icon="plus">
+							Add condition
 						</Button>
 						<Button
 							variant="quiet"
 							size="bar"
 							{@attach hint('Conditions that hold together, or any one of them')}
 							onclick={addGroup}
+							icon="brackets"
 						>
-							<BracketsIcon /> Add group
+							Add group
 						</Button>
 						<span class="flex-1"></span>
 						{#if count}
@@ -592,7 +589,7 @@
 								Clear all
 							</Button>
 						{/if}
-						<Button type="submit" size="sm">Apply</Button>
+						<Button variant="primary" type="submit" size="sm">Apply</Button>
 					</div>
 				</form>
 			{/if}

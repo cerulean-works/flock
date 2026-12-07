@@ -1,13 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
-	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
+	import { Button, Icon, Input, Select, Switch, hint } from '@cerulean-works/ui';
 	import {
 		addedColumn,
 		cellMark,
@@ -113,9 +105,9 @@
 		</div>
 	{/if}
 	<div class="overflow-x-auto">
-		<table class="w-full border-collapse text-[13px]">
+		<table class="w-full border-collapse text-body">
 			<thead>
-				<tr class="border-b text-left text-xs text-muted-foreground">
+				<tr class="border-b text-left text-small text-muted-foreground">
 					<th class="min-w-56 px-2 py-2 font-medium">Column in the blend</th>
 					{#each sources as s, k (s)}
 						<th
@@ -137,7 +129,7 @@
 						<td class="px-2 py-2">
 							<div class="grid gap-1.5">
 								<Input
-									class="h-8 font-mono text-[12.5px]"
+									class="h-8 font-mono text-small"
 									value={column.name}
 									aria-label="Name of column {i + 1}"
 									{disabled}
@@ -152,7 +144,7 @@
 									>
 										<Select.Trigger
 											size="sm"
-											class="h-7 min-w-0 flex-1 font-mono text-xs"
+											class="h-7 min-w-0 flex-1 font-mono text-small"
 											aria-label="Type of {column.name}"
 										>
 											<span class="truncate">{column.type}</span>
@@ -160,12 +152,12 @@
 										<Select.Content>
 											{#each typeChoices(preview, column.type) as t (t)}
 												<Select.Item value={t} label={t}
-													><span class="font-mono text-xs">{t}</span></Select.Item
+													><span class="font-mono text-small">{t}</span></Select.Item
 												>
 											{/each}
 										</Select.Content>
 									</Select.Root>
-									<label class="flex items-center gap-1.5 text-xs text-muted-foreground">
+									<label class="flex items-center gap-1.5 text-small text-muted-foreground">
 										<Switch
 											checked={column.nullable}
 											onCheckedChange={(on) => update(i, { nullable: on })}
@@ -176,7 +168,9 @@
 									</label>
 								</div>
 								{#each own as p (p)}
-									<p class="text-xs text-destructive">{p.slice(column.name.length + 1).trim()}</p>
+									<p class="text-small text-destructive">
+										{p.slice(column.name.length + 1).trim()}
+									</p>
 								{/each}
 							</div>
 						</td>
@@ -195,7 +189,7 @@
 										<Select.Trigger
 											size="sm"
 											class={[
-												'h-8 w-full font-mono text-xs',
+												'h-8 w-full font-mono text-small',
 												bad && 'border-destructive text-destructive'
 											]}
 											aria-label="{column.name} from {s}"
@@ -206,8 +200,8 @@
 											{#each [...schemaOf(s)].sort((a, b) => Number(b.type === column.type) - Number(a.type === column.type)) as f (f.name)}
 												{@const ok = f.type === column.type || safeCast(f.type, column.type)}
 												<Select.Item value="col:{f.name}" label={f.name} disabled={!ok}>
-													<span class="font-mono text-xs">{f.name}</span>
-													<span class="ml-auto text-[11px] text-muted-foreground">
+													<span class="font-mono text-small">{f.name}</span>
+													<span class="ml-auto text-micro text-muted-foreground">
 														{f.type === column.type
 															? f.type
 															: ok
@@ -223,7 +217,7 @@
 									</Select.Root>
 									{#if from && 'value' in from}
 										<Input
-											class="h-7 font-mono text-xs"
+											class="h-7 font-mono text-small"
 											value={String(from.value)}
 											placeholder="Value for every row"
 											aria-label="Value of {column.name} for {s}"
@@ -235,7 +229,7 @@
 									{#if mark}
 										<span
 											class={[
-												'w-fit rounded px-1.5 text-[11px]',
+												'rounded w-fit px-1.5 text-micro',
 												mark === 'cast'
 													? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
 													: 'bg-muted text-muted-foreground'
@@ -251,22 +245,25 @@
 								size="icon-sm"
 								aria-label="Move {column.name} up"
 								disabled={disabled || i === 0}
-								onclick={() => move(i, -1)}><ArrowUpIcon /></Button
-							>
+								onclick={() => move(i, -1)}
+								icon="arrow-up"
+							/>
 							<Button
 								variant="ghost"
 								size="icon-sm"
 								aria-label="Move {column.name} down"
 								disabled={disabled || i === columns.length - 1}
-								onclick={() => move(i, 1)}><ArrowDownIcon /></Button
-							>
+								onclick={() => move(i, 1)}
+								icon="arrow-down"
+							/>
 							<Button
 								variant="ghost"
 								size="icon-sm"
 								aria-label="Remove {column.name}"
 								{disabled}
-								onclick={() => (columns = columns.filter((_, j) => j !== i))}><Trash2Icon /></Button
-							>
+								onclick={() => (columns = columns.filter((_, j) => j !== i))}
+								icon="trash"
+							/>
 						</td>
 					</tr>
 				{/each}
@@ -281,27 +278,29 @@
 			class="w-fit"
 			{disabled}
 			onclick={() => (columns = [...columns, sourceColumn(sources, names)])}
+			icon="plus"
 		>
-			<PlusIcon /> Add a column naming each row’s source
+			Add a column naming each row’s source
 		</Button>
 	{/if}
 
 	{#if unused.length}
 		<div>
-			<h4 class="text-xs font-medium text-muted-foreground">Not in the blend</h4>
+			<h4 class="text-small font-medium text-muted-foreground">Not in the blend</h4>
 			<ul class="mt-1 flex flex-wrap gap-1.5" aria-label="Source columns not in the blend">
 				{#each unused as u (`${u.source}:${u.name}`)}
 					<li>
 						<Button
 							variant="outline"
 							size="sm"
-							class="h-7 text-xs"
+							class="h-7 text-small"
 							{disabled}
 							{@attach hint(`Add ${u.name} from ${u.source}, null for the other sources`)}
 							onclick={() =>
 								(columns = [...columns, addedColumn(u.name, u.type, u.source, sources, names)])}
+							icon="plus"
 						>
-							<PlusIcon /> <span class="font-mono">{u.name}</span>
+							<span class="font-mono">{u.name}</span>
 							<span class="text-muted-foreground">{u.type} · {u.source}</span>
 						</Button>
 					</li>

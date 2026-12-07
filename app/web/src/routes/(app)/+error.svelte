@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button } from '@cerulean-works/ui';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -6,7 +7,6 @@
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { TABS, missingHeading, missingTrail } from '#lib/not-found.ts';
 	import { headerTrail } from '#lib/storage.ts';
-	import { Button } from '#lib/components/ui/button/index.js';
 
 	// A 404 says what kind of thing isn't there, one way ("No folder at this address").
 	const message = $derived.by(() => {
@@ -45,7 +45,7 @@
 		<EmptyState variant="onboarding" title="Storage isn’t set up on this server">
 			{#snippet lead()}
 				Datasets, Models and Storage keep their files in S3. Point Flock at a bucket store with
-				<code class="font-mono text-[13px]">FLOCK_S3_UPSTREAM_ENDPOINT</code> to use them.
+				<code class="font-mono text-body">FLOCK_S3_UPSTREAM_ENDPOINT</code> to use them.
 			{/snippet}
 		</EmptyState>
 	{:else}
@@ -58,14 +58,14 @@
 		<div class="px-5 pt-[12vh] pb-16">
 			<div class="mx-auto w-full max-w-[36rem] text-center">
 				<!-- The header's title is the page's heading. -->
-				<h2 class="text-[20px] leading-[1.2] font-medium tracking-[-0.01em] text-balance">
+				<h2 class="text-title leading-[1.2] font-medium tracking-[-0.01em] text-balance">
 					{message}
 				</h2>
-				<p class="mt-2 text-[14px] text-muted-foreground">
+				<p class="mt-2 text-body text-muted-foreground">
 					{#if page.status === 502}
-						Start Flock with <code class="font-mono text-[13px]">docker compose up -d --build</code>
-						in <code class="font-mono text-[13px]">app</code>, or set
-						<code class="font-mono text-[13px]">FLOCK_API_URL</code>.
+						Start Flock with <code class="font-mono text-body">docker compose up -d --build</code>
+						in <code class="font-mono text-body">app</code>, or set
+						<code class="font-mono text-body">FLOCK_API_URL</code>.
 					{:else if page.status === 404}
 						It may have moved, or it isn’t yours to see.
 					{:else}

@@ -1,8 +1,6 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
+	import { AlertDialog, Button, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { datasetCall, datasetsApi } from '#lib/datasets.ts';
 	import type { TrashEntry } from '#lib/types.ts';
 	import FormError from '../FormError.svelte';

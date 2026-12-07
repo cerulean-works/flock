@@ -20,10 +20,10 @@
 <Tile kind="number" title="Budget" bare {index}>
 	<a href={orgHref(budget.org, 'budget')} class="flex flex-1 flex-col">
 		{#if budget.budget && budget.remaining != null}
-			<p class="text-[28px] leading-none font-semibold tracking-[-0.02em] tabular-nums">
+			<p class="text-display leading-none font-semibold tracking-[-0.02em] tabular-nums">
 				{fmt(Math.abs(budget.remaining))}
 			</p>
-			<p class="mt-1.5 text-[12px] text-muted-foreground">
+			<p class="mt-1.5 text-small text-muted-foreground">
 				{over ? 'over' : 'left'} of {fmt(budget.budget)}
 			</p>
 			<div class="mt-auto h-1 overflow-hidden rounded-full bg-muted">
@@ -33,10 +33,10 @@
 				></div>
 			</div>
 		{:else}
-			<p class="text-[28px] leading-none font-semibold tracking-[-0.02em] tabular-nums">
+			<p class="text-display leading-none font-semibold tracking-[-0.02em] tabular-nums">
 				{fmt(budget.spent)}
 			</p>
-			<p class="mt-1.5 text-[12px] text-muted-foreground">spent this month</p>
+			<p class="mt-1.5 text-small text-muted-foreground">spent this month</p>
 		{/if}
 	</a>
 </Tile>

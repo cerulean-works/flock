@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Icon, hint } from '@cerulean-works/ui';
 	import { onMount } from 'svelte';
 	import Page from '#lib/components/Page.svelte';
 	import BudgetTile from '#lib/components/home/BudgetTile.svelte';
@@ -18,7 +18,6 @@
 	import { pins } from '#lib/home/pins.svelte.ts';
 	import { greeting } from '#lib/home/greeting.ts';
 	import { homeStatus } from '#lib/home/status.ts';
-	import { hint } from '#lib/hint.svelte.ts';
 	import { keyboard } from '#lib/keys.svelte.ts';
 	import { liveFirst, type HomeRun } from '#lib/home/runs.ts';
 	import { LIVE_STATES } from '#lib/types.ts';
@@ -174,7 +173,7 @@
 		<!-- A band the field's width, tucked 16px behind its top edge so the field's corners sit
 		     over it (Harry: not a tab off to one side): one fact, one action. -->
 		<div
-			class="status absolute inset-x-0 bottom-[calc(100%-16px)] z-0 flex min-w-0 items-center gap-2 rounded-t-2xl bg-muted pt-2 pr-4 pb-6 pl-5 text-[12px] text-muted-foreground"
+			class="status rounded-t-2xl absolute inset-x-0 bottom-[calc(100%-16px)] z-0 flex min-w-0 items-center gap-2 bg-muted pt-2 pr-4 pb-6 pl-5 text-small text-muted-foreground"
 		>
 			<span class="size-1.5 flex-none rounded-full {TONE[s.tone]}"></span>
 			<span class="min-w-0 truncate text-foreground/80">{s.text}</span>
@@ -185,12 +184,12 @@
 			>
 			<button
 				type="button"
-				class="ml-auto grid size-5 flex-none place-items-center rounded hover:bg-background/60"
+				class="rounded ml-auto grid size-5 flex-none place-items-center hover:bg-background/60"
 				aria-label="Dismiss"
 				{@attach hint('Dismiss')}
 				onclick={() => dismiss(s.id)}
 			>
-				<XIcon class="size-3" />
+				<Icon name="x" size="xs" />
 			</button>
 		</div>
 	{/if}
@@ -198,8 +197,8 @@
 
 {#if !data.org}
 	<Page width="home">
-		<div class="mx-auto mt-[12vh] max-w-160 text-[17px] leading-[1.45]">
-			<h1 class="mb-4 text-[40px] leading-tight tracking-[-0.02em]">No organization yet</h1>
+		<div class="mx-auto mt-[12vh] max-w-160 text-large leading-[1.45]">
+			<h1 class="mb-4 text-display leading-tight tracking-[-0.02em]">No organization yet</h1>
 			<p>Ask an admin to invite you.</p>
 		</div>
 	</Page>
@@ -218,7 +217,7 @@
 						]}
 					>
 						{#if welcome}
-							<h1 class="greet text-[28px] leading-tight font-medium tracking-[-0.02em]">
+							<h1 class="greet text-display leading-tight font-medium tracking-[-0.02em]">
 								{welcome}
 							</h1>
 						{/if}

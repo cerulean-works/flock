@@ -1,9 +1,9 @@
 <script lang="ts">
+	import { Button } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import FormError from '#lib/components/FormError.svelte';
 	import OrgMark from '#lib/components/shell/OrgMark.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { AVATAR_TYPES, avatarFileError } from '#lib/utils.ts';
 
@@ -35,9 +35,9 @@
 
 <div class="flex items-center gap-4">
 	{#if kind === 'user'}
-		<Avatar {name} {src} class="size-16 text-[22px]" />
+		<Avatar {name} {src} class="size-16 text-title" />
 	{:else}
-		<OrgMark {name} {src} class="size-16 text-[30px]" />
+		<OrgMark {name} {src} class="size-16 text-display" />
 	{/if}
 	<div class="grid min-w-0 gap-2">
 		<div class="flex flex-wrap gap-2">
@@ -74,7 +74,7 @@
 				</form>
 			{/if}
 		</div>
-		<p class="text-[13px] text-muted-foreground">PNG, JPEG, GIF or WebP, up to 1 MB.</p>
+		<p class="text-body text-muted-foreground">PNG, JPEG, GIF or WebP, up to 1 MB.</p>
 		<FormError error={uploading.error} />
 	</div>
 </div>

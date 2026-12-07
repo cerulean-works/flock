@@ -1,9 +1,6 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import CopyIcon from '@lucide/svelte/icons/copy';
+	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import type { ClassValue } from 'svelte/elements';
-	import { Button } from '#lib/components/ui/button/index.js';
 
 	interface Props {
 		/** What goes on the clipboard. */
@@ -37,5 +34,5 @@
 	{@attach hint(copied ? 'Copied' : label)}
 	onclick={copy}
 >
-	{#if copied}<CheckIcon />{:else}<CopyIcon />{/if}
+	{#if copied}<Icon name="check" />{:else}<Icon name="copy" />{/if}
 </Button>

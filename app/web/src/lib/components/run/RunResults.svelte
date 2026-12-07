@@ -1,7 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import BoxIcon from '@lucide/svelte/icons/box';
-	import LockIcon from '@lucide/svelte/icons/lock';
+	import { Icon, hint } from '@cerulean-works/ui';
 	import CopyButton from '#lib/components/CopyButton.svelte';
 	import DataTable, { type Column } from '#lib/components/DataTable.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -161,7 +159,7 @@
 			)}
 		>
 			{#if t.dataset.private}
-				<LockIcon class="mr-1 inline size-3.5" aria-label="Private dataset" />
+				<Icon name="lock" size="sm" class="mr-1 inline" aria-label="Private dataset" />
 			{/if}
 			{t.dataset.repo}{t.dataset.subset ? ` · ${t.dataset.subset}` : ''}
 		</span>
@@ -180,7 +178,7 @@
 			{RESULT_SCHEMAS.join(', ')}.
 		</EmptyState>
 	{:else}
-		<div class="grid grid-cols-[minmax(0,1fr)] pb-16 text-[13px]">
+		<div class="grid grid-cols-[minmax(0,1fr)] pb-16 text-body">
 			<p class="flex flex-wrap items-center gap-x-2 gap-y-1 px-5 pt-5 text-muted-foreground">
 				Scored
 				{#if scored}
@@ -193,7 +191,7 @@
 						)}
 						{@attach hint(`${scored.model}@${scored.number}`)}
 					>
-						<BoxIcon class="size-3.5" />{scored.project
+						<Icon name="box" size="sm" />{scored.project
 							? scored.model
 							: scored.name}@{scored.number}
 					</a>
@@ -202,7 +200,7 @@
 				{/if}
 				{#if p.model_digest}
 					<span aria-hidden="true">·</span>
-					<span class="font-mono text-[12px]" {@attach hint(p.model_digest)}
+					<span class="font-mono text-small" {@attach hint(p.model_digest)}
 						>{p.model_digest.slice(0, 12)}</span
 					>
 				{/if}
@@ -215,7 +213,7 @@
 
 			{#if results.suites.length}
 				<section aria-labelledby="results-suites">
-					<h2 id="results-suites" class="px-5 pt-6 pb-2 text-[15px] font-medium">Suites</h2>
+					<h2 id="results-suites" class="px-5 pt-6 pb-2 text-large font-medium">Suites</h2>
 					<DataTable
 						columns={suiteColumns}
 						rows={results.suites}
@@ -228,7 +226,7 @@
 			{/if}
 
 			<section aria-labelledby="results-tasks">
-				<h2 id="results-tasks" class="px-5 pt-6 pb-2 text-[15px] font-medium">Tasks</h2>
+				<h2 id="results-tasks" class="px-5 pt-6 pb-2 text-large font-medium">Tasks</h2>
 				<DataTable
 					columns={taskColumns}
 					rows={results.tasks}
@@ -243,7 +241,7 @@
 				<section class="px-5 pt-6" aria-labelledby="items-title">
 					<!-- Text came with schema 11: an older run's items can't be read, only scored again. -->
 					{#if results.schema_version < ITEMS_SCHEMA}
-						<h2 id="items-title" class="pb-2 text-[15px] font-medium">Items</h2>
+						<h2 id="items-title" class="pb-2 text-large font-medium">Items</h2>
 						<p class="text-muted-foreground">
 							This run’s predictions hold no text (results schema {results.schema_version}). Score
 							the model again with this flock to read its items.
@@ -271,7 +269,7 @@
 			<section class="pt-6" aria-labelledby="results-provenance">
 				<h2
 					id="results-provenance"
-					class="mb-2 flex items-center gap-1.5 px-5 text-[15px] font-medium"
+					class="mb-2 flex items-center gap-1.5 px-5 text-large font-medium"
 				>
 					Provenance
 					<InfoHint label="About this results file">
@@ -281,14 +279,14 @@
 				</h2>
 				<!-- The list tables' rows: to the page's edges, 36px, the label muted, the value in the
 				     shared formats so it reads as the pane's Config does. -->
-				<dl class="border-t border-divider text-[13px]">
+				<dl class="border-t border-divider text-body">
 					{#each provenance as [label, value] (label)}
 						{#if value != null}
 							<div
 								class="grid min-h-9 grid-cols-[8rem_minmax(0,1fr)] items-baseline gap-x-5 border-b border-divider px-5 py-2 hover:bg-muted sm:grid-cols-[15rem_minmax(0,1fr)]"
 							>
 								<dt class="text-muted-foreground">{label}</dt>
-								<dd class="min-w-0 font-mono text-[12px] break-words">{shown(label, value)}</dd>
+								<dd class="min-w-0 font-mono text-small break-words">{shown(label, value)}</dd>
 							</div>
 						{/if}
 					{/each}

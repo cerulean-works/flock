@@ -1,11 +1,5 @@
 <script lang="ts">
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import StarIcon from '@lucide/svelte/icons/star';
-	import StarOffIcon from '@lucide/svelte/icons/star-off';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import { Button, DropdownMenu, Icon } from '@cerulean-works/ui';
 	import { pinnedAt, setPinned } from '#lib/project-pins.svelte.ts';
 	import type { ProjectInfo } from '#lib/types.ts';
 	import DeleteProjectDialog from './DeleteProjectDialog.svelte';
@@ -35,21 +29,20 @@
 				size="icon-xs"
 				class={className}
 				aria-label="{project.name} actions"
-			>
-				<EllipsisIcon />
-			</Button>
+				icon="ellipsis"
+			/>
 		{/snippet}
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="end" class="w-44">
 		<DropdownMenu.Item onSelect={() => setPinned(entity, project.name, !pinned)}>
-			{#if pinned}<StarOffIcon /> Unpin{:else}<StarIcon /> Pin{/if}
+			{#if pinned}<Icon name="star-off" /> Unpin{:else}<Icon name="star" /> Pin{/if}
 		</DropdownMenu.Item>
-		<DropdownMenu.Item onSelect={() => (editing = true)}>
-			<PencilIcon /> Edit project…
+		<DropdownMenu.Item onSelect={() => (editing = true)} icon="pencil">
+			Edit project…
 		</DropdownMenu.Item>
 		<DropdownMenu.Separator />
-		<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)}>
-			<Trash2Icon /> Delete project…
+		<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
+			Delete project…
 		</DropdownMenu.Item>
 	</DropdownMenu.Content>
 </DropdownMenu.Root>

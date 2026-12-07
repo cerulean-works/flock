@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { hint } from '@cerulean-works/ui';
 	import { clampWidth, type Width } from '#lib/widths.ts';
 
 	interface Props {

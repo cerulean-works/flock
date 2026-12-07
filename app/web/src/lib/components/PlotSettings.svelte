@@ -1,12 +1,6 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
+	import { Button, Icon, Label, Popover, Select, Switch, hint } from '@cerulean-works/ui';
 	import InfoHint from '#lib/components/InfoHint.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { ROWS_MAX } from '#lib/workspace/layout.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import { NO_SMOOTHING, smooths } from '#lib/chart/series.ts';
@@ -88,9 +82,8 @@
 					size="icon-bar"
 					aria-label="Line plot settings"
 					{@attach hint('Line plot settings')}
-				>
-					<SlidersHorizontalIcon />
-				</Button>
+					icon="sliders-horizontal"
+				/>
 			{/snippet}
 		</Popover.Trigger>
 		<Popover.Content

@@ -1,11 +1,6 @@
 <script lang="ts">
-	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
-	import ArrowUpDownIcon from '@lucide/svelte/icons/arrow-up-down';
-	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import { hint } from '#lib/hint.svelte.ts';
+	import { DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { isInternalKey, metricLabel, type BestOrder } from '#lib/groups.ts';
 	import type { SortOrder } from '#lib/types.ts';
 
@@ -63,7 +58,7 @@
 				{...props}
 				type="button"
 				class={[
-					'relative grid h-5 flex-none place-items-center overflow-hidden rounded outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none data-[state=open]:bg-muted',
+					'rounded relative grid h-5 flex-none place-items-center overflow-hidden hover:bg-muted hover:text-foreground disabled:pointer-events-none data-[state=open]:bg-muted',
 					// Room only while it's wanted: on the header's hover or focus, open, or sorting,
 					// so a narrow column's name isn't cut for an icon nobody sees.
 					dir
@@ -79,28 +74,28 @@
 				}}
 			>
 				{#if dir === 'asc'}
-					<ArrowUpIcon class="size-3" />
+					<Icon name="arrow-up" size="xs" />
 				{:else if dir === 'desc'}
-					<ArrowDownIcon class="size-3" />
+					<Icon name="arrow-down" size="xs" />
 				{:else if sort}
-					<ArrowUpDownIcon class="size-3" />
+					<Icon name="arrow-up-down" size="xs" />
 				{:else}
-					<ChevronDownIcon class="size-3" />
+					<Icon name="chevron-down" size="xs" />
 				{/if}
 			</button>
 		{/snippet}
 	</DropdownMenu.Trigger>
-	<DropdownMenu.Content align="end" class="w-52 text-[13px] font-normal text-foreground">
+	<DropdownMenu.Content align="end" class="w-52 text-body font-normal text-foreground">
 		{#if sort}
 			<DropdownMenu.RadioGroup
 				value={dir ?? NONE}
 				onValueChange={(v) => v && sort.onsort(v as SortOrder)}
 			>
 				<DropdownMenu.RadioItem value="asc" closeOnSelect>
-					<ArrowUpIcon class="text-muted-foreground" /> Sort ascending
+					<Icon name="arrow-up" class="text-muted-foreground" /> Sort ascending
 				</DropdownMenu.RadioItem>
 				<DropdownMenu.RadioItem value="desc" closeOnSelect>
-					<ArrowDownIcon class="text-muted-foreground" /> Sort descending
+					<Icon name="arrow-down" class="text-muted-foreground" /> Sort descending
 				</DropdownMenu.RadioItem>
 			</DropdownMenu.RadioGroup>
 			{#if dir && sort.onclear}
@@ -137,7 +132,7 @@
 									<span class="truncate">{metricLabel(k)}</span>
 								</DropdownMenu.Item>
 							{:else}
-								<p class="px-2 py-1.5 text-xs text-muted-foreground">No matching columns</p>
+								<p class="px-2 py-1.5 text-small text-muted-foreground">No matching columns</p>
 							{/each}
 						</div>
 					</DropdownMenu.SubContent>

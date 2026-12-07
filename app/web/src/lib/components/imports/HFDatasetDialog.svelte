@@ -1,10 +1,6 @@
 <script lang="ts">
+	import { Button, Checkbox, Dialog, Input, Label } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { pathError } from '#lib/datasets.ts';
 	import {
 		HFError,
@@ -162,7 +158,7 @@
 				<div class="flex gap-2">
 					<Input
 						id="hf-dataset-repo"
-						class="font-mono text-[13px]"
+						class="font-mono text-body"
 						placeholder="e.g., HuggingFaceFW/fineweb-edu"
 						bind:value={repo}
 						disabled={pending || !!preview}
@@ -187,13 +183,13 @@
 						disabled={pending}
 						autocomplete="off"
 					/>
-					<p class="text-[12.5px] text-muted-foreground">
+					<p class="text-small text-muted-foreground">
 						Only for gated and private datasets. Flock doesn’t keep it.
 					</p>
 				</div>
 			{:else}
 				<fieldset class="grid gap-2">
-					<legend class="mb-2 text-sm font-medium"
+					<legend class="mb-2 text-body font-medium"
 						>{several ? 'Configs and splits' : 'Splits'}</legend
 					>
 					<div class="-mr-2 grid max-h-72 gap-2 overflow-y-auto overscroll-contain pr-2">
@@ -207,7 +203,7 @@
 										onCheckedChange={(on) => setConfig(config, on)}
 									/>
 									<Label for="hf-config-{config.name}" class="flex-1">{config.name}</Label>
-									<span class="text-[12.5px] text-muted-foreground tabular-nums">
+									<span class="text-small text-muted-foreground tabular-nums">
 										{config.size ? bytes(config.size) : ''}
 									</span>
 								</div>
@@ -223,7 +219,7 @@
 									<Label for="hf-split-{config.name}-{split.name}" class="flex-1 font-normal">
 										{split.name}
 									</Label>
-									<span class="text-[12.5px] text-muted-foreground tabular-nums">
+									<span class="text-small text-muted-foreground tabular-nums">
 										{split.size === null ? '' : bytes(split.size)}
 									</span>
 								</div>
@@ -235,7 +231,7 @@
 					<Label for="hf-dataset-dest">Folder</Label>
 					<Input
 						id="hf-dataset-dest"
-						class="font-mono text-[13px]"
+						class="font-mono text-body"
 						placeholder="e.g., web/fineweb-edu"
 						bind:value={dest}
 						disabled={pending}
@@ -244,7 +240,7 @@
 					/>
 				</div>
 				{#if tooLarge && !command}
-					<p class="text-[13px]">
+					<p class="text-body">
 						This is {bytes(size)}, more than the {bytes(preview.max_bytes)} this server imports. Run it
 						with flock instead.
 					</p>
@@ -256,7 +252,12 @@
 				<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
 					Cancel
 				</Button>
-				<Button type="submit" disabled={pending || (!!preview && (tooLarge || empty))} {pending}>
+				<Button
+					variant="primary"
+					type="submit"
+					disabled={pending || (!!preview && (tooLarge || empty))}
+					{pending}
+				>
 					{preview ? 'Import' : 'Continue'}
 				</Button>
 			</Dialog.Footer>

@@ -1,9 +1,5 @@
 <script lang="ts">
-	import FileIcon from '@lucide/svelte/icons/file';
-	import FolderIcon from '@lucide/svelte/icons/folder';
-	import { toast } from 'svelte-sonner';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import { AlertDialog, Button, Icon, toast } from '@cerulean-works/ui';
 	import { bucketCall, nameOf } from '#lib/storage.ts';
 	import { count } from '#lib/utils.ts';
 	import FormError from '../FormError.svelte';
@@ -66,17 +62,17 @@
 				There is no undo.
 			</AlertDialog.Description>
 		</AlertDialog.Header>
-		<ul class="max-h-48 overflow-y-auto border-y border-divider py-1 text-[13px]">
+		<ul class="max-h-48 overflow-y-auto border-y border-divider py-1 text-body">
 			{#each prefixes as prefix (prefix)}
 				<li class="flex items-center gap-2 py-0.5">
-					<FolderIcon class="size-4 flex-none text-muted-foreground" />
-					<span class="truncate font-mono text-[12.5px]">{prefix}</span>
+					<Icon name="folder" class="flex-none text-muted-foreground" />
+					<span class="truncate font-mono text-small">{prefix}</span>
 				</li>
 			{/each}
 			{#each keys as key (key)}
 				<li class="flex items-center gap-2 py-0.5">
-					<FileIcon class="size-4 flex-none text-muted-foreground" />
-					<span class="truncate font-mono text-[12.5px]">{key}</span>
+					<Icon name="file" class="flex-none text-muted-foreground" />
+					<span class="truncate font-mono text-small">{key}</span>
 				</li>
 			{/each}
 		</ul>

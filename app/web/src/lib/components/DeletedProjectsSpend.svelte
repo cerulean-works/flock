@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Button, hint } from '@cerulean-works/ui';
 	import ActivityIcon from '@lucide/svelte/icons/activity';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
 	import ClockIcon from '@lucide/svelte/icons/clock';
@@ -8,7 +8,6 @@
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { deletedProjectName, deletedTotals, monthSpan } from '#lib/budget.ts';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { DeletedProject } from '#lib/types.ts';
@@ -84,7 +83,7 @@
 		{/each}
 	</ul>
 {:else}
-	<p class="mt-4 border-y border-divider py-3 text-[13px] text-muted-foreground">
+	<p class="mt-4 border-y border-divider py-3 text-body text-muted-foreground">
 		No deleted project used GPU time.
 	</p>
 {/if}

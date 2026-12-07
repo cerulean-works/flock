@@ -82,7 +82,7 @@
 
 <!-- One column per group on the best-by metric's own axis: every run faint, the best (with its
      repeats' spread) solid. -->
-<div class="flex min-h-0 flex-1 flex-col text-[12.5px] text-muted-foreground tabular-nums">
+<div class="flex min-h-0 flex-1 flex-col text-small text-muted-foreground tabular-nums">
 	<div class="relative min-h-0 flex-1">
 		<div class="absolute top-1.5 bottom-0 left-0 w-10" aria-hidden="true">
 			{#each ticks.values.filter((t) => t >= domain[0] && t <= domain[1]) as t (t)}
@@ -135,7 +135,7 @@
 			</div>
 		</div>
 	</div>
-	<div class="mt-2.5 flex h-9 pr-1.5 pl-14 text-xs">
+	<div class="mt-2.5 flex h-9 pr-1.5 pl-14 text-small">
 		{#each dots as d, i (d.key)}
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div
@@ -160,7 +160,7 @@
 		{/each}
 	</div>
 	{#if off}
-		<p class="pt-1 pl-14 text-[11px] text-faint">
+		<p class="pt-1 pl-14 text-micro text-faint">
 			{count(off, 'run')} off the scale (past 1.5 interquartile ranges), drawn at its edge
 		</p>
 	{/if}

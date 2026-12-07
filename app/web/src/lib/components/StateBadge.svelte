@@ -32,7 +32,7 @@
      header's live count moves. -->
 <span
 	class={[
-		'inline-flex min-w-0 items-center gap-1.5 text-[13px] whitespace-nowrap',
+		'inline-flex min-w-0 items-center gap-1.5 text-body whitespace-nowrap',
 		quiet ? 'text-muted-foreground' : 'text-foreground'
 	]}
 	data-state={state}

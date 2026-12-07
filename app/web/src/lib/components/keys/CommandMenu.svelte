@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Icon } from '@cerulean-works/ui';
 	import ActivityIcon from '@lucide/svelte/icons/activity';
 	import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
 	import TrophyIcon from '@lucide/svelte/icons/trophy';
@@ -9,12 +10,10 @@
 	import BracesIcon from '@lucide/svelte/icons/braces';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
 	import ArrowLeftRightIcon from '@lucide/svelte/icons/arrow-left-right';
-	import CheckIcon from '@lucide/svelte/icons/check';
 	import Rows2Icon from '@lucide/svelte/icons/rows-2';
 	import GitCompareArrowsIcon from '@lucide/svelte/icons/git-compare-arrows';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import TagIcon from '@lucide/svelte/icons/tag';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import CircleDotIcon from '@lucide/svelte/icons/circle-dot';
 	import HashIcon from '@lucide/svelte/icons/hash';
 	import TimerIcon from '@lucide/svelte/icons/timer';
@@ -35,7 +34,6 @@
 	import ListChecksIcon from '@lucide/svelte/icons/list-checks';
 	import ListFilterIcon from '@lucide/svelte/icons/list-filter';
 	import ListTreeIcon from '@lucide/svelte/icons/list-tree';
-	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import MonitorIcon from '@lucide/svelte/icons/monitor';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
@@ -49,7 +47,6 @@
 	import { pinnedAt, pinnedFirst, setPinned } from '#lib/project-pins.svelte.ts';
 	import { searchScore } from '#lib/search.ts';
 	import { untrack, type Component, type Snippet } from 'svelte';
-	import SearchIcon from '@lucide/svelte/icons/search';
 	import HouseIcon from '@lucide/svelte/icons/house';
 	import PinIcon from '@lucide/svelte/icons/pin';
 	import StarIcon from '@lucide/svelte/icons/star';
@@ -1950,7 +1947,7 @@
 	};
 
 	const ITEM =
-		'flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-[13px] outline-none data-selected:bg-muted';
+		'flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-body outline-none data-selected:bg-muted';
 	// A level's rows sketched while it loads: in place from the start, shown after a moment.
 	const sketching = $derived(loading && !sections.length);
 	let sketchShown = $state(false);
@@ -2015,7 +2012,7 @@
 {#snippet chips()}
 	{#each stack as l, i (i)}
 		<span
-			class="max-w-40 flex-none truncate rounded bg-muted px-1.5 py-0.5 text-[12px] text-muted-foreground"
+			class="rounded max-w-40 flex-none truncate bg-muted px-1.5 py-0.5 text-small text-muted-foreground"
 			>{l.label} ›</span
 		>
 	{/each}
@@ -2042,7 +2039,7 @@
 	/>
 	<!-- Home's field shows the wait on its top edge instead. -->
 	{#if loading && !sketching && !inline}
-		<LoaderCircleIcon class="size-3.5 flex-none animate-spin text-muted-foreground" />
+		<Icon name="loader-circle" size="sm" class="flex-none animate-spin text-muted-foreground" />
 	{/if}
 {/snippet}
 
@@ -2078,7 +2075,7 @@
 								</div>
 							{/if}
 							{#if !loading}
-								<Command.Empty class="px-2 py-6 text-center text-[13px] text-muted-foreground">
+								<Command.Empty class="px-2 py-6 text-center text-body text-muted-foreground">
 									{failed
 										? 'Couldn’t load this'
 										: level
@@ -2089,7 +2086,7 @@
 							{#each sections as [name, entries] (name)}
 								<Command.Group value={name}>
 									<Command.GroupHeading
-										class="px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground"
+										class="px-2 pt-2 pb-1 text-small font-medium text-muted-foreground"
 									>
 										{name}
 									</Command.GroupHeading>
@@ -2115,10 +2112,14 @@
 																	: 'ring-foreground/25'
 															]}
 														>
-															{#if e.checked}<CheckIcon class="size-2.5" strokeWidth={3} />{/if}
+															{#if e.checked}<Icon
+																	name="check"
+																	class="size-2.5"
+																	strokeWidth={3}
+																/>{/if}
 														</span>
 													{:else if e.checked}
-														<CheckIcon class="size-3.5 text-foreground" />
+														<Icon name="check" size="sm" class="text-foreground" />
 													{:else if e.state}
 														<span class={['size-1.5 rounded-full', DOT[e.state] ?? 'bg-faint']}
 														></span>
@@ -2139,8 +2140,10 @@
 												<span class="flex min-w-0 flex-1 items-center gap-1">
 													<span class="min-w-0 truncate">{e.label}</span>
 													{#if e.level}
-														<ChevronRightIcon
-															class="size-3.5 flex-none text-faint"
+														<Icon
+															name="chevron-right"
+															size="sm"
+															class="flex-none text-faint"
 															aria-hidden="true"
 														/>
 													{/if}
@@ -2159,7 +2162,7 @@
 											</Command.Item>
 										{/each}
 										{#if more[name] > 0}
-											<div class="flex h-8 items-center pr-2 pl-[30px] text-[12px] text-faint">
+											<div class="flex h-8 items-center pr-2 pl-[30px] text-small text-faint">
 												{more[name].toLocaleString()} more · type to narrow
 											</div>
 										{/if}
@@ -2173,7 +2176,7 @@
 		</div>
 	</div>
 	<div
-		class="flex h-9 items-center gap-3 border-t border-divider px-3.5 text-[12px] text-muted-foreground"
+		class="flex h-9 items-center gap-3 border-t border-divider px-3.5 text-small text-muted-foreground"
 	>
 		<span class="flex min-w-0 flex-1 items-center gap-1.5">
 			{#if stack.length}
@@ -2216,7 +2219,7 @@
 				}}
 				role="presentation"
 				class={[
-					'absolute inset-x-0 top-0 z-10 overflow-hidden rounded-2xl bg-background ring-1 transition-[box-shadow,--tw-ring-color] duration-300 dark:bg-popover',
+					'rounded-2xl absolute inset-x-0 top-0 z-10 overflow-hidden bg-background ring-1 transition-[box-shadow,--tw-ring-color] duration-300 dark:bg-popover',
 					visible
 						? 'shadow-[0_12px_40px_-8px_rgb(0_0_0/0.18)] ring-foreground/15'
 						: 'shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_16px_-4px_rgb(0_0_0/0.08)] ring-foreground/12 focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-link)_12%,transparent),0_0_32px_-4px_color-mix(in_oklab,var(--color-link)_30%,transparent)] focus-within:ring-link/30'
@@ -2228,10 +2231,14 @@
 					><span class="beam"></span></span
 				>
 				<label class="flex h-15 min-w-0 cursor-text items-center gap-3 pr-4 pl-5">
-					<SearchIcon class="size-[18px] flex-none text-muted-foreground" aria-hidden="true" />
+					<Icon
+						name="search"
+						class="size-[18px] flex-none text-muted-foreground"
+						aria-hidden="true"
+					/>
 					{@render chips()}
 					{@render field(
-						'h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-faint'
+						'h-full min-w-0 flex-1 bg-transparent text-large outline-none placeholder:text-faint'
 					)}
 					<Keys keys="⌘ K" class="max-sm:hidden" />
 				</label>
@@ -2263,7 +2270,7 @@
 		<div class="flex h-11 min-w-0 items-center gap-1.5 border-b border-divider px-3.5">
 			{@render chips()}
 			{@render field(
-				'h-full min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-faint'
+				'h-full min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-faint'
 			)}
 		</div>
 		{@render list()}

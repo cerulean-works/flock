@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { cn } from '#lib/utils.js';
+	import { cn } from '@cerulean-works/ui';
 
 	/**
 	 * What's loading, sketched as faint bars in the shape it will take, so nothing jumps when it

@@ -1,8 +1,5 @@
 <script lang="ts">
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import { toast } from 'svelte-sonner';
+	import { Button, Icon, Label, Switch, toast } from '@cerulean-works/ui';
 	import { goto, invalidate, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -18,10 +15,7 @@
 	import HeaderMenu from '#lib/components/HeaderMenu.svelte';
 	import LiveDot from '#lib/components/groups/LiveDot.svelte';
 	import { GroupsLive } from '#lib/components/groups/live.svelte.ts';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { runPageUrl } from '#lib/data/cache.ts';
 	import type { ProjectEvent } from '#lib/data/live.ts';
 	import { decodeWorkspace } from '#lib/data/snapshot.ts';
@@ -444,14 +438,14 @@
 						href={runHref(entity, project, r.run)}
 						title={r.run_name ?? r.run}>{r.run_name ?? r.run}</a
 					>
-					<span class="truncate text-xs text-muted-foreground">ungrouped run</span>
+					<span class="truncate text-small text-muted-foreground">ungrouped run</span>
 				{:else if r.group != null}
 					<a
 						class="truncate font-medium text-foreground underline-offset-3 hover:text-link hover:underline"
 						href={groupHref(entity, project, r.group)}
 						title={r.name}>{r.name}</a
 					>
-					<span class="truncate text-xs text-muted-foreground">
+					<span class="truncate text-small text-muted-foreground">
 						{#if other}
 							best by {other}
 						{:else if !r.run}
@@ -600,8 +594,8 @@
 				{/snippet}
 				{#snippet actions()}
 					{#if !readonly}
-						<Button variant="outline" href={newGroupHref(entity, project)}>
-							<PlusIcon /> New group
+						<Button variant="outline" href={newGroupHref(entity, project)} icon="plus">
+							New group
 						</Button>
 					{/if}
 				{/snippet}
@@ -612,7 +606,7 @@
 			<div class="absolute inset-0 flex flex-col overflow-y-auto overscroll-contain">
 				<section
 					class={[
-						'max-h-[56%] min-h-24 flex-none overflow-auto overscroll-contain border-b border-divider text-[13px]',
+						'max-h-[56%] min-h-24 flex-none overflow-auto overscroll-contain border-b border-divider text-body',
 						SCROLL_FADE
 					]}
 					aria-label="Compare"
@@ -622,7 +616,7 @@
 						<!-- The band and the header stay on top; the names stay at the left. -->
 						<div class="sticky top-0 z-3 bg-background">
 							{#if keys.length || primary.length}
-								<div class="flex h-[26px] text-xs text-muted-foreground">
+								<div class="flex h-[26px] text-small text-muted-foreground">
 									<div
 										class="sticky left-0 z-2 bg-background shadow-[inset_-1px_0_0_var(--divider)]"
 										style:flex={NAME_FLEX}
@@ -670,7 +664,7 @@
 								</div>
 							{/if}
 							<div
-								class="flex h-10 w-full items-stretch border-b text-xs font-medium text-muted-foreground"
+								class="flex h-10 w-full items-stretch border-b text-small font-medium text-muted-foreground"
 							>
 								<div class={[NAME_CELL, 'bg-background']} style:flex={NAME_FLEX}>
 									<span>Group</span>
@@ -750,9 +744,9 @@
 							>
 								<span class="sticky left-5 flex items-center gap-2">
 									{#if ungroupedOpen}
-										<ChevronDownIcon class="size-3.5 text-muted-foreground" />
+										<Icon name="chevron-down" size="sm" class="text-muted-foreground" />
 									{:else}
-										<ChevronRightIcon class="size-3.5 text-muted-foreground" />
+										<Icon name="chevron-right" size="sm" class="text-muted-foreground" />
 									{/if}
 									<span class="font-medium">Ungrouped runs</span>
 									<span class="text-muted-foreground">
@@ -768,13 +762,13 @@
 									<div class="flex h-9 w-full items-center border-b border-divider">
 										<button
 											type="button"
-											class="sticky left-0 flex items-center gap-1 pl-[52px] text-xs text-link hover:underline"
+											class="sticky left-0 flex items-center gap-1 pl-[52px] text-small text-link hover:underline"
 											onclick={() => (showAll = !showAll)}
 										>
 											{#if showAll}
 												Show the best {UNGROUPED_SHOWN}
 											{:else}
-												<ChevronRightIcon class="size-3" />
+												<Icon name="chevron-right" size="xs" />
 												Show {cmp.ungrouped.length - UNGROUPED_SHOWN} more ungrouped runs
 											{/if}
 										</button>
@@ -787,7 +781,7 @@
 
 				{#if allOwn}
 					<!-- Charts compare groups on the page's column; none ranks by it. -->
-					<p class="px-5 py-6 text-[13px] text-muted-foreground">
+					<p class="px-5 py-6 text-body text-muted-foreground">
 						Each group ranks its runs by a column of its own, so none compare on
 						{metricLabel(cmp.best_key)}. Rank by one of theirs from the
 						{metricLabel(cmp.best_key)} column’s menu to chart them here.
@@ -800,17 +794,17 @@
 						{#if !summaryOnly}
 							<Card.Root class="min-h-[300px] min-w-0 flex-[3] rounded-lg px-1">
 								<Card.Header class="gap-0.5">
-									<Card.Title class="text-[13px]">
+									<Card.Title class="text-body">
 										{metricLabel(cmp.best_key)}
 										<span class="font-normal text-muted-foreground">· each group’s best run</span>
 									</Card.Title>
-									<Card.Description class="text-xs">
+									<Card.Description class="text-small">
 										{order === 'asc' ? 'Lower' : 'Higher'} is better
 									</Card.Description>
 								</Card.Header>
 								<Card.Content class="flex min-h-0 flex-1 flex-col">
 									{#if !lines.length}
-										<div class="grid flex-1 place-items-center text-[13px] text-faint">
+										<div class="grid flex-1 place-items-center text-body text-faint">
 											No group has a best run by {metricLabel(cmp.best_key)} yet
 										</div>
 									{:else if history}
@@ -822,7 +816,7 @@
 											onhover={(run) => (hovered = run)}
 										/>
 									{:else}
-										<div class="grid flex-1 place-items-center text-[13px] text-faint">
+										<div class="grid flex-1 place-items-center text-body text-faint">
 											{historyFailed ? 'Couldn’t read the runs’ histories' : 'Reading histories…'}
 										</div>
 									{/if}
@@ -836,11 +830,11 @@
 							]}
 						>
 							<Card.Header class="gap-0.5">
-								<Card.Title class="text-[13px]">
+								<Card.Title class="text-body">
 									{metricLabel(cmp.best_key)}
 									<span class="font-normal text-muted-foreground">· every run, by group</span>
 								</Card.Title>
-								<Card.Description class="text-xs">
+								<Card.Description class="text-small">
 									Faint: each run · solid: the best{spread ? ', ± std across repeats' : ''}
 								</Card.Description>
 							</Card.Header>
@@ -854,7 +848,7 @@
 										onhover={(run) => (hovered = run)}
 									/>
 								{:else}
-									<div class="grid flex-1 place-items-center text-[13px] text-faint">
+									<div class="grid flex-1 place-items-center text-body text-faint">
 										No group has a value yet
 									</div>
 								{/if}

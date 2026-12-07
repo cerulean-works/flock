@@ -4,14 +4,12 @@
 </script>
 
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Button, Icon, hint, toast } from '@cerulean-works/ui';
 	import ActivityIcon from '@lucide/svelte/icons/activity';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
-	import DownloadIcon from '@lucide/svelte/icons/download';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import FolderInputIcon from '@lucide/svelte/icons/folder-input';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
-	import { toast } from 'svelte-sonner';
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import FormError from '#lib/components/FormError.svelte';
@@ -19,7 +17,6 @@
 	import MetaRow from '#lib/components/MetaRow.svelte';
 	import WandbImportFields from '#lib/components/WandbImportFields.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { ImportState } from '#lib/types.ts';
 	import { count, dateTime, relativeTime } from '#lib/utils.ts';
@@ -106,7 +103,7 @@
 				{/if}
 			</span>
 			<span
-				class="ml-auto text-[13px] text-muted-foreground"
+				class="ml-auto text-body text-muted-foreground"
 				{@attach hint(dateTime(shown.started_at))}
 			>
 				{#if shown.finished_at}
@@ -154,13 +151,13 @@
 		</MetaRow>
 
 		{#if shown.error}
-			<p class="text-[13px] break-words text-destructive">
+			<p class="text-body break-words text-destructive">
 				{shown.state === 'failed' ? 'Stopped by an error.' : 'Last error.'}
 				{shown.error}
 			</p>
 		{/if}
 		{#if shown.state === 'interrupted'}
-			<p class="text-[13px] text-muted-foreground">
+			<p class="text-body text-muted-foreground">
 				Flock restarted during the import and doesn’t keep the API key. Resume it with the key and
 				the runs already copied are skipped.
 			</p>
@@ -175,8 +172,8 @@
 				</form>
 			{:else if !resuming}
 				<div>
-					<Button variant="outline" onclick={() => (resuming = true)}>
-						<DownloadIcon /> Resume import
+					<Button variant="outline" onclick={() => (resuming = true)} icon="download">
+						Resume import
 					</Button>
 				</div>
 			{/if}
@@ -187,8 +184,8 @@
 		Copy every project and run from a W&B team or user into {label}.
 	</p>
 	<div class="mt-4">
-		<Button variant="outline" onclick={() => (resuming = true)}>
-			<DownloadIcon /> Import from W&B
+		<Button variant="outline" onclick={() => (resuming = true)} icon="download">
+			Import from W&B
 		</Button>
 	</div>
 {/if}
@@ -202,10 +199,10 @@
 			url={job?.base_url ?? ''}
 			always
 		/>
-		<p class="text-[13px] text-muted-foreground">Runs already in {label} are skipped.</p>
+		<p class="text-body text-muted-foreground">Runs already in {label} are skipped.</p>
 		<FormError error={starting.error} />
 		<div class="flex gap-2">
-			<Button type="submit" pending={starting.pending}>
+			<Button variant="primary" type="submit" pending={starting.pending}>
 				{shown ? 'Resume import' : 'Start import'}
 			</Button>
 			<Button variant="outline" onclick={() => (resuming = false)}>Cancel</Button>

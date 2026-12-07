@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { cn } from '#lib/utils.js';
+	import { cn } from '@cerulean-works/ui';
 
 	interface Props {
 		/** The muted label at the left. */
@@ -20,13 +20,13 @@
      wraps under itself, never under the label. -->
 <dl
 	class={cn(
-		'flex py-1.5 text-[13px]',
+		'flex py-1.5 text-body',
 		stack ? 'flex-col gap-1.5' : 'min-h-8 items-baseline gap-3',
 		className
 	)}
 >
 	<dt class={['flex-none text-muted-foreground', !stack && 'w-24']}>{label}</dt>
-	<dd class={['min-w-0 flex-1 break-words tabular-nums', mono && 'font-mono text-[12px]']}>
+	<dd class={['min-w-0 flex-1 break-words tabular-nums', mono && 'font-mono text-small']}>
 		{@render children()}
 	</dd>
 </dl>
