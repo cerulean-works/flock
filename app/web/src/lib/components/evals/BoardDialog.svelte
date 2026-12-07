@@ -20,9 +20,10 @@
 	let { open = $bindable(), org, board, edit = false }: Props = $props();
 
 	const current = $derived(edit ? board.board : null);
-	let name = $derived(current?.name ?? '');
-	let suite = $derived(current?.suite ?? '');
-	let key = $derived(current?.key ?? '');
+	// Read again each time it opens: a form left or saved doesn't keep what was typed.
+	let name = $derived.by(() => (void open, current?.name ?? ''));
+	let suite = $derived.by(() => (void open, current?.suite ?? ''));
+	let key = $derived.by(() => (void open, current?.key ?? ''));
 	let pending = $state(false);
 	let failed = $state<string | null>(null);
 

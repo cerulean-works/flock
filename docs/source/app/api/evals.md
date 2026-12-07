@@ -19,7 +19,7 @@ Ranks follow the project page's [Evals preset](../explore-runs#evals-preset): co
 | `boards` | The organization's named boards, by name. |
 | `columns` | The headline columns in order, or the top suites when none are set, held-out suites left out. C-Eval (`ceval`) is left out too, and so is a part of a tier, such as `report:zh:mathematics`: the headline can still name them. On a named board, its suite's columns, the key column first. Each has `key`, `scale` (`accuracy`, `bpb`, `bits_per_byte`, ...; `null` when unknown), `hash` (the hash its ranks are under), `children` (the member suites it opens to) and `heldout` (whether it is a held-out suite or a held-out task's metric). |
 | `suites` | Every scored suite by name, with `scale`, `hash`, `children` and `heldout`, so a column can open. |
-| `headline` | The headline columns as set, or `null`. |
+| `headline` | The headline columns as set, or `null`; always `null` on a named board, whose columns are its suite's. |
 | `mean_over` | The columns the mean rank counts: the shown columns that eval runs are ranked in, or with no eval run pinned, those the training runs are ranked in. A held-out column never counts, and neither does C-Eval, which is shown for reference only. |
 | `settings` | The instrument the eval rows are ranked under: `dtype`, `attention`, `sdpa_backend` and `batch_tokens`. |
 | `rows` | One row per model, best mean rank first; on a named board, best in its key column first. |

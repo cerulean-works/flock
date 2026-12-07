@@ -488,12 +488,19 @@ def leaderboard(
         # The board's suite when a run scored it, else what its runs list under it: a suite with
         # no score of its own (``decide``, ``report``, ``paloma``) opens to its members in turn.
         # Its key column comes first.
-        listed = next((row.members for row in rows if board.suite in row.members), {})
+        # Every row's lists count, each member once: a run of an older tier lists fewer.
+        listed: dict[str, list[str]] = {}
+        for row in rows:
+            for name, members in row.members.items():
+                known = listed.setdefault(name, [])
+                known.extend(member for member in members if member not in known)
+        # A board on a held-out or reference suite asked for it: its columns show, uncounted.
+        hidden = set() if board.suite in uncounted else uncounted
         tier: list[str] = []
         todo, opened = [board.suite], set()
         while todo:
             name = todo.pop(0)
-            if name in suites and name not in uncounted and name not in tier:
+            if name in suites and name not in hidden and name not in tier:
                 tier.append(name)
             elif name not in suites and name not in opened:
                 opened.add(name)
@@ -635,16 +642,6 @@ def leaderboard(
     }
 
 
-# The live runs of org $1 whose config names boards (D279), oldest first, with what it names.
-_DECLARED = """
-    SELECT v.run_pk, v.obj::text
-    FROM run_values v JOIN runs r ON r.pk = v.run_pk JOIN projects pr ON pr.pk = r.project_pk
-    WHERE pr.org_pk = $1 AND v.key = 'config.leaderboards' AND v.obj IS NOT NULL
-        AND r.deleted_at IS NULL AND pr.deleted_at IS NULL
-    ORDER BY r.created_at, r.pk
-"""
-
-
 class Leaderboard:
     """An org's leaderboard (035) and its named boards (041): the pinned runs and headline
     columns in ``leaderboard_pins`` and ``orgs.leaderboard_columns``, the boards and the runs
@@ -777,7 +774,15 @@ class Leaderboard:
         made = {each.name for each in await self.boards(org)}
         declared: dict[int, list[str]] = {}
         joined = []
-        for pk, obj in await store.db.fetch(_DECLARED, org.pk):
+        # The live runs whose config names boards (D279), oldest first, with what each names.
+        named = await store.db.fetch(
+            "SELECT v.run_pk, v.obj::text FROM run_values v JOIN runs r ON r.pk = v.run_pk "
+            "JOIN projects pr ON pr.pk = r.project_pk WHERE pr.org_pk = $1 "
+            "AND v.key = 'config.leaderboards' AND v.obj IS NOT NULL "
+            "AND r.deleted_at IS NULL AND pr.deleted_at IS NULL ORDER BY r.created_at, r.pk",
+            org.pk,
+        )
+        for pk, obj in named:
             found = loads_lenient(obj)
             names = (
                 [name for name in found if isinstance(name, str)] if isinstance(found, list) else []
@@ -813,6 +818,10 @@ class Leaderboard:
             }
             if "task_hashes" in settings:
                 entry = eval_scored(run, settings, loads_lenient(summary) if summary else {})
+                # The pin route refuses a run with no score; one that only names a board is
+                # left out, since no one could remove its empty row.
+                if not entry.scores and pk not in by_hand:
+                    continue
             else:
                 steps = await self.steps(run)
                 at = step if step is not None and step in steps else None

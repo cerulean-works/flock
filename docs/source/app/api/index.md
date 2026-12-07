@@ -85,7 +85,7 @@ All paths are relative to `/api/v1`. In paths, `{entity}` is an organization's I
 | `GET .../groups/compare` | Each group's best against a reference run. | [Projects](projects#groups-compare) |
 | `GET .../groups/suggestions`, `POST .../groups/suggestions/dismiss` | Suggested groups. | [Projects](projects#groups-suggestions) |
 | `POST .../groups/assist` | One turn of the group assistant. | [Projects](projects#group-assistant) |
-| `GET /orgs/{org}/leaderboard` | The organization's leaderboard of pinned runs. | [Evals](evals#leaderboard) |
+| `GET /orgs/{org}/leaderboard` | The organization's leaderboard of pinned runs and runs that name a board, or with `?board=` a named board. | [Evals](evals#leaderboard) |
 | `PUT /orgs/{org}/leaderboard/runs/{project}/{run}`, `DELETE ...` | Pin a run to it, or unpin it. | [Evals](evals#pins) |
 | `GET /orgs/{org}/leaderboard/suites`, `PUT ...` | Its headline columns. | [Evals](evals#headline) |
 | `PUT /orgs/{org}/leaderboard/boards/{name}`, `DELETE ...` | A named board that runs join by their config. | [Evals](evals#boards) |

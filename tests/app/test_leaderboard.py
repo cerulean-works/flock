@@ -415,6 +415,14 @@ def test_a_board_shows_its_suites_columns_ordered_by_its_key_column() -> None:
     assert [column["key"] for column in task["columns"]] == ["t1/acc_raw", "a"]
     assert [row["run"] for row in task["rows"]] == ["z", "x", "y"]
 
+    # A board on a reference suite shows it, uncounted; a later row's longer list of the tier
+    # adds its columns.
+    assert leaderboard(entries, None, Board(4, "ref", "ceval", "ceval"))["mean_over"] == []
+    longer = dict(TIER_MEMBERS) | {"decide": ["decide:x", "a"]}
+    late = scored("w", suite_scores(0.1, 9.0), members=longer, created_at=9.0)
+    wide = leaderboard([*entries, late], None, Board(1, "proxy", "decide", "decide:x"))
+    assert [column["key"] for column in wide["columns"]] == ["decide:x", "b", "a"]
+
     # A key column nobody scored is listed empty, and the rows keep their names' order.
     empty = leaderboard(entries, None, Board(3, "new", "report", "report:en"))
     assert [(c["key"], c["scale"]) for c in empty["columns"]] == [("report:en", None)]
@@ -714,6 +722,9 @@ def test_a_named_board_holds_the_runs_that_name_it_and_those_added_to_it(
     log_training_run(api, "train", "plain", {"leaderboards": "proxy"})
     log_training_run(api, "train", "typo", {"leaderboards": ["prxy"]})
     api.create_run("train", "noeval", config={"leaderboards": ["proxy"]})
+    # An eval run that names the board and logged no score.
+    api.create_run("bank", "empty", config={"task_hashes": {"t1": "h1"}, "leaderboards": ["proxy"]})
+    api.stream("bank", "empty", summary={}, complete=0)
     member = flock.add_user("m@x.io").api
 
     made = member.request("PUT", f"{ORG}/leaderboard/boards/proxy", body={"suite": "b", "key": "b"})

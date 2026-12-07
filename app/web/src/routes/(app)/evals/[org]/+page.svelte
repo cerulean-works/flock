@@ -146,6 +146,13 @@
 		);
 	};
 
+	// Ticks and opened rows belong to the board they were made on.
+	$effect(() => {
+		void named?.name;
+		selected.clear();
+		expanded.clear();
+	});
+
 	let creating = $state(false);
 	let editing = $state(false);
 	let deleting = $state(false);
