@@ -37,15 +37,21 @@ class Pins {
 	}
 
 	/**
-	 * Pin or unpin runs, then refresh the page's data (the leaderboard redraws). `names` say what
-	 * the toast names. Flock refuses a run with no eval scores: its reason is shown.
+	 * Pin or unpin runs, or with `board` add them to or take them off that named board (041),
+	 * then refresh the page's data (the leaderboard redraws). `names` say what the toast names.
+	 * Flock refuses a run with no eval scores: its reason is shown.
 	 */
-	async set(org: string, runs: { project: string; run: string; name: string }[], pinned: boolean) {
+	async set(
+		org: string,
+		runs: { project: string; run: string; name: string }[],
+		pinned: boolean,
+		board: string | null = null
+	) {
 		const failed: string[] = [];
 		await Promise.all(
 			runs.map(async ({ project, run, name }) => {
 				const res = await fetch(
-					`/api/orgs/${encodeURIComponent(org)}/leaderboard/runs/${encodeURIComponent(project)}/${encodeURIComponent(run)}`,
+					`/api/orgs/${encodeURIComponent(org)}/leaderboard/runs/${encodeURIComponent(project)}/${encodeURIComponent(run)}${board ? `?board=${encodeURIComponent(board)}` : ''}`,
 					{ method: pinned ? 'PUT' : 'DELETE' }
 				).catch(() => null);
 				if (!res?.ok) {
@@ -55,6 +61,8 @@ class Pins {
 					);
 					return;
 				}
+				// A run's menu reads the org's own pins only.
+				if (board) return;
 				const pins = this.#byOrg.get(org) ?? new Set<string>();
 				// eslint-disable-next-line svelte/prefer-svelte-reactivity -- replaced whole, never mutated
 				const next = new Set(pins);
@@ -67,7 +75,7 @@ class Pins {
 		const done = runs.length - failed.length;
 		if (done)
 			toast.success(
-				`${done === 1 ? runs.find((r) => !failed.some((f) => f.startsWith(r.name)))?.name : `${done} runs`} ${pinned ? 'added to' : 'removed from'} the leaderboard`
+				`${done === 1 ? runs.find((r) => !failed.some((f) => f.startsWith(r.name)))?.name : `${done} runs`} ${pinned ? 'added to' : 'removed from'} ${board ?? 'the leaderboard'}`
 			);
 		await invalidateAll();
 	}
