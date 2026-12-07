@@ -1,10 +1,10 @@
 # Evals
 
-An organization keeps one leaderboard of the runs its members pin, eval runs and training runs alike, ranked by suite. These endpoints build it, pin runs to it, set its columns, list a training run's eval steps and search the organization's runs. They are for the organization's members only: anyone else gets the same 404 as for an unknown organization.
+An organization keeps one leaderboard of the runs its members pin, eval runs and training runs alike, ranked by suite, and any number of [named boards](#boards) that runs join by naming them in their config. These endpoints build them, pin runs to them, set their columns, list a training run's eval steps and search the organization's runs. They are for the organization's members only: anyone else gets the same 404 as for an unknown organization.
 
 ## The leaderboard[[leaderboard]]
 
-`GET /orgs/{org}/leaderboard` answers the whole page in one request. Flock reads each pinned run as it was logged:
+`GET /orgs/{org}/leaderboard` answers the whole page in one request: every pinned run, and every run whose config names a board in `leaderboards`. With `?board=<name>` it answers that [named board](#boards) instead. Flock reads each run as it was logged:
 
 - **An eval run** that [`flock eval log`](../../evals/run-evaluation) logged: its summary's `<task>/<metric>` and `suites/<suite>`, and its config's hashes and settings.
 - **A training run** with in-loop evals: its `eval/<task>/<metric>` and `eval/suites/<suite>` history at the pinned step, or its last eval step, read as `<task>/<metric>` and `suites/<suite>`. The [Trainer](../../training/trainer#validate-during-training) logs these.
@@ -15,12 +15,14 @@ Ranks follow the project page's [Evals preset](../explore-runs#evals-preset): co
 
 | Field | Contents |
 |---|---|
-| `columns` | The headline columns in order, or the top suites when none are set, held-out suites left out. Each has `key`, `scale` (`accuracy`, `bpb`, `bits_per_byte`, ...; `null` when unknown), `hash` (the hash its ranks are under), `children` (the member suites it opens to) and `heldout` (whether it is a held-out suite or a held-out task's metric). |
+| `board` | The named board answered, as `{"name", "suite", "key"}`; `null` for the organization's own. |
+| `boards` | The organization's named boards, by name. |
+| `columns` | The headline columns in order, or the top suites when none are set, held-out suites left out. C-Eval (`ceval`) is left out too, and so is a part of a tier, such as `report:zh:mathematics`: the headline can still name them. On a named board, its suite's columns, the key column first. Each has `key`, `scale` (`accuracy`, `bpb`, `bits_per_byte`, ...; `null` when unknown), `hash` (the hash its ranks are under), `children` (the member suites it opens to) and `heldout` (whether it is a held-out suite or a held-out task's metric). |
 | `suites` | Every scored suite by name, with `scale`, `hash`, `children` and `heldout`, so a column can open. |
 | `headline` | The headline columns as set, or `null`. |
-| `mean_over` | The columns the mean rank counts: the shown columns that eval runs are ranked in, or with no eval run pinned, those the training runs are ranked in. A held-out column never counts. |
+| `mean_over` | The columns the mean rank counts: the shown columns that eval runs are ranked in, or with no eval run pinned, those the training runs are ranked in. A held-out column never counts, and neither does C-Eval, which is shown for reference only. |
 | `settings` | The instrument the eval rows are ranked under: `dtype`, `attention`, `sdpa_backend` and `batch_tokens`. |
-| `rows` | One row per model, best mean rank first. |
+| `rows` | One row per model, best mean rank first; on a named board, best in its key column first. |
 | `other_settings` | Eval rows scored with another instrument. They're never ranked. |
 
 A row is one model at its newest run on the usual settings. Its other pinned runs are in `older`, unranked. An eval run's model is the model it scored, with its digest. A training run is its own model.
@@ -38,6 +40,7 @@ A row is one model at its newest run on the usual settings. Its other pinned run
 | `cells` | Per column and per scored suite: `value`, `rank` (1 is best, `null` when not ranked), `heat` (0 worst to 1 best) and `other_hash` (the hash it was scored under, when it isn't the column's). |
 | `mean_rank` | The mean of its ranks over `mean_over`, or `null` without a rank in each. |
 | `pinned_by`, `pinned_at` | Who pinned it, as a user brief, and when. |
+| `declared`, `added` | The boards its config names, and whether a member added it to this board by hand. A row that is only declared has no one to unpin it. |
 | `older` | The model's other pinned runs, with the same fields and no ranks. |
 
 A training row is always ranked, even though it was scored on fewer documents and in the training dtype. Its `source`, `step`, `settings` and `verified` say so. An eval row is ranked only under its column's hash and on the usual settings.
@@ -65,6 +68,30 @@ A training row is always ranked, even though it was scored on fewer documents an
 | `DELETE /orgs/{org}/leaderboard/runs/{project}/{run}` | Unpins it (204). Unpinning again does nothing. |
 
 Any member may pin or unpin any run. A pin records who added it and when. A run with no eval scores answers 409, and so does a step the training run didn't evaluate at, or a step given for an eval run.
+
+The same three endpoints take `?board=<name>` to list, add to or take a run off a named board. An unknown board answers 404.
+
+## Named boards[[boards]]
+
+A named board shows the runs that enter it on the columns of one suite, ordered by one key column. Use one for a comparison that the organization's own board would bury: `canary` on `report` ordered by `report:en`, or a sweep on `decide` ordered by `tw_text`.
+
+| Endpoint | Does |
+|---|---|
+| `PUT /orgs/{org}/leaderboard/boards/{name}` | Makes the board, or changes it, from `{"suite", "key"}`. `name` is lowercase letters, digits, `.`, `_` and `-`, 64 at most. `key` is a suite's name or a task's metric as `<task>/<metric>`. |
+| `DELETE /orgs/{org}/leaderboard/boards/{name}` | Deletes it with the list of runs added to it (204). |
+
+A run enters a board in two ways.
+
+- **It names the board in its config**, as a list under `leaderboards`. This is how a training run joins when it starts, with no one pinning it:
+
+  ```python
+  wandb.init(project="canary", config={"leaderboards": ["canary", "tw-text"], ...})
+  ```
+
+  A training run that names a board shows at its last eval step. A name with no board yet does nothing until someone makes that board.
+- **A member adds it**, with the pin endpoints and `?board=`. Reference models and eval runs from [`flock eval log`](../../evals/run-evaluation) join this way.
+
+The board's columns are its suite when a run scored it, and else the member suites its runs list for it: `decide` and `report` have no score of their own, so a board on `report` shows `report:en`, `report:zh` and the suites beside them. The key column comes first. A run that never scored the key column comes last. The mean rank stays a reading order, as on the organization's board.
 
 ## Headline columns[[headline]]
 

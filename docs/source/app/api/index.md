@@ -88,6 +88,7 @@ All paths are relative to `/api/v1`. In paths, `{entity}` is an organization's I
 | `GET /orgs/{org}/leaderboard` | The organization's leaderboard of pinned runs. | [Evals](evals#leaderboard) |
 | `PUT /orgs/{org}/leaderboard/runs/{project}/{run}`, `DELETE ...` | Pin a run to it, or unpin it. | [Evals](evals#pins) |
 | `GET /orgs/{org}/leaderboard/suites`, `PUT ...` | Its headline columns. | [Evals](evals#headline) |
+| `PUT /orgs/{org}/leaderboard/boards/{name}`, `DELETE ...` | A named board that runs join by their config. | [Evals](evals#boards) |
 | `GET .../runs/{run}/eval-steps` | A training run's eval steps and its scores at one. | [Evals](evals#eval-steps) |
 | `GET /orgs/{org}/runs/search` | Search the organization's runs. | [Evals](evals#run-search) |
 | `GET .../columns` | The run table's columns. | [Queries](queries#get-columns) |
