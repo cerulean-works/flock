@@ -14,6 +14,7 @@ import {
 	fromFlockFilter,
 	groupHref,
 	groupName,
+	groupReads,
 	groupsApi,
 	groupsHref,
 	chartKey,
@@ -161,6 +162,39 @@ describe('column kinds', () => {
 		])
 			expect(isRepeatName(key)).toBe(true);
 		expect(isRepeatName('config.seeds')).toBe(false);
+	});
+});
+
+describe('the columns a group’s page reads', () => {
+	const keys = ['name', 'config.lr', 'config.seed', 'config.d', 'summary.loss', 'summary.suites/a'];
+	const kind = (key: string, kind: 'varies' | 'repeat' | 'same') => ({
+		key,
+		kind,
+		distinct: 2,
+		overridden: false
+	});
+
+	it('are the varying and repeat keys, the picked ones and every suite score', () => {
+		const kinds = [
+			kind('config.lr', 'varies'),
+			kind('config.seed', 'repeat'),
+			kind('config.d', 'same')
+		];
+		expect([...groupReads(keys, kinds, ['summary.loss', null, undefined])].sort()).toEqual([
+			'config.lr',
+			'config.seed',
+			'summary.loss',
+			'summary.suites/a'
+		]);
+	});
+
+	it('are every config key when the API gave no kinds', () => {
+		expect([...groupReads(keys, null, [])].sort()).toEqual([
+			'config.d',
+			'config.lr',
+			'config.seed',
+			'summary.suites/a'
+		]);
 	});
 });
 
