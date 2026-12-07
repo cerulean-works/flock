@@ -37,14 +37,23 @@
 	<title>{page.error?.noS3 ? 'Storage' : page.status} · Flock</title>
 </svelte:head>
 
+<!-- A string description would break the command across lines. -->
+{#snippet start()}
+	<p class="text-center text-body text-balance text-muted-foreground">
+		Start Flock with <code class="font-mono whitespace-nowrap">docker compose up -d --build</code>
+		in <code class="font-mono">app</code>, or set <code class="font-mono">FLOCK_API_URL</code>.
+	</p>
+{/snippet}
+
 <!-- A page that failed, inside the shell so the way on stays at hand (E4). -->
 <div class="flex min-h-0 flex-1 flex-col">
 	{#if page.error?.noS3}
-		<EmptyState
-			tone="error"
-			title="Storage isn’t set up on this server"
-			description="Datasets, Models and Storage keep their files in S3. Point Flock at a bucket store with FLOCK_S3_UPSTREAM_ENDPOINT to use them."
-		/>
+		<EmptyState tone="error" title="Storage isn’t set up on this server">
+			<p class="text-center text-body text-balance text-muted-foreground">
+				Datasets, Models and Storage keep their files in S3. Point Flock at a bucket store with
+				<code class="font-mono">FLOCK_S3_UPSTREAM_ENDPOINT</code> to use them.
+			</p>
+		</EmptyState>
 	{:else}
 		<PageHeader
 			title={header.title}
@@ -60,10 +69,11 @@
 			class="pt-[12vh]"
 			title={message}
 			description={page.status === 502
-				? 'Start Flock with docker compose up -d --build in app, or set FLOCK_API_URL.'
+				? undefined
 				: page.status === 404
 					? 'It may have moved, or it isn’t yours to see.'
 					: `Error ${page.status}.`}
+			children={page.status === 502 ? start : undefined}
 		>
 			{#snippet actions()}
 				{#if page.status === 401}

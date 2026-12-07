@@ -34,6 +34,9 @@
 	--hl-meta: #94a3b8;
 	--hl-deletion: #fb7185;
 	--hl-addition: #4ade80;
+
+	/* The library's dark current row is 3% over the sidebar, too faint to find the page by. */
+	--sidebar-accent: color-mix(in oklch, var(--theme-pole) 9%, var(--sidebar));
 }
 
 /* Spans the whole of a `home` page (Page.svelte) from inside its centred column. */

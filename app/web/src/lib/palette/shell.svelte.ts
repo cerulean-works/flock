@@ -11,7 +11,7 @@ import { pinnedAt, pinnedFirst, setPinned } from '#lib/project-pins.svelte.ts';
 import { pathOf, recent, type Visit } from '#lib/recent.svelte.ts';
 import { setTheme } from '#lib/theme.svelte.ts';
 import type { Theme } from '#lib/theme.ts';
-import type { ProjectInfo } from '#lib/types.ts';
+import type { ProjectInfo, RunDetail } from '#lib/types.ts';
 import { projectHref } from '#lib/workspace/url.ts';
 import { ORDER } from './context.svelte.ts';
 import { orgRunViews } from './filters.svelte.ts';
@@ -143,11 +143,9 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 				const o = org();
 				const out: CommandItem[] = [];
 				// On a run's page: pin one of its curves to Home (H10), its loss first.
-				const run = page.data.run as
-					{ id: string; entity: string; project: string; display_name: string | null } | undefined;
-				const history = page.data.history as { series: Record<string, unknown> } | undefined;
-				if (o && run && history && run.entity === o) {
-					const keys = Object.keys(history.series).filter((k) => !k.startsWith('_'));
+				const run = page.data.run as RunDetail | undefined;
+				if (o && run && run.entity === o) {
+					const keys = run.history_keys.filter((k) => !k.startsWith('_'));
 					const first = mainMetric(keys);
 					const ordered = first ? [first, ...keys.filter((k) => k !== first)] : keys;
 					const label = run.display_name || run.id;

@@ -126,4 +126,29 @@ describe("the palette with the app's rows", () => {
 		await userEvent.keyboard('logs{Enter}');
 		expect(goto).toHaveBeenLastCalledWith('/acme/bert/runs/r2?tab=logs');
 	});
+
+	it("offers a run's metrics to pin on its page, whose curves arrive as bytes", async () => {
+		resetApp('http://flock.test/acme/bert/runs/r1', {
+			shell: { access: 'member', org: 'acme', s3: false, projects: [project('bert')] },
+			run: {
+				id: 'r1',
+				entity: 'acme',
+				project: 'bert',
+				display_name: 'lr-sweep-1',
+				history_keys: ['_step', 'train/loss', 'lr']
+			},
+			history: new ArrayBuffer(8)
+		});
+		render(PaletteHarness, { org: 'acme' });
+		await userEvent.keyboard('pin a metric');
+		await expect
+			.element(screen.getByRole('option', { name: /Pin a metric to Home/ }))
+			.toBeVisible();
+		await userEvent.keyboard('{Tab}');
+
+		await expect.element(chip('Pin')).toBeVisible();
+		await expect.element(screen.getByRole('option', { name: 'train/loss' })).toBeVisible();
+		await expect.element(screen.getByRole('option', { name: 'lr', exact: true })).toBeVisible();
+		await expect.element(screen.getByRole('option', { name: /_step/ })).not.toBeInTheDocument();
+	});
 });

@@ -190,7 +190,12 @@
 				title="No runs yet"
 				description="Log one from Python with the wandb SDK and it shows up here."
 			>
-				<CodeSample lang="python" code={wandbSnippet(ws.meta.entity, ws.meta.project)} />
+				<!-- Wider than the library's 28rem column, which cuts the snippet's longest line. -->
+				<CodeSample
+					lang="python"
+					code={wandbSnippet(ws.meta.entity, ws.meta.project)}
+					class="sm:-mx-16"
+				/>
 				{#snippet actions()}
 					<span class="text-body text-balance text-muted-foreground">
 						Sign in with your wandb key, or
