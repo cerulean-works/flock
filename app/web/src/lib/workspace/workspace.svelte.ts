@@ -559,6 +559,7 @@ export class Workspace {
 	}
 
 	/** Shared by cell lookups and live updates across this schema. */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup, never mutated after
 	columnIndex = $derived(new Map(this.meta.columns.map((col, i) => [col.key, i])));
 
 	/** A run's value in a table column (`tags`, `config.lr`, ...), or undefined without one. */

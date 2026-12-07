@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, hint } from '@cerulean-works/ui';
+	import { Button, hint } from '@cerulean-works/ui';
 	import PageSizeMenu from './PageSizeMenu.svelte';
 	import { PAGER_PILL } from './Pager.svelte';
 	import PagerRange from './PagerRange.svelte';
