@@ -246,8 +246,6 @@
 	$effect(() => () => clearTimeout(rearrangeTimer));
 
 	const ROW = 'flex h-8 items-center gap-1.5 rounded-md pr-2';
-	const ICON_BTN =
-		'grid size-5 flex-none place-items-center rounded text-muted-foreground hover:text-foreground disabled:opacity-50';
 	const indent = (depth: number) => `${4 + depth * 16}px`;
 </script>
 
@@ -264,7 +262,7 @@
 		<span class="size-5 flex-none"></span>
 	{:else}
 		<button
-			class="rounded grid size-5 flex-none cursor-[inherit] touch-none place-items-center text-faint hover:text-muted-foreground"
+			class="grid size-5 flex-none cursor-[inherit] touch-none place-items-center rounded-xs text-faint hover:text-muted-foreground"
 			data-grip
 			aria-label="Move {label} (arrow keys)"
 			{@attach hint('Drag to move')}
@@ -284,9 +282,7 @@
 			class={[
 				'rounded-md',
 				!parent && 'mt-1 first:mt-0',
-				moving
-					? 'shadow-lg relative z-2 bg-popover ring-1 ring-foreground/15'
-					: 'transition-transform'
+				moving ? 'relative z-2 bg-popover shadow-popover' : 'transition-transform'
 			]}
 			style:transform={moving ? `translateY(${drag!.y}px)` : null}
 			style:transition-duration={moving ? null : `${settle}ms`}
@@ -309,18 +305,16 @@
 					onpointerdown={(e) => grab(e, parent, id)}
 				>
 					{@render grip(parent, n, parent ? `folder ${n.name}` : `the ${n.name} group`)}
-					<button
-						class={ICON_BTN}
+					<Button
+						variant="quiet"
+						size="icon-xs"
+						icon="chevron-right"
+						class={['size-5 flex-none aria-expanded:bg-transparent', isOpen && '[&_svg]:rotate-90']}
 						aria-expanded={isOpen}
 						aria-label="{isOpen ? 'Collapse' : 'Expand'} {n.name}"
 						disabled={searching}
 						onclick={() => toggle(expanded, n.id)}
-					>
-						<Icon
-							name="chevron-right"
-							class={['size-3.5 transition-transform', isOpen && 'rotate-90']}
-						/>
-					</button>
+					/>
 					<Checkbox
 						checked={state === 'all'}
 						indeterminate={state === 'some'}
@@ -328,13 +322,14 @@
 						onCheckedChange={() => ws.setColumnsHidden(n.keys, state === 'all')}
 						aria-label="Show every column in {n.name}"
 					/>
-					<button
-						class="rounded min-w-0 flex-1 truncate text-left font-medium disabled:cursor-default"
+					<Button
+						variant="link"
+						class="min-w-0 flex-1 justify-start text-foreground hover:no-underline disabled:opacity-100"
 						disabled={searching}
 						onclick={() => toggle(expanded, n.id)}
 					>
-						{n.name}
-					</button>
+						<span class="truncate">{n.name}</span>
+					</Button>
 					<span class="flex-none text-small text-faint tabular-nums">
 						{shownHere}/{n.keys.length}
 					</span>
@@ -363,16 +358,17 @@
 						aria-label={n.locked ? `${n.key} is always shown` : `Show ${n.key}`}
 						{@attach hint(n.locked ? 'Always shown' : undefined)}
 					/>
-					<button
+					<Button
+						variant="link"
 						class={[
-							'rounded min-w-0 flex-1 truncate text-left hover:underline',
-							!shown && 'text-muted-foreground'
+							'min-w-0 flex-1 justify-start font-normal',
+							shown ? 'text-foreground' : 'text-muted-foreground'
 						]}
 						{@attach hint(`Jump to ${n.key}`)}
 						onclick={() => jump(n.key)}
 					>
-						{leafName(n.key, n.name)}
-					</button>
+						<span class="truncate">{leafName(n.key, n.name)}</span>
+					</Button>
 				</div>
 			{/if}
 		</li>

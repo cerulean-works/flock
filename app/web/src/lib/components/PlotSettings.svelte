@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Label, Popover, Select, Switch, hint } from '@cerulean-works/ui';
+	import { Label, Popover, Select, Switch, hint } from '@cerulean-works/ui';
 	import { ROWS_MAX } from '#lib/workspace/layout.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import { NO_SMOOTHING, smooths } from '#lib/chart/series.ts';
@@ -70,18 +70,13 @@
 	<div class="grid gap-4 p-4">{@render body()}</div>
 {:else}
 	<Popover.Root>
-		<Popover.Trigger>
-			{#snippet child({ props })}
-				<Button
-					{...props}
-					variant="quiet"
-					size="icon-bar"
-					aria-label="Line plot settings"
-					{@attach hint('Line plot settings')}
-					icon="sliders-horizontal"
-				/>
-			{/snippet}
-		</Popover.Trigger>
+		<Popover.Trigger
+			variant="quiet"
+			size="icon-bar"
+			icon="sliders-horizontal"
+			aria-label="Line plot settings"
+			{@attach hint('Line plot settings')}
+		/>
 		<Popover.Content
 			bind:ref={content}
 			align="end"

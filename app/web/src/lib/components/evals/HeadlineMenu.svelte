@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Checkbox, Icon, Popover, hint, toast } from '@cerulean-works/ui';
+	import { Button, Checkbox, Popover, hint, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
 	import { suiteLabel } from '#lib/eval-table.ts';
@@ -58,18 +58,13 @@
 </script>
 
 <Popover.Root bind:open onOpenChange={(o) => o && (query = '')}>
-	<Popover.Trigger>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant={board.headline ? 'quiet-on' : 'quiet'}
-				size="icon-bar"
-				aria-label="Columns"
-				{@attach hint('Columns')}
-				icon="sliders-horizontal"
-			/>
-		{/snippet}
-	</Popover.Trigger>
+	<Popover.Trigger
+		variant={board.headline ? 'quiet-on' : 'quiet'}
+		size="icon-bar"
+		icon="sliders-horizontal"
+		aria-label="Columns"
+		{@attach hint('Columns')}
+	/>
 	<Popover.Content
 		align="end"
 		collisionPadding={16}

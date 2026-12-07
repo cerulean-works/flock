@@ -117,7 +117,7 @@
 {:else}
 	<label
 		class={[
-			'flex h-7 min-w-0 items-center gap-1.5 rounded-md bg-muted pr-0.5 pl-2 focus-within:ring-1 focus-within:ring-ring/40',
+			'flex h-7 min-w-0 items-center gap-1.5 rounded-md bg-muted pr-0.5 pl-2 has-focus-visible:focus-ring',
 			open ? 'w-full' : 'w-52',
 			className
 		]}
@@ -142,18 +142,19 @@
 		/>
 		{@render trailing?.()}
 		{#if clearable && value}
-			<button
-				type="button"
-				class="rounded grid size-6 flex-none place-items-center text-muted-foreground hover:text-foreground"
+			<Button
+				variant="quiet"
+				size="icon-xs"
+				icon="x"
+				class="flex-none"
 				aria-label="Clear the search"
+				{@attach hint('Clear the search')}
 				onmousedown={(e) => e.preventDefault()}
 				onclick={() => {
 					clear();
 					input?.focus();
 				}}
-			>
-				<Icon name="x" size="sm" />
-			</button>
+			/>
 		{/if}
 	</label>
 {/if}

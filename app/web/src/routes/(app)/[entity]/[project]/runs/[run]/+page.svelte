@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, DropdownMenu, EmptyState, StateMark } from '@cerulean-works/ui';
+	import { Button, DropdownMenu, EmptyState, StateMark, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { goto, invalidateAll, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
@@ -163,7 +163,13 @@
 <!-- Members' actions on the run. -->
 {#snippet runMenu()}
 	<DropdownMenu.Root>
-		<DropdownMenu.Trigger variant="ghost" size="icon-sm" aria-label="Run actions" icon="ellipsis" />
+		<DropdownMenu.Trigger
+			variant="ghost"
+			size="icon-sm"
+			icon="ellipsis"
+			aria-label="Run actions"
+			{@attach hint('Run actions')}
+		/>
 		<DropdownMenu.Content align="start" class="w-48">
 			<DropdownMenu.Item onSelect={() => ws.openDialog('edit', 0)} icon="pencil">
 				Edit run…
@@ -182,8 +188,7 @@
 			</DropdownMenu.Item>
 			{@const board = leaderboardAction(ws, [0])}
 			{#if board}
-				<DropdownMenu.Item onSelect={() => board.run?.()}>
-					<board.icon />
+				<DropdownMenu.Item onSelect={() => board.run?.()} icon={board.icon}>
 					{board.label}
 				</DropdownMenu.Item>
 			{/if}

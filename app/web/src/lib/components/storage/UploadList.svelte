@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, hint } from '@cerulean-works/ui';
+	import { Button, hint } from '@cerulean-works/ui';
 	import { nameOf } from '#lib/storage.ts';
 	import type { UploadQueue } from '#lib/uploads.svelte.ts';
 	import { bytes, count } from '#lib/utils.ts';

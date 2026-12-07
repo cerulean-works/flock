@@ -13,8 +13,8 @@ import Page from './+page.svelte';
 vi.mock('$app/forms', () => import('#lib/testing/app.svelte.ts'));
 vi.mock('$app/navigation', () => import('#lib/testing/app.svelte.ts'));
 vi.mock('$app/state', () => import('#lib/testing/app.svelte.ts'));
-vi.mock('svelte-sonner', async (original) => {
-	const real = await original<typeof import('svelte-sonner')>();
+vi.mock('@cerulean-works/ui', async (original) => {
+	const real = await original<typeof import('@cerulean-works/ui')>();
 	// The real toasts, with success and error watched.
 	const toast = Object.assign(vi.fn(), real.toast, { success: vi.fn(), error: vi.fn() });
 	return { ...real, toast };

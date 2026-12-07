@@ -210,8 +210,7 @@
 			</p>
 
 			{#if results.suites.length}
-				<section aria-labelledby="results-suites">
-					<h2 id="results-suites" class="px-5 pt-6 pb-2 text-large font-medium">Suites</h2>
+				<section class="pt-4" aria-label="Suites">
 					<DataTable
 						columns={suiteColumns}
 						rows={results.suites}
@@ -223,8 +222,7 @@
 				</section>
 			{/if}
 
-			<section aria-labelledby="results-tasks">
-				<h2 id="results-tasks" class="px-5 pt-6 pb-2 text-large font-medium">Tasks</h2>
+			<section class="pt-6" aria-label="Tasks">
 				<DataTable
 					columns={taskColumns}
 					rows={results.tasks}
@@ -236,10 +234,9 @@
 			</section>
 
 			{#if tasks.length}
-				<section class="px-5 pt-6" aria-labelledby="items-title">
+				<section class="px-5 pt-6" aria-label="Items">
 					<!-- Text came with schema 11: an older run's items can't be read, only scored again. -->
 					{#if results.schema_version < ITEMS_SCHEMA}
-						<h2 id="items-title" class="pb-2 text-large font-medium">Items</h2>
 						<p class="text-muted-foreground">
 							This run’s predictions hold no text (results schema {results.schema_version}). Score
 							the model again with this flock to read its items.
@@ -252,7 +249,6 @@
 								project={run.project}
 								run={run.id}
 								sides={['This run']}
-								title="Items"
 								bleed
 								{tasks}
 								keeps={RUN_KEEPS}

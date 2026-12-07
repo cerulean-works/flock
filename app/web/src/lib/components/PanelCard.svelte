@@ -107,7 +107,7 @@
 		<div class="flex min-w-0 items-center text-body font-medium" {@attach hint(view.title)}>
 			<button
 				class={[
-					'rounded -ml-1.5 grid h-6 w-4 flex-none cursor-[inherit] place-items-center text-faint transition-opacity hover:text-muted-foreground focus-visible:opacity-100',
+					'-ml-1.5 grid h-6 w-4 flex-none cursor-[inherit] place-items-center rounded-xs text-faint transition-opacity hover:text-muted-foreground focus-visible:opacity-100',
 					dragging ? 'opacity-100' : 'opacity-0 group-hover/card:opacity-100'
 				]}
 				data-grip

@@ -58,14 +58,14 @@
 		<span class="max-w-48 truncate font-medium text-foreground"
 			>{key ? bestLabel(key, order) : (placeholder ?? bestLabel(key, order))}</span
 		>
-		<Icon name="chevron-down" class="text-muted-foreground" />
+		<Icon name="chevron-down" size="sm" class="text-muted-foreground" />
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content {align} class="w-64">
 		<DropdownMenu.Group>
 			<DropdownMenu.GroupHeading>Best is the</DropdownMenu.GroupHeading>
 			<DropdownMenu.RadioGroup
 				value={order ?? ''}
-				onValueChange={(v) => key && onchange(key, v as BestOrder)}
+				onValueChange={(v: string) => key && onchange(key, v as BestOrder)}
 			>
 				<DropdownMenu.RadioItem value="asc" disabled={!key}>Lowest</DropdownMenu.RadioItem>
 				<DropdownMenu.RadioItem value="desc" disabled={!key}>Highest</DropdownMenu.RadioItem>
@@ -87,11 +87,11 @@
 			<div class="max-h-64 overflow-y-auto">
 				<DropdownMenu.RadioGroup
 					value={key ?? ''}
-					onValueChange={(v) => onchange(v, order ?? 'asc')}
+					onValueChange={(v: string) => onchange(v, order ?? 'asc')}
 				>
 					{#each matches.slice(0, SHOWN) as k (k)}
 						<DropdownMenu.RadioItem value={k} class="font-mono text-small" closeOnSelect>
-							<span class="truncate">{metricLabel(k)}</span>
+							{metricLabel(k)}
 						</DropdownMenu.RadioItem>
 					{:else}
 						<p class="px-1.5 py-1 text-small text-muted-foreground">No matching columns</p>

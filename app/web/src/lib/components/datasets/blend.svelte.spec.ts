@@ -250,7 +250,7 @@ describe('the blend dialog', () => {
 		});
 		// No version until a dataset is chosen.
 		await expect
-			.element(screen.getByRole('button', { name: 'Version of source 1' }))
+			.element(screen.getByRole('combobox', { name: 'Version of source 1' }))
 			.not.toBeInTheDocument();
 		// It starts in the dialog's folder; up goes to the root, a folder opens in place.
 		await screen.getByRole('button', { name: 'Source 1', exact: true }).click();
@@ -275,11 +275,11 @@ describe('the blend dialog', () => {
 			]);
 		});
 		// A version is chosen once a dataset is, from its versions with their tags.
-		await screen.getByRole('button', { name: 'Version of source 1' }).click();
+		await screen.getByRole('combobox', { name: 'Version of source 1' }).click();
 		await expect.element(screen.getByRole('option', { name: /^v1 / })).toHaveTextContent('raw');
 		await screen.getByRole('option', { name: /clean/ }).click();
 		await expect
-			.element(screen.getByRole('button', { name: 'Version of source 1' }))
+			.element(screen.getByRole('combobox', { name: 'Version of source 1' }))
 			.toHaveTextContent('v3 · clean · v1-final · 3,000 rows');
 		await vi.waitFor(() => {
 			const last = calls.filter((c) => c.url.endsWith('/blend/preview')).at(-1)!.body;

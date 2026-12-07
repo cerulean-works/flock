@@ -212,7 +212,16 @@
 					aria-label="Groups"
 					{@attach hint('Groups')}
 				>
+					<!-- No label (the groups under it say what it is): a rule fills the row, so it reads
+					     as the list's head, and gives way to New group while that shows. -->
 					<Icon name="layers" />
+					<span
+						class={[
+							'mr-1 h-px flex-1 bg-divider',
+							!outside && 'group-focus-within/groups:mr-7 group-hover/groups:mr-7'
+						]}
+						aria-hidden="true"
+					></span>
 				</a>
 				{#if !outside}
 					<Button
@@ -281,21 +290,21 @@
 					</li>
 				{/if}
 				{#if !outside && suggestions.length}
-					<!-- Suggestions fold into one row, opened as a list beside the sidebar. -->
+					<!-- Suggestions fold into one control, opened as a list beside the sidebar. It is as
+					     wide as its icon and count: a full row with nothing between them read as empty. -->
 					<li>
 						<Popover.Root bind:open={suggesting}>
 							<Popover.Trigger
 								variant="ghost"
 								class={cn(
 									ITEM,
-									'w-full justify-start font-normal text-muted-foreground aria-expanded:bg-sidebar-accent'
+									'w-fit justify-start pr-2 font-normal text-muted-foreground aria-expanded:bg-sidebar-accent'
 								)}
 								icon="sparkles"
 								aria-label="Suggested groups, {suggestions.length}"
 								{@attach hint('Suggested groups')}
 							>
-								<span class="flex-1"></span>
-								<span class={END}>{suggestions.length}</span>
+								<span class="text-small tabular-nums">{suggestions.length}</span>
 							</Popover.Trigger>
 							<Popover.Content side="right" align="start" class="w-72 gap-0 p-1">
 								<ul class="grid gap-px" aria-label="Suggested groups">

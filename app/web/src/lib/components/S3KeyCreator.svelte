@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, Input, Label, Select, hint } from '@cerulean-works/ui';
+	import { Button, Input, Label, Select, hint } from '@cerulean-works/ui';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { expiryChoices } from '#lib/s3.ts';
 	import type { S3KeyCreated } from '#lib/types.ts';

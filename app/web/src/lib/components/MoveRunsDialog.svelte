@@ -154,11 +154,7 @@
 			{/if}
 			<FormError error={refusal(mutation.error ?? listError, mutation.ids, nameOf)} />
 			<Dialog.Footer>
-				<Dialog.Close>
-					{#snippet child({ props })}
-						<Button {...props} variant="outline">Cancel</Button>
-					{/snippet}
-				</Dialog.Close>
+				<Dialog.Close>Cancel</Dialog.Close>
 				<Button
 					variant="primary"
 					type="submit"

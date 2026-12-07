@@ -16,7 +16,7 @@
 	const restoring = new Mutation({ toastErrors: true, success: () => 'Warning shown again' });
 </script>
 
-<p class="mt-2 text-muted-foreground">
+<p class="text-muted-foreground">
 	GPU hours Flock can’t price, from GPU types without a price or runs with unknown GPUs.
 </p>
 

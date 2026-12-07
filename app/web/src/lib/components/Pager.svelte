@@ -1,11 +1,11 @@
 <script lang="ts" module>
 	/** The floating pager's pill, on the runs table and under Home's feed alike. */
 	export const PAGER_PILL =
-		'flex h-10 items-center gap-1 rounded-xl bg-popover py-1 pr-1 pl-3.5 text-body tabular-nums shadow-md ring-1 ring-foreground/10';
+		'flex h-10 items-center gap-1 rounded-xl bg-popover py-1 pr-1 pl-3.5 text-body tabular-nums shadow-popover';
 </script>
 
 <script lang="ts">
-	import { Button, Icon, hint } from '@cerulean-works/ui';
+	import { Button, hint } from '@cerulean-works/ui';
 	import { prefetchRunPage } from '#lib/data/cache.ts';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';

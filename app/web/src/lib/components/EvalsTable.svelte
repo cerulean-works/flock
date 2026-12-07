@@ -71,7 +71,7 @@
 {#snippet empty()}
 	<p class="m-4 max-w-[68ch] bg-card px-4 py-6 text-body text-muted-foreground">
 		No run on this page has a suite score. Eval runs logged with
-		<code class="font-mono text-[0.95em] text-foreground">flock eval log</code> show here, one row each.
+		<code class="font-mono text-small text-foreground">flock eval log</code> show here, one row each.
 	</p>
 {/snippet}
 

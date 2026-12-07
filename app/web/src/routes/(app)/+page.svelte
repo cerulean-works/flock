@@ -1,13 +1,8 @@
-<script lang="ts" module>
-	/** Home's arrival plays once per load of the app (H13), not on every way back to it. */
-	let arrived = false;
-</script>
-
 <script lang="ts">
 	import {
+		Button,
 		CommandPalette,
 		EmptyState,
-		Icon,
 		PaletteController,
 		getKeymap,
 		hint
@@ -33,11 +28,6 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-
-	// The first time in, the field rises and the tiles follow; after that Home just shows.
-	const arrive = !arrived;
-	// eslint-disable-next-line no-useless-assignment -- module state, read by the next Home
-	arrived = true;
 
 	$effect(() => pollFeed());
 
@@ -180,10 +170,6 @@
 		warn: 'bg-state-preempting',
 		done: 'bg-state-finished'
 	} as const;
-
-	// Tiles in the order they flow: runs (2x2), budget and cluster (1x1), plots (2x1).
-	let order = 0;
-	const next = () => order++;
 </script>
 
 <svelte:head>
@@ -196,7 +182,7 @@
 		<!-- A band the field's width, tucked 8px behind its top edge so the field's corners sit
 		     over it (Harry: not a tab off to one side): one fact, one action. -->
 		<div
-			class="status absolute inset-x-0 bottom-[calc(100%-8px)] z-0 flex min-w-0 items-center gap-2 rounded-t-lg bg-muted pt-1.5 pr-3 pb-3.5 pl-3.5 text-small text-muted-foreground"
+			class="absolute inset-x-0 bottom-[calc(100%-8px)] z-0 flex min-w-0 items-center gap-2 rounded-t-lg bg-muted pt-1.5 pr-3 pb-3.5 pl-3.5 text-small text-muted-foreground"
 		>
 			<span class="size-1.5 flex-none rounded-full {TONE[s.tone]}"></span>
 			<span class="min-w-0 truncate text-foreground/80">{s.text}</span>
@@ -205,15 +191,15 @@
 			<a href={s.action.href} class="flex-none font-medium text-foreground hover:underline"
 				>{s.action.label}</a
 			>
-			<button
-				type="button"
-				class="rounded ml-auto grid size-5 flex-none place-items-center hover:bg-background/60"
+			<Button
+				variant="quiet"
+				size="icon-xs"
+				icon="x"
+				class="ml-auto size-5 flex-none hover:bg-background/60"
 				aria-label="Dismiss"
 				{@attach hint('Dismiss')}
 				onclick={() => dismiss(s.id)}
-			>
-				<Icon name="x" size="xs" />
-			</button>
+			/>
 		</div>
 	{/if}
 {/snippet}
@@ -228,22 +214,15 @@
 	</main>
 {:else}
 	<div class="flex min-h-0 flex-1 flex-col">
-		<main class="min-h-0 flex-1 overflow-y-auto px-4 md:px-6" class:arrive>
+		<main class="min-h-0 flex-1 overflow-y-auto px-4 md:px-6">
 			<!-- One block (Harry): the welcome, the field and the tiles, centred in the window a touch
 			     above the middle; taller than the window, it starts at the top and scrolls. -->
 			<div class="flex min-h-full flex-col justify-center pt-10 pb-[max(2.5rem,6vh)]">
-				<div class="rise relative z-20 mx-auto w-full max-w-240" style:--i="0">
-					<!-- While the status band shows, the greeting rises to make room; the field stays put. -->
-					<div
-						class={[
-							'mb-6 min-h-9 text-center transition-transform duration-300 ease-out',
-							status && '-translate-y-6'
-						]}
-					>
+				<div class="relative z-20 mx-auto w-full max-w-240">
+					<!-- While the status band shows, the greeting sits higher to make room; the field stays put. -->
+					<div class={['mb-6 min-h-9 text-center', status && '-translate-y-6']}>
 						{#if welcome}
-							<h1 class="greet text-display leading-tight font-medium tracking-[-0.02em]">
-								{welcome}
-							</h1>
+							<h1 class="text-display font-medium">{welcome}</h1>
 						{/if}
 					</div>
 					<div bind:this={fieldBox}>
@@ -252,13 +231,13 @@
 				</div>
 				<div
 					class={[
-						'mx-auto mt-10 grid w-full max-w-240 grid-flow-dense grid-cols-2 gap-3 transition-opacity duration-200 md:auto-rows-[10.5rem] md:grid-cols-4',
+						'mx-auto mt-10 grid w-full max-w-240 grid-flow-dense grid-cols-2 gap-3 md:auto-rows-[10.5rem] md:grid-cols-4',
 						showing && 'pointer-events-none opacity-25'
 					]}
 					aria-hidden={showing}
 				>
 					{#if runs.length}
-						<Tile kind="runs" title="Runs" bare scroll index={next() + 1}>
+						<Tile kind="runs" title="Runs" bare scroll>
 							<RunRows
 								{runs}
 								{now}
@@ -283,66 +262,17 @@
 					<!-- Always its cell: faded when no Canopy is connected, so the grid keeps its shape. -->
 					<ClusterTile cluster={data.cluster} down={data.clusterDown} />
 					{#each pinned.slice(0, 1) as pin (`${pin.project}/${pin.run}/${pin.metric}`)}
-						<PlotTile {pin} index={next() + 1} />
+						<PlotTile {pin} />
 					{:else}
 						{#if runs.length}
-							<LiveChart
-								{runs}
-								{me}
-								hovered={rowHovered}
-								onshow={(keys) => (liveShown = keys)}
-								index={next() + 1}
-							/>
+							<LiveChart {runs} {me} hovered={rowHovered} onshow={(keys) => (liveShown = keys)} />
 						{/if}
 					{/each}
 					{#each pinned.slice(1) as pin (`${pin.project}/${pin.run}/${pin.metric}`)}
-						<PlotTile {pin} index={next() + 1} />
+						<PlotTile {pin} />
 					{/each}
 				</div>
 			</div>
 		</main>
 	</div>
 {/if}
-
-<style>
-	/* The arrival (H13): the field rises into place, the rest follow a beat apart. Movement is
-	   small and quick; with reduced motion everything is simply there. */
-	.arrive :global(.rise) {
-		animation: rise 420ms cubic-bezier(0.2, 0.8, 0.25, 1) 60ms both;
-	}
-	/* The composer first, then the greeting over it, then the tiles a beat apart (Harry). */
-	.arrive .greet {
-		--d: 180ms;
-	}
-	.arrive :global(.tile) {
-		animation: rise 420ms cubic-bezier(0.2, 0.8, 0.25, 1) calc(var(--i, 0) * 45ms + 220ms) both;
-	}
-	.greet {
-		animation: rise 500ms cubic-bezier(0.2, 0.8, 0.25, 1) var(--d, 0ms) both;
-	}
-	.status {
-		animation: tab-up 260ms cubic-bezier(0.2, 0.8, 0.25, 1) 350ms both;
-	}
-	@keyframes rise {
-		from {
-			opacity: 0;
-			transform: translateY(8px);
-		}
-	}
-	@keyframes tab-up {
-		from {
-			opacity: 0;
-			transform: translateY(100%);
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.arrive :global(.rise),
-		.arrive :global(.tile),
-		.greet {
-			animation: rise 500ms cubic-bezier(0.2, 0.8, 0.25, 1) var(--d, 0ms) both;
-		}
-		.status {
-			animation: none;
-		}
-	}
-</style>

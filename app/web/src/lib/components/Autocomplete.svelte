@@ -160,7 +160,7 @@
 			id="{uid}-list"
 			role="listbox"
 			tabindex="-1"
-			class="shadow-md absolute inset-x-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground ring-1 ring-foreground/10"
+			class="absolute inset-x-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-popover"
 			onpointerdown={(e) => e.preventDefault()}
 		>
 			{#each matches as o, i (o.value)}

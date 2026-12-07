@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon } from '@cerulean-works/ui';
+	import { DropdownMenu } from '@cerulean-works/ui';
 	import { editGroupHref } from '#lib/groups.ts';
 	import DeleteGroupDialog from './DeleteGroupDialog.svelte';
 
@@ -18,25 +18,16 @@
 </script>
 
 <DropdownMenu.Root>
-	<DropdownMenu.Trigger>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant="ghost"
-				size="icon-xs"
-				class={className}
-				aria-label="{group.name} actions"
-				icon="ellipsis"
-			/>
-		{/snippet}
-	</DropdownMenu.Trigger>
+	<DropdownMenu.Trigger
+		variant="ghost"
+		size="icon-xs"
+		icon="ellipsis"
+		class={className}
+		aria-label="{group.name} actions"
+	/>
 	<DropdownMenu.Content align="end" class="w-44">
-		<DropdownMenu.Item>
-			{#snippet child({ props })}
-				<a {...props} href={editGroupHref(entity, project, group.id)}>
-					<Icon name="pencil" /> Edit group…
-				</a>
-			{/snippet}
+		<DropdownMenu.Item href={editGroupHref(entity, project, group.id)} icon="pencil">
+			Edit group…
 		</DropdownMenu.Item>
 		<DropdownMenu.Separator />
 		<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">

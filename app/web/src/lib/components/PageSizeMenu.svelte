@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon, hint } from '@cerulean-works/ui';
+	import { DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 
 	// The floating pager's "100 per page" control, after a divider: the runs table's and Home's.
 	interface Props {
@@ -26,20 +26,15 @@
 <!-- A menu rather than a select: its items act on click, so the click doesn't land on the row
      under the menu once it closes. -->
 <DropdownMenu.Root bind:open>
-	<DropdownMenu.Trigger>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant="ghost"
-				size="sm"
-				class="gap-1 px-2 font-normal"
-				aria-label={label}
-				{@attach hint(label)}
-			>
-				{size} per page
-				<Icon name="chevron-down" class="text-muted-foreground" />
-			</Button>
-		{/snippet}
+	<DropdownMenu.Trigger
+		variant="ghost"
+		size="sm"
+		class="font-normal"
+		aria-label={label}
+		{@attach hint(label)}
+	>
+		{size} per page
+		<Icon name="chevron-down" size="sm" class="text-muted-foreground" />
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content side="top" align="end" class="w-40">
 		<DropdownMenu.Group>

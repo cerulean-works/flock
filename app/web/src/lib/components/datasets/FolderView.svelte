@@ -1,11 +1,8 @@
 <script lang="ts">
-	import { Button, EmptyState, hint, toast } from '@cerulean-works/ui';
+	import { Button, EmptyState, Icon, hint, toast } from '@cerulean-works/ui';
 	import { accountHref } from '#lib/settings.ts';
 	import OriginMark from './OriginMark.svelte';
 	import type { Scope } from '#lib/scope.ts';
-	import DatabaseIcon from '@lucide/svelte/icons/database';
-	import FileIcon from '@lucide/svelte/icons/file';
-	import FolderIcon from '@lucide/svelte/icons/folder';
 	import { untrack } from 'svelte';
 	import { bucketCall } from '#lib/storage.ts';
 	import { invalidateAll } from '$app/navigation';
@@ -113,7 +110,7 @@
 		before.sort((a, b) => at.get(a.key)! - at.get(b.key)!);
 		return [...before, ...listed.filter((r) => !at.has(r.key))];
 	});
-	const ICONS = { dataset: DatabaseIcon, folder: FolderIcon, file: FileIcon };
+	const ICONS = { dataset: 'database', folder: 'folder', file: 'file' } as const;
 	// Version and size show from small windows up. A level of folders alone (the root) has none of
 	// them to show, so it lists names only rather than three empty columns.
 	const ALL_COLUMNS: Column[] = [
@@ -208,8 +205,14 @@
 		title={scope.project === null ? 'No datasets yet' : `No datasets in ${scope.project} yet`}
 		description={scope.project === null
 			? `Write a Lance dataset into ${DATASETS_BUCKET} and it shows up here.`
-			: 'Write a Lance dataset where location says.'}
+			: undefined}
 	>
+		{#if scope.project !== null}
+			<!-- Not the description: that is a plain string, and this names a variable. -->
+			<p class="mb-4 text-center text-body text-balance text-muted-foreground">
+				Write a Lance dataset where <code class="font-mono">location</code> says.
+			</p>
+		{/if}
 		<CodeSample lang="python" code={datasetSnippet(scope)} />
 		{#snippet actions()}
 			<span class="text-body text-balance text-muted-foreground">
@@ -237,8 +240,7 @@
 		footer={cursor || failed ? pager : undefined}
 	>
 		{#snippet lead(row)}
-			{@const Icon = ICONS[row.kind]}
-			<Icon />
+			<Icon name={ICONS[row.kind]} />
 		{/snippet}
 		{#snippet cell(row, column)}
 			{#if column === 'name'}

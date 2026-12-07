@@ -141,14 +141,14 @@
 					<legend class="mb-2 text-body leading-none font-medium">Visibility</legend>
 					{#each visibilities as v (v.value)}
 						<label
-							class="flex cursor-pointer items-start gap-3 rounded-lg border border-input px-3 py-2.5 has-checked:border-ring has-checked:bg-muted/60 has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+							class="flex cursor-pointer items-start gap-3 rounded-lg border border-input px-3 py-2.5 has-checked:border-ring has-checked:bg-muted/60"
 						>
 							<input
 								type="radio"
 								name="visibility"
 								value={v.value}
 								bind:group={visibility}
-								class="mt-0.5 accent-primary outline-none"
+								class="mt-0.5 accent-primary"
 							/>
 							<span class="grid gap-0.5">
 								<span class="text-body font-medium">{v.label}</span>
@@ -160,11 +160,7 @@
 			{/if}
 			<FormError error={mutation.error} />
 			<Dialog.Footer>
-				<Dialog.Close>
-					{#snippet child({ props })}
-						<Button {...props} variant="outline">Cancel</Button>
-					{/snippet}
-				</Dialog.Close>
+				<Dialog.Close>Cancel</Dialog.Close>
 				<Button variant="primary" type="submit" pending={mutation.pending}>
 					{project ? 'Save' : 'Create project'}
 				</Button>

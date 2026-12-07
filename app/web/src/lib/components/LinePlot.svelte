@@ -731,7 +731,8 @@
 	<span
 		class={[
 			'absolute right-1.5 bottom-0 left-(--gutter) truncate text-right',
-			surface === 'grid' ? 'text-micro leading-[14px]' : 'text-micro leading-4',
+			'text-micro',
+			surface === 'grid' && 'leading-[14px]',
 			config.xLabel ? 'text-foreground/80' : 'text-faint'
 		]}
 		{@attach hint(xLabel)}>{xLabel}</span

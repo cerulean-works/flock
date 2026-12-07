@@ -20,8 +20,6 @@
 
 	const ws = getWorkspace();
 	const view = $derived(ws.panels[panel]);
-	const section = $derived(ws.sections.find((s) => s.key === view.section)!);
-	const position = $derived(section.panels.indexOf(panel) + 1);
 
 	let plot = $state<LinePlot>();
 </script>
@@ -35,12 +33,7 @@
 	>
 		<header class="flex items-end gap-4 border-b border-divider px-7 pt-5 pb-4">
 			<div class="min-w-0 flex-1">
-				<Dialog.Description class="text-body">
-					Panel {position} of {section.panels.length} in {view.section}
-				</Dialog.Description>
-				<Dialog.Title
-					class="mt-0.5 truncate text-display leading-[1.15] font-normal tracking-[-0.025em]"
-				>
+				<Dialog.Title class="truncate text-display font-normal">
 					{view.title}
 				</Dialog.Title>
 			</div>
@@ -131,16 +124,17 @@
 								label={shown ? `Hide ${run.name}` : `Show ${run.name}`}
 								onclick={() => ws.toggleRun(row)}
 							/>
-							<button
+							<Button
+								variant="link"
 								class={[
-									'min-w-0 flex-1 truncate text-left',
+									'min-w-0 flex-1 justify-start font-normal hover:no-underline',
 									shown ? 'text-foreground' : 'text-faint'
 								]}
 								onclick={() => ws.togglePin(row)}
 								{@attach hint(run.name)}
 							>
-								{run.name}
-							</button>
+								<span class="truncate">{run.name}</span>
+							</Button>
 							{#if ws.pinned === row}
 								<Chip label="Pinned" />
 							{/if}

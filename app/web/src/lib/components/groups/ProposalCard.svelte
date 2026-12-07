@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Checkbox, Icon } from '@cerulean-works/ui';
+	import { Button, Checkbox, Icon, hint } from '@cerulean-works/ui';
 	import { valueLabel } from '#lib/chart/grouping.ts';
 	import { displayKey, metricLabel, type Proposal } from '#lib/groups.ts';
 	import { count, formatNumber } from '#lib/utils.ts';
@@ -94,7 +94,7 @@
 						<span class="sr-only">Group name</span>
 						<input
 							bind:value={name}
-							class="rounded -mx-1 w-full min-w-0 truncate px-1 text-large leading-6 font-medium hover:bg-muted/60 focus-visible:bg-muted/60"
+							class="-mx-1 w-full min-w-0 truncate rounded-xs px-1 text-large leading-6 font-medium hover:bg-muted/60 focus-visible:bg-muted/60"
 							maxlength={128}
 							disabled={status === 'creating'}
 						/>
@@ -102,7 +102,7 @@
 				{:else}
 					<h3 class="truncate text-large leading-6 font-medium">{name}</h3>
 				{/if}
-				<p class="mt-0.5 text-body leading-[1.45] text-pretty text-muted-foreground">{p.why}</p>
+				<p class="mt-0.5 text-body text-pretty text-muted-foreground">{p.why}</p>
 			</div>
 			<span
 				class="mt-0.5 flex-none rounded-full bg-muted px-2 py-0.5 text-small text-muted-foreground tabular-nums"
@@ -118,21 +118,21 @@
 			{:else if live}
 				<label
 					class="mt-0.5 flex flex-none cursor-pointer items-center gap-1.5 rounded-md px-1 text-small text-muted-foreground select-none hover:text-foreground"
-					title={included ? 'Leave this group out' : 'Create this group'}
+					{@attach hint(included ? 'Leave this group out' : 'Create this group')}
 				>
 					<Checkbox bind:checked={included} aria-label="Create {name}" />
 					Create
 				</label>
 				{#if onremove}
-					<button
-						type="button"
-						class="-mt-0.5 -mr-1 flex size-7 flex-none items-center justify-center rounded-md text-faint hover:bg-muted hover:text-foreground"
-						title="Don’t group these runs"
+					<Button
+						variant="quiet"
+						size="icon-sm"
+						icon="x"
+						class="-mt-0.5 -mr-1 flex-none"
 						aria-label="Don’t group {name}"
+						{@attach hint('Don’t group these runs')}
 						onclick={onremove}
-					>
-						<Icon name="x" />
-					</button>
+					/>
 				{/if}
 			{/if}
 		</header>
@@ -144,7 +144,7 @@
 					<div class="flex min-w-0 items-center gap-2">
 						<dt
 							class="w-28 flex-none truncate font-mono text-small text-muted-foreground"
-							title={displayKey(axis)}
+							{@attach hint(displayKey(axis))}
 						>
 							{displayKey(axis)}
 						</dt>
@@ -162,7 +162,7 @@
 								<span class="font-mono text-small tabular-nums">{formatNumber(s.lo)}</span>
 								<span
 									class="relative mx-1 h-3.5 w-36 rounded-full bg-[color-mix(in_oklab,var(--hue)_8%,transparent)]"
-									title="{s.n} values{s.log ? ', log scale' : ''}"
+									{@attach hint(`${s.n} values${s.log ? ', log scale' : ''}`)}
 									aria-hidden="true"
 								>
 									{#each s.at as t, i (i)}
@@ -183,13 +183,13 @@
 				{/each}
 			</dl>
 			{#if axes.length > MAX_AXES}
-				<button
-					type="button"
-					class="rounded -mt-1.5 justify-self-start px-0.5 text-small text-muted-foreground hover:text-foreground"
+				<Button
+					variant="link"
+					class="-mt-1.5 justify-self-start text-small font-normal text-muted-foreground hover:text-foreground hover:no-underline"
 					onclick={() => (allAxes = !allAxes)}
 				>
 					{allAxes ? 'Show fewer' : `+${axes.length - MAX_AXES} more keys vary`}
-				</button>
+				</Button>
 			{/if}
 		{/if}
 
@@ -243,7 +243,7 @@
 												]}
 												style:background={off ? 'var(--muted)' : cellTint(color, cell.strength)}
 												style:outline-color={cell.isBest ? color : undefined}
-												title={cellTitle(cell.x, cell.y, cell.runs, cell.best)}
+												{@attach hint(cellTitle(cell.x, cell.y, cell.runs, cell.best))}
 											>
 												{#if two}
 													{cell.runs}
@@ -259,7 +259,7 @@
 										{:else}
 											<td
 												class="h-9 min-w-11 rounded-md border border-dashed border-divider text-center text-faint"
-												title="No runs here"
+												{@attach hint('No runs here')}
 											>
 												{#if !two}
 													<div class="font-mono">{valueLabel(layout.xs[c])}</div>
@@ -326,7 +326,7 @@
 							{#if p.best.mean != null && (p.best.n ?? 0) > 1}
 								<span
 									class="text-muted-foreground"
-									title="Groups are ranked by the mean over each configuration's repeats"
+									{@attach hint('Groups are ranked by the mean over each configuration’s repeats')}
 								>
 									· mean of {p.best.n}
 									<span class="text-foreground tabular-nums">{formatNumber(p.best.mean)}</span

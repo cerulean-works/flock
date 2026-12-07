@@ -1,5 +1,15 @@
 <script lang="ts">
-	import { Button, EmptyState, Icon, Label, PageHeader, Switch, toast } from '@cerulean-works/ui';
+	import {
+		Button,
+		EmptyState,
+		Icon,
+		Label,
+		PageHeader,
+		Switch,
+		cellHints,
+		hint,
+		toast
+	} from '@cerulean-works/ui';
 	import { goto, invalidate, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { trailTo } from '#lib/trail.ts';
@@ -437,14 +447,14 @@
 					<a
 						class="truncate text-foreground underline-offset-3 hover:text-link hover:underline"
 						href={runHref(entity, project, r.run)}
-						title={r.run_name ?? r.run}>{r.run_name ?? r.run}</a
+						{@attach hint(r.run_name ?? r.run)}>{r.run_name ?? r.run}</a
 					>
 					<span class="truncate text-small text-muted-foreground">ungrouped run</span>
 				{:else if r.group != null}
 					<a
 						class="truncate font-medium text-foreground underline-offset-3 hover:text-link hover:underline"
 						href={groupHref(entity, project, r.group)}
-						title={r.name}>{r.name}</a
+						{@attach hint(r.name)}>{r.name}</a
 					>
 					<span class="truncate text-small text-muted-foreground">
 						{#if other}
@@ -470,7 +480,8 @@
 		<div
 			class={[CELL, 'justify-end']}
 			style:flex={fit(VALUE_W)}
-			title={r.n > 1 && r.run_value != null
+			data-cell-hint
+			aria-description={r.n > 1 && r.run_value != null
 				? `Mean of ${r.n} repeats; the best run alone has ${fmt(r.run_value, !other)}`
 				: undefined}
 		>
@@ -480,11 +491,17 @@
 			{#if delta == null}
 				<span
 					class="text-faint"
-					title={other ? `Ranked by ${other}, not ${metricLabel(cmp.best_key ?? '')}` : undefined}
-					>–</span
+					data-cell-hint
+					aria-description={other
+						? `Ranked by ${other}, not ${metricLabel(cmp.best_key ?? '')}`
+						: undefined}>–</span
 				>
 			{:else if r === top}
-				<span class="text-faint" title="The best group, which the changes are from">best</span>
+				<span
+					class="text-faint"
+					data-cell-hint
+					aria-description="The best group, which the changes are from">best</span
+				>
 			{:else}
 				{#if maxDelta > 0 && delta !== 0}
 					<span
@@ -515,7 +532,8 @@
 						'truncate rounded-[5px] px-1.5 py-0.5',
 						diff ? 'bg-selection font-semibold text-foreground' : 'text-foreground'
 					]}
-					title={setting(r, key)}>{setting(r, key)}</span
+					data-cell-hint
+					aria-description={setting(r, key)}>{setting(r, key)}</span
 				>
 			</div>
 		{/each}
@@ -540,7 +558,8 @@
 						'truncate rounded-[5px] px-1.5 py-0.5',
 						diff ? 'bg-selection font-semibold text-foreground' : 'text-faint'
 					]}
-					title={setting(r, key)}>{setting(r, key)}</span
+					data-cell-hint
+					aria-description={setting(r, key)}>{setting(r, key)}</span
 				>
 			</div>
 		{/each}
@@ -608,6 +627,7 @@
 					]}
 					aria-label="Compare"
 					{@attach scrollFade}
+					{@attach cellHints}
 				>
 					<div style:min-width="{totalW}px">
 						<!-- The band and the header stay on top; the names stay at the left. -->
@@ -628,7 +648,9 @@
 										<div
 											class={['border-l border-divider px-3 pt-1.5 whitespace-nowrap', PRIMARY_END]}
 											style:flex={fit(sum(primary))}
-											title="What matters for comparing the groups: the settings and metrics their own tables suggest"
+											{@attach hint(
+												'What matters for comparing the groups: the settings and metrics their own tables suggest'
+											)}
 										>
 											Suggested <span class="ml-0.5 text-faint">{primary.length}</span>
 										</div>
@@ -645,13 +667,13 @@
 												<span class="text-faint">{keys.length}</span>
 												{#if sameKeys}
 													·
-													<button
-														type="button"
-														class="text-faint hover:text-foreground"
+													<Button
+														variant="link"
+														class="text-small font-normal text-faint hover:text-foreground hover:no-underline"
 														onclick={() => (differencesOnly = false)}
 													>
 														{sameKeys} same, hidden
-													</button>
+													</Button>
 												{/if}
 											{:else}
 												config · every key <span class="text-faint">{keys.length}</span>
@@ -694,7 +716,7 @@
 									<div
 										class={[CELL, i === primary.length - 1 && PRIMARY_END]}
 										style:flex={fit(widthOf[key])}
-										title={key}
+										{@attach hint(key)}
 									>
 										<span class="truncate">{displayKey(key)}</span>
 									</div>
@@ -707,7 +729,7 @@
 											suggested.settings.length + i === primary.length - 1 && PRIMARY_END
 										]}
 										style:flex={fit(widthOf[key])}
-										title="{key} of each group’s best run"
+										{@attach hint(`${key} of each group’s best run`)}
 									>
 										<span class="truncate">{metricName(key)}</span>
 										{#if !readonly && data.summaryKeys.includes(key)}
@@ -719,7 +741,7 @@
 									</div>
 								{/each}
 								{#each keys as key (key)}
-									<div class={CELL} style:flex={fit(widthOf[key])} title={key}>
+									<div class={CELL} style:flex={fit(widthOf[key])} {@attach hint(key)}>
 										<span class="truncate">{displayKey(key)}</span>
 									</div>
 								{/each}
@@ -732,43 +754,41 @@
 						{/each}
 
 						{#if cmp.ungrouped_count > 0}
-							<button
-								type="button"
+							<Button
+								variant="ghost"
 								id="ungrouped"
-								class="flex h-10 w-full items-center gap-2 border-b border-divider bg-card pr-5 pl-5 text-left hover:bg-muted"
+								class="h-10 w-full justify-start rounded-none border-x-0 border-t-0 border-b border-divider bg-card px-5 font-normal"
 								aria-expanded={ungroupedOpen}
 								onclick={() => (ungroupedOpen = !ungroupedOpen)}
 							>
 								<span class="sticky left-5 flex items-center gap-2">
-									{#if ungroupedOpen}
-										<Icon name="chevron-down" size="sm" class="text-muted-foreground" />
-									{:else}
-										<Icon name="chevron-right" size="sm" class="text-muted-foreground" />
-									{/if}
+									<Icon
+										name={ungroupedOpen ? 'chevron-down' : 'chevron-right'}
+										size="sm"
+										class="text-muted-foreground"
+									/>
 									<span class="font-medium">Ungrouped runs</span>
 									<span class="text-muted-foreground">
 										{cmp.ungrouped_count} · in no group{readonly ? '' : ' · add them to one'}
 									</span>
 								</span>
-							</button>
+							</Button>
 							{#if ungroupedOpen}
 								{#each ungrouped as r (r.run ?? r.name)}
 									{@render row(r, 'ungrouped')}
 								{/each}
 								{#if cmp.ungrouped.length > UNGROUPED_SHOWN}
 									<div class="flex h-9 w-full items-center border-b border-divider">
-										<button
-											type="button"
-											class="sticky left-0 flex items-center gap-1 pl-[52px] text-small text-link hover:underline"
+										<Button
+											variant="link"
+											icon={showAll ? undefined : 'chevron-right'}
+											class="sticky left-0 ml-[52px] gap-1 text-small font-normal"
 											onclick={() => (showAll = !showAll)}
 										>
-											{#if showAll}
-												Show the best {UNGROUPED_SHOWN}
-											{:else}
-												<Icon name="chevron-right" size="xs" />
-												Show {cmp.ungrouped.length - UNGROUPED_SHOWN} more ungrouped runs
-											{/if}
-										</button>
+											{showAll
+												? `Show the best ${UNGROUPED_SHOWN}`
+												: `Show ${cmp.ungrouped.length - UNGROUPED_SHOWN} more ungrouped runs`}
+										</Button>
 									</div>
 								{/if}
 							{/if}

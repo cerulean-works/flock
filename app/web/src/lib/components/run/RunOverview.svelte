@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
 		Avatar,
+		Button,
 		Chip,
 		CopyButton,
 		Icon,
@@ -101,23 +102,23 @@
 					<Icon
 						name="chevron-right"
 						size="sm"
-						class="flex-none text-muted-foreground transition-transform group-open/list:rotate-90"
+						class="text-muted-foreground group-open/list:rotate-90"
 					/>
 					<span class="font-medium">{title}</span>
 					<span class="text-muted-foreground tabular-nums">{all.length}</span>
 					{#if q == null}
-						<button
-							type="button"
-							class="rounded -mr-1 ml-auto grid size-6 place-items-center text-muted-foreground hover:bg-muted hover:text-foreground"
+						<Button
+							variant="quiet"
+							size="icon-xs"
+							icon="search"
+							class="-mr-1 ml-auto"
 							aria-label="Search {title.toLowerCase()} keys"
 							{@attach hint(`Search ${title.toLowerCase()} keys`)}
 							onclick={(e) => {
 								e.preventDefault();
 								void openSearch(title, e.currentTarget.closest('details'));
 							}}
-						>
-							<Icon name="search" size="sm" />
-						</button>
+						/>
 					{/if}
 				</summary>
 				<!-- Under the list's name, which stays: what's searched and how many keys it holds. -->
@@ -146,7 +147,7 @@
 						{@const shown = formatValue(value)}
 						<!-- Copy on hover over the value's end (the full value): the value keeps the room. -->
 						<div
-							class="group/prop rounded col-span-2 -mx-2 grid grid-cols-subgrid px-2 hover:bg-muted"
+							class="group/prop col-span-2 -mx-2 grid grid-cols-subgrid rounded-sm px-2 hover:bg-muted"
 						>
 							<dt class="truncate text-muted-foreground" {@attach hint(key)}>{key}</dt>
 							<dd class="relative flex min-w-0 items-center justify-end">
@@ -185,11 +186,7 @@
 				{/if}
 			</span>
 			{#if failed && onlogs}
-				<button
-					type="button"
-					class="rounded-sm text-link underline-offset-3 hover:underline"
-					onclick={onlogs}>See logs</button
-				>
+				<Button variant="link" class="font-normal" onclick={onlogs}>See logs</Button>
 			{/if}
 		</span>
 	</Property>
@@ -230,13 +227,13 @@
 	{#if gpu}
 		<Property label="GPUs">
 			{gpu}
-			{#if gpuSetByHand}<span class="text-muted-foreground">&nbsp;· set by hand</span>{/if}
+			{#if gpuSetByHand}<span class="text-muted-foreground">· set by hand</span>{/if}
 		</Property>
 	{/if}
 	{#if run.gpu_hours}
 		<Property label="GPU hours">
 			{hours(run.gpu_hours)}{#if currency && run.cost != null}<span class="text-muted-foreground"
-					>&nbsp;· {money(run.cost, currency)}</span
+					>· {money(run.cost, currency)}</span
 				>{/if}
 		</Property>
 	{/if}
@@ -272,15 +269,15 @@
 </Properties>
 
 {#if models?.made.length}
-	<section class={GROUP} aria-label="Checkpoints">
+	<div class={GROUP}>
 		<RunModelsList title="Checkpoints" versions={models.made} />
-	</section>
+	</div>
 {/if}
 <!-- An API from before 025 answers no `scored`. -->
 {#if models?.scored?.length}
-	<section class={GROUP} aria-label="Models scored">
+	<div class={GROUP}>
 		<RunModelsList title="Models scored" versions={models.scored} />
-	</section>
+	</div>
 {/if}
 
 {@render list('Config', config)}

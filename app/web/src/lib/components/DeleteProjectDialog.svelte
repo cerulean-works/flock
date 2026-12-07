@@ -1,8 +1,6 @@
 <script lang="ts">
-	import { AlertDialog, Button, Checkbox, FormError, Label, hint } from '@cerulean-works/ui';
+	import { AlertDialog, Button, Checkbox, FormError, Icon, Label, hint } from '@cerulean-works/ui';
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import BoxIcon from '@lucide/svelte/icons/box';
-	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { datasetsHref } from '#lib/datasets.ts';
 	import { modelsHref } from '#lib/models.ts';
@@ -107,11 +105,15 @@
 				aria-label="Datasets and models deleted with the project"
 			>
 				{#each items as item (`${item.kind}/${item.path}`)}
-					{@const Icon = item.kind === 'dataset' ? DatabaseIcon : BoxIcon}
 					<li
 						class="flex items-center gap-2.5 border-b border-divider px-3 py-2 text-body last:border-0"
 					>
-						<Icon class="size-3.5 flex-none text-faint" aria-label={item.kind} />
+						<Icon
+							name={item.kind === 'dataset' ? 'database' : 'box'}
+							size="sm"
+							class="flex-none text-faint"
+							aria-label={item.kind}
+						/>
 						<span class="min-w-0 flex-1 truncate font-mono text-small" {@attach hint(item.path)}
 							>{item.path}</span
 						>

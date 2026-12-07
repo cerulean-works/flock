@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Icon, typeInto } from '@cerulean-works/ui';
+	import { Button, Icon, typeInto } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { runValues } from '#lib/data/run-values.svelte.ts';
 	import { changeTags } from '#lib/workspace/run-edits.ts';
@@ -110,25 +110,26 @@
 			>
 				{#if some}
 					<!-- On only some of the runs: a click puts it on all of them. -->
-					<button
-						type="button"
-						class="truncate py-0.5 pr-1 pl-2 hover:text-foreground"
+					<Button
+						variant="ghost"
+						class="h-6 min-w-0 rounded-r-none pr-1 pl-2 text-small font-normal text-inherit hover:bg-transparent hover:text-foreground"
 						aria-label="Add {tag} to every run"
 						onclick={() => addTag(tag)}
 					>
-						{tag} <span class="tabular-nums">{n} of {ids.length}</span>
-					</button>
+						<span class="truncate">{tag} <span class="tabular-nums">{n} of {ids.length}</span></span
+						>
+					</Button>
 				{:else}
 					<span class="truncate py-0.5 pr-1 pl-2">{tag}</span>
 				{/if}
-				<button
-					type="button"
-					class="grid h-6 w-5 flex-none place-items-center rounded-r-md text-muted-foreground hover:text-foreground"
+				<Button
+					variant="quiet"
+					size="icon-xs"
+					icon="x"
+					class="w-5 flex-none rounded-l-none rounded-r-md hover:bg-transparent"
 					aria-label="Remove {tag}"
 					onclick={() => removeTag(tag)}
-				>
-					<Icon name="x" size="xs" />
-				</button>
+				/>
 			</span>
 		{/each}
 		<input
@@ -150,12 +151,9 @@
 	<ul id="tag-options" role="listbox" class="max-h-60 overflow-y-auto p-1" aria-label="Tags">
 		{#each options as o, i (o.tag)}
 			<li role="option" aria-selected={i === active}>
-				<button
-					type="button"
-					class={[
-						'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left',
-						i === active ? 'bg-muted' : 'hover:bg-muted'
-					]}
+				<Button
+					variant="ghost"
+					class={['w-full justify-start gap-2 px-2 font-normal', i === active && 'bg-muted']}
 					onpointermove={() => (active = i)}
 					onclick={() => addTag(o.tag)}
 				>
@@ -166,7 +164,7 @@
 						<span class="min-w-0 flex-1 truncate">{o.tag}</span>
 						<span class="text-small text-muted-foreground tabular-nums">{o.runs}</span>
 					{/if}
-				</button>
+				</Button>
 			</li>
 		{:else}
 			<li class="px-2 py-2 text-small text-muted-foreground">

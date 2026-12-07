@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, Input, Select, Switch, hint } from '@cerulean-works/ui';
+	import { Button, Input, Select, Switch, hint } from '@cerulean-works/ui';
 	import {
 		addedColumn,
 		cellMark,
@@ -229,9 +229,9 @@
 									{#if mark}
 										<span
 											class={[
-												'rounded w-fit px-1.5 text-micro',
+												'w-fit rounded-sm px-1.5 text-micro',
 												mark === 'cast'
-													? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+													? 'bg-state-preempting/15 text-state-preempting'
 													: 'bg-muted text-muted-foreground'
 											]}>{MARKS[mark]}</span
 										>

@@ -27,9 +27,8 @@
 		</ul>
 	</section>
 
-	<section class="px-5" aria-labelledby="schema-details">
-		<h2 id="schema-details" class="text-body font-medium">Details</h2>
-		<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-body">
+	<section class="px-5" aria-label="Details">
+		<dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-body">
 			<dt class="text-muted-foreground">Data storage version</dt>
 			<dd class="font-mono text-small">{info.details.data_storage_version}</dd>
 			<dt class="text-muted-foreground">Stable row IDs</dt>
@@ -37,9 +36,8 @@
 			<dt class="text-muted-foreground">Fragments</dt>
 			<dd class="tabular-nums">{info.details.fragments.toLocaleString('en-US')}</dd>
 		</dl>
-		<h3 class="mt-4 text-body text-muted-foreground">Indices</h3>
 		{#if info.details.indices.length}
-			<table class="mt-1 w-full border-collapse text-body">
+			<table class="mt-4 w-full border-collapse text-body" aria-label="Indices">
 				<thead>
 					<tr class="h-8 border-b text-left text-small text-muted-foreground">
 						<th class="px-2 font-medium">Name</th>
@@ -58,14 +56,13 @@
 				</tbody>
 			</table>
 		{:else}
-			<p class="mt-1 text-body text-muted-foreground">This version has no indices.</p>
+			<p class="mt-4 text-body text-muted-foreground">This version has no indices.</p>
 		{/if}
 	</section>
 
-	<section class="px-5" aria-labelledby="schema-metadata">
-		<h2 id="schema-metadata" class="text-body font-medium">Schema metadata</h2>
+	<section class="px-5" aria-label="Schema metadata">
 		{#if metadata.length}
-			<dl class="mt-2 grid gap-2 text-body">
+			<dl class="grid gap-2 text-body">
 				{#each metadata as [key, value] (key)}
 					<div class="grid gap-0.5">
 						<dt class="font-mono text-small text-muted-foreground">{key}</dt>
@@ -85,7 +82,7 @@
 				{/each}
 			</dl>
 		{:else}
-			<p class="mt-2 text-body text-muted-foreground">This schema has no metadata.</p>
+			<p class="text-body text-muted-foreground">This schema has no metadata.</p>
 		{/if}
 	</section>
 </div>

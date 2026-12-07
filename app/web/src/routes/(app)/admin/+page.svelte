@@ -204,11 +204,7 @@
 			<WandbImportFields id="new-org-wandb" org={orgId.trim()} bind:on={importing} />
 			<FormError error={creation.error} />
 			<Dialog.Footer>
-				<Dialog.Close>
-					{#snippet child({ props })}
-						<Button {...props} variant="outline">Cancel</Button>
-					{/snippet}
-				</Dialog.Close>
+				<Dialog.Close>Cancel</Dialog.Close>
 				<Button variant="primary" type="submit" pending={creation.pending}
 					>Create organization</Button
 				>

@@ -298,8 +298,7 @@
 			</section>
 
 			{#if admin && data.warnings && !data.credits}
-				<section class="mt-12 scroll-mt-8" id="budget-warnings">
-					<h3 class={SETTINGS_SUBHEADING}>Budget warnings</h3>
+				<section class="mt-12 scroll-mt-8" id="budget-warnings" aria-label="Budget warnings">
 					<BudgetWarnings org={data.org.name} warnings={data.warnings} />
 				</section>
 			{/if}
@@ -317,8 +316,7 @@
 	{/if}
 	{#if has('storage')}
 		<SettingsSection id="storage" title={label('storage')}>
-			<section class="scroll-mt-8" id="s3-keys">
-				<h3 class={SETTINGS_SUBHEADING}>S3 key lifetimes</h3>
+			<section class="scroll-mt-8" id="s3-keys" aria-label="S3 key lifetimes">
 				<S3Lifetimes org={data.org} />
 			</section>
 			<section class="mt-12 scroll-mt-8" id="model-retention">
@@ -337,14 +335,16 @@
 	{#if has('deleted')}
 		<SettingsSection id="deleted" title={label('deleted')}>
 			{#if data.deletedDatasets}
-				<section class="scroll-mt-8" id="deleted-datasets">
-					<h3 class={SETTINGS_SUBHEADING}>Deleted datasets</h3>
+				<section class="scroll-mt-8" id="deleted-datasets" aria-label="Deleted datasets">
 					<DeletedDatasets org={data.org.name} entries={data.deletedDatasets} now={data.now} />
 				</section>
 			{/if}
 			{#if data.deletedModels}
-				<section class={['scroll-mt-8', data.deletedDatasets && 'mt-12']} id="deleted-models">
-					<h3 class={SETTINGS_SUBHEADING}>Deleted models</h3>
+				<section
+					class={['scroll-mt-8', data.deletedDatasets && 'mt-12']}
+					id="deleted-models"
+					aria-label="Deleted models"
+				>
 					<DeletedModels org={data.org.name} entries={data.deletedModels} now={data.now} />
 				</section>
 			{/if}

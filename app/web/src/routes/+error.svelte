@@ -17,11 +17,11 @@
 
 <main class="mx-auto mt-[12vh] max-w-160 px-6">
 	<p class="text-body text-muted-foreground">{page.status}</p>
-	<h1 class="mt-1 mb-4 text-display leading-tight tracking-[-0.025em]">
+	<h1 class="mt-1 mb-4 text-display">
 		{message}
 	</h1>
 	{#if page.status === 502}
-		<p class="mb-6 text-large leading-[1.45]">
+		<p class="mb-6 text-large">
 			Start Flock with
 			<code class="rounded-md bg-muted px-1.5 py-0.5 font-mono text-body"
 				>docker compose up -d --build</code

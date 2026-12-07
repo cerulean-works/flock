@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { DropdownMenu, Icon } from '@cerulean-works/ui';
+	import { DropdownMenu } from '@cerulean-works/ui';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import RunMenuItems from './RunMenuItems.svelte';
 
@@ -12,7 +12,9 @@
      on the selection (two eval runs compare from here). -->
 <DropdownMenu.Root>
 	<DropdownMenu.Trigger
-		class="run-menu -mr-1.5 grid size-6 flex-none place-items-center rounded-md text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-[color-mix(in_srgb,var(--muted),var(--foreground)_6%)] hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+		variant="quiet"
+		size="icon-sm"
+		class="run-menu -mr-1.5 size-6 flex-none opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
 		aria-label="Actions for {ws.nameOf(row)}"
 		icon="ellipsis"
 	/>

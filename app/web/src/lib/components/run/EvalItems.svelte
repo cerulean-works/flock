@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { DropdownMenu, Icon, hint } from '@cerulean-works/ui';
+	import { DropdownMenu, Icon, Tabs, hint } from '@cerulean-works/ui';
 	import { SCROLL_FADE, scrollFade } from '#lib/scroll-fade.ts';
 	import ArrowDownWideNarrowIcon from '@lucide/svelte/icons/arrow-down-wide-narrow';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -50,8 +50,6 @@
 		fallback?: Snippet<[string, ItemKeep]>;
 		/** On a `home` page: the table's box spans the page, from under the text to its edges. */
 		bleed?: boolean;
-		/** A heading over the list (one run's Items), the score beside it in muted type. */
-		title?: string;
 		/** Where a link left the list; a part that doesn't fit these tasks or keeps is ignored. */
 		view?: ItemsView;
 		/** Told the list's state whenever the reader changes it, so the page's link can follow. */
@@ -68,7 +66,6 @@
 		keeps,
 		fallback,
 		bleed = false,
-		title,
 		view = {},
 		onview
 	}: Props = $props();
@@ -437,14 +434,6 @@
 <svelte:window {onkeydown} />
 
 <div class="grid grid-cols-[minmax(0,1fr)] gap-3" bind:this={root}>
-	{#if title}
-		<h2 id="items-title" class="flex items-baseline gap-2 text-large font-medium">
-			{title}
-			{#if summary}<span class="text-body font-normal text-muted-foreground tabular-nums"
-					>{summary}</span
-				>{/if}
-		</h2>
-	{/if}
 	<!-- One 36px row: the keeps as underline tabs, whose line lands on the table's top rule; the
 	     task and the order quiet at the right. -->
 	<!-- On a phone the task and order take a row above, so every keep shows in full and its line
@@ -457,37 +446,36 @@
 		]}
 	>
 		<!-- On a narrow page the keeps scroll sideways; the controls keep their room. -->
-		<div
-			class="flex h-full min-w-0 shrink [scrollbar-width:none] items-center gap-4 overflow-x-auto max-sm:h-9 max-sm:w-full max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)] max-sm:pr-4"
-			role="radiogroup"
-			aria-label="Docs shown"
+		<Tabs.Root
+			class="contents"
+			value={keep}
+			onValueChange={(v: string) => {
+				keep = v as ItemKeep;
+				at = 1;
+				total = null;
+				open = null;
+				tell();
+			}}
 		>
-			{#each keeps as k (k.keep)}
-				<button
-					type="button"
-					role="radio"
-					aria-checked={k.keep === keep}
-					class={[
-						'relative flex h-full flex-none items-center gap-1.5 px-0.5 text-body font-medium whitespace-nowrap text-muted-foreground hover:text-foreground aria-checked:text-foreground',
-						'after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-foreground after:opacity-0 after:transition-opacity aria-checked:after:opacity-100',
-						lifted === k.keep && 'text-foreground'
-					]}
-					onmouseenter={() => (lifted = k.keep)}
-					onmouseleave={() => (lifted = null)}
-					onclick={() => {
-						if (k.keep === keep) return;
-						keep = k.keep;
-						at = 1;
-						total = null;
-						open = null;
-						tell();
-					}}
-				>
-					{k.label}
-					<span class="font-normal text-muted-foreground tabular-nums">{counts[k.keep] ?? ''}</span>
-				</button>
-			{/each}
-		</div>
+			<Tabs.List
+				class="flex h-full min-w-0 shrink [scrollbar-width:none] overflow-x-auto max-sm:h-9 max-sm:w-full max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)] max-sm:pr-4"
+				aria-label="Docs shown"
+			>
+				{#each keeps as k (k.keep)}
+					<Tabs.Trigger
+						value={k.keep}
+						class={['flex-none', lifted === k.keep && 'text-foreground']}
+						onmouseenter={() => (lifted = k.keep)}
+						onmouseleave={() => (lifted = null)}
+					>
+						{k.label}
+						<span class="font-normal text-muted-foreground tabular-nums"
+							>{counts[k.keep] ?? ''}</span
+						>
+					</Tabs.Trigger>
+				{/each}
+			</Tabs.List>
+		</Tabs.Root>
 		<div
 			class="ml-auto flex flex-none items-center gap-0.5 max-sm:order-first max-sm:h-9 max-sm:w-full"
 		>
@@ -552,7 +540,10 @@
 				<DropdownMenu.Content align="end" class="w-72">
 					<DropdownMenu.Group>
 						<DropdownMenu.GroupHeading>Tint an opened doc's tokens by</DropdownMenu.GroupHeading>
-						<DropdownMenu.RadioGroup value={heat} onValueChange={(v) => (heat = v as TokenHeat)}>
+						<DropdownMenu.RadioGroup
+							value={heat}
+							onValueChange={(v: string) => (heat = v as TokenHeat)}
+						>
 							{#each heats as h (h.heat)}
 								<DropdownMenu.RadioItem value={h.heat} {@attach hint(h.hint)}
 									>{h.label}</DropdownMenu.RadioItem
@@ -567,9 +558,9 @@
 				<DropdownMenu.Trigger variant="quiet" size="bar" aria-label="Order: {order.label}">
 					<!-- The library has no arrow-down-wide-narrow, so this icon is Lucide's own. -->
 					{#if sort === 'margin'}
-						<ArrowDownWideNarrowIcon size={16} strokeWidth={1.75} />
+						<ArrowDownWideNarrowIcon size={14} strokeWidth={1.75} />
 					{:else}
-						<Icon name="arrow-down-up" />
+						<Icon name="arrow-down-up" size="sm" />
 					{/if}
 					<span class="max-sm:sr-only"
 						><span class="text-muted-foreground">Order</span> {order.label}</span
@@ -581,7 +572,7 @@
 						<DropdownMenu.GroupHeading>Order the docs by</DropdownMenu.GroupHeading>
 						<DropdownMenu.RadioGroup
 							value={sort}
-							onValueChange={(v) => setSort(v as 'margin' | 'doc')}
+							onValueChange={(v: string) => setSort(v as 'margin' | 'doc')}
 						>
 							{#each ORDERS as o (o.sort)}
 								<DropdownMenu.RadioItem value={o.sort} {@attach hint(o.hint)}
@@ -594,7 +585,7 @@
 			</DropdownMenu.Root>
 		</div>
 	</div>
-	{#if summary && !title}
+	{#if summary}
 		<p class="text-small text-muted-foreground tabular-nums">{summary}</p>
 	{/if}
 
@@ -671,7 +662,7 @@
 								toggle(row.id);
 							}}
 							class={[
-								'group/item cursor-pointer align-top transition-opacity hover:bg-muted/50 has-[[data-item]:focus-visible]:bg-muted',
+								'group/item cursor-pointer align-top hover:bg-muted/50 has-[[data-item]:focus-visible]:bg-muted',
 								!shown && 'border-b border-divider',
 								opened && !shown && 'opacity-40 focus-within:opacity-100 hover:opacity-100'
 							]}
@@ -682,16 +673,13 @@
 							>
 								<button
 									type="button"
-									class="flex max-w-full scroll-mb-20 items-center gap-1 font-mono text-small outline-none"
+									class="flex max-w-full scroll-mb-20 items-center gap-1 rounded-sm font-mono text-small"
 									aria-label={row.id}
 									aria-expanded={shown}
 									data-item={row.id}
 									onclick={() => toggle(row.id)}
 								>
-									<Icon
-										name="chevron-right"
-										class={['size-3.5 flex-none transition-transform', shown && 'rotate-90']}
-									/>
+									<Icon name="chevron-right" size="sm" class={shown && 'rotate-90'} />
 									<!-- Cut in the middle: the tail that tells docs apart always shows. -->
 									<span class="flex min-w-0" {@attach hint(row.id)}
 										><span class="truncate">{lead}</span><span class="flex-none">{tail}</span></span
@@ -724,7 +712,7 @@
 										{#if answer.margin != null}
 											<!-- A tint per sign, as strong as the margin is wide on this page. -->
 											<span
-												class="rounded px-1 font-mono text-small tabular-nums"
+												class="rounded-sm px-1 font-mono text-small tabular-nums"
 												style:background-color="color-mix(in srgb, var({answer.margin >= 0
 													? '--state-finished'
 													: '--destructive'}) {Math.round(

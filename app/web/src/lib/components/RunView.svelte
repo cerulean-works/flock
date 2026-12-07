@@ -888,13 +888,14 @@
 
 {#snippet joiner(k: number, word: 'and' | 'or')}
 	<!-- How two chips join; a click switches this one: and joins them with or, or splits. -->
-	<button
-		type="button"
-		class="rounded px-1 text-small text-muted-foreground hover:bg-muted hover:text-foreground"
+	<Button
+		variant="ghost"
+		size="xs"
+		class="h-5 px-1 font-normal text-muted-foreground hover:text-foreground"
 		aria-label={word === 'and' ? 'and: match either instead' : 'or: match both instead'}
 		{@attach hint(word === 'and' ? 'Match either instead' : 'Match both instead')}
 		onclick={() => flipAfter(k)}
 	>
 		{word}
-	</button>
+	</Button>
 {/snippet}

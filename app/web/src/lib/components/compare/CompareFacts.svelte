@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Icon, hint } from '@cerulean-works/ui';
+	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import { byDifference, pairRows, sameValue, type PairRow } from '#lib/compare.ts';
 	import { formatScore } from '#lib/evals.ts';
 	import type { RunDetail } from '#lib/types.ts';
@@ -170,10 +170,10 @@
 								{view === 'scores' ? 'Score' : 'Key'}
 								<Icon
 									name="arrow-up-down"
-									class={[
-										'size-3',
-										order === 'key' ? 'text-foreground' : 'opacity-0 group-hover/sort:opacity-50'
-									]}
+									size="xs"
+									class={order === 'key'
+										? 'text-foreground'
+										: 'opacity-0 group-hover/sort:opacity-50'}
 								/>
 							</button>
 						</th>
@@ -190,12 +190,10 @@
 								A − B
 								<Icon
 									name="arrow-down"
-									class={[
-										'size-3',
-										order === 'difference'
-											? 'text-foreground'
-											: 'opacity-0 group-hover/sort:opacity-50'
-									]}
+									size="xs"
+									class={order === 'difference'
+										? 'text-foreground'
+										: 'opacity-0 group-hover/sort:opacity-50'}
 								/>
 							</button>
 						</th>
@@ -267,18 +265,16 @@
 						<!-- The keys that agree, folded: one value each, across both columns. -->
 						<tr class="h-9 border-b border-divider">
 							<td colspan="3" class="px-3 py-1.5">
-								<button
-									type="button"
-									class="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+								<Button
+									variant="quiet"
+									size="sm"
+									icon="chevron-right"
+									class="-ml-2 text-body aria-expanded:[&_svg]:rotate-90"
 									aria-expanded={showSame}
 									onclick={() => (showSame = !showSame)}
 								>
-									<Icon
-										name="chevron-right"
-										class={['size-3.5 transition-transform', showSame && 'rotate-90']}
-									/>
 									{agrees.length} the same
-								</button>
+								</Button>
 							</td>
 						</tr>
 						{#if showSame}

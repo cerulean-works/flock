@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon } from '@cerulean-works/ui';
+	import { Button } from '@cerulean-works/ui';
 	import ListPage from '#lib/components/ListPage.svelte';
 	import { headerTrail } from '#lib/storage.ts';
 	import HFImportButton from '#lib/components/imports/HFImportButton.svelte';

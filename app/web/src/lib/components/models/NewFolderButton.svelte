@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, Input } from '@cerulean-works/ui';
+	import { Button, Input } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
 	import { modelCall, modelNameError, modelsApi } from '#lib/models.ts';
 	import type { Scope } from '#lib/scope.ts';

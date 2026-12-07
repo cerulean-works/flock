@@ -8,7 +8,7 @@
 	/**
 	 * The model versions of a run (D108): those it made, its Checkpoints, or those it scored as an
 	 * eval run. A global model's by its path, a project's as `ModelVersion` prints it,
-	 * `pretrain:sweeps/lr-3e-4@7` (D169).
+	 * `pretrain:sweeps/lr-3e-4@7` (D169). `title` names the list to a screen reader only.
 	 */
 	let { title, versions }: { title: string; versions: ModelVersion[] } = $props();
 
@@ -21,13 +21,9 @@
 	});
 </script>
 
-<!-- In the run's properties pane: a group's title row, then one version a line. -->
+<!-- In the run's properties pane: one version a line. -->
 <section class="text-body" aria-label={title}>
-	<h3 class="flex h-8 items-center gap-1.5 font-medium">
-		{title}
-		<span class="font-normal text-muted-foreground tabular-nums">{versions.length}</span>
-	</h3>
-	<ul class="grid gap-1 pb-1">
+	<ul class="grid gap-1 py-1">
 		{#each versions as v (`${v.model}@${v.number}`)}
 			{@const tags = sortTags(v.tags)}
 			<li class="flex min-w-0 items-baseline gap-2">

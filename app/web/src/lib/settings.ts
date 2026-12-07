@@ -85,4 +85,4 @@ export const adminHref = (section: AdminSection) =>
 	`${resolve('/(app)/admin')}#${section}` as ResolvedPathname;
 
 /** A part of a section (Invite people, Budget warnings): quieter, under its section's heading. */
-export const SETTINGS_SUBHEADING = 'text-body leading-5 font-medium';
+export const SETTINGS_SUBHEADING = 'text-body font-medium text-subtle';

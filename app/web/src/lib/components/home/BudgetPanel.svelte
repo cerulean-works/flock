@@ -42,29 +42,20 @@
 <!-- The month's budget as one line in the header; the breakdown opens beside it on request.
      The line turns amber from 80% used and red when over, so a warning needs no click. -->
 <Popover.Root bind:open>
-	<Popover.Trigger>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant={open ? 'quiet-on' : 'quiet'}
-				size="bar"
-				class={[
-					'tabular-nums',
-					className,
-					over ? 'text-destructive' : near && 'text-state-preempting'
-				]}
-				{@attach hint(`Budget, ${monthName(budget.month)}`)}
-			>
-				{#if set}
-					{fmt(Math.abs(budget.remaining!))}
-					{over ? 'over' : 'left'}
-				{:else}
-					{fmt(budget.spent)} spent
-				{/if}
-				{#if !current}<span class="text-muted-foreground">· {monthName(budget.month)}</span>{/if}
-				<Icon name="chevron-down" class={['transition-transform', open && 'rotate-180']} />
-			</Button>
-		{/snippet}
+	<Popover.Trigger
+		variant={open ? 'quiet-on' : 'quiet'}
+		size="bar"
+		class={['tabular-nums', className, over ? 'text-destructive' : near && 'text-state-preempting']}
+		{@attach hint(`Budget, ${monthName(budget.month)}`)}
+	>
+		{#if set}
+			{fmt(Math.abs(budget.remaining!))}
+			{over ? 'over' : 'left'}
+		{:else}
+			{fmt(budget.spent)} spent
+		{/if}
+		{#if !current}<span class="text-muted-foreground">· {monthName(budget.month)}</span>{/if}
+		<Icon name="chevron-down" size="sm" class={open ? 'rotate-180' : undefined} />
 	</Popover.Trigger>
 	<Popover.Content
 		align="end"
@@ -105,12 +96,7 @@
 		<div class="grid gap-2">
 			{#if set}
 				<p class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-					<span
-						class={[
-							'text-title leading-none tracking-[-0.02em] tabular-nums',
-							over && 'text-destructive'
-						]}
-					>
+					<span class={['text-title leading-none tabular-nums', over && 'text-destructive']}>
 						{fmt(Math.abs(budget.remaining!))}
 					</span>
 					<span class="whitespace-nowrap text-muted-foreground">
@@ -135,7 +121,7 @@
 				</p>
 			{:else}
 				<p class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-					<span class="text-title leading-none tracking-[-0.02em] tabular-nums">
+					<span class="text-title leading-none tabular-nums">
 						{fmt(budget.spent)}
 					</span>
 					<span class="text-muted-foreground">spent</span>
@@ -161,8 +147,7 @@
 		</div>
 
 		<div>
-			<h3 class="text-small font-medium text-muted-foreground">By project</h3>
-			<ul class="mt-1">
+			<ul aria-label="By project">
 				{#each budget.projects.slice(0, TOP_PROJECTS) as p (p.project)}
 					<li
 						class="py-1.5"
@@ -208,8 +193,7 @@
 
 		{#if budget.top_runs.length}
 			<div>
-				<h3 class="text-small font-medium text-muted-foreground">Top runs</h3>
-				<ol class="mt-1">
+				<ol aria-label="Top runs">
 					{#each budget.top_runs.slice(0, TOP_RUNS) as run (`${run.project}/${run.id}`)}
 						{@const hardware = gpus(run.gpu_type, run.gpu_count)}
 						<li class="flex items-baseline gap-2 py-1.5">

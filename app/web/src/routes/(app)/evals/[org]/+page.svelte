@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Checkbox, Chip, DropdownMenu, EmptyState, Icon, hint } from '@cerulean-works/ui';
+	import { Button, Checkbox, Chip, DropdownMenu, EmptyState, hint } from '@cerulean-works/ui';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import SuiteTable, { type SuiteRow } from '#lib/components/SuiteTable.svelte';
@@ -185,18 +185,19 @@
 		{/if}
 		<!-- A model's older runs open under it (E27): a chevron only where there are some. -->
 		{#if !row.sub && row.model.older.length}
-			<button
-				type="button"
-				class="rounded -mx-1 grid size-5 flex-none place-items-center text-muted-foreground hover:bg-muted"
+			{@const older = `${expanded.has(row.key) ? 'Hide' : 'Show'} ${row.model.older.length} older run${
+				row.model.older.length === 1 ? '' : 's'
+			}`}
+			<Button
+				variant="quiet"
+				size="icon-xs"
+				icon="chevron-right"
+				class="-mx-1 size-5 aria-expanded:[&_svg]:rotate-90"
 				aria-expanded={expanded.has(row.key)}
-				aria-label="{expanded.has(row.key) ? 'Hide' : 'Show'} {row.model.older.length} older run{row
-					.model.older.length === 1
-					? ''
-					: 's'}"
+				aria-label={older}
+				{@attach hint(older)}
 				onclick={() => (expanded.has(row.key) ? expanded.delete(row.key) : expanded.add(row.key))}
-			>
-				<Icon name="chevron-right" class={['size-3.5', expanded.has(row.key) && 'rotate-90']} />
-			</button>
+			/>
 		{/if}
 		<a
 			class="min-w-0 truncate underline-offset-3 hover:text-link hover:underline"

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Chip, Properties, Property } from '@cerulean-works/ui';
+	import { Button, Chip, Properties, Property } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
 	import { refHref } from '#lib/datasets.ts';
 	import type { DatasetInfo } from '#lib/types.ts';
@@ -98,10 +98,12 @@
 		{#if (onblendagain && origin.kind === 'blend') || (onindependent && !origin.independent)}
 			<div class="flex flex-wrap gap-x-3 gap-y-1 py-1.5 text-body">
 				{#if onblendagain && origin.kind === 'blend'}
-					<button type="button" class={LINK} onclick={onblendagain}>Blend again…</button>
+					<Button variant="link" class="font-normal" onclick={onblendagain}>Blend again…</Button>
 				{/if}
 				{#if onindependent && !origin.independent}
-					<button type="button" class={LINK} onclick={onindependent}>Make independent…</button>
+					<Button variant="link" class="font-normal" onclick={onindependent}>
+						Make independent…
+					</Button>
 				{/if}
 			</div>
 		{/if}

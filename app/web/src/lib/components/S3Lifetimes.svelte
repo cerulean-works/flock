@@ -28,8 +28,8 @@
 	const save = () => void tick().then(() => saving.save(form, changed));
 </script>
 
-<p class="mt-2 text-muted-foreground">
-	Keys from <code class="font-mono text-[0.9em]">flock s3 credentials</code> and the Python client renew
+<p class="text-muted-foreground">
+	Keys from <code class="font-mono text-small">flock s3 credentials</code> and the Python client renew
 	themselves, so they can be short-lived. Keys made on the account page last up to the maximum, and lowering
 	it also expires older keys that outlive it.
 </p>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button } from '@cerulean-works/ui';
 	import { PREVIEW_BYTES, bucketCall, nameOf, prettyJson, previewOf } from '#lib/storage.ts';
 	import type { ObjectDetails, Presigned } from '#lib/types.ts';
 	import { unreachable } from '#lib/uploads.svelte.ts';
@@ -103,9 +104,9 @@
 	{#if text !== null && truncated}
 		<p class="mt-2 text-body text-muted-foreground">
 			Showing the first {bytes(PREVIEW_BYTES)} of {bytes(object.size)}.
-			<button class="text-link underline-offset-3 hover:underline" onclick={ondownload}>
+			<Button variant="link" class="font-normal" onclick={ondownload}>
 				Download the whole file
-			</button>
+			</Button>
 		</p>
 	{/if}
 </div>

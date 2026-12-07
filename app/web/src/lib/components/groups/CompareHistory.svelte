@@ -11,6 +11,7 @@
 </script>
 
 <script lang="ts">
+	import { hint } from '@cerulean-works/ui';
 	import LinePlot from '#lib/components/LinePlot.svelte';
 	import { distinctLabels } from '#lib/groups.ts';
 	import { formatNumber } from '#lib/utils.ts';
@@ -101,7 +102,7 @@
 				onpointerleave={() => onhover(null)}
 			>
 				<span class="h-0.5 w-3.5 flex-none rounded-full" style:background={l.color}></span>
-				<span class="max-w-56 truncate" title={l.label}>{shortLabels[i]}</span>
+				<span class="max-w-56 truncate" {@attach hint(l.label)}>{shortLabels[i]}</span>
 				{#if l.value != null}
 					<span class="text-foreground tabular-nums">{formatNumber(l.value)}</span>
 				{/if}

@@ -39,24 +39,15 @@
 <!-- The NCHC wallet as one line in the header, as Canopy's Burn reads it; the month's
      spend by service opens beside it on request. Amber once a fifth of the grant is left. -->
 <Popover.Root bind:open>
-	<Popover.Trigger>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant={open ? 'quiet-on' : 'quiet'}
-				size="bar"
-				class={[
-					'tabular-nums',
-					className,
-					gone ? 'text-destructive' : near && 'text-state-preempting'
-				]}
-				{@attach hint('Credits')}
-			>
-				{fmt(credits.balance)} NTD credits left
-				{#if !current}<span class="text-muted-foreground">· {monthName(month)}</span>{/if}
-				<Icon name="chevron-down" class={['transition-transform', open && 'rotate-180']} />
-			</Button>
-		{/snippet}
+	<Popover.Trigger
+		variant={open ? 'quiet-on' : 'quiet'}
+		size="bar"
+		class={['tabular-nums', className, gone ? 'text-destructive' : near && 'text-state-preempting']}
+		{@attach hint('Credits')}
+	>
+		{fmt(credits.balance)} NTD credits left
+		{#if !current}<span class="text-muted-foreground">· {monthName(month)}</span>{/if}
+		<Icon name="chevron-down" size="sm" class={open ? 'rotate-180' : undefined} />
 	</Popover.Trigger>
 	<Popover.Content
 		align="end"
@@ -93,7 +84,7 @@
 
 		<div class="grid gap-2">
 			<p class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-				<span class="text-title leading-none tracking-[-0.02em] tabular-nums">
+				<span class="text-title leading-none tabular-nums">
 					{fmt(credits.balance)}
 				</span>
 			</p>

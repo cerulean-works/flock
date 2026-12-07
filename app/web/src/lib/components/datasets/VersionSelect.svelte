@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Select } from '@cerulean-works/ui';
+	import { Button, Select } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { datasetCall, datasetsApi } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
@@ -116,7 +116,7 @@
 					<span class="w-8 shrink-0 tabular-nums">v{v.version}</span>
 					<span class="flex min-w-0 flex-1 flex-wrap gap-1">
 						{#each v.tags as tag (tag)}
-							<span class="rounded bg-secondary px-1.5 text-micro text-secondary-foreground"
+							<span class="rounded-sm bg-secondary px-1.5 text-micro text-secondary-foreground"
 								>{tag}</span
 							>
 						{/each}
@@ -125,10 +125,11 @@
 				</Select.Item>
 			{/each}
 			{#if cursor !== null}
-				<button
-					type="button"
-					class="w-full rounded-md px-1.5 py-1 text-left text-small text-link hover:bg-accent"
-					onclick={older}>Show older versions</button
+				<Button
+					variant="ghost"
+					size="sm"
+					class="w-full justify-start px-1.5 font-normal text-link"
+					onclick={older}>Show older versions</Button
 				>
 			{/if}
 		{/if}

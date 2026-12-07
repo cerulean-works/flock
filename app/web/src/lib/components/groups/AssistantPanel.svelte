@@ -17,7 +17,7 @@
 </script>
 
 <script lang="ts">
-	import { Button, DropdownMenu, Icon } from '@cerulean-works/ui';
+	import { Button, DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { page } from '$app/state';
 	import ResizeHandle from '#lib/components/ResizeHandle.svelte';
@@ -110,11 +110,6 @@
 		onresize={(px) => (width = px)}
 		oncommit={(px) => saveWidth(ASSISTANT_W, px)}
 	/>
-	<div class="flex h-10 flex-none items-center gap-2 border-b border-divider px-4">
-		<Icon name="sparkles" class="text-primary" />
-		<span class="font-medium">Assistant</span>
-		<span class="text-small text-muted-foreground">sets filters and picks runs</span>
-	</div>
 	<div
 		class="grid min-h-0 flex-1 content-start gap-2.5 overflow-y-auto p-3 text-body"
 		bind:this={thread}
@@ -158,8 +153,10 @@
 								{#if c.alternatives.length && !entry.undone}
 									<DropdownMenu.Root>
 										<DropdownMenu.Trigger
-											class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-small hover:brightness-95 {CHIPS.filter}"
-											title="Other readings of the request"
+											variant="ghost"
+											size="xs"
+											class="h-auto rounded-md py-0.5 font-mono font-normal hover:brightness-95 {CHIPS.filter}"
+											{@attach hint('Other readings of the request')}
 										>
 											{conditionText(c)}
 											{#if c.probability < SURE}
@@ -170,17 +167,21 @@
 											<Icon name="chevron-down" size="xs" class="text-muted-foreground" />
 										</DropdownMenu.Trigger>
 										<DropdownMenu.Content align="start" class="w-64">
-											<DropdownMenu.GroupHeading>Other readings</DropdownMenu.GroupHeading>
-											{#each c.alternatives as alt, j (j)}
-												<DropdownMenu.Item onSelect={() => onpick(i, k, alt)}>
-													<span class="min-w-0 flex-1 truncate font-mono text-small">
-														{conditionText(alt)}
-													</span>
-													<span class="text-small text-muted-foreground"
-														>{pct(alt.probability)}</span
-													>
-												</DropdownMenu.Item>
-											{/each}
+											<DropdownMenu.Group>
+												<DropdownMenu.GroupHeading>Other readings</DropdownMenu.GroupHeading>
+												{#each c.alternatives as alt, j (j)}
+													<DropdownMenu.Item onSelect={() => onpick(i, k, alt)}>
+														<span class="flex items-center gap-2">
+															<span class="min-w-0 flex-1 truncate font-mono text-small">
+																{conditionText(alt)}
+															</span>
+															<span class="text-small text-muted-foreground"
+																>{pct(alt.probability)}</span
+															>
+														</span>
+													</DropdownMenu.Item>
+												{/each}
+											</DropdownMenu.Group>
 										</DropdownMenu.Content>
 									</DropdownMenu.Root>
 								{:else}
@@ -198,7 +199,10 @@
 					{:else if (a.type === 'add_runs' || a.type === 'drop_runs') && a.runs.length}
 						<div class="flex flex-wrap gap-1.5">
 							{#each a.runs as r (r.id)}
-								<span class={['rounded-md px-1.5 py-0.5 text-small', CHIPS[a.type]]} title={r.id}>
+								<span
+									class={['rounded-md px-1.5 py-0.5 text-small', CHIPS[a.type]]}
+									{@attach hint(r.id)}
+								>
 									{r.name}
 									{#if r.probability < SURE}
 										<span class="text-micro text-muted-foreground no-underline"
@@ -223,16 +227,14 @@
 		{:else}
 			<!-- The empty thread, as a chat's: a few requests to start from, each sent on a click. -->
 			<div class="grid gap-2 pt-6">
-				<p class="px-1 text-small text-muted-foreground">Try asking</p>
 				{#each suggestions as s (s)}
-					<button
-						type="button"
-						class="rounded-lg border border-divider bg-background px-3 py-2 text-left hover:bg-muted/60 disabled:opacity-50"
+					<Button
+						class="h-auto justify-start rounded-lg border-divider px-3 py-2 text-left font-normal whitespace-normal"
 						disabled={pending}
 						onclick={() => onsend(s)}
 					>
 						{s}
-					</button>
+					</Button>
 				{/each}
 			</div>
 		{/each}
@@ -244,7 +246,7 @@
 	</div>
 	<form class="flex-none border-t border-divider p-3" onsubmit={send}>
 		<label
-			class="flex items-center gap-2 rounded-lg border border-input bg-background py-1 pr-1 pl-3 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
+			class="flex items-center gap-2 rounded-lg border border-input bg-background py-1 pr-1 pl-3 has-focus-visible:focus-ring"
 		>
 			<span class="sr-only">Ask the assistant</span>
 			<input

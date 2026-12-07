@@ -781,6 +781,7 @@
 
 <!-- Beside the charts (`visualize`), the table is as wide as `--table-w`, and scrolls across;
      above them (stacked), it spans the page and is as tall as `--table-h`. -->
+<!-- svelte-ignore a11y_no_static_element_interactions (the pointer only clears the key cursor) -->
 <div
 	class={[
 		'scroller absolute top-0 left-0 overflow-y-auto overscroll-contain pb-18 [contain:strict]',
@@ -920,7 +921,7 @@
 			<!-- The header, following the pointer. -->
 			<div
 				class={[
-					'shadow-lg pointer-events-none absolute z-4 flex items-center gap-1 rounded-md bg-popover px-3 text-small font-medium text-foreground ring-1 ring-foreground/15',
+					'pointer-events-none absolute z-4 flex items-center gap-1 rounded-md bg-popover px-3 text-small font-medium text-foreground shadow-popover',
 					isNumeric(col) && 'justify-end'
 				]}
 				style:top="{BAND_H + 4}px"
@@ -1015,7 +1016,7 @@
 							href={runHref(ws.meta.entity, ws.meta.project, run.id)}
 							data-sveltekit-preload-data="tap"
 						>
-							<span class="flex min-w-0" title={ws.nameOf(r)}>
+							<span class="flex min-w-0" data-cell-hint aria-description={ws.nameOf(r)}>
 								<span class="truncate">{head}</span><span class="flex-none">{tail}</span>
 							</span>
 							<span class="flex items-center gap-1.5 text-small text-muted-foreground">

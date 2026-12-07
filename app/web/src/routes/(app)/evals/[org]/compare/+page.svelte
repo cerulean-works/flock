@@ -428,7 +428,7 @@
 		{#if Number.isFinite(a - b)}
 			<!-- A tint per sign, as strong as the lead is wide in the table: the items' margins'. -->
 			<span
-				class="rounded px-1"
+				class="rounded-sm px-1"
 				style:background-color="color-mix(in srgb, var({a >= b
 					? '--state-finished'
 					: '--destructive'}) {Math.round(

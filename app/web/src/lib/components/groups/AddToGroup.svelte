@@ -77,12 +77,8 @@
 </script>
 
 <Popover.Root bind:open {onOpenChange}>
-	<Popover.Trigger>
-		{#snippet child({ props })}
-			<Button {...props} variant="outline" size="xs" class="flex-none">
-				Add to group <Icon name="chevron-down" class="text-muted-foreground" />
-			</Button>
-		{/snippet}
+	<Popover.Trigger size="xs" class="flex-none">
+		Add to group <Icon name="chevron-down" size="xs" class="text-muted-foreground" />
 	</Popover.Trigger>
 	<Popover.Content align="start" class="w-72 gap-1 p-1.5" aria-label="Add {run.name} to groups">
 		<div class="grid gap-0.5 px-2 pt-1.5 pb-1">
@@ -117,12 +113,14 @@
 				</p>
 			{/each}
 		</div>
-		<a
-			class="flex h-8 items-center gap-2.5 rounded-md px-2 text-foreground hover:bg-muted [&_svg]:size-4 [&_svg]:text-muted-foreground"
+		<Button
+			variant="ghost"
+			icon="plus"
+			class="justify-start gap-2.5 px-2 font-normal [&_svg]:text-muted-foreground"
 			href={newGroupHref(entity, project, { runs: [run.id] })}
 		>
-			<Icon name="plus" /> New group with this run…
-		</a>
+			New group with this run…
+		</Button>
 		<div class="mt-0.5 flex items-center gap-2 border-t border-divider px-1 pt-2 pb-1">
 			<span class="flex-1 text-small leading-snug text-muted-foreground">
 				Added by hand, so it stays even if it doesn’t match a group’s filters.

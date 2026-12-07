@@ -567,13 +567,13 @@
 					class={[
 						'group/section relative flex h-(--section-h) items-center gap-1 border-b bg-background',
 						packed ? 'pl-5' : '-mx-5 px-5',
-						moving ? 'shadow-xl cursor-grabbing ring-1 ring-foreground/20' : 'cursor-grab'
+						moving ? 'cursor-grabbing shadow-popover' : 'cursor-grab'
 					]}
 					onpointerdown={(e) => grabSection(e, sec.key)}
 				>
 					<button
 						class={[
-							'rounded absolute top-1/2 left-0.5 grid h-6 w-4 -translate-y-1/2 cursor-[inherit] place-items-center text-faint transition-opacity hover:text-muted-foreground focus-visible:opacity-100',
+							'absolute top-1/2 left-0.5 grid h-6 w-4 -translate-y-1/2 cursor-[inherit] place-items-center rounded-xs text-faint transition-opacity hover:text-muted-foreground focus-visible:opacity-100',
 							moving ? 'opacity-100' : 'opacity-0 group-hover/section:opacity-100'
 						]}
 						data-grip
@@ -593,7 +593,7 @@
 							name="chevron-down"
 							class={['text-muted-foreground transition-transform', !open && '-rotate-90']}
 						/>
-						<h2 class="truncate text-body font-medium" title={sec.key}>
+						<h2 class="truncate text-body font-medium" {@attach hint(sec.key)}>
 							{sec.key}
 						</h2>
 						<span class="text-body font-normal text-muted-foreground tabular-nums">{count}</span>

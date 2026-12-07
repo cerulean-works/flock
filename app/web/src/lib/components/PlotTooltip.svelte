@@ -79,7 +79,7 @@
 		class={[
 			'pointer-events-none top-0 left-0 rounded-lg',
 			tip.float ? ['fixed', tip.hovered ? 'z-61' : 'z-60'] : 'absolute z-10',
-			'shadow-md bg-popover/95 p-1 text-popover-foreground tabular-nums ring-1 ring-foreground/10 will-change-transform',
+			'bg-popover/95 p-1 text-popover-foreground tabular-nums shadow-popover will-change-transform',
 			compact ? 'text-micro' : 'text-small'
 		]}
 		style:width="{tip.width}px"

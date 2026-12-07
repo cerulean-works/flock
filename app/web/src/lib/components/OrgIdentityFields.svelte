@@ -65,7 +65,7 @@
 		required
 	/>
 	<p class="text-small leading-relaxed text-muted-foreground">
-		Used in links and as the wandb <code class="rounded bg-muted px-1 py-px font-mono text-micro"
+		Used in links and as the wandb <code class="rounded-sm bg-muted px-1 py-px font-mono text-micro"
 			>entity</code
 		>. It can’t be changed later.
 	</p>

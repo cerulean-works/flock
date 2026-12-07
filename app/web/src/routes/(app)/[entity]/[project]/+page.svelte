@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Chip, EmptyState, StateMark, hint, toast } from '@cerulean-works/ui';
+	import { Chip, EmptyState, Icon, StateMark, hint, toast } from '@cerulean-works/ui';
 	import { accountHref } from '#lib/settings.ts';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { isHttpError } from '@sveltejs/kit';
@@ -132,13 +132,22 @@
 	/** Outside the org: read-only, with no run actions (D116). */
 	const readonly = $derived(data.shell.access === 'public');
 	const visibility = $derived(data.project?.visibility ?? 'private');
+	const description = $derived(data.project?.description ?? null);
 </script>
 
-{#snippet publicBadge()}
-	<!-- Beside a public project's name, for members and outsiders alike (D116). -->
-	<span class="inline-flex" {@attach hint('Anyone with the link can see its runs')}>
-		<Chip label="Public" />
-	</span>
+{#snippet marks()}
+	{#if description}
+		<!-- What the project is for, on an info mark's hover. -->
+		<span class="inline-flex text-muted-foreground" role="img" {@attach hint(description)}>
+			<Icon name="info" size="sm" />
+		</span>
+	{/if}
+	{#if visibility === 'public'}
+		<!-- Beside a public project's name, for members and outsiders alike (D116). -->
+		<span class="inline-flex" {@attach hint('Anyone with the link can see its runs')}>
+			<Chip label="Public" />
+		</span>
+	{/if}
 {/snippet}
 
 <svelte:head>
@@ -149,7 +158,7 @@
 	chartUI={current?.ui ?? data.chartUI}
 	{prepareCatalog}
 	title="Runs"
-	badges={visibility === 'public' ? publicBadge : undefined}
+	badges={description || visibility === 'public' ? marks : undefined}
 	initialView={lastView(data.shell.projectView)}
 	remember
 	evalPreset

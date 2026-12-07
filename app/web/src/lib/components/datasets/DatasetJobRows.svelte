@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, toast } from '@cerulean-works/ui';
+	import { Button, toast } from '@cerulean-works/ui';
 	import { jobText, jobsAt } from '#lib/forks.ts';
 	import type { DatasetJobList } from '#lib/forks.svelte.ts';
 	import type { Scope } from '#lib/scope.ts';

@@ -543,11 +543,7 @@
 			<Dialog.Footer class="m-0 items-center rounded-b-xl sm:justify-between">
 				<Button variant="ghost" onclick={reset} icon="rotate-ccw">Reset to defaults</Button>
 				<div class="flex flex-col-reverse gap-2 sm:flex-row">
-					<Dialog.Close>
-						{#snippet child({ props })}
-							<Button {...props} variant="outline">Cancel</Button>
-						{/snippet}
-					</Dialog.Close>
+					<Dialog.Close>Cancel</Dialog.Close>
 					<Button variant="primary" disabled={!valid} onclick={apply}
 						>{creating ? 'Create' : 'Apply'}</Button
 					>

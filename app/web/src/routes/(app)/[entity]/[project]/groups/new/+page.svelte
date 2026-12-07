@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Icon, PageHeader, Tabs, hint } from '@cerulean-works/ui';
+	import { PageHeader, Tabs, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -69,11 +69,15 @@
 {#snippet tabs()}
 	<Tabs.Root value={tab} onValueChange={(v) => show(v as Tab)}>
 		<Tabs.List aria-label="How to make groups">
-			<Tabs.Trigger value="auto" {@attach hint('The assistant proposes groups')}>
-				<Icon name="sparkles" />Auto
+			<Tabs.Trigger value="auto" icon="sparkles" {@attach hint('The assistant proposes groups')}>
+				Auto
 			</Tabs.Trigger>
-			<Tabs.Trigger value="manual" {@attach hint('Pick runs with filters and by hand')}>
-				<Icon name="sliders-horizontal" />Manual
+			<Tabs.Trigger
+				value="manual"
+				icon="sliders-horizontal"
+				{@attach hint('Pick runs with filters and by hand')}
+			>
+				Manual
 			</Tabs.Trigger>
 		</Tabs.List>
 	</Tabs.Root>

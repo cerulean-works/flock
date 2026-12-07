@@ -6,6 +6,7 @@
 		Chip,
 		StateMark,
 		Tabs,
+		cellHints,
 		hint,
 		toast
 	} from '@cerulean-works/ui';
@@ -538,7 +539,6 @@
 	const NAME_CELL =
 		'sticky left-0 z-2 flex flex-none items-center gap-2.5 pr-3 pl-4 shadow-[inset_-1px_0_0_var(--divider)]';
 	const CELL = 'flex min-w-0 items-center overflow-hidden px-3 whitespace-nowrap';
-	const BUTTON_FOCUS = '';
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col">
@@ -561,7 +561,7 @@
 					<label class="flex min-w-0 max-sm:flex-1">
 						<span class="sr-only">Group name</span>
 						<input
-							class="-mx-1 field-sizing-content h-6 max-w-80 min-w-24 truncate rounded-sm px-1 text-body font-medium text-foreground shadow-[inset_0_-1px_0_var(--border)] placeholder:text-faint hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:shadow-none {BUTTON_FOCUS}"
+							class="-mx-1 field-sizing-content h-6 max-w-80 min-w-24 truncate rounded-sm px-1 text-body font-medium text-foreground shadow-[inset_0_-1px_0_var(--border)] placeholder:text-faint hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:shadow-none"
 							aria-label="Group name"
 							value={name}
 							oninput={(e) => (typed = e.currentTarget.value)}
@@ -585,13 +585,7 @@
 						</span>
 					{/each}
 					{#if newMatches.length}
-						<button
-							type="button"
-							class="flex-none rounded-sm text-link hover:underline {BUTTON_FOCUS}"
-							onclick={addAll}
-						>
-							Add all
-						</button>
+						<Button variant="link" class="flex-none font-normal" onclick={addAll}>Add all</Button>
 					{/if}
 				</p>
 				{#if group}
@@ -679,7 +673,10 @@
 	<div class="flex min-h-0 flex-1">
 		<main class="flex min-w-0 flex-1 flex-col">
 			<div class="relative min-h-0 flex-1">
-				<div class="absolute inset-0 overflow-auto overscroll-contain text-body">
+				<div
+					class="absolute inset-0 overflow-auto overscroll-contain text-body"
+					{@attach cellHints}
+				>
 					<div
 						class="sticky top-0 z-3 flex h-9 items-stretch border-b bg-background text-small font-medium text-muted-foreground"
 						style:min-width="{tableW}px"
@@ -698,7 +695,7 @@
 							<div
 								class={[CELL, c.num && 'group/h justify-end gap-1']}
 								style:flex="1 0 {c.w}px"
-								title={c.key.startsWith('$') ? undefined : c.key}
+								{@attach hint(c.key.startsWith('$') ? undefined : c.key)}
 							>
 								<span class={['truncate', c.key === '$best' && !bestKey && 'text-faint']}
 									>{c.label}</span
@@ -754,7 +751,7 @@
 									]}
 									href={runHref(entity, project, r.id)}
 									target="_blank"
-									title={r.name}>{r.name}</a
+									{@attach hint(r.name)}>{r.name}</a
 								>
 							</div>
 							{#each columns as c (c.key)}
@@ -763,8 +760,10 @@
 										<StateMark state={r.state} />
 									{:else}
 										{@const text = c.key === 'group' ? formatValue(r.group) : cellText(r, c.key)}
-										<span class={['truncate', text === '–' && 'text-faint']} title={text}
-											>{text}</span
+										<span
+											class={['truncate', text === '–' && 'text-faint']}
+											data-cell-hint
+											aria-description={text === '–' ? undefined : text}>{text}</span
 										>
 									{/if}
 								</div>
@@ -773,13 +772,13 @@
 					{/each}
 					{#if shown.length > limit}
 						<div class="flex h-9 items-center pl-4" style:min-width="{tableW}px">
-							<button
-								type="button"
-								class="sticky left-4 text-small text-link hover:underline"
+							<Button
+								variant="link"
+								class="sticky left-4 text-small font-normal"
 								onclick={() => (limit += PAGE)}
 							>
 								Show {Math.min(PAGE, shown.length - limit)} more of {shown.length - limit}
-							</button>
+							</Button>
 						</div>
 					{/if}
 					{#if !shown.length}

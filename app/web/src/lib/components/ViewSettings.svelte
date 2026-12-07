@@ -14,7 +14,7 @@
 </script>
 
 <script lang="ts">
-	import { Button, DropdownMenu, Icon, Popover, hint } from '@cerulean-works/ui';
+	import { DropdownMenu, Icon, Popover, Tabs, hint } from '@cerulean-works/ui';
 	import { LOCKED_COLUMNS } from '#lib/workspace/columns.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import ColumnsMenu from './ColumnsMenu.svelte';
@@ -55,18 +55,13 @@
 <!-- The view's settings, as Linear's Display: the table's columns, the charts' settings, or
      both under two tabs when both show. -->
 <Popover.Root bind:open>
-	<Popover.Trigger>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant={hiddenCount ? 'quiet-on' : 'quiet'}
-				size="icon-bar"
-				aria-label={hiddenCount ? `${label}, ${hiddenCount} columns hidden` : label}
-				{@attach hint(hiddenCount ? `${label}: ${hiddenCount} columns hidden` : label)}
-				icon="sliders-horizontal"
-			/>
-		{/snippet}
-	</Popover.Trigger>
+	<Popover.Trigger
+		variant={hiddenCount ? 'quiet-on' : 'quiet'}
+		size="icon-bar"
+		icon="sliders-horizontal"
+		aria-label={hiddenCount ? `${label}, ${hiddenCount} columns hidden` : label}
+		{@attach hint(hiddenCount ? `${label}: ${hiddenCount} columns hidden` : label)}
+	/>
 	<Popover.Content
 		align="end"
 		collisionPadding={16}
@@ -85,19 +80,14 @@
 							>{d.label}</span
 						>
 						<DropdownMenu.Root>
-							<DropdownMenu.Trigger>
-								{#snippet child({ props })}
-									<Button
-										{...props}
-										variant="quiet"
-										size="bar"
-										class="max-w-40 gap-1 font-normal"
-										aria-label="{d.label}: {shown(d)}"
-									>
-										<span class="min-w-0 truncate text-foreground">{shown(d)}</span>
-										<Icon name="chevron-down" class="text-muted-foreground" />
-									</Button>
-								{/snippet}
+							<DropdownMenu.Trigger
+								variant="quiet"
+								size="bar"
+								class="max-w-40 gap-1"
+								aria-label="{d.label}: {shown(d)}"
+							>
+								<span class="min-w-0 truncate text-foreground">{shown(d)}</span>
+								<Icon name="chevron-down" size="sm" />
 							</DropdownMenu.Trigger>
 							<DropdownMenu.Content
 								align="end"
@@ -106,11 +96,11 @@
 							>
 								<DropdownMenu.RadioGroup
 									value={d.value ?? NONE}
-									onValueChange={(v) => d.onchange(v === NONE ? null : v)}
+									onValueChange={(v: string) => d.onchange(v === NONE ? null : v)}
 								>
 									{#each d.options as o (o.value ?? NONE)}
 										<DropdownMenu.RadioItem value={o.value ?? NONE} closeOnSelect>
-											<span class="truncate">{o.label}</span>
+											{o.label}
 										</DropdownMenu.RadioItem>
 									{/each}
 								</DropdownMenu.RadioGroup>
@@ -121,24 +111,16 @@
 			</div>
 		{/if}
 		{#if both}
-			<div class="flex h-9 flex-none gap-4 border-b border-divider px-3" role="tablist">
-				{#each [['columns', 'Columns'], ['charts', 'Line plots']] as const as [value, name] (value)}
-					<button
-						type="button"
-						role="tab"
-						aria-selected={tab === value}
-						class={[
-							'-mb-px border-b-2 text-body outline-none focus-visible:text-foreground',
-							tab === value
-								? 'border-foreground text-foreground'
-								: 'border-transparent text-muted-foreground hover:text-foreground'
-						]}
-						onclick={() => (tab = value)}
-					>
-						{name}
-					</button>
-				{/each}
-			</div>
+			<Tabs.Root
+				value={tab}
+				onValueChange={(v: string) => (tab = v as typeof tab)}
+				class="flex-none border-b border-divider px-3"
+			>
+				<Tabs.List aria-label="Settings">
+					<Tabs.Trigger value="columns">Columns</Tabs.Trigger>
+					<Tabs.Trigger value="charts">Line plots</Tabs.Trigger>
+				</Tabs.List>
+			</Tabs.Root>
 		{/if}
 		{#if showing === 'columns' && columns}
 			<ColumnsMenu keys={columns.keys} onjump={columns.onjump} onclose={() => (open = false)} />

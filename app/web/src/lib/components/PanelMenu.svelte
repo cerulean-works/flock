@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon, hint } from '@cerulean-works/ui';
+	import { DropdownMenu, hint } from '@cerulean-works/ui';
 	import Settings2Icon from '@lucide/svelte/icons/settings-2';
 	import { pins } from '#lib/home/pins.svelte.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
@@ -35,18 +35,13 @@
 </script>
 
 <DropdownMenu.Root>
-	<DropdownMenu.Trigger>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant="ghost"
-				size="icon-sm"
-				aria-label="Panel settings"
-				{@attach hint('Panel settings')}
-			>
-				<Settings2Icon />
-			</Button>
-		{/snippet}
+	<DropdownMenu.Trigger
+		variant="ghost"
+		size="icon-sm"
+		aria-label="Panel settings"
+		{@attach hint('Panel settings')}
+	>
+		<Settings2Icon size={14} strokeWidth={1.75} />
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="end" class="w-56">
 		<DropdownMenu.Group>
@@ -74,8 +69,8 @@
 		{#if pin}
 			{@const p = pin}
 			<DropdownMenu.Separator />
-			<DropdownMenu.Item onSelect={() => pins.toggle(p)}>
-				{#if pinned}<Icon name="pin-off" /> Unpin from Home{:else}<Icon name="pin" /> Pin to Home{/if}
+			<DropdownMenu.Item onSelect={() => pins.toggle(p)} icon={pinned ? 'pin-off' : 'pin'}>
+				{pinned ? 'Unpin from Home' : 'Pin to Home'}
 			</DropdownMenu.Item>
 		{/if}
 		<DropdownMenu.Separator />

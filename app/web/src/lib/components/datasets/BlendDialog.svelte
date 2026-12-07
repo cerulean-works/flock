@@ -4,9 +4,9 @@
 		Checkbox,
 		Dialog,
 		FormError,
-		Icon,
 		Input,
 		Label,
+		Segmented,
 		hint,
 		toast
 	} from '@cerulean-works/ui';
@@ -261,24 +261,16 @@
 				<section class="grid gap-2" aria-labelledby="blend-sources">
 					<div class="flex flex-wrap items-center gap-3">
 						<h3 id="blend-sources" class="text-body font-medium">Sources</h3>
-						<div
-							class="ml-auto flex rounded-md border p-0.5 text-small"
-							role="radiogroup"
-							aria-label="Amounts as"
-						>
-							{#each [['rows', 'Row counts'], ['fraction', 'Percentages of a total']] as [m, text] (m)}
-								<button
-									type="button"
-									role="radio"
-									aria-checked={mode === m}
-									class={[
-										'rounded px-2 py-1',
-										mode === m ? 'bg-secondary text-foreground' : 'text-muted-foreground'
-									]}
-									onclick={() => (mode = m as 'rows' | 'fraction')}>{text}</button
-								>
-							{/each}
-						</div>
+						<Segmented
+							bind:value={mode}
+							label="Amounts as"
+							size="sm"
+							class="ml-auto"
+							options={[
+								{ value: 'rows', label: 'Row counts' },
+								{ value: 'fraction', label: 'Percentages of a total' }
+							]}
+						/>
 					</div>
 					<!-- One grid for every row, so the total lines up with the amounts above it. -->
 					<div class="grid grid-cols-[minmax(0,1fr)_15rem_8rem_auto] items-center gap-2">
@@ -377,18 +369,18 @@
 						<div class="flex items-center gap-1">
 							<Label for="blend-seed">Seed</Label>
 							<span class="group relative inline-flex">
-								<button
-									type="button"
-									class="rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground"
+								<Button
+									variant="ghost"
+									size="icon-xs"
+									class="size-5 rounded-full text-muted-foreground hover:text-foreground"
+									icon="circle-question-mark"
 									aria-label="What the seed does"
 									aria-describedby="blend-seed-help"
-								>
-									<Icon name="circle-question-mark" size="sm" />
-								</button>
+								/>
 								<span
 									id="blend-seed-help"
 									role="tooltip"
-									class="shadow-md pointer-events-none invisible absolute right-0 bottom-full z-50 mb-1.5 w-72 rounded-md bg-popover px-2.5 py-2 text-small leading-relaxed text-popover-foreground opacity-0 ring-1 ring-foreground/10 transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+									class="pointer-events-none invisible absolute right-0 bottom-full z-50 mb-1.5 w-72 rounded-md bg-popover px-2.5 py-2 text-small leading-relaxed text-popover-foreground opacity-0 shadow-popover ring-1 ring-foreground/10 transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
 								>
 									The seed decides which rows are taken from each source. The same sources, amounts
 									and seed always give the same blend, so it can be made again exactly; another seed
@@ -413,7 +405,8 @@
 								disabled={pending}
 								onclick={() => (seed = String(randomSeed()))}
 							>
-								<DicesIcon />
+								<!-- Not in the library's icon set. -->
+								<DicesIcon size={14} strokeWidth={1.75} />
 							</Button>
 						</div>
 					</div>

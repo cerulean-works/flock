@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, EmptyState, Icon, toast } from '@cerulean-works/ui';
+	import { Button, EmptyState, Icon, hint, toast } from '@cerulean-works/ui';
 	import { onMount, tick } from 'svelte';
 	import { goto, invalidate } from '$app/navigation';
 	import {
@@ -265,7 +265,7 @@
 				{#each turns as turn, i (i)}
 					{#if turn.kind === 'user'}
 						<div
-							class="rounded-2xl ml-16 justify-self-end rounded-br-md bg-secondary px-4 py-2.5 text-large leading-[1.45] whitespace-pre-wrap"
+							class="ml-16 justify-self-end rounded-xl rounded-br-md bg-secondary px-4 py-2.5 text-large whitespace-pre-wrap"
 						>
 							{turn.text}
 						</div>
@@ -293,7 +293,7 @@
 						<div class="flex gap-3">
 							{@render avatar()}
 							<div class="grid min-w-0 flex-1 gap-3">
-								<p class="text-large leading-[1.55] whitespace-pre-wrap">{a.message}</p>
+								<p class="text-large whitespace-pre-wrap">{a.message}</p>
 								{#if live}
 									{#each a.proposals as p, k (p.id)}
 										{#if !removed[p.id]}
@@ -321,31 +321,28 @@
 												Every run is in a group.
 											{/if}
 											{#if Object.values(removed).some(Boolean)}
-												<button
-													type="button"
-													class="ml-1 text-foreground underline-offset-2 hover:underline"
+												<Button
+													variant="link"
+													class="ml-1 font-normal text-foreground underline-offset-2"
 													onclick={() => (removed = {})}
 												>
 													Bring back removed groups
-												</button>
+												</Button>
 											{/if}
 										</p>
 									{/if}
 								{:else if a.proposals.length}
 									<!-- An earlier set, as a summary; it opens read only. -->
 									<div class="rounded-xl border border-divider">
-										<button
-											type="button"
-											class="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-body hover:bg-muted/50"
+										<Button
+											variant="ghost"
+											class="h-auto w-full justify-start gap-2 rounded-xl px-3.5 py-2.5 text-left font-normal whitespace-normal hover:bg-muted/50 aria-expanded:bg-transparent"
 											aria-expanded={!!expanded[i]}
 											onclick={() => (expanded[i] = !expanded[i])}
 										>
 											<Icon
 												name="chevron-right"
-												class={[
-													'size-3.5 flex-none text-muted-foreground transition-transform',
-													expanded[i] && 'rotate-90'
-												]}
+												class={['flex-none text-muted-foreground', expanded[i] && 'rotate-90']}
 											/>
 											<span class="text-muted-foreground">Earlier proposal</span>
 											<span class="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1">
@@ -360,7 +357,7 @@
 													</span>
 												{/each}
 											</span>
-										</button>
+										</Button>
 										{#if expanded[i]}
 											<div class="grid gap-3 border-t border-divider p-3">
 												{#each a.proposals as p, k (p.id)}
@@ -387,7 +384,7 @@
 						</div>
 						{#if live && a.proposals.length && !pending}
 							<div
-								class="shadow-md sticky bottom-36 z-10 ml-10 flex flex-wrap items-center gap-2 rounded-xl border border-divider bg-card px-3 py-2.5"
+								class="sticky bottom-36 z-10 ml-10 flex flex-wrap items-center gap-2 rounded-xl border border-divider bg-card px-3 py-2.5"
 							>
 								<Button variant="primary" disabled={creating || !chosen.length} onclick={create}>
 									{#if creating}
@@ -431,7 +428,8 @@
 						{@render avatar()}
 						<div class="grid min-w-0 flex-1 gap-3">
 							<p class="flex items-baseline gap-2 text-large">
-								<span class="thinking">{thinkingText(seconds, rows.length, varying, !!latest)}</span
+								<span class="text-muted-foreground"
+									>{thinkingText(seconds, rows.length, varying, !!latest)}</span
 								>
 								<span class="text-small text-faint tabular-nums">{seconds}s</span>
 							</p>
@@ -441,8 +439,8 @@
 									style:opacity={k ? 0.6 : 1}
 								>
 									<span class="absolute inset-y-0 left-0 w-[3px] bg-muted-foreground/25"></span>
-									<span class="rounded h-4 w-48 bg-muted"></span>
-									<span class="rounded h-3 w-80 max-w-full bg-muted"></span>
+									<span class="h-4 w-48 rounded-xs bg-muted"></span>
+									<span class="h-3 w-80 max-w-full rounded-xs bg-muted"></span>
 									<span class="flex gap-1">
 										{#each [0, 1, 2, 3, 4] as c (c)}
 											<span class="h-9 w-12 rounded-md bg-muted" style:animation-delay="{c * 120}ms"
@@ -465,7 +463,7 @@
 		>
 			<div class="pointer-events-auto mx-auto w-full max-w-[44rem] px-5 pb-5">
 				<form
-					class="rounded-2xl shadow-sm flex items-end gap-2 border border-input bg-card py-2 pr-2 pl-4 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
+					class="flex items-end gap-2 rounded-xl border border-input bg-card py-2 pr-2 pl-4 has-focus-visible:focus-ring"
 					onsubmit={send}
 				>
 					<label class="min-w-0 flex-1">
@@ -487,7 +485,7 @@
 							variant="secondary"
 							class="rounded-full"
 							aria-label="Stop"
-							title="Stop"
+							{@attach hint('Stop')}
 							onclick={() => controller?.abort()}
 						>
 							<Icon name="square" size="xs" class="fill-current" />
@@ -508,14 +506,14 @@
 					<div class="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
 						<span class="mr-1 text-small text-faint">Try</span>
 						{#each prompts as s (s)}
-							<button
-								type="button"
-								class="rounded-full border border-divider bg-card px-3 py-1 text-body text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+							<Button
+								size="bar"
+								class="rounded-full border-divider bg-card px-3 font-normal text-muted-foreground hover:text-foreground"
 								disabled={pending || creating}
 								onclick={() => void propose(s)}
 							>
 								{s}
-							</button>
+							</Button>
 						{/each}
 					</div>
 				{:else}
@@ -527,29 +525,3 @@
 		</div>
 	{/if}
 </div>
-
-<style>
-	/* The thinking line shimmers, as a chat's does. */
-	.thinking {
-		background: linear-gradient(
-				90deg,
-				var(--muted-foreground) 0%,
-				var(--foreground) 50%,
-				var(--muted-foreground) 100%
-			)
-			0 0 / 200% 100%;
-		background-clip: text;
-		color: transparent;
-		animation: shimmer 2.2s linear infinite;
-	}
-	@keyframes shimmer {
-		to {
-			background-position: -200% 0;
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.thinking {
-			animation: none;
-		}
-	}
-</style>

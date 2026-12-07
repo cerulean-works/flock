@@ -16,6 +16,7 @@
 </script>
 
 <script lang="ts">
+	import { hint } from '@cerulean-works/ui';
 	import { niceDomain, niceTicks } from '#lib/chart/scale.ts';
 	import { distinctLabels } from '#lib/groups.ts';
 	import { count, formatNumber, formatTick } from '#lib/utils.ts';
@@ -105,9 +106,11 @@
 						]}
 						onpointerenter={() => onhover(d.run)}
 						onpointerleave={() => onhover(null)}
-						title="{d.label}: best {format(d.value)}{d.std != null
-							? ` ± ${formatSpread(d.std)}`
-							: ''} · {count(d.values.length, 'run')}"
+						{@attach hint(
+							`${d.label}: best ${format(d.value)}${
+								d.std != null ? ` ± ${formatSpread(d.std)}` : ''
+							} · ${count(d.values.length, 'run')}`
+						)}
 					>
 						{#each d.values as v, i (i)}
 							<span
@@ -145,7 +148,7 @@
 				]}
 				onpointerenter={() => onhover(d.run)}
 				onpointerleave={() => onhover(null)}
-				title={d.label}
+				{@attach hint(d.label)}
 			>
 				{#if named}
 					<span class="flex max-w-full min-w-0 items-center gap-1.5 text-foreground">

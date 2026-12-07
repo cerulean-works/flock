@@ -481,9 +481,9 @@
 			p.bold && 'font-semibold',
 			p.italic && 'italic',
 			p.underline && 'underline',
-			p.mark === 'hit' && 'rounded-[2px] bg-ansi-yellow/25 text-foreground',
+			p.mark === 'hit' && 'rounded-xs bg-ansi-yellow/25 text-foreground',
 			p.mark === 'current' &&
-				'rounded-[2px] bg-ansi-yellow text-white outline-1 outline-ansi-yellow dark:text-black'
+				'rounded-xs bg-ansi-yellow text-white outline-1 outline-ansi-yellow dark:text-black'
 		];
 	}
 

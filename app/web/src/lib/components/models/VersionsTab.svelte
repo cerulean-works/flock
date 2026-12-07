@@ -114,7 +114,8 @@
 			{/if}
 			{#if v.step !== null}
 				<span class="inline-flex items-center gap-1 tabular-nums">
-					<FootprintsIcon class="size-3.5 text-faint" aria-hidden="true" />
+					<!-- Not in the library's icon set. -->
+					<FootprintsIcon size={14} strokeWidth={1.75} class="text-faint" aria-hidden="true" />
 					step {v.step.toLocaleString('en-US')}
 				</span>
 			{/if}

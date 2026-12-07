@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Icon, hint } from '@cerulean-works/ui';
+	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import type { SchemaField } from '#lib/types.ts';
 	import Self from './SchemaField.svelte';
 
@@ -18,17 +18,16 @@
 		<span class="flex min-w-0 items-center" style:padding-left="{depth * 1.25}rem">
 			<span class="truncate" {@attach hint(field.name)}>{field.name}</span>
 			{#if field.children.length}
-				<button
-					class="ml-1 grid size-5 flex-none place-items-center rounded-sm text-muted-foreground hover:bg-muted"
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					class="ml-1 size-5 flex-none text-muted-foreground"
 					aria-expanded={open}
 					aria-label="{open ? 'Hide' : 'Show'} the fields of {field.name}"
 					onclick={() => (open = !open)}
 				>
-					<Icon
-						name="chevron-right"
-						class={['size-3.5 transition-transform', open && 'rotate-90']}
-					/>
-				</button>
+					<Icon name="chevron-right" size="sm" class={open ? 'rotate-90' : undefined} />
+				</Button>
 			{/if}
 		</span>
 		<!-- The field's own metadata sits under its type, as part of the same row. -->

@@ -8,8 +8,14 @@ describe('pages with runs take the run actions', () => {
 		['project', () => import('./+page.server.ts')],
 		['group', () => import('./groups/[group]/+page.server.ts')],
 		['run', () => import('./runs/[run]/+page.server.ts')]
-	])('%s', async (_, page) => {
-		const { actions } = await page();
-		expect(Object.keys(actions).sort()).toEqual(Object.keys(runActions).sort());
-	});
+	])(
+		'%s',
+		async (_, page) => {
+			const { actions } = await page();
+			expect(Object.keys(actions).sort()).toEqual(Object.keys(runActions).sort());
+		},
+		// The first import transforms the page's whole server graph, which outlasts the default
+		// five seconds on a busy machine.
+		30_000
+	);
 });

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, Input } from '@cerulean-works/ui';
+	import { Button, Input } from '@cerulean-works/ui';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { bucketNameError } from '#lib/s3.ts';
 	import AnchoredForm from '../AnchoredForm.svelte';

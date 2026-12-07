@@ -1,8 +1,5 @@
 <script lang="ts">
-	import { Button, Chip, hint } from '@cerulean-works/ui';
-	import MonitorIcon from '@lucide/svelte/icons/monitor';
-	import MoonIcon from '@lucide/svelte/icons/moon';
-	import SunIcon from '@lucide/svelte/icons/sun';
+	import { Button, Chip, Segmented, hint, type SegmentedOption } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import KeysSection from '#lib/components/KeysSection.svelte';
 	import ProfileSettings from '#lib/components/ProfileSettings.svelte';
@@ -30,10 +27,10 @@
 	});
 
 	const appearances = [
-		{ value: 'light', label: 'Light', icon: SunIcon },
-		{ value: 'dark', label: 'Dark', icon: MoonIcon },
-		{ value: 'system', label: 'System', icon: MonitorIcon }
-	] as const satisfies { value: Theme; label: string; icon: unknown }[];
+		{ value: 'light', label: 'Light', icon: 'sun' },
+		{ value: 'dark', label: 'Dark', icon: 'moon' },
+		{ value: 'system', label: 'System', icon: 'monitor' }
+	] as const satisfies SegmentedOption<Theme>[];
 
 	let theme = $derived(data.theme);
 </script>
@@ -105,7 +102,7 @@
 	<SettingsSection id="sign-ins" title={label('sign-ins')}>
 		<section>
 			<p class="text-muted-foreground">
-				Machines signed in with <code class="font-mono text-[0.9em]">flock login</code>.
+				Machines signed in with <code class="font-mono text-small">flock login</code>.
 			</p>
 			<table class="mt-4 w-full table-fixed border-collapse text-body">
 				<thead>
@@ -147,8 +144,8 @@
 					{:else}
 						<tr class="h-11 border-b border-divider">
 							<td colspan="4" class="pr-2 text-muted-foreground">
-								None yet. Run <code class="font-mono text-[0.9em]">flock login</code> to sign in from
-								a terminal.
+								None yet. Run <code class="font-mono text-small">flock login</code> to sign in from a
+								terminal.
 							</td>
 						</tr>
 					{/each}
@@ -161,28 +158,13 @@
 			<p class="text-muted-foreground">
 				System follows your computer’s light or dark setting. It’s saved in this browser.
 			</p>
-			<div
-				role="radiogroup"
-				aria-label="Appearance"
-				class="mt-4 inline-flex gap-1 rounded-lg border p-1"
-			>
-				{#each appearances as { value, label, icon: Icon } (value)}
-					<label
-						class="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-muted-foreground transition-colors select-none hover:text-foreground has-checked:bg-muted has-checked:text-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring/50 [&_svg]:size-4"
-					>
-						<input
-							type="radio"
-							name="theme"
-							class="sr-only"
-							{value}
-							checked={theme === value}
-							onchange={() => ((theme = value), setTheme(value))}
-						/>
-						<Icon />
-						{label}
-					</label>
-				{/each}
-			</div>
+			<Segmented
+				bind:value={theme}
+				options={appearances}
+				label="Appearance"
+				class="mt-4"
+				onchange={setTheme}
+			/>
 		</section>
 	</SettingsSection>
 </SettingsPage>

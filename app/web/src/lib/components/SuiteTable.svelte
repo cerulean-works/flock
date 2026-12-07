@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import { Icon, hint } from '@cerulean-works/ui';
+	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import type { Scale } from '#lib/eval-table.ts';
 
 	/** A row as the table draws it: its cells by column, and its mean rank. */
@@ -197,15 +197,17 @@
 							data-suite={suite}
 						>
 							{#snippet opener()}
-								<button
-									type="button"
-									class="rounded absolute top-0 -left-1 grid size-5 place-items-center hover:bg-muted"
+								{@const verb = open.has(suite) ? 'Close' : 'Open'}
+								<Button
+									variant="quiet"
+									size="icon-xs"
+									icon="chevron-right"
+									class="absolute top-0 -left-1 size-5 aria-expanded:[&_svg]:rotate-90"
 									aria-expanded={open.has(suite)}
-									aria-label="{open.has(suite) ? 'Close' : 'Open'} {suite}'s suites"
+									aria-label="{verb} {suite}'s suites"
+									{@attach hint(`${verb} ${suite}'s suites`)}
 									onclick={() => (open.has(suite) ? open.delete(suite) : open.add(suite))}
-								>
-									<Icon name="chevron-right" class={['size-3.5', open.has(suite) && 'rotate-90']} />
-								</button>
+								/>
 							{/snippet}
 							{@render header(
 								`suite/${suite}`,

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, toast } from '@cerulean-works/ui';
+	import { Button, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
 	import { DATASETS_BUCKET, datasetCall, datasetsApi } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';

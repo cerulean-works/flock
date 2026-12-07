@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Icon, Popover, hint } from '@cerulean-works/ui';
+	import { Button, Icon, Popover, hint } from '@cerulean-works/ui';
 	import { tick, type Snippet } from 'svelte';
 	import type { ProjectInfo, RunChoice } from '#lib/types.ts';
 	import { relativeTime } from '#lib/utils.ts';
@@ -194,29 +194,25 @@
 </script>
 
 <Popover.Root bind:open>
-	<Popover.Trigger>
-		{#snippet child({ props })}
-			{#if trigger}
+	{#if trigger}
+		<Popover.Trigger>
+			{#snippet child({ props })}
 				{@render trigger(props)}
-			{:else}
-				<!-- A quiet control in the view bar: the side's letter, the run, a caret. -->
-				<button
-					{...props}
-					type="button"
-					{@attach hint(`Change run ${side}  ${side}`)}
-					class="group/field flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-body text-subtle transition-colors hover:bg-muted hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground"
-				>
-					<span class="flex-none text-muted-foreground">{side}</span>
-					<span class="min-w-0 truncate">{@render children?.()}</span>
-					<Icon
-						name="chevron-down"
-						size="sm"
-						class="flex-none text-muted-foreground transition-transform group-data-[state=open]/field:rotate-180"
-					/>
-				</button>
-			{/if}
-		{/snippet}
-	</Popover.Trigger>
+			{/snippet}
+		</Popover.Trigger>
+	{:else}
+		<!-- A quiet control in the view bar: the side's letter, the run, a caret. -->
+		<Popover.Trigger
+			variant="quiet"
+			size="bar"
+			class="max-w-full min-w-0 shrink justify-start"
+			{@attach hint(`Change run ${side}  ${side}`)}
+		>
+			<span class="flex-none text-muted-foreground">{side}</span>
+			<span class="min-w-0 truncate">{@render children?.()}</span>
+			<Icon name="chevron-down" size="sm" class="group-aria-expanded/button:rotate-180" />
+		</Popover.Trigger>
+	{/if}
 	<Popover.Content
 		align="start"
 		collisionPadding={16}
@@ -247,9 +243,11 @@
 		>
 			{#snippet before()}
 				{#if mode === 'runs'}
-					<button
-						type="button"
-						class="rounded inline-flex max-w-40 flex-none items-center gap-1 bg-secondary px-1.5 py-0.5 text-small hover:bg-accent"
+					<Button
+						variant="secondary"
+						size="xs"
+						icon="folder"
+						class="max-w-40 min-w-0 font-normal [&_svg]:text-muted-foreground"
 						{@attach hint(
 							scope.project
 								? `Runs of ${scope.entity}/${scope.project}: click, or Backspace, to change project`
@@ -257,26 +255,21 @@
 						)}
 						onclick={toProjects}
 					>
-						<Icon name="folder" size="xs" class="flex-none text-muted-foreground" />
 						<span class="truncate">{scope.project || 'All projects'}</span>
-						{#if scope.project}<Icon
-								name="x"
-								size="xs"
-								class="flex-none text-muted-foreground"
-							/>{/if}
-					</button>
+						{#if scope.project}<Icon name="x" size="xs" />{/if}
+					</Button>
 				{:else}
-					<button
-						type="button"
-						class="rounded flex-none p-0.5 text-muted-foreground hover:bg-accent"
+					<Button
+						variant="quiet"
+						size="icon-xs"
+						icon="arrow-left"
 						aria-label="Back to the runs"
+						{@attach hint('Back to the runs')}
 						onclick={() => {
 							mode = 'runs';
 							refocus();
 						}}
-					>
-						<Icon name="arrow-left" size="sm" />
-					</button>
+					/>
 				{/if}
 			{/snippet}
 		</MenuSearch>
@@ -302,7 +295,7 @@
 						onmousemove={() => (active = i)}
 						onclick={() => pick(r)}
 					>
-						<Icon name="check" class={['size-3.5 flex-none', !current && 'invisible']} />
+						<Icon name="check" size="sm" class={!current && 'invisible'} />
 						<!-- Three columns: the name takes the room, the model and the age one width each, so
 						     every row's model starts at one x. -->
 						<!-- Another project's run carries its project, faint, after the name. -->

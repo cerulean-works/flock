@@ -32,14 +32,14 @@
 		<span class={['max-w-40 truncate font-medium text-foreground', mono && 'font-mono text-small']}>
 			{shown}
 		</span>
-		<Icon name="chevron-down" class="text-muted-foreground" />
+		<Icon name="chevron-down" size="sm" class="text-muted-foreground" />
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="start" class="max-h-80 min-w-44 overflow-y-auto">
 		<DropdownMenu.Group>
 			<DropdownMenu.GroupHeading>{label}</DropdownMenu.GroupHeading>
 			<DropdownMenu.RadioGroup
 				value={value ?? NONE}
-				onValueChange={(v) => onchange(v === NONE ? null : v)}
+				onValueChange={(v: string) => onchange(v === NONE ? null : v)}
 			>
 				{#each options as o (o.value ?? NONE)}
 					<DropdownMenu.RadioItem

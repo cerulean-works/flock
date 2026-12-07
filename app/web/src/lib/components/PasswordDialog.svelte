@@ -82,11 +82,7 @@
 			</div>
 			<FormError error={saving.error} />
 			<Dialog.Footer>
-				<Dialog.Close>
-					{#snippet child({ props })}
-						<Button {...props} variant="outline">Cancel</Button>
-					{/snippet}
-				</Dialog.Close>
+				<Dialog.Close>Cancel</Dialog.Close>
 				<Button variant="primary" type="submit" pending={saving.pending}>
 					{profile.has_password ? 'Change password' : 'Set password'}
 				</Button>

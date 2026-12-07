@@ -44,22 +44,14 @@
 		{#if link}
 			<CopyBlock text={link.url} />
 			<Dialog.Footer>
-				<Dialog.Close>
-					{#snippet child({ props })}
-						<Button {...props}>Done</Button>
-					{/snippet}
-				</Dialog.Close>
+				<Dialog.Close variant="primary">Done</Dialog.Close>
 			</Dialog.Footer>
 		{:else}
 			<form method="POST" {action} class="grid gap-4" use:enhance={mutation.enhance}>
 				<input type="hidden" name="user" value={user.id} />
 				<FormError error={mutation.error} />
 				<Dialog.Footer>
-					<Dialog.Close>
-						{#snippet child({ props })}
-							<Button {...props} variant="outline">Cancel</Button>
-						{/snippet}
-					</Dialog.Close>
+					<Dialog.Close>Cancel</Dialog.Close>
 					<Button variant="primary" type="submit" pending={mutation.pending}
 						>Create reset link</Button
 					>

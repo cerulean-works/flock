@@ -227,6 +227,8 @@
 			</span>
 		{/each}
 	</div>
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions (the rows' own controls act;
+	     these only read a shift-click or a right-click on one) -->
 	<div
 		class="col-span-full grid grid-cols-subgrid"
 		role="rowgroup"

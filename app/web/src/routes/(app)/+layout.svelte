@@ -186,7 +186,7 @@
 				type="button"
 				tabindex="-1"
 				aria-hidden="true"
-				class="group/edge absolute inset-y-0 -right-[4px] z-10 w-[7px] cursor-e-resize outline-none"
+				class="group/edge absolute inset-y-0 -right-[4px] z-10 w-[7px] cursor-e-resize"
 				aria-label="Show sidebar"
 				{@attach hint(hintWithKeys(keymap, 'Click to open', 'sidebar'))}
 				onclick={() => setCollapsed(false)}

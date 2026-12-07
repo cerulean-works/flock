@@ -974,7 +974,7 @@ describe('RunModels', () => {
 			title: 'Checkpoints',
 			versions: [version(13, { step: 900, tags: ['release', 'checkpoint-900'], primary: true })]
 		});
-		await expect.element(screen.getByRole('heading', { name: /Checkpoints/ })).toBeVisible();
+		await expect.element(screen.getByRole('region', { name: 'Checkpoints' })).toBeVisible();
 		const link = screen.getByRole('link', { name: 'olmo2-1b@13' });
 		expect(link.element().getAttribute('href')).toBe('/models/acme/olmo2-1b?version=13');
 		await expect.element(screen.getByText('Primary', { exact: true })).toBeVisible();

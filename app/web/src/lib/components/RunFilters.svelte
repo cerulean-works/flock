@@ -347,13 +347,13 @@
 		<ul class="max-h-72 overflow-y-auto p-1" aria-label="Fields">
 			{#each fields as f (f.key)}
 				<li>
-					<button
-						type="button"
-						class="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-body outline-none hover:bg-muted focus-visible:bg-muted"
+					<Button
+						variant="ghost"
+						class="w-full justify-start px-2 font-normal"
 						onclick={() => pickField(f.key)}
 					>
-						<span class="min-w-0 flex-1 truncate">{f.name}</span>
-					</button>
+						<span class="min-w-0 truncate">{f.name}</span>
+					</Button>
 				</li>
 			{:else}
 				<li class="px-2 py-2 text-body text-muted-foreground">No column matches</li>
@@ -515,27 +515,22 @@
 
 <div class="flex items-center">
 	<Popover.Root bind:open {onOpenChange}>
-		<Popover.Trigger>
-			{#snippet child({ props })}
-				<Button
-					{...props}
-					variant={count ? 'quiet-on' : 'quiet'}
-					size="icon-bar"
-					class="relative"
-					aria-label={count ? `Filter runs, ${count} applied` : 'Filter runs'}
-					{@attach hint(count ? describeFilters(applied, kindOf, true, people) : 'Filter  F')}
-					icon="list-filter"
+		<Popover.Trigger
+			variant={count ? 'quiet-on' : 'quiet'}
+			size="icon-bar"
+			icon="list-filter"
+			class="relative"
+			aria-label={count ? `Filter runs, ${count} applied` : 'Filter runs'}
+			{@attach hint(count ? describeFilters(applied, kindOf, true, people) : 'Filter  F')}
+		>
+			{#if count}
+				<span
+					class="absolute -top-1 -right-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-primary px-1 text-micro leading-none font-medium text-primary-foreground tabular-nums"
+					aria-hidden="true"
 				>
-					{#if count}
-						<span
-							class="absolute -top-1 -right-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-primary px-1 text-micro leading-none font-medium text-primary-foreground tabular-nums"
-							aria-hidden="true"
-						>
-							{count}
-						</span>
-					{/if}
-				</Button>
-			{/snippet}
+					{count}
+				</span>
+			{/if}
 		</Popover.Trigger>
 		<Popover.Content
 			bind:ref={content}

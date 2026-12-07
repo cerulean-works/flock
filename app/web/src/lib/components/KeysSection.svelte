@@ -122,7 +122,7 @@
 			<Tabs.Content value="s3">
 				<p class="text-muted-foreground">
 					Persistent S3 keys should only be used with jobs that can’t use ephemeral keys generated
-					from <code class="font-mono text-[0.9em] whitespace-nowrap">flock s3 credentials</code>.
+					from <code class="font-mono text-small whitespace-nowrap">flock s3 credentials</code>.
 				</p>
 				{#if s3.keys.length}
 					<ul class="mt-4 border-t border-divider">

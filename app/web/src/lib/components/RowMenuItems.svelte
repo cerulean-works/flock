@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { DropdownMenu, Icon } from '@cerulean-works/ui';
+	import { DropdownMenu } from '@cerulean-works/ui';
 
 	/**
 	 * A data list row's menu items (D133), for its ⋯ and a right-click alike: the row's own, or,

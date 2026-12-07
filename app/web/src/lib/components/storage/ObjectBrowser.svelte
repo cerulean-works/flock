@@ -242,8 +242,7 @@
 		<div class="grid gap-3 px-5 pt-4 pb-1">
 			{#if readOnly}
 				<p class="text-body text-muted-foreground">
-					Versions are added with <code class="font-mono text-[0.9em]">flock models push</code> and
-					deleted in
+					Versions are added with <code class="font-mono">flock models push</code> and deleted in
 					<a class="text-link underline-offset-3 hover:underline" href={modelsHref(org)}>Models</a>.
 				</p>
 			{/if}

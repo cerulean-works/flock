@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { Avatar, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
-	import { fade } from 'svelte/transition';
 	import Spark from '#lib/components/home/Spark.svelte';
 	import Tile from '#lib/components/home/Tile.svelte';
 	import { reading, runCurves, type Curve } from '#lib/home/curves.ts';
@@ -23,10 +22,9 @@
 		hovered: string | null;
 		/** Told the runs shown now, so the Runs list can light their rows. */
 		onshow?: (keys: string[]) => void;
-		index: number;
 	}
 
-	let { runs, me, hovered, onshow, index }: Props = $props();
+	let { runs, me, hovered, onshow }: Props = $props();
 
 	/** Runs side by side, and seconds a pair shows before the next. */
 	const PER = 2;
@@ -95,7 +93,6 @@
 	kind="plot"
 	title={runs.every(isLive) ? 'Live runs' : 'Recent runs'}
 	bare
-	{index}
 	onpointerenter={() => (held = true)}
 	onpointerleave={() => (held = false)}
 >
@@ -108,8 +105,6 @@
 			<a
 				href="{runHref(run.org, run.project, run.id)}?tab=charts"
 				class="flex min-w-0 flex-col"
-				in:fade={{ duration: 300, delay: 150 }}
-				out:fade={{ duration: 0 }}
 				{@attach hint(
 					`${run.owner?.id === me ? 'You' : (run.owner?.name ?? '')} · ${run.project} · ${c.metric}`
 				)}

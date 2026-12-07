@@ -44,6 +44,9 @@
 		<p class="text-body text-destructive" role="alert">{failed}</p>
 	{:else if readme}
 		<Markdown text={readme.text} />
+		{#if readme.truncated}
+			<p class="mt-4 text-body text-muted-foreground">Showing the first 1 MB of README.md.</p>
+		{/if}
 	{:else}
 		<Skeleton shape="lines" count={6} />
 	{/if}

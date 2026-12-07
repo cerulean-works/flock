@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Icon, hint } from '@cerulean-works/ui';
+	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import PickerField from '#lib/components/PickerField.svelte';
 	import PickerList from '#lib/components/PickerList.svelte';
 	import { datasetCall, datasetsApi } from '#lib/datasets.ts';
@@ -56,6 +56,7 @@
 	let controller: AbortController | null = null;
 
 	const parentOf = (path: string) => path.split('/').slice(0, -1).join('/');
+	const CRUMB = 'h-5 px-1 font-normal';
 
 	// Folders first, then the datasets, both narrowed by the search.
 	const rows = $derived.by(() => {
@@ -148,23 +149,28 @@
 			aria-label="Folder"
 			class="flex min-w-0 items-center gap-0.5 border-b border-divider px-2 py-1 text-small text-muted-foreground"
 		>
-			<button
-				type="button"
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				class="size-5"
+				icon="arrow-up"
 				aria-label="Up a folder"
-				class="rounded p-0.5 hover:bg-accent disabled:opacity-40"
 				disabled={!at}
-				onclick={() => load(parentOf(at))}><Icon name="arrow-up" size="sm" /></button
-			>
-			<button type="button" class="rounded px-1 hover:bg-accent" onclick={() => load('')}
-				>flock-datasets</button
-			>
+				onclick={() => load(parentOf(at))}
+			/>
+			<Button variant="ghost" size="xs" class={CRUMB} onclick={() => load('')}>
+				flock-datasets
+			</Button>
 			{#each crumbs as name, i (i)}
 				<Icon name="chevron-right" size="xs" class="shrink-0" />
-				<button
-					type="button"
-					class="rounded min-w-0 truncate px-1 hover:bg-accent"
-					onclick={() => load(crumbs.slice(0, i + 1).join('/'))}>{name}</button
+				<Button
+					variant="ghost"
+					size="xs"
+					class={[CRUMB, 'min-w-0 shrink']}
+					onclick={() => load(crumbs.slice(0, i + 1).join('/'))}
 				>
+					<span class="truncate">{name}</span>
+				</Button>
 			{/each}
 		</nav>
 		<PickerList
@@ -187,7 +193,7 @@
 					<Icon name="database" size="sm" class="shrink-0 text-muted-foreground" />
 					<span class="min-w-0 flex-1 truncate">{r.name}</span>
 					{#if r.dataset.origin}
-						<span class="rounded bg-secondary px-1 text-micro text-muted-foreground"
+						<span class="rounded-sm bg-secondary px-1 text-micro text-muted-foreground"
 							>{r.dataset.origin}</span
 						>
 					{/if}
@@ -204,16 +210,17 @@
 			{/snippet}
 			{#snippet actions()}
 				{#if cursor && !loading && !error}
-					<button
-						type="button"
-						class="mx-1 mb-1 rounded-md px-2 py-1 text-left text-small text-link outline-none hover:bg-accent focus-visible:bg-accent"
-						onclick={() => load(at, true)}>Show more</button
+					<Button
+						variant="ghost"
+						size="sm"
+						class="mx-1 mb-1 font-normal text-link"
+						onclick={() => load(at, true)}>Show more</Button
 					>
 				{/if}
 				{#if pick === 'folder'}
-					<button
-						type="button"
-						class="flex w-full items-center gap-2 border-t border-divider px-3 py-1.5 text-left text-body outline-none hover:bg-accent focus-visible:bg-accent"
+					<Button
+						variant="ghost"
+						class="w-full justify-start gap-2 rounded-none border-t-divider px-3 text-left font-normal"
 						onclick={() => {
 							value = at;
 							open = false;
@@ -223,7 +230,7 @@
 						<span class="min-w-0 flex-1 truncate"
 							>Put it in <span class="font-mono text-small">{at || 'flock-datasets'}</span></span
 						>
-					</button>
+					</Button>
 				{/if}
 			{/snippet}
 		</PickerList>

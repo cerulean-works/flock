@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import {
 	bestRows,
 	chartStyle,
 	GROUP_HUES,
+	GROUP_SLOTS,
 	MISSING,
 	NO_GROUP_HUE,
 	orderValues,
@@ -13,6 +16,23 @@ import {
 
 const OPTS = { groupBy: null, colorBy: null, band: 'std' } as const;
 const [BLUE, ORANGE, GREEN] = GROUP_HUES.light;
+
+describe('GROUP_HUES', () => {
+	it('holds the colours of its series tokens, light and dark', () => {
+		const css = readFileSync(
+			createRequire(import.meta.url).resolve('@cerulean-works/ui/tokens.css'),
+			'utf8'
+		);
+		const [light, dark] = css.split('.dark {');
+		const token = (block: string, slot: number) =>
+			new RegExp(`--series-${slot}: (#[0-9a-f]{6});`).exec(block)?.[1];
+		expect(GROUP_SLOTS.map((slot) => token(light, slot))).toEqual([...GROUP_HUES.light]);
+		// A dark page lifts only some: the rest keep the light page's colour.
+		expect(GROUP_SLOTS.map((slot) => token(dark, slot) ?? token(light, slot))).toEqual([
+			...GROUP_HUES.dark
+		]);
+	});
+});
 
 /** Perceived lightness of a color, enough to tell shades apart. */
 function lightness(hex: string) {

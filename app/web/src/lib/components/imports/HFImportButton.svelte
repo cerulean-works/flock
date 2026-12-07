@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, hint, toast } from '@cerulean-works/ui';
+	import { Button, hint, toast } from '@cerulean-works/ui';
 	import type { HFImportList } from '#lib/hf.svelte.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import type { HFImport } from '#lib/types.ts';
