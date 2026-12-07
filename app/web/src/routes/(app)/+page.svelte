@@ -201,7 +201,7 @@
 			class="absolute inset-x-0 bottom-[calc(100%-8px)] z-0 flex min-w-0 animate-arrive items-center gap-2 rounded-t-lg bg-muted pt-1.5 pr-3 pb-3.5 pl-3.5 text-small text-muted-foreground"
 			style:--arrive-from="100%"
 			style:--arrive-duration="260ms"
-			style:--arrive-delay="350ms"
+			style:--arrive-delay={arrive ? '560ms' : '350ms'}
 		>
 			<span class="size-1.5 flex-none rounded-full {TONE[s.tone]}"></span>
 			<span class="min-w-0 truncate text-foreground/80">{s.text}</span>
@@ -237,12 +237,9 @@
 			<!-- One block (Harry): the welcome, the field and the tiles, centred in the window a touch
 			     above the middle; taller than the window, it starts at the top and scrolls. -->
 			<div class="flex min-h-full flex-col justify-center pt-10 pb-[max(2.5rem,6vh)]">
-				<!-- The arrival (H13): the field rises into place, the greeting over it, then the tiles a
-				     beat apart. -->
-				<div
-					class="relative z-20 mx-auto w-full max-w-240 [[data-arriving]_&]:animate-arrive"
-					style:--arrive-delay="60ms"
-				>
+				<!-- The arrival (H13): the field rises into place first; once it has landed (60ms + 420ms)
+				     the greeting and the tiles follow together, the tiles a beat apart (Harry). -->
+				<div class="relative z-20 mx-auto w-full max-w-240">
 					<!-- While the status band shows, the greeting rises to make room; the field stays put. -->
 					<div
 						class={[
@@ -255,13 +252,17 @@
 							<h1
 								class="animate-arrive text-display font-medium"
 								style:--arrive-duration="500ms"
-								style:--arrive-delay={arrive ? '180ms' : '0ms'}
+								style:--arrive-delay={arrive ? '480ms' : '0ms'}
 							>
 								{welcome}
 							</h1>
 						{/if}
 					</div>
-					<div bind:this={fieldBox}>
+					<div
+						bind:this={fieldBox}
+						class="[[data-arriving]_&]:animate-arrive"
+						style:--arrive-delay="60ms"
+					>
 						<CommandPalette controller={palette} {above} />
 					</div>
 				</div>
@@ -271,7 +272,7 @@
 						'duration-200 md:auto-rows-[10.5rem] md:grid-cols-4',
 						showing && 'pointer-events-none opacity-25'
 					]}
-					style:--arrive-delay="220ms"
+					style:--arrive-delay={arrive ? '480ms' : undefined}
 					aria-hidden={showing}
 				>
 					{#if runs.length}
