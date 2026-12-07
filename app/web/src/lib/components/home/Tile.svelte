@@ -15,6 +15,8 @@
 		bare?: boolean;
 		/** The content scrolls inside the tile, faded at the edge while more is below. */
 		scroll?: boolean;
+		/** Its place in Home's arrival: on the first load it rises in this many beats after. */
+		index?: number;
 		children: Snippet;
 	}
 
@@ -25,6 +27,7 @@
 		meta,
 		bare = false,
 		scroll = false,
+		index,
 		children,
 		class: className,
 		...rest
@@ -47,7 +50,13 @@
 
 <!-- A filled block with no border (the settled blocks rule): a label, then what it holds. -->
 <section
-	class={['tile group/tile flex min-w-0 flex-col rounded-lg bg-card p-4', SPAN[kind], className]}
+	class={[
+		'tile group/tile flex min-w-0 flex-col rounded-lg bg-card p-4',
+		index != null && '[[data-arriving]_&]:animate-arrive',
+		SPAN[kind],
+		className
+	]}
+	style:--arrive-i={index}
 	aria-label={title}
 	{...rest}
 >
@@ -78,8 +87,13 @@
 <style>
 	/* Rows fade out at the bottom edge; the padding under the last row lets it scroll clear.
 	   Once scrolled, they fade at the top edge too. */
+	/* Typed, so the top fade grows and shrinks rather than snapping. */
+	@property --fade-top {
+		syntax: '<length>';
+		inherits: false;
+		initial-value: 0px;
+	}
 	.tile-scroll {
-		--fade-top: 0px;
 		mask-image: linear-gradient(
 			to bottom,
 			transparent,
@@ -88,6 +102,7 @@
 			transparent
 		);
 		scrollbar-width: none;
+		transition: --fade-top 200ms ease-out;
 	}
 	.tile-scroll.scrolled {
 		--fade-top: 2rem;
