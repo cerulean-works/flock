@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { Dialog } from '@cerulean-works/ui';
+	import { CopyBlock, Dialog } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
 	import { loadSnippet, pullSnippet } from '#lib/models.ts';
-	import CopyBlock from '../CopyBlock.svelte';
 
 	interface Props {
 		open: boolean;
@@ -41,7 +40,7 @@
 		{#each snippets as s (s.label)}
 			<div class="grid gap-1.5">
 				<p class="text-small text-muted-foreground">{s.label}</p>
-				<CopyBlock code={code(s.ref, scope.project)} />
+				<CopyBlock text={code(s.ref, scope.project)} />
 			</div>
 		{/each}
 	</section>

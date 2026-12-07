@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { Button, Dialog, Input, Label } from '@cerulean-works/ui';
+	import { Button, Dialog, FormError, Input, Label } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { UserInfo } from '#lib/types.ts';
-	import FormError from './FormError.svelte';
 
 	interface Props {
 		open: boolean;

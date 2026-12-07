@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, hint } from '@cerulean-works/ui';
+	import { Button, Chip, hint } from '@cerulean-works/ui';
 	import MonitorIcon from '@lucide/svelte/icons/monitor';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import SunIcon from '@lucide/svelte/icons/sun';
@@ -8,7 +8,6 @@
 	import ProfileSettings from '#lib/components/ProfileSettings.svelte';
 	import SettingsPage from '#lib/components/SettingsPage.svelte';
 	import SettingsSection from '#lib/components/SettingsSection.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { ACCOUNT_SECTIONS, settingsTarget } from '#lib/settings.ts';
 	import type { Theme } from '#lib/theme.ts';
@@ -62,9 +61,7 @@
 								href={entityHref(org.name)}
 								{@attach hint(org.name)}>{org.display_name}</a
 							>
-							<Badge variant="secondary" class="text-muted-foreground">
-								{org.role === 'admin' ? 'Admin' : 'Member'}
-							</Badge>
+							<Chip label={org.role === 'admin' ? 'Admin' : 'Member'} />
 							{#if org.name === data.profile.default_org}
 								<span class="ml-auto text-small text-muted-foreground">
 									default for <code class="font-mono">wandb.init</code>

@@ -1,15 +1,15 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon, hint } from '@cerulean-works/ui';
+	import { Button, ConfirmDialog, DropdownMenu, Icon, hint, toast } from '@cerulean-works/ui';
 	import OriginMark from './OriginMark.svelte';
 	import type { Scope } from '#lib/scope.ts';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import DetailPage from '#lib/components/DetailPage.svelte';
 	import VersionPicker from '#lib/components/VersionPicker.svelte';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { postAction } from '#lib/data/post-action.ts';
 	import {
 		DATASETS_BUCKET,
 		datasetCall,
@@ -224,18 +224,13 @@
 		<!-- Renaming, the files, visibility and deletion: less often, so tucked away, as a run's
 		     and a project's are. -->
 		<DropdownMenu.Root>
-			<DropdownMenu.Trigger>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						variant="quiet"
-						size="icon-bar"
-						aria-label="More dataset actions"
-						disabled={unpublishing.pending}
-						icon="ellipsis"
-					/>
-				{/snippet}
-			</DropdownMenu.Trigger>
+			<DropdownMenu.Trigger
+				variant="quiet"
+				size="icon-bar"
+				aria-label="More dataset actions"
+				disabled={unpublishing.pending}
+				icon="ellipsis"
+			/>
 			<DropdownMenu.Content align="end" class="w-48">
 				<DropdownMenu.Item
 					disabled={!!held}
@@ -251,13 +246,10 @@
 				<DropdownMenu.Item onSelect={() => (accessing = true)} icon="plug">
 					Access in S3
 				</DropdownMenu.Item>
-				<DropdownMenu.Item>
-					{#snippet child({ props })}
-						<a {...props} href={objectHref(scope.org, DATASETS_BUCKET, `${objectKey}/`)}>
-							<Icon name="folder-open" /> Browse files
-						</a>
-					{/snippet}
-				</DropdownMenu.Item>
+				<DropdownMenu.Item
+					href={objectHref(scope.org, DATASETS_BUCKET, `${objectKey}/`)}
+					icon="folder-open">Browse files</DropdownMenu.Item
+				>
 				{#if access === 'admin' && info && scope.project === null}
 					<DropdownMenu.Separator />
 					{#if isPublic}
@@ -302,7 +294,6 @@
 <DetailPage
 	title={nameOf(path)}
 	{trail}
-	titleHint={path}
 	{badges}
 	tabs={TABS}
 	{tab}
@@ -361,12 +352,14 @@
 {#if access === 'admin' && scope.project === null}
 	<ConfirmDialog
 		bind:open={publishing}
-		action="?/visibility"
-		fields={{ public: 'true' }}
 		title="Make {nameOf(path)} public?"
 		description="Anyone with the link will be able to see every version of this dataset. Check that none of them hold secrets."
-		confirm="Make public"
-		success="{nameOf(path)} is now public"
+		confirmLabel="Make public"
+		danger
+		onconfirm={async () => {
+			await postAction('?/visibility', { public: 'true' });
+			toast.success(`${nameOf(path)} is now public`);
+		}}
 	/>
 	<form
 		method="POST"

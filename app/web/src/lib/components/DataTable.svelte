@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import { DropdownMenu } from '@cerulean-works/ui';
+	import { DropdownMenu, listKeys } from '@cerulean-works/ui';
 	/** A column of a `DataTable`. */
 	export interface Column {
 		id: string;
@@ -36,7 +36,6 @@
 	import type { Snippet } from 'svelte';
 	import RowCheckbox from '#lib/components/RowCheckbox.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
-	import { listKeys } from '#lib/keys.svelte.ts';
 	import type { Selection } from '#lib/selection.svelte.ts';
 
 	interface Props {

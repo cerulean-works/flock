@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { Icon } from '@cerulean-works/ui';
-	import PlayIcon from '@lucide/svelte/icons/play';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
 	import type { ProjectInfo } from '#lib/types.ts';
@@ -50,7 +49,7 @@
 					{/if}
 				</div>
 				<MetaRow class="flex-nowrap justify-end gap-x-3">
-					<MetaItem icon={PlayIcon}>{count(p.run_count, 'run')}</MetaItem>
+					<MetaItem icon="play">{count(p.run_count, 'run')}</MetaItem>
 					<MetaItem title={dateTime(p.updated_at)}>{relativeTime(p.updated_at, now)}</MetaItem>
 				</MetaRow>
 			</li>

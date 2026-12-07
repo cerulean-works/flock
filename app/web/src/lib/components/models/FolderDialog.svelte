@@ -1,12 +1,11 @@
 <script lang="ts">
-	import { Button, Dialog, Input, Label, toast } from '@cerulean-works/ui';
+	import { Button, Dialog, FormError, Input, Label, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
 	import { nameOf, parentOf } from '#lib/datasets.ts';
 	import { modelCall, modelNameError, modelsApi } from '#lib/models.ts';
 	import { type Scope, scopeLabel } from '#lib/scope.ts';
 	import AnchoredForm from '../AnchoredForm.svelte';
 	import FolderPicker from '../FolderPicker.svelte';
-	import FormError from '../FormError.svelte';
 	import ScopePicker from '../ScopePicker.svelte';
 
 	// A model folder's row menu (D158): rename it, move it with its models (to another project
@@ -183,7 +182,7 @@
 					</Button>
 					<Button
 						type="submit"
-						variant={action === 'delete' ? 'destructive' : 'default'}
+						variant={action === 'delete' ? 'destructive' : 'primary'}
 						disabled={pending || (action === 'delete' && models > 0)}
 						{pending}
 					>

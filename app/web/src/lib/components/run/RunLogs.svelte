@@ -1,11 +1,10 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon, hint, toast } from '@cerulean-works/ui';
+	import { Button, DropdownMenu, EmptyState, hint, toast } from '@cerulean-works/ui';
 	import { onMount, tick, untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
-	import EmptyState from '#lib/components/EmptyState.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
 	import { clock, elapsed, parseLine, type Level, type LogLine, type Span } from '#lib/logs.ts';
 	import type { RunLogs } from '#lib/types.ts';
@@ -564,24 +563,17 @@
 		<!-- How the lines show, in one menu as a view's Display: the levels shown (only those the
 		     log has), the timestamps, wrapping. Lit while it hides levels. -->
 		<DropdownMenu.Root>
-			<DropdownMenu.Trigger>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						variant={hidden.length ? 'quiet-on' : 'quiet'}
-						size="icon-bar"
-						aria-label={hidden.length
-							? `Display, ${levelsShown} of ${present.length} levels shown`
-							: 'Display'}
-						{@attach hint(
-							hidden.length
-								? `Display: ${levelsShown} of ${present.length} levels shown`
-								: 'Display'
-						)}
-						icon="sliders-horizontal"
-					/>
-				{/snippet}
-			</DropdownMenu.Trigger>
+			<DropdownMenu.Trigger
+				variant={hidden.length ? 'quiet-on' : 'quiet'}
+				size="icon-bar"
+				aria-label={hidden.length
+					? `Display, ${levelsShown} of ${present.length} levels shown`
+					: 'Display'}
+				{@attach hint(
+					hidden.length ? `Display: ${levelsShown} of ${present.length} levels shown` : 'Display'
+				)}
+				icon="sliders-horizontal"
+			/>
 			<DropdownMenu.Content align="end" class="w-56">
 				{#if present.length > 1}
 					<DropdownMenu.Group>
@@ -589,7 +581,7 @@
 						{#each present as k (k)}
 							<DropdownMenu.CheckboxItem
 								checked={!hidden.includes(k)}
-								onCheckedChange={(on) => toggleLevel(k, on)}
+								onCheckedChange={(on: boolean) => toggleLevel(k, on)}
 							>
 								<span
 									class={[
@@ -621,7 +613,7 @@
 					<DropdownMenu.GroupHeading>Timestamps</DropdownMenu.GroupHeading>
 					<DropdownMenu.RadioGroup
 						value={stamps}
-						onValueChange={(v) => ((stamps = v as Stamps), remember())}
+						onValueChange={(v: string) => ((stamps = v as Stamps), remember())}
 					>
 						{#each STAMPS as s (s.value)}
 							<DropdownMenu.RadioItem value={s.value}>{s.label}</DropdownMenu.RadioItem>
@@ -631,7 +623,7 @@
 				<DropdownMenu.Separator />
 				<DropdownMenu.CheckboxItem
 					checked={wrap}
-					onCheckedChange={(on) => ((wrap = on), remember())}
+					onCheckedChange={(on: boolean) => ((wrap = on), remember())}
 				>
 					Wrap long lines
 				</DropdownMenu.CheckboxItem>
@@ -697,17 +689,18 @@
 		</div>
 
 		{#if failed}
-			<EmptyState tone="error">Couldn’t load the console output</EmptyState>
+			<EmptyState tone="error" title="Couldn’t load the console output" />
 		{:else if !lines.length && loading}
 			<Skeleton shape="lines" count={8} class="px-4 py-3" />
 		{:else if !lines.length}
-			<EmptyState>Nothing printed to the console</EmptyState>
+			<EmptyState title="Nothing printed to the console" />
 		{:else if !shown.lines.length}
-			<EmptyState>
-				No lines at the levels shown.
-				<button class="text-link hover:underline" onclick={() => ((hidden = []), remember())}>
-					Show all levels
-				</button>
+			<EmptyState title="No lines at the levels shown">
+				{#snippet actions()}
+					<Button variant="link" onclick={() => ((hidden = []), remember())}>
+						Show all levels
+					</Button>
+				{/snippet}
 			</EmptyState>
 		{:else}
 			<div class="relative" style:height="{offsets[shown.lines.length]}px">

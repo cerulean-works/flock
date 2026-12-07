@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon, hint } from '@cerulean-works/ui';
+	import { DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 	import { SCROLL_FADE, scrollFade } from '#lib/scroll-fade.ts';
 	import ArrowDownWideNarrowIcon from '@lucide/svelte/icons/arrow-down-wide-narrow';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -538,21 +538,16 @@
 			<!-- Two settings, each naming itself and its value; a menu holds the choices, so the
 			     labels never change under the pointer. -->
 			<DropdownMenu.Root>
-				<DropdownMenu.Trigger>
-					{#snippet child({ props })}
-						<Button
-							{...props}
-							variant="quiet"
-							size="bar"
-							aria-label="Tint: {tint.label}"
-							icon="flame"
-						>
-							<span class="max-sm:sr-only"
-								><span class="text-muted-foreground">Tint</span> {tint.label}</span
-							>
-							<Icon name="chevron-down" size="sm" />
-						</Button>
-					{/snippet}
+				<DropdownMenu.Trigger
+					variant="quiet"
+					size="bar"
+					icon="flame"
+					aria-label="Tint: {tint.label}"
+				>
+					<span class="max-sm:sr-only"
+						><span class="text-muted-foreground">Tint</span> {tint.label}</span
+					>
+					<Icon name="chevron-down" size="sm" />
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end" class="w-72">
 					<DropdownMenu.Group>
@@ -568,19 +563,18 @@
 				</DropdownMenu.Content>
 			</DropdownMenu.Root>
 			<DropdownMenu.Root>
-				<DropdownMenu.Trigger>
-					{#snippet child({ props })}
-						{@const order = ORDERS.find((o) => o.sort === sort) ?? ORDERS[0]}
-						<Button {...props} variant="quiet" size="bar" aria-label="Order: {order.label}">
-							{#if sort === 'margin'}<ArrowDownWideNarrowIcon />{:else}<Icon
-									name="arrow-down-up"
-								/>{/if}
-							<span class="max-sm:sr-only"
-								><span class="text-muted-foreground">Order</span> {order.label}</span
-							>
-							<Icon name="chevron-down" size="sm" />
-						</Button>
-					{/snippet}
+				{@const order = ORDERS.find((o) => o.sort === sort) ?? ORDERS[0]}
+				<DropdownMenu.Trigger variant="quiet" size="bar" aria-label="Order: {order.label}">
+					<!-- The library has no arrow-down-wide-narrow, so this icon is Lucide's own. -->
+					{#if sort === 'margin'}
+						<ArrowDownWideNarrowIcon size={16} strokeWidth={1.75} />
+					{:else}
+						<Icon name="arrow-down-up" />
+					{/if}
+					<span class="max-sm:sr-only"
+						><span class="text-muted-foreground">Order</span> {order.label}</span
+					>
+					<Icon name="chevron-down" size="sm" />
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end" class="w-60">
 					<DropdownMenu.Group>

@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon } from '@cerulean-works/ui';
+	import { ConfirmDialog, DropdownMenu, toast } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { postAction } from '#lib/data/post-action.ts';
 	import type { Member } from '#lib/types.ts';
-	import ConfirmDialog from './ConfirmDialog.svelte';
 	import ResetLinkDialog from './ResetLinkDialog.svelte';
 
 	interface Props {
@@ -37,18 +37,13 @@
 <!-- Members can only leave; admins change roles, reset passwords and remove members. -->
 {#if admin || self}
 	<DropdownMenu.Root>
-		<DropdownMenu.Trigger>
-			{#snippet child({ props })}
-				<Button
-					{...props}
-					variant="ghost"
-					size="icon-sm"
-					aria-label="{member.name} actions"
-					disabled={changing.pending}
-					icon="ellipsis"
-				/>
-			{/snippet}
-		</DropdownMenu.Trigger>
+		<DropdownMenu.Trigger
+			variant="ghost"
+			size="icon-sm"
+			icon="ellipsis"
+			aria-label="{member.name} actions"
+			disabled={changing.pending}
+		/>
 		<DropdownMenu.Content align="end" class="w-56">
 			{#if admin}
 				<DropdownMenu.Item onSelect={() => roleForm?.requestSubmit()} icon="user-cog">
@@ -88,13 +83,15 @@
 	<ResetLinkDialog bind:open={resetting} user={member} action="?/reset" />
 	<ConfirmDialog
 		bind:open={removing}
-		action="?/remove"
-		fields={{ user: member.id }}
 		title={self ? `Leave ${org}?` : `Remove ${member.name} from ${org}?`}
 		description={self
 			? `You’ll lose access to its projects, but your runs stay. Rejoining takes a new invite.`
 			: `They’ll lose access to its projects, but their runs stay.`}
-		confirm={self ? 'Leave' : 'Remove'}
-		success={self ? `You left ${org}` : `Removed ${member.name}`}
+		confirmLabel={self ? 'Leave' : 'Remove'}
+		danger
+		onconfirm={async () => {
+			await postAction('?/remove', { user: member.id });
+			toast.success(self ? `You left ${org}` : `Removed ${member.name}`);
+		}}
 	/>
 {/if}

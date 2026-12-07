@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { Button, Icon, toast } from '@cerulean-works/ui';
+	import { Button, EmptyState, Icon, toast } from '@cerulean-works/ui';
 	import { onMount, tick } from 'svelte';
 	import { goto, invalidate } from '$app/navigation';
-	import EmptyState from '#lib/components/EmptyState.svelte';
 	import {
 		GROUPS,
 		GroupsError,
@@ -231,11 +230,10 @@
 <div class="relative flex min-h-0 flex-1 flex-col">
 	<div class="min-h-0 flex-1 overflow-y-auto" bind:this={scroller}>
 		{#if !usable}
-			<EmptyState variant="onboarding" title="Group your runs">
-				{#snippet lead()}
-					A group is a set of runs that compare one change, such as a learning-rate sweep or an
-					ablation. Pick its runs with filters and by hand, and Flock shows only what varies.
-				{/snippet}
+			<EmptyState
+				title="Group your runs"
+				description="A group is a set of runs that compare one change, such as a learning-rate sweep or an ablation. Pick its runs with filters and by hand, and Flock shows only what varies."
+			>
 				<div
 					class="flex items-start gap-3 rounded-xl border border-divider bg-card px-4 py-3.5 text-body text-muted-foreground"
 				>
@@ -252,19 +250,16 @@
 				{/snippet}
 			</EmptyState>
 		{:else if !rows.length}
-			<EmptyState variant="onboarding" title="No runs to group yet">
-				{#snippet lead()}
-					Groups compare runs that each change one thing. Log a few runs to this project, then come
-					back and Flock proposes groups for them.
-				{/snippet}
-			</EmptyState>
+			<EmptyState
+				title="No runs to group yet"
+				description="Groups compare runs that each change one thing. Log a few runs to this project, then come back and Flock proposes groups for them."
+			/>
 		{:else}
-			<EmptyState variant="onboarding" title="Group your runs" class="pb-0!">
-				{#snippet lead()}
-					Flock looks at your runs and proposes groups that each compare one change. Ask for
-					changes, then create them.
-				{/snippet}
-			</EmptyState>
+			<EmptyState
+				title="Group your runs"
+				description="Flock looks at your runs and proposes groups that each compare one change. Ask for changes, then create them."
+				class="pb-0!"
+			/>
 
 			<div class="mx-auto grid w-full max-w-[44rem] gap-7 px-5 pt-10 pb-56" aria-live="polite">
 				{#each turns as turn, i (i)}
@@ -445,16 +440,12 @@
 									class="relative grid gap-2.5 overflow-hidden rounded-xl border border-divider py-3.5 pr-3.5 pl-5"
 									style:opacity={k ? 0.6 : 1}
 								>
-									<span
-										class="absolute inset-y-0 left-0 w-[3px] animate-pulse bg-muted-foreground/25"
-									></span>
-									<span class="rounded h-4 w-48 animate-pulse bg-muted"></span>
-									<span class="rounded h-3 w-80 max-w-full animate-pulse bg-muted"></span>
+									<span class="absolute inset-y-0 left-0 w-[3px] bg-muted-foreground/25"></span>
+									<span class="rounded h-4 w-48 bg-muted"></span>
+									<span class="rounded h-3 w-80 max-w-full bg-muted"></span>
 									<span class="flex gap-1">
 										{#each [0, 1, 2, 3, 4] as c (c)}
-											<span
-												class="h-9 w-12 animate-pulse rounded-md bg-muted"
-												style:animation-delay="{c * 120}ms"
+											<span class="h-9 w-12 rounded-md bg-muted" style:animation-delay="{c * 120}ms"
 											></span>
 										{/each}
 									</span>

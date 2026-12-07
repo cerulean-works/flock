@@ -4,19 +4,12 @@
 </script>
 
 <script lang="ts">
-	import { Button, Icon, hint, toast } from '@cerulean-works/ui';
-	import ActivityIcon from '@lucide/svelte/icons/activity';
-	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
-	import FolderIcon from '@lucide/svelte/icons/folder';
-	import FolderInputIcon from '@lucide/svelte/icons/folder-input';
-	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import { Button, FormError, StateMark, hint, toast } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
-	import FormError from '#lib/components/FormError.svelte';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
 	import WandbImportFields from '#lib/components/WandbImportFields.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { ImportState } from '#lib/types.ts';
 	import { count, dateTime, relativeTime } from '#lib/utils.ts';
@@ -92,10 +85,7 @@
 {#if shown}
 	<div class="mt-4 grid gap-3 rounded-lg border border-divider p-4">
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-			<Badge variant="secondary" class="gap-1.5 text-foreground">
-				<span class={['size-1.5 rounded-full', STATES[shown.state].tone]}></span>
-				{STATES[shown.state].label}
-			</Badge>
+			<StateMark state={shown.state} label={STATES[shown.state].label} />
 			<span class="min-w-0 truncate">
 				From <span class="font-medium">{shown.entity}</span>
 				{#if shown.base_url !== 'https://api.wandb.ai'}
@@ -129,22 +119,22 @@
 		</div>
 
 		<MetaRow>
-			<MetaItem icon={ActivityIcon} class="text-foreground">
+			<MetaItem icon="activity" class="text-foreground">
 				{n(handled)} of {count(shown.runs_total, 'run')}
 			</MetaItem>
-			<MetaItem icon={FolderIcon}>
+			<MetaItem icon="folder">
 				{n(shown.projects_done)} of {count(shown.projects_total, 'project')}
 			</MetaItem>
 			{#if running && shown.current_project}
-				<MetaItem icon={FolderInputIcon}>
+				<MetaItem icon="folder-input">
 					Copying <span class="text-foreground">{shown.current_project}</span>
 				</MetaItem>
 			{/if}
 			{#if shown.runs_skipped}
-				<MetaItem icon={CircleCheckIcon}>{n(shown.runs_skipped)} already here</MetaItem>
+				<MetaItem icon="circle-check">{n(shown.runs_skipped)} already here</MetaItem>
 			{/if}
 			{#if shown.runs_failed}
-				<MetaItem icon={TriangleAlertIcon} class="text-destructive">
+				<MetaItem icon="triangle-exclamation-point" class="text-destructive">
 					{n(shown.runs_failed)} failed
 				</MetaItem>
 			{/if}

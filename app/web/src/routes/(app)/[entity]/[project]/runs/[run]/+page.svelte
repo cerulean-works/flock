@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon } from '@cerulean-works/ui';
+	import { Button, DropdownMenu, EmptyState, StateMark } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { goto, invalidateAll, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
@@ -7,7 +7,6 @@
 	import DetailPage from '#lib/components/DetailPage.svelte';
 	import DeleteRunsDialog from '#lib/components/DeleteRunsDialog.svelte';
 	import EditRunDialog from '#lib/components/EditRunDialog.svelte';
-	import EmptyState from '#lib/components/EmptyState.svelte';
 	import FullscreenPanel from '#lib/components/FullscreenPanel.svelte';
 	import PanelEditor from '#lib/components/PanelEditor.svelte';
 	import MoveRunsDialog from '#lib/components/MoveRunsDialog.svelte';
@@ -16,13 +15,13 @@
 	import RunLogs from '#lib/components/run/RunLogs.svelte';
 	import RunOverview from '#lib/components/run/RunOverview.svelte';
 	import RunResults from '#lib/components/run/RunResults.svelte';
-	import StateBadge from '#lib/components/StateBadge.svelte';
 	import TagsEditor from '#lib/components/TagsEditor.svelte';
 	import { projectUrl } from '#lib/data/cache.ts';
 	import { releasePageReads } from '#lib/data/page-reads.ts';
 	import { LiveConnection, type ProjectEvent } from '#lib/data/live.ts';
 	import { runWorkspace } from '#lib/data/run.ts';
-	import { keyboard } from '#lib/keys.svelte.ts';
+	import { pagePalette } from '#lib/palette/context.svelte.ts';
+	import { compareSource } from '#lib/palette/runs.svelte.ts';
 	import { compareHref, itemsViewOf, withItemsView } from '#lib/evals.ts';
 	import { leaderboardAction } from '#lib/workspace/run-actions.ts';
 	import { duration } from '#lib/utils.ts';
@@ -116,12 +115,10 @@
 	}
 
 	// The palette's Compare lists this project's runs first.
-	$effect(() => {
-		keyboard.compare = { entity: data.run.entity, project: data.run.project };
-		return () => {
-			keyboard.compare = null;
-		};
-	});
+	const palette = pagePalette();
+	$effect(() =>
+		palette.source(compareSource({ entity: data.run.entity, project: data.run.project }))
+	);
 
 	// Full-screen panels, as on the project's page: `?panel=<panel id>`.
 	const fullscreen = $derived.by(() => {
@@ -166,17 +163,7 @@
 <!-- Members' actions on the run. -->
 {#snippet runMenu()}
 	<DropdownMenu.Root>
-		<DropdownMenu.Trigger>
-			{#snippet child({ props })}
-				<Button
-					{...props}
-					variant="ghost"
-					size="icon-sm"
-					aria-label="Run actions"
-					icon="ellipsis"
-				/>
-			{/snippet}
-		</DropdownMenu.Trigger>
+		<DropdownMenu.Trigger variant="ghost" size="icon-sm" aria-label="Run actions" icon="ellipsis" />
 		<DropdownMenu.Content align="start" class="w-48">
 			<DropdownMenu.Item onSelect={() => ws.openDialog('edit', 0)} icon="pencil">
 				Edit run…
@@ -219,7 +206,7 @@
 	<!-- The run's state at the row's end, apart from its menu: two marks side by side read as
 	     one cluster. Phones show it in the Details row instead, so the name keeps the width. -->
 	{#snippet actions()}
-		<span class="hidden sm:contents"><StateBadge state={runState} /></span>
+		<span class="hidden sm:contents"><StateMark state={runState} /></span>
 	{/snippet}
 	{#snippet controls()}
 		{#if tab === 'charts'}
@@ -251,7 +238,7 @@
 		/>
 	{/snippet}
 	{#snippet summary()}
-		<StateBadge state={runState} />
+		<StateMark state={runState} />
 		{#if data.run.runtime}<span>· {duration(data.run.runtime)}</span>{/if}
 	{/snippet}
 
@@ -271,11 +258,12 @@
 		{:else}
 			<!-- A live run may still log some; an ended one never will. -->
 			{#if LIVE_STATES.has(runState)}
-				<EmptyState variant="onboarding" title="No metrics yet">
-					{#snippet lead()}Charts appear once the run logs a metric.{/snippet}
-				</EmptyState>
+				<EmptyState
+					title="No metrics yet"
+					description="Charts appear once the run logs a metric."
+				/>
 			{:else}
-				<EmptyState variant="onboarding" title="No metrics logged" />
+				<EmptyState title="No metrics logged" />
 			{/if}
 		{/if}
 	{:else if tab === 'results'}
@@ -290,14 +278,10 @@
 				/>
 			{/key}
 		{:else}
-			<EmptyState variant="onboarding" title="No results yet">
-				{#snippet lead()}
-					Runs logged with <code class="font-mono text-[0.95em]"
-						>flock eval run --wandb-project</code
-					>
-					upload their results and predictions.
-				{/snippet}
-			</EmptyState>
+			<EmptyState
+				title="No results yet"
+				description="Runs logged with flock eval run --wandb-project upload their results and predictions."
+			/>
 		{/if}
 	{:else if tab === 'logs'}
 		{#key data.run.id}

@@ -50,7 +50,7 @@
 
 <!-- A filled block with no border (the settled blocks rule): a label, then what it holds. -->
 <section
-	class={['tile group/tile rounded-2xl flex min-w-0 flex-col bg-card p-4', SPAN[kind], className]}
+	class={['tile group/tile flex min-w-0 flex-col rounded-lg bg-card p-4', SPAN[kind], className]}
 	style:--i={index}
 	aria-label={title}
 	{...rest}

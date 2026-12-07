@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { hint } from '@cerulean-works/ui';
+	import { Avatar, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
-	import Avatar from '#lib/components/Avatar.svelte';
 	import Spark from '#lib/components/home/Spark.svelte';
 	import Tile from '#lib/components/home/Tile.svelte';
 	import { reading, runCurves, type Curve } from '#lib/home/curves.ts';
@@ -118,15 +117,11 @@
 				<!-- The name has the line to itself; the reading sits by the curve's end (Harry). -->
 				<span class="flex min-w-0 items-center gap-2 text-body">
 					{#if run.owner}
-						<Avatar
-							name={run.owner.name}
-							src={run.owner.avatar_url}
-							class="size-4 flex-none text-micro"
-						/>
+						<Avatar name={run.owner.name} src={run.owner.avatar_url} size="xs" decorative />
 					{/if}
 					<span class="min-w-0 truncate">{run.name}</span>
 				</span>
-				<Spark curve={c.curve} draw area dot live={isLive(run)} class="mt-3 mr-1 min-h-12 flex-1">
+				<Spark curve={c.curve} dot class="mt-3 mr-1 min-h-12 flex-1">
 					{#snippet end()}
 						<span class="block text-large font-semibold tabular-nums"
 							>{formatNumber(r.last ?? NaN)}</span

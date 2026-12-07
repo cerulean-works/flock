@@ -1,7 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, hint } from '@cerulean-works/ui';
-	import CalendarIcon from '@lucide/svelte/icons/calendar';
-	import EyeOffIcon from '@lucide/svelte/icons/eye-off';
+	import { Button, hint } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
@@ -67,8 +65,8 @@
 				<div class="min-w-0 flex-1">
 					<p>{warningText(w)}</p>
 					<MetaRow class="mt-0.5">
-						<MetaItem icon={CalendarIcon}>{monthName(w.month)}</MetaItem>
-						<MetaItem icon={EyeOffIcon}>{dismissedBy(w, dateTime)}</MetaItem>
+						<MetaItem icon="calendar">{monthName(w.month)}</MetaItem>
+						<MetaItem icon="eye-off">{dismissedBy(w, dateTime)}</MetaItem>
 					</MetaRow>
 				</div>
 				<form method="POST" action="?/restoreWarning" use:enhance={restoring.enhance}>

@@ -1,14 +1,19 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon, hint, toast } from '@cerulean-works/ui';
+	import {
+		Button,
+		CopyButton,
+		DropdownMenu,
+		Properties,
+		Property,
+		hint,
+		toast
+	} from '@cerulean-works/ui';
 	import { goto } from '$app/navigation';
 	import DetailPage from '#lib/components/DetailPage.svelte';
-	import Properties from '#lib/components/Properties.svelte';
-	import Property from '#lib/components/Property.svelte';
 	import { bucketCall, nameOf, objectHref, parentOf, s3Uri, type Crumb } from '#lib/storage.ts';
 	import type { ObjectDetails, Presigned } from '#lib/types.ts';
 	import { MODELS_BUCKET } from '#lib/models.ts';
 	import { bytes, dateTime } from '#lib/utils.ts';
-	import CopyButton from '../CopyButton.svelte';
 	import DeleteObjectsDialog from './DeleteObjectsDialog.svelte';
 	import ObjectPreview from './ObjectPreview.svelte';
 
@@ -68,17 +73,12 @@
 	/>
 	{#if bucket !== MODELS_BUCKET}
 		<DropdownMenu.Root>
-			<DropdownMenu.Trigger>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						variant="quiet"
-						size="icon-bar"
-						aria-label="More object actions"
-						icon="ellipsis"
-					/>
-				{/snippet}
-			</DropdownMenu.Trigger>
+			<DropdownMenu.Trigger
+				variant="quiet"
+				size="icon-bar"
+				aria-label="More object actions"
+				icon="ellipsis"
+			/>
 			<DropdownMenu.Content align="end" class="w-40">
 				<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
 					Delete…
@@ -121,7 +121,7 @@
 	{/if}
 {/snippet}
 
-<DetailPage title={nameOf(object.key)} {trail} titleHint={uri} {controls} {properties}>
+<DetailPage title={nameOf(object.key)} {trail} {controls} {properties}>
 	<ObjectPreview {org} {bucket} {object} ondownload={download} />
 </DetailPage>
 

@@ -45,7 +45,6 @@
 		aria-invalid={invalid}
 		required
 	/>
-	<p class="text-small leading-relaxed text-muted-foreground">You can change it later.</p>
 </div>
 <div class="grid gap-2">
 	<Label for="{prefix}-id">ID</Label>

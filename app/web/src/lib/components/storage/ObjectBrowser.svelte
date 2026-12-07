@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, hint, toast } from '@cerulean-works/ui';
+	import { Button, CopyButton, Icon, hint, toast } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import DataTable, { type Column, ROW_LINK } from '#lib/components/DataTable.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
@@ -18,7 +18,6 @@
 	} from '#lib/uploads.svelte.ts';
 	import { MODELS_BUCKET, modelsHref } from '#lib/models.ts';
 	import { bytes, count, dateTime, relativeTime } from '#lib/utils.ts';
-	import CopyButton from '../CopyButton.svelte';
 	import RowMenuItems from '../RowMenuItems.svelte';
 	import CreateFolderDialog from './CreateFolderDialog.svelte';
 	import DeleteObjectsDialog from './DeleteObjectsDialog.svelte';

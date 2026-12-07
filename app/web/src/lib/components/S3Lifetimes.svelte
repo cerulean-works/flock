@@ -1,11 +1,10 @@
 <script lang="ts">
-	import { Label, Select } from '@cerulean-works/ui';
+	import { FormError, Label, Select } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { MAX_LIFETIMES, ephemeralChoices, fits, lifetimeLabel } from '#lib/s3.ts';
 	import type { OrgInfo } from '#lib/types.ts';
-	import FormError from './FormError.svelte';
 	import SavedTick, { AutoSave } from './SavedTick.svelte';
 
 	let { org }: { org: OrgInfo } = $props();

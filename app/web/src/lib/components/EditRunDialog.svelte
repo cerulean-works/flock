@@ -1,11 +1,10 @@
 <script lang="ts">
-	import { Button, Dialog, Input, Label, Textarea } from '@cerulean-works/ui';
+	import { Button, Dialog, FormError, Input, Label, Textarea } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { Mutation, refusal } from '#lib/data/mutation.svelte.ts';
 	import { gpus } from '#lib/utils.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
-	import FormError from './FormError.svelte';
 
 	interface Props {
 		/**
@@ -125,8 +124,7 @@
 					<Label for="run-notes">Notes</Label>
 					<Textarea id="run-notes" name="notes" value={run.notes} rows={3} />
 				</div>
-				<p class="text-small text-muted-foreground">The run’s script can overwrite these.</p>
-				<FormError error={mutation.error} ids={mutation.ids} />
+				<FormError error={refusal(mutation.error, mutation.ids)} />
 				<Dialog.Footer>
 					<Dialog.Close>
 						{#snippet child({ props })}

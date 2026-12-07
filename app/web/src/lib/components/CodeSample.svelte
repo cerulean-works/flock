@@ -12,13 +12,13 @@
 </script>
 
 <script lang="ts">
+	import { CopyButton } from '@cerulean-works/ui';
 	import type { ClassValue } from 'svelte/elements';
-	import CopyButton from './CopyButton.svelte';
 
 	interface Props {
 		code: string;
-		/** Highlights the code as this language. Without one it's plain, as for a URL or a key. */
-		lang?: CodeLanguage;
+		/** The language the code is highlighted as. */
+		lang: CodeLanguage;
 		/** The copy button's name. */
 		label?: string;
 		/** Wraps long lines instead of scrolling them: a one-line command, read whole. */
@@ -28,22 +28,31 @@
 
 	let { code, lang, label = 'Copy code', wrap = false, class: className }: Props = $props();
 
-	const html = $derived(lang ? hljs.highlight(code, { language: lang }).value : null);
+	const html = $derived(hljs.highlight(code, { language: lang }).value);
 </script>
 
+<!--
+	The library's CopyBlock with the code highlighted, which the library's doesn't do: a sample
+	in Python or bash. Text that isn't code (a URL, a key) goes in CopyBlock itself.
+-->
 <!-- min-w-0: in a grid, a long line scrolls rather than widening the column. -->
-<div class={['code-sample relative min-w-0 rounded-lg bg-muted', className]}>
+<div
+	class={[
+		'code-sample flex min-w-0 items-start gap-1 rounded-md bg-muted py-1 pr-1 pl-3',
+		className
+	]}
+>
+	<!-- Focusable, so a line longer than the block scrolls from the keyboard. -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<!-- eslint-disable svelte/no-at-html-tags -- highlight.js escapes the code it marks up -->
 	<pre
 		class={[
-			'py-3.5 pr-12 pl-4 font-mono text-body leading-[1.65] [tab-size:4]',
+			'min-w-0 flex-1 py-0.5 font-mono text-small leading-5 [tab-size:4]',
 			wrap ? 'break-words whitespace-pre-wrap' : 'overflow-x-auto'
-		]}><code class={lang ? `hljs language-${lang}` : undefined}
-			>{#if html !== null}{@html html}{:else}{code}{/if}</code
-		></pre>
+		]}
+		tabindex={wrap ? undefined : 0}><code class="hljs language-{lang}">{@html html}</code></pre>
 	<!-- eslint-enable svelte/no-at-html-tags -->
-	<!-- On the block's fill, so a long line scrolls under it rather than through it. -->
-	<CopyButton text={code} {label} class="absolute top-2 right-2 bg-muted" />
+	<CopyButton text={code} {label} size="icon-xs" class="hover:bg-background/60" />
 </div>
 
 <!-- Token colours are the --hl-* tokens in layout.css, which Markdown's code uses too. -->

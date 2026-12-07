@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { Button, Input, Label, hint } from '@cerulean-works/ui';
+	import { Button, FormError, Input, Label, hint } from '@cerulean-works/ui';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
 	import AuthDivider from '#lib/components/AuthDivider.svelte';
 	import AuthShell from '#lib/components/AuthShell.svelte';
-	import FormError from '#lib/components/FormError.svelte';
 	import GoogleButton from '#lib/components/GoogleButton.svelte';
 	import LogoMark from '#lib/components/LogoMark.svelte';
 	import OrgMark from '#lib/components/shell/OrgMark.svelte';

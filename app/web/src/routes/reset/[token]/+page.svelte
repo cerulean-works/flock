@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { Button, Input, Label } from '@cerulean-works/ui';
+	import { Button, FormError, Input, Label } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import AuthShell from '#lib/components/AuthShell.svelte';
-	import FormError from '#lib/components/FormError.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();

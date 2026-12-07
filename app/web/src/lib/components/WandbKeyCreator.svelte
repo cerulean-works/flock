@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { Button, Icon, Input } from '@cerulean-works/ui';
+	import { Button, FormError, Input } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import AnchoredForm from './AnchoredForm.svelte';
-	import FormError from './FormError.svelte';
 	import SecretField from './SecretField.svelte';
 
 	/**

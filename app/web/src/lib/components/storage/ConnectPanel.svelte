@@ -1,7 +1,7 @@
 <script lang="ts">
+	import { CopyButton } from '@cerulean-works/ui';
 	import { accountHref } from '#lib/settings.ts';
-	import CopyBlock from '../CopyBlock.svelte';
-	import CopyButton from '../CopyButton.svelte';
+	import CodeSample from '../CodeSample.svelte';
 
 	interface Props {
 		org: string;
@@ -56,7 +56,7 @@
 		{#each snippets as s (s.label)}
 			<div class="grid gap-1.5">
 				<p class="text-body text-muted-foreground">{s.label}</p>
-				<CopyBlock code={s.code} lang={s.lang} />
+				<CodeSample code={s.code} lang={s.lang} />
 			</div>
 		{/each}
 	</div>

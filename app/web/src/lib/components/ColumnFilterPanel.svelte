@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { Button, Icon } from '@cerulean-works/ui';
+	import { Avatar, Button } from '@cerulean-works/ui';
 	import { onDestroy } from 'svelte';
-	import Avatar from '#lib/components/Avatar.svelte';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
 	import type { FilterValue } from './ColumnFilter.svelte';
 
@@ -148,11 +147,7 @@
 						<span class={['size-2 flex-none rounded-full', o.dot]} aria-hidden="true"></span>
 					{/if}
 					{#if o.person}
-						<Avatar
-							name={o.person.name}
-							src={o.person.avatar_url}
-							class="size-4 flex-none text-micro"
-						/>
+						<Avatar name={o.person.name} src={o.person.avatar_url} size="xs" decorative />
 					{/if}
 					<span class="min-w-0 flex-1 truncate">{o.label}</span>
 					{#if o.count !== undefined}

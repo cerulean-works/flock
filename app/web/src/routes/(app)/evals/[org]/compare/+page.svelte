@@ -1,17 +1,21 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon, Tabs, hint } from '@cerulean-works/ui';
+	import {
+		Button,
+		CopyButton,
+		DropdownMenu,
+		EmptyState,
+		Icon,
+		Tabs,
+		hint
+	} from '@cerulean-works/ui';
 	import { SCROLL_FADE, scrollFade } from '#lib/scroll-fade.ts';
 	import { onMount, tick, untrack } from 'svelte';
 	import { goto, replaceState } from '$app/navigation';
 
 	import { page } from '$app/state';
 
-	import CopyButton from '#lib/components/CopyButton.svelte';
-	import Page from '#lib/components/Page.svelte';
 	import EvalsHeader from '#lib/components/evals/EvalsHeader.svelte';
-	import InfoHint from '#lib/components/InfoHint.svelte';
 	import EvalItems from '#lib/components/run/EvalItems.svelte';
-	import EmptyState from '#lib/components/EmptyState.svelte';
 	import RunPicker from '#lib/components/run/RunPicker.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
 	import ChartsPane from '#lib/components/ChartsPane.svelte';
@@ -446,7 +450,7 @@
 		<div class="min-w-0 px-3">
 			<p class="mb-1 flex items-center gap-1 text-small text-muted-foreground">
 				Doc ids ({list.length})
-				{#if list.length}<CopyButton text={list.join('\n')} label="Copy ids" class="size-6" />{/if}
+				{#if list.length}<CopyButton text={list.join('\n')} label="Copy ids" size="icon-xs" />{/if}
 			</p>
 			<p class="max-h-40 overflow-y-auto font-mono text-small break-all">
 				{list.length ? list.join(' ') : '–'}
@@ -470,7 +474,7 @@
 	</colgroup>
 {/snippet}
 
-<Page width="full">
+<div class="flex min-h-0 flex-1 flex-col">
 	<EvalsHeader org={data.org} tab="compare" />
 	<!-- The pair's own bar, as Linear's view bar: the two quiet pickers, the views, then the
 	     view's own controls at the right. -->
@@ -535,7 +539,7 @@
 						onfullscreen={openPanel}
 					/>
 				{:else}
-					<EmptyState variant="compact">No metric was logged by both runs.</EmptyState>
+					<EmptyState title="No metric was logged by both runs" />
 				{/if}
 			</div>
 			{#if curves && (pair.only.a.length || pair.only.b.length)}
@@ -623,7 +627,7 @@
 					{/each}
 				</ul>
 			{:else}
-				<EmptyState variant="onboarding" title="Pick two runs to compare">
+				<EmptyState title="Pick two runs to compare">
 					{#snippet actions()}
 						<Button variant="quiet" size="bar" onclick={() => (pickingA = true)}>Pick run A</Button>
 					{/snippet}
@@ -641,7 +645,7 @@
 					</p>
 				{:else if !data.b}
 					<!-- Only A so far: B's list may be closed without a pick. -->
-					<EmptyState variant="onboarding" title="Pick a run to compare">
+					<EmptyState title="Pick a run to compare">
 						{#snippet actions()}
 							<Button variant="quiet" size="bar" onclick={() => (pickingB = true)}
 								>Pick run B</Button
@@ -691,13 +695,17 @@
 						</p>
 					{:else}
 						<section aria-labelledby="compared">
-							<h2 id="compared" class="mb-2 flex items-center gap-2 text-large font-medium">
+							<h2
+								id="compared"
+								class="mb-2 w-fit text-large font-medium"
+								{@attach hint(
+									'A and B are each run’s accuracy on the docs compared, and Δ points is A’s ' +
+										'lead. Click a task to read its items above. Doc ids are the dataset’s own ' +
+										'ids, or a hash of the doc where it has none. Counts only: no test of ' +
+										'significance.'
+								)}
+							>
 								{diff.tasks.length} tasks compared
-								<InfoHint label="About these counts">
-									A and B are each run’s accuracy on the docs compared, and Δ points is A’s lead.
-									Click a task to read its items above. Doc ids are the dataset’s own ids, or a hash
-									of the doc where it has none. Counts only: no test of significance.
-								</InfoHint>
 							</h2>
 							<div class={['relative bleed overflow-x-auto', SCROLL_FADE]} {@attach scrollFade}>
 								<table
@@ -826,7 +834,7 @@
 			</div>
 		</main>
 	{/if}
-</Page>
+</div>
 
 {#if fullscreen != null}
 	<FullscreenPanel

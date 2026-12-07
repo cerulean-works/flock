@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Dialog, Label, toast } from '@cerulean-works/ui';
+	import { Button, Dialog, FormError, Label, toast } from '@cerulean-works/ui';
 	import {
 		DATASETS_BUCKET,
 		DatasetError,
@@ -15,9 +15,8 @@
 	import { type Scope, scopeLabel } from '#lib/scope.ts';
 	import type { MoveResult } from '#lib/types.ts';
 	import { count } from '#lib/utils.ts';
-	import CopyBlock from '../CopyBlock.svelte';
+	import CodeSample from '../CodeSample.svelte';
 	import FolderPicker from '../FolderPicker.svelte';
-	import FormError from '../FormError.svelte';
 	import ItemFailures from '../ItemFailures.svelte';
 	import LeavingProject from '../LeavingProject.svelte';
 	import ScopePicker from '../ScopePicker.svelte';
@@ -164,7 +163,7 @@
 				{/if}
 			{/if}
 			<FormError {error} />
-			{#if command}<CopyBlock code={command} lang="bash" />{/if}
+			{#if command}<CodeSample code={command} lang="bash" />{/if}
 			<Dialog.Footer>
 				{#if failures.length}
 					<Button variant="primary" type="button" onclick={() => (open = false)}>Close</Button>

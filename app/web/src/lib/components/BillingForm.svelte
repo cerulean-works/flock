@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { Button, Input, Label } from '@cerulean-works/ui';
+	import { Button, FormError, Input, Label } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
-	import FormError from '#lib/components/FormError.svelte';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { Billing } from '#lib/types.ts';
 	import { hours } from '#lib/utils.ts';

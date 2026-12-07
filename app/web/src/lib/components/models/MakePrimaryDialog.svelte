@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { AlertDialog, Button, toast } from '@cerulean-works/ui';
+	import { ConfirmDialog, toast } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
 	import { modelApi, modelCall, modelRef } from '#lib/models.ts';
-	import FormError from '../FormError.svelte';
 
 	interface Props {
 		open: boolean;
@@ -17,44 +16,22 @@
 
 	let { open = $bindable(), scope, name, number, current, onchanged }: Props = $props();
 
-	let pending = $state(false);
-	let error = $state<string | null>(null);
-
 	async function promote() {
-		pending = true;
-		error = null;
-		try {
-			await modelCall(modelApi(scope, name, 'primary'), {
-				method: 'PUT',
-				body: { version: number }
-			});
-			toast.success(`Version ${number} is primary`);
-			open = false;
-			onchanged();
-		} catch (e) {
-			error = (e as Error).message;
-		} finally {
-			pending = false;
-		}
+		await modelCall(modelApi(scope, name, 'primary'), {
+			method: 'PUT',
+			body: { version: number }
+		});
+		toast.success(`Version ${number} is primary`);
+		onchanged();
 	}
 </script>
 
-<AlertDialog.Root bind:open onOpenChangeComplete={(o) => o || (error = null)}>
-	<AlertDialog.Content class="sm:max-w-md">
-		<AlertDialog.Header>
-			<AlertDialog.Title>Make version {number} primary?</AlertDialog.Title>
-			<AlertDialog.Description>
-				{#if current !== null && current !== number}
-					Loading {modelRef(scope, name)} without a version will give version {number} instead of {current}.
-				{:else}
-					Loading {modelRef(scope, name)} without a version will give version {number}.
-				{/if}
-			</AlertDialog.Description>
-		</AlertDialog.Header>
-		<FormError {error} />
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-			<Button variant="primary" onclick={promote} {pending}>Make primary</Button>
-		</AlertDialog.Footer>
-	</AlertDialog.Content>
-</AlertDialog.Root>
+<ConfirmDialog
+	bind:open
+	title="Make version {number} primary?"
+	description={current !== null && current !== number
+		? `Loading ${modelRef(scope, name)} without a version will give version ${number} instead of ${current}.`
+		: `Loading ${modelRef(scope, name)} without a version will give version ${number}.`}
+	confirmLabel="Make primary"
+	onconfirm={promote}
+/>

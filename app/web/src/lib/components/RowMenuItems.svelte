@@ -27,9 +27,8 @@
 </script>
 
 {#if many}
-	<DropdownMenu.GroupHeading class="text-small font-normal text-muted-foreground"
-		>{many}</DropdownMenu.GroupHeading
-	>
+	<!-- Plain text, not a group's heading: the items after it are not in a group. -->
+	<div class="px-2 py-1.5 text-small text-muted-foreground">{many}</div>
 	{#if onblend}
 		<DropdownMenu.Item onSelect={onblend} icon="blend">Blend…</DropdownMenu.Item>
 	{/if}

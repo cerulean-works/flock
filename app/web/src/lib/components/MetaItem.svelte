@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { hint } from '@cerulean-works/ui';
-	import type { Component, Snippet } from 'svelte';
-	import { cn } from '@cerulean-works/ui';
+	import { Icon, cn, hint, type IconName } from '@cerulean-works/ui';
+	import type { Snippet } from 'svelte';
 
 	interface Props {
-		/** A lucide icon drawn small before the text. */
-		icon?: Component<{ class?: string }>;
+		/** An icon drawn small before the text. */
+		icon?: IconName;
+		/** In the icon's place: a mark the library's icon set lacks. */
+		lead?: Snippet;
 		/** Makes the item a link. */
 		href?: string;
 		/** Hover text. */
@@ -18,7 +19,7 @@
 		children: Snippet;
 	}
 
-	let { icon: Icon, href, title, mono, chip, class: className, children }: Props = $props();
+	let { icon, lead, href, title, mono, chip, class: className, children }: Props = $props();
 </script>
 
 <!-- One fact in a MetaRow. -->
@@ -34,6 +35,10 @@
 		className
 	)}
 >
-	{#if Icon}<Icon class="size-3.5 flex-none text-faint" />{/if}
+	{#if lead}
+		<span class="flex flex-none text-faint">{@render lead()}</span>
+	{:else if icon}
+		<Icon name={icon} size="sm" class="flex-none text-faint" />
+	{/if}
 	<span class="truncate">{@render children()}</span>
 </svelte:element>

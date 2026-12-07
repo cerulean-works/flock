@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon, hint } from '@cerulean-works/ui';
+	import { Button, Chip, DropdownMenu, hint } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
 	import type { ResolvedPathname } from '$app/types';
 	import { DialogSubject } from '#lib/data/dialog-subject.svelte.ts';
@@ -7,7 +7,6 @@
 	import type { DatasetVersion, VersionsPage } from '#lib/types.ts';
 	import { dateTime, relativeTime } from '#lib/utils.ts';
 	import DataTable, { ROW_LINK, type Column } from '../DataTable.svelte';
-	import TagChip from '../TagChip.svelte';
 	import RemoveTagDialog from './RemoveTagDialog.svelte';
 	import TagDialog from './TagDialog.svelte';
 	import { openMenuTrigger } from '../AnchoredForm.svelte';
@@ -113,11 +112,13 @@
 				{#if v.tags.length}
 					<ul class="flex flex-wrap gap-1" aria-label="Tags of version {v.version}">
 						{#each v.tags as tag (tag)}
-							<TagChip
-								as="li"
-								{tag}
-								onremove={readonly ? undefined : () => removing.show({ tag, version: v.version })}
-							/>
+							<li class="flex min-w-0">
+								<Chip
+									label={tag}
+									dot
+									onremove={readonly ? undefined : () => removing.show({ tag, version: v.version })}
+								/>
+							</li>
 						{/each}
 					</ul>
 				{/if}

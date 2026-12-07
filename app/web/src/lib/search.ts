@@ -1,8 +1,12 @@
 /**
- * How a typed search matches a name, shared by the command menu (scored here) and Flock's run
+ * How a typed search matches a name, shared by the run pickers (scored here) and Flock's run
  * search (built in filters.ts): each word on its own and in any order, `-`, `_`, `.` and
  * spaces ignored inside a word ("bankeval" finds "bank-eval"), a quoted "exact phrase" kept
  * whole, and, in the menu only, a typo or two forgiven ("bnak" finds "bank").
+ *
+ * The same rules as the library's palette search, kept here for what also runs on the server
+ * (filters.ts, run-choices.ts): the library exports its own only from the one barrel, which
+ * loads every component with it.
  */
 import { computeCommandScore } from 'bits-ui';
 

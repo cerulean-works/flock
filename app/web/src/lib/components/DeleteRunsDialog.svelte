@@ -1,11 +1,10 @@
 <script lang="ts">
-	import { AlertDialog, Button, Checkbox, Label } from '@cerulean-works/ui';
+	import { AlertDialog, Button, Checkbox, FormError, Label } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import type { ResolvedPathname } from '$app/types';
-	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { Mutation, refusal } from '#lib/data/mutation.svelte.ts';
 	import { LIVE_STATES } from '#lib/types.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
-	import FormError from './FormError.svelte';
 
 	interface Props {
 		/** Where to go once the runs are deleted, rather than reload this page. */
@@ -76,7 +75,7 @@
 					</Label>
 				</div>
 			{/if}
-			<FormError error={mutation.error} ids={mutation.ids} label={nameOf} />
+			<FormError error={refusal(mutation.error, mutation.ids, nameOf)} />
 			<AlertDialog.Footer>
 				<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
 				<Button

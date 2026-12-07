@@ -1,12 +1,11 @@
 <script lang="ts">
-	import { Button, Checkbox, Dialog, Input, Label } from '@cerulean-works/ui';
+	import { Button, Checkbox, Dialog, FormError, Input, Label } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
 	import { HFError, defaultModelName, hfApi, hfCall, repoError } from '#lib/hf.ts';
 	import { tagError } from '#lib/models.ts';
 	import type { HFImport } from '#lib/types.ts';
 	import { parseTags } from '#lib/utils.ts';
-	import CopyBlock from '../CopyBlock.svelte';
-	import FormError from '../FormError.svelte';
+	import CodeSample from '../CodeSample.svelte';
 
 	// Asks for a model on the Hub and the version to make of it (D124). The API checks the rest
 	// before it starts.
@@ -162,7 +161,7 @@
 				</p>
 			</div>
 			<FormError {error} />
-			{#if command}<CopyBlock lang="bash" code={command} />{/if}
+			{#if command}<CodeSample lang="bash" code={command} />{/if}
 			<Dialog.Footer>
 				<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
 					Cancel

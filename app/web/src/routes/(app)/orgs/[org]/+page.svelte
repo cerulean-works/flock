@@ -1,17 +1,23 @@
 <script lang="ts">
-	import { Button, Icon, Input, Label, Select, hint } from '@cerulean-works/ui';
-	import ClockIcon from '@lucide/svelte/icons/clock';
-	import HistoryIcon from '@lucide/svelte/icons/history';
+	import {
+		Avatar,
+		Button,
+		Chip,
+		CopyBlock,
+		CopyButton,
+		FormError,
+		Icon,
+		Input,
+		Label,
+		Select,
+		hint
+	} from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
-	import Avatar from '#lib/components/Avatar.svelte';
 	import AvatarField from '#lib/components/AvatarField.svelte';
 	import BillingForm from '#lib/components/BillingForm.svelte';
 	import BudgetWarnings from '#lib/components/BudgetWarnings.svelte';
-	import CopyBlock from '#lib/components/CopyBlock.svelte';
-	import CopyButton from '#lib/components/CopyButton.svelte';
 	import DeleteOrgDialog from '#lib/components/DeleteOrgDialog.svelte';
 	import DeletedProjectsSpend from '#lib/components/DeletedProjectsSpend.svelte';
-	import FormError from '#lib/components/FormError.svelte';
 	import MemberMenu from '#lib/components/MemberMenu.svelte';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
@@ -24,7 +30,6 @@
 	import AssistantSettings from '#lib/components/groups/AssistantSettings.svelte';
 	import DeletedModels from '#lib/components/models/DeletedModels.svelte';
 	import ModelRetention from '#lib/components/models/ModelRetention.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { SETTINGS_SUBHEADING } from '#lib/settings.ts';
 	import type { Role } from '#lib/types.ts';
@@ -119,7 +124,7 @@
 						<CopyButton
 							text={data.org.name}
 							label="Copy ID"
-							class="absolute top-1/2 right-1 size-7 -translate-y-1/2"
+							class="absolute top-1/2 right-1 -translate-y-1/2"
 						/>
 					</div>
 					<p class="text-body text-muted-foreground">
@@ -155,7 +160,7 @@
 					{#each data.members as member (member.id)}
 						{@const self = member.id === data.me.id}
 						<li class="flex min-h-14 items-center gap-3 border-b border-divider py-2">
-							<Avatar name={member.name} src={member.avatar_url} />
+							<Avatar name={member.name} src={member.avatar_url} size="md" decorative />
 							<div class="min-w-0 flex-1">
 								<p class="truncate font-medium">
 									{member.name}{#if self}<span
@@ -164,12 +169,7 @@
 								</p>
 								<p class="truncate text-body text-muted-foreground">{member.email}</p>
 							</div>
-							<Badge
-								variant="secondary"
-								class={member.role === 'admin' ? 'text-foreground' : 'text-muted-foreground'}
-							>
-								{ROLES[member.role]}
-							</Badge>
+							<Chip label={ROLES[member.role]} />
 							<span class="flex w-8 flex-none justify-end">
 								<MemberMenu org={data.org.display_name} {member} {self} {admin} />
 							</span>
@@ -193,7 +193,7 @@
 								Invite link for <span class="font-medium">{created.email}</span> to join as
 								{created.role === 'admin' ? 'an admin' : 'a member'}
 							</p>
-							<CopyBlock code={created.url} />
+							<CopyBlock text={created.url} />
 							<p class="text-body text-muted-foreground">
 								This link won’t be shown again. It expires {dateTime(created.expires_at)}.
 							</p>
@@ -254,17 +254,18 @@
 									<div class="min-w-0 flex-1">
 										<p class="truncate font-medium">{invite.email}</p>
 										<MetaRow class="flex-nowrap">
-											<MetaItem icon={HistoryIcon} title="Invited {dateTime(invite.created_at)}">
+											<MetaItem
+												icon="rotate-ccw-clock"
+												title="Invited {dateTime(invite.created_at)}"
+											>
 												{relativeTime(invite.created_at, data.now)}
 											</MetaItem>
-											<MetaItem icon={ClockIcon} title="Expires {dateTime(invite.expires_at)}">
+											<MetaItem icon="clock" title="Expires {dateTime(invite.expires_at)}">
 												{duration(invite.expires_at - data.now)} left
 											</MetaItem>
 										</MetaRow>
 									</div>
-									<Badge variant="secondary" class="text-muted-foreground">
-										{ROLES[invite.role]}
-									</Badge>
+									<Chip label={ROLES[invite.role]} />
 									<form
 										method="POST"
 										action="?/revoke"

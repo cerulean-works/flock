@@ -1,12 +1,21 @@
 <script lang="ts">
-	import { Button, Checkbox, Dialog, Icon, Input, Label, hint, toast } from '@cerulean-works/ui';
+	import {
+		Button,
+		Checkbox,
+		Dialog,
+		FormError,
+		Icon,
+		Input,
+		Label,
+		hint,
+		toast
+	} from '@cerulean-works/ui';
 	import DicesIcon from '@lucide/svelte/icons/dices';
 	import { untrack } from 'svelte';
 	import { datasetCall, datasetRef, datasetsApi, pathError, refScope } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { type BlendStart, DEFAULT_SEED, allMatch, randomSeed } from '#lib/forks.ts';
 	import type { BlendColumn, BlendPreview, DatasetJob } from '#lib/types.ts';
-	import FormError from '../FormError.svelte';
 	import BlendColumns from './BlendColumns.svelte';
 	import DatasetPicker from './DatasetPicker.svelte';
 	import VersionSelect from './VersionSelect.svelte';

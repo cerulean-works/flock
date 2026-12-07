@@ -14,7 +14,7 @@ const options = [
 
 const listed = () =>
 	[...document.querySelectorAll('[role="option"]')].map((o) =>
-		o.querySelector('span')!.getAttribute('aria-description')
+		o.querySelector('span')!.textContent!.trim()
 	);
 
 describe('Autocomplete', () => {

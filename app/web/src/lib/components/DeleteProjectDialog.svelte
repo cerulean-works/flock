@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { AlertDialog, Button, Checkbox, Label, hint } from '@cerulean-works/ui';
+	import { AlertDialog, Button, Checkbox, FormError, Label, hint } from '@cerulean-works/ui';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import BoxIcon from '@lucide/svelte/icons/box';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
@@ -9,7 +9,6 @@
 	import type { ProjectInfo, ProjectStorage } from '#lib/types.ts';
 	import { bytes, count } from '#lib/utils.ts';
 	import { entityHref } from '#lib/workspace/url.ts';
-	import FormError from './FormError.svelte';
 	import ConfirmField from './ConfirmField.svelte';
 
 	interface Props {

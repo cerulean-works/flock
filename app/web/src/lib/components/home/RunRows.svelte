@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { hint } from '@cerulean-works/ui';
+	import { Avatar, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
-	import Avatar from '#lib/components/Avatar.svelte';
 	import { runCurves, type Curve } from '#lib/home/curves.ts';
 	import { mainMetric } from '#lib/home/pins.svelte.ts';
 	import type { HomeRun } from '#lib/home/runs.ts';
@@ -102,7 +101,7 @@
 			>
 				{#if who && r.owner}
 					<span class="relative flex-none" {@attach hint(r.owner.name)}>
-						<Avatar name={r.owner.name} src={r.owner.avatar_url} class="size-5 text-micro" />
+						<Avatar name={r.owner.name} src={r.owner.avatar_url} size="sm" decorative />
 						<span
 							class={[
 								'absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-card',

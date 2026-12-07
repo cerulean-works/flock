@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, hint } from '@cerulean-works/ui';
+	import { Button, EmptyState, Icon, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { folderApi, modelCall, modelsHref, pushSnippet } from '#lib/models.ts';
@@ -9,9 +9,8 @@
 	import type { Selection } from '#lib/selection.svelte.ts';
 	import type { ModelEntry, ModelFolder, ModelMove } from '#lib/types.ts';
 	import { bytes, count, dateTime, relativeTime } from '#lib/utils.ts';
-	import CopyBlock from '../CopyBlock.svelte';
+	import CodeSample from '../CodeSample.svelte';
 	import DataTable, { type Column, ROW_LINK } from '../DataTable.svelte';
-	import EmptyState from '../EmptyState.svelte';
 	import RowMenuItems from '../RowMenuItems.svelte';
 	import DeleteModelDialog from './DeleteModelDialog.svelte';
 	import DeleteModelsDialog from './DeleteModelsDialog.svelte';
@@ -146,22 +145,20 @@
 </script>
 
 {#if !rows.length && path}
-	<EmptyState variant="onboarding" title="This folder is empty">
-		{#snippet lead()}
-			Move a model here, or save one under <code class="font-mono text-[0.9em]">{path}/</code>.
-		{/snippet}
-	</EmptyState>
+	<EmptyState
+		title="This folder is empty"
+		description={`Move a model here, or save one under ${path}/.`}
+	/>
 {:else if !rows.length}
 	<EmptyState
-		variant="onboarding"
 		title={scope.project === null ? 'No models yet' : `No models in ${scope.project} yet`}
+		description="Save a model from Python and it shows up here."
 	>
-		{#snippet lead()}Save a model from Python and it shows up here.{/snippet}
-		<CopyBlock lang="python" code={modelSnippet(scope)} />
+		<CodeSample lang="python" code={modelSnippet(scope)} />
 		{#snippet actions()}
-			<span class="w-full">
+			<span class="w-full text-body text-balance text-muted-foreground">
 				You can also push a folder with
-				<code class="font-mono text-[0.9em] whitespace-nowrap">{pushSnippet(scope)}</code>.
+				<code class="font-mono whitespace-nowrap">{pushSnippet(scope)}</code>.
 			</span>
 		{/snippet}
 	</EmptyState>

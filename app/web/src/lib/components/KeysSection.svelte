@@ -1,9 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, Tabs, hint } from '@cerulean-works/ui';
-	import Building2Icon from '@lucide/svelte/icons/building-2';
-	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
-	import LockIcon from '@lucide/svelte/icons/lock';
-	import TerminalIcon from '@lucide/svelte/icons/terminal';
+	import { Button, Tabs, hint } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -81,7 +77,6 @@
 {/snippet}
 
 {#snippet wandbKeys()}
-	<p class="text-muted-foreground">Use these keys with the wandb SDK.</p>
 	{#if keys.length}
 		<ul class="mt-4 divide-y divide-divider border-t border-divider">
 			{#each keys as key (key.id)}
@@ -137,8 +132,8 @@
 									<p class="truncate font-medium">{key.name}</p>
 									<MetaRow class="mt-0.5">
 										<MetaItem mono>{key.access_key_id}</MetaItem>
-										<MetaItem icon={Building2Icon}>{orgName(key.org)}</MetaItem>
-										{#if key.read_only}<MetaItem icon={LockIcon}>Read-only</MetaItem>{/if}
+										<MetaItem icon="building">{orgName(key.org)}</MetaItem>
+										{#if key.read_only}<MetaItem icon="lock">Read-only</MetaItem>{/if}
 									</MetaRow>
 								</div>
 								<span class="hidden w-36 text-body text-muted-foreground sm:block">
@@ -162,12 +157,12 @@
 										<span class="font-medium">{group.source}</span>
 									</p>
 									<MetaRow class="mt-0.5">
-										<MetaItem icon={group.kind === 'machine' ? TerminalIcon : KeyRoundIcon}>
+										<MetaItem icon={group.kind === 'machine' ? 'terminal' : 'key-round'}>
 											{group.kind === 'machine'
 												? 'Issued to a command line sign-in'
 												: 'Issued to an API key'}
 										</MetaItem>
-										<MetaItem icon={Building2Icon}>
+										<MetaItem icon="building">
 											{[...new Set(group.keys.map((k) => orgName(k.org)))].join(', ')}
 										</MetaItem>
 									</MetaRow>

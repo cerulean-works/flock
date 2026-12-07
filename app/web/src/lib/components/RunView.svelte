@@ -11,7 +11,7 @@
 </script>
 
 <script lang="ts">
-	import { Button, Icon, Tabs, hint } from '@cerulean-works/ui';
+	import { Button, Chip, EmptyState, Icon, PageHeader, Tabs, hint } from '@cerulean-works/ui';
 	import { untrack, type ComponentProps, type Snippet } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -26,6 +26,7 @@
 	import { releasePageReads } from '#lib/data/page-reads.ts';
 	import { EvalsView } from '#lib/evals-view.svelte.ts';
 	import type { Crumb } from '#lib/storage.ts';
+	import { trailTo } from '#lib/trail.ts';
 	import { clampWidth, NAME_W, saveWidth, STACKED_COOKIE, TABLE_H, TABLE_W } from '#lib/widths.ts';
 	import {
 		chipParts,
@@ -37,9 +38,16 @@
 		type RunFilter
 	} from '#lib/workspace/filters.ts';
 	import { columnLabel } from '#lib/workspace/columns.ts';
-	import FilterChip from '#lib/components/FilterChip.svelte';
 	import { applyRunQuery, runHref } from '#lib/workspace/url.ts';
-	import { keyboard, type PaletteRun } from '#lib/keys.svelte.ts';
+	import { pagePalette } from '#lib/palette/context.svelte.ts';
+	import {
+		compareSource,
+		pickSource,
+		runsSource,
+		selectionCommands,
+		viewSource,
+		type PaletteRun
+	} from '#lib/palette/runs.svelte.ts';
 	import {
 		isProjectView,
 		rememberView,
@@ -50,11 +58,8 @@
 	import ViewSettings, { type DisplaySetting } from './ViewSettings.svelte';
 	import DeleteRunsDialog from './DeleteRunsDialog.svelte';
 	import EditRunDialog from './EditRunDialog.svelte';
-	import EmptyState from './EmptyState.svelte';
 	import EvalsTable from './EvalsTable.svelte';
 	import MoveRunsDialog from './MoveRunsDialog.svelte';
-	import Page from './Page.svelte';
-	import PageHeader from './PageHeader.svelte';
 	import Pager from './Pager.svelte';
 	import ResizeHandle from './ResizeHandle.svelte';
 	import RunFilters from './RunFilters.svelte';
@@ -71,12 +76,11 @@
 		prepareCatalog?: () => Promise<import('#lib/types.ts').WorkspaceData>;
 		chartUI?: typeof import('./chart-view.ts') | null;
 		title: string;
-		/** The header's steps between the project and the title (see PageHeader). */
+		/** The header's steps between the project and the title (see `trailTo`). */
 		trail?: Crumb[];
-		subtitleTitle?: string;
+		/** Beside the title, before its badges: a group's swatch. */
 		leading?: Snippet;
 		badges?: Snippet;
-		subtitle?: Snippet;
 		/** At the right of the title row (the live status). */
 		actions?: Snippet;
 		/** The charts' own controls, at the toolbar's right end while they show (a group's Display). */
@@ -119,10 +123,8 @@
 		chartUI,
 		title,
 		trail,
-		subtitleTitle,
 		leading,
 		badges,
-		subtitle,
 		actions,
 		chartTools,
 		trailing,
@@ -382,50 +384,39 @@
 			// V on Visualize flips it between side by side and stacked, as a second click does.
 			if (KEYS[e.key] === 'visualize' && view === 'visualize') flipStacked();
 			else setView(KEYS[e.key]);
-		} else if (fullscreen == null && e.key === 'f' && filterControl) {
-			// The palette, inside Filter (Harry); the filter menu where there's no palette.
+		} else if (fullscreen == null && e.key === 'f' && filterControl && !page.data.shell?.me) {
+			// Signed out there's no palette, whose keymap opens it inside Filter on F (and inside
+			// Sort on Shift+S): the filter menu instead.
 			e.preventDefault();
-			if (keyboard.palette) keyboard.palette('filter');
-			else filterControl.pick();
-		} else if (
-			fullscreen == null &&
-			e.key.toLowerCase() === 's' &&
-			e.shiftKey &&
-			keyboard.palette &&
-			keyboard.sort
-		) {
-			e.preventDefault();
-			keyboard.palette('sort');
+			filterControl.pick();
 		}
 	}
 
 	// What this page offers the palette (Cmd+K): its views, its filter and its runs.
-	$effect(() => {
-		keyboard.views = [
-			{ label: 'Table', key: 't', set: () => setView('table'), on: view === 'table' },
-			{
-				label: 'Visualize',
-				key: 'v',
-				set: () => setView('visualize'),
-				on: view === 'visualize',
-				// Its two layouts, as a second click on its tab flips them.
-				layouts: [false, true].map((stack) => ({
-					label: stack ? 'stacked' : 'side by side',
-					on: view === 'visualize' && stacked === stack,
-					set: () => {
-						setView('visualize');
-						if (stacked !== stack) flipStacked();
-					}
-				}))
-			},
-			{ label: 'Charts', key: 'c', set: () => setView('charts'), on: view === 'charts' }
-		];
-		keyboard.filter = () => filterControl?.pick();
-		return () => {
-			keyboard.views = [];
-			keyboard.filter = null;
-		};
-	});
+	const palette = pagePalette();
+	$effect(() =>
+		palette.source(
+			viewSource([
+				{ label: 'Table', key: 't', set: () => setView('table'), on: view === 'table' },
+				{
+					label: 'Visualize',
+					key: 'v',
+					set: () => setView('visualize'),
+					on: view === 'visualize',
+					// Its two layouts, as a second click on its tab flips them.
+					layouts: [false, true].map((stack) => ({
+						label: stack ? 'stacked' : 'side by side',
+						on: view === 'visualize' && stacked === stack,
+						set: () => {
+							setView('visualize');
+							if (stacked !== stack) flipStacked();
+						}
+					}))
+				},
+				{ label: 'Charts', key: 'c', set: () => setView('charts'), on: view === 'charts' }
+			])
+		)
+	);
 	/** A page row as the palette compares it. */
 	const paletteRun = (row: number): PaletteRun => ({
 		entity: ws.meta.entity,
@@ -437,14 +428,11 @@
 	// The selection, for the palette: tag it, add it to a group, compare two runs.
 	$effect(() => {
 		const ids = [...ws.selected];
-		if (!ids.length) {
-			keyboard.selection = null;
-			return;
-		}
+		if (!ids.length) return;
 		const rows = ws.rowsOf(ids);
 		const { entity, project } = ws.meta;
 		const what = ids.length === 1 ? ws.nameOf(rows[0]) : `${ids.length} runs`;
-		keyboard.selection = {
+		return selectionCommands(palette, {
 			count: ids.length,
 			tags: () => {
 				const on: Record<string, number> = {};
@@ -482,47 +470,41 @@
 				board ? { pinned: board.label.startsWith('Remove'), run: () => board.run?.() } : null)(
 				leaderboardAction(ws, rows)
 			)
-		};
-		return () => {
-			keyboard.selection = null;
-		};
+		});
 	});
 	// The page's runs, to tick in the palette (Tag runs…, Add runs to group…): the table's selection.
-	$effect(() => {
-		keyboard.pick = {
-			runs: () =>
-				ws.page.runs.map((r, i) => ({
-					id: r.id,
-					label: ws.nameOf(i),
-					state: String(ws.cell(i, 'state') ?? ''),
-					on: ws.selected.has(r.id)
-				})),
-			toggle: (id) => {
-				if (ws.selected.has(id)) ws.selected.delete(id);
-				else ws.selected.add(id);
-			}
-		};
-		return () => {
-			keyboard.pick = null;
-		};
-	});
+	$effect(() =>
+		palette.source(
+			pickSource({
+				runs: () =>
+					ws.page.runs.map((r, i) => ({
+						id: r.id,
+						label: ws.nameOf(i),
+						state: String(ws.cell(i, 'state') ?? ''),
+						on: ws.selected.has(r.id)
+					})),
+				toggle: (id) => {
+					if (ws.selected.has(id)) ws.selected.delete(id);
+					else ws.selected.add(id);
+				}
+			})
+		)
+	);
 	// The palette offers to compare two runs (choosing A, B and, for two evals, the benchmark).
-	$effect(() => {
-		keyboard.compare = { entity: ws.meta.entity, project: ws.meta.project };
-		return () => {
-			keyboard.compare = null;
-		};
-	});
+	$effect(() =>
+		palette.source(compareSource({ entity: ws.meta.entity, project: ws.meta.project }))
+	);
 	$effect(() => {
 		const { entity, project } = ws.meta;
-		keyboard.runs = ws.page.runs.map((r, i) => ({
-			label: ws.nameOf(i),
-			href: runHref(entity, project, r.id),
-			project
-		}));
-		return () => {
-			keyboard.runs = [];
-		};
+		return palette.source(
+			runsSource(
+				ws.page.runs.map((r, i) => ({
+					label: ws.nameOf(i),
+					href: runHref(entity, project, r.id),
+					project
+				}))
+			)
+		);
 	});
 
 	let table = $state<RunsTable>();
@@ -600,12 +582,22 @@
 
 <svelte:window {onkeydown} />
 
-<Page
-	width="full"
+{#snippet marks()}
+	{@render leading?.()}
+	{@render badges?.()}
+{/snippet}
+
+<div
+	class="flex min-h-0 flex-1 flex-col"
 	data-sveltekit-reset={false}
 	style="--name-w: {nameW}px; --table-w: {shownTableW}px; --table-h: {tableHCss}; --pane-left: {paneLeft}px"
 >
-	<PageHeader {title} {trail} {subtitleTitle} {leading} {badges} {subtitle} {actions}>
+	<PageHeader
+		{title}
+		breadcrumbs={trailTo(title, { steps: trail })}
+		badges={leading || badges ? marks : undefined}
+		{actions}
+	>
 		{#snippet toolbar()}
 			<Tabs.Root value={view} onValueChange={(v) => setView(v as ProjectView)}>
 				<!-- No counts, so the toggle keeps its width from page to page. -->
@@ -737,10 +729,7 @@
 			role="group"
 		>
 			{#if phone.current && ws.page.query.search}
-				<FilterChip
-					parts={{ label: 'Name', op: 'contains', value: ws.page.query.search }}
-					onremove={dropSearch}
-				/>
+				<Chip label="Name contains {ws.page.query.search}" class="max-w-80" onremove={dropSearch} />
 			{/if}
 			{#each segments as segment, si (si)}
 				{#if si > 0}
@@ -759,11 +748,19 @@
 						{#if ci > 0}
 							{@render joiner(starts[si] + ci - 1, 'or')}
 						{/if}
-						<FilterChip
-							parts={chipParts(f, { label: labelOf, kind: kindOf, people: ws.people, me })}
-							onclick={() => filterControl?.edit()}
-							onremove={() => dropFilter(starts[si] + ci)}
-						/>
+						{@const parts = chipParts(f, { label: labelOf, kind: kindOf, people: ws.people, me })}
+						<!-- A click on the chip's text opens the filters to change it: a pointer
+						     shortcut, as the Filter button is the keyboard's way there. -->
+						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+						<span
+							class="inline-flex max-w-80 min-w-0 cursor-pointer"
+							onclick={(e) => !(e.target as Element).closest('button') && filterControl?.edit()}
+						>
+							<Chip
+								label={[parts.label, parts.op, parts.value].filter(Boolean).join(' ')}
+								onremove={() => dropFilter(starts[si] + ci)}
+							/>
+						</span>
 					{/each}
 				</span>
 			{/each}
@@ -805,11 +802,10 @@
 		{/if}
 		{#if ws.page.total === 0 && narrowed}
 			<EmptyState
-				variant="onboarding"
 				class="empty absolute inset-0 z-4 overflow-y-auto bg-background"
 				title="No matching runs"
+				description={noMatch}
 			>
-				{#snippet lead()}{noMatch}{/snippet}
 				{#snippet actions()}
 					<Button variant="outline" href={hrefWith({ q: null, filters: null, page: null })}>
 						Show every run
@@ -869,7 +865,7 @@
 			{/if}
 		{/if}
 	</main>
-</Page>
+</div>
 
 {#if fullscreen != null && chartUI}
 	<chartUI.FullscreenPanel

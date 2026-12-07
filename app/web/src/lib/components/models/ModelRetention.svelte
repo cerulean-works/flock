@@ -1,12 +1,11 @@
 <script lang="ts">
-	import { Input, Switch } from '@cerulean-works/ui';
+	import { FormError, Input, Switch } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { TRASH_DAYS } from '#lib/models.ts';
 	import type { OrgInfo } from '#lib/types.ts';
 	import AnchoredForm from '../AnchoredForm.svelte';
-	import FormError from '../FormError.svelte';
 	import SavedTick, { AutoSave } from '../SavedTick.svelte';
 
 	/** Admins only: the org's model retention (D109), off by default. */

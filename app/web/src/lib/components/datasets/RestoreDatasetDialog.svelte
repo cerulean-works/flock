@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { Button, Dialog, Input, Label, toast } from '@cerulean-works/ui';
+	import { Button, Dialog, FormError, Input, Label, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
 	import { DatasetError, datasetCall, datasetsApi, pathError } from '#lib/datasets.ts';
 	import type { TrashEntry } from '#lib/types.ts';
-	import FormError from '../FormError.svelte';
 
 	interface Props {
 		open: boolean;

@@ -1,13 +1,21 @@
 <script lang="ts">
-	import { Button, Dialog, Input, Label, Textarea } from '@cerulean-works/ui';
+	import {
+		Button,
+		ConfirmDialog,
+		Dialog,
+		FormError,
+		Input,
+		Label,
+		Textarea,
+		toast
+	} from '@cerulean-works/ui';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { postAction } from '#lib/data/post-action.ts';
 	import type { ProjectInfo, Visibility } from '#lib/types.ts';
 	import { formText, projectNameError } from '#lib/utils.ts';
 	import { entityHref } from '#lib/workspace/url.ts';
-	import ConfirmDialog from './ConfirmDialog.svelte';
-	import FormError from './FormError.svelte';
 
 	interface Props {
 		open: boolean;
@@ -168,12 +176,14 @@
 {#if project && publisher}
 	<ConfirmDialog
 		bind:open={publishing}
-		action="{entityHref(entity)}?/update"
-		{fields}
 		title="Make {project.name} public?"
 		description="Anyone with the link will be able to see every run in this project, including configs, files and logs. Check that none of them hold secrets."
-		confirm="Make public"
-		success="{project.name} is now public"
-		done={() => (open = false)}
+		confirmLabel="Make public"
+		danger
+		onconfirm={async () => {
+			await postAction(`${entityHref(entity)}?/update`, fields);
+			toast.success(`${project.name} is now public`);
+			open = false;
+		}}
 	/>
 {/if}

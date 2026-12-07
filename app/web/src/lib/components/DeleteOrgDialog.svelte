@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { AlertDialog, Button, Checkbox, Label } from '@cerulean-works/ui';
+	import { AlertDialog, Button, Checkbox, FormError, Label } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { OrgInfo } from '#lib/types.ts';
 	import { count } from '#lib/utils.ts';
-	import FormError from './FormError.svelte';
 	import ConfirmField from './ConfirmField.svelte';
 
 	let { open = $bindable(), org }: { open: boolean; org: OrgInfo } = $props();

@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { Icon, hint } from '@cerulean-works/ui';
+	import { EmptyState, Icon, hint } from '@cerulean-works/ui';
 	import { onMount } from 'svelte';
 	import type { ResolvedPathname } from '$app/types';
-	import EmptyState from '#lib/components/EmptyState.svelte';
 	import type { RunFile } from '#lib/types.ts';
 	import { bytes, dateTime, relativeTime } from '#lib/utils.ts';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -64,11 +63,11 @@
 <!-- The list tables' look, as a model's files: full-bleed rows under a sticky header. -->
 <div class="@container absolute inset-0 overflow-y-auto pb-16">
 	{#if failed}
-		<EmptyState tone="error">Couldn’t load the run’s files</EmptyState>
+		<EmptyState tone="error" title="Couldn’t load the run’s files" />
 	{:else if !files}
 		<Skeleton count={8} />
 	{:else if !files.length}
-		<EmptyState>No files uploaded</EmptyState>
+		<EmptyState title="No files uploaded" />
 	{:else}
 		<DataTable {columns} rows={files} key={(f) => f.name} {cell} {lead} dense label="Files" />
 	{/if}

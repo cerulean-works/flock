@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { AlertDialog, Button, Icon, toast } from '@cerulean-works/ui';
+	import { AlertDialog, Button, FormError, Icon, toast } from '@cerulean-works/ui';
 	import { bucketCall, nameOf } from '#lib/storage.ts';
 	import { count } from '#lib/utils.ts';
-	import FormError from '../FormError.svelte';
 
 	interface Props {
 		open: boolean;

@@ -1,15 +1,12 @@
 <script lang="ts">
-	import { Button, Checkbox, DropdownMenu, Icon, hint } from '@cerulean-works/ui';
+	import { Button, Checkbox, Chip, DropdownMenu, EmptyState, Icon, hint } from '@cerulean-works/ui';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
-	import Page from '#lib/components/Page.svelte';
-	import EmptyState from '#lib/components/EmptyState.svelte';
 	import SuiteTable, { type SuiteRow } from '#lib/components/SuiteTable.svelte';
 	import EvalsHeader from '#lib/components/evals/EvalsHeader.svelte';
 	import HeadlineMenu from '#lib/components/evals/HeadlineMenu.svelte';
 	import RunPicker from '#lib/components/run/RunPicker.svelte';
 	import { ROW_MENU_TRIGGER } from '#lib/components/RowMenu.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { shownSuites, sortSuiteRows, type SuiteSort } from '#lib/eval-table.ts';
 	import {
 		evalsCompareHref,
@@ -147,9 +144,12 @@
 {#snippet items(row: Row)}
 	{@const entries = menuEntries(row)}
 	{#if entries.length > 1}
-		<DropdownMenu.GroupHeading class="text-small font-normal text-muted-foreground">
-			{entries.length} selected
-		</DropdownMenu.GroupHeading>
+		<!-- A heading needs its group: outside one the menu doesn't render. -->
+		<DropdownMenu.Group>
+			<DropdownMenu.GroupHeading class="text-small font-normal text-muted-foreground">
+				{entries.length} selected
+			</DropdownMenu.GroupHeading>
+		</DropdownMenu.Group>
 	{/if}
 	{#if entries.length === 2}
 		<DropdownMenu.Item onSelect={() => compare(entries[0], entries[1])} icon="git-compare-arrows">
@@ -214,12 +214,12 @@
 			>
 		{/if}
 		{#if row.other}
-			<Badge
-				variant="secondary"
-				class="bg-state-preempting/10 text-state-preempting"
+			<span
+				class="inline-flex flex-none"
 				{@attach hint(`Scored with another ${e.differs.join(', ')} than most runs: not ranked`)}
-				>Other settings</Badge
 			>
+				<Chip label="Other settings" dot="var(--state-preempting)" />
+			</span>
 		{/if}
 		{#if !row.sub}
 			<span class="ml-auto flex-none">
@@ -238,7 +238,7 @@
 	</span>
 {/snippet}
 
-{#snippet addRuns(label: string, variant: 'quiet' | 'default')}
+{#snippet addRuns(label: string, variant: 'quiet' | 'primary')}
 	<!-- The org's runs, from every project; a tick pins, another unpins (E20). -->
 	<RunPicker
 		side="+"
@@ -258,14 +258,14 @@
 {/snippet}
 
 {#snippet empty()}
-	<EmptyState variant="onboarding" title="No runs pinned">
+	<EmptyState title="No runs pinned">
 		{#snippet actions()}
-			{@render addRuns('Add runs…', 'default')}
+			{@render addRuns('Add runs…', 'primary')}
 		{/snippet}
 	</EmptyState>
 {/snippet}
 
-<Page width="full">
+<div class="flex min-h-0 flex-1 flex-col">
 	<EvalsHeader {org} tab="leaderboard">
 		{#snippet controls()}
 			{#if board.other_settings.length}
@@ -300,7 +300,7 @@
 			{empty}
 		/>
 	</main>
-</Page>
+</div>
 
 {#if menuAt}
 	<DropdownMenu.Root bind:open={menuOpen}>

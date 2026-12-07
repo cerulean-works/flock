@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, Popover, hint, toast } from '@cerulean-works/ui';
+	import { Button, Icon, Popover, cn, hint, toast } from '@cerulean-works/ui';
 	import { evalsHref } from '#lib/leaderboard.ts';
 	import { untrack } from 'svelte';
 	import { invalidate } from '$app/navigation';
@@ -25,13 +25,14 @@
 		type GroupList,
 		type Suggestion
 	} from '#lib/groups.ts';
+	import { hintWithKeys } from '#lib/keys/registry.ts';
 	import { modelsHref } from '#lib/models.ts';
+	import { pageKeymap } from '#lib/palette/context.svelte.ts';
 	import FolderPinIcon from '#lib/components/shell/FolderPinIcon.svelte';
 	import SidebarToggleIcon from '#lib/components/shell/SidebarToggleIcon.svelte';
 	import { pinnedAt, pinnedFirst, setPinned } from '#lib/project-pins.svelte.ts';
 	import { storageHref } from '#lib/storage.ts';
 	import type { Access, OrgEntry, ProjectInfo } from '#lib/types.ts';
-	import { cn } from '@cerulean-works/ui';
 	import { entityHref, loginHref, projectHref } from '#lib/workspace/url.ts';
 	import OrgMark from './OrgMark.svelte';
 	import SettingsNav from './SettingsNav.svelte';
@@ -74,6 +75,8 @@
 	}: Props = $props();
 
 	const outside = $derived(access === 'public');
+	// The nav hints read their keys from the keymap, where each place is declared once.
+	const keymap = pageKeymap();
 
 	/** Inside an org (its runs, a project, its members, its datasets, models and storage), where switching
 	 * orgs leaves the page. */
@@ -178,7 +181,7 @@
 	const ITEM =
 		'flex h-7 items-center gap-2 rounded-md px-1 text-body text-sidebar-foreground hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium [&_svg]:size-4 [&_svg]:flex-none [&_svg]:stroke-[1.75] [&_svg]:text-muted-foreground [&>svg]:mx-1';
 	// A group's color square (or Ungrouped's hollow one) in the same 24px slot.
-	const SQUARE = 'mx-[8px] size-2 flex-none rounded-[2px]';
+	const SQUARE = 'mx-2 size-2 flex-none rounded-xs';
 	// The muted count, or live mark, at a row's right end: 24px wide, where its menu shows on hover.
 	const END =
 		'grid h-6 min-w-6 flex-none place-items-center px-1 text-small font-normal text-muted-foreground tabular-nums';
@@ -206,9 +209,10 @@
 					class={ITEM}
 					href={groupsHref(org, project)}
 					aria-current={route === groupRoute ? 'page' : undefined}
+					aria-label="Groups"
+					{@attach hint('Groups')}
 				>
 					<Icon name="layers" />
-					<span class="flex-1">Groups</span>
 				</a>
 				{#if !outside}
 					<Button
@@ -281,10 +285,16 @@
 					<li>
 						<Popover.Root bind:open={suggesting}>
 							<Popover.Trigger
-								class={cn(ITEM, 'w-full text-muted-foreground aria-expanded:bg-sidebar-accent')}
+								variant="ghost"
+								class={cn(
+									ITEM,
+									'w-full justify-start font-normal text-muted-foreground aria-expanded:bg-sidebar-accent'
+								)}
 								icon="sparkles"
+								aria-label="Suggested groups, {suggestions.length}"
+								{@attach hint('Suggested groups')}
 							>
-								<span class="min-w-0 flex-1 truncate text-left">Suggested</span>
+								<span class="flex-1"></span>
 								<span class={END}>{suggestions.length}</span>
 							</Popover.Trigger>
 							<Popover.Content side="right" align="start" class="w-72 gap-0 p-1">
@@ -302,7 +312,7 @@
 												)}
 											>
 												<span
-													class="size-2 flex-none rounded-[2px] border-[1.5px] border-dashed border-faint"
+													class="size-2 flex-none rounded-xs border-[1.5px] border-dashed border-faint"
 													aria-hidden="true"
 												></span>
 												<span class="min-w-0 flex-1 truncate">{s.name}</span>
@@ -349,17 +359,18 @@
 	<!-- 40px, level with the content's header row. The mark sits in the rows' icon slot and the
 	     name on their labels' edge. -->
 	<div class="flex h-10 flex-none items-center gap-1 px-2">
-		<a href={resolve('/(app)')} class="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-1">
-			<LogoMark class="mx-1 size-4" />
-			<span class="text-large font-semibold tracking-[-0.015em]">Flock</span>
-		</a>
+		<span class="flex min-w-0 flex-1">
+			<a href={resolve('/(app)')} class="flex h-7 items-center rounded-md px-1" aria-label="Flock">
+				<LogoMark class="mx-1 size-4" />
+			</a>
+		</span>
 		{#if oncollapse}
 			<Button
 				variant="ghost"
 				size="icon-sm"
 				class="flex-none text-muted-foreground hover:bg-sidebar-accent"
 				aria-label={drawer ? 'Close menu' : 'Hide sidebar'}
-				{@attach hint(drawer ? 'Close menu' : 'Hide sidebar  [')}
+				{@attach hint(drawer ? 'Close menu' : hintWithKeys(keymap, 'Hide sidebar', 'sidebar'))}
 				onclick={oncollapse}
 			>
 				{#if drawer}<Icon name="x" />{:else}<SidebarToggleIcon open />{/if}
@@ -389,7 +400,7 @@
 						<OrgMark
 							name={orgName ?? org}
 							src={orgAvatar}
-							class="mx-1 size-4 rounded-[4px] text-micro"
+							class="mx-1 size-4 rounded-xs text-micro"
 						/>
 						<span class="min-w-0 flex-1 truncate">{orgName ?? org}</span>
 					</a>
@@ -399,7 +410,7 @@
 						class={ITEM}
 						href={resolve('/(app)')}
 						aria-current={route === '/(app)' ? 'page' : undefined}
-						{@attach hint('Go to Home  G then H')}
+						{@attach hint(hintWithKeys(keymap, 'Go to Home', 'home'))}
 					>
 						<Icon name="house" /> Home
 					</a>
@@ -407,7 +418,7 @@
 						class={ITEM}
 						href={entityHref(org)}
 						aria-current={route === '/(app)/[entity]' ? 'page' : undefined}
-						{@attach hint('Go to Runs  G then R')}
+						{@attach hint(hintWithKeys(keymap, 'Go to Runs', 'runs'))}
 					>
 						<Icon name="activity" /> Runs
 					</a>
@@ -415,7 +426,7 @@
 						class={ITEM}
 						href={evalsHref(org)}
 						aria-current={route?.startsWith('/(app)/evals/') ? 'page' : undefined}
-						{@attach hint('Go to Evals  G then E')}
+						{@attach hint(hintWithKeys(keymap, 'Go to Evals', 'evals'))}
 					>
 						<Icon name="flask-conical" /> Evals
 					</a>
@@ -424,7 +435,7 @@
 							class={ITEM}
 							href={datasetsHref(org)}
 							aria-current={route?.startsWith('/(app)/datasets/') ? 'page' : undefined}
-							{@attach hint('Go to Datasets  G then D')}
+							{@attach hint(hintWithKeys(keymap, 'Go to Datasets', 'datasets'))}
 						>
 							<Icon name="database" /> Datasets
 						</a>
@@ -432,7 +443,7 @@
 							class={ITEM}
 							href={modelsHref(org)}
 							aria-current={route?.startsWith('/(app)/models/') ? 'page' : undefined}
-							{@attach hint('Go to Models  G then M')}
+							{@attach hint(hintWithKeys(keymap, 'Go to Models', 'models'))}
 						>
 							<Icon name="box" /> Models
 						</a>
@@ -440,6 +451,7 @@
 							class={ITEM}
 							href={storageHref(org)}
 							aria-current={route?.startsWith('/(app)/storage/') ? 'page' : undefined}
+							{@attach hint(hintWithKeys(keymap, 'Go to Storage', 'storage'))}
 						>
 							<Icon name="hard-drive" /> Storage
 						</a>
@@ -461,22 +473,17 @@
 							active = 0;
 						}}
 					>
-						<Popover.Trigger>
-							{#snippet child({ props })}
-								<Button
-									{...props}
-									variant="ghost"
-									size="icon-xs"
-									class={[
-										'text-muted-foreground opacity-0 group-focus-within/section:opacity-100 group-hover/section:opacity-100 hover:bg-sidebar-accent',
-										searching && 'bg-sidebar-accent opacity-100'
-									]}
-									aria-label="Search projects"
-									{@attach hint('Search projects')}
-									icon="search"
-								/>
-							{/snippet}
-						</Popover.Trigger>
+						<Popover.Trigger
+							variant="ghost"
+							size="icon-xs"
+							icon="search"
+							class={cn(
+								'text-muted-foreground opacity-0 group-focus-within/section:opacity-100 group-hover/section:opacity-100 hover:bg-sidebar-accent',
+								searching && 'bg-sidebar-accent opacity-100'
+							)}
+							aria-label="Search projects"
+							{@attach hint('Search projects')}
+						/>
 						<Popover.Content align="start" class="w-64 gap-0 p-0">
 							<PickerList
 								options={matches}
@@ -558,16 +565,17 @@
 									{/if}
 								</a>
 								{#if !outside}
-									<button
-										type="button"
-										class="absolute inset-y-0 left-1 my-auto grid size-6 place-items-center rounded-sm text-muted-foreground opacity-0 group-hover/project:opacity-100 hover:text-foreground focus-visible:opacity-100 [&_svg]:size-4 [&_svg]:stroke-[1.75]"
+									<Button
+										variant="ghost"
+										size="icon-xs"
+										class="absolute inset-y-0 left-1 my-auto text-muted-foreground opacity-0 group-hover/project:opacity-100 hover:bg-transparent hover:text-foreground focus-visible:opacity-100 [&_svg]:size-4 [&_svg]:stroke-[1.75]"
 										aria-label={pinned ? `Unpin ${p.name}` : `Pin ${p.name}`}
 										aria-pressed={pinned}
 										{@attach hint(pinned ? 'Unpin' : 'Pin to top')}
 										onclick={() => setPinned(org, p.name, !pinned)}
 									>
 										<FolderPinIcon filled={pinned} />
-									</button>
+									</Button>
 									<div class="absolute inset-y-0 right-0.5 flex items-center">
 										<ProjectMenu
 											entity={org}
@@ -587,12 +595,14 @@
 					{/each}
 				</ul>
 				{#if ordered.length > shown.length}
-					<button
-						class="mt-1 px-2 text-small text-muted-foreground hover:text-foreground"
+					<Button
+						variant="quiet"
+						size="sm"
+						class="mt-1 text-muted-foreground"
 						onclick={() => (showAll = true)}
 					>
 						Show {ordered.length - shown.length} more
-					</button>
+					</Button>
 				{/if}
 				{#if project && !shown.some((p) => p.name === project) && (!page.error || projects.some((p) => p.name === project))}
 					<!-- A project beyond the shown ones (or outside the org's list): still open in place.

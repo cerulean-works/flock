@@ -56,7 +56,7 @@ export function forgetRunValues() {
 
 export const RUN_STATES = ['running', 'preempting', 'finished', 'failed', 'crashed'] as const;
 
-/** A state's dot, as StateBadge draws it. */
+/** A state's dot, as the library's StateMark draws it. */
 export const STATE_DOT: Record<string, string> = {
 	running: 'bg-state-running',
 	preempting: 'bg-state-preempting',

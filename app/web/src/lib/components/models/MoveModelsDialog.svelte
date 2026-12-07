@@ -1,12 +1,11 @@
 <script lang="ts">
-	import { Button, Dialog, Label, toast } from '@cerulean-works/ui';
+	import { Button, Dialog, FormError, Label, toast } from '@cerulean-works/ui';
 	import { nameOf, parentOf } from '#lib/datasets.ts';
 	import { modelApi, modelCall, modelNameError } from '#lib/models.ts';
 	import { type Scope, scopeLabel } from '#lib/scope.ts';
 	import type { ModelMove } from '#lib/types.ts';
 	import { count } from '#lib/utils.ts';
 	import FolderPicker from '../FolderPicker.svelte';
-	import FormError from '../FormError.svelte';
 	import ItemFailures from '../ItemFailures.svelte';
 	import LeavingProject from '../LeavingProject.svelte';
 	import ScopePicker from '../ScopePicker.svelte';

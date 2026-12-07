@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { Button, Icon, toast } from '@cerulean-works/ui';
+	import { Button, toast } from '@cerulean-works/ui';
 	import { datasetsHref } from '#lib/datasets.ts';
 	import { endedText, importsAt, progressText } from '#lib/hf.ts';
 	import type { HFImportList } from '#lib/hf.svelte.ts';
 	import { versionHref } from '#lib/models.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import type { HFImport } from '#lib/types.ts';
-	import CopyBlock from '../CopyBlock.svelte';
+	import CodeSample from '../CodeSample.svelte';
 
 	// The org's Hugging Face imports into this folder, or into its models, each as a row above
 	// the listing: progress and Cancel while it runs, then how it ended.
@@ -94,8 +94,7 @@
 							</p>
 							{#if job.state === 'failed'}
 								{#if job.error}<p class="text-destructive">{job.error}</p>{/if}
-								<p class="text-muted-foreground">You can run it with flock instead.</p>
-								<CopyBlock lang="bash" code={job.command} />
+								<CodeSample lang="bash" code={job.command} />
 							{/if}
 						</div>
 						<Button

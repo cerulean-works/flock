@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { Button, Dialog, Icon, Label, Separator, Switch, hint } from '@cerulean-works/ui';
+	import { Button, Chip, Dialog, Label, Separator, Switch, hint } from '@cerulean-works/ui';
 	import type { ResolvedPathname } from '$app/types';
 	import { downloadCsv, downloadPng } from '#lib/chart/export.ts';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import LinePlot from './LinePlot.svelte';
 	import PanelLegend from './PanelLegend.svelte';
@@ -143,7 +142,7 @@
 								{run.name}
 							</button>
 							{#if ws.pinned === row}
-								<Badge variant="secondary" class="text-muted-foreground">Pinned</Badge>
+								<Chip label="Pinned" />
 							{/if}
 						</li>
 					{/each}

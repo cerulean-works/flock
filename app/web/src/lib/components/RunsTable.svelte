@@ -34,7 +34,18 @@
 </script>
 
 <script lang="ts">
-	import { Checkbox, DropdownMenu, Icon, cellHints, hint } from '@cerulean-works/ui';
+	import {
+		Avatar,
+		Checkbox,
+		Chip,
+		DropdownMenu,
+		Icon,
+		StateMark,
+		cellHints,
+		hint,
+		layerOpen,
+		typing
+	} from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { STATE_DOT } from '#lib/data/run-values.svelte.ts';
@@ -64,12 +75,10 @@
 	import { columnChoices, runValues } from '#lib/data/run-values.svelte.ts';
 	import { moveKey } from '#lib/workspace/layout.ts';
 	import { DEFAULT_ORDER, DEFAULT_SORT, applyRunQuery, runHref } from '#lib/workspace/url.ts';
-	import { keyboard } from '#lib/keys.svelte.ts';
-	import { layerOpen, typing } from '#lib/keys.svelte.ts';
+	import { pageKeymap, pagePalette } from '#lib/palette/context.svelte.ts';
+	import { sortCommands } from '#lib/palette/filters.svelte.ts';
 	import { goto } from '$app/navigation';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import Avatar from './Avatar.svelte';
 	import ColumnFilter from './ColumnFilter.svelte';
 	import HeaderMenu from './HeaderMenu.svelte';
 	import BestMark from './groups/BestMark.svelte';
@@ -79,7 +88,6 @@
 	import RunMenu from './RunMenu.svelte';
 	import RunMenuItems from './RunMenuItems.svelte';
 	import NewGroupForm from './groups/NewGroupForm.svelte';
-	import StateBadge from './StateBadge.svelte';
 
 	interface Props {
 		mode: TableMode;
@@ -126,6 +134,8 @@
 		col.kind === 'num' && col.key.startsWith('summary.') && !isInternalKey(col.key);
 
 	const ws = getWorkspace();
+	const palette = pagePalette();
+	const keymap = pageKeymap();
 	const runs = $derived(ws.page.runs);
 	/** Outside the org nothing can be changed: no selecting, no run menus (D116). */
 	const readonly = $derived(appPage.data.shell?.access === 'public');
@@ -424,8 +434,8 @@
 	}
 
 	// What the palette sorts by (Cmd+K, Shift+S): the columns shown, by their header's name.
-	$effect(() => {
-		keyboard.sort = {
+	$effect(() =>
+		sortCommands(palette, keymap, {
 			columns: () => columns.map((c, i) => ({ key: c.key, label: labels[i], kind: c.kind })),
 			current: () => ({
 				key: query.sort,
@@ -434,11 +444,8 @@
 			}),
 			set: (key, order) => void goto(sortHrefIn(key, order), { reset: false }),
 			reset: () => void goto(sortHrefIn(DEFAULT_SORT, DEFAULT_ORDER), { reset: false })
-		};
-		return () => {
-			keyboard.sort = null;
-		};
-	});
+		})
+	);
 
 	let intent: ReturnType<typeof setTimeout> | undefined;
 	function hoverSort(key: string) {
@@ -1032,7 +1039,7 @@
 							{ws.nameOf(r)}
 						</a>
 					{/if}
-					{#if pinned}<Badge variant="secondary" class="text-muted-foreground">Pinned</Badge>{/if}
+					{#if pinned}<Chip label="Pinned" />{/if}
 					{#if !readonly}<RunMenu row={r} />{/if}
 				</div>
 				<div class="flex-none" style:width="{offsets[colStart]}px"></div>
@@ -1047,12 +1054,20 @@
 						style:width="{widths[c]}px"
 					>
 						{#if col.kind === 'state'}
-							<StateBadge state={ws.stateOf(r)} dotOnPhone />
+							<!-- Just the dot on phones; it carries the word as its hint. -->
+							<StateMark state={ws.stateOf(r)} dot class="sm:hidden" />
+							<StateMark state={ws.stateOf(r)} class="max-sm:hidden" />
 						{:else if col.kind === 'user'}
 							{@const id = userAt(c, r)}
 							{@const person = id == null ? undefined : ws.people.get(id)}
 							{#if person}
-								<Avatar name={person.name} src={person.avatar_url} class="mr-2 size-4 text-micro" />
+								<Avatar
+									name={person.name}
+									src={person.avatar_url}
+									size="xs"
+									decorative
+									class="mr-2"
+								/>
 								<span class="truncate" data-cell-hint aria-description={person.email ?? undefined}
 									>{person.name}</span
 								>

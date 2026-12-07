@@ -1,11 +1,9 @@
 <script lang="ts">
-	import { Dialog } from '@cerulean-works/ui';
+	import { CopyBlock, CopyButton, Dialog } from '@cerulean-works/ui';
 	import { accountHref } from '#lib/settings.ts';
 	import { datasetUri, pyString, readSnippet } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import type { S3Config } from '#lib/types.ts';
-	import CopyBlock from '../CopyBlock.svelte';
-	import CopyButton from '../CopyButton.svelte';
 
 	interface Props {
 		open: boolean;
@@ -40,7 +38,6 @@
 	<Dialog.Content class="sm:max-w-xl">
 		<Dialog.Header>
 			<Dialog.Title>Access in S3</Dialog.Title>
-			<Dialog.Description>Open this dataset with Lance or any other S3 client.</Dialog.Description>
 		</Dialog.Header>
 		<dl class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 text-body">
 			<dt class="text-muted-foreground">S3 URI</dt>
@@ -56,7 +53,7 @@
 		</dl>
 		<div class="grid min-w-0 gap-1.5">
 			<p class="text-body text-muted-foreground">Python</p>
-			<CopyBlock code={locate ?? readSnippet(path, s3.endpoint, s3.region, uri)} />
+			<CopyBlock text={locate ?? readSnippet(path, s3.endpoint, s3.region, uri)} />
 		</div>
 		<p class="text-body text-muted-foreground">
 			You can create S3 keys on your

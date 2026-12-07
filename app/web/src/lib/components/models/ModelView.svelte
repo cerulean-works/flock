@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon } from '@cerulean-works/ui';
+	import { Button, DropdownMenu } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -109,17 +109,12 @@
 	<!-- Renaming, the files and deletion: less often, so tucked away, as a run's and a
 	     project's are. -->
 	<DropdownMenu.Root>
-		<DropdownMenu.Trigger>
-			{#snippet child({ props })}
-				<Button
-					{...props}
-					variant="quiet"
-					size="icon-bar"
-					aria-label="More model actions"
-					icon="ellipsis"
-				/>
-			{/snippet}
-		</DropdownMenu.Trigger>
+		<DropdownMenu.Trigger
+			variant="quiet"
+			size="icon-bar"
+			aria-label="More model actions"
+			icon="ellipsis"
+		/>
 		<DropdownMenu.Content align="end" class="w-48">
 			<DropdownMenu.Item
 				onSelect={() => {
@@ -131,13 +126,7 @@
 				Rename…
 			</DropdownMenu.Item>
 			{#if filesHref}
-				<DropdownMenu.Item>
-					{#snippet child({ props })}
-						<a {...props} href={filesHref}>
-							<Icon name="folder-open" /> Browse files
-						</a>
-					{/snippet}
-				</DropdownMenu.Item>
+				<DropdownMenu.Item href={filesHref} icon="folder-open">Browse files</DropdownMenu.Item>
 				<DropdownMenu.Separator />
 			{/if}
 			<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
@@ -154,7 +143,6 @@
 <DetailPage
 	title={nameOf(info.name)}
 	{trail}
-	titleHint={info.model}
 	{badges}
 	tabs={TABS}
 	{tab}

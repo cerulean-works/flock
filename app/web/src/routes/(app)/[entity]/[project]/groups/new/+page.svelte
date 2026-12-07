@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { Icon, Tabs } from '@cerulean-works/ui';
+	import { Icon, PageHeader, Tabs, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import Page from '#lib/components/Page.svelte';
-	import PageHeader from '#lib/components/PageHeader.svelte';
+	import { trailTo } from '#lib/trail.ts';
 	import AutoGroups from '#lib/components/groups/AutoGroups.svelte';
 	import GroupEditor from '#lib/components/groups/GroupEditor.svelte';
 	import { fromFlockFilter, groupsHref, newGroupHref, rowsOf, type Proposal } from '#lib/groups.ts';
@@ -70,52 +69,52 @@
 {#snippet tabs()}
 	<Tabs.Root value={tab} onValueChange={(v) => show(v as Tab)}>
 		<Tabs.List aria-label="How to make groups">
-			<Tabs.Trigger value="auto" title="The assistant proposes groups">
+			<Tabs.Trigger value="auto" {@attach hint('The assistant proposes groups')}>
 				<Icon name="sparkles" />Auto
 			</Tabs.Trigger>
-			<Tabs.Trigger value="manual" title="Pick runs with filters and by hand">
+			<Tabs.Trigger value="manual" {@attach hint('Pick runs with filters and by hand')}>
 				<Icon name="sliders-horizontal" />Manual
 			</Tabs.Trigger>
 		</Tabs.List>
 	</Tabs.Root>
 {/snippet}
 
-<Page width="full">
-	<div class="flex min-h-0 flex-1 flex-col">
-		{#if autoOpened}
-			<div class={['min-h-0 flex-1 flex-col', tab === 'auto' ? 'flex' : 'hidden']}>
-				<PageHeader
-					title="New group"
-					trail={[{ label: 'Groups', href: groupsHref(entity, project) }]}
-					toolbar={tabs}
-				/>
-				<AutoGroups
+<div class="flex min-h-0 flex-1 flex-col">
+	{#if autoOpened}
+		<div class={['min-h-0 flex-1 flex-col', tab === 'auto' ? 'flex' : 'hidden']}>
+			<PageHeader
+				title="New group"
+				breadcrumbs={trailTo('New group', {
+					steps: [{ label: 'Groups', href: groupsHref(entity, project) }]
+				})}
+				toolbar={tabs}
+			/>
+			<AutoGroups
+				{entity}
+				{project}
+				{rows}
+				groupList={data.groupList}
+				{available}
+				onmanual={manual}
+			/>
+		</div>
+	{/if}
+
+	{#if manualOpened}
+		<!-- Keyed by the URL's prefill, so a suggestion opened from here starts a fresh draft. -->
+		<div class={['min-h-0 flex-1 flex-col', tab === 'manual' ? 'flex' : 'hidden']}>
+			{#key page.url.search}
+				<GroupEditor
 					{entity}
 					{project}
-					{rows}
+					runs={data.runs}
+					summaryKeys={data.summaryKeys}
+					people={data.people}
 					groupList={data.groupList}
-					{available}
-					onmanual={manual}
+					prefill={data.prefill}
+					tabs={available ? tabs : undefined}
 				/>
-			</div>
-		{/if}
-
-		{#if manualOpened}
-			<!-- Keyed by the URL's prefill, so a suggestion opened from here starts a fresh draft. -->
-			<div class={['min-h-0 flex-1 flex-col', tab === 'manual' ? 'flex' : 'hidden']}>
-				{#key page.url.search}
-					<GroupEditor
-						{entity}
-						{project}
-						runs={data.runs}
-						summaryKeys={data.summaryKeys}
-						people={data.people}
-						groupList={data.groupList}
-						prefill={data.prefill}
-						tabs={available ? tabs : undefined}
-					/>
-				{/key}
-			</div>
-		{/if}
-	</div>
-</Page>
+			{/key}
+		</div>
+	{/if}
+</div>

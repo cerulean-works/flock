@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { Icon } from '@cerulean-works/ui';
+	import { Icon, typeInto } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { runValues } from '#lib/data/run-values.svelte.ts';
 	import { changeTags } from '#lib/workspace/run-edits.ts';
-	import { typeInto } from '#lib/keys.svelte.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 
 	// Runs' tags as Notion's multi-select: chips in a field, the project's tags under it, each

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, Popover, Select, hint } from '@cerulean-works/ui';
+	import { Button, FormError, Popover, Select, hint } from '@cerulean-works/ui';
 
 	import MenuSearch from './MenuSearch.svelte';
 	import { columnLabel } from '#lib/workspace/columns.ts';
@@ -24,12 +24,12 @@
 	import { applyRunQuery } from '#lib/workspace/url.ts';
 	import { getWorkspace, type Workspace } from '#lib/workspace/workspace.svelte.ts';
 	import Autocomplete, { type AutocompleteOption } from './Autocomplete.svelte';
-	import FormError from './FormError.svelte';
 	import ColumnFilterPanel from './ColumnFilterPanel.svelte';
 	import { columnFilterProps } from '#lib/workspace/column-filter.ts';
 	import { chipParts, columnFilterKind } from '#lib/workspace/filters.ts';
 	import { runValues } from '#lib/data/run-values.svelte.ts';
-	import { keyboard } from '#lib/keys.svelte.ts';
+	import { pageKeymap, pagePalette } from '#lib/palette/context.svelte.ts';
+	import { filterCommands } from '#lib/palette/filters.svelte.ts';
 
 	interface Props {
 		/**
@@ -47,6 +47,8 @@
 	// The workspace's, unless the caller edits its own filters (there is no workspace then).
 	// svelte-ignore state_referenced_locally
 	const ws = onapply ? null : getWorkspace();
+	const palette = pagePalette();
+	const keymap = pageKeymap();
 	const applied = $derived(filters ?? ws?.page.query.filters ?? []);
 	const people = $derived<People>(givenPeople ?? ws?.people ?? new Map());
 	const known = $derived<
@@ -281,7 +283,7 @@
 	$effect(() => {
 		if (!ws) return;
 		const w = ws;
-		keyboard.filters = {
+		return filterCommands(palette, keymap, {
 			columns: () => known.map((c) => ({ key: c.key, label: fieldName(c), kind: c.kind })),
 			props: (key) => {
 				const c = known.find((k) => k.key === key) ?? { key };
@@ -307,10 +309,7 @@
 			},
 			clear: () => show([]),
 			advanced: edit
-		};
-		return () => {
-			keyboard.filters = null;
-		};
+		});
 	});
 
 	/** F, or the palette: the field list, to add a condition. */

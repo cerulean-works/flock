@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon } from '@cerulean-works/ui';
+	import { DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
 	import { bestLabel, bestWords, isInternalKey, metricLabel, type BestOrder } from '#lib/groups.ts';
 
@@ -46,23 +46,19 @@
 </script>
 
 <DropdownMenu.Root onOpenChange={() => (query = '')}>
-	<DropdownMenu.Trigger {disabled}>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant={quiet ? 'quiet' : 'outline'}
-				size={quiet ? 'bar' : 'default'}
-				class={['gap-1.5 font-normal', !quiet && 'pr-2 text-muted-foreground']}
-				title={`Best by ${bestWords(key, order)}${title ? ` (${title})` : ''}`}
-				icon="trophy"
-			>
-				<span class="sr-only">Best by</span>
-				<span class="max-w-48 truncate font-medium text-foreground"
-					>{key ? bestLabel(key, order) : (placeholder ?? bestLabel(key, order))}</span
-				>
-				<Icon name="chevron-down" class="text-muted-foreground" />
-			</Button>
-		{/snippet}
+	<DropdownMenu.Trigger
+		{disabled}
+		variant={quiet ? 'quiet' : 'outline'}
+		size={quiet ? 'bar' : 'md'}
+		icon="trophy"
+		class={['gap-1.5 font-normal', !quiet && 'pr-2 text-muted-foreground']}
+		{@attach hint(`Best by ${bestWords(key, order)}${title ? ` (${title})` : ''}`)}
+	>
+		<span class="sr-only">Best by</span>
+		<span class="max-w-48 truncate font-medium text-foreground"
+			>{key ? bestLabel(key, order) : (placeholder ?? bestLabel(key, order))}</span
+		>
+		<Icon name="chevron-down" class="text-muted-foreground" />
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content {align} class="w-64">
 		<DropdownMenu.Group>

@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { Input } from '@cerulean-works/ui';
-	import CopyButton from './CopyButton.svelte';
+	import { CopyButton, Input } from '@cerulean-works/ui';
 
 	interface Props {
 		/** The input's id. */
@@ -34,7 +33,7 @@
 		<p id="{id}-prompt" class="min-w-0 text-body leading-snug font-medium">
 			{before} <span class="font-mono text-small break-all">{text}</span>{after}
 		</p>
-		<CopyButton {text} class="-my-1 size-6 flex-none" oncopied={() => input?.focus()} />
+		<CopyButton {text} size="icon-xs" class="-my-1 flex-none" oncopied={() => input?.focus()} />
 	</div>
 	<Input
 		{id}

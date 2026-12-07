@@ -1,11 +1,10 @@
 <script lang="ts">
-	import { AlertDialog, Button, toast } from '@cerulean-works/ui';
+	import { AlertDialog, Button, FormError, toast } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
 	import { goto } from '$app/navigation';
 	import { TRASH_DAYS, isCheckpoint, modelApi, modelCall, modelsHref } from '#lib/models.ts';
 	import type { ModelVersion } from '#lib/types.ts';
 	import { count } from '#lib/utils.ts';
-	import FormError from '../FormError.svelte';
 	import ConfirmField from '../ConfirmField.svelte';
 
 	interface Props {

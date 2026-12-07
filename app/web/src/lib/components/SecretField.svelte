@@ -1,5 +1,5 @@
 <script lang="ts">
-	import CopyButton from './CopyButton.svelte';
+	import { CopyButton } from '@cerulean-works/ui';
 
 	interface Props {
 		/** What the value is, e.g. "Access key ID". */

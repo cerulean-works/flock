@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon, hint } from '@cerulean-works/ui';
+	import { Button, Chip, DropdownMenu, hint } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
 	import FootprintsIcon from '@lucide/svelte/icons/footprints';
 	import type { ResolvedPathname } from '$app/types';
@@ -8,7 +8,6 @@
 	import type { ModelInfo, ModelVersion, ModelVersionsPage } from '#lib/types.ts';
 	import { bytes, dateTime, relativeTime } from '#lib/utils.ts';
 	import DataTable, { ROW_LINK, type Column } from '../DataTable.svelte';
-	import TagChip from '../TagChip.svelte';
 	import DeleteVersionDialog from './DeleteVersionDialog.svelte';
 	import MakePrimaryDialog from './MakePrimaryDialog.svelte';
 	import RemoveTagDialog from './RemoveTagDialog.svelte';
@@ -95,7 +94,9 @@
 		{#if v.tags.length}
 			<ul class="relative z-1 flex flex-wrap gap-1" aria-label="Tags of version {v.number}">
 				{#each sortTags(v.tags) as tag (tag)}
-					<TagChip as="li" {tag} onremove={() => removing.show({ tag, version: v.number })} />
+					<li class="flex min-w-0">
+						<Chip label={tag} dot onremove={() => removing.show({ tag, version: v.number })} />
+					</li>
 				{/each}
 			</ul>
 		{/if}
@@ -128,13 +129,7 @@
 {/snippet}
 
 {#snippet menu(v: ModelVersion)}
-	<DropdownMenu.Item>
-		{#snippet child({ props })}
-			<a {...props} href={versionHref(String(v.number))}>
-				<Icon name="eye" /> View
-			</a>
-		{/snippet}
-	</DropdownMenu.Item>
+	<DropdownMenu.Item href={versionHref(String(v.number))} icon="eye">View</DropdownMenu.Item>
 	<DropdownMenu.Item
 		disabled={v.primary}
 		onSelect={() => promoting.show({ number: v.number, current: info.primary })}

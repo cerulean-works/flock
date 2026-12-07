@@ -1,11 +1,8 @@
 <script lang="ts">
-	import { hint } from '@cerulean-works/ui';
+	import { Chip, Properties, Property, hint } from '@cerulean-works/ui';
 	import { runPathHref, sortTags } from '#lib/models.ts';
 	import type { ModelInfo, ModelVersionDetail } from '#lib/types.ts';
 	import { bytes, dateTime } from '#lib/utils.ts';
-	import Properties from '../Properties.svelte';
-	import Property from '../Property.svelte';
-	import TagChip from '../TagChip.svelte';
 
 	interface Props {
 		info: ModelInfo;
@@ -32,7 +29,7 @@
 		<Property label={version.tags.length === 1 ? 'Tag' : 'Tags'}>
 			<ul class="flex flex-wrap gap-1" aria-label="Tags">
 				{#each sortTags(version.tags) as tag (tag)}
-					<TagChip as="li" {tag} />
+					<li class="flex min-w-0"><Chip label={tag} dot /></li>
 				{/each}
 			</ul>
 		</Property>

@@ -1,12 +1,11 @@
 <script lang="ts">
-	import { Button, Input, Label } from '@cerulean-works/ui';
+	import { Button, FormError, Input, Label } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { SETTINGS_SUBHEADING } from '#lib/settings.ts';
 	import type { UserInfo } from '#lib/types.ts';
 	import { formText } from '#lib/utils.ts';
 	import AvatarField from './AvatarField.svelte';
-	import FormError from './FormError.svelte';
 	import PasswordDialog from './PasswordDialog.svelte';
 	import SavedTick, { AutoSave } from './SavedTick.svelte';
 

@@ -1,9 +1,7 @@
 /**
- * What the command menu reads from Flock, kept for the session rather than per opening: the
- * menu is unmounted each time ⌘K closes, and every read is a round trip (about 300ms on the
- * deployed server). The org's lists are read at idle once the app is up, so the first ⌘K can
- * already search them; places opened in the menu are kept, shown at once when opened again
- * and read again behind them.
+ * The org's lists the palette searches, kept for the session: read at idle once the app is up,
+ * so the first ⌘K can already search them, and again on opening once they're old. (Places
+ * opened in the palette are kept by its controller.)
  */
 import { datasetCall, datasetsApi } from '#lib/datasets.ts';
 import { folderApi } from '#lib/models.ts';
@@ -38,11 +36,6 @@ export function warm(org: string) {
 }
 
 async function read(o: string) {
-	const getJson = async <T>(url: string): Promise<T> => {
-		const res = await fetch(url);
-		if (!res.ok) throw new Error(`Flock answered ${res.status}`);
-		return (await res.json()) as T;
-	};
 	// The tops first: few reads, shown as soon as they're in.
 	const [datasets, models, buckets] = await Promise.all([
 		datasetCall<DatasetFolder | DatasetAt>(datasetsApi(o, 'at', { path: '' }))
@@ -51,12 +44,14 @@ async function read(o: string) {
 		datasetCall<ModelFolder | ModelAt>(folderApi(o, ''))
 			.then((at) => (at.kind === 'folder' ? at.folders.map((f) => f.path) : []))
 			.catch(() => [] as string[]),
-		getJson<{ buckets: Bucket[] }>(`/api/storage/${encodeURIComponent(o)}`)
-			.then((b) =>
-				b.buckets
+		fetch(`/api/storage/${encodeURIComponent(o)}`)
+			.then(async (res) => {
+				if (!res.ok) throw new Error(`Flock answered ${res.status}`);
+				const { buckets } = (await res.json()) as { buckets: Bucket[] };
+				return buckets
 					.filter((x) => x.deleted_at === undefined || x.deleted_at === null)
-					.map((x) => x.name)
-			)
+					.map((x) => x.name);
+			})
 			.catch(() => [] as string[])
 	]);
 	const kept = orgData.current?.org === o ? orgData.current.deep : null;
@@ -90,44 +85,4 @@ async function read(o: string) {
 		})
 	]);
 	if (orgData.current?.org === o) orgData.current = { ...orgData.current, deep };
-}
-
-// ---- Places opened in the menu ------------------------------------------------------------
-
-/** At most this many answers kept, the oldest let go first. */
-const MAX = 300;
-// Plain maps: nothing renders from them; the menu reads them as a place opens.
-// eslint-disable-next-line svelte/prefer-svelte-reactivity -- read on demand, not rendered
-const kept = new Map<string, unknown>();
-// eslint-disable-next-line svelte/prefer-svelte-reactivity -- read on demand, not rendered
-const inFlight = new Map<string, Promise<unknown>>();
-
-/** An answer kept for `key`, freshest last. */
-export function cached<T>(key: string): T | undefined {
-	return kept.get(key) as T | undefined;
-}
-
-export function keep(key: string, value: unknown) {
-	kept.delete(key);
-	kept.set(key, value);
-	if (kept.size > MAX) kept.delete(kept.keys().next().value!);
-}
-
-/** The read under way for `key`, if a prefetch started one. */
-export const pending = <T>(key: string) => inFlight.get(key) as Promise<T> | undefined;
-
-/**
- * Reads `key` ahead of its being opened (the row in the cursor), unless it's kept or already
- * being read. Not aborted: a read started is worth keeping.
- */
-export function prefetch<T>(key: string, load: () => Promise<T>) {
-	if (kept.has(key) || inFlight.has(key)) return;
-	const p = load()
-		.then((value) => {
-			keep(key, value);
-			return value;
-		})
-		.finally(() => inFlight.delete(key));
-	p.catch(() => {});
-	inFlight.set(key, p);
 }

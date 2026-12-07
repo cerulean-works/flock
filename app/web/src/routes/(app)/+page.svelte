@@ -4,21 +4,28 @@
 </script>
 
 <script lang="ts">
-	import { Icon, hint } from '@cerulean-works/ui';
+	import {
+		CommandPalette,
+		EmptyState,
+		Icon,
+		PaletteController,
+		getKeymap,
+		hint
+	} from '@cerulean-works/ui';
 	import { onMount } from 'svelte';
-	import Page from '#lib/components/Page.svelte';
 	import BudgetTile from '#lib/components/home/BudgetTile.svelte';
 	import CreditsTile from '#lib/components/home/CreditsTile.svelte';
 	import ClusterTile from '#lib/components/home/ClusterTile.svelte';
 	import PlotTile from '#lib/components/home/PlotTile.svelte';
 	import RunRows from '#lib/components/home/RunRows.svelte';
 	import Tile from '#lib/components/home/Tile.svelte';
-	import CommandMenu from '#lib/components/keys/CommandMenu.svelte';
 	import { pollFeed } from '#lib/data/feed.svelte.ts';
 	import { pins } from '#lib/home/pins.svelte.ts';
 	import { greeting } from '#lib/home/greeting.ts';
 	import { homeStatus } from '#lib/home/status.ts';
-	import { keyboard } from '#lib/keys.svelte.ts';
+	import { homeField } from '#lib/palette/context.svelte.ts';
+	import { runsSource } from '#lib/palette/runs.svelte.ts';
+	import { shellSources } from '#lib/palette/shell.svelte.ts';
 	import { liveFirst, type HomeRun } from '#lib/home/runs.ts';
 	import { LIVE_STATES } from '#lib/types.ts';
 	import LiveChart from '#lib/components/home/LiveChart.svelte';
@@ -34,14 +41,29 @@
 
 	$effect(() => pollFeed());
 
-	let menu = $state<ReturnType<typeof CommandMenu> | null>(null);
-	let showing = $state(false);
-	// The cursor starts in the field, and Cmd+K comes back to it rather than opening the dialog.
+	// Home's own command field: the palette inline, with the app's rows and the runs shown here.
+	const keymap = getKeymap();
+	let fieldBox = $state<HTMLElement | null>(null);
+	const field = () => fieldBox?.querySelector('input') ?? null;
+	const palette = new PaletteController({
+		variant: 'inline',
+		navigate: (href) => keymap.navigate(href),
+		// Escape with nothing left to undo lets go of the field.
+		onclose: () => field()?.blur()
+	});
+	$effect(() => shellSources(palette, keymap));
+	const showing = $derived(palette.visible);
+	// The cursor starts in the field, quietly (focusing it peeks at Recent: folded again at
+	// once), and Cmd+K comes back to it, with the peek, rather than opening the dialog.
 	onMount(() => {
-		menu?.focus();
-		keyboard.search = () => menu?.focus(true);
+		field()?.focus();
+		palette.fold();
+		homeField.focus = () => {
+			field()?.focus();
+			palette.peek();
+		};
 		return () => {
-			keyboard.search = null;
+			homeField.focus = null;
 		};
 	});
 
@@ -100,16 +122,17 @@
 		if (g.egg) store('flock:home:egg-day', today);
 	});
 	// The field (and Cmd+K) finds the runs shown here by name.
-	$effect(() => {
-		keyboard.runs = [...mineAll, ...teamAll].map((r) => ({
-			label: r.name,
-			href: runHref(r.org, r.project, r.id),
-			project: r.project
-		}));
-		return () => {
-			keyboard.runs = [];
-		};
-	});
+	$effect(() =>
+		palette.source(
+			runsSource(
+				[...mineAll, ...teamAll].map((r) => ({
+					label: r.name,
+					href: runHref(r.org, r.project, r.id),
+					project: r.project
+				}))
+			)
+		)
+	);
 
 	// Pins live in this browser: the server can't draw them, so they join once mounted.
 	let mounted = $state(false);
@@ -170,10 +193,10 @@
 {#snippet above()}
 	{#if status}
 		{@const s = status}
-		<!-- A band the field's width, tucked 16px behind its top edge so the field's corners sit
+		<!-- A band the field's width, tucked 8px behind its top edge so the field's corners sit
 		     over it (Harry: not a tab off to one side): one fact, one action. -->
 		<div
-			class="status rounded-t-2xl absolute inset-x-0 bottom-[calc(100%-16px)] z-0 flex min-w-0 items-center gap-2 bg-muted pt-2 pr-4 pb-6 pl-5 text-small text-muted-foreground"
+			class="status absolute inset-x-0 bottom-[calc(100%-8px)] z-0 flex min-w-0 items-center gap-2 rounded-t-lg bg-muted pt-1.5 pr-3 pb-3.5 pl-3.5 text-small text-muted-foreground"
 		>
 			<span class="size-1.5 flex-none rounded-full {TONE[s.tone]}"></span>
 			<span class="min-w-0 truncate text-foreground/80">{s.text}</span>
@@ -196,14 +219,15 @@
 {/snippet}
 
 {#if !data.org}
-	<Page width="home">
-		<div class="mx-auto mt-[12vh] max-w-160 text-large leading-[1.45]">
-			<h1 class="mb-4 text-display leading-tight tracking-[-0.02em]">No organization yet</h1>
-			<p>Ask an admin to invite you.</p>
-		</div>
-	</Page>
+	<main class="min-h-0 flex-1 overflow-y-auto">
+		<EmptyState
+			class="pt-[12vh]"
+			title="No organization yet"
+			description="Ask an admin to invite you."
+		/>
+	</main>
 {:else}
-	<Page width="full">
+	<div class="flex min-h-0 flex-1 flex-col">
 		<main class="min-h-0 flex-1 overflow-y-auto px-4 md:px-6" class:arrive>
 			<!-- One block (Harry): the welcome, the field and the tiles, centred in the window a touch
 			     above the middle; taller than the window, it starts at the top and scrolls. -->
@@ -222,13 +246,9 @@
 							</h1>
 						{/if}
 					</div>
-					<CommandMenu
-						bind:this={menu}
-						variant="inline"
-						open
-						onshowing={(v) => (showing = v)}
-						{above}
-					/>
+					<div bind:this={fieldBox}>
+						<CommandPalette controller={palette} {above} />
+					</div>
 				</div>
 				<div
 					class={[
@@ -252,19 +272,18 @@
 					<!-- Right of the runs (2x2): Budget and Cluster a cell each, then the first pin (or the
 				     live runs) as a 2x1 strip; more pins follow as strips. -->
 					{#if data.credits}
-						{@const i = next() + 1}
 						{#await data.credits}
-							<CreditsTile credits={null} index={i} />
+							<CreditsTile credits={null} />
 						{:then credits}
-							<CreditsTile {credits} down={!credits} index={i} />
+							<CreditsTile {credits} down={!credits} />
 						{/await}
 					{:else if data.budget}
-						<BudgetTile budget={data.budget} index={next() + 1} />
+						<BudgetTile budget={data.budget} />
 					{/if}
 					<!-- Always its cell: faded when no Canopy is connected, so the grid keeps its shape. -->
-					<ClusterTile cluster={data.cluster} down={data.clusterDown} index={next() + 1} />
+					<ClusterTile cluster={data.cluster} down={data.clusterDown} />
 					{#each pinned.slice(0, 1) as pin (`${pin.project}/${pin.run}/${pin.metric}`)}
-						<PlotTile {pin} index={next() + 1} draw={arrive} />
+						<PlotTile {pin} index={next() + 1} />
 					{:else}
 						{#if runs.length}
 							<LiveChart
@@ -277,12 +296,12 @@
 						{/if}
 					{/each}
 					{#each pinned.slice(1) as pin (`${pin.project}/${pin.run}/${pin.metric}`)}
-						<PlotTile {pin} index={next() + 1} draw={arrive} />
+						<PlotTile {pin} index={next() + 1} />
 					{/each}
 				</div>
 			</div>
 		</main>
-	</Page>
+	</div>
 {/if}
 
 <style>

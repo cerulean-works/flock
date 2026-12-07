@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { Icon, hint } from '@cerulean-works/ui';
-	import TagIcon from '@lucide/svelte/icons/tag';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
 	import { sortTags, versionHref } from '#lib/models.ts';
@@ -45,7 +44,7 @@
 					{#if v.step !== null}<MetaItem class="flex-none"
 							>step {v.step.toLocaleString('en-US')}</MetaItem
 						>{/if}
-					{#if tags.length}<MetaItem icon={TagIcon}>{tags.join(', ')}</MetaItem>{/if}
+					{#if tags.length}<MetaItem icon="tag">{tags.join(', ')}</MetaItem>{/if}
 				</MetaRow>
 			</li>
 		{/each}

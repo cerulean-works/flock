@@ -1,9 +1,7 @@
 <script lang="ts">
-	import { Button, Icon } from '@cerulean-works/ui';
-	import FilterChip from '#lib/components/FilterChip.svelte';
-	import CopyBlock from '#lib/components/CopyBlock.svelte';
+	import { Button, Chip, EmptyState, Icon } from '@cerulean-works/ui';
+	import CodeSample from '#lib/components/CodeSample.svelte';
 	import ColumnFilter, { type FilterValue } from '#lib/components/ColumnFilter.svelte';
-	import EmptyState from '#lib/components/EmptyState.svelte';
 	import BudgetPanel from '#lib/components/home/BudgetPanel.svelte';
 	import CreditsPanel from '#lib/components/home/CreditsPanel.svelte';
 	import type { Column } from '#lib/components/DataTable.svelte';
@@ -152,21 +150,23 @@
 	title={data.outside ? data.org.display_name : 'Runs'}
 	actions={data.outside ? undefined : actions}
 >
-	{#snippet subtitle()}
-		{#if data.outside}<span>Public projects</span>{/if}
+	{#snippet badges()}
+		{#if data.outside}<span class="text-muted-foreground max-sm:hidden">Public projects</span>{/if}
 	{/snippet}
 
 	{#if data.outside}
 		<PublicOrg org={params.entity} projects={data.shell.projects} now={data.now} />
 	{:else if fresh || !data.feed}
-		<EmptyState variant="onboarding" title="Log your first run">
-			{#snippet lead()}Runs from every project show up here once they’re logged.{/snippet}
+		<EmptyState
+			title="Log your first run"
+			description="Runs from every project show up here once they’re logged."
+		>
 			<ol class="grid gap-7">
 				<li class="grid gap-2.5">
 					<p class="flex items-baseline gap-2.5">
 						<span class="step">1</span>Install the SDK
 					</p>
-					<CopyBlock lang="bash" code="pip install wandb" />
+					<CodeSample lang="bash" code="pip install wandb" />
 				</li>
 				<li class="grid gap-2.5">
 					<p class="flex items-baseline gap-2.5">
@@ -182,7 +182,7 @@
 					<p class="flex items-baseline gap-2.5">
 						<span class="step">3</span>Log a run to {data.org.display_name}
 					</p>
-					<CopyBlock lang="python" code={wandbSnippet(params.entity, 'my-project')} />
+					<CodeSample lang="python" code={wandbSnippet(params.entity, 'my-project')} />
 				</li>
 			</ol>
 			{#snippet actions()}
@@ -215,7 +215,11 @@
 				role="group"
 			>
 				{#each chips as chip (chip.parts.label)}
-					<FilterChip parts={chip.parts} onremove={chip.clear} />
+					<Chip
+						label={[chip.parts.label, chip.parts.op, chip.parts.value].filter(Boolean).join(' ')}
+						class="max-w-80"
+						onremove={chip.clear}
+					/>
 				{/each}
 			</div>
 		{/if}

@@ -34,11 +34,25 @@ const viewing = (access: 'admin' | 'member' | 'public', me: number | null = null
 
 const sent = () => app.sent.map((s) => ({ action: s.action, ...Object.fromEntries(s.form) }));
 
+/** Answers the form actions a confirmation posts by hand, and records what each sent. */
+function posted() {
+	const posts: Record<string, FormDataEntryValue>[] = [];
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			posts.push({ action: String(input), ...Object.fromEntries(init!.body as FormData) });
+			return Response.json({ type: 'success', status: 200, data: {} });
+		})
+	);
+	return posts;
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe('a project’s visibility', () => {
 	it('is set by admins in its settings, confirming before it goes public', async () => {
 		viewing('admin');
+		const posts = posted();
 		render(ProjectDialog, { open: true, entity: 'acme', project: project('bert', 'private') });
 		const section = screen.getByRole('group', { name: 'Visibility' });
 		await expect.element(section.getByRole('radio', { name: /Private/ })).toBeChecked();
@@ -54,10 +68,10 @@ describe('a project’s visibility', () => {
 				)
 			)
 			.toBeVisible();
-		expect(app.sent).toEqual([]);
+		expect(posts).toEqual([]);
 		await confirm.getByRole('button', { name: 'Make public' }).click();
 		await vi.waitFor(() =>
-			expect(sent()).toEqual([
+			expect(posts).toEqual([
 				{
 					action: '/acme?/update',
 					project: 'bert',
@@ -92,6 +106,7 @@ describe('a project’s visibility', () => {
 
 	it('is set by the member who created the project, who can’t edit anything else', async () => {
 		viewing('member', 7);
+		const posts = posted();
 		render(ProjectDialog, { open: true, entity: 'acme', project: project('bert', 'private') });
 		await expect.element(screen.getByLabelText('Name')).toBeDisabled();
 		await expect.element(screen.getByLabelText(/Description/)).toBeDisabled();
@@ -105,7 +120,7 @@ describe('a project’s visibility', () => {
 		await screen.getByRole('button', { name: 'Save' }).click();
 		await screen.getByRole('alertdialog').getByRole('button', { name: 'Make public' }).click();
 		await vi.waitFor(() =>
-			expect(sent()).toEqual([
+			expect(posts).toEqual([
 				{
 					action: '/acme?/update',
 					project: 'bert',

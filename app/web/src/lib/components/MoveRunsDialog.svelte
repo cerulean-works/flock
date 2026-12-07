@@ -1,12 +1,11 @@
 <script lang="ts">
-	import { Button, Dialog, Input, Label, Select } from '@cerulean-works/ui';
+	import { Button, Dialog, FormError, Input, Label, Select } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import type { ResolvedPathname } from '$app/types';
-	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { Mutation, refusal } from '#lib/data/mutation.svelte.ts';
 	import { LIVE_STATES, type ProjectInfo } from '#lib/types.ts';
 	import { formText, projectNameError } from '#lib/utils.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
-	import FormError from './FormError.svelte';
 
 	interface Props {
 		/** Where to go once the runs are moved to project `to`, rather than reload this page. */
@@ -153,7 +152,7 @@
 					Runs can move once they finish.
 				</p>
 			{/if}
-			<FormError error={mutation.error ?? listError} ids={mutation.ids} label={nameOf} />
+			<FormError error={refusal(mutation.error ?? listError, mutation.ids, nameOf)} />
 			<Dialog.Footer>
 				<Dialog.Close>
 					{#snippet child({ props })}

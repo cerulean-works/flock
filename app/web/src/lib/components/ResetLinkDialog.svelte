@@ -1,10 +1,8 @@
 <script lang="ts">
-	import { Button, Dialog } from '@cerulean-works/ui';
+	import { Button, CopyBlock, Dialog, FormError } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { dateTime } from '#lib/utils.ts';
-	import CopyBlock from './CopyBlock.svelte';
-	import FormError from './FormError.svelte';
 
 	interface Props {
 		open: boolean;
@@ -44,7 +42,7 @@
 			</Dialog.Description>
 		</Dialog.Header>
 		{#if link}
-			<CopyBlock code={link.url} />
+			<CopyBlock text={link.url} />
 			<Dialog.Footer>
 				<Dialog.Close>
 					{#snippet child({ props })}

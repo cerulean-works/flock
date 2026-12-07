@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { Button, Icon, Label, Popover, Select, Switch, hint } from '@cerulean-works/ui';
-	import InfoHint from '#lib/components/InfoHint.svelte';
+	import { Button, Label, Popover, Select, Switch, hint } from '@cerulean-works/ui';
 	import { ROWS_MAX } from '#lib/workspace/layout.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import { NO_SMOOTHING, smooths } from '#lib/chart/series.ts';
@@ -17,13 +16,13 @@
 <!-- X axis, smoothing, outliers and rows of panels for every line plot of the workspace. -->
 {#snippet body()}
 	<div class="grid gap-2">
-		<div class="flex items-center gap-1.5">
-			<Label>X axis</Label>
-			<InfoHint label="About the x axis">
-				For panels without their own. Step plots each metric against its step metric, when its run
-				defined one. System metrics stay on time.
-			</InfoHint>
-		</div>
+		<Label
+			class="w-fit"
+			{@attach hint(
+				'For panels without their own. Step plots each metric against its step metric, when ' +
+					'its run defined one. System metrics stay on time.'
+			)}>X axis</Label
+		>
 		<XAxisPicker value={ws.xAxis} onchange={(v) => (ws.xAxis = v ?? '_step')} />
 	</div>
 	<SmoothingPicker
@@ -47,12 +46,9 @@
 		<Switch id="ignore-outliers" bind:checked={ws.ignoreOutliers} />
 	</div>
 	<div class="flex items-center justify-between gap-4">
-		<div class="flex items-center gap-1.5">
-			<Label>Default rows per section</Label>
-			<InfoHint label="About rows per section">
-				Drag a section’s bottom edge to show more or fewer rows of it.
-			</InfoHint>
-		</div>
+		<Label {@attach hint('Drag a section’s bottom edge to show more or fewer rows of it.')}>
+			Default rows per section
+		</Label>
 		<Select.Root
 			type="single"
 			value={String(ws.defaultRows)}

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page as screen, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import '../../../routes/layout.css';
+import '../../routes/layout.css';
 import { goto, resetApp } from '#lib/testing/app.svelte.ts';
-import CommandPalette from './CommandPalette.svelte';
+import PaletteHarness from '#lib/testing/PaletteHarness.svelte';
 
 vi.mock('$app/navigation', () => import('#lib/testing/app.svelte.ts'));
 vi.mock('$app/state', () => import('#lib/testing/app.svelte.ts'));
@@ -55,9 +55,12 @@ beforeEach(async () => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe('the command menu', () => {
+/** The chip of a level opened in the palette. */
+const chip = (name: string) => screen.getByRole('list', { name: 'Levels' }).getByText(name);
+
+describe("the palette with the app's rows", () => {
 	it('shows a place opened before at once, while Flock is read again', async () => {
-		render(CommandPalette, { open: true });
+		render(PaletteHarness, { org: 'acme' });
 		await userEvent.keyboard('bert');
 		await userEvent.keyboard('{Tab}');
 		await expect.element(screen.getByRole('option', { name: /lr-sweep-2/ })).toBeVisible();
@@ -73,7 +76,7 @@ describe('the command menu', () => {
 	});
 
 	it('opens a project in place with Tab, goes back up with Backspace, and goes with Enter', async () => {
-		render(CommandPalette, { open: true });
+		render(PaletteHarness, { org: 'acme' });
 		const field = screen.getByRole('combobox', { name: 'Search or jump to' });
 		await expect.element(field).toHaveFocus();
 
@@ -84,13 +87,13 @@ describe('the command menu', () => {
 		await userEvent.keyboard('{Tab}');
 
 		// Inside: a chip for the project, its groups, then its runs.
-		await expect.element(screen.getByText('bert ›')).toBeVisible();
+		await expect.element(chip('bert')).toBeVisible();
 		await expect.element(screen.getByRole('option', { name: /Seeds/ })).toBeVisible();
 		await expect.element(screen.getByRole('option', { name: /lr-sweep-2/ })).toBeVisible();
 		await expect.element(screen.getByText('Back')).toBeVisible();
 
 		await userEvent.keyboard('{Backspace}');
-		await expect.element(screen.getByText('bert ›')).not.toBeInTheDocument();
+		await expect.element(chip('bert')).not.toBeInTheDocument();
 		await expect.element(screen.getByRole('option', { name: /^bert/ })).toBeVisible();
 
 		await userEvent.keyboard('{Tab}');
@@ -100,7 +103,7 @@ describe('the command menu', () => {
 	});
 
 	it('opens a run in place with Tab, listing its pages', async () => {
-		render(CommandPalette, { open: true });
+		render(PaletteHarness, { org: 'acme' });
 		await expect.element(screen.getByRole('combobox', { name: 'Search or jump to' })).toHaveFocus();
 		await userEvent.keyboard('bert');
 		await expect.element(screen.getByRole('option', { name: /bert/ })).toBeVisible();
@@ -114,7 +117,7 @@ describe('the command menu', () => {
 			.not.toBeInTheDocument();
 		await userEvent.keyboard('{Tab}');
 
-		await expect.element(screen.getByText('lr-sweep-2 ›')).toBeVisible();
+		await expect.element(chip('lr-sweep-2')).toBeVisible();
 		await expect.element(screen.getByRole('option', { name: /Charts/ })).toBeVisible();
 		await expect.element(screen.getByRole('option', { name: /Logs/ })).toBeVisible();
 		await expect.element(screen.getByRole('option', { name: /Files/ })).toBeVisible();

@@ -24,6 +24,23 @@ interface Options<T> {
 	toastErrors?: boolean;
 }
 
+/** How many of the runs in the way a refusal names before it counts the rest. */
+const NAMED = 5;
+
+/**
+ * A refusal with the runs Flock named as being in the way, shown by `label`: the one line a
+ * form's FormError shows.
+ */
+export function refusal(
+	error: string | null,
+	ids: readonly string[],
+	label: (id: string) => string = (id) => id
+): string | null {
+	if (!error || !ids.length) return error;
+	const more = ids.length > NAMED ? ` and ${ids.length - NAMED} more` : '';
+	return `${error}: ${ids.slice(0, NAMED).map(label).join(', ')}${more}`;
+}
+
 /**
  * One form action, submitted with `use:enhance={mutation.enhance}`.
  *

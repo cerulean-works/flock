@@ -1,13 +1,16 @@
 <script lang="ts">
-	import { Icon, hint } from '@cerulean-works/ui';
+	import {
+		Avatar,
+		Chip,
+		CopyButton,
+		Icon,
+		Properties,
+		Property,
+		StateMark,
+		hint
+	} from '@cerulean-works/ui';
 	import { tick } from 'svelte';
-	import Avatar from '#lib/components/Avatar.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
-	import CopyButton from '#lib/components/CopyButton.svelte';
-	import Properties from '#lib/components/Properties.svelte';
-	import Property from '#lib/components/Property.svelte';
-	import StateBadge from '#lib/components/StateBadge.svelte';
-	import TagChip from '#lib/components/TagChip.svelte';
 	import { flatten } from '#lib/data/run.ts';
 	import type { RunDetail, RunModels } from '#lib/types.ts';
 	import RunModelsList from './RunModels.svelte';
@@ -49,6 +52,9 @@
 		run.gpu_type !== run.gpu_detected.type || run.gpu_count !== run.gpu_detected.count
 	);
 
+	/** A group that is a folding list, not Property rows: set apart by Properties' own rule. */
+	const GROUP = 'mt-2 border-t border-divider pt-2';
+
 	// Each list's search: an icon on its row that opens a field in the title's place.
 	const queries = $state<Record<string, string | null>>({ Config: null, Summary: null });
 	const match = (rows: [string, unknown][], q: string | null) => {
@@ -78,7 +84,8 @@
 	<CopyButton
 		{text}
 		{label}
-		class="-my-1 size-6 flex-none opacity-0 group-hover/prop:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 [&_svg]:size-3.5"
+		size="icon-xs"
+		class="-my-1 flex-none opacity-0 group-hover/prop:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
 	/>
 {/snippet}
 
@@ -86,7 +93,7 @@
 	{@const q = queries[title]}
 	{@const rows = match(all, q)}
 	{#if all.length}
-		<Properties label={title}>
+		<section class={GROUP} aria-label={title}>
 			<details class="group/list" open>
 				<summary
 					class="-mx-2 flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md px-2 text-body select-none hover:bg-muted/60 [&::-webkit-details-marker]:hidden"
@@ -163,7 +170,7 @@
 					{/each}
 				</dl>
 			</details>
-		</Properties>
+		</section>
 	{/if}
 {/snippet}
 
@@ -172,7 +179,7 @@
 	<Property label="State">
 		<span class="flex flex-wrap items-baseline gap-x-2">
 			<span class="flex items-baseline gap-1.5">
-				<StateBadge state={runState} />
+				<StateMark state={runState} />
 				{#if run.exitcode != null && run.exitcode !== 0}
 					<span class="text-muted-foreground">· exit {run.exitcode}</span>
 				{/if}
@@ -213,11 +220,7 @@
 		{#if owner}
 			<!-- On the name's baseline, as every row: the avatar centres itself beside it. -->
 			<span class="flex min-w-0 items-baseline gap-2">
-				<Avatar
-					name={owner.name}
-					src={owner.avatar_url}
-					class="size-4 flex-none self-center text-micro"
-				/>
+				<Avatar name={owner.name} src={owner.avatar_url} size="xs" decorative class="self-center" />
 				<span class="truncate">{owner.name}</span>
 			</span>
 		{:else}
@@ -245,7 +248,7 @@
 		<Property label={run.tags.length === 1 ? 'Tag' : 'Tags'}>
 			<ul class="flex flex-wrap gap-1" aria-label="Tags">
 				{#each run.tags as tag (tag)}
-					<TagChip as="li" {tag} />
+					<li class="flex min-w-0"><Chip label={tag} dot /></li>
 				{/each}
 			</ul>
 		</Property>
@@ -269,15 +272,15 @@
 </Properties>
 
 {#if models?.made.length}
-	<Properties label="Checkpoints">
+	<section class={GROUP} aria-label="Checkpoints">
 		<RunModelsList title="Checkpoints" versions={models.made} />
-	</Properties>
+	</section>
 {/if}
 <!-- An API from before 025 answers no `scored`. -->
 {#if models?.scored?.length}
-	<Properties label="Models scored">
+	<section class={GROUP} aria-label="Models scored">
 		<RunModelsList title="Models scored" versions={models.scored} />
-	</Properties>
+	</section>
 {/if}
 
 {@render list('Config', config)}

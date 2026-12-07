@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, hint, toast } from '@cerulean-works/ui';
+	import { Button, EmptyState, hint, toast } from '@cerulean-works/ui';
 	import { accountHref } from '#lib/settings.ts';
 	import OriginMark from './OriginMark.svelte';
 	import type { Scope } from '#lib/scope.ts';
@@ -23,8 +23,7 @@
 	import type { Selection } from '#lib/selection.svelte.ts';
 	import type { DatasetFolder, DeleteResult, MoveResult, Presigned } from '#lib/types.ts';
 	import { bytes, count, dateTime, relativeTime } from '#lib/utils.ts';
-	import CopyBlock from '../CopyBlock.svelte';
-	import EmptyState from '../EmptyState.svelte';
+	import CodeSample from '../CodeSample.svelte';
 	import DataTable, { type Column, ROW_LINK } from '../DataTable.svelte';
 	import RowMenuItems from '../RowMenuItems.svelte';
 	import DeleteDatasetsDialog from './DeleteDatasetsDialog.svelte';
@@ -206,22 +205,15 @@
 
 {#if empty && !path}
 	<EmptyState
-		variant="onboarding"
 		title={scope.project === null ? 'No datasets yet' : `No datasets in ${scope.project} yet`}
+		description={scope.project === null
+			? `Write a Lance dataset into ${DATASETS_BUCKET} and it shows up here.`
+			: 'Write a Lance dataset where location says.'}
 	>
-		{#snippet lead()}
-			{#if scope.project === null}
-				Write a Lance dataset into <span class="font-mono text-[0.9em]">{DATASETS_BUCKET}</span> and it
-				shows up here.
-			{:else}
-				Write a Lance dataset where <code class="font-mono text-[0.9em]">location</code> says.
-			{/if}
-		{/snippet}
-		<CopyBlock lang="python" code={datasetSnippet(scope)} />
+		<CodeSample lang="python" code={datasetSnippet(scope)} />
 		{#snippet actions()}
-			<span>
-				Tools that can’t run <code class="font-mono text-[0.9em]">flock</code> can use a long-lived
-				key from your
+			<span class="text-body text-balance text-muted-foreground">
+				Tools that can’t run <code class="font-mono">flock</code> can use a long-lived key from your
 				<a
 					class="text-link underline-offset-3 hover:underline"
 					href={accountHref('keys', { keys: 's3' })}>account page</a

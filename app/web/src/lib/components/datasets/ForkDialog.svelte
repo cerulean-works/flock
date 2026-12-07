@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Dialog, Input, Label, toast } from '@cerulean-works/ui';
+	import { Button, Dialog, FormError, Input, Label, toast } from '@cerulean-works/ui';
 	import { goto } from '$app/navigation';
 	import {
 		datasetCall,
@@ -12,7 +12,6 @@
 	} from '#lib/datasets.ts';
 	import { forkPath } from '#lib/forks.ts';
 	import type { Scope } from '#lib/scope.ts';
-	import FormError from '../FormError.svelte';
 	import ScopePicker from '../ScopePicker.svelte';
 	import DatasetPicker from './DatasetPicker.svelte';
 	import VersionSelect from './VersionSelect.svelte';

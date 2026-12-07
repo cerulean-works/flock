@@ -1,13 +1,8 @@
 <script lang="ts">
-	import { Button, hint } from '@cerulean-works/ui';
-	import ActivityIcon from '@lucide/svelte/icons/activity';
-	import CalendarIcon from '@lucide/svelte/icons/calendar';
-	import ClockIcon from '@lucide/svelte/icons/clock';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import { Button, Chip, hint } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { deletedProjectName, deletedTotals, monthSpan } from '#lib/budget.ts';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { DeletedProject } from '#lib/types.ts';
@@ -45,24 +40,23 @@
 						{deletedProjectName(p)}
 					</p>
 					<MetaRow class="mt-0.5">
-						<MetaItem icon={CalendarIcon}>{monthSpan(p.months)}</MetaItem>
-						<MetaItem icon={ClockIcon}>{hours(p.gpu_hours)} GPU hours</MetaItem>
-						<MetaItem icon={ActivityIcon}>{count(p.runs, 'run')}</MetaItem>
+						<MetaItem icon="calendar">{monthSpan(p.months)}</MetaItem>
+						<MetaItem icon="clock">{hours(p.gpu_hours)} GPU hours</MetaItem>
+						<MetaItem icon="activity">{count(p.runs, 'run')}</MetaItem>
 						{#if p.deleted_at}
-							<MetaItem icon={Trash2Icon}>
+							<MetaItem icon="trash">
 								Deleted {dateTime(p.deleted_at)}
 							</MetaItem>
 						{/if}
 					</MetaRow>
 				</div>
 				{#if p.excluded}
-					<Badge
-						variant="secondary"
-						class="text-muted-foreground"
+					<span
+						class="inline-flex"
 						{@attach hint(p.excluded_by ? `Left out by ${p.excluded_by.name}` : undefined)}
 					>
-						Left out
-					</Badge>
+						<Chip label="Left out" />
+					</span>
 				{/if}
 				<span class="w-28 text-right tabular-nums">{fmt(p.cost)}</span>
 				<form method="POST" action="?/exclude" use:enhance={changing.enhance}>

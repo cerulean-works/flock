@@ -1,8 +1,6 @@
 <script lang="ts">
-	import { Button } from '@cerulean-works/ui';
+	import { Avatar, Button, FormError } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
-	import Avatar from '#lib/components/Avatar.svelte';
-	import FormError from '#lib/components/FormError.svelte';
 	import OrgMark from '#lib/components/shell/OrgMark.svelte';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { AVATAR_TYPES, avatarFileError } from '#lib/utils.ts';
@@ -35,7 +33,7 @@
 
 <div class="flex items-center gap-4">
 	{#if kind === 'user'}
-		<Avatar {name} {src} class="size-16 text-title" />
+		<Avatar {name} {src} size="md" decorative class="size-16 text-title" />
 	{:else}
 		<OrgMark {name} {src} class="size-16 text-display" />
 	{/if}

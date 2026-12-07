@@ -1,11 +1,9 @@
 <script lang="ts">
+	import { Chip, Properties, Property } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
 	import { refHref } from '#lib/datasets.ts';
 	import type { DatasetInfo } from '#lib/types.ts';
 	import { bytes, dateTime } from '#lib/utils.ts';
-	import Properties from '../Properties.svelte';
-	import Property from '../Property.svelte';
-	import TagChip from '../TagChip.svelte';
 
 	interface Props {
 		scope: Scope;
@@ -54,7 +52,7 @@
 		<Property label={tags.length === 1 ? 'Tag' : 'Tags'}>
 			<ul class="flex flex-wrap gap-1" aria-label="Tags">
 				{#each tags as tag (tag)}
-					<TagChip as="li" {tag} />
+					<li class="flex min-w-0"><Chip label={tag} dot /></li>
 				{/each}
 			</ul>
 		</Property>

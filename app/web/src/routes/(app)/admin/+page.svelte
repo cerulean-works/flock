@@ -1,18 +1,13 @@
 <script lang="ts">
-	import { Button, Dialog, Icon, hint } from '@cerulean-works/ui';
-	import LogInIcon from '@lucide/svelte/icons/log-in';
-	import MailIcon from '@lucide/svelte/icons/mail';
+	import { Avatar, Button, Chip, Dialog, FormError, hint } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
-	import Avatar from '#lib/components/Avatar.svelte';
 	import OrgMark from '#lib/components/shell/OrgMark.svelte';
-	import FormError from '#lib/components/FormError.svelte';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
 	import OrgIdentityFields from '#lib/components/OrgIdentityFields.svelte';
 	import UserMenu from '#lib/components/UserMenu.svelte';
 	import WandbImportFields from '#lib/components/WandbImportFields.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { dateTime, formText, orgDisplayNameError, orgIdError, relativeTime } from '#lib/utils.ts';
 	import { wandbImport } from '#lib/wandb.ts';
@@ -137,19 +132,19 @@
 				{#each data.users as user (user.id)}
 					<li class={[USER_GRID, 'min-h-14 border-b border-divider py-2']}>
 						<div class="flex min-w-0 items-center gap-3">
-							<Avatar name={user.name} src={user.avatar_url} />
+							<Avatar name={user.name} src={user.avatar_url} size="md" decorative />
 							<div class="min-w-0 flex-1">
 								<p class="flex items-center gap-2">
 									<span class="truncate font-medium">{user.name}</span>
 									{#if user.id === me}<span class="text-body text-muted-foreground">(you)</span
 										>{/if}
 									{#if user.is_superadmin}
-										<Badge variant="secondary" class="text-foreground">Super admin</Badge>
+										<Chip label="Super admin" />
 									{/if}
 								</p>
 								<MetaRow class="mt-0.5">
-									<MetaItem icon={MailIcon}>{user.email}</MetaItem>
-									{#if user.google}<MetaItem icon={LogInIcon}>Google sign-in</MetaItem>{/if}
+									<MetaItem icon="mail">{user.email}</MetaItem>
+									{#if user.google}<MetaItem icon="log-in">Google sign-in</MetaItem>{/if}
 								</MetaRow>
 							</div>
 						</div>

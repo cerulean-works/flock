@@ -84,7 +84,5 @@ export const accountHref = (section: AccountSection, search?: Record<string, str
 export const adminHref = (section: AdminSection) =>
 	`${resolve('/(app)/admin')}#${section}` as ResolvedPathname;
 
-/** A section's heading on a settings page (G2): one size for every section. */
-export const SETTINGS_HEADING = 'text-large leading-6 font-medium';
 /** A part of a section (Invite people, Budget warnings): quieter, under its section's heading. */
 export const SETTINGS_SUBHEADING = 'text-body leading-5 font-medium';

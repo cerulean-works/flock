@@ -1,12 +1,10 @@
 <script lang="ts">
-	import { Button } from '@cerulean-works/ui';
+	import { Button, EmptyState, PageHeader } from '@cerulean-works/ui';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import EmptyState from '#lib/components/EmptyState.svelte';
-	import Page from '#lib/components/Page.svelte';
-	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { TABS, missingHeading, missingTrail } from '#lib/not-found.ts';
 	import { headerTrail } from '#lib/storage.ts';
+	import { trailTo } from '#lib/trail.ts';
 
 	// A 404 says what kind of thing isn't there, one way ("No folder at this address").
 	const message = $derived.by(() => {
@@ -40,55 +38,46 @@
 </svelte:head>
 
 <!-- A page that failed, inside the shell so the way on stays at hand (E4). -->
-<Page width="full">
+<div class="flex min-h-0 flex-1 flex-col">
 	{#if page.error?.noS3}
-		<EmptyState variant="onboarding" title="Storage isn’t set up on this server">
-			{#snippet lead()}
-				Datasets, Models and Storage keep their files in S3. Point Flock at a bucket store with
-				<code class="font-mono text-body">FLOCK_S3_UPSTREAM_ENDPOINT</code> to use them.
-			{/snippet}
-		</EmptyState>
+		<EmptyState
+			tone="error"
+			title="Storage isn’t set up on this server"
+			description="Datasets, Models and Storage keep their files in S3. Point Flock at a bucket store with FLOCK_S3_UPSTREAM_ENDPOINT to use them."
+		/>
 	{:else}
 		<PageHeader
 			title={header.title}
-			trail={header.trail}
-			org={withOrg}
-			project={realProject && realProject !== header.title ? realProject : null}
+			breadcrumbs={trailTo(header.title, {
+				steps: header.trail,
+				org: withOrg,
+				project: realProject && realProject !== header.title ? realProject : null
+			})}
 		/>
-		<div class="px-5 pt-[12vh] pb-16">
-			<div class="mx-auto w-full max-w-[36rem] text-center">
-				<!-- The header's title is the page's heading. -->
-				<h2 class="text-title leading-[1.2] font-medium tracking-[-0.01em] text-balance">
-					{message}
-				</h2>
-				<p class="mt-2 text-body text-muted-foreground">
-					{#if page.status === 502}
-						Start Flock with <code class="font-mono text-body">docker compose up -d --build</code>
-						in <code class="font-mono text-body">app</code>, or set
-						<code class="font-mono text-body">FLOCK_API_URL</code>.
-					{:else if page.status === 404}
-						It may have moved, or it isn’t yours to see.
-					{:else}
-						Error {page.status}.
+		<!-- The header's title is the page's heading. -->
+		<EmptyState
+			tone={page.status === 404 || page.status === 401 ? 'muted' : 'error'}
+			class="pt-[12vh]"
+			title={message}
+			description={page.status === 502
+				? 'Start Flock with docker compose up -d --build in app, or set FLOCK_API_URL.'
+				: page.status === 404
+					? 'It may have moved, or it isn’t yours to see.'
+					: `Error ${page.status}.`}
+		>
+			{#snippet actions()}
+				{#if page.status === 401}
+					<Button size="sm" href="/login?{new URLSearchParams({ next })}" data-sveltekit-reload>
+						Sign in
+					</Button>
+				{:else}
+					{#if parent}
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- this address's parent -->
+						<Button size="sm" href={parent.href}>Open {parent.label}</Button>
 					{/if}
-				</p>
-				<div class="mt-5 flex justify-center gap-2">
-					{#if page.status === 401}
-						<Button
-							variant="outline"
-							size="sm"
-							href="/login?{new URLSearchParams({ next })}"
-							data-sveltekit-reload>Sign in</Button
-						>
-					{:else}
-						{#if parent}
-							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- this address's parent -->
-							<Button variant="outline" size="sm" href={parent.href}>Open {parent.label}</Button>
-						{/if}
-						<Button variant="outline" size="sm" href={resolve('/(app)')}>Go home</Button>
-					{/if}
-				</div>
-			</div>
-		</div>
+					<Button size="sm" href={resolve('/(app)')}>Go home</Button>
+				{/if}
+			{/snippet}
+		</EmptyState>
 	{/if}
-</Page>
+</div>

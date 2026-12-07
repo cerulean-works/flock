@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { AlertDialog, Button, Icon, hint } from '@cerulean-works/ui';
+	import { Button, ConfirmDialog, Icon, hint } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { showPanelCurves, warmPanels } from '#lib/data/page-reads.ts';
@@ -709,24 +709,18 @@
 </div>
 
 <!-- A pinned panel left past unpinned ones. Closing it any other way puts the panel back. -->
-<AlertDialog.Root
-	open={ws.unpinAsk != null}
-	onOpenChange={(open) => {
-		if (!open) ws.answerUnpin(false);
-	}}
->
-	<AlertDialog.Content class="sm:max-w-md">
-		<AlertDialog.Header>
-			<AlertDialog.Title>Unpin this panel?</AlertDialog.Title>
-			<AlertDialog.Description>
-				{#if ws.unpinAsk}
-					Moving {ws.panels[ws.unpinAsk.panel].title} after panels that aren't pinned will unpin it.
-				{/if}
-			</AlertDialog.Description>
-		</AlertDialog.Header>
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel>Keep pinned</AlertDialog.Cancel>
-			<Button variant="primary" onclick={() => ws.answerUnpin(true)}>Unpin</Button>
-		</AlertDialog.Footer>
-	</AlertDialog.Content>
-</AlertDialog.Root>
+<ConfirmDialog
+	bind:open={
+		() => ws.unpinAsk != null,
+		(open) => {
+			if (!open) ws.answerUnpin(false);
+		}
+	}
+	title="Unpin this panel?"
+	description={ws.unpinAsk
+		? `Moving ${ws.panels[ws.unpinAsk.panel].title} after panels that aren't pinned will unpin it.`
+		: undefined}
+	confirmLabel="Unpin"
+	cancelLabel="Keep pinned"
+	onconfirm={() => ws.answerUnpin(true)}
+/>

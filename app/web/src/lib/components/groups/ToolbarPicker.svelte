@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon } from '@cerulean-works/ui';
+	import { DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 
 	/**
 	 * A toolbar setting picked from a list, its choice in the button: `Group by batch_size`.
@@ -27,18 +27,12 @@
 </script>
 
 <DropdownMenu.Root>
-	<DropdownMenu.Trigger {disabled}>
-		{#snippet child({ props })}
-			<Button {...props} variant="quiet" size="bar" class="gap-1.5" {title}>
-				{label}
-				<span
-					class={['max-w-40 truncate font-medium text-foreground', mono && 'font-mono text-small']}
-				>
-					{shown}
-				</span>
-				<Icon name="chevron-down" class="text-muted-foreground" />
-			</Button>
-		{/snippet}
+	<DropdownMenu.Trigger {disabled} variant="quiet" size="bar" class="gap-1.5" {@attach hint(title)}>
+		{label}
+		<span class={['max-w-40 truncate font-medium text-foreground', mono && 'font-mono text-small']}>
+			{shown}
+		</span>
+		<Icon name="chevron-down" class="text-muted-foreground" />
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="start" class="max-h-80 min-w-44 overflow-y-auto">
 		<DropdownMenu.Group>

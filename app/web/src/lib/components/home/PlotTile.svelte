@@ -10,10 +10,9 @@
 	interface Props {
 		pin: Pin;
 		index: number;
-		draw?: boolean;
 	}
 
-	let { pin, index, draw = false }: Props = $props();
+	let { pin, index }: Props = $props();
 
 	/** Seconds each curve shows before the next, while nobody is looking closely. */
 	const DWELL = 6;
@@ -109,7 +108,7 @@
 					in:fade={{ duration: reduced ? 0 : 350, delay: reduced ? 0 : 150 }}
 					out:fade={{ duration: reduced ? 0 : 200 }}
 				>
-					<CurveFace metric={shown.metric} curve={shown.curve} draw={draw || at > 0} />
+					<CurveFace metric={shown.metric} curve={shown.curve} />
 				</div>
 			{/key}
 		</div>

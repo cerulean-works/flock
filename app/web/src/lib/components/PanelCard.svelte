@@ -2,7 +2,6 @@
 	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import type { ResolvedPathname } from '$app/types';
 	import { downloadCsv, downloadPng } from '#lib/chart/export.ts';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { getWorkspace, MAX_PLOT_H, MIN_PLOT_H } from '#lib/workspace/workspace.svelte.ts';
 	import LinePlot from './LinePlot.svelte';
 	import PanelLegend from './PanelLegend.svelte';
@@ -88,20 +87,24 @@
 	}
 </script>
 
-<Card.Root
-	size="sm"
+<div
 	class={[
-		'card relative min-w-0 gap-1.5 pb-2 transition-shadow',
-		dragging && 'shadow-lg ring-1 ring-foreground/15'
+		'card group/card relative flex min-w-0 flex-col gap-1.5 overflow-hidden bg-card pt-3 pb-2',
+		dragging && 'shadow-popover ring-1 ring-foreground/15'
 	]}
+	role="group"
 	aria-label={view.title}
 >
 	<!-- The header is the handle; its buttons keep their clicks. -->
-	<Card.Header
-		class={['min-h-7 items-center', dragging ? 'cursor-grabbing' : 'cursor-grab']}
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<div
+		class={[
+			'grid min-h-7 grid-cols-[1fr_auto] items-center gap-1 px-3',
+			dragging ? 'cursor-grabbing' : 'cursor-grab'
+		]}
 		onpointerdown={ongrab}
 	>
-		<Card.Title class="flex min-w-0 items-center leading-7" {@attach hint(view.title)}>
+		<div class="flex min-w-0 items-center text-body font-medium" {@attach hint(view.title)}>
 			<button
 				class={[
 					'rounded -ml-1.5 grid h-6 w-4 flex-none cursor-[inherit] place-items-center text-faint transition-opacity hover:text-muted-foreground focus-visible:opacity-100',
@@ -126,10 +129,10 @@
 					aria-label="Pinned"
 				/>
 			{/if}
-		</Card.Title>
-		<Card.Action
+		</div>
+		<div
 			class={[
-				'flex cursor-default items-center gap-0.5 self-center transition-opacity duration-150',
+				'flex cursor-default items-center gap-0.5 justify-self-end',
 				'group-focus-within/card:opacity-100 group-hover/card:opacity-100 has-aria-expanded:opacity-100',
 				zoomed ? 'opacity-100' : 'opacity-0'
 			]}
@@ -161,14 +164,14 @@
 				onpng={() => downloadPng(plot?.snapshot() ?? null, view.title)}
 				oncsv={() => downloadCsv(ws, panel)}
 			/>
-		</Card.Action>
-	</Card.Header>
-	<Card.Content class="flex flex-col gap-1.5 pl-1.5">
+		</div>
+	</div>
+	<div class="flex flex-col gap-1.5 pr-3 pl-1.5">
 		<PanelLegend {view} />
 		<div style:height="{height}px">
 			<LinePlot bind:this={plot} {panel} surface="grid" {active} {root} {onpaint} />
 		</div>
-	</Card.Content>
+	</div>
 	<!-- Resizes the section's panels; double-click goes back to the default height. A focusable
 	     separator is ARIA's window splitter: arrow keys resize too. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -190,4 +193,4 @@
 		ondblclick={() => ws.setHeight(section, null)}
 		onkeydown={resizeKey}
 	></div>
-</Card.Root>
+</div>

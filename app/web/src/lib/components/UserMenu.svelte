@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { Button, DropdownMenu, Icon } from '@cerulean-works/ui';
+	import { ConfirmDialog, DropdownMenu, toast } from '@cerulean-works/ui';
 	import ShieldOffIcon from '@lucide/svelte/icons/shield-off';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { postAction } from '#lib/data/post-action.ts';
 	import type { UserInfo } from '#lib/types.ts';
-	import ConfirmDialog from './ConfirmDialog.svelte';
 	import ResetLinkDialog from './ResetLinkDialog.svelte';
 
 	/** A super admin's actions on an account; `self` is the signed-in user's own. */
@@ -24,18 +24,13 @@
 </script>
 
 <DropdownMenu.Root>
-	<DropdownMenu.Trigger>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant="ghost"
-				size="icon-sm"
-				aria-label="{user.name} actions"
-				disabled={promoting.pending}
-				icon="ellipsis"
-			/>
-		{/snippet}
-	</DropdownMenu.Trigger>
+	<DropdownMenu.Trigger
+		variant="ghost"
+		size="icon-sm"
+		icon="ellipsis"
+		aria-label="{user.name} actions"
+		disabled={promoting.pending}
+	/>
 	<DropdownMenu.Content align="end" class="w-56">
 		{#if !user.is_superadmin}
 			<DropdownMenu.Item onSelect={() => promote?.requestSubmit()} icon="shield">
@@ -43,11 +38,11 @@
 			</DropdownMenu.Item>
 		{:else if self}
 			<DropdownMenu.Item onSelect={() => (demotingSelf = true)}>
-				<ShieldOffIcon /> Stop being a super admin…
+				<ShieldOffIcon size={16} strokeWidth={1.75} /> Stop being a super admin…
 			</DropdownMenu.Item>
 		{:else}
 			<DropdownMenu.Item onSelect={() => promote?.requestSubmit()}>
-				<ShieldOffIcon /> Remove super admin
+				<ShieldOffIcon size={16} strokeWidth={1.75} /> Remove super admin
 			</DropdownMenu.Item>
 		{/if}
 		{#if !self}
@@ -75,22 +70,26 @@
 {#if self}
 	<ConfirmDialog
 		bind:open={demotingSelf}
-		action="?/superadmin"
-		fields={{ user: user.id, value: 'false' }}
 		title="Stop being a super admin?"
 		description="You keep your organization roles but lose this page. Only another super admin can undo this."
-		confirm="Stop being a super admin"
-		success="You’re no longer a super admin"
+		confirmLabel="Stop being a super admin"
+		danger
+		onconfirm={async () => {
+			await postAction('?/superadmin', { user: user.id, value: 'false' });
+			toast.success('You’re no longer a super admin');
+		}}
 	/>
 {:else}
 	<ResetLinkDialog bind:open={resetting} {user} action="?/reset" />
 	<ConfirmDialog
 		bind:open={deleting}
-		action="?/deleteUser"
-		fields={{ user: user.id }}
 		title="Delete {user.name}’s account?"
 		description="They can’t sign in and their wandb keys stop working. Their runs stay. There is no undo."
-		confirm="Delete account"
-		success="Deleted {user.name}’s account"
+		confirmLabel="Delete account"
+		danger
+		onconfirm={async () => {
+			await postAction('?/deleteUser', { user: user.id });
+			toast.success(`Deleted ${user.name}’s account`);
+		}}
 	/>
 {/if}

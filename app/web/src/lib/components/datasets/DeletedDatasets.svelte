@@ -1,7 +1,5 @@
 <script lang="ts">
 	import { Button, Icon, hint } from '@cerulean-works/ui';
-	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
 	import { DialogSubject } from '#lib/data/dialog-subject.svelte.ts';
@@ -56,8 +54,8 @@
 									{entry.path}{entry.kind === 'folder' ? '/' : ''}
 								</p>
 								<MetaRow class="mt-0.5 flex-nowrap">
-									<MetaItem icon={HardDriveIcon} title="Size">{bytes(entry.bytes)}</MetaItem>
-									<MetaItem icon={Trash2Icon} title="Deleted">
+									<MetaItem icon="hard-drive" title="Size">{bytes(entry.bytes)}</MetaItem>
+									<MetaItem icon="trash" title="Deleted">
 										{dateTime(entry.deleted_at)}{entry.deleted_by
 											? ` by ${entry.deleted_by.name}`
 											: ''}

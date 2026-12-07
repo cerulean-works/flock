@@ -1,11 +1,18 @@
 <script lang="ts">
-	import { Button, Checkbox, Icon, Tabs, hint, toast } from '@cerulean-works/ui';
+	import {
+		Breadcrumbs,
+		Button,
+		Checkbox,
+		Chip,
+		StateMark,
+		Tabs,
+		hint,
+		toast
+	} from '@cerulean-works/ui';
 	import { onMount, type Snippet } from 'svelte';
 	import { goto, invalidate } from '$app/navigation';
-	import FilterChip from '#lib/components/FilterChip.svelte';
-	import PageHeader from '#lib/components/PageHeader.svelte';
+	import { trailTo } from '#lib/trail.ts';
 	import RunFilters from '#lib/components/RunFilters.svelte';
-	import StateBadge from '#lib/components/StateBadge.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
 	import {
 		GROUPS,
@@ -535,83 +542,87 @@
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col">
-	<PageHeader
-		title={name.trim() || 'New group'}
-		trail={[{ label: 'Groups', href: groupsHref(entity, project) }]}
-		phoneTrail={false}
-	>
-		{#snippet leading()}
-			<span
-				class={['size-3 rounded-[3px]', !group && 'border-[1.5px] border-dashed border-faint']}
-				style:background={group?.color}
-				aria-hidden="true"
-			></span>
-		{/snippet}
-		{#snippet heading()}
-			<!-- The name, edited in place: the trail's last step (D225). -->
-			<label class="flex min-w-0 max-sm:flex-1">
-				<span class="sr-only">Group name</span>
-				<input
-					class="rounded -mx-1 field-sizing-content h-6 max-w-80 min-w-24 truncate px-1 text-body leading-5 font-medium text-foreground shadow-[inset_0_-1px_0_var(--border)] outline-none placeholder:text-faint hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:shadow-none {BUTTON_FOCUS}"
-					aria-label="Group name"
-					value={name}
-					oninput={(e) => (typed = e.currentTarget.value)}
-					placeholder="New group"
-					maxlength={200}
-				/>
-			</label>
-		{/snippet}
-		{#snippet actions()}
-			<!-- What the group would be, by how each run came to be in or out (D223): one muted
-			     line, each count's square the tint of its rows. -->
-			<p
-				class="flex min-w-0 items-center gap-x-3 truncate text-body text-muted-foreground tabular-nums max-md:hidden"
-				role="status"
+	<!-- The library's PageHeader row by hand: its title is text, and here the trail's last step
+	     is the name, edited in place (D225). The trail itself is the library's Breadcrumbs. -->
+	<header class="flex-none">
+		<div class="flex h-11 items-center gap-2 px-5">
+			<Breadcrumbs
+				items={trailTo(name.trim() || 'New group', {
+					steps: [{ label: 'Groups', href: groupsHref(entity, project) }]
+				})}
+				class="flex-initial max-sm:flex-1"
 			>
-				{#each tallies as t (t.label)}
-					<span class="flex flex-none items-center gap-1.5">
-						{#if t.swatch}<span class="size-2 rounded-[2px] {t.swatch}"></span>{/if}
-						{t.label}
-					</span>
-				{/each}
-				{#if newMatches.length}
-					<button
-						type="button"
-						class="flex-none rounded-sm text-link hover:underline {BUTTON_FOCUS}"
-						onclick={addAll}
-					>
-						Add all
-					</button>
+				<span class="flex min-w-0 items-center gap-2 max-sm:flex-1">
+					<span
+						class={['size-3 rounded-[3px]', !group && 'border-[1.5px] border-dashed border-faint']}
+						style:background={group?.color}
+						aria-hidden="true"
+					></span>
+					<label class="flex min-w-0 max-sm:flex-1">
+						<span class="sr-only">Group name</span>
+						<input
+							class="-mx-1 field-sizing-content h-6 max-w-80 min-w-24 truncate rounded-sm px-1 text-body font-medium text-foreground shadow-[inset_0_-1px_0_var(--border)] placeholder:text-faint hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:shadow-none {BUTTON_FOCUS}"
+							aria-label="Group name"
+							value={name}
+							oninput={(e) => (typed = e.currentTarget.value)}
+							placeholder="New group"
+							maxlength={200}
+						/>
+					</label>
+				</span>
+			</Breadcrumbs>
+			<div class="ml-auto flex flex-none items-center gap-1">
+				<!-- What the group would be, by how each run came to be in or out (D223): one muted
+				     line, each count's square the tint of its rows. -->
+				<p
+					class="flex min-w-0 items-center gap-x-3 truncate text-body text-muted-foreground tabular-nums max-md:hidden"
+					role="status"
+				>
+					{#each tallies as t (t.label)}
+						<span class="flex flex-none items-center gap-1.5">
+							{#if t.swatch}<span class="size-2 rounded-[2px] {t.swatch}"></span>{/if}
+							{t.label}
+						</span>
+					{/each}
+					{#if newMatches.length}
+						<button
+							type="button"
+							class="flex-none rounded-sm text-link hover:underline {BUTTON_FOCUS}"
+							onclick={addAll}
+						>
+							Add all
+						</button>
+					{/if}
+				</p>
+				{#if group}
+					<Button
+						variant="quiet"
+						size="icon-bar"
+						class="hover:text-destructive"
+						aria-label="Delete group"
+						{@attach hint('Delete group (its runs stay)')}
+						onclick={() => (confirmDelete = true)}
+						icon="trash"
+					/>
 				{/if}
-			</p>
-			{#if group}
 				<Button
 					variant="quiet"
-					size="icon-bar"
-					class="hover:text-destructive"
-					aria-label="Delete group"
-					{@attach hint('Delete group (its runs stay)')}
-					onclick={() => (confirmDelete = true)}
-					icon="trash"
-				/>
-			{/if}
-			<Button
-				variant="quiet"
-				size="bar"
-				href={group ? groupHref(entity, project, group.id) : groupsHref(entity, project)}
-			>
-				Cancel
-			</Button>
-			<Button
-				variant="primary"
-				size="bar"
-				disabled={saving || !name.trim() || (!group && total === 0)}
-				onclick={save}
-			>
-				{group ? 'Save' : `Create · ${count(total, 'run')}`}
-			</Button>
-		{/snippet}
-		{#snippet toolbar()}
+					size="bar"
+					href={group ? groupHref(entity, project, group.id) : groupsHref(entity, project)}
+				>
+					Cancel
+				</Button>
+				<Button
+					variant="primary"
+					size="bar"
+					disabled={saving || !name.trim() || (!group && total === 0)}
+					onclick={save}
+				>
+					{group ? 'Save' : `Create · ${count(total, 'run')}`}
+				</Button>
+			</div>
+		</div>
+		<div class="flex h-9 items-center gap-1 border-b border-divider px-3">
 			<!-- Tabs at the left and the icons at the right, as on the group's own page. -->
 			{#if tabs}
 				{@render tabs()}
@@ -631,8 +642,8 @@
 				people={peopleMap}
 				onapply={(next) => void setFilters(next)}
 			/>
-		{/snippet}
-	</PageHeader>
+		</div>
+	</header>
 	{#if rawFilter || filters.length}
 		<!-- The group's rule, one chip per condition; the cross drops one. Not a filter on the
 		     list below: All runs lists every run, ticked or not. -->
@@ -655,8 +666,10 @@
 				</span>
 			{/if}
 			{#each filters as f, i (i)}
-				<FilterChip
-					parts={chipParts(f, { label: displayKey, kind: kindOf, people: peopleMap })}
+				{@const parts = chipParts(f, { label: displayKey, kind: kindOf, people: peopleMap })}
+				<Chip
+					label={[parts.label, parts.op, parts.value].filter(Boolean).join(' ')}
+					class="max-w-80"
 					onremove={() => void setFilters(filters.filter((_, j) => j !== i))}
 				/>
 			{/each}
@@ -747,7 +760,7 @@
 							{#each columns as c (c.key)}
 								<div class={[CELL, c.num && 'justify-end']} style:flex="1 0 {c.w}px">
 									{#if c.key === 'state'}
-										<StateBadge state={r.state} />
+										<StateMark state={r.state} />
 									{:else}
 										{@const text = c.key === 'group' ? formatValue(r.group) : cellText(r, c.key)}
 										<span class={['truncate', text === '–' && 'text-faint']} title={text}

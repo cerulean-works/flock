@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { Button, Dialog, Icon, Input, Label, Select, Switch, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
-	import InfoHint from '#lib/components/InfoHint.svelte';
 	import Slider from '#lib/components/Slider.svelte';
 	import { SYSTEM_X_AXES, axisChoiceLabel, resolveAxis, type AxisKind } from '#lib/chart/axes.ts';
 	import { CUSTOM_SECTION, LINE_WIDTH_MAX, LINE_WIDTH_MIN } from '#lib/workspace/layout.ts';
@@ -286,14 +285,15 @@
 									Data
 								</h3>
 								<div class="grid gap-2">
-									<div class="flex items-center gap-1.5">
-										<Label for="panel-add-metric">Metrics</Label>
-										<InfoHint label="About metrics">
-											Plot several metrics on one chart. Only {def.stream === 'system'
-												? 'system metrics'
-												: 'logged metrics'} share this x axis.
-										</InfoHint>
-									</div>
+									<Label
+										for="panel-add-metric"
+										class="w-fit"
+										{@attach hint(
+											`Plot several metrics on one chart. Only ${
+												def.stream === 'system' ? 'system metrics' : 'logged metrics'
+											} share this x axis.`
+										)}>Metrics</Label
+									>
 									<ul class="flex flex-wrap gap-1.5" aria-label="Metrics plotted">
 										{#each draft.metrics as key, k (key)}
 											<li
@@ -334,14 +334,14 @@
 									{/if}
 								</div>
 								<div class="grid gap-2">
-									<div class="flex items-center gap-1.5">
-										<Label>X axis</Label>
-										{#if def.stream === 'system'}
-											<InfoHint label="About the x axis">
-												System metrics are sampled on a timer, so they plot against time.
-											</InfoHint>
-										{/if}
-									</div>
+									<Label
+										class="w-fit"
+										{@attach hint(
+											def.stream === 'system'
+												? 'System metrics are sampled on a timer, so they plot against time.'
+												: undefined
+										)}>X axis</Label
+									>
 									<XAxisPicker
 										value={draft.xAxis}
 										stream={def.stream}

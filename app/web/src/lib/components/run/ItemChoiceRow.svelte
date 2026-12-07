@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { Icon, hint } from '@cerulean-works/ui';
-	import InfoHint from '#lib/components/InfoHint.svelte';
 	import type { EvalItem, ItemTokens, TokenHeat } from '#lib/types.ts';
 
 	/**
@@ -103,8 +102,13 @@
 					>{said}</span
 				>
 				{#if choice === 0 && notes[side]}
-					<span class="flex text-muted-foreground">
-						<InfoHint label="Why {sides[side]} has no tokens">{notes[side]}</InfoHint>
+					<span
+						class="flex text-faint"
+						role="img"
+						aria-label={notes[side]}
+						{@attach hint(notes[side])}
+					>
+						<Icon name="info" size="sm" />
 					</span>
 				{/if}
 			</span>

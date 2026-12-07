@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { Tabs } from '@cerulean-works/ui';
+	import { PageHeader, Tabs } from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
-	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { evalsCompareHref, evalsHref } from '#lib/leaderboard.ts';
 
 	/**
@@ -28,8 +27,7 @@
 
 <PageHeader
 	title={title ?? 'Evals'}
-	org={false}
-	trail={title ? [{ label: 'Evals', href: evalsHref(org) }] : []}
+	breadcrumbs={title ? [{ label: 'Evals', href: evalsHref(org) }] : []}
 >
 	{#snippet toolbar()}
 		<div class="flex min-w-0 flex-1 items-center gap-1">

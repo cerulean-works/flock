@@ -102,7 +102,7 @@
 	<!-- The row's place, kept while the suites are computed, so the list doesn't jump. -->
 	<div class="flex gap-3 overflow-hidden p-1" aria-hidden="true">
 		{#each Array.from({ length: 8 }, (_, i) => i) as i (i)}
-			<div class="size-28 flex-none animate-pulse rounded-md bg-muted/40"></div>
+			<div class="size-28 flex-none rounded-md bg-muted/40"></div>
 		{/each}
 	</div>
 {/if}

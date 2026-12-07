@@ -37,9 +37,8 @@
 </script>
 
 {#if rows.length > 1}
-	<DropdownMenu.GroupHeading class="text-small font-normal text-muted-foreground">
-		{rows.length} selected
-	</DropdownMenu.GroupHeading>
+	<!-- Plain text, not a group's heading: the items after it are not in a group. -->
+	<div class="px-2 py-1.5 text-small text-muted-foreground">{rows.length} selected</div>
 {/if}
 {#each actions as a (a.key)}
 	{#if a.destructive}<DropdownMenu.Separator />{/if}

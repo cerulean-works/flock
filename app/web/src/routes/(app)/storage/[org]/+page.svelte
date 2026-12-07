@@ -114,21 +114,11 @@
 
 {#snippet menu(bucket: Bucket)}
 	{#if bucket.managed === 'datasets'}
-		<DropdownMenu.Item>
-			{#snippet child({ props })}
-				<a {...props} href={datasetsHref(params.org)}>
-					<Icon name="database" /> Open in Datasets
-				</a>
-			{/snippet}
-		</DropdownMenu.Item>
+		<DropdownMenu.Item href={datasetsHref(params.org)} icon="database"
+			>Open in Datasets</DropdownMenu.Item
+		>
 	{:else if bucket.managed === 'models'}
-		<DropdownMenu.Item>
-			{#snippet child({ props })}
-				<a {...props} href={modelsHref(params.org)}>
-					<Icon name="box" /> Open in Models
-				</a>
-			{/snippet}
-		</DropdownMenu.Item>
+		<DropdownMenu.Item href={modelsHref(params.org)} icon="box">Open in Models</DropdownMenu.Item>
 	{/if}
 	<DropdownMenu.Item onSelect={() => (history = bucket.name)} icon="rotate-ccw-clock">
 		History

@@ -1,9 +1,6 @@
 <script lang="ts">
 	import { Button, hint } from '@cerulean-works/ui';
-	import BoxIcon from '@lucide/svelte/icons/box';
 	import GitCommitVerticalIcon from '@lucide/svelte/icons/git-commit-vertical';
-	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
 	import { DialogSubject } from '#lib/data/dialog-subject.svelte.ts';
@@ -52,11 +49,17 @@
 							{label(entry)}
 						</p>
 						<MetaRow class="mt-0.5 flex-nowrap gap-x-3">
-							<MetaItem icon={entry.kind === 'model' ? BoxIcon : GitCommitVerticalIcon}>
-								{what(entry)}
-							</MetaItem>
-							<MetaItem icon={HardDriveIcon} title="Size">{bytes(entry.bytes)}</MetaItem>
-							<MetaItem icon={Trash2Icon} title="Deleted">
+							{#if entry.kind === 'model'}
+								<MetaItem icon="box">{what(entry)}</MetaItem>
+							{:else}
+								<MetaItem>
+									<!-- Not in the library's icon set. -->
+									{#snippet lead()}<GitCommitVerticalIcon size={14} strokeWidth={1.75} />{/snippet}
+									{what(entry)}
+								</MetaItem>
+							{/if}
+							<MetaItem icon="hard-drive" title="Size">{bytes(entry.bytes)}</MetaItem>
+							<MetaItem icon="trash" title="Deleted">
 								{dateTime(entry.deleted_at)}{entry.deleted_by ? ` by ${entry.deleted_by.name}` : ''}
 							</MetaItem>
 						</MetaRow>

@@ -1,9 +1,6 @@
 <script lang="ts">
-	import { Icon, hint } from '@cerulean-works/ui';
-	import CopyButton from '#lib/components/CopyButton.svelte';
+	import { CopyButton, EmptyState, Icon, hint } from '@cerulean-works/ui';
 	import DataTable, { type Column } from '#lib/components/DataTable.svelte';
-	import EmptyState from '#lib/components/EmptyState.svelte';
-	import InfoHint from '#lib/components/InfoHint.svelte';
 	import EvalItems from '#lib/components/run/EvalItems.svelte';
 	import { ITEMS_SCHEMA, RESULT_SCHEMAS, RUN_KEEPS, formatScore, itemTasks } from '#lib/evals.ts';
 	import { versionHref } from '#lib/models.ts';
@@ -110,7 +107,8 @@
 		<CopyButton
 			text={hash}
 			label="Copy the hash"
-			class="relative z-1 -my-1 size-6 flex-none opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 [&_svg]:size-3.5"
+			size="icon-xs"
+			class="relative z-1 -my-1 flex-none opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
 		/>
 	</span>
 {/snippet}
@@ -173,10 +171,10 @@
 
 <div class="@container absolute inset-0 overflow-y-auto">
 	{#if !RESULT_SCHEMAS.includes(results.schema_version)}
-		<EmptyState>
-			This run’s results file has schema {results.schema_version}; the dashboard reads schemas
-			{RESULT_SCHEMAS.join(', ')}.
-		</EmptyState>
+		<EmptyState
+			title={`This run’s results file has schema ${results.schema_version}`}
+			description={`The dashboard reads schemas ${RESULT_SCHEMAS.join(', ')}.`}
+		/>
 	{:else}
 		<div class="grid grid-cols-[minmax(0,1fr)] pb-16 text-body">
 			<p class="flex flex-wrap items-center gap-x-2 gap-y-1 px-5 pt-5 text-muted-foreground">
@@ -269,13 +267,12 @@
 			<section class="pt-6" aria-labelledby="results-provenance">
 				<h2
 					id="results-provenance"
-					class="mb-2 flex items-center gap-1.5 px-5 text-large font-medium"
+					class="mb-2 w-fit px-5 text-large font-medium"
+					{@attach hint(
+						`Schema ${results.schema_version}, from results.json of ${run.display_name ?? run.id}.`
+					)}
 				>
 					Provenance
-					<InfoHint label="About this results file">
-						Schema {results.schema_version}, from <span class="font-mono">results.json</span> of
-						{run.display_name ?? run.id}.
-					</InfoHint>
 				</h2>
 				<!-- The list tables' rows: to the page's edges, 36px, the label muted, the value in the
 				     shared formats so it reads as the pane's Config does. -->

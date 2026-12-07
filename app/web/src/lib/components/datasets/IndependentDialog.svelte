@@ -1,13 +1,12 @@
 <script lang="ts">
-	import { AlertDialog, Button, toast } from '@cerulean-works/ui';
+	import { AlertDialog, Button, FormError, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
 	import { DatasetError, datasetCall, datasetRef, datasetsApi } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import type { DatasetJob } from '#lib/types.ts';
 	import { bytes } from '#lib/utils.ts';
 	import ConfirmField from '../ConfirmField.svelte';
-	import CopyBlock from '../CopyBlock.svelte';
-	import FormError from '../FormError.svelte';
+	import CodeSample from '../CodeSample.svelte';
 
 	// Making a fork or blend independent (D178): a full copy, and its history goes.
 	interface Props {
@@ -85,7 +84,7 @@
 				</p>
 			{/if}
 			<FormError {error} />
-			{#if command}<CopyBlock code={command} lang="bash" />{/if}
+			{#if command}<CodeSample code={command} lang="bash" />{/if}
 			<AlertDialog.Footer>
 				<AlertDialog.Cancel disabled={pending}>Cancel</AlertDialog.Cancel>
 				<Button variant="primary" type="submit" disabled={typed !== path || pending} {pending}>

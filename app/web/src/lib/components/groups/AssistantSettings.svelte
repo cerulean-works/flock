@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { Input, Label, Select, Switch } from '@cerulean-works/ui';
+	import { FormError, Input, Label, Select, Switch } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { AssistantTier, OrgInfo } from '#lib/types.ts';
-	import FormError from '../FormError.svelte';
 	import SavedTick, { AutoSave } from '../SavedTick.svelte';
 
 	/**

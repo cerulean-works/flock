@@ -1,11 +1,9 @@
 <script lang="ts" generics="T extends string">
-	import { Button, Icon, Tabs, hint } from '@cerulean-works/ui';
+	import { Button, Icon, PageHeader, Tabs, hint, layerOpen, typing } from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';
-	import { layerOpen, typing } from '#lib/keys.svelte.ts';
-	import Page from '#lib/components/Page.svelte';
-	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { pane } from '#lib/components/pane.svelte.ts';
 	import type { Crumb } from '#lib/storage.ts';
+	import { trailTo } from '#lib/trail.ts';
 
 	interface Props {
 		/** The thing's name, the trail's last step. */
@@ -14,8 +12,6 @@
 		trail?: Crumb[];
 		/** Lead the trail with the org (off on Datasets, Models and Storage). */
 		org?: boolean;
-		/** Hover text for the title, which may be cut short: the full path. */
-		titleHint?: string;
 		/** Beside the title: the version picker, muted words. */
 		badges?: Snippet;
 		/** At the right of the title row. */
@@ -45,7 +41,6 @@
 		title,
 		trail = [],
 		org = false,
-		titleHint,
 		badges,
 		actions,
 		tabs,
@@ -124,12 +119,10 @@
 	{/if}
 {/snippet}
 
-<Page width="full">
+<div class="flex min-h-0 flex-1 flex-col">
 	<PageHeader
 		{title}
-		{trail}
-		{org}
-		subtitleTitle={titleHint}
+		breadcrumbs={trailTo(title, { steps: trail, org })}
 		{badges}
 		actions={headerActions}
 		toolbar={tabs ? bar : undefined}
@@ -142,7 +135,7 @@
 				type="button"
 				tabindex="-1"
 				aria-hidden="true"
-				class="group/edge absolute inset-y-0 right-0 z-10 hidden w-[5px] cursor-w-resize outline-none md:block"
+				class="group/edge absolute inset-y-0 right-0 z-10 hidden w-[5px] cursor-w-resize md:block"
 				{@attach hint('Click to open  ]')}
 				onclick={() => (pane.open = true)}
 			>
@@ -184,7 +177,7 @@
 					type="button"
 					tabindex="-1"
 					aria-hidden="true"
-					class="group/edge absolute inset-y-0 -left-[4px] z-10 hidden w-[7px] cursor-e-resize outline-none md:block"
+					class="group/edge absolute inset-y-0 -left-[4px] z-10 hidden w-[7px] cursor-e-resize md:block"
 					{@attach hint('Click to collapse  ]')}
 					onclick={() => (pane.open = false)}
 				>
@@ -193,27 +186,24 @@
 					></span>
 				</button>
 				<!-- On a phone the pane folds into one row above the content, so the content leads. -->
-				<button
-					type="button"
-					class="flex h-9 w-full items-center gap-2 px-5 text-left text-body outline-none focus-visible:bg-muted md:hidden"
+				<Button
+					variant="ghost"
+					class="h-9 w-full justify-start gap-2 rounded-none px-5 md:hidden"
 					aria-expanded={details}
 					aria-controls="detail-properties"
 					onclick={() => (details = !details)}
 				>
 					<span class="flex-none font-medium">Details</span>
 					{#if summary}
-						<span class="flex min-w-0 items-center gap-2 truncate text-muted-foreground"
+						<span class="flex min-w-0 items-center gap-2 truncate font-normal text-muted-foreground"
 							>{@render summary()}</span
 						>
 					{/if}
 					<Icon
 						name="chevron-down"
-						class={[
-							'ml-auto size-4 flex-none text-muted-foreground transition-transform',
-							details && 'rotate-180'
-						]}
+						class={['ml-auto flex-none text-muted-foreground', details && 'rotate-180']}
 					/>
-				</button>
+				</Button>
 				<div
 					id="detail-properties"
 					class={[
@@ -226,4 +216,4 @@
 			</aside>
 		{/if}
 	</div>
-</Page>
+</div>

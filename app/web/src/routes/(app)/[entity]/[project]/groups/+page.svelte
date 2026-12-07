@@ -1,11 +1,9 @@
 <script lang="ts">
-	import { Button, Icon, Label, Switch, toast } from '@cerulean-works/ui';
+	import { Button, EmptyState, Icon, Label, PageHeader, Switch, toast } from '@cerulean-works/ui';
 	import { goto, invalidate, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import EmptyState from '#lib/components/EmptyState.svelte';
+	import { trailTo } from '#lib/trail.ts';
 	import { primaryWidth, textWidth } from '#lib/components/RunsTable.svelte';
-	import Page from '#lib/components/Page.svelte';
-	import PageHeader from '#lib/components/PageHeader.svelte';
 	import AddToGroup from '#lib/components/groups/AddToGroup.svelte';
 	import BestDots, { type BestDot } from '#lib/components/groups/BestDots.svelte';
 	import CompareHistory, { type CompareLine } from '#lib/components/groups/CompareHistory.svelte';
@@ -15,7 +13,6 @@
 	import HeaderMenu from '#lib/components/HeaderMenu.svelte';
 	import LiveDot from '#lib/components/groups/LiveDot.svelte';
 	import { GroupsLive } from '#lib/components/groups/live.svelte.ts';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { runPageUrl } from '#lib/data/cache.ts';
 	import type { ProjectEvent } from '#lib/data/live.ts';
 	import { decodeWorkspace } from '#lib/data/snapshot.ts';
@@ -58,6 +55,10 @@
 	const groups = $derived<Group[]>(data.groups?.groups ?? []);
 	const byId = $derived(new Map(groups.map((g) => [g.id, g])));
 	const order = $derived<BestOrder>(cmp.best_order ?? 'asc');
+
+	// The two chart cards share one frame.
+	const CARD =
+		'flex min-h-[300px] min-w-0 flex-col gap-4 overflow-hidden rounded-lg bg-card px-1 py-4';
 
 	// ------------------------------------------------------------------------------------------
 	// Columns: the value, its change from the best group's, the spread across repeats, the run
@@ -547,8 +548,8 @@
 	</div>
 {/snippet}
 
-<Page width="full">
-	<PageHeader title="Groups">
+<div class="flex min-h-0 flex-1 flex-col">
+	<PageHeader title="Groups" breadcrumbs={trailTo('Groups')}>
 		{#snippet actions()}
 			<LiveDot connection={live.connection} />
 		{/snippet}
@@ -563,11 +564,10 @@
 
 	<main class="relative min-h-0 flex-1">
 		{#if !cmp.best_key}
-			<EmptyState variant="onboarding" title="Pick what best means">
-				{#snippet lead()}
-					Compare ranks each group’s best run by one summary column. This project has none of
-					val/loss, eval/loss or loss, so pick one.
-				{/snippet}
+			<EmptyState
+				title="Pick what best means"
+				description="Compare ranks each group’s best run by one summary column. This project has none of val/loss, eval/loss or loss, so pick one."
+			>
 				{#snippet actions()}
 					<BestByPicker
 						placeholder="Pick a column"
@@ -580,18 +580,15 @@
 				{/snippet}
 			</EmptyState>
 		{:else if noGroups}
-			<EmptyState variant="onboarding" title="No groups yet">
-				{#snippet lead()}
-					Nobody has grouped {project}’s runs into experiments yet. Its runs are all on the Runs
-					page.
-				{/snippet}
-			</EmptyState>
+			<EmptyState
+				title="No groups yet"
+				description={`Nobody has grouped ${project}’s runs into experiments yet. Its runs are all on the Runs page.`}
+			/>
 		{:else if empty}
-			<EmptyState variant="onboarding" title="Nothing to compare yet">
-				{#snippet lead()}
-					No run has {metricLabel(cmp.best_key ?? '')}. Groups and ungrouped runs show up here once
-					runs log it.
-				{/snippet}
+			<EmptyState
+				title="Nothing to compare yet"
+				description={`No run has ${metricLabel(cmp.best_key ?? '')}. Groups and ungrouped runs show up here once runs log it.`}
+			>
 				{#snippet actions()}
 					{#if !readonly}
 						<Button variant="outline" href={newGroupHref(entity, project)} icon="plus">
@@ -792,17 +789,17 @@
 						aria-label="Charts"
 					>
 						{#if !summaryOnly}
-							<Card.Root class="min-h-[300px] min-w-0 flex-[3] rounded-lg px-1">
-								<Card.Header class="gap-0.5">
-									<Card.Title class="text-body">
+							<div class="{CARD} flex-[3]">
+								<div class="grid gap-0.5 px-4">
+									<div class="text-body font-medium">
 										{metricLabel(cmp.best_key)}
 										<span class="font-normal text-muted-foreground">· each group’s best run</span>
-									</Card.Title>
-									<Card.Description class="text-small">
+									</div>
+									<div class="text-small text-muted-foreground">
 										{order === 'asc' ? 'Lower' : 'Higher'} is better
-									</Card.Description>
-								</Card.Header>
-								<Card.Content class="flex min-h-0 flex-1 flex-col">
+									</div>
+								</div>
+								<div class="flex min-h-0 flex-1 flex-col px-4">
 									{#if !lines.length}
 										<div class="grid flex-1 place-items-center text-body text-faint">
 											No group has a best run by {metricLabel(cmp.best_key)} yet
@@ -820,25 +817,20 @@
 											{historyFailed ? 'Couldn’t read the runs’ histories' : 'Reading histories…'}
 										</div>
 									{/if}
-								</Card.Content>
-							</Card.Root>
+								</div>
+							</div>
 						{/if}
-						<Card.Root
-							class={[
-								'min-h-[300px] min-w-0 flex-[2] rounded-lg px-1',
-								!summaryOnly && 'lg:max-w-[46%]'
-							]}
-						>
-							<Card.Header class="gap-0.5">
-								<Card.Title class="text-body">
+						<div class={[CARD, 'flex-[2]', !summaryOnly && 'lg:max-w-[46%]']}>
+							<div class="grid gap-0.5 px-4">
+								<div class="text-body font-medium">
 									{metricLabel(cmp.best_key)}
 									<span class="font-normal text-muted-foreground">· every run, by group</span>
-								</Card.Title>
-								<Card.Description class="text-small">
+								</div>
+								<div class="text-small text-muted-foreground">
 									Faint: each run · solid: the best{spread ? ', ± std across repeats' : ''}
-								</Card.Description>
-							</Card.Header>
-							<Card.Content class="flex min-h-0 flex-1 flex-col">
+								</div>
+							</div>
+							<div class="flex min-h-0 flex-1 flex-col px-4">
 								{#if dots.length}
 									<BestDots
 										{dots}
@@ -852,11 +844,11 @@
 										No group has a value yet
 									</div>
 								{/if}
-							</Card.Content>
-						</Card.Root>
+							</div>
+						</div>
 					</section>
 				{/if}
 			</div>
 		{/if}
 	</main>
-</Page>
+</div>

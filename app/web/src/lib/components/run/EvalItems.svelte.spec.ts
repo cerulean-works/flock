@@ -229,7 +229,9 @@ describe('eval items', () => {
 			document.querySelector('[aria-description="log p -4.00 · rank 3 · entropy 1.50"]')!
 		);
 		await expect.element(venus).toHaveTextContent('Venus');
-		await expect.element(screen.getByRole('button', { name: 'Why B has no tokens' })).toBeVisible();
+		await expect
+			.element(screen.getByRole('img', { name: /has no per-token values for arc_easy/ }))
+			.toBeVisible();
 		// 4 nats of 8: half of the full tint.
 		expect(venus.element().getAttribute('style')).toContain('var(--primary) 30%');
 

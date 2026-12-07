@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Checkbox, Dialog, Input, Label } from '@cerulean-works/ui';
+	import { Button, Checkbox, Dialog, FormError, Input, Label } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
 	import { pathError } from '#lib/datasets.ts';
 	import {
@@ -15,8 +15,7 @@
 	} from '#lib/hf.ts';
 	import type { HFDatasetPreview, HFImport } from '#lib/types.ts';
 	import { bytes } from '#lib/utils.ts';
-	import CopyBlock from '../CopyBlock.svelte';
-	import FormError from '../FormError.svelte';
+	import CodeSample from '../CodeSample.svelte';
 
 	// Asks for a dataset on the Hub, then the configs and splits to import and the folder to
 	// write to (D124, D129).
@@ -247,7 +246,7 @@
 				{/if}
 			{/if}
 			<FormError {error} />
-			{#if shownCommand}<CopyBlock lang="bash" code={shownCommand} />{/if}
+			{#if shownCommand}<CodeSample lang="bash" code={shownCommand} />{/if}
 			<Dialog.Footer>
 				<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
 					Cancel

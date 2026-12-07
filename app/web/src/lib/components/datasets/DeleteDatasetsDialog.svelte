@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { AlertDialog, Button, Icon, toast } from '@cerulean-works/ui';
+	import { AlertDialog, Button, FormError, Icon, toast } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
 	import {
 		DatasetError,
@@ -13,8 +13,7 @@
 	import type { DeleteResult } from '#lib/types.ts';
 	import { count } from '#lib/utils.ts';
 	import ConfirmField from '../ConfirmField.svelte';
-	import CopyBlock from '../CopyBlock.svelte';
-	import FormError from '../FormError.svelte';
+	import CodeSample from '../CodeSample.svelte';
 	import ItemFailures from '../ItemFailures.svelte';
 
 	interface Props {
@@ -129,7 +128,7 @@
 				/>
 			{/if}
 			<FormError {error} />
-			{#if command}<CopyBlock code={command} lang="bash" />{/if}
+			{#if command}<CodeSample code={command} lang="bash" />{/if}
 			<AlertDialog.Footer>
 				{#if failures.length}
 					<Button variant="primary" type="button" onclick={() => (open = false)}>Close</Button>
