@@ -369,8 +369,9 @@
 	     name on their labels' edge. -->
 	<div class="flex h-10 flex-none items-center gap-1 px-2">
 		<span class="flex min-w-0 flex-1">
-			<a href={resolve('/(app)')} class="flex h-7 items-center rounded-md px-1" aria-label="Flock">
+			<a href={resolve('/(app)')} class="flex h-7 items-center gap-2 rounded-md px-1">
 				<LogoMark class="mx-1 size-4" />
+				<span class="text-large font-semibold tracking-[-0.015em]">Flock</span>
 			</a>
 		</span>
 		{#if oncollapse}
