@@ -6,7 +6,7 @@
 	import { tick } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
-	import { SvelteSet } from 'svelte/reactivity';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import MenuSearch from './MenuSearch.svelte';
@@ -42,13 +42,22 @@
 
 	/** The run's own columns by the names the table shows (State, Job type). */
 	function leafName(key: string, name: string) {
-		const col = ws.meta.columns.find((c) => c.key === key);
-		return col ? columnLabel(col) : name;
+		const i = ws.columnIndex.get(key);
+		return i === undefined ? name : columnLabel(ws.meta.columns[i]);
 	}
 
 	let query = $state('');
 	/** Folders the viewer opened; the groups (Run, Config, Summary) start open. */
 	const expanded = new SvelteSet<string>(['info', 'config', 'summary']);
+	/**
+	 * A list draws this many rows, and as many again each time more are asked for: a project may
+	 * log tens of thousands of columns under one folder, and drawing them all stalls the page.
+	 * A search reaches the rest.
+	 */
+	const ROWS = 100;
+	/** The rows drawn of each list that was asked for more, by its folder's id. */
+	const drawn = new SvelteMap<string, number>();
+	const drawnOf = (parent: string) => drawn.get(parent) ?? ROWS;
 
 	const listed = $derived.by(() => {
 		if (!keys) return ws.arrangedColumns.map((i) => ws.meta.columns[i]);
@@ -201,7 +210,9 @@
 			drag.y = pointer.y - offsetY - (top + item.offsetTop);
 			let to = 0;
 			for (const other of list.children as HTMLCollectionOf<HTMLElement>) {
-				if (other !== item && pointer.y > top + other.offsetTop + other.offsetHeight / 2) to++;
+				// Rows only: a long list ends in its "Show more".
+				if (other === item || other.dataset.node == null) continue;
+				if (pointer.y > top + other.offsetTop + other.offsetHeight / 2) to++;
 			}
 			const from = indexIn(parent, id);
 			if (from === to) return;
@@ -234,6 +245,11 @@
 		move(parent, from, from + by);
 		await tick();
 		const at = indexIn(parent, id);
+		// Moved past the rows drawn: draw up to it, so it keeps the focus.
+		if (at >= drawnOf(parent)) {
+			drawn.set(parent, at + 1);
+			await tick();
+		}
 		if (at !== from) status = `${n.name} moved to ${at + 1} of ${list.length}`;
 		scroller?.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"] [data-grip]`)?.focus();
 	}
@@ -282,7 +298,8 @@
 
 <!-- One list of siblings; folders open while searching so every match shows. -->
 {#snippet level(list: readonly ColumnNode[], parent: string, depth: number)}
-	{#each list as n (idOf(n))}
+	{@const rows = drawnOf(parent)}
+	{#each list.length > rows ? list.slice(0, rows) : list as n (idOf(n))}
 		{@const id = idOf(n)}
 		{@const moving = drag?.parent === parent && drag.id === id}
 		<li
@@ -379,6 +396,21 @@
 			{/if}
 		</li>
 	{/each}
+	{#if list.length > rows}
+		{@const rest = list.length - rows}
+		<li>
+			<button
+				class={[
+					ROW,
+					'w-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50'
+				]}
+				style:padding-left={indent(depth + 3)}
+				onclick={() => drawn.set(parent, rows + ROWS)}
+			>
+				Show {Math.min(ROWS, rest)} more of {rest.toLocaleString('en-US')}
+			</button>
+		</li>
+	{/if}
 {/snippet}
 
 {#snippet body()}

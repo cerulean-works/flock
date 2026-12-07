@@ -610,6 +610,26 @@ export const keysOf = (kinds: Readonly<Record<string, Kind>>, kind: Kind) =>
 		.filter((k) => kinds[k] === kind)
 		.sort();
 
+/**
+ * The columns a group's page reads whatever its table shows: grouping, averaging and best-by use
+ * the varying and picked keys' values outside the viewport, and the suite scores say whether
+ * these are eval runs, which decides the view the group opens in (the charts' page sends none).
+ * With no `kinds` from the API, every config key may vary.
+ */
+export function groupReads(
+	keys: readonly string[],
+	kinds: readonly GroupColumn[] | null,
+	picked: readonly (string | null | undefined)[]
+): Set<string> {
+	const out = new Set(
+		kinds?.filter((c) => c.kind === 'varies' || c.kind === 'repeat').map((c) => c.key) ??
+			keys.filter((k) => k.startsWith('config.'))
+	);
+	for (const key of picked) if (key) out.add(key);
+	for (const key of keys) if (key.startsWith('summary.suites/')) out.add(key);
+	return out;
+}
+
 // ----------------------------------------------------------------------------------------------
 // Configurations and the best (D217), mirroring `best`
 

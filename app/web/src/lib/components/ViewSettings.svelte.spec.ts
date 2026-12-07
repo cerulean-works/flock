@@ -12,15 +12,15 @@ vi.mock('$app/forms', () => import('#lib/testing/app.svelte.ts'));
 vi.mock('$app/navigation', () => import('#lib/testing/app.svelte.ts'));
 vi.mock('$app/state', () => import('#lib/testing/app.svelte.ts'));
 
-/** A project's workspace of one run and two summary columns. */
-function workspace() {
+/** A project's workspace of one run and its summary columns: two unless told. */
+function workspace(keys = ['summary.loss', 'summary.acc']) {
 	return {
 		meta: {
 			entity: 'acme',
 			project: 'bert',
 			pageSize: 100,
 			now: 1_790_000_200,
-			columns: [columnDef('summary.loss', 'num'), columnDef('summary.acc', 'num')],
+			columns: keys.map((key) => columnDef(key, 'num')),
 			groups: [],
 			metrics: [],
 			panels: [],
@@ -43,8 +43,8 @@ function workspace() {
 				}
 			],
 			metricCount: 0,
-			num: [Float64Array.from([2.1]), Float64Array.from([0.4])],
-			text: [null, null],
+			num: keys.map((_, i) => Float64Array.from([i])),
+			text: keys.map(() => null),
 			series: [],
 			axes: [noAxes()]
 		}
@@ -52,12 +52,12 @@ function workspace() {
 }
 
 /** The view bar's settings button, for a view that shows `props`. */
-function open(props: Record<string, unknown>) {
+function open(props: Record<string, unknown>, keys?: string[]) {
 	resetApp('http://flock.test/acme/bert', { shell: { access: 'member', me: null } });
 	page.params = { entity: 'acme', project: 'bert' };
 	render(WorkspaceHarness, {
 		// @ts-expect-error -- only what the settings read
-		props: { data: workspace(), component: ViewSettings, props }
+		props: { data: workspace(keys), component: ViewSettings, props }
 	});
 }
 
@@ -106,6 +106,27 @@ describe('a view’s settings', () => {
 			.toHaveAttribute('aria-selected', 'true');
 		await expect.element(xAxis()).toBeVisible();
 		await expect.element(columnList()).not.toBeInTheDocument();
+	});
+
+	it('draw a long list of columns a hundred rows at a time', async () => {
+		open(
+			{ columns },
+			Array.from({ length: 250 }, (_, i) => `summary.m${i}`)
+		);
+		await screen.getByRole('button', { name: 'Columns' }).click();
+		const shown = () => columnList().getByRole('checkbox', { name: /^Show summary\.m/ });
+		await expect.element(columnList()).toBeVisible();
+		expect(shown().elements()).toHaveLength(100);
+		await columnList().getByRole('button', { name: 'Show 100 more of 150' }).click();
+		await expect
+			.element(columnList().getByRole('button', { name: 'Show 50 more of 50' }))
+			.toBeVisible();
+		expect(shown().elements()).toHaveLength(200);
+		// A search reaches a column not drawn yet.
+		await screen.getByRole('textbox', { name: 'Search columns' }).fill('m249');
+		await expect
+			.element(columnList().getByRole('checkbox', { name: 'Show summary.m249' }))
+			.toBeVisible();
 	});
 
 	it('say on their button how many columns are hidden', async () => {

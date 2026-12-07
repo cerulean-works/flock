@@ -1,7 +1,14 @@
 import { error, isHttpError, redirect } from '@sveltejs/kit';
 import { loadColumns } from '#lib/data/page-reads.ts';
 import { loadRunPage } from '#lib/data/cache.ts';
-import { GROUPS, groupsApi, loadCall, type GroupColumn, type GroupDetail } from '#lib/groups.ts';
+import {
+	GROUPS,
+	groupReads,
+	groupsApi,
+	loadCall,
+	type GroupColumn,
+	type GroupDetail
+} from '#lib/groups.ts';
 import { lastSize, loginHref, readRunQuery } from '#lib/workspace/url.ts';
 import type { PageLoad } from './$types';
 
@@ -51,18 +58,16 @@ export const load: PageLoad = async ({ data, fetch, params, url, parent, depends
 			.then((r) => r.columns)
 			.catch(() => null)
 	]);
-	// Grouping, averaging and best-by use these values even outside the viewport.
-	const keys = new Set(
-		columns?.filter((c) => c.kind === 'varies' || c.kind === 'repeat').map((c) => c.key) ??
-			meta.columns.filter((c) => c.group === 'config').map((c) => c.key)
+	const keys = groupReads(
+		meta.columns.map((c) => c.key),
+		columns,
+		[
+			group.best_key ?? (await parent()).groups?.best_key,
+			group.repeat_key,
+			group.view.split,
+			group.view.color
+		]
 	);
-	for (const key of [
-		group.best_key ?? (await parent()).groups?.best_key,
-		group.repeat_key,
-		group.view.split,
-		group.view.color
-	])
-		if (key) keys.add(key);
 	await loadColumns(
 		fetch,
 		{ meta, page },
