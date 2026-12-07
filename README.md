@@ -1,6 +1,4 @@
-![Cerulean Labs Flock banner](docs/assets/banner.png)
-
----
+<p align="center"><img src=".github/assets/banner.png" alt="Flock" width="100%"></p>
 
 Flock is Cerulean's workspace for model evaluation, experiment tracking and shared
 dataset and checkpoint storage.
