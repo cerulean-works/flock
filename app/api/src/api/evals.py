@@ -120,10 +120,12 @@ async def delete_board(org: OrgDep, name: str, store: StoreDep) -> Response:
 
 
 @router.get("/orgs/{org}/leaderboard/runs")
-async def get_pins(org: OrgDep, store: StoreDep) -> Response:
+async def get_pins(org: OrgDep, store: StoreDep, board: str | None = None) -> Response:
     """The org's pinned runs as ``{"runs": [{"project", "run", "step"}]}``, oldest pin first,
-    without their scores: what a run's menu reads to offer Add or Remove."""
-    return JSONResponse({"runs": await Leaderboard(store).pins(org)})
+    without their scores: what a run's menu reads to offer Add or Remove. With ``board``, the
+    runs added to that named board."""
+    boards = Leaderboard(store)
+    return JSONResponse({"runs": await boards.pins(org, await find_board(boards, org, board))})
 
 
 @router.put("/orgs/{org}/leaderboard/runs/{project}/{run}")

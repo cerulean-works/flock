@@ -4,7 +4,7 @@ An organization keeps one leaderboard of the runs its members pin, eval runs and
 
 ## The leaderboard[[leaderboard]]
 
-`GET /orgs/{org}/leaderboard` answers the whole page in one request: every pinned run, and every run whose config names a board in `leaderboards`. With `?board=<name>` it answers that [named board](#boards) instead. Flock reads each run as it was logged:
+`GET /orgs/{org}/leaderboard` answers the whole page in one request: every pinned run, and every run whose config names one of the organization's boards in `leaderboards`. With `?board=<name>` it answers that [named board](#boards) instead. Flock reads each run as it was logged:
 
 - **An eval run** that [`flock eval log`](../../evals/run-evaluation) logged: its summary's `<task>/<metric>` and `suites/<suite>`, and its config's hashes and settings.
 - **A training run** with in-loop evals: its `eval/<task>/<metric>` and `eval/suites/<suite>` history at the pinned step, or its last eval step, read as `<task>/<metric>` and `suites/<suite>`. The [Trainer](../../training/trainer#validate-during-training) logs these.
@@ -88,7 +88,7 @@ A run enters a board in two ways.
   wandb.init(project="canary", config={"leaderboards": ["canary", "tw-text"], ...})
   ```
 
-  A training run that names a board shows at its last eval step. A name with no board yet does nothing until someone makes that board.
+  A training run that names a board shows at its last eval step. A name with no board does nothing until someone makes that board, on the organization's board too.
 - **A member adds it**, with the pin endpoints and `?board=`. Reference models and eval runs from [`flock eval log`](../../evals/run-evaluation) join this way.
 
 The board's columns are its suite when a run scored it, and else the member suites its runs list for it: `decide` and `report` have no score of their own, so a board on `report` shows `report:en`, `report:zh` and the suites beside them. The key column comes first. A run that never scored the key column comes last. The mean rank stays a reading order, as on the organization's board.

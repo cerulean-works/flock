@@ -355,8 +355,9 @@ def test_heldout_is_read_from_each_runs_members_and_the_headline() -> None:
 
 # A run of the `decide` tier: the tier has no score, its part `decide:x` is one task's bits per
 # byte, and `ceval` is scored beside them.
-TIER_MEMBERS = {"a": ["t1", "t2"], "b": ["u1"], "decide": ["decide:x", "b"], "decide:x": ["u2"]}
-TIER_MEMBERS |= {"ceval": ["c1"]}
+TIER_MEMBERS = {"a": ["t1", "t2"], "b": ["u1"], "decide": ["decide:x", "texts", "ceval"]}
+# `texts` has no score either and opens to `b`, and lists the tier again.
+TIER_MEMBERS |= {"decide:x": ["u2"], "texts": ["b", "decide"], "ceval": ["c1"]}
 TIER_HASHES = {"a": "ha", "b": "hb", "decide:x": "hx", "ceval": "hc"}
 
 
@@ -376,6 +377,18 @@ def test_a_tiers_parts_and_ceval_are_off_the_orgs_board_and_never_in_its_mean_ra
     assert [row["run"] for row in board["rows"]] == ["x", "y"]
     # Both stay listed for the headline menu, and ranked within their own column.
     assert {"ceval", "decide:x"} <= set(board["suites"])
+    # A part holds nothing here: a suite under one is a default column as before.
+    under = dict(TIER_MEMBERS) | {"decide:x": ["b"]}
+    entries_under = [
+        scored(
+            run,
+            suite_scores(acc, 1.0) | {"suites/decide:x": 1.0},
+            members=under,
+            hashes=TIER_HASHES,
+        )
+        for run, acc in (("x", 0.6), ("y", 0.5))
+    ]
+    assert [c["key"] for c in leaderboard(entries_under, None)["columns"]] == ["a", "b"]
     assert rows_by_run(board)["y"]["cells"]["ceval"]["rank"] == 1
 
     # Named by the headline they show; C-Eval and its task still don't count, the part does.
@@ -387,7 +400,8 @@ def test_a_board_shows_its_suites_columns_ordered_by_its_key_column() -> None:
     entries = [tier_scored("x", 0.6, 1.0, 2.0, 0.1), tier_scored("y", 0.5, 1.4, 1.0, 0.9)]
     entries.append(scored("z", suite_scores(0.9, 1.2)))
 
-    # `decide` has no score: its member suites are the columns, the key column first.
+    # `decide` has no score: the scored suites under it are the columns, the key column first,
+    # C-Eval left out.
     proxy = leaderboard(entries, ["a"], Board(1, "proxy", "decide", "decide:x"))
     assert proxy["board"] == {"name": "proxy", "suite": "decide", "key": "decide:x"}
     assert [column["key"] for column in proxy["columns"]] == ["decide:x", "b"]
@@ -698,6 +712,7 @@ def test_a_named_board_holds_the_runs_that_name_it_and_those_added_to_it(
     log_training_run(api, "train", "sweep1", {"leaderboards": ["proxy"]})
     log_training_run(api, "train", "sweep2", {"leaderboards": ["proxy", "other", 7]})
     log_training_run(api, "train", "plain", {"leaderboards": "proxy"})
+    log_training_run(api, "train", "typo", {"leaderboards": ["prxy"]})
     api.create_run("train", "noeval", config={"leaderboards": ["proxy"]})
     member = flock.add_user("m@x.io").api
 
@@ -730,9 +745,16 @@ def test_a_named_board_holds_the_runs_that_name_it_and_those_added_to_it(
     rows = rows_by_run(member.get(f"{ORG}/leaderboard", board="proxy").json())
     assert set(rows) == {"e1", "sweep1", "sweep2"}
     assert rows["e1"]["added"] and rows["e1"]["declared"] == []
+    assert member.get(f"{ORG}/leaderboard/runs", board="proxy").json() == {
+        "runs": [
+            {"project": "bank", "run": "e1", "step": None},
+            {"project": "train", "run": "sweep1", "step": 100},
+        ]
+    }
     assert rows["sweep1"]["step"] == 100 and rows["sweep1"]["declared"] == ["proxy"]
 
-    # The org's own board: its pins and every run that names a board, the added run not among them.
+    # The org's own board: its pins and every run that names a board someone made, the added run
+    # and the run naming no such board not among them.
     assert member.request("PUT", f"{ORG}/leaderboard/runs/bank/e2").status == 200
     own = member.get(f"{ORG}/leaderboard").json()
     assert set(rows_by_run(own)) == {"e2", "sweep1", "sweep2"} and own["board"] is None
@@ -748,7 +770,8 @@ def test_a_named_board_holds_the_runs_that_name_it_and_those_added_to_it(
     assert set(rows) == {"sweep1", "sweep2"} and rows["sweep1"]["step"] == 200
     assert member.request("DELETE", f"{ORG}/leaderboard/boards/proxy").status == 204
     assert member.request("DELETE", f"{ORG}/leaderboard/boards/proxy").status == 404
-    assert member.get(f"{ORG}/leaderboard").json()["boards"] == []
+    own = member.get(f"{ORG}/leaderboard").json()
+    assert own["boards"] == [] and set(rows_by_run(own)) == {"e2"}
 
 
 def test_a_training_row_says_whether_its_run_is_still_training(

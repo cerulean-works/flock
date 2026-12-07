@@ -70,7 +70,9 @@
 
 	// Flock orders the rows by mean rank, or on a named board by its key column (best first); a
 	// header sorts them here.
-	let sort = $derived<SuiteSort>({ key: named ? `suite/${named.key}` : 'mean', best: true });
+	// From the key column's name, not the board's object: a reload after a pin keeps a clicked sort.
+	const keyColumn = $derived(named?.key ?? null);
+	let sort = $derived<SuiteSort>({ key: keyColumn ? `suite/${keyColumn}` : 'mean', best: true });
 	const sortBy = (key: string) =>
 		(sort = sort?.key === key ? { key, best: !sort.best } : { key, best: true });
 
@@ -107,8 +109,14 @@
 		]);
 	});
 
-	/** The best model by mean rank, which Compare with leader pairs a row with. */
-	const leader = $derived(board.rows.find((r) => r.mean_rank !== null) ?? null);
+	/**
+	 * The row Compare with leader pairs another with: the best by mean rank, or on a named board
+	 * the best in its key column (Flock sends the rows in that order).
+	 */
+	const leader = $derived(
+		board.rows.find((r) => (keyColumn ? r.cells[keyColumn]?.rank != null : r.mean_rank !== null)) ??
+			null
+	);
 
 	// Ticked rows (keys of their runs), for Compare and Remove on several.
 	const selected = new SvelteSet<string>();

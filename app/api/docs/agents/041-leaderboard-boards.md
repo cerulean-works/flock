@@ -34,9 +34,9 @@ Two fixed boards, one per tier, were considered and dropped: they give no board 
 
 A run whose config holds `leaderboards`, a list of names, is on each board it names. It is read from `run_values` (`config.leaderboards`), across the organization's projects, so no route or pin is needed and a run joins as soon as it has an eval score. Only a list's strings count: a config is whatever a script logged. Such a training run is read at its last eval step.
 
-A member adds any other run with the pin routes and `?board=`: `leaderboard_board_runs` holds `(board, run, step, added_by, added_at)` as `leaderboard_pins` holds the organization's. This is how reference models and `flock eval log` runs join, and how a training run that names the board is held at an earlier step. A row says which boards it names (`declared`) and whether someone added it (`added`); taking off a run that names the board only drops its step, and the run stays.
+A member adds any other run with the pin routes and `?board=`: `leaderboard_board_runs` holds `(board, run, step, added_by, added_at)` as `leaderboard_pins` holds the organization's. This is how reference models and `flock eval log` runs join, and how a training run that names the board is held at an earlier step. A row says which boards it names (`declared`) and whether someone added it (`added`); taking off a run that names the board only drops its step, and the run stays. A run that names the board and was held at a step it no longer has (a rewind) reads at its last.
 
-The organization's own board holds its pins and every run that names any board, by Harry's call on 2026-12-07: nothing declared can be missed there. A sweep that names a board therefore adds its rows to the organization's board too.
+The organization's own board holds its pins and every run that names one of its boards, by Harry's call on 2026-12-07: nothing declared can be missed there. A name with no board joins nothing, so a typo or a deleted board doesn't leave rows no one can remove. A sweep that names a board therefore adds its rows to the organization's board too.
 
 ### D280. A board shows its suite's columns, ordered by its key column
 
@@ -48,7 +48,7 @@ Rows come best in the key column first, by the column's rank, and a run unranked
 
 C-Eval is reported for reference and never compared. On every board `ceval`, with the suites and tasks its members list, is left out of the default columns and of `mean_over`, as held-out suites are (D276), without the `heldout` flag: the project tables and the single-run and pair views show it as before. The headline can still name it.
 
-A suite named under a tier, `decide:...` or `report:...`, is a default column only on a board of that tier. The Trainer scores every registered suite whose tasks it validated, so a proxy that validates one tc-edu task logs `report:zh:mathematics`, which repeats that task's score: on the organization's board it would be one more top column per such suite. They stay in `suites`, so the headline can name one, and they count in a mean rank when shown.
+A suite named under a tier, `decide:...` or `report:...`, is a default column only on a board of that tier, and holds nothing as far as the default columns go: `mmlu` under `report:en:knowledge` stays a top column. The Trainer scores every registered suite whose tasks it validated, so a proxy that validates one tc-edu task logs `report:zh:mathematics`, which repeats that task's score: on the organization's board it would be one more top column per such suite. They stay in `suites`, so the headline can name one, and they count in a mean rank when shown.
 
 ---
 
@@ -70,7 +70,8 @@ A suite named under a tier, `decide:...` or `report:...`, is a default column on
 
 ## 5. Known gaps
 
-- The declared runs are read on every request, one index range per project of the organization. An organization with thousands of declaring runs would want the board's rows paged.
+- The declared names are read on every request, one index range per project of the organization, and each row's run and in-loop history are read one by one, as for pins. A board of hundreds of declaring runs would want those reads batched and its rows paged.
+- A new board and a changed one are one `PUT`, so the form, not the route, refuses a name already taken.
 - A training run that names a board shows nothing until its first eval step, and nothing says so on the page.
 - The form offers the suites the current board's runs scored, plus the two tiers; another suite is typed by hand.
 - The app's guide has no page for the organization's leaderboard yet, so the boards are documented only in the HTTP API.

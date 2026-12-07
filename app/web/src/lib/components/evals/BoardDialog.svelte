@@ -31,6 +31,12 @@
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
+		// Saving is one request for a new board and a changed one, so a taken name is refused here:
+		// it would change someone's board.
+		if (!current && board.boards.some((b) => b.name === name)) {
+			failed = `${name} already exists. Open it to change it.`;
+			return;
+		}
 		pending = true;
 		failed = null;
 		try {

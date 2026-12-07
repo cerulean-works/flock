@@ -439,7 +439,9 @@ def leaderboard(
             (row.members[key] for row in under or scored if isinstance(row.members.get(key), list)),
             [],
         )
-        held.update(members)
+        # A tier's part is never a default column (D281), so what it holds stays a root.
+        if key.partition(":")[0] not in TIERS:
+            held.update(members)
         children = [member for member in members if member in suites]
         columns[key] = Column(
             key, next(iter(read)) if len(read) == 1 else None, column_hash, children
@@ -483,14 +485,19 @@ def leaderboard(
     if board is None:
         shown = list(headline) if headline else top
     else:
-        # The board's suite when a run scored it, else the member suites its runs list for it
-        # (``decide`` and ``report`` have no score of their own); its key column first.
-        listed = next((row.members[board.suite] for row in rows if board.suite in row.members), [])
-        tier = (
-            [board.suite]
-            if board.suite in suites
-            else [name for name in listed if name in suites and name not in uncounted]
-        )
+        # The board's suite when a run scored it, else what its runs list under it: a suite with
+        # no score of its own (``decide``, ``report``, ``paloma``) opens to its members in turn.
+        # Its key column comes first.
+        listed = next((row.members for row in rows if board.suite in row.members), {})
+        tier: list[str] = []
+        todo, opened = [board.suite], set()
+        while todo:
+            name = todo.pop(0)
+            if name in suites and name not in uncounted and name not in tier:
+                tier.append(name)
+            elif name not in suites and name not in opened:
+                opened.add(name)
+                todo = [*listed.get(name, []), *todo]
         shown = [board.key, *(key for key in tier if key != board.key)]
 
     # Cells: ranked under the column's hash on the usual settings, and in-loop rows always
@@ -628,11 +635,9 @@ def leaderboard(
     }
 
 
-# The live runs of org $1 whose config names boards (D279), oldest first, in the shape of a pin:
-# no step (a training run reads at its last eval step), no author, no time.
+# The live runs of org $1 whose config names boards (D279), oldest first, with what it names.
 _DECLARED = """
-    SELECT v.run_pk, NULL::bigint, NULL::bigint, NULL::float8, pr.name, r.name, r.config,
-        r.summary, v.obj::text
+    SELECT v.run_pk, v.obj::text
     FROM run_values v JOIN runs r ON r.pk = v.run_pk JOIN projects pr ON pr.pk = r.project_pk
     WHERE pr.org_pk = $1 AND v.key = 'config.leaderboards' AND v.obj IS NOT NULL
         AND r.deleted_at IS NULL AND pr.deleted_at IS NULL
@@ -730,15 +735,16 @@ class Leaderboard:
                 run.pk,
             )
 
-    async def pins(self, org: Org) -> list[dict[str, Any]]:
-        """The org's pinned runs still there, without their scores: for a run's menu to say
-        whether it is on the board."""
+    async def pins(self, org: Org, board: Board | None = None) -> list[dict[str, Any]]:
+        """The org's pinned runs still there, or the runs added to ``board``, without their
+        scores: for a run's menu to say whether it is on the board."""
         records = await self.store.db.fetch(
-            "SELECT pr.name, r.name, p.step FROM leaderboard_pins p "
-            "JOIN runs r ON r.pk = p.run_pk JOIN projects pr ON pr.pk = r.project_pk "
-            "WHERE p.org_pk = $1 AND r.deleted_at IS NULL AND pr.deleted_at IS NULL "
-            "ORDER BY p.added_at, p.run_pk",
-            org.pk,
+            "SELECT pr.name, r.name, p.step FROM "
+            + ("leaderboard_pins" if board is None else "leaderboard_board_runs")
+            + " p JOIN runs r ON r.pk = p.run_pk JOIN projects pr ON pr.pk = r.project_pk "
+            f"WHERE p.{'org_pk' if board is None else 'board_pk'} = $1 "
+            "AND r.deleted_at IS NULL AND pr.deleted_at IS NULL ORDER BY p.added_at, p.run_pk",
+            org.pk if board is None else board.pk,
         )
         return [{"project": project, "run": run, "step": step} for project, run, step in records]
 
@@ -754,36 +760,46 @@ class Leaderboard:
 
     async def scored(self, org: Org, board: Board | None = None) -> list[Scored]:
         """The runs of ``org`` still there that its board holds, as the leaderboard reads them:
-        every pinned run and every run whose config names a board (D279), or with ``board`` the
-        runs added to it and those that name it. A training run at a step it no longer has, or
-        with no eval step at all, is left out."""
+        every pinned run and every run whose config names one of its boards (D279), or with
+        ``board`` the runs added to it and those that name it. A training run with no eval step,
+        or added at a step it no longer has, is left out, unless it names the board: then it
+        reads at its last."""
         store = self.store
         added = await store.db.fetch(
-            "SELECT p.run_pk, p.step, p.added_by, extract(epoch FROM p.added_at)::float8, "
-            "pr.name, r.name, r.config, r.summary FROM "
+            "SELECT run_pk, step, added_by, extract(epoch FROM added_at)::float8 FROM "
             + ("leaderboard_pins" if board is None else "leaderboard_board_runs")
-            + " p JOIN runs r ON r.pk = p.run_pk JOIN projects pr ON pr.pk = r.project_pk "
-            f"WHERE p.{'org_pk' if board is None else 'board_pk'} = $1 "
-            "AND r.deleted_at IS NULL AND pr.deleted_at IS NULL ORDER BY p.added_at, p.run_pk",
+            + f" WHERE {'org_pk' if board is None else 'board_pk'} = $1 ORDER BY added_at, run_pk",
             org.pk if board is None else board.pk,
         )
-        # A config is whatever a script logged: only a list's strings are board names.
+        by_hand = {pk: (step, added_by, added_at) for pk, step, added_by, added_at in added}
+        # A config is whatever a script logged: only a list's strings are board names. A name
+        # with no board joins nothing, so a typo doesn't put a sweep on the org's board.
+        made = {each.name for each in await self.boards(org)}
         declared: dict[int, list[str]] = {}
-        named = []
-        for record in await store.db.fetch(_DECLARED, org.pk):
-            found = loads_lenient(record[8])
+        joined = []
+        for pk, obj in await store.db.fetch(_DECLARED, org.pk):
+            found = loads_lenient(obj)
             names = (
                 [name for name in found if isinstance(name, str)] if isinstance(found, list) else []
             )
-            if names if board is None else board.name in names:
-                declared[record[0]] = names
-                named.append(record[:8])
-        by_hand = {record[0] for record in added}
-        records = [*added, *(record for record in named if record[0] not in by_hand)]
-        users = await store.accounts.briefs(record[2] for record in added)
+            declared[pk] = names
+            if made.intersection(names) if board is None else board.name in names:
+                joined.append(pk)
+        records = await store.db.fetch(
+            "SELECT r.pk, pr.name, r.name, r.config, r.summary FROM runs r "
+            "JOIN projects pr ON pr.pk = r.project_pk "
+            "WHERE r.pk = ANY($1) AND r.deleted_at IS NULL AND pr.deleted_at IS NULL",
+            [*by_hand, *joined],
+        )
+        found_runs = {record[0]: record[1:] for record in records}
+        users = await store.accounts.briefs(added_by for _, added_by, _ in by_hand.values())
         projects = {}
         out = []
-        for pk, step, added_by, added_at, project_name, run_name, config, summary in records:
+        for pk in [*by_hand, *(pk for pk in joined if pk not in by_hand)]:
+            if pk not in found_runs:
+                continue
+            project_name, run_name, config, summary = found_runs[pk]
+            step, added_by, added_at = by_hand.get(pk, (None, None, None))
             if project_name not in projects:
                 projects[project_name] = await store.project(org.name, project_name)
             project = projects[project_name]
@@ -799,8 +815,10 @@ class Leaderboard:
                 entry = eval_scored(run, settings, loads_lenient(summary) if summary else {})
             else:
                 steps = await self.steps(run)
-                at = step if step is not None else max(steps, default=None)
-                if at is None or at not in steps:
+                at = step if step is not None and step in steps else None
+                if step is None or (at is None and pk in joined):
+                    at = max(steps, default=None)
+                if at is None:
                     continue
                 entry = training_scored(run, settings, at, steps[at])
             entry.pinned_by = users.get(added_by)
