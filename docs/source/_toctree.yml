@@ -34,10 +34,16 @@ guide:
   sections:
   - local: training/trainer
     title: Train with Flock
+  - local: training/train-on-a-mix
+    title: Train on a mix recipe
+  - local: training/run-a-comparison
+    title: Run a data comparison
 - title: Evals
   sections:
   - local: evals/run-evaluation
     title: Evaluate a model and read its scores
+  - local: evals/tiers
+    title: "Choose a tier: decide, report or held out"
   - local: evals/evaluate-checkpoint
     title: Evaluate a training checkpoint in memory
   - local: evals/add-task
@@ -109,6 +115,10 @@ reference:
   sections:
   - local: training/python-api
     title: Training API
+  - local: training/mixes-and-streams
+    title: Mixes and streams
+  - local: training/comparisons
+    title: Comparisons
 - title: Evals
   sections:
   - local: evals/commands

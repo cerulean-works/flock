@@ -14,7 +14,7 @@ A score describes both the model and the evaluation setup. Changing prompts, dat
 
 ## Choose a suite
 
-To compare English base models with one number, run `base_easy:qa_rc`: the question answering of OLMo 3's Base Easy, as far as it exists here. [Tasks](tasks#suites) lists every suite.
+After a training run, run the tier its size calls for: `decide` for a proxy, `report` for a 1B-and-up model ([Choose a tier](tiers)). To compare English base models with one number, run `base_easy:qa_rc`: the question answering of OLMo 3's Base Easy, as far as it exists here. [Tasks](tasks#suites) lists every suite.
 
 Suite names say how they score. An `rc` suite averages each member's accuracy, so higher is better. A member scores each answer choice's text after the question (WinoGrande instead puts each choice in the sentence and scores the same ending after it), and its pick is the choice that ranks first under the task's primary metric, such as `acc_per_char` (see [Metrics](metrics) for each ranking). `lambada` instead checks whether the last word is the model's greedy prediction. A `bpb` suite averages each member's [bits per byte](metrics) of the gold continuation (the answer, the solution, or for WinoGrande the ending after the right choice), so lower is better. `base_easy:qa_bpb`, `mmlu:bpb` and `basic_skills:bpb` hold the same tasks as their `rc` suites, so each runs the same forward passes and its results hold the accuracies too. A generative suite, such as `minerva_math_gen` or `genqa`, averages each member's `pass_at_1` or `f1` over answers the model writes, so higher is better.
 
@@ -49,7 +49,7 @@ Its score is the unweighted mean of its 22 members. Two members are suites, and 
 
 `mmlu` and `basic_skills` are members of `base_easy:qa_rc`, and you can also run and read each alone. A mean of `base_easy:qa_rc`, `mmlu` and `basic_skills` therefore counts MMLU and basic skills twice: once inside `base_easy:qa_rc` and once on their own.
 
-GSM8K has two tasks. `gsm8k` is the share of right answers among 8 solutions the model writes per problem, as OLMo 3 reports it, and runs on Hugging Face models only. `gsm8k_bpb` is the bits per byte of the human-written solution, so lower is better, and suits a model too small to solve the problems. Neither is in a suite.
+GSM8K has two tasks. `gsm8k` is the share of right answers among 8 solutions the model writes per problem, as OLMo 3 reports it, and runs on Hugging Face models only. `gsm8k_bpb` is the bits per byte of the human-written solution, so lower is better, and suits a model too small to solve the problems. `gsm8k` is in `report` and `gsm8k_bpb` in `decide`.
 
 ### Where the scores appear
 

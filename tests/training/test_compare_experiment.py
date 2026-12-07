@@ -238,6 +238,187 @@ def test_plan_refuses_short_supply_and_a_workdir_planned_from_another_config(
         plan(strict)
 
 
+def write_labels(source: dict, columns: dict[str, list[str]]) -> str:
+    """A label table of `source`'s rows in the layout `LabelMask.resolve` reads."""
+    root = Path(f"{source['uri']}-labels")
+    root.mkdir()
+    rows = len(next(iter(columns.values())))
+    pq.write_table(pa.table({"row": np.arange(rows)} | columns), root / "00000.parquet")
+    digest = hashlib.sha256((root / "00000.parquet").read_bytes()).hexdigest()
+    receipt = {"copy": source["uri"], "copy_version": source["version"]}
+    (root / "receipt.json").write_text(json.dumps(receipt | {"files": {"00000.parquet": digest}}))
+    return str(root)
+
+
+def test_leave_one_out_arms_drop_one_writer_refill_pro_rata_and_nest_with_the_base(
+    tmp_path: Path,
+) -> None:
+    # 6,000 one-token rows (two targets each) by three writers at 50, 30 and 20 percent; the
+    # format column follows the writer as the cohort's does (c writes only qa).
+    writers = ["a"] * 3000 + ["b"] * 1800 + ["c"] * 1200
+    formats = ["qa" if w == "c" or i % 2 else "faq" for i, w in enumerate(writers)]
+    data = tmp_path / "labelled"
+    data.mkdir()
+    syn = write_source(data, "syn", [1] * len(writers))
+    syn["labels"] = write_labels(syn, {"writer": writers, "format": formats})
+    np.save(data / "syn-exclude.npy", np.arange(0, 6000, 7))
+    syn["exclude"] = str(data / "syn-exclude.npy")
+    sources = make_config(tmp_path).sources | {"syn": syn}
+    base = {"en": 0.25, "syn": 0.75}
+    loo = {"base": "base", "source": "syn", "column": "writer", "values": ["a", "b", "c"]}
+    config = make_config(
+        tmp_path, sources=sources, arms={"base": {"shares": base}}, leave_one_out=loo
+    )
+
+    arms = config.all_arms
+    assert list(arms) == ["base", "no-a", "no-b", "no-c"]
+    for value in "abc":
+        arm = arms[f"no-{value}"]
+        assert (arm.shares, config.base_of(f"no-{value}")) == (base, "base")
+        assert set(arm.keep["syn"].values or ()) == set("abc") - {value}
+
+    planned = plan(config)
+    workdir = Path(config.workdir)
+    labels = np.array(writers)
+    drawn = {}
+    for arm in planned.arms:
+        drawn[arm.arm] = np.load(workdir / arm.cells["syn"].picked)
+    assert not np.isin(drawn["base"], np.arange(0, 6000, 7)).any()
+    natural = {w: writers.count(w) / len(writers) for w in "abc"}
+    for value in "abc":
+        rows = drawn[f"no-{value}"]
+        # No row of the dropped writer, the same share of the trained targets as the base ...
+        assert value not in set(labels[rows])
+        cell, base_cell = (
+            planned.arm(f"no-{value}", "tiny").cells["syn"],
+            planned.arm("base", "tiny").cells["syn"],
+        )
+        assert math.ceil(0.75 * 1600) <= cell.targets <= base_cell.targets + 2
+        # ... every base row of the other writers, since both take one order ...
+        others = drawn["base"][labels[drawn["base"]] != value]
+        assert set(others.tolist()) <= set(rows.tolist())
+        # ... and the others in the proportions they held in the base, uniform draws apart.
+        left = {w: natural[w] / (1 - natural[value]) for w in "abc" if w != value}
+        for writer, share in left.items():
+            assert abs(np.mean(labels[rows] == writer) - share) < 0.08
+    assert len(list((workdir / "plan" / "masks").glob("syn-*.npy"))) == 4  # three arms, a check
+
+    # The build keeps only the drawn rows, so a clone holds no row of the dropped writer.
+    build(config)
+    manifest = MixManifest.load(workdir / "arms" / "tiny" / "no-a" / "manifest.json")
+    (clone,) = [s for s in manifest.sources if s.uri.endswith("syn")]
+    texts = lance.dataset(clone.uri, version=clone.version).to_table()["text"].to_pylist()
+    assert {writers[int(text.split("-")[1])] for text in texts} == {"b", "c"}
+
+    # The block is in the digest; a config without the new fields hashes as it did.
+    assert (
+        config.digest
+        != make_config(tmp_path, sources=sources, arms={"base": {"shares": base}}).digest
+    )
+    other = make_config(
+        tmp_path,
+        sources=sources,
+        arms={"base": {"shares": base}},
+        leave_one_out=loo | {"values": ["c", "b", "a"]},
+    )
+    assert other.digest != config.digest
+    plain = make_config(tmp_path / "plain")
+    dump = plain.model_dump(mode="json", exclude={"budget_h200h", "submit", "score", "results"})
+    del dump["leave_one_out"]
+    for source in dump["sources"].values():
+        del source["labels"]
+    for arm in dump["arms"].values():
+        del arm["keep"]
+    assert plain.digest == hashlib.sha256(json.dumps(dump, sort_keys=True).encode()).hexdigest()
+
+    # The same block leaves one format out with no other change.
+    formats_loo = loo | {"column": "format", "values": ["faq", "qa"]}
+    by_format = make_config(
+        tmp_path / "format",
+        sources=sources,
+        arms={"base": {"shares": base}},
+        leave_one_out=formats_loo,
+    )
+    picked = plan(by_format).arm("no-qa", "tiny").cells["syn"].picked
+    assert set(np.array(formats)[np.load(Path(by_format.workdir) / picked)]) == {"faq"}
+
+
+def test_leave_one_out_keeps_the_base_filter_on_another_source(tmp_path: Path) -> None:
+    data = tmp_path / "labelled"
+    data.mkdir()
+    syn = write_source(data, "syn", [1] * 600)
+    syn["labels"] = write_labels(syn, {"writer": ["a", "b"] * 300})
+    tag = write_source(data, "tag", [1] * 1800)
+    tag["labels"] = write_labels(tag, {"kind": ["x", "y", "z"] * 600})
+    sources = make_config(tmp_path).sources | {"syn": syn, "tag": tag}
+    shares = {"en": 0.4, "syn": 0.3, "tag": 0.3}
+    only_x = {"column": "kind", "values": ["x"]}
+    loo = {"base": "base", "source": "syn", "column": "writer", "values": ["a", "b"]}
+    config = make_config(
+        tmp_path,
+        sources=sources,
+        arms={"base": {"shares": shares, "keep": {"tag": only_x}}},
+        leave_one_out=loo,
+    )
+
+    planned = plan(config)
+    workdir = Path(config.workdir)
+    base_tag = np.load(workdir / planned.arm("base", "tiny").cells["tag"].picked)
+    assert set(base_tag % 3) == {0}
+    for arm in ("no-a", "no-b"):
+        assert config.all_arms[arm].keep["tag"] == config.arms["base"].keep["tag"]
+        # Only the left-out writer differs: the other source draws the base's rows.
+        tag_rows = np.load(workdir / planned.arm(arm, "tiny").cells["tag"].picked)
+        assert np.array_equal(tag_rows, base_tag)
+
+    # A listed value no drawable row holds would make its arm the base under another name.
+    extra = make_config(
+        tmp_path / "extra",
+        sources=sources,
+        arms={"base": {"shares": shares}},
+        leave_one_out=loo | {"values": ["a", "b", "c"]},
+    )
+    with pytest.raises(ValueError, match="drops no drawable row"):
+        plan(extra)
+
+
+def test_leave_one_out_refuses_values_that_miss_a_row_and_arms_it_cannot_name(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "labelled"
+    data.mkdir()
+    syn = write_source(data, "syn", [1] * 600)
+    syn["labels"] = write_labels(syn, {"writer": ["a", "b", "c/d"] * 200})
+    sources = make_config(tmp_path).sources | {"syn": syn}
+    arms = {"base": {"shares": {"en": 0.5, "syn": 0.5}}}
+    loo = {"base": "base", "source": "syn", "column": "writer", "values": ["a", "b"]}
+
+    # A writer the block does not list would stay in the base and leave every arm: refused.
+    with pytest.raises(ValueError, match="outside leave_one_out's values"):
+        plan(make_config(tmp_path, sources=sources, arms=arms, leave_one_out=loo))
+    with pytest.raises(ValidationError, match="pattern"):
+        make_config(
+            tmp_path, sources=sources, arms=arms, leave_one_out=loo | {"values": ["a", "c/d"]}
+        )
+    with pytest.raises(ValidationError, match="not a named arm"):
+        make_config(tmp_path, sources=sources, arms=arms, leave_one_out=loo | {"base": "x"})
+    with pytest.raises(ValidationError, match="label they lack"):
+        make_config(
+            tmp_path,
+            sources=sources,
+            arms={"base": {"shares": {"en": 0.5, "zh": 0.5}}},
+            leave_one_out=loo | {"source": "zh"},
+        )
+    with pytest.raises(ValidationError, match="clashes"):
+        make_config(
+            tmp_path, sources=sources, arms=arms | {"no-a": arms["base"]}, leave_one_out=loo
+        )
+    with pytest.raises(ValidationError, match="repeat"):
+        make_config(
+            tmp_path, sources=sources, arms=arms, leave_one_out=loo | {"values": ["a", "a"]}
+        )
+
+
 def test_build_clones_hold_exactly_the_drawn_rows_and_a_rebuild_keeps_them(tmp_path: Path) -> None:
     config = make_config(tmp_path)
     planned = plan(config)
@@ -294,9 +475,9 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
     assert [len(job["runs"]) for job in ledger] == [8]
     assert ledger[0]["answer"].startswith("submitted toy-tiny-000 8 3 bash ")
     script = (Path(config.workdir) / "jobs" / "toy-tiny-000.sh").read_text()
-    # A busy GPU stops the job before any run starts; each run sees only its own GPU.
-    assert script.index("exit 3") < script.index("torchrun")
-    assert "CUDA_VISIBLE_DEVICES=${gpus[7]} " in script
+    # The script holds one torchrun line per run, each seeing only its own GPU.
+    assert script.count("torchrun") == 8
+    assert "CUDA_VISIBLE_DEVICES=${gpus[7]} torchrun " in script
     # Jobs train from a copy of the config with the planned digest, not the submitted file.
     snapshot = Path(config.workdir) / "jobs" / f"config-{config.digest[:16]}.json"
     assert str(snapshot) in script

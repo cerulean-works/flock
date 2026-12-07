@@ -5,7 +5,9 @@ from pathlib import Path
 from typing import Annotated, Self
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+
+from flock.training.experiments.mix import LabelRule
 
 type Share = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 # Names become path components and run names: one safe component, no `-` run-name ambiguity
@@ -26,6 +28,7 @@ class SourceConfig(_Frozen):
         column (`str`, *optional*, defaults to `"text"`): The text column.
         counts (`str`): Directory of the counts table: Parquet files under `fragments/`, in row order, with the row's ordinal in `row` and its tokens (no special tokens) in the bench's `tokens_column`.
         exclude (`str`, *optional*): A `.npy` file of row ordinals no arm may draw, such as rows flagged for a phone number or email.
+        labels (`str`, *optional*): Label table of the dataset at `version` (the layout [`LabelMask.resolve`] reads), which an arm's `keep` rules test.
     """
 
     uri: str
@@ -33,6 +36,7 @@ class SourceConfig(_Frozen):
     column: str = "text"
     counts: str
     exclude: str | None = None
+    labels: str | None = None
 
 
 class SizeConfig(_Frozen):
@@ -140,11 +144,13 @@ class ArmConfig(_Frozen):
         shares (`dict[str, float]`): Trained share per source; they sum to one.
         passes (`dict[str, int]`, *optional*): Reads of each drawn row, by source (default one): a share of `s` at `p` passes draws `s / p` of the targets as unique rows.
         base (`str`, *optional*): Arm this one is judged against, in place of the comparison's `base`.
+        keep (`dict[str, LabelRule]`, *optional*): By source, a rule on its label table: the arm draws only rows that pass it, so the source's share is filled from those rows alone.
     """
 
     shares: dict[str, Share]
     passes: dict[str, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)
     base: str | None = None
+    keep: dict[str, LabelRule] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -152,6 +158,34 @@ class ArmConfig(_Frozen):
             raise ValueError(f"shares sum to {sum(self.shares.values())}, not 1")
         if not set(self.passes) <= set(self.shares):
             raise ValueError("passes name a source the arm has no share of")
+        if not set(self.keep) <= {source for source, share in self.shares.items() if share > 0}:
+            raise ValueError("keep names a source the arm draws no rows from")
+        return self
+
+
+class LeaveOneOutConfig(_Frozen):
+    """Arms that each leave one value of a labelled column out of one source of a base arm, such as one writer of a synthetic source.
+
+    Each arm copies the base's shares and passes and keeps only the source's rows whose label is another of `values`. The draw is uniform over the rows left, so the other values fill the freed share in proportion to what they held in the base, and the source's share and the total stay the base's.
+
+    Args:
+        base (`str`): A named arm.
+        source (`str`): A source of the base with a label table.
+        column (`str`): Column of the label table.
+        values (`tuple[str, ...]` or `tuple[int, ...]`): Every value the column holds over the source's drawable rows; the plan refuses a row with another. One arm per value.
+        prefix (`str`, *optional*, defaults to `"no-"`): Arms are named `<prefix><value>`.
+    """
+
+    base: str
+    source: str
+    column: str
+    values: tuple[str, ...] | tuple[int, ...] = Field(min_length=2)
+    prefix: str = "no-"
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if len(set(self.values)) != len(self.values):
+            raise ValueError(f"values repeat: {self.values}")
         return self
 
 
@@ -183,6 +217,7 @@ class CompareConfig(_Frozen):
         sizes (`dict[str, SizeConfig]`): Proxy sizes; every arm runs at every size.
         arms (`dict[str, ArmConfig]`, *optional*): Named arms.
         sample (`SampleConfig`, *optional*): A drawn swarm, added to `arms`.
+        leave_one_out (`LeaveOneOutConfig`, *optional*): Arms leaving one labelled value out of a base arm, added to `arms`.
         bench (`BenchConfig`, *optional*): Fixed settings; the defaults are the bench of record.
         base (`str`, *optional*): Arm the verdicts are against, unless an arm names its own.
         metrics (`tuple[str, ...]`, *optional*): Metrics of the verdict, named before any run.
@@ -199,6 +234,7 @@ class CompareConfig(_Frozen):
     sizes: dict[Name, SizeConfig] = Field(min_length=1)
     arms: dict[Name, ArmConfig] = Field(default_factory=dict)
     sample: SampleConfig | None = None
+    leave_one_out: LeaveOneOutConfig | None = None
     bench: BenchConfig = BenchConfig()
     base: str | None = None
     metrics: tuple[str, ...] = (
@@ -225,6 +261,8 @@ class CompareConfig(_Frozen):
         for name, arm in arms.items():
             if unknown := set(arm.shares) - set(self.sources):
                 raise ValueError(f"arm {name} names unknown sources {sorted(unknown)}")
+            if unlabelled := [s for s in arm.keep if self.sources[s].labels is None]:
+                raise ValueError(f"arm {name} keeps rows of {unlabelled} by a label they lack")
         if self.sample is not None and abs(sum(self.sample.center.values()) - 1) > 1e-6:
             raise ValueError("the sample's center must sum to 1")
         for name in arms:
@@ -262,13 +300,39 @@ class CompareConfig(_Frozen):
         """
         operational = {"budget_h200h", "submit", "score", "results"}
         decided = self.model_dump(mode="json", exclude=operational)
+        # Fields left unset hash as before they existed, so earlier plans still hold.
+        if decided["leave_one_out"] is None:
+            del decided["leave_one_out"]
+        for source in decided["sources"].values():
+            if source["labels"] is None:
+                del source["labels"]
+        for arm in decided["arms"].values():
+            if not arm["keep"]:
+                del arm["keep"]
         return hashlib.sha256(json.dumps(decided, sort_keys=True).encode()).hexdigest()
 
     @property
     def all_arms(self) -> dict[str, ArmConfig]:
-        """The named arms, then the sampled ones in draw order."""
+        """The named arms, then those leaving one value out, then the sampled ones in draw order."""
+        arms = dict(self.arms)
+        if (loo := self.leave_one_out) is not None:
+            if loo.base not in self.arms:
+                raise ValueError(f"leave_one_out's base {loo.base} is not a named arm")
+            base = self.arms[loo.base]
+            if base.shares.get(loo.source, 0) == 0 or loo.source in base.keep:
+                raise ValueError(f"{loo.base} must draw {loo.source} with no keep rule of its own")
+            for value in loo.values:
+                # Arm names become paths and run names, so they pass the name pattern too.
+                name = TypeAdapter(Name).validate_python(f"{loo.prefix}{value}")
+                if name in arms:
+                    raise ValueError(f"leave_one_out's arm {name} clashes with a named arm")
+                others = tuple(v for v in loo.values if v != value)
+                rule = LabelRule(column=loo.column, values=others)
+                # The base's rules on other sources stay, so only the left-out value differs.
+                keep = base.keep | {loo.source: rule}
+                arms[name] = base.model_copy(update={"keep": keep, "base": loo.base})
         if self.sample is None:
-            return dict(self.arms)
+            return arms
         sources = sorted(self.sample.center)
         alpha = [self.sample.concentration * self.sample.center[s] for s in sources]
         # A zero center keeps that source out of every drawn arm.
@@ -283,14 +347,21 @@ class CompareConfig(_Frozen):
             )
             for k, row in enumerate(drawn)
         }
-        if clash := set(sampled) & set(self.arms):
-            raise ValueError(f"sampled arm names clash with named arms: {sorted(clash)}")
-        return {**self.arms, **sampled}
+        if clash := set(sampled) & set(arms):
+            raise ValueError(f"sampled arm names clash with other arms: {sorted(clash)}")
+        return arms | sampled
 
     def base_of(self, arm: str) -> str | None:
         """The arm `arm` is judged against: its own `base`, else the comparison's; none for the base itself."""
-        named = self.arms.get(arm)
-        base = named.base if named is not None and named.base is not None else self.base
+        # Named and leave-one-out arms carry their own base; sampled arms take the comparison's.
+        # Read from the config, not `all_arms`, which redraws the whole swarm on every call.
+        loo = self.leave_one_out
+        if arm in self.arms and self.arms[arm].base is not None:
+            base = self.arms[arm].base
+        elif loo is not None and arm in {f"{loo.prefix}{value}" for value in loo.values}:
+            base = loo.base
+        else:
+            base = self.base
         return None if base == arm else base
 
     def run_name(self, arm: str, size: str, seed: int) -> str:

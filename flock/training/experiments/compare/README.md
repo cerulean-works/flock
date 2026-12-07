@@ -11,7 +11,7 @@ An experiment outside the shared training core. A comparison trains small proxie
 | --- | --- |
 | `plan` | Draws every arm's rows from the counts tables, checks supply, writes `plan.json` and the drawn row ordinals. The plan pins each source's numeric version and each size's floors as they read then. |
 | `build` | Gives every arm a zero-copy source per dataset (the mix's `drop_rows` clone keeping only the drawn rows, its deletion named `compare <config digest>`) and a manifest; checks the reader gives the planned updates. |
-| `submit` | Packs runs onto 8-GPU nodes and submits them with the config's `submit` command; refuses past `budget_h200h`. Add `--dry-run` to print only, `--retry RUN ...` to resubmit failed runs, `--arms ARM ...` to submit only those arms. One submit runs at a time per workdir. Run it from a shell with no virtual memory limit (`ulimit -v`): Slurm passes the submitter's limits on to the job. |
+| `submit` | Packs runs onto 8-GPU nodes and submits them with the config's `submit` command; refuses past `budget_h200h`. Add `--dry-run` to print only, `--retry RUN ...` to resubmit failed runs, `--arms ARM ...` to submit only those arms. One submit runs at a time per workdir. Each job script holds only its runs' `torchrun` lines; the cluster's settings (thread caps for trainers sharing a node, network, compile caches, a check that the job's GPUs are free and all visible) go in the `submit` command, which wraps the script. Run it from a shell with no virtual memory limit (`ulimit -v`): Slurm passes the submitter's limits on to the job. |
 | `watch` | Lists rising or nonfinite losses from each run's `loss.jsonl` (reported, never stopped). |
 | `score` | Runs the config's `score` command on every exported run not yet scored. |
 | `readout` | Appends one row per arm and size to the results table, with its verdicts against the base. |
@@ -34,9 +34,27 @@ Every stage reads and writes the config's `workdir`. `plan.json` records the con
 
 - **A share** is a source's part of the trained targets (Llama 3.2 tokens with BOS and EOS, each row cut at the context). An arm with share `s` and `p` passes of a source draws `s / p` of the targets as unique rows and reads each `p` times: `fit-b-rep4` above sees a quarter of `fit-b`'s Chinese web four times.
 - **A source swap** is two arms whose shares differ only in the swapped sources.
-- **A swarm** is a `sample` block: `count` arms with shares drawn from a Dirichlet distribution around `center` (as the 343 swarm, after Olmix).
+- **A swarm** is a `sample` block: `count` arms with shares drawn from a Dirichlet distribution around `center` (after Olmix).
 - **A ladder** is several entries in `sizes`: every arm runs at every size. A size without a `floors` file reads "no floor measured".
 - **Row filters:** a source's `exclude` lists row ordinals no arm draws (rows flagged for a phone number or email, or by a stored label).
+- **Leave one out** is a `leave_one_out` block: one arm per value of a labelled column, each the base arm with that value's rows of one source never drawn (below).
+- **An arm-level label filter** is an arm's `keep`: per source, a rule on the source's label table (`LabelRule` of `experiments.mix`); the arm fills that source's share from the rows the rule keeps.
+
+### Leave one out
+
+```json
+"sources": {"synth": {"uri": "...", "version": 1, "counts": "...", "labels": "/work/<sources>/synth-labels"}},
+"arms": {"syn30": {"shares": {"dclm": 0.5, "zhweb": 0.3, "synth": 0.2}}},
+"leave_one_out": {"base": "syn30", "source": "synth", "column": "writer",
+                  "values": ["writer-a", "writer-b", "writer-c"]}
+```
+
+This adds the arms `no-writer-a`, `no-writer-b` and `no-writer-c`, each judged against `syn30`. An arm keeps the base's shares and passes and draws `synth` only from rows whose `writer` is one of the other values. The draw stays uniform over the rows left, so the remaining values fill the freed share in proportion to what they held in the base; the source's share and the total do not change. A value that also decides another column moves it: leaving out a writer who wrote only one format shifts the format mix, which `plan` does not report.
+
+- **The label table** is the one a mix label mask reads (`experiments/mix/README.md`): Parquet files of the dataset's rows in order with `row` and the label columns, and a `receipt.json` naming the dataset and version. `plan` resolves each arm's rule into a mask under `plan/masks/`, checked against that receipt.
+- **`values` lists every value** the column holds over the source's drawable rows; `plan` refuses a row with another, which would sit in the base and in no arm, and a listed value no drawable row holds, whose arm would be the base under another name. The base's `keep` rules on other sources carry into every arm. Arms are named `<prefix><value>` (`prefix` defaults to `no-`), so a value must be a safe name.
+- **Nested draws hold:** an arm skips the dropped rows in the source's one seeded order, so it holds every row of the base's draw but the dropped ones.
+- **The same block leaves out a format, a topic or a source class:** name another column of the label table.
 
 Rows are drawn by one seeded number per row and source: every arm takes the shortest prefix of that order holding its targets, so arms that share a source share rows, and a smaller draw is inside a larger one.
 
@@ -54,4 +72,4 @@ One JSON line per arm, size and seed set: comparison, arm, size, seeds, config d
 
 - **Rows over the context are cut,** as the core Trainer cuts them; the cut tail is not trained and not counted.
 - **The reader's limits hold:** rows near a pass end and sources stored in long runs of one kind (see `experiments/mix/README.md`). An arm's sources are subsets of whole forks, so a source stored subset by subset reaches each arm in the same stretches.
-- **Budget** counts planned H200-h per submitted job, not measured hours.
+- **Budget** counts planned H200-h per submitted job, not measured hours, and never reconciles them: a failed or cancelled job keeps its planned hours on the ledger. Set `budget_h200h` generously (it is left out of the digest, so raising it keeps the plan) and read actual use from the cluster's accounting.
