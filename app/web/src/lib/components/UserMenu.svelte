@@ -38,11 +38,19 @@
 			</DropdownMenu.Item>
 		{:else if self}
 			<DropdownMenu.Item onSelect={() => (demotingSelf = true)}>
-				<ShieldOffIcon size={16} strokeWidth={1.75} /> Stop being a super admin…
+				<ShieldOffIcon
+					size={16}
+					strokeWidth={1.75}
+					class="mr-1.5 inline align-[-3px] text-muted-foreground"
+				/> Stop being a super admin…
 			</DropdownMenu.Item>
 		{:else}
 			<DropdownMenu.Item onSelect={() => promote?.requestSubmit()}>
-				<ShieldOffIcon size={16} strokeWidth={1.75} /> Remove super admin
+				<ShieldOffIcon
+					size={16}
+					strokeWidth={1.75}
+					class="mr-1.5 inline align-[-3px] text-muted-foreground"
+				/> Remove super admin
 			</DropdownMenu.Item>
 		{/if}
 		{#if !self}

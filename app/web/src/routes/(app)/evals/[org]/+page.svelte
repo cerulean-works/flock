@@ -226,6 +226,8 @@
 			<span class="ml-auto flex-none">
 				<DropdownMenu.Root>
 					<DropdownMenu.Trigger
+						variant="quiet"
+						size="icon-sm"
 						class={ROW_MENU_TRIGGER}
 						aria-label="Actions for {modelName(e)}"
 						icon="ellipsis"

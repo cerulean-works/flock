@@ -203,17 +203,17 @@
 {#if empty && !path}
 	<EmptyState
 		title={scope.project === null ? 'No datasets yet' : `No datasets in ${scope.project} yet`}
-		description={scope.project === null
-			? `Write a Lance dataset into ${DATASETS_BUCKET} and it shows up here.`
-			: undefined}
 	>
-		{#if scope.project !== null}
-			<!-- Not the description: that is a plain string, and this names a variable. -->
-			<p class="mb-4 text-center text-body text-balance text-muted-foreground">
+		<!-- Not the description: that is a plain string, and these name a bucket or a variable. -->
+		<p class="mb-4 text-center text-body text-balance text-muted-foreground">
+			{#if scope.project === null}
+				Write a Lance dataset into <code class="font-mono">{DATASETS_BUCKET}</code> and it shows up here.
+			{:else}
 				Write a Lance dataset where <code class="font-mono">location</code> says.
-			</p>
-		{/if}
-		<CodeSample lang="python" code={datasetSnippet(scope)} />
+			{/if}
+		</p>
+		<!-- Wider than the library's 28rem column, which cuts the longest lines. -->
+		<CodeSample lang="python" code={datasetSnippet(scope)} class="sm:-mx-16" />
 		{#snippet actions()}
 			<span class="text-body text-balance text-muted-foreground">
 				Tools that can’t run <code class="font-mono">flock</code> can use a long-lived key from your

@@ -154,7 +154,8 @@
 		title={scope.project === null ? 'No models yet' : `No models in ${scope.project} yet`}
 		description="Save a model from Python and it shows up here."
 	>
-		<CodeSample lang="python" code={modelSnippet(scope)} />
+		<!-- Wider than the library's 28rem column, which cuts the longest lines. -->
+		<CodeSample lang="python" code={modelSnippet(scope)} class="sm:-mx-16" />
 		{#snippet actions()}
 			<span class="w-full text-body text-balance text-muted-foreground">
 				You can also push a folder with

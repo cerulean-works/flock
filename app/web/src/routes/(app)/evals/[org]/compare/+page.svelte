@@ -398,7 +398,9 @@
 	{#if mine && steps?.source === 'training' && steps.step != null}
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger
-				class="-ml-1 flex h-7 flex-none items-center rounded-md px-1.5 text-body text-muted-foreground hover:bg-muted hover:text-foreground data-[state=open]:bg-muted"
+				variant="quiet"
+				size="bar"
+				class="-ml-1 flex-none px-1.5 text-muted-foreground"
 				{@attach hint(`Scores at step ${steps.step}: pick another eval step`)}
 				>@{stepText(steps.step)}</DropdownMenu.Trigger
 			>

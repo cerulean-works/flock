@@ -434,6 +434,10 @@
 <svelte:window {onkeydown} />
 
 <div class="grid grid-cols-[minmax(0,1fr)] gap-3" bind:this={root}>
+	<!-- Above the keeps, so their line still lands on the table's top rule. -->
+	{#if summary}
+		<p class="text-small text-muted-foreground tabular-nums">{summary}</p>
+	{/if}
 	<!-- One 36px row: the keeps as underline tabs, whose line lands on the table's top rule; the
 	     task and the order quiet at the right. -->
 	<!-- On a phone the task and order take a row above, so every keep shows in full and its line
@@ -585,9 +589,6 @@
 			</DropdownMenu.Root>
 		</div>
 	</div>
-	{#if summary}
-		<p class="text-small text-muted-foreground tabular-nums">{summary}</p>
-	{/if}
 
 	{#if other}
 		<ItemsMap

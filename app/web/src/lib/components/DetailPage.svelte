@@ -94,7 +94,7 @@
 
 <!-- With tabs, the view bar holds them and the actions; without, the actions join the title row. -->
 {#snippet bar()}
-	<Tabs.Root value={tab} onValueChange={(v) => ontab?.(v as T)} class="min-w-0">
+	<Tabs.Root value={tab} onValueChange={(v) => ontab?.(v as T)} class="min-w-0 pl-1.5">
 		<Tabs.List aria-label={tabsLabel}>
 			{#each tabs ?? [] as t (t.value)}
 				<Tabs.Trigger value={t.value}>{t.label}</Tabs.Trigger>

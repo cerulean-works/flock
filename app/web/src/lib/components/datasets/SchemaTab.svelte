@@ -28,7 +28,7 @@
 	</section>
 
 	<section class="px-5" aria-label="Details">
-		<dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-body">
+		<dl class="grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-1 text-body">
 			<dt class="text-muted-foreground">Data storage version</dt>
 			<dd class="font-mono text-small">{info.details.data_storage_version}</dd>
 			<dt class="text-muted-foreground">Stable row IDs</dt>

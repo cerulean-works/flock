@@ -3,6 +3,7 @@
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { Mutation, refusal } from '#lib/data/mutation.svelte.ts';
+	import { gpus } from '#lib/utils.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 
 	interface Props {
@@ -88,6 +89,7 @@
 					</div>
 				</div>
 				{#if gpu}
+					{@const detected = gpus(gpu.detected.type, gpu.detected.count)}
 					<div class="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
 						<div class="grid gap-2">
 							<Label for="run-gpu-type">GPU type</Label>
@@ -112,6 +114,11 @@
 							/>
 						</div>
 					</div>
+					<p class="-mt-2 text-small text-muted-foreground">
+						Prices the run. Leave blank to use what wandb detected{detected
+							? ` (${detected})`
+							: ''}.
+					</p>
 				{/if}
 				<div class="grid gap-2">
 					<Label for="run-notes">Notes</Label>
