@@ -164,7 +164,7 @@ A loss trips when the mean over the 100 updates ending at a logged update is abo
 | `train_flock`, `score_flock` | The flock commits that trained and scored the runs. |
 | `instrument` | The evaluator settings and document hashes every run shared. |
 | `scores` | Per metric: the mean, the SD and each seed's score. The `tw_text:<source>` suites are added to the configured metrics. |
-| `base`, `against_base` | The base arm, and per metric the difference, the difference in floors and the verdict. `null` for the base itself. |
+| `base`, `against_base` | The base arm, and per metric the difference, the difference in floors and the verdict, then the same under the comparison's own seed SD (`own_sd`). `null` for the base itself. |
 | `floors_source` | The size's floors file. |
 | `h200h_planned` | The planned H200 hours of the row's runs. |
 | `provenance` | Per run: its results file, the file's SHA-256 and the tokens it trained. |
@@ -175,9 +175,20 @@ A row is written once per comparison, arm, size and config digest, however often
 
 Scores are bits per byte, so lower is better. A difference is the base's mean minus the arm's, so positive is better. The floor is `2 * SD * sqrt(1/kA + 1/kB)`, with the size's pooled SD for the metric and `kA` and `kB` the seeds of the arm and the base. A difference above the floor is `better`, below minus the floor `worse`, and otherwise `tie`. Where the two groups' own SDs differ more than sixfold, `with_larger_sd` gives the floor and verdict with the larger one beside.
 
+Each metric also carries `own_sd`, the same rule with the comparison's own seed SD in place of the size's:
+
+| Field | Holds |
+|---|---|
+| `sd` | The seed SD pooled over the base and every arm judged against it that is scored at this size, each group weighted by its degrees of freedom. |
+| `degrees_of_freedom` | The pooled groups' seeds minus one, summed. |
+| `arms` | The pooled arms. |
+| `floors`, `verdict` | The difference in floors of `2 * sd * sqrt(1/kA + 1/kB)`, and its verdict. |
+
+`own_sd` is `null` when every group has one seed. With few degrees of freedom the own SD is itself a rough estimate and the rule keeps its factor of 2, so read such a verdict as weak; one arm with a far wider spread widens the pool for every arm in it (each row's `scores` hold every group's SD). When the pooled spread is exactly zero, `floors` is `null` and any difference reads `better` or `worse`. A size's floors file may have been measured on another recipe, so read a verdict near one floor under both. Run `readout` once every arm is scored: a row written earlier pools only the arms scored by then, names them, and isn't rewritten.
+
 ### Read the table[[read-the-table]]
 
-`table` prints one line per row holding the metric (at `--size`, if given), lowest mean first: the rank, the mean, `<comparison>.<arm>`, the size and pipeline, and the verdict against that row's base.
+`table` prints one line per row holding the metric (at `--size`, if given), lowest mean first: the rank, the mean, `<comparison>.<arm>`, the size and pipeline, the verdict against that row's base and, where the row has one, the verdict under the comparison's own SD with its degrees of freedom.
 
 `fit` fits Olmix's log-linear mixing law, `y = c + exp(A . p)`, to the rows at one size whose `size_targets` equal `targets`, each the mean over its seeds, with `p` the shares over every source the rows name. It prints `c`, `A` by source, and the leave-one-out Spearman correlation and RMSE as JSON. It refuses fewer than `--minimum` points. The Spearman correlation is `null` when either side is constant.
 

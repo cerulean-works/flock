@@ -2,6 +2,7 @@ import fcntl
 import hashlib
 import json
 import math
+import statistics
 from dataclasses import replace
 from pathlib import Path
 
@@ -534,13 +535,16 @@ def test_watch_reports_a_rise_past_the_limit_and_a_nonfinite_loss(tmp_path: Path
 
 
 def fake_scores(
-    config: CompareConfig, values: dict[str, dict[str, list[float]]], local: tuple[str, ...] = ()
+    config: CompareConfig,
+    values: dict[str, dict[str, list[float]]],
+    local: tuple[str, ...] = (),
+    size: str = "tiny",
 ) -> None:
     """Results files as 158's evaluator writes them, or as `flock eval` does for the `local` arms."""
     workdir = Path(config.workdir)
     for arm, metrics in values.items():
         for seed in (0, 1, 2):
-            run = config.run_name(arm, "tiny", seed)
+            run = config.run_name(arm, size, seed)
             export = workdir / "runs" / run / "export-000004"
             export.mkdir(parents=True)
             (export / "model.safetensors").write_bytes(run.encode())
@@ -614,6 +618,9 @@ def test_readout_judges_each_arm_against_the_base_once(tmp_path: Path) -> None:
     # `rep` names its own base: 1.31 against `more`'s 1.20 is worse.
     assert rows["rep"]["base"] == "more"
     assert rows["rep"]["against_base"]["tw_text"]["verdict"] == "worse"
+    # Its own-SD pool is that base and the arms judged against it, not the comparison's base.
+    assert rows["rep"]["against_base"]["tw_text"]["own_sd"]["arms"] == ["more", "rep"]
+    assert more["tw_text"]["own_sd"]["arms"] == ["base", "more"]
     # A spread against none is more than sixfold: the larger SD's verdict is stated too.
     assert "with_larger_sd" in rows["rep"]["against_base"]["tw_text"]
     assert "with_larger_sd" not in more["tw_text"]
@@ -630,6 +637,66 @@ def test_readout_judges_each_arm_against_the_base_once(tmp_path: Path) -> None:
         "base",
         "rep",
     ]
+
+
+def test_readout_states_each_verdict_under_the_comparisons_own_pooled_sd(tmp_path: Path) -> None:
+    floors = tmp_path / "floors.json"
+    floors.write_text(json.dumps({"floors": {"tw_text": {"pooled_sd": 0.001}}}))
+    shares = {"shares": {"en": 0.7, "zh": 0.3}}
+    config = make_config(tmp_path, arms={"base": shares, "tight": shares, "wide": shares})
+    tiny = config.sizes["tiny"].model_copy(update={"floors": str(floors)})
+    config = config.model_copy(update={"sizes": {"tiny": tiny, "other": tiny}})
+    plan(config)
+    scores = {
+        "base": {"tw_text": [1.30, 1.31, 1.29], "fineweb_en": [0.80, 0.80, 0.80]},
+        "tight": {"tw_text": [1.29, 1.30, 1.28], "fineweb_en": [0.80, 0.80, 0.80]},
+        "wide": {"tw_text": [1.20, 1.36, 1.28], "fineweb_en": [0.80, 0.80, 0.80]},
+    }
+    fake_scores(config, scores)
+    # Another size's seeds spread a hundred times wider: a pool never crosses sizes.
+    apart = {"tw_text": [1.0, 2.0, 3.0], "fineweb_en": [0.80, 0.80, 0.80]}
+    fake_scores(config, {"base": apart, "tight": apart}, size="other")
+    variance = {arm: statistics.variance(values["tw_text"]) for arm, values in scores.items()}
+
+    # `wide` is not scored yet: the pool is the base and the one arm judged against it.
+    held = Path(config.workdir) / "runs" / "eval" / config.run_name("wide", "tiny", 2)
+    (held / "results.json").rename(held / "held.json")
+    first = {(row["arm"], row["size"]): row for row in readout(config)}
+    assert first["tight", "other"]["against_base"]["tw_text"]["own_sd"]["sd"] == 1.0
+    tight = first["tight", "tiny"]["against_base"]["tw_text"]
+    own = tight["own_sd"]
+    assert own["arms"] == ["base", "tight"] and own["degrees_of_freedom"] == 4
+    assert math.isclose(own["sd"], math.sqrt((variance["base"] + variance["tight"]) / 2))
+    # 0.01 is past the size's floor and inside the comparison's own: both are stated.
+    assert tight["verdict"] == "better" and own["verdict"] == "tie"
+    assert math.isclose(own["floors"], 0.01 / (2 * own["sd"] * math.sqrt(2 / 3)))
+
+    # Scored later, `wide` pools all three groups; `tight`'s row stays as written.
+    (held / "held.json").rename(held / "results.json")
+    (wide,) = readout(config)
+    own = wide["against_base"]["tw_text"]["own_sd"]
+    assert own["arms"] == ["base", "tight", "wide"] and own["degrees_of_freedom"] == 6
+    assert math.isclose(own["sd"], math.sqrt(statistics.fmean(variance.values())))
+    # Identical seeds pool to no spread: the floor is zero, so no difference in floors is stated.
+    flat = wide["against_base"]["fineweb_en"]["own_sd"]
+    assert flat["sd"] == 0 and flat["floors"] is None and flat["verdict"] == "tie"
+
+
+def test_readout_states_no_own_sd_with_one_seed_a_group(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    config = config.model_copy(
+        update={"sizes": {"tiny": config.sizes["tiny"].model_copy(update={"seeds": (0,)})}}
+    )
+    plan(config)
+    fake_scores(
+        config,
+        {
+            arm: {"tw_text": [1.0, 1.0, 1.0], "fineweb_en": [1.0, 1.0, 1.0]}
+            for arm in ("base", "more", "rep")
+        },
+    )
+    rows = {row["arm"]: row for row in readout(config)}
+    assert rows["more"]["against_base"]["tw_text"]["own_sd"] is None
 
 
 def test_readout_refuses_results_of_another_export(tmp_path: Path) -> None:
