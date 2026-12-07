@@ -600,7 +600,7 @@ describe('ModelView', () => {
 });
 
 describe('the tag dialogs', () => {
-	/** On a phone the form is a sheet that slides up: a click before it lands misses the page. */
+	/** On a phone the form is a sheet that slides up: a click before it lands misses the button. */
 	async function addTag() {
 		const button = screen.getByRole('button', { name: 'Add tag' });
 		await expect.element(button).toBeInViewport();

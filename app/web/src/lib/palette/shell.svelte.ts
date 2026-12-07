@@ -286,7 +286,7 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 	];
 
 	// `/` first, in the palette's empty field: only what can be done here. The palette has no
-	// hook for a key of the app's, so the window hears it first; the rows are the ones shown.
+	// hook for a key of the app's, so the window hears it first.
 	const onkeydown = (e: KeyboardEvent) => {
 		if (e.key !== '/' || !palette.visible || palette.query || palette.level) return;
 		const field = e.target instanceof HTMLInputElement && e.target.role === 'combobox';

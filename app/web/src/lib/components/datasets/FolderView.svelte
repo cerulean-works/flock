@@ -213,7 +213,7 @@
 			{/if}
 		</p>
 		<!-- Wider than the library's 28rem column, which cuts the longest lines. -->
-		<CodeSample lang="python" code={datasetSnippet(scope)} class="sm:-mx-16" />
+		<CodeSample lang="python" code={datasetSnippet(scope)} class="lg:-mx-16" />
 		{#snippet actions()}
 			<span class="text-body text-balance text-muted-foreground">
 				Tools that can’t run <code class="font-mono">flock</code> can use a long-lived key from your

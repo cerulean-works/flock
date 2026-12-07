@@ -194,7 +194,7 @@
 				<CodeSample
 					lang="python"
 					code={wandbSnippet(ws.meta.entity, ws.meta.project)}
-					class="sm:-mx-16"
+					class="lg:-mx-16"
 				/>
 				{#snippet actions()}
 					<span class="text-body text-balance text-muted-foreground">
