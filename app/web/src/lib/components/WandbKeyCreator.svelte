@@ -1,11 +1,8 @@
 <script lang="ts">
-	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
+	import { Button, FormError, Input } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import AnchoredForm from './AnchoredForm.svelte';
-	import FormError from './FormError.svelte';
 	import SecretField from './SecretField.svelte';
 
 	/**
@@ -29,7 +26,7 @@
 {#if key}
 	<div class="grid gap-2">
 		<SecretField label="wandb key" value={key} copy labelled={false} />
-		<p class="text-[13px] text-muted-foreground">Copy it now. It won’t be shown again.</p>
+		<p class="text-body text-muted-foreground">Copy it now. It won’t be shown again.</p>
 	</div>
 {:else if named}
 	<AnchoredForm
@@ -44,7 +41,7 @@
 		onclosed={() => mutation.reset()}
 	>
 		{#snippet trigger(props)}
-			<Button {...props} variant="outline"><KeyRoundIcon /> Create wandb key</Button>
+			<Button {...props} variant="outline" icon="key-round">Create wandb key</Button>
 		{/snippet}
 		<Input
 			name="name"
@@ -62,8 +59,7 @@
 		class="flex flex-wrap items-center gap-2"
 		use:enhance={mutation.enhance}
 	>
-		<Button type="submit" variant="outline" pending={mutation.pending}>
-			<KeyRoundIcon />
+		<Button type="submit" variant="outline" pending={mutation.pending} icon="key-round">
 			Create wandb key
 		</Button>
 		<FormError error={mutation.error} />

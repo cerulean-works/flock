@@ -1,25 +1,15 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Button, ConfirmDialog, DropdownMenu, Icon, hint, toast } from '@cerulean-works/ui';
 	import OriginMark from './OriginMark.svelte';
 	import type { Scope } from '#lib/scope.ts';
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
-	import GitForkIcon from '@lucide/svelte/icons/git-fork';
-	import GlobeIcon from '@lucide/svelte/icons/globe';
-	import LockIcon from '@lucide/svelte/icons/lock';
-	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import PlugIcon from '@lucide/svelte/icons/plug';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import DetailPage from '#lib/components/DetailPage.svelte';
 	import VersionPicker from '#lib/components/VersionPicker.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { postAction } from '#lib/data/post-action.ts';
 	import {
 		DATASETS_BUCKET,
 		datasetCall,
@@ -206,15 +196,15 @@
 	{/if}
 	{#if isPublic}
 		<span
-			class="flex translate-y-px items-center gap-1 text-[12px] text-muted-foreground"
+			class="flex translate-y-px items-center gap-1 text-small text-muted-foreground"
 			{@attach hint('Anyone with the link can see every version of it')}
 		>
-			<GlobeIcon class="size-3" /> Public
+			<Icon name="globe" size="xs" /> Public
 		</span>
 	{/if}
 	{#if newer !== null}
 		<a
-			class="translate-y-px text-[12px] text-link underline-offset-3 hover:underline max-sm:hidden"
+			class="translate-y-px text-small text-link underline-offset-3 hover:underline max-sm:hidden"
 			href={versionHref(String(newer))}
 			{@attach hint('A newer version was written')}>v{newer} available</a
 		>
@@ -227,26 +217,20 @@
 	{/if}
 	{#if access !== 'public'}
 		{#if info}
-			<Button variant="quiet" size="bar" onclick={() => (forking = true)}>
-				<GitForkIcon /> <span class="max-sm:sr-only">Fork</span>
+			<Button variant="quiet" size="bar" onclick={() => (forking = true)} icon="git-fork">
+				<span class="max-sm:sr-only">Fork</span>
 			</Button>
 		{/if}
 		<!-- Renaming, the files, visibility and deletion: less often, so tucked away, as a run's
 		     and a project's are. -->
 		<DropdownMenu.Root>
-			<DropdownMenu.Trigger>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						variant="quiet"
-						size="icon-bar"
-						aria-label="More dataset actions"
-						disabled={unpublishing.pending}
-					>
-						<EllipsisIcon />
-					</Button>
-				{/snippet}
-			</DropdownMenu.Trigger>
+			<DropdownMenu.Trigger
+				variant="quiet"
+				size="icon-bar"
+				aria-label="More dataset actions"
+				disabled={unpublishing.pending}
+				icon="ellipsis"
+			/>
 			<DropdownMenu.Content align="end" class="w-48">
 				<DropdownMenu.Item
 					disabled={!!held}
@@ -255,28 +239,26 @@
 						renameAnchor = openMenuTrigger();
 						renaming = true;
 					}}
+					icon="pencil"
 				>
-					<PencilIcon /> Rename…
+					Rename…
 				</DropdownMenu.Item>
-				<DropdownMenu.Item onSelect={() => (accessing = true)}>
-					<PlugIcon /> Access in S3
+				<DropdownMenu.Item onSelect={() => (accessing = true)} icon="plug">
+					Access in S3
 				</DropdownMenu.Item>
-				<DropdownMenu.Item>
-					{#snippet child({ props })}
-						<a {...props} href={objectHref(scope.org, DATASETS_BUCKET, `${objectKey}/`)}>
-							<FolderOpenIcon /> Browse files
-						</a>
-					{/snippet}
-				</DropdownMenu.Item>
+				<DropdownMenu.Item
+					href={objectHref(scope.org, DATASETS_BUCKET, `${objectKey}/`)}
+					icon="folder-open">Browse files</DropdownMenu.Item
+				>
 				{#if access === 'admin' && info && scope.project === null}
 					<DropdownMenu.Separator />
 					{#if isPublic}
-						<DropdownMenu.Item onSelect={() => unpublish?.requestSubmit()}>
-							<LockIcon /> Make private
+						<DropdownMenu.Item onSelect={() => unpublish?.requestSubmit()} icon="lock">
+							Make private
 						</DropdownMenu.Item>
 					{:else}
-						<DropdownMenu.Item onSelect={() => (publishing = true)}>
-							<GlobeIcon /> Make public…
+						<DropdownMenu.Item onSelect={() => (publishing = true)} icon="globe">
+							Make public…
 						</DropdownMenu.Item>
 					{/if}
 				{/if}
@@ -286,8 +268,9 @@
 					disabled={!!held}
 					{@attach hint(held ?? undefined)}
 					onSelect={() => (deleting = true)}
+					icon="trash"
 				>
-					<Trash2Icon /> Delete…
+					Delete…
 				</DropdownMenu.Item>
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
@@ -311,7 +294,6 @@
 <DetailPage
 	title={nameOf(path)}
 	{trail}
-	titleHint={path}
 	{badges}
 	tabs={TABS}
 	{tab}
@@ -324,7 +306,7 @@
 	{#if tab === 'about'}
 		<AboutTab {scope} {path} />
 	{:else if failed || !info}
-		<p class="text-[13px] text-destructive" role="alert">
+		<p class="text-body text-destructive" role="alert">
 			{failed ?? 'This dataset couldn’t be read.'}
 		</p>
 	{:else if tab === 'rows'}
@@ -370,12 +352,14 @@
 {#if access === 'admin' && scope.project === null}
 	<ConfirmDialog
 		bind:open={publishing}
-		action="?/visibility"
-		fields={{ public: 'true' }}
 		title="Make {nameOf(path)} public?"
 		description="Anyone with the link will be able to see every version of this dataset. Check that none of them hold secrets."
-		confirm="Make public"
-		success="{nameOf(path)} is now public"
+		confirmLabel="Make public"
+		danger
+		onconfirm={async () => {
+			await postAction('?/visibility', { public: 'true' });
+			toast.success(`${nameOf(path)} is now public`);
+		}}
 	/>
 	<form
 		method="POST"

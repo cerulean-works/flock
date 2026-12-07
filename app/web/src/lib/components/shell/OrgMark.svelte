@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { ClassValue } from 'svelte/elements';
-	import { cn } from '#lib/utils.ts';
+	import { cn } from '@cerulean-works/ui';
 
 	interface Props {
 		name: string;
@@ -23,7 +23,7 @@
      Evening's --deep is nearly its background, so the tile is the selection blue there. -->
 <span
 	class={cn(
-		'grid size-7 flex-none place-items-center rounded-md text-[13px] font-medium text-white',
+		'grid size-7 flex-none place-items-center rounded-md text-body font-medium text-white',
 		!shown && 'bg-deep dark:bg-selection',
 		className
 	)}

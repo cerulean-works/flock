@@ -1,7 +1,5 @@
 <script lang="ts">
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import { DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 
 	/**
 	 * A toolbar setting picked from a list, its choice in the button: `Group by batch_size`.
@@ -29,33 +27,24 @@
 </script>
 
 <DropdownMenu.Root>
-	<DropdownMenu.Trigger {disabled}>
-		{#snippet child({ props })}
-			<Button {...props} variant="quiet" size="bar" class="gap-1.5" {title}>
-				{label}
-				<span
-					class={[
-						'max-w-40 truncate font-medium text-foreground',
-						mono && 'font-mono text-[12.5px]'
-					]}
-				>
-					{shown}
-				</span>
-				<ChevronDownIcon class="text-muted-foreground" />
-			</Button>
-		{/snippet}
+	<DropdownMenu.Trigger {disabled} variant="quiet" size="bar" class="gap-1.5" {@attach hint(title)}>
+		{label}
+		<span class={['max-w-40 truncate font-medium text-foreground', mono && 'font-mono text-small']}>
+			{shown}
+		</span>
+		<Icon name="chevron-down" size="sm" class="text-muted-foreground" />
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="start" class="max-h-80 min-w-44 overflow-y-auto">
 		<DropdownMenu.Group>
-			<DropdownMenu.Label>{label}</DropdownMenu.Label>
+			<DropdownMenu.GroupHeading>{label}</DropdownMenu.GroupHeading>
 			<DropdownMenu.RadioGroup
 				value={value ?? NONE}
-				onValueChange={(v) => onchange(v === NONE ? null : v)}
+				onValueChange={(v: string) => onchange(v === NONE ? null : v)}
 			>
 				{#each options as o (o.value ?? NONE)}
 					<DropdownMenu.RadioItem
 						value={o.value ?? NONE}
-						class={mono && o.value !== null ? 'font-mono text-[12.5px]' : ''}
+						class={mono && o.value !== null ? 'font-mono text-small' : ''}
 						closeOnSelect
 					>
 						{o.label}

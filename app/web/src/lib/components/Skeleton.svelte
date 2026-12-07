@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { cn } from '#lib/utils.js';
+	import { cn } from '@cerulean-works/ui';
 
 	/**
 	 * What's loading, sketched as faint bars in the shape it will take, so nothing jumps when it
@@ -34,16 +34,15 @@
 	{#if shape === 'rows'}
 		{#each { length: count }, i (i)}
 			<div class="flex h-9 items-center gap-6 border-b border-divider px-3">
-				<span class="h-2.5 animate-pulse rounded-full bg-muted" style:width="{width(i) * 0.5}%"
-				></span>
-				<span class="ml-auto h-2.5 w-14 animate-pulse rounded-full bg-muted"></span>
+				<span class="h-2.5 rounded-full bg-muted" style:width="{width(i) * 0.5}%"></span>
+				<span class="ml-auto h-2.5 w-14 rounded-full bg-muted"></span>
 			</div>
 		{/each}
 	{:else if shape === 'lines'}
 		{#each { length: count }, i (i)}
-			<span class="h-2.5 animate-pulse rounded-full bg-muted" style:width="{width(i)}%"></span>
+			<span class="h-2.5 rounded-full bg-muted" style:width="{width(i)}%"></span>
 		{/each}
 	{:else}
-		<div class="h-full min-h-24 animate-pulse bg-card"></div>
+		<div class="h-full min-h-24 bg-card"></div>
 	{/if}
 </div>

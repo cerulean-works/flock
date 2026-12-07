@@ -1,8 +1,6 @@
 <script lang="ts">
+	import { Avatar, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
-	import { fade } from 'svelte/transition';
-	import { hint } from '#lib/hint.svelte.ts';
-	import Avatar from '#lib/components/Avatar.svelte';
 	import Spark from '#lib/components/home/Spark.svelte';
 	import Tile from '#lib/components/home/Tile.svelte';
 	import { reading, runCurves, type Curve } from '#lib/home/curves.ts';
@@ -24,10 +22,9 @@
 		hovered: string | null;
 		/** Told the runs shown now, so the Runs list can light their rows. */
 		onshow?: (keys: string[]) => void;
-		index: number;
 	}
 
-	let { runs, me, hovered, onshow, index }: Props = $props();
+	let { runs, me, hovered, onshow }: Props = $props();
 
 	/** Runs side by side, and seconds a pair shows before the next. */
 	const PER = 2;
@@ -96,7 +93,6 @@
 	kind="plot"
 	title={runs.every(isLive) ? 'Live runs' : 'Recent runs'}
 	bare
-	{index}
 	onpointerenter={() => (held = true)}
 	onpointerleave={() => (held = false)}
 >
@@ -109,32 +105,26 @@
 			<a
 				href="{runHref(run.org, run.project, run.id)}?tab=charts"
 				class="flex min-w-0 flex-col"
-				in:fade={{ duration: 300, delay: 150 }}
-				out:fade={{ duration: 0 }}
 				{@attach hint(
 					`${run.owner?.id === me ? 'You' : (run.owner?.name ?? '')} · ${run.project} · ${c.metric}`
 				)}
 			>
 				<!-- The name has the line to itself; the reading sits by the curve's end (Harry). -->
-				<span class="flex min-w-0 items-center gap-2 text-[13px]">
+				<span class="flex min-w-0 items-center gap-2 text-body">
 					{#if run.owner}
-						<Avatar
-							name={run.owner.name}
-							src={run.owner.avatar_url}
-							class="size-4 flex-none text-[8px]"
-						/>
+						<Avatar name={run.owner.name} src={run.owner.avatar_url} size="xs" decorative />
 					{/if}
 					<span class="min-w-0 truncate">{run.name}</span>
 				</span>
-				<Spark curve={c.curve} draw area dot live={isLive(run)} class="mt-3 mr-1 min-h-12 flex-1">
+				<Spark curve={c.curve} dot class="mt-3 mr-1 min-h-12 flex-1">
 					{#snippet end()}
-						<span class="block text-[15px] font-semibold tabular-nums"
+						<span class="block text-large font-semibold tabular-nums"
 							>{formatNumber(r.last ?? NaN)}</span
 						>
 						{#if r.delta != null && r.delta !== 0}
 							<span
 								class={[
-									'block text-[11px] tabular-nums',
+									'block text-micro tabular-nums',
 									good ? 'text-state-finished' : 'text-muted-foreground'
 								]}
 								>{r.delta < 0 ? '↓' : '↑'}

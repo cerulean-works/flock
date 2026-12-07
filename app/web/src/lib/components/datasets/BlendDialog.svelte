@@ -1,21 +1,21 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import CircleHelpIcon from '@lucide/svelte/icons/circle-help';
+	import {
+		Button,
+		Checkbox,
+		Dialog,
+		FormError,
+		Input,
+		Label,
+		Segmented,
+		hint,
+		toast
+	} from '@cerulean-works/ui';
 	import DicesIcon from '@lucide/svelte/icons/dices';
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import XIcon from '@lucide/svelte/icons/x';
 	import { untrack } from 'svelte';
-	import { toast } from 'svelte-sonner';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { datasetCall, datasetRef, datasetsApi, pathError, refScope } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { type BlendStart, DEFAULT_SEED, allMatch, randomSeed } from '#lib/forks.ts';
 	import type { BlendColumn, BlendPreview, DatasetJob } from '#lib/types.ts';
-	import FormError from '../FormError.svelte';
 	import BlendColumns from './BlendColumns.svelte';
 	import DatasetPicker from './DatasetPicker.svelte';
 	import VersionSelect from './VersionSelect.svelte';
@@ -229,7 +229,7 @@
 				and the same seed always picks the same rows.
 			</Dialog.Description>
 		</Dialog.Header>
-		<ol class="flex gap-4 text-[13px]" aria-label="Steps">
+		<ol class="flex gap-4 text-body" aria-label="Steps">
 			{#each STEPS as name, i (name)}
 				<li
 					class={[
@@ -240,7 +240,7 @@
 				>
 					<span
 						class={[
-							'grid size-5 place-items-center rounded-full text-[11px] tabular-nums',
+							'grid size-5 place-items-center rounded-full text-micro tabular-nums',
 							step === i + 1 ? 'bg-primary text-primary-foreground' : 'bg-secondary'
 						]}>{i + 1}</span
 					>
@@ -260,25 +260,17 @@
 			{#if step === 1}
 				<section class="grid gap-2" aria-labelledby="blend-sources">
 					<div class="flex flex-wrap items-center gap-3">
-						<h3 id="blend-sources" class="text-[13px] font-medium">Sources</h3>
-						<div
-							class="ml-auto flex rounded-md border p-0.5 text-xs"
-							role="radiogroup"
-							aria-label="Amounts as"
-						>
-							{#each [['rows', 'Row counts'], ['fraction', 'Percentages of a total']] as [m, text] (m)}
-								<button
-									type="button"
-									role="radio"
-									aria-checked={mode === m}
-									class={[
-										'rounded px-2 py-1',
-										mode === m ? 'bg-secondary text-foreground' : 'text-muted-foreground'
-									]}
-									onclick={() => (mode = m as 'rows' | 'fraction')}>{text}</button
-								>
-							{/each}
-						</div>
+						<h3 id="blend-sources" class="text-body font-medium">Sources</h3>
+						<Segmented
+							bind:value={mode}
+							label="Amounts as"
+							size="sm"
+							class="ml-auto"
+							options={[
+								{ value: 'rows', label: 'Row counts' },
+								{ value: 'fraction', label: 'Percentages of a total' }
+							]}
+						/>
 					</div>
 					<!-- One grid for every row, so the total lines up with the amounts above it. -->
 					<div class="grid grid-cols-[minmax(0,1fr)_15rem_8rem_auto] items-center gap-2">
@@ -319,8 +311,9 @@
 								tabindex={-1}
 								aria-label="Remove source {i + 1}"
 								disabled={pending || rows.length <= 2}
-								onclick={() => (rows = rows.filter((_, j) => j !== i))}><XIcon /></Button
-							>
+								onclick={() => (rows = rows.filter((_, j) => j !== i))}
+								icon="x"
+							/>
 						{/each}
 						<div class="justify-self-start">
 							<Button
@@ -328,12 +321,13 @@
 								size="sm"
 								disabled={pending || rows.length >= 16}
 								onclick={() => (rows = [...rows, blank()])}
+								icon="plus"
 							>
-								<PlusIcon /> Add a source
+								Add a source
 							</Button>
 						</div>
 						{#if mode === 'fraction'}
-							<Label for="blend-total" class="justify-self-end text-[13px]">Total rows</Label>
+							<Label for="blend-total" class="justify-self-end text-body">Total rows</Label>
 							<Input
 								id="blend-total"
 								class="h-8 text-right tabular-nums"
@@ -344,7 +338,7 @@
 						{/if}
 					</div>
 					{#if sourceProblems.length}
-						<ul class="grid gap-1 text-[13px] text-destructive" role="alert">
+						<ul class="grid gap-1 text-body text-destructive" role="alert">
 							{#each sourceProblems as p (p)}<li>{p}</li>{/each}
 						</ul>
 					{/if}
@@ -365,7 +359,7 @@
 						<Label for="blend-name">Name</Label>
 						<Input
 							id="blend-name"
-							class="h-8 font-mono text-[12.5px]"
+							class="h-8 font-mono text-small"
 							bind:value={toName}
 							disabled={pending}
 							spellcheck="false"
@@ -375,18 +369,18 @@
 						<div class="flex items-center gap-1">
 							<Label for="blend-seed">Seed</Label>
 							<span class="group relative inline-flex">
-								<button
-									type="button"
-									class="rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground"
+								<Button
+									variant="ghost"
+									size="icon-xs"
+									class="size-5 rounded-full text-muted-foreground hover:text-foreground"
+									icon="circle-question-mark"
 									aria-label="What the seed does"
 									aria-describedby="blend-seed-help"
-								>
-									<CircleHelpIcon class="size-3.5" />
-								</button>
+								/>
 								<span
 									id="blend-seed-help"
 									role="tooltip"
-									class="pointer-events-none invisible absolute right-0 bottom-full z-50 mb-1.5 w-72 rounded-md bg-popover px-2.5 py-2 text-xs leading-relaxed text-popover-foreground opacity-0 shadow-md ring-1 ring-foreground/10 transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+									class="pointer-events-none invisible absolute right-0 bottom-full z-50 mb-1.5 w-72 rounded-md bg-popover px-2.5 py-2 text-small leading-relaxed text-popover-foreground opacity-0 shadow-popover ring-1 ring-foreground/10 transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
 								>
 									The seed decides which rows are taken from each source. The same sources, amounts
 									and seed always give the same blend, so it can be made again exactly; another seed
@@ -411,18 +405,19 @@
 								disabled={pending}
 								onclick={() => (seed = String(randomSeed()))}
 							>
-								<DicesIcon />
+								<!-- Not in the library's icon set. -->
+								<DicesIcon size={14} strokeWidth={1.75} />
 							</Button>
 						</div>
 					</div>
-					<label class="flex items-center gap-2 text-[13px] sm:col-span-3">
+					<label class="flex items-center gap-2 text-body sm:col-span-3">
 						<Checkbox bind:checked={replace} disabled={pending} />
 						Allow taking a source more than once, when it has fewer rows than asked
 					</label>
 				</section>
 			{:else if step === 2 && preview}
 				<section class="grid gap-2" aria-labelledby="blend-columns">
-					<p class="flex items-center gap-2 text-[13px]">
+					<p class="flex items-center gap-2 text-body">
 						<span id="blend-columns" class="font-medium">Columns</span>
 						<span class="text-muted-foreground">
 							{#if matches}
@@ -441,21 +436,21 @@
 						disabled={pending}
 					/>
 					{#if columnProblems.length}
-						<ul class="grid gap-1 text-[13px] text-destructive" role="alert">
+						<ul class="grid gap-1 text-body text-destructive" role="alert">
 							{#each columnProblems as p (p)}<li>{p}</li>{/each}
 						</ul>
 					{/if}
 				</section>
 			{:else if step === 3 && preview}
 				{@const written = [...new Set(preview.writes.map((w) => w.column))]}
-				<section class="grid gap-4 text-[13px]" aria-label="Confirm">
+				<section class="grid gap-4 text-body" aria-label="Confirm">
 					<p>
 						Blend <span class="tabular-nums">{fmt(preview.total)}</span> rows into
-						<span class="font-mono text-[12.5px]">{body.to}</span> with seed
+						<span class="font-mono text-small">{body.to}</span> with seed
 						<span class="tabular-nums">{body.seed}</span>{replace ? ', oversampled' : ''}.
 					</p>
 					<table class="w-full tabular-nums">
-						<thead class="text-left text-xs text-muted-foreground">
+						<thead class="text-left text-small text-muted-foreground">
 							<tr class="border-b">
 								<th class="py-1.5 font-normal">Source</th>
 								<th class="py-1.5 font-normal">Version</th>
@@ -467,7 +462,7 @@
 							{#each preview.sources as s, i (s.path)}
 								{@const asked = rows[i]?.version.trim() ?? ''}
 								<tr class="border-b last:border-0">
-									<td class="py-1.5 font-mono text-[12.5px]">{s.path}</td>
+									<td class="py-1.5 font-mono text-small">{s.path}</td>
 									<td class="py-1.5">
 										v{s.version}{!asked ? ' · latest' : /^\d+$/.test(asked) ? '' : ` · ${asked}`}
 									</td>
@@ -479,8 +474,7 @@
 					</table>
 					<p>
 						{shownColumns.length} column{shownColumns.length === 1 ? '' : 's'}:
-						<span class="font-mono text-[12.5px]">{shownColumns.map((c) => c.name).join(', ')}</span
-						>.
+						<span class="font-mono text-small">{shownColumns.map((c) => c.name).join(', ')}</span>.
 						{#if written.length}
 							Writes only the {written.join(', ')} column{written.length === 1 ? '' : 's'} for the sources
 							that fill or cast {written.length === 1 ? 'it' : 'them'}; every other value is read
@@ -511,9 +505,12 @@
 					>
 				{/if}
 				{#if step < 3}
-					<Button type="submit" disabled={!canNext} pending={checking}>Next</Button>
+					<Button variant="primary" type="submit" disabled={!canNext} pending={checking}
+						>Next</Button
+					>
 				{:else}
 					<Button
+						variant="primary"
 						type="submit"
 						disabled={pending || checking || !preview || problems.length > 0}
 						pending={pending || checking}

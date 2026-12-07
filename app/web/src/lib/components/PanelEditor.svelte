@@ -1,17 +1,7 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Button, Dialog, Icon, Input, Label, Select, Switch, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import InfoHint from '#lib/components/InfoHint.svelte';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
-	import { Slider } from '#lib/components/ui/slider/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
+	import Slider from '#lib/components/Slider.svelte';
 	import { SYSTEM_X_AXES, axisChoiceLabel, resolveAxis, type AxisKind } from '#lib/chart/axes.ts';
 	import { CUSTOM_SECTION, LINE_WIDTH_MAX, LINE_WIDTH_MIN } from '#lib/workspace/layout.ts';
 	import {
@@ -231,7 +221,7 @@
 			/>
 		</div>
 		{#if minError || maxError}
-			<p class="text-xs text-destructive">{minError ?? maxError}</p>
+			<p class="text-small text-destructive">{minError ?? maxError}</p>
 		{/if}
 	</div>
 {/snippet}
@@ -249,8 +239,10 @@
 			<Dialog.Header class="border-b border-divider px-5 pt-4 pb-3.5">
 				<Dialog.Title>{creating ? 'Add panel' : 'Edit panel'}</Dialog.Title>
 				<Dialog.Description class="truncate">
-					{def.section}{#if preview.title}<ChevronRightIcon
-							class="mx-1 inline size-3.5 align-[-2px] text-faint"
+					{def.section}{#if preview.title}<Icon
+							name="chevron-right"
+							size="sm"
+							class="mx-1 inline align-[-2px] text-faint"
 						/>{preview.title}{/if}
 				</Dialog.Description>
 			</Dialog.Header>
@@ -288,23 +280,24 @@
 							<section class="grid gap-5" aria-labelledby="panel-data">
 								<h3
 									id="panel-data"
-									class="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+									class="text-small font-semibold tracking-wide text-muted-foreground uppercase"
 								>
 									Data
 								</h3>
 								<div class="grid gap-2">
-									<div class="flex items-center gap-1.5">
-										<Label for="panel-add-metric">Metrics</Label>
-										<InfoHint label="About metrics">
-											Plot several metrics on one chart. Only {def.stream === 'system'
-												? 'system metrics'
-												: 'logged metrics'} share this x axis.
-										</InfoHint>
-									</div>
+									<Label
+										for="panel-add-metric"
+										class="w-fit"
+										{@attach hint(
+											`Plot several metrics on one chart. Only ${
+												def.stream === 'system' ? 'system metrics' : 'logged metrics'
+											} share this x axis.`
+										)}>Metrics</Label
+									>
 									<ul class="flex flex-wrap gap-1.5" aria-label="Metrics plotted">
 										{#each draft.metrics as key, k (key)}
 											<li
-												class="flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md bg-muted pr-0.5 pl-2 text-[13px]"
+												class="flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md bg-muted pr-0.5 pl-2 text-body"
 												{@attach hint(key)}
 											>
 												<span
@@ -323,9 +316,8 @@
 															'metrics',
 															draft!.metrics.filter((m) => m !== key)
 														)}
-												>
-													<XIcon />
-												</Button>
+													icon="x"
+												/>
 											</li>
 										{/each}
 									</ul>
@@ -338,18 +330,18 @@
 										onPick={(o) => addMetric(o.value)}
 									/>
 									{#if errors.metrics}
-										<p class="text-xs text-destructive">{errors.metrics}</p>
+										<p class="text-small text-destructive">{errors.metrics}</p>
 									{/if}
 								</div>
 								<div class="grid gap-2">
-									<div class="flex items-center gap-1.5">
-										<Label>X axis</Label>
-										{#if def.stream === 'system'}
-											<InfoHint label="About the x axis">
-												System metrics are sampled on a timer, so they plot against time.
-											</InfoHint>
-										{/if}
-									</div>
+									<Label
+										class="w-fit"
+										{@attach hint(
+											def.stream === 'system'
+												? 'System metrics are sampled on a timer, so they plot against time.'
+												: undefined
+										)}>X axis</Label
+									>
 									<XAxisPicker
 										value={draft.xAxis}
 										stream={def.stream}
@@ -385,7 +377,7 @@
 							<section class="grid gap-5" aria-labelledby="panel-smoothing-heading">
 								<h3
 									id="panel-smoothing-heading"
-									class="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+									class="text-small font-semibold tracking-wide text-muted-foreground uppercase"
 								>
 									Smoothing
 								</h3>
@@ -408,7 +400,7 @@
 								<section class="grid gap-5" aria-labelledby="panel-forecast-heading">
 									<h3
 										id="panel-forecast-heading"
-										class="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+										class="text-small font-semibold tracking-wide text-muted-foreground uppercase"
 									>
 										Forecast
 									</h3>
@@ -448,7 +440,7 @@
 											/>
 										</div>
 										{#if errors.forecastTo}
-											<p class="text-xs text-destructive">{errors.forecastTo}</p>
+											<p class="text-small text-destructive">{errors.forecastTo}</p>
 										{/if}
 									</div>
 								</section>
@@ -457,7 +449,7 @@
 							<section class="grid gap-5" aria-labelledby="panel-display">
 								<h3
 									id="panel-display"
-									class="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+									class="text-small font-semibold tracking-wide text-muted-foreground uppercase"
 								>
 									Display
 								</h3>
@@ -549,16 +541,12 @@
 				</aside>
 			</div>
 			<Dialog.Footer class="m-0 items-center rounded-b-xl sm:justify-between">
-				<Button variant="ghost" onclick={reset}>
-					<RotateCcwIcon /> Reset to defaults
-				</Button>
+				<Button variant="ghost" onclick={reset} icon="rotate-ccw">Reset to defaults</Button>
 				<div class="flex flex-col-reverse gap-2 sm:flex-row">
-					<Dialog.Close>
-						{#snippet child({ props })}
-							<Button {...props} variant="outline">Cancel</Button>
-						{/snippet}
-					</Dialog.Close>
-					<Button disabled={!valid} onclick={apply}>{creating ? 'Create' : 'Apply'}</Button>
+					<Dialog.Close>Cancel</Dialog.Close>
+					<Button variant="primary" disabled={!valid} onclick={apply}
+						>{creating ? 'Create' : 'Apply'}</Button
+					>
 				</div>
 			</Dialog.Footer>
 		{/if}

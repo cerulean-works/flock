@@ -1,15 +1,12 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
+	import { AlertDialog, Button, FormError, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { DatasetError, datasetCall, datasetRef, datasetsApi } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import type { DatasetJob } from '#lib/types.ts';
 	import { bytes } from '#lib/utils.ts';
 	import ConfirmField from '../ConfirmField.svelte';
-	import CopyBlock from '../CopyBlock.svelte';
-	import FormError from '../FormError.svelte';
+	import CodeSample from '../CodeSample.svelte';
 
 	// Making a fork or blend independent (D178): a full copy, and its history goes.
 	interface Props {
@@ -82,15 +79,15 @@
 		>
 			<ConfirmField id="independent-path" text={path} bind:value={typed} disabled={pending} />
 			{#if pending && job}
-				<p class="text-[13px] text-muted-foreground tabular-nums">
+				<p class="text-body text-muted-foreground tabular-nums">
 					Copying… {Math.round(job.progress * 100)}%
 				</p>
 			{/if}
 			<FormError {error} />
-			{#if command}<CopyBlock code={command} lang="bash" />{/if}
+			{#if command}<CodeSample code={command} lang="bash" />{/if}
 			<AlertDialog.Footer>
 				<AlertDialog.Cancel disabled={pending}>Cancel</AlertDialog.Cancel>
-				<Button type="submit" disabled={typed !== path || pending} {pending}>
+				<Button variant="primary" type="submit" disabled={typed !== path || pending} {pending}>
 					Make independent
 				</Button>
 			</AlertDialog.Footer>

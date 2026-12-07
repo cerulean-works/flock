@@ -1,12 +1,10 @@
 <script lang="ts">
+	import { Button, Input, Label } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import AuthDivider from '#lib/components/AuthDivider.svelte';
 	import AuthShell from '#lib/components/AuthShell.svelte';
 	import GoogleButton from '#lib/components/GoogleButton.svelte';
 	import OrgIdentityFields from '#lib/components/OrgIdentityFields.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import WandbImportFields from '#lib/components/WandbImportFields.svelte';
 	import type { PageProps, SubmitFunction } from './$types';
 
@@ -55,7 +53,7 @@
 			use:enhance={submit}
 		>
 			<div class="grid gap-1.5">
-				<Label for="name" class="text-[13px]">Name</Label>
+				<Label for="name" class="text-body">Name</Label>
 				<Input
 					id="name"
 					name="name"
@@ -66,7 +64,7 @@
 				/>
 			</div>
 			<div class="grid gap-1.5">
-				<Label for="email" class="text-[13px]">Email</Label>
+				<Label for="email" class="text-body">Email</Label>
 				<Input
 					id="email"
 					name="email"
@@ -78,7 +76,7 @@
 				/>
 			</div>
 			<div class="grid gap-1.5">
-				<Label for="password" class="text-[13px]">Password</Label>
+				<Label for="password" class="text-body">Password</Label>
 				<Input
 					id="password"
 					name="password"
@@ -90,22 +88,26 @@
 				/>
 			</div>
 			{#if form?.error}
-				<p class="text-[13px] text-destructive" role="alert">
+				<p class="text-body text-destructive" role="alert">
 					{form.error.charAt(0).toUpperCase() + form.error.slice(1)}.
 				</p>
 			{/if}
-			<Button type="submit" class="mt-2 h-9 w-full" {pending}>Create account</Button>
+			<Button variant="primary" type="submit" class="mt-2 h-9 w-full" {pending}
+				>Create account</Button
+			>
 		</form>
 	{:else}
 		<form method="POST" action="?/workspace" class="mt-7 grid gap-3" use:enhance={submit}>
 			<OrgIdentityFields bind:displayName bind:id={orgId} large />
 			<WandbImportFields org={orgId.trim()} bind:on={importing} entity={form?.entity ?? ''} large />
 			{#if form?.error}
-				<p class="text-[13px] text-destructive" role="alert">
+				<p class="text-body text-destructive" role="alert">
 					{form.error.charAt(0).toUpperCase() + form.error.slice(1)}.
 				</p>
 			{/if}
-			<Button type="submit" class="mt-2 h-9 w-full" {pending}>Create workspace</Button>
+			<Button variant="primary" type="submit" class="mt-2 h-9 w-full" {pending}
+				>Create workspace</Button
+			>
 		</form>
 	{/if}
 </AuthShell>

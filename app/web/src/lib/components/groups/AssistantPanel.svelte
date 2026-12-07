@@ -17,16 +17,10 @@
 </script>
 
 <script lang="ts">
-	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
-	import MinusIcon from '@lucide/svelte/icons/minus';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import { Button, DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { page } from '$app/state';
 	import ResizeHandle from '#lib/components/ResizeHandle.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { bestLabel, displayKey } from '#lib/groups.ts';
 	import { ASSISTANT_W, saveWidth } from '#lib/widths.ts';
 	import { opLabel, UNARY, type RunCondition } from '#lib/workspace/filters.ts';
@@ -116,24 +110,19 @@
 		onresize={(px) => (width = px)}
 		oncommit={(px) => saveWidth(ASSISTANT_W, px)}
 	/>
-	<div class="flex h-10 flex-none items-center gap-2 border-b border-divider px-4">
-		<SparklesIcon class="size-4 text-primary" />
-		<span class="font-medium">Assistant</span>
-		<span class="text-xs text-muted-foreground">sets filters and picks runs</span>
-	</div>
 	<div
-		class="grid min-h-0 flex-1 content-start gap-2.5 overflow-y-auto p-3 text-[13px]"
+		class="grid min-h-0 flex-1 content-start gap-2.5 overflow-y-auto p-3 text-body"
 		bind:this={thread}
 	>
 		{#each entries as entry, i (i)}
 			{#if entry.kind === 'request'}
 				<div class="ml-8 justify-self-end rounded-lg bg-secondary px-3 py-2">{entry.text}</div>
 			{:else if entry.kind === 'manual'}
-				<div class="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
-					<MinusIcon class="size-3" />{entry.text}
+				<div class="flex items-center gap-1.5 px-1 text-small text-muted-foreground">
+					<Icon name="minus" size="xs" />{entry.text}
 				</div>
 			{:else if entry.kind === 'error'}
-				<div class="px-1 text-xs text-destructive">{entry.text}</div>
+				<div class="px-1 text-small text-destructive">{entry.text}</div>
 			{:else}
 				{@const a = entry.action}
 				<div
@@ -146,7 +135,7 @@
 						<span class={['size-1.5 rounded-full', DOTS[a.type]]}></span>
 						{TITLES[a.type]}
 						{#if entry.undone}
-							<span class="text-xs font-normal text-muted-foreground">undone</span>
+							<span class="text-small font-normal text-muted-foreground">undone</span>
 						{:else if a.type !== 'none'}
 							<Button
 								variant="ghost"
@@ -164,34 +153,42 @@
 								{#if c.alternatives.length && !entry.undone}
 									<DropdownMenu.Root>
 										<DropdownMenu.Trigger
-											class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[12px] hover:brightness-95 {CHIPS.filter}"
-											title="Other readings of the request"
+											variant="ghost"
+											size="xs"
+											class="h-auto rounded-md py-0.5 font-mono font-normal hover:brightness-95 {CHIPS.filter}"
+											{@attach hint('Other readings of the request')}
 										>
 											{conditionText(c)}
 											{#if c.probability < SURE}
-												<span class="font-sans text-[11px] text-muted-foreground"
+												<span class="font-sans text-micro text-muted-foreground"
 													>{pct(c.probability)}</span
 												>
 											{/if}
-											<ChevronDownIcon class="size-3 text-muted-foreground" />
+											<Icon name="chevron-down" size="xs" class="text-muted-foreground" />
 										</DropdownMenu.Trigger>
 										<DropdownMenu.Content align="start" class="w-64">
-											<DropdownMenu.Label>Other readings</DropdownMenu.Label>
-											{#each c.alternatives as alt, j (j)}
-												<DropdownMenu.Item onSelect={() => onpick(i, k, alt)}>
-													<span class="min-w-0 flex-1 truncate font-mono text-[12px]">
-														{conditionText(alt)}
-													</span>
-													<span class="text-xs text-muted-foreground">{pct(alt.probability)}</span>
-												</DropdownMenu.Item>
-											{/each}
+											<DropdownMenu.Group>
+												<DropdownMenu.GroupHeading>Other readings</DropdownMenu.GroupHeading>
+												{#each c.alternatives as alt, j (j)}
+													<DropdownMenu.Item onSelect={() => onpick(i, k, alt)}>
+														<span class="flex items-center gap-2">
+															<span class="min-w-0 flex-1 truncate font-mono text-small">
+																{conditionText(alt)}
+															</span>
+															<span class="text-small text-muted-foreground"
+																>{pct(alt.probability)}</span
+															>
+														</span>
+													</DropdownMenu.Item>
+												{/each}
+											</DropdownMenu.Group>
 										</DropdownMenu.Content>
 									</DropdownMenu.Root>
 								{:else}
-									<span class={['rounded-md px-1.5 py-0.5 font-mono text-[12px]', CHIPS.filter]}>
+									<span class={['rounded-md px-1.5 py-0.5 font-mono text-small', CHIPS.filter]}>
 										{conditionText(c)}
 										{#if c.probability < SURE}
-											<span class="font-sans text-[11px] text-muted-foreground"
+											<span class="font-sans text-micro text-muted-foreground"
 												>{pct(c.probability)}</span
 											>
 										{/if}
@@ -202,10 +199,13 @@
 					{:else if (a.type === 'add_runs' || a.type === 'drop_runs') && a.runs.length}
 						<div class="flex flex-wrap gap-1.5">
 							{#each a.runs as r (r.id)}
-								<span class={['rounded-md px-1.5 py-0.5 text-[12px]', CHIPS[a.type]]} title={r.id}>
+								<span
+									class={['rounded-md px-1.5 py-0.5 text-small', CHIPS[a.type]]}
+									{@attach hint(r.id)}
+								>
 									{r.name}
 									{#if r.probability < SURE}
-										<span class="text-[11px] text-muted-foreground no-underline"
+										<span class="text-micro text-muted-foreground no-underline"
 											>{pct(r.probability)}</span
 										>
 									{/if}
@@ -214,52 +214,55 @@
 						</div>
 					{:else if a.type === 'set_best' && a.best}
 						<div>
-							<span class={['rounded-md px-1.5 py-0.5 text-[12px]', CHIPS.set_best]}>
+							<span class={['rounded-md px-1.5 py-0.5 text-small', CHIPS.set_best]}>
 								{bestLabel(a.best.key, a.best.order)}
 							</span>
 						</div>
 					{/if}
 					{#if entry.result}
-						<span class="text-xs text-muted-foreground">{entry.result}</span>
+						<span class="text-small text-muted-foreground">{entry.result}</span>
 					{/if}
 				</div>
 			{/if}
 		{:else}
 			<!-- The empty thread, as a chat's: a few requests to start from, each sent on a click. -->
 			<div class="grid gap-2 pt-6">
-				<p class="px-1 text-xs text-muted-foreground">Try asking</p>
 				{#each suggestions as s (s)}
-					<button
-						type="button"
-						class="rounded-lg border border-divider bg-background px-3 py-2 text-left outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+					<Button
+						class="h-auto justify-start rounded-lg border-divider px-3 py-2 text-left font-normal whitespace-normal"
 						disabled={pending}
 						onclick={() => onsend(s)}
 					>
 						{s}
-					</button>
+					</Button>
 				{/each}
 			</div>
 		{/each}
 		{#if pending}
-			<div class="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
-				<LoaderCircleIcon class="size-3.5 animate-spin" /> Working…
+			<div class="flex items-center gap-1.5 px-1 text-small text-muted-foreground">
+				<Icon name="loader-circle" size="sm" class="animate-spin" /> Working…
 			</div>
 		{/if}
 	</div>
 	<form class="flex-none border-t border-divider p-3" onsubmit={send}>
 		<label
-			class="flex items-center gap-2 rounded-lg border border-input bg-background py-1 pr-1 pl-3 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
+			class="flex items-center gap-2 rounded-lg border border-input bg-background py-1 pr-1 pl-3 has-focus-visible:focus-ring"
 		>
 			<span class="sr-only">Ask the assistant</span>
 			<input
 				bind:value={text}
-				class="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
+				class="min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-faint"
 				placeholder="e.g. “only batch sizes up to 128”"
 				autocomplete="off"
 			/>
-			<Button type="submit" size="icon-sm" aria-label="Send" disabled={!text.trim() || pending}>
-				<ArrowUpIcon />
-			</Button>
+			<Button
+				variant="primary"
+				type="submit"
+				size="icon-sm"
+				aria-label="Send"
+				disabled={!text.trim() || pending}
+				icon="arrow-up"
+			/>
 		</label>
 	</form>
 </aside>

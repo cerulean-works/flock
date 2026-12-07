@@ -1,12 +1,10 @@
 <script lang="ts">
+	import { Button, Input, Label } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import AuthDivider from '#lib/components/AuthDivider.svelte';
 	import AuthShell from '#lib/components/AuthShell.svelte';
 	import GoogleButton from '#lib/components/GoogleButton.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -24,10 +22,7 @@
 
 <AuthShell title="Sign in to Flock">
 	{#if googleError}
-		<p
-			class="mt-6 rounded-lg bg-destructive/10 px-3 py-2 text-[13px] text-destructive"
-			role="alert"
-		>
+		<p class="mt-6 rounded-lg bg-destructive/10 px-3 py-2 text-body text-destructive" role="alert">
 			Google sign-in failed: {googleError}.
 		</p>
 	{/if}
@@ -51,7 +46,7 @@
 		}}
 	>
 		<div class="grid gap-1.5">
-			<Label for="email" class="text-[13px]">Email</Label>
+			<Label for="email" class="text-body">Email</Label>
 			<Input
 				id="email"
 				name="email"
@@ -63,7 +58,7 @@
 			/>
 		</div>
 		<div class="grid gap-1.5">
-			<Label for="password" class="text-[13px]">Password</Label>
+			<Label for="password" class="text-body">Password</Label>
 			<Input
 				id="password"
 				name="password"
@@ -74,10 +69,10 @@
 			/>
 		</div>
 		{#if form?.error}
-			<p class="text-[13px] text-destructive" role="alert">
+			<p class="text-body text-destructive" role="alert">
 				{form.error.charAt(0).toUpperCase() + form.error.slice(1)}.
 			</p>
 		{/if}
-		<Button type="submit" class="mt-2 h-9 w-full" {pending}>Sign in</Button>
+		<Button variant="primary" type="submit" class="mt-2 h-9 w-full" {pending}>Sign in</Button>
 	</form>
 </AuthShell>

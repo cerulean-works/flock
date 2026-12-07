@@ -1,11 +1,8 @@
 <script lang="ts">
+	import { Button, CopyBlock, Dialog, FormError } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { dateTime } from '#lib/utils.ts';
-	import CopyBlock from './CopyBlock.svelte';
-	import FormError from './FormError.svelte';
 
 	interface Props {
 		open: boolean;
@@ -45,25 +42,19 @@
 			</Dialog.Description>
 		</Dialog.Header>
 		{#if link}
-			<CopyBlock code={link.url} />
+			<CopyBlock text={link.url} />
 			<Dialog.Footer>
-				<Dialog.Close>
-					{#snippet child({ props })}
-						<Button {...props}>Done</Button>
-					{/snippet}
-				</Dialog.Close>
+				<Dialog.Close variant="primary">Done</Dialog.Close>
 			</Dialog.Footer>
 		{:else}
 			<form method="POST" {action} class="grid gap-4" use:enhance={mutation.enhance}>
 				<input type="hidden" name="user" value={user.id} />
 				<FormError error={mutation.error} />
 				<Dialog.Footer>
-					<Dialog.Close>
-						{#snippet child({ props })}
-							<Button {...props} variant="outline">Cancel</Button>
-						{/snippet}
-					</Dialog.Close>
-					<Button type="submit" pending={mutation.pending}>Create reset link</Button>
+					<Dialog.Close>Cancel</Dialog.Close>
+					<Button variant="primary" type="submit" pending={mutation.pending}
+						>Create reset link</Button
+					>
 				</Dialog.Footer>
 			</form>
 		{/if}

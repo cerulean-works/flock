@@ -1,13 +1,11 @@
 <script lang="ts">
+	import { FormError, Input, Switch } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { TRASH_DAYS } from '#lib/models.ts';
 	import type { OrgInfo } from '#lib/types.ts';
 	import AnchoredForm from '../AnchoredForm.svelte';
-	import FormError from '../FormError.svelte';
 	import SavedTick, { AutoSave } from '../SavedTick.svelte';
 
 	/** Admins only: the org's model retention (D109), off by default. */
@@ -77,12 +75,12 @@
 			bind:checked={() => on && !off, flip}
 			aria-label="Model retention"
 		/>
-		<label for="model-retention" class="text-[14px]">{on && !off ? 'On' : 'Off'}</label>
+		<label for="model-retention" class="text-body">{on && !off ? 'On' : 'Off'}</label>
 		{#if !on || off}<SavedTick {saving} pending={mutation.pending} />{/if}
 	</div>
 	<!-- The number is asked once: in the confirm form while off, here once it's on. -->
 	{#if on && !off}
-		<div class="flex flex-wrap items-center gap-x-2 gap-y-2 text-[14px]">
+		<div class="flex flex-wrap items-center gap-x-2 gap-y-2 text-body">
 			<label for="model-retention-keep">Keep the newest</label>
 			<Input
 				id="model-retention-keep"
@@ -120,7 +118,7 @@
 	align="start"
 	onclosed={() => turningOn.reset()}
 >
-	<label class="flex flex-wrap items-center gap-2 text-[13px]">
+	<label class="flex flex-wrap items-center gap-2 text-body">
 		Keep the newest
 		<Input
 			name="keep"

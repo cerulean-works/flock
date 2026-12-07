@@ -1,12 +1,8 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import BoxIcon from '@lucide/svelte/icons/box';
+	import { Button, hint } from '@cerulean-works/ui';
 	import GitCommitVerticalIcon from '@lucide/svelte/icons/git-commit-vertical';
-	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { DialogSubject } from '#lib/data/dialog-subject.svelte.ts';
 	import { daysLeft } from '#lib/datasets.ts';
 	import { TRASH_DAYS } from '#lib/models.ts';
@@ -37,9 +33,9 @@
 </p>
 
 {#if entries.length}
-	<table class="mt-4 w-full table-fixed border-collapse text-[13.5px]">
+	<table class="mt-4 w-full table-fixed border-collapse text-body">
 		<thead>
-			<tr class="h-10 border-b text-left text-xs font-medium text-muted-foreground">
+			<tr class="h-10 border-b text-left text-small font-medium text-muted-foreground">
 				<th class="px-2 font-medium">Name</th>
 				<th class="hidden w-32 px-2 font-medium sm:table-cell">Project</th>
 				<th class="w-44 px-2 sm:w-64"><span class="sr-only">Actions</span></th>
@@ -49,15 +45,21 @@
 			{#each entries as entry (`${entry.kind}:${entry.id}`)}
 				<tr class="h-14 border-b border-divider">
 					<td class="px-2 py-2">
-						<p class="truncate font-mono text-[13px]" {@attach hint(label(entry))}>
+						<p class="truncate font-mono text-body" {@attach hint(label(entry))}>
 							{label(entry)}
 						</p>
 						<MetaRow class="mt-0.5 flex-nowrap gap-x-3">
-							<MetaItem icon={entry.kind === 'model' ? BoxIcon : GitCommitVerticalIcon}>
-								{what(entry)}
-							</MetaItem>
-							<MetaItem icon={HardDriveIcon} title="Size">{bytes(entry.bytes)}</MetaItem>
-							<MetaItem icon={Trash2Icon} title="Deleted">
+							{#if entry.kind === 'model'}
+								<MetaItem icon="box">{what(entry)}</MetaItem>
+							{:else}
+								<MetaItem>
+									<!-- Not in the library's icon set. -->
+									{#snippet lead()}<GitCommitVerticalIcon size={14} strokeWidth={1.75} />{/snippet}
+									{what(entry)}
+								</MetaItem>
+							{/if}
+							<MetaItem icon="hard-drive" title="Size">{bytes(entry.bytes)}</MetaItem>
+							<MetaItem icon="trash" title="Deleted">
 								{dateTime(entry.deleted_at)}{entry.deleted_by ? ` by ${entry.deleted_by.name}` : ''}
 							</MetaItem>
 						</MetaRow>
@@ -71,9 +73,9 @@
 					<td class="px-2">
 						<div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
 							{#if !entry.moved}
-								<span class="text-[13px] text-muted-foreground">Still being moved</span>
+								<span class="text-body text-muted-foreground">Still being moved</span>
 							{:else}
-								<span class="text-[13px] text-muted-foreground tabular-nums">{left(entry)}</span>
+								<span class="text-body text-muted-foreground tabular-nums">{left(entry)}</span>
 								<div class="flex gap-1">
 									<Button variant="outline" size="sm" onclick={() => restoring.show(entry)}
 										>Restore</Button
@@ -95,7 +97,7 @@
 		</tbody>
 	</table>
 {:else}
-	<p class="mt-4 text-[13px] text-muted-foreground">No deleted models.</p>
+	<p class="mt-4 text-body text-muted-foreground">No deleted models.</p>
 {/if}
 
 <RestoreModelDialog bind:open={restoring.open} {org} entry={restoring.value} />

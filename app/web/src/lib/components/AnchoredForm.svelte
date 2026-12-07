@@ -9,13 +9,11 @@
 </script>
 
 <script lang="ts">
+	import { Button, Popover, Sheet } from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';
 	import { fromAction } from 'svelte/attachments';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { enhance as enhanceForm, type SubmitFunction } from '$app/forms';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
-	import * as Sheet from '#lib/components/ui/sheet/index.js';
 
 	// A one-field form (a name, a tag, a path) opened from a control: a small panel under it, a
 	// bottom sheet on phones. Enter confirms, Esc or a click elsewhere closes. While it's sent it
@@ -122,16 +120,16 @@
 		onsubmit={send}
 		{@attach enhance && fromAction(enhanceForm, () => enhance as never)}
 	>
-		<h2 class="truncate text-[13px] font-medium text-foreground" id={titleId}>
+		<h2 class="truncate text-body font-medium text-foreground" id={titleId}>
 			{title}
 		</h2>
 		{@render children()}
 		{#if error}
-			<p class="text-[12px] text-destructive" role="alert">
+			<p class="text-small text-destructive" role="alert">
 				{error.charAt(0).toUpperCase() + error.slice(1)}
 			</p>
 		{:else if note}
-			<div class="text-[12px] break-words text-muted-foreground">{@render note()}</div>
+			<div class="text-small break-words text-muted-foreground">{@render note()}</div>
 		{/if}
 		<div class="flex justify-end gap-1.5">
 			<Button
@@ -142,7 +140,9 @@
 				disabled={pending}
 				onclick={() => setOpen(false)}>Cancel</Button
 			>
-			<Button type="submit" size="sm" disabled={disabled || pending} {pending}>{submit}</Button>
+			<Button variant="primary" type="submit" size="sm" disabled={disabled || pending} {pending}
+				>{submit}</Button
+			>
 		</div>
 	</form>
 {/snippet}

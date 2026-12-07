@@ -30,8 +30,7 @@
 </script>
 
 <script lang="ts">
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
+	import { Icon } from '@cerulean-works/ui';
 
 	let {
 		saving,
@@ -48,15 +47,15 @@
 <!-- Beside the field it saves: a spinner while it's sent, then a quiet tick. -->
 <span
 	class={[
-		'inline-flex h-5 flex-none items-center gap-1 text-[12px] text-muted-foreground',
+		'inline-flex h-5 flex-none items-center gap-1 text-small text-muted-foreground',
 		overlay ? 'pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2' : 'min-w-14'
 	]}
 	role="status"
 	aria-live="polite"
 >
 	{#if pending}
-		<LoaderCircleIcon class="size-3.5 animate-spin" aria-label="Saving" />
+		<Icon name="loader-circle" size="sm" class="animate-spin" aria-label="Saving" />
 	{:else if saving.shown}
-		<CheckIcon class="size-3.5" /> Saved
+		<Icon name="check" size="sm" /> Saved
 	{/if}
 </span>

@@ -1,7 +1,5 @@
 <script lang="ts">
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
+	import { Input, Label, Switch } from '@cerulean-works/ui';
 	import { WANDB_FIELDS } from '#lib/wandb.ts';
 
 	interface Props {
@@ -38,7 +36,7 @@
 		<div class="flex items-start justify-between gap-4">
 			<div class="grid gap-1">
 				<Label for="{id}-on">Import runs from W&B</Label>
-				<p class="text-xs leading-relaxed text-muted-foreground">
+				<p class="text-small leading-relaxed text-muted-foreground">
 					Copies every project and run from a W&B team or user, in the background.
 				</p>
 			</div>
@@ -60,8 +58,8 @@
 				maxlength={128}
 				class={[large && 'h-9']}
 			/>
-			<p class="text-xs leading-relaxed text-muted-foreground">
-				The team or user in <code class="font-mono text-[11px]">wandb.ai/&lt;entity&gt;</code>.
+			<p class="text-small leading-relaxed text-muted-foreground">
+				The team or user in <code class="font-mono text-micro">wandb.ai/&lt;entity&gt;</code>.
 				{#if org}Leave blank for “{org}”.{/if}
 			</p>
 		</div>
@@ -76,7 +74,7 @@
 				required
 				class={[large && 'h-9']}
 			/>
-			<p class="text-xs leading-relaxed text-muted-foreground">
+			<p class="text-small leading-relaxed text-muted-foreground">
 				From <a
 					class="text-link hover:underline"
 					href="https://wandb.ai/authorize"
@@ -98,7 +96,7 @@
 				spellcheck="false"
 				class={[large && 'h-9']}
 			/>
-			<p class="text-xs leading-relaxed text-muted-foreground">
+			<p class="text-small leading-relaxed text-muted-foreground">
 				Only for W&B Dedicated Cloud or a self-managed server.
 			</p>
 		</div>

@@ -1,10 +1,6 @@
 <script lang="ts">
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
-	import TrophyIcon from '@lucide/svelte/icons/trophy';
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Button, Checkbox, Icon, hint } from '@cerulean-works/ui';
 	import { valueLabel } from '#lib/chart/grouping.ts';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { displayKey, metricLabel, type Proposal } from '#lib/groups.ts';
 	import { count, formatNumber } from '#lib/utils.ts';
 	import { runHref } from '#lib/workspace/url.ts';
@@ -98,45 +94,45 @@
 						<span class="sr-only">Group name</span>
 						<input
 							bind:value={name}
-							class="-mx-1 w-full min-w-0 truncate rounded px-1 text-[15px] leading-6 font-medium outline-none hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/50"
+							class="-mx-1 w-full min-w-0 truncate rounded-xs px-1 text-large leading-6 font-medium hover:bg-muted/60 focus-visible:bg-muted/60"
 							maxlength={128}
 							disabled={status === 'creating'}
 						/>
 					</label>
 				{:else}
-					<h3 class="truncate text-[15px] leading-6 font-medium">{name}</h3>
+					<h3 class="truncate text-large leading-6 font-medium">{name}</h3>
 				{/if}
-				<p class="mt-0.5 text-[13px] leading-[1.45] text-pretty text-muted-foreground">{p.why}</p>
+				<p class="mt-0.5 text-body text-pretty text-muted-foreground">{p.why}</p>
 			</div>
 			<span
-				class="mt-0.5 flex-none rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground tabular-nums"
+				class="mt-0.5 flex-none rounded-full bg-muted px-2 py-0.5 text-small text-muted-foreground tabular-nums"
 			>
 				{count(p.runs.length, 'run')}
 			</span>
 			{#if status === 'creating'}
-				<LoaderCircleIcon class="mt-1 size-4 flex-none animate-spin text-muted-foreground" />
+				<Icon name="loader-circle" class="mt-1 flex-none animate-spin text-muted-foreground" />
 			{:else if status === 'done'}
-				<span class="mt-0.5 flex items-center gap-1 text-xs text-state-finished">
-					<CheckIcon class="size-3.5" />Created
+				<span class="mt-0.5 flex items-center gap-1 text-small text-state-finished">
+					<Icon name="check" size="sm" />Created
 				</span>
 			{:else if live}
 				<label
-					class="mt-0.5 flex flex-none cursor-pointer items-center gap-1.5 rounded-md px-1 text-xs text-muted-foreground select-none hover:text-foreground"
-					title={included ? 'Leave this group out' : 'Create this group'}
+					class="mt-0.5 flex flex-none cursor-pointer items-center gap-1.5 rounded-md px-1 text-small text-muted-foreground select-none hover:text-foreground"
+					{@attach hint(included ? 'Leave this group out' : 'Create this group')}
 				>
 					<Checkbox bind:checked={included} aria-label="Create {name}" />
 					Create
 				</label>
 				{#if onremove}
-					<button
-						type="button"
-						class="-mt-0.5 -mr-1 flex size-7 flex-none items-center justify-center rounded-md text-faint outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-						title="Don’t group these runs"
+					<Button
+						variant="quiet"
+						size="icon-sm"
+						icon="x"
+						class="-mt-0.5 -mr-1 flex-none"
 						aria-label="Don’t group {name}"
+						{@attach hint('Don’t group these runs')}
 						onclick={onremove}
-					>
-						<XIcon class="size-4" />
-					</button>
+					/>
 				{/if}
 			{/if}
 		</header>
@@ -147,8 +143,8 @@
 					{@const s = axisSummary(p.values[axis] ?? [])}
 					<div class="flex min-w-0 items-center gap-2">
 						<dt
-							class="w-28 flex-none truncate font-mono text-[12px] text-muted-foreground"
-							title={displayKey(axis)}
+							class="w-28 flex-none truncate font-mono text-small text-muted-foreground"
+							{@attach hint(displayKey(axis))}
 						>
 							{displayKey(axis)}
 						</dt>
@@ -156,17 +152,17 @@
 							{#if s.kind === 'chips'}
 								{#each s.values as v, i (i)}
 									<span
-										class="rounded-md bg-[color-mix(in_oklab,var(--hue)_12%,transparent)] px-1.5 py-px font-mono text-[12px]"
+										class="rounded-md bg-[color-mix(in_oklab,var(--hue)_12%,transparent)] px-1.5 py-px font-mono text-small"
 									>
 										{valueLabel(v)}
 									</span>
 								{/each}
 							{:else}
 								<!-- Many numbers (a random search): their range, and where each falls. -->
-								<span class="font-mono text-[12px] tabular-nums">{formatNumber(s.lo)}</span>
+								<span class="font-mono text-small tabular-nums">{formatNumber(s.lo)}</span>
 								<span
 									class="relative mx-1 h-3.5 w-36 rounded-full bg-[color-mix(in_oklab,var(--hue)_8%,transparent)]"
-									title="{s.n} values{s.log ? ', log scale' : ''}"
+									{@attach hint(`${s.n} values${s.log ? ', log scale' : ''}`)}
 									aria-hidden="true"
 								>
 									{#each s.at as t, i (i)}
@@ -177,8 +173,8 @@
 										></span>
 									{/each}
 								</span>
-								<span class="font-mono text-[12px] tabular-nums">{formatNumber(s.hi)}</span>
-								<span class="ml-1 text-[12px] text-faint">
+								<span class="font-mono text-small tabular-nums">{formatNumber(s.hi)}</span>
+								<span class="ml-1 text-small text-faint">
 									{s.n} values{s.log ? ' · log' : ''}
 								</span>
 							{/if}
@@ -187,13 +183,13 @@
 				{/each}
 			</dl>
 			{#if axes.length > MAX_AXES}
-				<button
-					type="button"
-					class="-mt-1.5 justify-self-start rounded px-0.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+				<Button
+					variant="link"
+					class="-mt-1.5 justify-self-start text-small font-normal text-muted-foreground hover:text-foreground hover:no-underline"
 					onclick={() => (allAxes = !allAxes)}
 				>
 					{allAxes ? 'Show fewer' : `+${axes.length - MAX_AXES} more keys vary`}
-				</button>
+				</Button>
 			{/if}
 		{/if}
 
@@ -201,7 +197,7 @@
 			<!-- Coverage: which values (pairs) have runs, tinted by how good each one's best is. -->
 			<figure class="grid gap-1.5">
 				<div class="overflow-x-auto pb-0.5">
-					<table class="border-separate border-spacing-[3px] text-[11px] tabular-nums">
+					<table class="border-separate border-spacing-[3px] text-micro tabular-nums">
 						{#if two}
 							<thead>
 								<tr>
@@ -247,15 +243,15 @@
 												]}
 												style:background={off ? 'var(--muted)' : cellTint(color, cell.strength)}
 												style:outline-color={cell.isBest ? color : undefined}
-												title={cellTitle(cell.x, cell.y, cell.runs, cell.best)}
+												{@attach hint(cellTitle(cell.x, cell.y, cell.runs, cell.best))}
 											>
 												{#if two}
 													{cell.runs}
 												{:else}
-													<div class="max-w-24 truncate font-mono text-[11px]">
+													<div class="max-w-24 truncate font-mono text-micro">
 														{valueLabel(cell.x)}
 													</div>
-													<div class="text-[10px] text-muted-foreground">
+													<div class="text-micro text-muted-foreground">
 														{count(cell.runs, 'run')}
 													</div>
 												{/if}
@@ -263,7 +259,7 @@
 										{:else}
 											<td
 												class="h-9 min-w-11 rounded-md border border-dashed border-divider text-center text-faint"
-												title="No runs here"
+												{@attach hint('No runs here')}
 											>
 												{#if !two}
 													<div class="font-mono">{valueLabel(layout.xs[c])}</div>
@@ -278,7 +274,7 @@
 					</table>
 				</div>
 				<figcaption
-					class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+					class="flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-muted-foreground"
 				>
 					{#if two}
 						<span>Cells: runs per pair</span>
@@ -306,11 +302,11 @@
 
 		{#if p.best || repeats}
 			<div
-				class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-divider pt-2.5 text-[13px]"
+				class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-divider pt-2.5 text-body"
 			>
 				{#if p.best}
 					<span class="flex min-w-0 items-center gap-1.5">
-						<TrophyIcon class="size-3.5 flex-none" style="color: {color}" />
+						<Icon name="trophy" size="sm" class="flex-none" style="color: {color}" />
 						<span class="text-muted-foreground">Best</span>
 						<a
 							class="truncate font-medium hover:underline"
@@ -330,7 +326,7 @@
 							{#if p.best.mean != null && (p.best.n ?? 0) > 1}
 								<span
 									class="text-muted-foreground"
-									title="Groups are ranked by the mean over each configuration's repeats"
+									{@attach hint('Groups are ranked by the mean over each configuration’s repeats')}
 								>
 									· mean of {p.best.n}
 									<span class="text-foreground tabular-nums">{formatNumber(p.best.mean)}</span
@@ -347,7 +343,7 @@
 		{/if}
 
 		{#if status === 'failed' && failure}
-			<p class="text-[13px] text-destructive" role="alert">Not created: {failure}</p>
+			<p class="text-body text-destructive" role="alert">Not created: {failure}</p>
 		{/if}
 	</div>
 </article>

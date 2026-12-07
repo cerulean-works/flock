@@ -1,14 +1,19 @@
 <script lang="ts">
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import { toast } from 'svelte-sonner';
+	import {
+		Button,
+		EmptyState,
+		Icon,
+		Label,
+		PageHeader,
+		Switch,
+		cellHints,
+		hint,
+		toast
+	} from '@cerulean-works/ui';
 	import { goto, invalidate, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import EmptyState from '#lib/components/EmptyState.svelte';
+	import { trailTo } from '#lib/trail.ts';
 	import { primaryWidth, textWidth } from '#lib/components/RunsTable.svelte';
-	import Page from '#lib/components/Page.svelte';
-	import PageHeader from '#lib/components/PageHeader.svelte';
 	import AddToGroup from '#lib/components/groups/AddToGroup.svelte';
 	import BestDots, { type BestDot } from '#lib/components/groups/BestDots.svelte';
 	import CompareHistory, { type CompareLine } from '#lib/components/groups/CompareHistory.svelte';
@@ -18,10 +23,6 @@
 	import HeaderMenu from '#lib/components/HeaderMenu.svelte';
 	import LiveDot from '#lib/components/groups/LiveDot.svelte';
 	import { GroupsLive } from '#lib/components/groups/live.svelte.ts';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { runPageUrl } from '#lib/data/cache.ts';
 	import type { ProjectEvent } from '#lib/data/live.ts';
 	import { decodeWorkspace } from '#lib/data/snapshot.ts';
@@ -64,6 +65,10 @@
 	const groups = $derived<Group[]>(data.groups?.groups ?? []);
 	const byId = $derived(new Map(groups.map((g) => [g.id, g])));
 	const order = $derived<BestOrder>(cmp.best_order ?? 'asc');
+
+	// The two chart cards share one frame.
+	const CARD =
+		'flex min-h-[300px] min-w-0 flex-col gap-4 overflow-hidden rounded-lg bg-card px-1 py-4';
 
 	// ------------------------------------------------------------------------------------------
 	// Columns: the value, its change from the best group's, the spread across repeats, the run
@@ -442,16 +447,16 @@
 					<a
 						class="truncate text-foreground underline-offset-3 hover:text-link hover:underline"
 						href={runHref(entity, project, r.run)}
-						title={r.run_name ?? r.run}>{r.run_name ?? r.run}</a
+						{@attach hint(r.run_name ?? r.run)}>{r.run_name ?? r.run}</a
 					>
-					<span class="truncate text-xs text-muted-foreground">ungrouped run</span>
+					<span class="truncate text-small text-muted-foreground">ungrouped run</span>
 				{:else if r.group != null}
 					<a
 						class="truncate font-medium text-foreground underline-offset-3 hover:text-link hover:underline"
 						href={groupHref(entity, project, r.group)}
-						title={r.name}>{r.name}</a
+						{@attach hint(r.name)}>{r.name}</a
 					>
-					<span class="truncate text-xs text-muted-foreground">
+					<span class="truncate text-small text-muted-foreground">
 						{#if other}
 							best by {other}
 						{:else if !r.run}
@@ -475,7 +480,8 @@
 		<div
 			class={[CELL, 'justify-end']}
 			style:flex={fit(VALUE_W)}
-			title={r.n > 1 && r.run_value != null
+			data-cell-hint
+			aria-description={r.n > 1 && r.run_value != null
 				? `Mean of ${r.n} repeats; the best run alone has ${fmt(r.run_value, !other)}`
 				: undefined}
 		>
@@ -485,11 +491,17 @@
 			{#if delta == null}
 				<span
 					class="text-faint"
-					title={other ? `Ranked by ${other}, not ${metricLabel(cmp.best_key ?? '')}` : undefined}
-					>–</span
+					data-cell-hint
+					aria-description={other
+						? `Ranked by ${other}, not ${metricLabel(cmp.best_key ?? '')}`
+						: undefined}>–</span
 				>
 			{:else if r === top}
-				<span class="text-faint" title="The best group, which the changes are from">best</span>
+				<span
+					class="text-faint"
+					data-cell-hint
+					aria-description="The best group, which the changes are from">best</span
+				>
 			{:else}
 				{#if maxDelta > 0 && delta !== 0}
 					<span
@@ -520,7 +532,8 @@
 						'truncate rounded-[5px] px-1.5 py-0.5',
 						diff ? 'bg-selection font-semibold text-foreground' : 'text-foreground'
 					]}
-					title={setting(r, key)}>{setting(r, key)}</span
+					data-cell-hint
+					aria-description={setting(r, key)}>{setting(r, key)}</span
 				>
 			</div>
 		{/each}
@@ -545,7 +558,8 @@
 						'truncate rounded-[5px] px-1.5 py-0.5',
 						diff ? 'bg-selection font-semibold text-foreground' : 'text-faint'
 					]}
-					title={setting(r, key)}>{setting(r, key)}</span
+					data-cell-hint
+					aria-description={setting(r, key)}>{setting(r, key)}</span
 				>
 			</div>
 		{/each}
@@ -553,8 +567,8 @@
 	</div>
 {/snippet}
 
-<Page width="full">
-	<PageHeader title="Groups">
+<div class="flex min-h-0 flex-1 flex-col">
+	<PageHeader title="Groups" breadcrumbs={trailTo('Groups')}>
 		{#snippet actions()}
 			<LiveDot connection={live.connection} />
 		{/snippet}
@@ -569,11 +583,10 @@
 
 	<main class="relative min-h-0 flex-1">
 		{#if !cmp.best_key}
-			<EmptyState variant="onboarding" title="Pick what best means">
-				{#snippet lead()}
-					Compare ranks each group’s best run by one summary column. This project has none of
-					val/loss, eval/loss or loss, so pick one.
-				{/snippet}
+			<EmptyState
+				title="Pick what best means"
+				description="Compare ranks each group’s best run by one summary column. This project has none of val/loss, eval/loss or loss, so pick one."
+			>
 				{#snippet actions()}
 					<BestByPicker
 						placeholder="Pick a column"
@@ -586,22 +599,19 @@
 				{/snippet}
 			</EmptyState>
 		{:else if noGroups}
-			<EmptyState variant="onboarding" title="No groups yet">
-				{#snippet lead()}
-					Nobody has grouped {project}’s runs into experiments yet. Its runs are all on the Runs
-					page.
-				{/snippet}
-			</EmptyState>
+			<EmptyState
+				title="No groups yet"
+				description={`Nobody has grouped ${project}’s runs into experiments yet. Its runs are all on the Runs page.`}
+			/>
 		{:else if empty}
-			<EmptyState variant="onboarding" title="Nothing to compare yet">
-				{#snippet lead()}
-					No run has {metricLabel(cmp.best_key ?? '')}. Groups and ungrouped runs show up here once
-					runs log it.
-				{/snippet}
+			<EmptyState
+				title="Nothing to compare yet"
+				description={`No run has ${metricLabel(cmp.best_key ?? '')}. Groups and ungrouped runs show up here once runs log it.`}
+			>
 				{#snippet actions()}
 					{#if !readonly}
-						<Button variant="outline" href={newGroupHref(entity, project)}>
-							<PlusIcon /> New group
+						<Button variant="outline" href={newGroupHref(entity, project)} icon="plus">
+							New group
 						</Button>
 					{/if}
 				{/snippet}
@@ -612,17 +622,18 @@
 			<div class="absolute inset-0 flex flex-col overflow-y-auto overscroll-contain">
 				<section
 					class={[
-						'max-h-[56%] min-h-24 flex-none overflow-auto overscroll-contain border-b border-divider text-[13px]',
+						'max-h-[56%] min-h-24 flex-none overflow-auto overscroll-contain border-b border-divider text-body',
 						SCROLL_FADE
 					]}
 					aria-label="Compare"
 					{@attach scrollFade}
+					{@attach cellHints}
 				>
 					<div style:min-width="{totalW}px">
 						<!-- The band and the header stay on top; the names stay at the left. -->
 						<div class="sticky top-0 z-3 bg-background">
 							{#if keys.length || primary.length}
-								<div class="flex h-[26px] text-xs text-muted-foreground">
+								<div class="flex h-[26px] text-small text-muted-foreground">
 									<div
 										class="sticky left-0 z-2 bg-background shadow-[inset_-1px_0_0_var(--divider)]"
 										style:flex={NAME_FLEX}
@@ -637,7 +648,9 @@
 										<div
 											class={['border-l border-divider px-3 pt-1.5 whitespace-nowrap', PRIMARY_END]}
 											style:flex={fit(sum(primary))}
-											title="What matters for comparing the groups: the settings and metrics their own tables suggest"
+											{@attach hint(
+												'What matters for comparing the groups: the settings and metrics their own tables suggest'
+											)}
 										>
 											Suggested <span class="ml-0.5 text-faint">{primary.length}</span>
 										</div>
@@ -654,13 +667,13 @@
 												<span class="text-faint">{keys.length}</span>
 												{#if sameKeys}
 													·
-													<button
-														type="button"
-														class="text-faint hover:text-foreground"
+													<Button
+														variant="link"
+														class="text-small font-normal text-faint hover:text-foreground hover:no-underline"
 														onclick={() => (differencesOnly = false)}
 													>
 														{sameKeys} same, hidden
-													</button>
+													</Button>
 												{/if}
 											{:else}
 												config · every key <span class="text-faint">{keys.length}</span>
@@ -670,7 +683,7 @@
 								</div>
 							{/if}
 							<div
-								class="flex h-10 w-full items-stretch border-b text-xs font-medium text-muted-foreground"
+								class="flex h-10 w-full items-stretch border-b text-small font-medium text-muted-foreground"
 							>
 								<div class={[NAME_CELL, 'bg-background']} style:flex={NAME_FLEX}>
 									<span>Group</span>
@@ -703,7 +716,7 @@
 									<div
 										class={[CELL, i === primary.length - 1 && PRIMARY_END]}
 										style:flex={fit(widthOf[key])}
-										title={key}
+										{@attach hint(key)}
 									>
 										<span class="truncate">{displayKey(key)}</span>
 									</div>
@@ -716,7 +729,7 @@
 											suggested.settings.length + i === primary.length - 1 && PRIMARY_END
 										]}
 										style:flex={fit(widthOf[key])}
-										title="{key} of each group’s best run"
+										{@attach hint(`${key} of each group’s best run`)}
 									>
 										<span class="truncate">{metricName(key)}</span>
 										{#if !readonly && data.summaryKeys.includes(key)}
@@ -728,7 +741,7 @@
 									</div>
 								{/each}
 								{#each keys as key (key)}
-									<div class={CELL} style:flex={fit(widthOf[key])} title={key}>
+									<div class={CELL} style:flex={fit(widthOf[key])} {@attach hint(key)}>
 										<span class="truncate">{displayKey(key)}</span>
 									</div>
 								{/each}
@@ -741,43 +754,41 @@
 						{/each}
 
 						{#if cmp.ungrouped_count > 0}
-							<button
-								type="button"
+							<Button
+								variant="ghost"
 								id="ungrouped"
-								class="flex h-10 w-full items-center gap-2 border-b border-divider bg-card pr-5 pl-5 text-left hover:bg-muted"
+								class="h-10 w-full justify-start rounded-none border-x-0 border-t-0 border-b border-divider bg-card px-5 font-normal"
 								aria-expanded={ungroupedOpen}
 								onclick={() => (ungroupedOpen = !ungroupedOpen)}
 							>
 								<span class="sticky left-5 flex items-center gap-2">
-									{#if ungroupedOpen}
-										<ChevronDownIcon class="size-3.5 text-muted-foreground" />
-									{:else}
-										<ChevronRightIcon class="size-3.5 text-muted-foreground" />
-									{/if}
+									<Icon
+										name={ungroupedOpen ? 'chevron-down' : 'chevron-right'}
+										size="sm"
+										class="text-muted-foreground"
+									/>
 									<span class="font-medium">Ungrouped runs</span>
 									<span class="text-muted-foreground">
 										{cmp.ungrouped_count} · in no group{readonly ? '' : ' · add them to one'}
 									</span>
 								</span>
-							</button>
+							</Button>
 							{#if ungroupedOpen}
 								{#each ungrouped as r (r.run ?? r.name)}
 									{@render row(r, 'ungrouped')}
 								{/each}
 								{#if cmp.ungrouped.length > UNGROUPED_SHOWN}
 									<div class="flex h-9 w-full items-center border-b border-divider">
-										<button
-											type="button"
-											class="sticky left-0 flex items-center gap-1 pl-[52px] text-xs text-link hover:underline"
+										<Button
+											variant="link"
+											icon={showAll ? undefined : 'chevron-right'}
+											class="sticky left-0 ml-[52px] gap-1 text-small font-normal"
 											onclick={() => (showAll = !showAll)}
 										>
-											{#if showAll}
-												Show the best {UNGROUPED_SHOWN}
-											{:else}
-												<ChevronRightIcon class="size-3" />
-												Show {cmp.ungrouped.length - UNGROUPED_SHOWN} more ungrouped runs
-											{/if}
-										</button>
+											{showAll
+												? `Show the best ${UNGROUPED_SHOWN}`
+												: `Show ${cmp.ungrouped.length - UNGROUPED_SHOWN} more ungrouped runs`}
+										</Button>
 									</div>
 								{/if}
 							{/if}
@@ -787,7 +798,7 @@
 
 				{#if allOwn}
 					<!-- Charts compare groups on the page's column; none ranks by it. -->
-					<p class="px-5 py-6 text-[13px] text-muted-foreground">
+					<p class="px-5 py-6 text-body text-muted-foreground">
 						Each group ranks its runs by a column of its own, so none compare on
 						{metricLabel(cmp.best_key)}. Rank by one of theirs from the
 						{metricLabel(cmp.best_key)} column’s menu to chart them here.
@@ -798,19 +809,19 @@
 						aria-label="Charts"
 					>
 						{#if !summaryOnly}
-							<Card.Root class="min-h-[300px] min-w-0 flex-[3] rounded-lg px-1">
-								<Card.Header class="gap-0.5">
-									<Card.Title class="text-[13px]">
+							<div class="{CARD} flex-[3]">
+								<div class="grid gap-0.5 px-4">
+									<div class="text-body font-medium">
 										{metricLabel(cmp.best_key)}
 										<span class="font-normal text-muted-foreground">· each group’s best run</span>
-									</Card.Title>
-									<Card.Description class="text-xs">
+									</div>
+									<div class="text-small text-muted-foreground">
 										{order === 'asc' ? 'Lower' : 'Higher'} is better
-									</Card.Description>
-								</Card.Header>
-								<Card.Content class="flex min-h-0 flex-1 flex-col">
+									</div>
+								</div>
+								<div class="flex min-h-0 flex-1 flex-col px-4">
 									{#if !lines.length}
-										<div class="grid flex-1 place-items-center text-[13px] text-faint">
+										<div class="grid flex-1 place-items-center text-body text-faint">
 											No group has a best run by {metricLabel(cmp.best_key)} yet
 										</div>
 									{:else if history}
@@ -822,29 +833,24 @@
 											onhover={(run) => (hovered = run)}
 										/>
 									{:else}
-										<div class="grid flex-1 place-items-center text-[13px] text-faint">
+										<div class="grid flex-1 place-items-center text-body text-faint">
 											{historyFailed ? 'Couldn’t read the runs’ histories' : 'Reading histories…'}
 										</div>
 									{/if}
-								</Card.Content>
-							</Card.Root>
+								</div>
+							</div>
 						{/if}
-						<Card.Root
-							class={[
-								'min-h-[300px] min-w-0 flex-[2] rounded-lg px-1',
-								!summaryOnly && 'lg:max-w-[46%]'
-							]}
-						>
-							<Card.Header class="gap-0.5">
-								<Card.Title class="text-[13px]">
+						<div class={[CARD, 'flex-[2]', !summaryOnly && 'lg:max-w-[46%]']}>
+							<div class="grid gap-0.5 px-4">
+								<div class="text-body font-medium">
 									{metricLabel(cmp.best_key)}
 									<span class="font-normal text-muted-foreground">· every run, by group</span>
-								</Card.Title>
-								<Card.Description class="text-xs">
+								</div>
+								<div class="text-small text-muted-foreground">
 									Faint: each run · solid: the best{spread ? ', ± std across repeats' : ''}
-								</Card.Description>
-							</Card.Header>
-							<Card.Content class="flex min-h-0 flex-1 flex-col">
+								</div>
+							</div>
+							<div class="flex min-h-0 flex-1 flex-col px-4">
 								{#if dots.length}
 									<BestDots
 										{dots}
@@ -854,15 +860,15 @@
 										onhover={(run) => (hovered = run)}
 									/>
 								{:else}
-									<div class="grid flex-1 place-items-center text-[13px] text-faint">
+									<div class="grid flex-1 place-items-center text-body text-faint">
 										No group has a value yet
 									</div>
 								{/if}
-							</Card.Content>
-						</Card.Root>
+							</div>
+						</div>
 					</section>
 				{/if}
 			</div>
 		{/if}
 	</main>
-</Page>
+</div>

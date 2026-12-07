@@ -1,14 +1,11 @@
 <script lang="ts">
+	import { Chip, EmptyState, Icon, StateMark, hint, toast } from '@cerulean-works/ui';
 	import { accountHref } from '#lib/settings.ts';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { isHttpError } from '@sveltejs/kit';
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import { toast } from 'svelte-sonner';
-	import CopyBlock from '#lib/components/CopyBlock.svelte';
-	import EmptyState from '#lib/components/EmptyState.svelte';
-	import LiveStatus from '#lib/components/LiveStatus.svelte';
-	import PublicBadge from '#lib/components/PublicBadge.svelte';
+	import CodeSample from '#lib/components/CodeSample.svelte';
 	import RunView from '#lib/components/RunView.svelte';
 	import { clearRunPages, forgetProject, loadRunPage } from '#lib/data/cache.ts';
 	import type { ProjectEvent } from '#lib/data/live.ts';
@@ -134,11 +131,24 @@
 
 	/** Outside the org: read-only, with no run actions (D116). */
 	const readonly = $derived(data.shell.access === 'public');
-	const description = $derived(data.project?.description ?? null);
 	const visibility = $derived(data.project?.visibility ?? 'private');
+	const description = $derived(data.project?.description ?? null);
 </script>
 
-{#snippet publicBadge()}<PublicBadge what="its runs" />{/snippet}
+{#snippet marks()}
+	{#if description}
+		<!-- What the project is for, on an info mark's hover. -->
+		<span class="inline-flex text-muted-foreground" role="img" {@attach hint(description)}>
+			<Icon name="info" size="sm" />
+		</span>
+	{/if}
+	{#if visibility === 'public'}
+		<!-- Beside a public project's name, for members and outsiders alike (D116). -->
+		<span class="inline-flex" {@attach hint('Anyone with the link can see its runs')}>
+			<Chip label="Public" />
+		</span>
+	{/if}
+{/snippet}
 
 <svelte:head>
 	<title>{ws.meta.project} · {data.shell.orgName ?? ws.meta.entity}</title>
@@ -148,8 +158,7 @@
 	chartUI={current?.ui ?? data.chartUI}
 	{prepareCatalog}
 	title="Runs"
-	subtitleTitle={description ?? undefined}
-	badges={visibility === 'public' ? publicBadge : undefined}
+	badges={description || visibility === 'public' ? marks : undefined}
 	initialView={lastView(data.shell.projectView)}
 	remember
 	evalPreset
@@ -161,27 +170,34 @@
 	tableH={data.shell.tableH}
 >
 	{#snippet actions()}
-		<LiveStatus />
+		<!-- The live stream says nothing while it's connected: only a lost connection is news. -->
+		{#if ws.connection === 'offline'}
+			<span class="connection flex" role="status">
+				<StateMark state="preempting" label="Reconnecting…" class="text-muted-foreground" />
+			</span>
+		{/if}
 	{/snippet}
 	{#snippet empty()}
 		{#if readonly}
 			<EmptyState
-				variant="onboarding"
 				class="empty absolute inset-0 z-4 overflow-y-auto bg-background"
 				title="No runs yet"
-			>
-				{#snippet lead()}Nothing has been logged to this project.{/snippet}
-			</EmptyState>
+				description="Nothing has been logged to this project."
+			/>
 		{:else}
 			<EmptyState
-				variant="onboarding"
 				class="empty absolute inset-0 z-4 overflow-y-auto bg-background"
 				title="No runs yet"
+				description="Log one from Python with the wandb SDK and it shows up here."
 			>
-				{#snippet lead()}Log one from Python with the wandb SDK and it shows up here.{/snippet}
-				<CopyBlock lang="python" code={wandbSnippet(ws.meta.entity, ws.meta.project)} />
+				<!-- Wider than the library's 28rem column, which cuts the snippet's longest line. -->
+				<CodeSample
+					lang="python"
+					code={wandbSnippet(ws.meta.entity, ws.meta.project)}
+					class="lg:-mx-16"
+				/>
 				{#snippet actions()}
-					<span>
+					<span class="text-body text-balance text-muted-foreground">
 						Sign in with your wandb key, or
 						<a class="text-link underline-offset-3 hover:underline" href={accountHref('keys')}
 							>create one</a

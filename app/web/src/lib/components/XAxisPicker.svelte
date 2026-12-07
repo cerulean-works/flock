@@ -1,14 +1,13 @@
 <script lang="ts">
+	import { Button, Icon, Picker, type PickerItem } from '@cerulean-works/ui';
 	import { SYSTEM_X_AXES, X_AXES, axisChoiceLabel } from '#lib/chart/axes.ts';
 	import type { MetricStream } from '#lib/types.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
-	import Autocomplete, { type AutocompleteOption } from './Autocomplete.svelte';
 
 	/**
 	 * W&B's x-axis picker: Step, the times, or any logged metric, searchable. With `inherit`,
 	 * its first option follows the workspace (a null value).
 	 */
-
 	interface Props {
 		value: string | null;
 		onchange: (value: string | null) => void;
@@ -23,40 +22,41 @@
 
 	const ws = getWorkspace();
 
-	const labelOf = (v: string | null) => (v == null ? (inherit ?? '') : axisChoiceLabel(v));
+	/** The row that follows the workspace: the picker's values are strings, no metric has this one. */
+	const INHERIT = '\0';
 
-	const options = $derived.by((): AutocompleteOption[] => {
-		const out: AutocompleteOption[] = [];
-		if (inherit) out.push({ value: inherit });
+	const items = $derived.by((): PickerItem[] => {
+		const out: PickerItem[] = [];
+		if (inherit) out.push({ value: INHERIT, label: inherit });
 		for (const a of X_AXES)
-			if (stream === 'history' || SYSTEM_X_AXES.includes(a.value)) out.push({ value: a.label });
+			if (stream === 'history' || SYSTEM_X_AXES.includes(a.value))
+				out.push({ value: a.value, label: a.label });
 		if (stream === 'history') {
-			const names = new Set(out.map((o) => o.value));
+			const taken = new Set(out.flatMap((o) => [o.value, o.label]));
 			for (const m of ws.meta.metrics)
-				if (m.stream === 'history' && !names.has(m.key)) out.push({ value: m.key, hint: 'metric' });
+				if (m.stream === 'history' && !taken.has(m.key))
+					out.push({ value: m.key, label: m.key, detail: 'metric' });
 		}
 		return out;
 	});
-
-	// What the input shows: the choice, until something is typed; back to it on leaving.
-	let text = $derived(labelOf(value));
-
-	function pick(o: AutocompleteOption) {
-		const v =
-			o.value === inherit ? null : (X_AXES.find((a) => a.label === o.value)?.value ?? o.value);
-		text = labelOf(v);
-		if (v !== value) onchange(v);
-	}
 </script>
 
-<div class="contents" onfocusout={() => (text = labelOf(value))}>
-	<Autocomplete
-		value={text}
-		{options}
-		onValueChange={(v) => (text = v)}
-		onPick={pick}
-		placeholder="Step, time or a metric"
-		aria-label="X axis"
-		class={className}
-	/>
-</div>
+<Picker
+	value={value ?? (inherit ? INHERIT : null)}
+	{items}
+	label="X axis"
+	placeholder="Step, time or a metric"
+	onchange={(next) => {
+		const picked = next === INHERIT ? null : next;
+		if (picked !== value) onchange(picked);
+	}}
+>
+	{#snippet trigger({ props })}
+		<Button {...props} class={['w-full justify-between font-normal', className]}>
+			<span class="min-w-0 flex-1 truncate text-left">
+				{value == null ? (inherit ?? '') : axisChoiceLabel(value)}
+			</span>
+			<Icon name="chevron-down" size="sm" class="text-muted-foreground" />
+		</Button>
+	{/snippet}
+</Picker>

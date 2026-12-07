@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button } from '#lib/components/ui/button/index.js';
+	import { Button } from '@cerulean-works/ui';
 
 	/** `invite` accepts that invitation on the way. */
 	let { label = 'Continue with Google', invite }: { label?: string; invite?: string } = $props();
@@ -11,7 +11,7 @@
 
 <!-- A full navigation: Flock's sign-in flow (proxied by this server) goes to Google and
      comes back to /auth/google. -->
-<Button variant="outline" class="h-10 w-full gap-2.5 text-sm" {href} data-sveltekit-reload>
+<Button variant="outline" class="h-10 w-full gap-2.5 text-body" {href} data-sveltekit-reload>
 	<!-- Google's "G" mark, in its own colors, as Google's sign-in guidelines ask. -->
 	<svg viewBox="0 0 48 48" class="size-[18px]" aria-hidden="true">
 		<path

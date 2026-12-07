@@ -1,10 +1,7 @@
 <script lang="ts">
+	import { ConfirmDialog, toast } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import { toast } from 'svelte-sonner';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { modelApi, modelCall, modelRef } from '#lib/models.ts';
-	import FormError from '../FormError.svelte';
 
 	interface Props {
 		open: boolean;
@@ -18,40 +15,23 @@
 
 	let { open = $bindable(), scope, name, tag, version, onremoved }: Props = $props();
 
-	let pending = $state(false);
-	let error = $state<string | null>(null);
-
 	async function remove() {
-		pending = true;
-		error = null;
-		try {
-			await modelCall(modelApi(scope, name, `tags/${encodeURIComponent(tag)}`), {
-				method: 'DELETE'
-			});
-			toast.success(`Removed ${tag}`);
-			open = false;
-			onremoved();
-		} catch (e) {
-			error = (e as Error).message;
-		} finally {
-			pending = false;
-		}
+		await modelCall(modelApi(scope, name, `tags/${encodeURIComponent(tag)}`), {
+			method: 'DELETE'
+		});
+		toast.success(`Removed ${tag}`);
+		onremoved();
 	}
 </script>
 
-<AlertDialog.Root bind:open onOpenChangeComplete={(o) => o || (error = null)}>
-	<AlertDialog.Content class="sm:max-w-md">
-		<AlertDialog.Header>
-			<AlertDialog.Title>Remove the tag {tag}?</AlertDialog.Title>
-			<AlertDialog.Description>
-				Code that loads {modelRef(scope, name)}@{tag} will stop working. Version {version} stays, and
-				only the tag is removed.
-			</AlertDialog.Description>
-		</AlertDialog.Header>
-		<FormError {error} />
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-			<Button variant="destructive" onclick={remove} {pending}>Remove tag</Button>
-		</AlertDialog.Footer>
-	</AlertDialog.Content>
-</AlertDialog.Root>
+<ConfirmDialog
+	bind:open
+	title="Remove the tag {tag}?"
+	description="Code that loads {modelRef(
+		scope,
+		name
+	)}@{tag} will stop working. Version {version} stays, and only the tag is removed."
+	confirmLabel="Remove tag"
+	danger
+	onconfirm={remove}
+/>

@@ -1,6 +1,5 @@
 <script lang="ts">
-	import FolderIcon from '@lucide/svelte/icons/folder';
-	import PlayIcon from '@lucide/svelte/icons/play';
+	import { Icon } from '@cerulean-works/ui';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
 	import type { ProjectInfo } from '#lib/types.ts';
@@ -28,7 +27,7 @@
 {#snippet heading(id: string, label: string, n: number)}
 	<h2
 		{id}
-		class="flex h-10 items-center gap-2 border-b px-5 text-[13px] font-medium text-muted-foreground"
+		class="flex h-10 items-center gap-2 border-b px-5 text-body font-medium text-muted-foreground"
 	>
 		{label} <span class="font-normal text-faint tabular-nums">{n}</span>
 	</h2>
@@ -41,16 +40,16 @@
 			<li class={ROW}>
 				<div class="min-w-0">
 					<a class={LINK} href={projectHref(org, p.name)}>
-						<FolderIcon /> <span class="truncate">{p.name}</span>
+						<Icon name="folder" /> <span class="truncate">{p.name}</span>
 					</a>
 					{#if p.description}
-						<p class="mt-0.5 truncate pl-6.5 text-[13px] text-muted-foreground">
+						<p class="mt-0.5 truncate pl-6.5 text-body text-muted-foreground">
 							{p.description}
 						</p>
 					{/if}
 				</div>
 				<MetaRow class="flex-nowrap justify-end gap-x-3">
-					<MetaItem icon={PlayIcon}>{count(p.run_count, 'run')}</MetaItem>
+					<MetaItem icon="play">{count(p.run_count, 'run')}</MetaItem>
 					<MetaItem title={dateTime(p.updated_at)}>{relativeTime(p.updated_at, now)}</MetaItem>
 				</MetaRow>
 			</li>

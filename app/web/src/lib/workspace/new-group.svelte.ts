@@ -1,5 +1,5 @@
+import { toast } from '@cerulean-works/ui';
 import { loadColumns } from '#lib/data/page-reads.ts';
-import { toast } from 'svelte-sonner';
 import { groupName } from '#lib/groups.ts';
 import type { Workspace } from './workspace.svelte.ts';
 

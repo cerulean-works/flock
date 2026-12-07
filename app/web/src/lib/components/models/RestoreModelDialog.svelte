@@ -1,12 +1,9 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
+	import { Button, Dialog, FormError, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { modelCall, modelsApi } from '#lib/models.ts';
 	import type { ModelTrashEntry } from '#lib/types.ts';
 	import { count } from '#lib/utils.ts';
-	import FormError from '../FormError.svelte';
 
 	interface Props {
 		open: boolean;
@@ -79,7 +76,7 @@
 				<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
 					Cancel
 				</Button>
-				<Button type="submit" {pending}>Restore</Button>
+				<Button variant="primary" type="submit" {pending}>Restore</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

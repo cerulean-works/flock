@@ -1,8 +1,7 @@
 <script lang="ts">
-	import PlusIcon from '@lucide/svelte/icons/plus';
+	import { DropdownMenu } from '@cerulean-works/ui';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import type { Group, GroupList } from '#lib/groups.ts';
 	import { openNewGroup } from '#lib/workspace/new-group.svelte.ts';
 	import { addToGroup } from '#lib/workspace/run-edits.ts';
@@ -38,24 +37,23 @@
 </script>
 
 {#if rows.length > 1}
-	<DropdownMenu.Label class="text-xs font-normal text-muted-foreground">
-		{rows.length} selected
-	</DropdownMenu.Label>
+	<!-- Plain text, not a group's heading: the items after it are not in a group. -->
+	<div class="px-2 py-1.5 text-small text-muted-foreground">{rows.length} selected</div>
 {/if}
 {#each actions as a (a.key)}
 	{#if a.destructive}<DropdownMenu.Separator />{/if}
 	{#if a.key === 'tag'}
 		<!-- Tags open beside the menu, which dims while they're edited. -->
 		<DropdownMenu.Sub>
-			<DropdownMenu.SubTrigger><a.icon /> Tags</DropdownMenu.SubTrigger>
+			<DropdownMenu.SubTrigger icon={a.icon}>Tags</DropdownMenu.SubTrigger>
 			<DropdownMenu.SubContent class="w-72 p-0" sideOffset={6}>
 				<TagsEditor {ids} />
 			</DropdownMenu.SubContent>
 		</DropdownMenu.Sub>
 	{:else if a.key === 'group'}
 		<!-- The project's groups, searchable; New group… at the foot names one for these runs. -->
-		<DropdownMenu.Sub onOpenChange={(o) => o && (query = '')}>
-			<DropdownMenu.SubTrigger><a.icon /> {a.label}</DropdownMenu.SubTrigger>
+		<DropdownMenu.Sub onOpenChange={(o: boolean) => o && (query = '')}>
+			<DropdownMenu.SubTrigger icon={a.icon}>{a.label}</DropdownMenu.SubTrigger>
 			<DropdownMenu.SubContent class="w-60 p-0" sideOffset={6}>
 				{#if groups?.length}
 					<!-- Enter takes the first row: the best match, or Create when nothing matches. -->
@@ -77,26 +75,28 @@
 						{#each matches as g (g.id)}
 							<DropdownMenu.Item onSelect={() => void addTo(g)}>
 								<span
-									class="size-2.5 flex-none rounded-[3px]"
+									class="mr-1.5 inline-block size-2.5 rounded-[3px]"
 									style:background-color={g.color}
 									aria-hidden="true"
 								></span>
-								<span class="truncate">{g.name}</span>
+								{g.name}
 							</DropdownMenu.Item>
 						{/each}
 						{#if typed && !exact}
 							<!-- Nothing named so: make it (the form starts with the name). -->
-							<DropdownMenu.Item onSelect={() => openNewGroup(ws, rows, openMenuTrigger(), typed)}>
-								<PlusIcon />
-								<span class="truncate">Create “{typed}”…</span>
+							<DropdownMenu.Item
+								onSelect={() => openNewGroup(ws, rows, openMenuTrigger(), typed)}
+								icon="plus"
+							>
+								Create “{typed}”…
 							</DropdownMenu.Item>
 						{/if}
 					</div>
 					<DropdownMenu.Separator class="my-0" />
 				{/if}
 				<div class="p-1">
-					<DropdownMenu.Item onSelect={() => openNewGroup(ws, rows, openMenuTrigger())}>
-						<PlusIcon /> New group…
+					<DropdownMenu.Item onSelect={() => openNewGroup(ws, rows, openMenuTrigger())} icon="plus">
+						New group…
 					</DropdownMenu.Item>
 				</div>
 			</DropdownMenu.SubContent>
@@ -104,13 +104,13 @@
 	{:else}
 		<DropdownMenu.Item
 			variant={a.destructive ? 'destructive' : 'default'}
+			icon={a.icon}
 			onSelect={() => {
 				// eslint-disable-next-line svelte/no-navigation-without-resolve -- built by compareHref
 				if (a.href) void goto(a.href);
 				else a.run?.();
 			}}
 		>
-			<a.icon />
 			{a.label}
 		</DropdownMenu.Item>
 	{/if}

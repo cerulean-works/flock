@@ -1,20 +1,23 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ClockIcon from '@lucide/svelte/icons/clock';
-	import HistoryIcon from '@lucide/svelte/icons/history';
-	import MailIcon from '@lucide/svelte/icons/mail';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import UserPlusIcon from '@lucide/svelte/icons/user-plus';
+	import {
+		Avatar,
+		Button,
+		Chip,
+		CopyBlock,
+		CopyButton,
+		FormError,
+		Icon,
+		Input,
+		Label,
+		Select,
+		hint
+	} from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
-	import Avatar from '#lib/components/Avatar.svelte';
 	import AvatarField from '#lib/components/AvatarField.svelte';
 	import BillingForm from '#lib/components/BillingForm.svelte';
 	import BudgetWarnings from '#lib/components/BudgetWarnings.svelte';
-	import CopyBlock from '#lib/components/CopyBlock.svelte';
-	import CopyButton from '#lib/components/CopyButton.svelte';
 	import DeleteOrgDialog from '#lib/components/DeleteOrgDialog.svelte';
 	import DeletedProjectsSpend from '#lib/components/DeletedProjectsSpend.svelte';
-	import FormError from '#lib/components/FormError.svelte';
 	import MemberMenu from '#lib/components/MemberMenu.svelte';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
@@ -27,11 +30,6 @@
 	import AssistantSettings from '#lib/components/groups/AssistantSettings.svelte';
 	import DeletedModels from '#lib/components/models/DeletedModels.svelte';
 	import ModelRetention from '#lib/components/models/ModelRetention.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { SETTINGS_SUBHEADING } from '#lib/settings.ts';
 	import type { Role } from '#lib/types.ts';
@@ -122,15 +120,15 @@
 					<Label for="org-id">ID</Label>
 					<!-- The copy button sits in the field's end, so the field keeps the column's width. -->
 					<div class="relative">
-						<Input id="org-id" value={data.org.name} readonly class="pr-10 font-mono text-[13px]" />
+						<Input id="org-id" value={data.org.name} readonly class="pr-10 font-mono text-body" />
 						<CopyButton
 							text={data.org.name}
 							label="Copy ID"
-							class="absolute top-1/2 right-1 size-7 -translate-y-1/2"
+							class="absolute top-1/2 right-1 -translate-y-1/2"
 						/>
 					</div>
-					<p class="text-[13px] text-muted-foreground">
-						Used in links and by the wandb SDK, as in <code class="font-mono text-[12.5px]"
+					<p class="text-body text-muted-foreground">
+						Used in links and by the wandb SDK, as in <code class="font-mono text-small"
 							>wandb.init(entity="{data.org.name}")</code
 						>. It can’t be changed.
 					</p>
@@ -147,8 +145,9 @@
 						variant="outline"
 						class="text-destructive hover:text-destructive"
 						onclick={() => (deleting = true)}
+						icon="trash"
 					>
-						<Trash2Icon /> Delete organization…
+						Delete organization…
 					</Button>
 				</div>
 			</section>
@@ -161,21 +160,16 @@
 					{#each data.members as member (member.id)}
 						{@const self = member.id === data.me.id}
 						<li class="flex min-h-14 items-center gap-3 border-b border-divider py-2">
-							<Avatar name={member.name} src={member.avatar_url} />
+							<Avatar name={member.name} src={member.avatar_url} size="md" decorative />
 							<div class="min-w-0 flex-1">
 								<p class="truncate font-medium">
 									{member.name}{#if self}<span
-											class="ml-2 text-[13px] font-normal text-muted-foreground">(you)</span
+											class="ml-2 text-body font-normal text-muted-foreground">(you)</span
 										>{/if}
 								</p>
-								<p class="truncate text-[13px] text-muted-foreground">{member.email}</p>
+								<p class="truncate text-body text-muted-foreground">{member.email}</p>
 							</div>
-							<Badge
-								variant="secondary"
-								class={member.role === 'admin' ? 'text-foreground' : 'text-muted-foreground'}
-							>
-								{ROLES[member.role]}
-							</Badge>
+							<Chip label={ROLES[member.role]} />
 							<span class="flex w-8 flex-none justify-end">
 								<MemberMenu org={data.org.display_name} {member} {self} {admin} />
 							</span>
@@ -199,13 +193,13 @@
 								Invite link for <span class="font-medium">{created.email}</span> to join as
 								{created.role === 'admin' ? 'an admin' : 'a member'}
 							</p>
-							<CopyBlock code={created.url} />
-							<p class="text-[13px] text-muted-foreground">
+							<CopyBlock text={created.url} />
+							<p class="text-body text-muted-foreground">
 								This link won’t be shown again. It expires {dateTime(created.expires_at)}.
 							</p>
 							<div>
-								<Button variant="outline" onclick={() => (created = null)}>
-									<UserPlusIcon /> Invite someone else
+								<Button variant="outline" onclick={() => (created = null)} icon="user-plus">
+									Invite someone else
 								</Button>
 							</div>
 						</div>
@@ -239,8 +233,7 @@
 										</Select.Content>
 									</Select.Root>
 								</div>
-								<Button type="submit" pending={inviting.pending}>
-									<UserPlusIcon />
+								<Button variant="primary" type="submit" pending={inviting.pending} icon="user-plus">
 									Create invite link
 								</Button>
 							</div>
@@ -249,29 +242,30 @@
 					{/if}
 
 					{#if data.invites.length}
-						<h3 class="mt-8 text-[13px] font-medium text-muted-foreground">Pending</h3>
+						<h3 class="mt-8 text-body font-medium text-muted-foreground">Pending</h3>
 						<ul class="mt-2 border-t border-divider">
 							{#each data.invites as invite (invite.id)}
 								<!-- A member row's columns: the mark, who, the role, the row's action. -->
 								<li class="flex min-h-14 items-center gap-3 border-b border-divider py-2">
 									<span
 										class="grid size-7 flex-none place-items-center rounded-full border border-dashed border-border text-muted-foreground"
-										aria-hidden="true"><MailIcon class="size-3.5" /></span
+										aria-hidden="true"><Icon name="mail" size="sm" /></span
 									>
 									<div class="min-w-0 flex-1">
 										<p class="truncate font-medium">{invite.email}</p>
 										<MetaRow class="flex-nowrap">
-											<MetaItem icon={HistoryIcon} title="Invited {dateTime(invite.created_at)}">
+											<MetaItem
+												icon="rotate-ccw-clock"
+												title="Invited {dateTime(invite.created_at)}"
+											>
 												{relativeTime(invite.created_at, data.now)}
 											</MetaItem>
-											<MetaItem icon={ClockIcon} title="Expires {dateTime(invite.expires_at)}">
+											<MetaItem icon="clock" title="Expires {dateTime(invite.expires_at)}">
 												{duration(invite.expires_at - data.now)} left
 											</MetaItem>
 										</MetaRow>
 									</div>
-									<Badge variant="secondary" class="text-muted-foreground">
-										{ROLES[invite.role]}
-									</Badge>
+									<Chip label={ROLES[invite.role]} />
 									<form
 										method="POST"
 										action="?/revoke"
@@ -286,9 +280,8 @@
 											class="text-muted-foreground hover:text-destructive"
 											aria-label="Withdraw invite for {invite.email}"
 											{@attach hint('Withdraw invite')}
-										>
-											<Trash2Icon />
-										</Button>
+											icon="trash"
+										/>
 									</form>
 								</li>
 							{/each}
@@ -305,8 +298,7 @@
 			</section>
 
 			{#if admin && data.warnings && !data.credits}
-				<section class="mt-12 scroll-mt-8" id="budget-warnings">
-					<h3 class={SETTINGS_SUBHEADING}>Budget warnings</h3>
+				<section class="mt-12 scroll-mt-8" id="budget-warnings" aria-label="Budget warnings">
 					<BudgetWarnings org={data.org.name} warnings={data.warnings} />
 				</section>
 			{/if}
@@ -324,8 +316,7 @@
 	{/if}
 	{#if has('storage')}
 		<SettingsSection id="storage" title={label('storage')}>
-			<section class="scroll-mt-8" id="s3-keys">
-				<h3 class={SETTINGS_SUBHEADING}>S3 key lifetimes</h3>
+			<section class="scroll-mt-8" id="s3-keys" aria-label="S3 key lifetimes">
 				<S3Lifetimes org={data.org} />
 			</section>
 			<section class="mt-12 scroll-mt-8" id="model-retention">
@@ -344,14 +335,16 @@
 	{#if has('deleted')}
 		<SettingsSection id="deleted" title={label('deleted')}>
 			{#if data.deletedDatasets}
-				<section class="scroll-mt-8" id="deleted-datasets">
-					<h3 class={SETTINGS_SUBHEADING}>Deleted datasets</h3>
+				<section class="scroll-mt-8" id="deleted-datasets" aria-label="Deleted datasets">
 					<DeletedDatasets org={data.org.name} entries={data.deletedDatasets} now={data.now} />
 				</section>
 			{/if}
 			{#if data.deletedModels}
-				<section class={['scroll-mt-8', data.deletedDatasets && 'mt-12']} id="deleted-models">
-					<h3 class={SETTINGS_SUBHEADING}>Deleted models</h3>
+				<section
+					class={['scroll-mt-8', data.deletedDatasets && 'mt-12']}
+					id="deleted-models"
+					aria-label="Deleted models"
+				>
 					<DeletedModels org={data.org.name} entries={data.deletedModels} now={data.now} />
 				</section>
 			{/if}

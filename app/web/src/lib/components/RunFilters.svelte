@@ -1,18 +1,11 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import BracketsIcon from '@lucide/svelte/icons/brackets';
-	import ListFilterIcon from '@lucide/svelte/icons/list-filter';
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Button, FormError, Popover, Select, hint } from '@cerulean-works/ui';
 
 	import MenuSearch from './MenuSearch.svelte';
 	import { columnLabel } from '#lib/workspace/columns.ts';
 	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import type { ColumnDef, ColumnKind, RunQuery, RunState } from '#lib/types.ts';
 	import {
 		countConditions,
@@ -31,12 +24,12 @@
 	import { applyRunQuery } from '#lib/workspace/url.ts';
 	import { getWorkspace, type Workspace } from '#lib/workspace/workspace.svelte.ts';
 	import Autocomplete, { type AutocompleteOption } from './Autocomplete.svelte';
-	import FormError from './FormError.svelte';
 	import ColumnFilterPanel from './ColumnFilterPanel.svelte';
 	import { columnFilterProps } from '#lib/workspace/column-filter.ts';
 	import { chipParts, columnFilterKind } from '#lib/workspace/filters.ts';
 	import { runValues } from '#lib/data/run-values.svelte.ts';
-	import { keyboard } from '#lib/keys.svelte.ts';
+	import { pageKeymap, pagePalette } from '#lib/palette/context.svelte.ts';
+	import { filterCommands } from '#lib/palette/filters.svelte.ts';
 
 	interface Props {
 		/**
@@ -54,6 +47,8 @@
 	// The workspace's, unless the caller edits its own filters (there is no workspace then).
 	// svelte-ignore state_referenced_locally
 	const ws = onapply ? null : getWorkspace();
+	const palette = pagePalette();
+	const keymap = pageKeymap();
 	const applied = $derived(filters ?? ws?.page.query.filters ?? []);
 	const people = $derived<People>(givenPeople ?? ws?.people ?? new Map());
 	const known = $derived<
@@ -288,7 +283,7 @@
 	$effect(() => {
 		if (!ws) return;
 		const w = ws;
-		keyboard.filters = {
+		return filterCommands(palette, keymap, {
 			columns: () => known.map((c) => ({ key: c.key, label: fieldName(c), kind: c.kind })),
 			props: (key) => {
 				const c = known.find((k) => k.key === key) ?? { key };
@@ -314,10 +309,7 @@
 			},
 			clear: () => show([]),
 			advanced: edit
-		};
-		return () => {
-			keyboard.filters = null;
-		};
+		});
 	});
 
 	/** F, or the palette: the field list, to add a condition. */
@@ -355,16 +347,16 @@
 		<ul class="max-h-72 overflow-y-auto p-1" aria-label="Fields">
 			{#each fields as f (f.key)}
 				<li>
-					<button
-						type="button"
-						class="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] outline-none hover:bg-muted focus-visible:bg-muted"
+					<Button
+						variant="ghost"
+						class="w-full justify-start px-2 font-normal"
 						onclick={() => pickField(f.key)}
 					>
-						<span class="min-w-0 flex-1 truncate">{f.name}</span>
-					</button>
+						<span class="min-w-0 truncate">{f.name}</span>
+					</Button>
 				</li>
 			{:else}
-				<li class="px-2 py-2 text-[13px] text-muted-foreground">No column matches</li>
+				<li class="px-2 py-2 text-body text-muted-foreground">No column matches</li>
 			{/each}
 		</ul>
 		<div class="flex items-center border-t border-divider p-1">
@@ -411,7 +403,11 @@
 		{isRoot ? 'where' : ''}
 	{:else if i === 1}
 		<Select.Root type="single" value={g.match} onValueChange={(v) => (g.match = v as FilterMatch)}>
-			<Select.Trigger size="sm" class="h-6 gap-1 px-1.5 text-xs" aria-label="Join conditions with">
+			<Select.Trigger
+				size="sm"
+				class="h-6 gap-1 px-1.5 text-small"
+				aria-label="Join conditions with"
+			>
 				{g.match === 'any' ? 'or' : 'and'}
 			</Select.Trigger>
 			<Select.Content>
@@ -438,7 +434,7 @@
 			onValueChange={(key) => setKey(d, key)}
 			placeholder="e.g., config.lr"
 			aria-label="Column"
-			class="font-mono text-[12.5px]"
+			class="font-mono text-small"
 			mono
 		/>
 		<Select.Root type="single" value={d.op} onValueChange={(v) => (d.op = v as FilterOp)}>
@@ -472,9 +468,8 @@
 			aria-label="Remove condition"
 			{@attach hint('Remove')}
 			onclick={() => remove(g, d.id, parent)}
-		>
-			<XIcon />
-		</Button>
+			icon="x"
+		/>
 	</div>
 {/snippet}
 
@@ -487,7 +482,7 @@
 				     condition (inside its border and padding). -->
 				<span
 					class={[
-						'flex h-8 items-center justify-end text-xs text-muted-foreground',
+						'flex h-8 items-center justify-end text-small text-muted-foreground',
 						isDraftGroup(d) && 'mt-[9px]'
 					]}
 				>
@@ -497,8 +492,8 @@
 					<div class="grid gap-2 rounded-lg border border-dashed bg-muted/40 p-2">
 						{@render items(d, g)}
 						<div class="flex items-center justify-between">
-							<Button variant="ghost" size="xs" onclick={() => addCondition(d)}>
-								<PlusIcon /> Add condition
+							<Button variant="ghost" size="xs" onclick={() => addCondition(d)} icon="plus">
+								Add condition
 							</Button>
 							<Button
 								variant="ghost"
@@ -520,33 +515,28 @@
 
 <div class="flex items-center">
 	<Popover.Root bind:open {onOpenChange}>
-		<Popover.Trigger>
-			{#snippet child({ props })}
-				<Button
-					{...props}
-					variant={count ? 'quiet-on' : 'quiet'}
-					size="icon-bar"
-					class="relative"
-					aria-label={count ? `Filter runs, ${count} applied` : 'Filter runs'}
-					{@attach hint(count ? describeFilters(applied, kindOf, true, people) : 'Filter  F')}
+		<Popover.Trigger
+			variant={count ? 'quiet-on' : 'quiet'}
+			size="icon-bar"
+			icon="list-filter"
+			class="relative"
+			aria-label={count ? `Filter runs, ${count} applied` : 'Filter runs'}
+			{@attach hint(count ? describeFilters(applied, kindOf, true, people) : 'Filter  F')}
+		>
+			{#if count}
+				<span
+					class="absolute -top-1 -right-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-primary px-1 text-micro leading-none font-medium text-primary-foreground tabular-nums"
+					aria-hidden="true"
 				>
-					<ListFilterIcon />
-					{#if count}
-						<span
-							class="absolute -top-1 -right-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-primary px-1 text-[10px] leading-none font-medium text-primary-foreground tabular-nums"
-							aria-hidden="true"
-						>
-							{count}
-						</span>
-					{/if}
-				</Button>
-			{/snippet}
+					{count}
+				</span>
+			{/if}
 		</Popover.Trigger>
 		<Popover.Content
 			bind:ref={content}
 			align="end"
 			collisionPadding={16}
-			class={mode === 'pick' ? 'w-72 gap-0 p-0 text-[13px]' : 'w-[min(38rem,calc(100vw-2rem))] p-3'}
+			class={mode === 'pick' ? 'w-72 gap-0 p-0 text-body' : 'w-[min(38rem,calc(100vw-2rem))] p-3'}
 			onOpenAutoFocus={(e) => {
 				e.preventDefault();
 				if (mode === 'pick') {
@@ -568,16 +558,17 @@
 					{@render items(root, undefined)}
 					<FormError {error} />
 					<div class="flex items-center gap-1">
-						<Button variant="quiet" size="bar" onclick={() => addCondition(root)}>
-							<PlusIcon /> Add condition
+						<Button variant="quiet" size="bar" onclick={() => addCondition(root)} icon="plus">
+							Add condition
 						</Button>
 						<Button
 							variant="quiet"
 							size="bar"
 							{@attach hint('Conditions that hold together, or any one of them')}
 							onclick={addGroup}
+							icon="brackets"
 						>
-							<BracketsIcon /> Add group
+							Add group
 						</Button>
 						<span class="flex-1"></span>
 						{#if count}
@@ -592,7 +583,7 @@
 								Clear all
 							</Button>
 						{/if}
-						<Button type="submit" size="sm">Apply</Button>
+						<Button variant="primary" type="submit" size="sm">Apply</Button>
 					</div>
 				</form>
 			{/if}

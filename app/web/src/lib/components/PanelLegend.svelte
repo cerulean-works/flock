@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { hint } from '@cerulean-works/ui';
 	import { getWorkspace, metricColor, type PanelView } from '#lib/workspace/workspace.svelte.ts';
 
 	interface Props {
@@ -68,7 +68,7 @@
 	     run on in a line. -->
 	<ul
 		class={[
-			'pl-1.5 text-xs',
+			'pl-1.5 text-small',
 			legend.metrics
 				? 'grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-3 gap-y-0.5'
 				: legend.inline

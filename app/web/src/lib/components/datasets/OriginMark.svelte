@@ -1,7 +1,5 @@
 <script lang="ts">
-	import BlendIcon from '@lucide/svelte/icons/blend';
-	import GitForkIcon from '@lucide/svelte/icons/git-fork';
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Icon, hint } from '@cerulean-works/ui';
 
 	/**
 	 * Where a dataset came from, as an icon after its name: a blend or a fork, the icons their
@@ -12,12 +10,7 @@
 	const label = $derived(origin === 'blend' ? 'Blend' : 'Fork');
 </script>
 
-<span
-	class="grid size-4 flex-none place-items-center text-muted-foreground [&_svg]:size-3.5"
-	{@attach hint(label)}
->
-	{#if origin === 'blend'}<BlendIcon aria-hidden="true" />{:else}<GitForkIcon
-			aria-hidden="true"
-		/>{/if}
+<span class="grid size-4 flex-none place-items-center text-muted-foreground" {@attach hint(label)}>
+	<Icon name={origin === 'blend' ? 'blend' : 'git-fork'} size="sm" />
 	<span class="sr-only">{label}</span>
 </span>

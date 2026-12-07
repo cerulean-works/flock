@@ -229,7 +229,9 @@ describe('eval items', () => {
 			document.querySelector('[aria-description="log p -4.00 · rank 3 · entropy 1.50"]')!
 		);
 		await expect.element(venus).toHaveTextContent('Venus');
-		await expect.element(screen.getByRole('button', { name: 'Why B has no tokens' })).toBeVisible();
+		await expect
+			.element(screen.getByRole('img', { name: /has no per-token values for arc_easy/ }))
+			.toBeVisible();
 		// 4 nats of 8: half of the full tint.
 		expect(venus.element().getAttribute('style')).toContain('var(--primary) 30%');
 
@@ -325,21 +327,19 @@ describe('eval items', () => {
 		render(EvalItems, { ...PAIR, onview });
 
 		// Clicking the keep already chosen keeps the pager.
-		await screen.getByRole('radio', { name: /Only A right/ }).click();
+		await screen.getByRole('tab', { name: /Only A right/ }).click();
 		await screen.getByRole('button', { name: 'Next page' }).click();
 		await vi.waitFor(() => expect(lists(fetch)).toHaveLength(2));
 		expect(lists(fetch)[1].searchParams.get('offset')).toBe('20');
 		expect(onview).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
-		await screen.getByRole('radio', { name: /Only B right/ }).click();
+		await screen.getByRole('tab', { name: /Only B right/ }).click();
 		await vi.waitFor(() => expect(lists(fetch)).toHaveLength(3));
 		expect(lists(fetch)[2].searchParams.get('keep')).toBe('only_b');
 		expect(lists(fetch)[2].searchParams.get('offset')).toBe('0');
 		expect(onview).toHaveBeenLastCalledWith(
 			expect.objectContaining({ keep: 'only_b', page: undefined })
 		);
-		await expect
-			.element(screen.getByRole('radio', { name: /Only B right/ }))
-			.toHaveTextContent('4');
+		await expect.element(screen.getByRole('tab', { name: /Only B right/ })).toHaveTextContent('4');
 	});
 
 	it('picks a task from the searchable list with the keys, starting the pager over', async () => {
@@ -378,7 +378,7 @@ describe('eval items', () => {
 
 		// The top left quadrant is only B's: the pointer there lifts the list's button for it.
 		const side = square.element().getBoundingClientRect().width;
-		const onlyB = screen.getByRole('radio', { name: /Only B right/ });
+		const onlyB = screen.getByRole('tab', { name: /Only B right/ });
 		await userEvent.hover(square, { position: { x: side / 4, y: side / 4 } });
 		await expect.element(onlyB).toHaveClass('text-foreground');
 		await expect.element(screen.getByText('Only B right 3', { exact: true })).toBeVisible();

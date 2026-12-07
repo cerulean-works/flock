@@ -1,10 +1,6 @@
 <script lang="ts">
+	import { AlertDialog, Button, FormError, Icon, toast } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import DatabaseIcon from '@lucide/svelte/icons/database';
-	import FolderIcon from '@lucide/svelte/icons/folder';
-	import { toast } from 'svelte-sonner';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import {
 		DatasetError,
 		TRASH_DAYS,
@@ -17,8 +13,7 @@
 	import type { DeleteResult } from '#lib/types.ts';
 	import { count } from '#lib/utils.ts';
 	import ConfirmField from '../ConfirmField.svelte';
-	import CopyBlock from '../CopyBlock.svelte';
-	import FormError from '../FormError.svelte';
+	import CodeSample from '../CodeSample.svelte';
 	import ItemFailures from '../ItemFailures.svelte';
 
 	interface Props {
@@ -107,15 +102,15 @@
 				/>
 			{:else}
 				{#if items.length > 1}
-					<ul class="max-h-48 overflow-y-auto border-y border-divider py-1 text-[13px]">
+					<ul class="max-h-48 overflow-y-auto border-y border-divider py-1 text-body">
 						{#each items.slice(0, LISTED) as item (item.path)}
 							<li class="flex items-center gap-2 py-0.5">
 								{#if item.folder}
-									<FolderIcon class="size-4 flex-none text-muted-foreground" />
+									<Icon name="folder" class="flex-none text-muted-foreground" />
 								{:else}
-									<DatabaseIcon class="size-4 flex-none text-muted-foreground" />
+									<Icon name="database" class="flex-none text-muted-foreground" />
 								{/if}
-								<span class="truncate font-mono text-[12.5px]">{itemPath(item)}</span>
+								<span class="truncate font-mono text-small">{itemPath(item)}</span>
 							</li>
 						{/each}
 						{#if items.length > LISTED}
@@ -133,10 +128,10 @@
 				/>
 			{/if}
 			<FormError {error} />
-			{#if command}<CopyBlock code={command} lang="bash" />{/if}
+			{#if command}<CodeSample code={command} lang="bash" />{/if}
 			<AlertDialog.Footer>
 				{#if failures.length}
-					<Button type="button" onclick={() => (open = false)}>Close</Button>
+					<Button variant="primary" type="button" onclick={() => (open = false)}>Close</Button>
 				{:else}
 					<AlertDialog.Cancel disabled={pending}>Cancel</AlertDialog.Cancel>
 					<Button

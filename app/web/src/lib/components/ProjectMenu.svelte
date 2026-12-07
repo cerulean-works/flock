@@ -1,11 +1,5 @@
 <script lang="ts">
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import StarIcon from '@lucide/svelte/icons/star';
-	import StarOffIcon from '@lucide/svelte/icons/star-off';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import { DropdownMenu } from '@cerulean-works/ui';
 	import { pinnedAt, setPinned } from '#lib/project-pins.svelte.ts';
 	import type { ProjectInfo } from '#lib/types.ts';
 	import DeleteProjectDialog from './DeleteProjectDialog.svelte';
@@ -27,29 +21,26 @@
 </script>
 
 <DropdownMenu.Root>
-	<DropdownMenu.Trigger>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant="ghost"
-				size="icon-xs"
-				class={className}
-				aria-label="{project.name} actions"
-			>
-				<EllipsisIcon />
-			</Button>
-		{/snippet}
-	</DropdownMenu.Trigger>
+	<DropdownMenu.Trigger
+		variant="ghost"
+		size="icon-xs"
+		icon="ellipsis"
+		class={className}
+		aria-label="{project.name} actions"
+	/>
 	<DropdownMenu.Content align="end" class="w-44">
-		<DropdownMenu.Item onSelect={() => setPinned(entity, project.name, !pinned)}>
-			{#if pinned}<StarOffIcon /> Unpin{:else}<StarIcon /> Pin{/if}
+		<DropdownMenu.Item
+			onSelect={() => setPinned(entity, project.name, !pinned)}
+			icon={pinned ? 'star-off' : 'star'}
+		>
+			{pinned ? 'Unpin' : 'Pin'}
 		</DropdownMenu.Item>
-		<DropdownMenu.Item onSelect={() => (editing = true)}>
-			<PencilIcon /> Edit project…
+		<DropdownMenu.Item onSelect={() => (editing = true)} icon="pencil">
+			Edit project…
 		</DropdownMenu.Item>
 		<DropdownMenu.Separator />
-		<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)}>
-			<Trash2Icon /> Delete project…
+		<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
+			Delete project…
 		</DropdownMenu.Item>
 	</DropdownMenu.Content>
 </DropdownMenu.Root>

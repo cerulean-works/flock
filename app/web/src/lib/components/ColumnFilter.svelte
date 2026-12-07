@@ -12,10 +12,9 @@
 </script>
 
 <script lang="ts">
+	import { Popover, hint } from '@cerulean-works/ui';
 	import FunnelIcon from '@lucide/svelte/icons/funnel';
 	import type { ComponentProps } from 'svelte';
-	import { hint } from '#lib/hint.svelte.ts';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import ColumnFilterPanel from './ColumnFilterPanel.svelte';
 
 	/**
@@ -36,27 +35,23 @@
 	The header must be a `group/h`.
 -->
 <Popover.Root bind:open>
-	<Popover.Trigger>
-		{#snippet child({ props: trigger })}
-			<button
-				{...trigger}
-				type="button"
-				class={[
-					'relative grid h-5 flex-none place-items-center overflow-hidden rounded outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-[state=open]:bg-muted',
-					// Room only while it's wanted (the header's hover or focus, open, or filtering).
-					props.active
-						? 'w-5 text-primary'
-						: 'w-0 opacity-0 group-focus-within/h:w-5 group-focus-within/h:opacity-100 group-hover/h:w-5 group-hover/h:opacity-100 focus-visible:w-5 focus-visible:opacity-100 data-[state=open]:w-5 data-[state=open]:opacity-100 pointer-coarse:w-5 pointer-coarse:opacity-100'
-				]}
-				aria-label="Filter {props.label.toLowerCase()}"
-				{@attach hint(`Filter ${props.label.toLowerCase()}`)}
-				onpointerdown={(e) => e.stopPropagation()}
-			>
-				<FunnelIcon class={['size-3', props.active && 'fill-current']} />
-			</button>
-		{/snippet}
+	<Popover.Trigger
+		variant="ghost"
+		size="icon-xs"
+		class={[
+			'h-5 overflow-hidden border-0 hover:text-foreground',
+			// Room only while it's wanted (the header's hover or focus, open, or filtering).
+			props.active
+				? 'w-5 text-primary'
+				: 'w-0 opacity-0 group-focus-within/h:w-5 group-focus-within/h:opacity-100 group-hover/h:w-5 group-hover/h:opacity-100 focus-visible:w-5 focus-visible:opacity-100 data-[state=open]:w-5 data-[state=open]:opacity-100 pointer-coarse:w-5 pointer-coarse:opacity-100'
+		]}
+		aria-label="Filter {props.label.toLowerCase()}"
+		{@attach hint(`Filter ${props.label.toLowerCase()}`)}
+		onpointerdown={(e: PointerEvent) => e.stopPropagation()}
+	>
+		<FunnelIcon size={12} strokeWidth={2} class={props.active ? 'fill-current' : undefined} />
 	</Popover.Trigger>
-	<Popover.Content align="start" class="w-64 gap-0 p-0 text-[13px] font-normal text-foreground">
+	<Popover.Content align="start" class="w-64 gap-0 p-0 text-body font-normal text-foreground">
 		<ColumnFilterPanel
 			{...props}
 			values={readValues?.() ?? props.values}

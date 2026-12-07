@@ -1,16 +1,15 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import Avatar from '#lib/components/Avatar.svelte';
+	import { Avatar, StateMark, hint } from '@cerulean-works/ui';
 	import DataTable, { type Column, ROW_LINK } from '#lib/components/DataTable.svelte';
 	import InlinePager from '#lib/components/InlinePager.svelte';
-	import StateBadge from '#lib/components/StateBadge.svelte';
 	import { FEED_SIZES, FeedPages } from '#lib/data/feed-pages.svelte.ts';
 	import { FeedPager } from '#lib/data/feed.svelte.ts';
 	import type { FeedPage } from '#lib/types.ts';
 	import type { Snippet } from 'svelte';
 	import { dateTime, duration, gpus, relativeTime } from '#lib/utils.ts';
 	import { runHref } from '#lib/workspace/url.ts';
-	import { keyboard } from '#lib/keys.svelte.ts';
+	import { pagePalette } from '#lib/palette/context.svelte.ts';
+	import { runsSource } from '#lib/palette/runs.svelte.ts';
 
 	interface Props {
 		/** The newest runs, from the page load (polling refreshes it). */
@@ -53,18 +52,20 @@
 		void pages.fill();
 	});
 	// ⌘K jumps to the runs listed, each with its project.
-	$effect(() => {
-		keyboard.runs = pages.shown
-			.filter((item) => item.run)
-			.map((item) => ({
-				label: item.run!.display_name ?? item.run!.id,
-				href: runHref(item.org, item.project, item.run!.id),
-				project: item.project
-			}));
-		return () => {
-			keyboard.runs = [];
-		};
-	});
+	const palette = pagePalette();
+	$effect(() =>
+		palette.source(
+			runsSource(
+				pages.shown
+					.filter((item) => item.run)
+					.map((item) => ({
+						label: item.run!.display_name ?? item.run!.id,
+						href: runHref(item.org, item.project, item.run!.id),
+						project: item.project
+					}))
+			)
+		)
+	);
 </script>
 
 <DataTable
@@ -81,11 +82,7 @@
 		{#if column === 'run'}
 			<div class="flex min-w-0 items-center gap-2">
 				{#if item.actor && !mine}
-					<Avatar
-						name={item.actor.name}
-						src={item.actor.avatar_url}
-						class="size-4 flex-none text-[8px] sm:hidden"
-					/>
+					<Avatar name={item.actor.name} src={item.actor.avatar_url} size="xs" class="sm:hidden" />
 				{/if}
 				<a
 					class={['truncate hover:text-link', ROW_LINK]}
@@ -94,20 +91,19 @@
 					{run.display_name ?? run.id}
 				</a>
 				<!-- The state column is hidden on phones: its dot stands in for it. -->
-				<span class="flex-none md:hidden"><StateBadge state={run.state} dotOnPhone /></span>
+				<span class="flex-none md:hidden">
+					<StateMark state={run.state} dot class="sm:hidden" />
+					<StateMark state={run.state} class="max-sm:hidden" />
+				</span>
 			</div>
 		{:else if column === 'project'}
 			<span class="block truncate text-muted-foreground">{item.project}</span>
 		{:else if column === 'state'}
-			<StateBadge state={run.state} />
+			<StateMark state={run.state} />
 		{:else if column === 'owner'}
 			{#if item.actor}
 				<span class="flex min-w-0 items-center gap-2" {@attach hint(item.actor.name)}>
-					<Avatar
-						name={item.actor.name}
-						src={item.actor.avatar_url}
-						class="size-4 flex-none text-[8px]"
-					/>
+					<Avatar name={item.actor.name} src={item.actor.avatar_url} size="xs" decorative />
 					<span class="truncate">{item.actor.name}</span>
 				</span>
 			{:else}

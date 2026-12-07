@@ -15,8 +15,6 @@
 		bare?: boolean;
 		/** The content scrolls inside the tile, faded at the edge while more is below. */
 		scroll?: boolean;
-		/** Its place in the arrival (H13), from 0. */
-		index?: number;
 		children: Snippet;
 	}
 
@@ -27,7 +25,6 @@
 		meta,
 		bare = false,
 		scroll = false,
-		index = 0,
 		children,
 		class: className,
 		...rest
@@ -50,13 +47,12 @@
 
 <!-- A filled block with no border (the settled blocks rule): a label, then what it holds. -->
 <section
-	class={['tile group/tile flex min-w-0 flex-col rounded-2xl bg-card p-4', SPAN[kind], className]}
-	style:--i={index}
+	class={['tile group/tile flex min-w-0 flex-col rounded-lg bg-card p-4', SPAN[kind], className]}
 	aria-label={title}
 	{...rest}
 >
 	{#if !bare}
-		<header class="mb-3 flex h-5 min-w-0 items-center gap-2 text-[12px] text-muted-foreground">
+		<header class="mb-3 flex h-5 min-w-0 items-center gap-2 text-small text-muted-foreground">
 			{#if href}
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- built with resolve() -->
 				<a {href} class="min-w-0 truncate hover:text-foreground">{title}</a>
@@ -80,15 +76,10 @@
 </section>
 
 <style>
-	/* The top fade's depth, typed so it eases in and out rather than snapping. */
-	@property --fade-top {
-		syntax: '<length>';
-		inherits: false;
-		initial-value: 0px;
-	}
 	/* Rows fade out at the bottom edge; the padding under the last row lets it scroll clear.
 	   Once scrolled, they fade at the top edge too. */
 	.tile-scroll {
+		--fade-top: 0px;
 		mask-image: linear-gradient(
 			to bottom,
 			transparent,
@@ -97,7 +88,6 @@
 			transparent
 		);
 		scrollbar-width: none;
-		transition: --fade-top 200ms ease-out;
 	}
 	.tile-scroll.scrolled {
 		--fade-top: 2rem;

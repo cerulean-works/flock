@@ -1,17 +1,20 @@
 <script lang="ts">
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import {
+		Breadcrumbs,
+		Button,
+		Checkbox,
+		Chip,
+		StateMark,
+		Tabs,
+		cellHints,
+		hint,
+		toast
+	} from '@cerulean-works/ui';
 	import { onMount, type Snippet } from 'svelte';
-	import { toast } from 'svelte-sonner';
 	import { goto, invalidate } from '$app/navigation';
-	import FilterChip from '#lib/components/FilterChip.svelte';
-	import PageHeader from '#lib/components/PageHeader.svelte';
+	import { trailTo } from '#lib/trail.ts';
 	import RunFilters from '#lib/components/RunFilters.svelte';
-	import { hint } from '#lib/hint.svelte.ts';
-	import StateBadge from '#lib/components/StateBadge.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import {
 		GROUPS,
 		GroupsError,
@@ -536,87 +539,84 @@
 	const NAME_CELL =
 		'sticky left-0 z-2 flex flex-none items-center gap-2.5 pr-3 pl-4 shadow-[inset_-1px_0_0_var(--divider)]';
 	const CELL = 'flex min-w-0 items-center overflow-hidden px-3 whitespace-nowrap';
-	const BUTTON_FOCUS = 'outline-none focus-visible:ring-3 focus-visible:ring-ring/50';
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col">
-	<PageHeader
-		title={name.trim() || 'New group'}
-		trail={[{ label: 'Groups', href: groupsHref(entity, project) }]}
-		phoneTrail={false}
-	>
-		{#snippet leading()}
-			<span
-				class={['size-3 rounded-[3px]', !group && 'border-[1.5px] border-dashed border-faint']}
-				style:background={group?.color}
-				aria-hidden="true"
-			></span>
-		{/snippet}
-		{#snippet heading()}
-			<!-- The name, edited in place: the trail's last step (D225). -->
-			<label class="flex min-w-0 max-sm:flex-1">
-				<span class="sr-only">Group name</span>
-				<input
-					class="-mx-1 field-sizing-content h-6 max-w-80 min-w-24 truncate rounded px-1 text-[13px] leading-5 font-medium text-foreground shadow-[inset_0_-1px_0_var(--border)] outline-none placeholder:text-faint hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:shadow-none {BUTTON_FOCUS}"
-					aria-label="Group name"
-					value={name}
-					oninput={(e) => (typed = e.currentTarget.value)}
-					placeholder="New group"
-					maxlength={200}
-				/>
-			</label>
-		{/snippet}
-		{#snippet actions()}
-			<!-- What the group would be, by how each run came to be in or out (D223): one muted
-			     line, each count's square the tint of its rows. -->
-			<p
-				class="flex min-w-0 items-center gap-x-3 truncate text-[13px] text-muted-foreground tabular-nums max-md:hidden"
-				role="status"
+	<!-- The library's PageHeader row by hand: its title is text, and here the trail's last step
+	     is the name, edited in place (D225). The trail itself is the library's Breadcrumbs. -->
+	<header class="flex-none">
+		<div class="flex h-11 items-center gap-2 px-5">
+			<Breadcrumbs
+				items={trailTo(name.trim() || 'New group', {
+					steps: [{ label: 'Groups', href: groupsHref(entity, project) }]
+				})}
+				class="flex-initial max-sm:flex-1"
 			>
-				{#each tallies as t (t.label)}
-					<span class="flex flex-none items-center gap-1.5">
-						{#if t.swatch}<span class="size-2 rounded-[2px] {t.swatch}"></span>{/if}
-						{t.label}
-					</span>
-				{/each}
-				{#if newMatches.length}
-					<button
-						type="button"
-						class="flex-none rounded-sm text-link hover:underline {BUTTON_FOCUS}"
-						onclick={addAll}
-					>
-						Add all
-					</button>
+				<span class="flex min-w-0 items-center gap-2 max-sm:flex-1">
+					<span
+						class={['size-3 rounded-[3px]', !group && 'border-[1.5px] border-dashed border-faint']}
+						style:background={group?.color}
+						aria-hidden="true"
+					></span>
+					<label class="flex min-w-0 max-sm:flex-1">
+						<span class="sr-only">Group name</span>
+						<input
+							class="-mx-1 field-sizing-content h-6 max-w-80 min-w-24 truncate rounded-sm px-1 text-body font-medium text-foreground shadow-[inset_0_-1px_0_var(--border)] placeholder:text-faint hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:shadow-none"
+							aria-label="Group name"
+							value={name}
+							oninput={(e) => (typed = e.currentTarget.value)}
+							placeholder="New group"
+							maxlength={200}
+						/>
+					</label>
+				</span>
+			</Breadcrumbs>
+			<div class="ml-auto flex flex-none items-center gap-1">
+				<!-- What the group would be, by how each run came to be in or out (D223): one muted
+				     line, each count's square the tint of its rows. -->
+				<p
+					class="flex min-w-0 items-center gap-x-3 truncate text-body text-muted-foreground tabular-nums max-md:hidden"
+					role="status"
+				>
+					{#each tallies as t (t.label)}
+						<span class="flex flex-none items-center gap-1.5">
+							{#if t.swatch}<span class="size-2 rounded-[2px] {t.swatch}"></span>{/if}
+							{t.label}
+						</span>
+					{/each}
+					{#if newMatches.length}
+						<Button variant="link" class="flex-none font-normal" onclick={addAll}>Add all</Button>
+					{/if}
+				</p>
+				{#if group}
+					<Button
+						variant="quiet"
+						size="icon-bar"
+						class="hover:text-destructive"
+						aria-label="Delete group"
+						{@attach hint('Delete group (its runs stay)')}
+						onclick={() => (confirmDelete = true)}
+						icon="trash"
+					/>
 				{/if}
-			</p>
-			{#if group}
 				<Button
 					variant="quiet"
-					size="icon-bar"
-					class="hover:text-destructive"
-					aria-label="Delete group"
-					{@attach hint('Delete group (its runs stay)')}
-					onclick={() => (confirmDelete = true)}
+					size="bar"
+					href={group ? groupHref(entity, project, group.id) : groupsHref(entity, project)}
 				>
-					<Trash2Icon />
+					Cancel
 				</Button>
-			{/if}
-			<Button
-				variant="quiet"
-				size="bar"
-				href={group ? groupHref(entity, project, group.id) : groupsHref(entity, project)}
-			>
-				Cancel
-			</Button>
-			<Button
-				size="bar"
-				disabled={saving || !name.trim() || (!group && total === 0)}
-				onclick={save}
-			>
-				{group ? 'Save' : `Create · ${count(total, 'run')}`}
-			</Button>
-		{/snippet}
-		{#snippet toolbar()}
+				<Button
+					variant="primary"
+					size="bar"
+					disabled={saving || !name.trim() || (!group && total === 0)}
+					onclick={save}
+				>
+					{group ? 'Save' : `Create · ${count(total, 'run')}`}
+				</Button>
+			</div>
+		</div>
+		<div class="flex h-9 items-center gap-1 border-b border-divider px-3">
 			<!-- Tabs at the left and the icons at the right, as on the group's own page. -->
 			{#if tabs}
 				{@render tabs()}
@@ -636,8 +636,8 @@
 				people={peopleMap}
 				onapply={(next) => void setFilters(next)}
 			/>
-		{/snippet}
-	</PageHeader>
+		</div>
+	</header>
 	{#if rawFilter || filters.length}
 		<!-- The group's rule, one chip per condition; the cross drops one. Not a filter on the
 		     list below: All runs lists every run, ticked or not. -->
@@ -647,21 +647,23 @@
 			role="group"
 		>
 			<span
-				class="mr-1 text-xs text-muted-foreground"
+				class="mr-1 text-small text-muted-foreground"
 				{@attach hint('Runs matching this join the group; All runs still lists every run')}
 				>Rule</span
 			>
 			{#if rawFilter}
 				<span
-					class="h-6 truncate rounded-md bg-muted px-2 py-0.5 font-mono text-[12px] leading-5"
+					class="h-6 truncate rounded-md bg-muted px-2 py-0.5 font-mono text-small leading-5"
 					{@attach hint('This filter can’t be edited here; setting filters replaces it')}
 				>
 					{JSON.stringify(rawFilter)}
 				</span>
 			{/if}
 			{#each filters as f, i (i)}
-				<FilterChip
-					parts={chipParts(f, { label: displayKey, kind: kindOf, people: peopleMap })}
+				{@const parts = chipParts(f, { label: displayKey, kind: kindOf, people: peopleMap })}
+				<Chip
+					label={[parts.label, parts.op, parts.value].filter(Boolean).join(' ')}
+					class="max-w-80"
 					onremove={() => void setFilters(filters.filter((_, j) => j !== i))}
 				/>
 			{/each}
@@ -671,9 +673,12 @@
 	<div class="flex min-h-0 flex-1">
 		<main class="flex min-w-0 flex-1 flex-col">
 			<div class="relative min-h-0 flex-1">
-				<div class="absolute inset-0 overflow-auto overscroll-contain text-[13px]">
+				<div
+					class="absolute inset-0 overflow-auto overscroll-contain text-body"
+					{@attach cellHints}
+				>
 					<div
-						class="sticky top-0 z-3 flex h-9 items-stretch border-b bg-background text-xs font-medium text-muted-foreground"
+						class="sticky top-0 z-3 flex h-9 items-stretch border-b bg-background text-small font-medium text-muted-foreground"
 						style:min-width="{tableW}px"
 					>
 						<div class={[NAME_CELL, 'bg-background']} style:width="{NAME_W}px">
@@ -690,7 +695,7 @@
 							<div
 								class={[CELL, c.num && 'group/h justify-end gap-1']}
 								style:flex="1 0 {c.w}px"
-								title={c.key.startsWith('$') ? undefined : c.key}
+								{@attach hint(c.key.startsWith('$') ? undefined : c.key)}
 							>
 								<span class={['truncate', c.key === '$best' && !bestKey && 'text-faint']}
 									>{c.label}</span
@@ -746,17 +751,19 @@
 									]}
 									href={runHref(entity, project, r.id)}
 									target="_blank"
-									title={r.name}>{r.name}</a
+									{@attach hint(r.name)}>{r.name}</a
 								>
 							</div>
 							{#each columns as c (c.key)}
 								<div class={[CELL, c.num && 'justify-end']} style:flex="1 0 {c.w}px">
 									{#if c.key === 'state'}
-										<StateBadge state={r.state} />
+										<StateMark state={r.state} />
 									{:else}
 										{@const text = c.key === 'group' ? formatValue(r.group) : cellText(r, c.key)}
-										<span class={['truncate', text === '–' && 'text-faint']} title={text}
-											>{text}</span
+										<span
+											class={['truncate', text === '–' && 'text-faint']}
+											data-cell-hint
+											aria-description={text === '–' ? undefined : text}>{text}</span
 										>
 									{/if}
 								</div>
@@ -765,13 +772,13 @@
 					{/each}
 					{#if shown.length > limit}
 						<div class="flex h-9 items-center pl-4" style:min-width="{tableW}px">
-							<button
-								type="button"
-								class="sticky left-4 text-xs text-link hover:underline"
+							<Button
+								variant="link"
+								class="sticky left-4 text-small font-normal"
 								onclick={() => (limit += PAGE)}
 							>
 								Show {Math.min(PAGE, shown.length - limit)} more of {shown.length - limit}
-							</button>
+							</Button>
 						</div>
 					{/if}
 					{#if !shown.length}

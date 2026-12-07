@@ -1,17 +1,10 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import Building2Icon from '@lucide/svelte/icons/building-2';
-	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
-	import LockIcon from '@lucide/svelte/icons/lock';
-	import TerminalIcon from '@lucide/svelte/icons/terminal';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import { Button, Tabs, hint } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { groupKeys } from '#lib/s3.ts';
 	import type { KeysTab, S3Config, S3Key, WandbKey } from '#lib/types.ts';
@@ -78,20 +71,18 @@
 			class="text-muted-foreground hover:text-destructive"
 			aria-label={label}
 			{@attach hint('Revoke this key')}
-		>
-			<Trash2Icon />
-		</Button>
+			icon="trash"
+		/>
 	</form>
 {/snippet}
 
 {#snippet wandbKeys()}
-	<p class="text-muted-foreground">Use these keys with the wandb SDK.</p>
 	{#if keys.length}
 		<ul class="mt-4 divide-y divide-divider border-t border-divider">
 			{#each keys as key (key.id)}
 				<li class="flex h-12 items-center gap-4">
 					<span class="min-w-0 flex-1 truncate font-medium">{key.name}</span>
-					<span class="font-mono text-[12.5px] text-muted-foreground">{key.prefix}…</span>
+					<span class="font-mono text-small text-muted-foreground">{key.prefix}…</span>
 					<span class="w-24 text-muted-foreground" {@attach hint(dateTime(key.created_at))}>
 						{relativeTime(key.created_at, now)}
 					</span>
@@ -104,9 +95,8 @@
 							class="text-muted-foreground hover:text-destructive"
 							aria-label="Delete key {key.name}"
 							{@attach hint('Delete this key')}
-						>
-							<Trash2Icon />
-						</Button>
+							icon="trash"
+						/>
 					</form>
 				</li>
 			{/each}
@@ -132,7 +122,7 @@
 			<Tabs.Content value="s3">
 				<p class="text-muted-foreground">
 					Persistent S3 keys should only be used with jobs that can’t use ephemeral keys generated
-					from <code class="font-mono text-[0.9em] whitespace-nowrap">flock s3 credentials</code>.
+					from <code class="font-mono text-small whitespace-nowrap">flock s3 credentials</code>.
 				</p>
 				{#if s3.keys.length}
 					<ul class="mt-4 border-t border-divider">
@@ -142,11 +132,11 @@
 									<p class="truncate font-medium">{key.name}</p>
 									<MetaRow class="mt-0.5">
 										<MetaItem mono>{key.access_key_id}</MetaItem>
-										<MetaItem icon={Building2Icon}>{orgName(key.org)}</MetaItem>
-										{#if key.read_only}<MetaItem icon={LockIcon}>Read-only</MetaItem>{/if}
+										<MetaItem icon="building">{orgName(key.org)}</MetaItem>
+										{#if key.read_only}<MetaItem icon="lock">Read-only</MetaItem>{/if}
 									</MetaRow>
 								</div>
-								<span class="hidden w-36 text-[13px] text-muted-foreground sm:block">
+								<span class="hidden w-36 text-body text-muted-foreground sm:block">
 									{key.expires_at === null
 										? 'Never expires'
 										: `${duration(key.expires_at - now)} left`}
@@ -167,17 +157,17 @@
 										<span class="font-medium">{group.source}</span>
 									</p>
 									<MetaRow class="mt-0.5">
-										<MetaItem icon={group.kind === 'machine' ? TerminalIcon : KeyRoundIcon}>
+										<MetaItem icon={group.kind === 'machine' ? 'terminal' : 'key-round'}>
 											{group.kind === 'machine'
 												? 'Issued to a command line sign-in'
 												: 'Issued to an API key'}
 										</MetaItem>
-										<MetaItem icon={Building2Icon}>
+										<MetaItem icon="building">
 											{[...new Set(group.keys.map((k) => orgName(k.org)))].join(', ')}
 										</MetaItem>
 									</MetaRow>
 								</div>
-								<span class="hidden w-36 text-[13px] text-muted-foreground sm:block">
+								<span class="hidden w-36 text-body text-muted-foreground sm:block">
 									{Number.isFinite(used) ? `Used ${relativeTime(used, now)}` : 'Not used yet'}
 								</span>
 								{@render revoke(

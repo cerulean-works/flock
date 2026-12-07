@@ -1,15 +1,9 @@
 <script lang="ts">
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
-	import LogOutIcon from '@lucide/svelte/icons/log-out';
-	import UserMinusIcon from '@lucide/svelte/icons/user-minus';
-	import UserCogIcon from '@lucide/svelte/icons/user-cog';
+	import { ConfirmDialog, DropdownMenu, toast } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { postAction } from '#lib/data/post-action.ts';
 	import type { Member } from '#lib/types.ts';
-	import ConfirmDialog from './ConfirmDialog.svelte';
 	import ResetLinkDialog from './ResetLinkDialog.svelte';
 
 	interface Props {
@@ -43,23 +37,16 @@
 <!-- Members can only leave; admins change roles, reset passwords and remove members. -->
 {#if admin || self}
 	<DropdownMenu.Root>
-		<DropdownMenu.Trigger>
-			{#snippet child({ props })}
-				<Button
-					{...props}
-					variant="ghost"
-					size="icon-sm"
-					aria-label="{member.name} actions"
-					disabled={changing.pending}
-				>
-					<EllipsisIcon />
-				</Button>
-			{/snippet}
-		</DropdownMenu.Trigger>
+		<DropdownMenu.Trigger
+			variant="ghost"
+			size="icon-sm"
+			icon="ellipsis"
+			aria-label="{member.name} actions"
+			disabled={changing.pending}
+		/>
 		<DropdownMenu.Content align="end" class="w-56">
 			{#if admin}
-				<DropdownMenu.Item onSelect={() => roleForm?.requestSubmit()}>
-					<UserCogIcon />
+				<DropdownMenu.Item onSelect={() => roleForm?.requestSubmit()} icon="user-cog">
 					{#if self}
 						{role === 'admin' ? 'Make me an admin' : 'Step down to member'}
 					{:else}
@@ -67,19 +54,23 @@
 					{/if}
 				</DropdownMenu.Item>
 				{#if !self}
-					<DropdownMenu.Item onSelect={() => (resetting = true)}>
-						<KeyRoundIcon /> Password reset link…
+					<DropdownMenu.Item onSelect={() => (resetting = true)} icon="key-round">
+						Password reset link…
 					</DropdownMenu.Item>
 				{/if}
 				<DropdownMenu.Separator />
 			{/if}
 			{#if self}
-				<DropdownMenu.Item variant="destructive" onSelect={() => (removing = true)}>
-					<LogOutIcon /> Leave {org}…
+				<DropdownMenu.Item variant="destructive" onSelect={() => (removing = true)} icon="log-out">
+					Leave {org}…
 				</DropdownMenu.Item>
 			{:else}
-				<DropdownMenu.Item variant="destructive" onSelect={() => (removing = true)}>
-					<UserMinusIcon /> Remove from {org}…
+				<DropdownMenu.Item
+					variant="destructive"
+					onSelect={() => (removing = true)}
+					icon="user-minus"
+				>
+					Remove from {org}…
 				</DropdownMenu.Item>
 			{/if}
 		</DropdownMenu.Content>
@@ -92,13 +83,15 @@
 	<ResetLinkDialog bind:open={resetting} user={member} action="?/reset" />
 	<ConfirmDialog
 		bind:open={removing}
-		action="?/remove"
-		fields={{ user: member.id }}
 		title={self ? `Leave ${org}?` : `Remove ${member.name} from ${org}?`}
 		description={self
 			? `You’ll lose access to its projects, but your runs stay. Rejoining takes a new invite.`
 			: `They’ll lose access to its projects, but their runs stay.`}
-		confirm={self ? 'Leave' : 'Remove'}
-		success={self ? `You left ${org}` : `Removed ${member.name}`}
+		confirmLabel={self ? 'Leave' : 'Remove'}
+		danger
+		onconfirm={async () => {
+			await postAction('?/remove', { user: member.id });
+			toast.success(self ? `You left ${org}` : `Removed ${member.name}`);
+		}}
 	/>
 {/if}

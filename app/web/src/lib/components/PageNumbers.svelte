@@ -1,8 +1,5 @@
 <script lang="ts">
-	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Button, hint } from '@cerulean-works/ui';
 	import PageSizeMenu from './PageSizeMenu.svelte';
 	import { PAGER_PILL } from './Pager.svelte';
 	import PagerRange from './PagerRange.svelte';
@@ -66,9 +63,8 @@
 			{@attach hint('Previous page')}
 			disabled={first <= 1}
 			onclick={() => step(-1)}
-		>
-			<ChevronLeftIcon />
-		</Button>
+			icon="chevron-left"
+		/>
 		<Button
 			variant="ghost"
 			size="icon-sm"
@@ -77,9 +73,8 @@
 			{@attach hint('Next page')}
 			disabled={last >= total || current >= pages}
 			onclick={() => step(1)}
-		>
-			<ChevronRightIcon />
-		</Button>
+			icon="chevron-right"
+		/>
 		{#if size && onsize && sizes.length}
 			<PageSizeMenu {size} {sizes} label={sizeLabel} {onsize} />
 		{/if}

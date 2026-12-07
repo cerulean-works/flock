@@ -1,11 +1,4 @@
-import type { Component } from 'svelte';
-import FolderInputIcon from '@lucide/svelte/icons/folder-input';
-import GitCompareArrowsIcon from '@lucide/svelte/icons/git-compare-arrows';
-import LayersIcon from '@lucide/svelte/icons/layers';
-import PencilIcon from '@lucide/svelte/icons/pencil';
-import TagIcon from '@lucide/svelte/icons/tag';
-import Trash2Icon from '@lucide/svelte/icons/trash-2';
-import TrophyIcon from '@lucide/svelte/icons/trophy';
+import type { IconName } from '@cerulean-works/ui';
 import { pins } from '#lib/leaderboard-pins.svelte.ts';
 import { compareHref } from '#lib/evals.ts';
 import type { Workspace } from './workspace.svelte.ts';
@@ -14,7 +7,7 @@ import type { Workspace } from './workspace.svelte.ts';
 export interface RunAction {
 	key: string;
 	label: string;
-	icon: Component;
+	icon: IconName;
 	/** A page to go to (Compare); otherwise `run`. */
 	href?: string;
 	run?: () => void;
@@ -61,7 +54,7 @@ export function leaderboardAction(ws: Workspace, rows: readonly number[]): RunAc
 	return {
 		key: 'leaderboard',
 		label: pinned ? 'Remove from leaderboard' : 'Add to leaderboard',
-		icon: TrophyIcon,
+		icon: 'trophy',
 		run: () => void pins.set(entity, runs, !pinned)
 	};
 }
@@ -85,7 +78,7 @@ export function runActions(
 		out.push({
 			key: 'compare',
 			label: 'Compare',
-			icon: GitCompareArrowsIcon,
+			icon: 'git-compare-arrows',
 			href: compareHref(
 				ws.meta.entity,
 				ws.meta.project,
@@ -94,18 +87,18 @@ export function runActions(
 			)
 		});
 	}
-	if (one) out.push({ key: 'edit', label: 'Edit run…', icon: PencilIcon, run: open('edit') });
+	if (one) out.push({ key: 'edit', label: 'Edit run…', icon: 'pencil', run: open('edit') });
 	out.push(
 		// Tags edit in a submenu beside the menu (TagsEditor), not a dialog.
-		{ key: 'tag', label: 'Tags', icon: TagIcon },
+		{ key: 'tag', label: 'Tags', icon: 'tag' },
 		// The project's groups in a submenu, with New group… at its foot (RunMenuItems).
-		{ key: 'group', label: 'Add to group', icon: LayersIcon },
+		{ key: 'group', label: 'Add to group', icon: 'layers' },
 		...[leaderboardAction(ws, rows)].filter((a) => a !== null),
-		{ key: 'move', label: 'Move to project…', icon: FolderInputIcon, run: open('move') },
+		{ key: 'move', label: 'Move to project…', icon: 'folder-input', run: open('move') },
 		{
 			key: 'delete',
 			label: one ? 'Delete run…' : `Delete ${rows.length} runs…`,
-			icon: Trash2Icon,
+			icon: 'trash',
 			run: open('delete'),
 			destructive: true
 		}

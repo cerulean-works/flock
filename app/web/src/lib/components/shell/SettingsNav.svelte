@@ -1,18 +1,5 @@
 <script lang="ts">
-	import Building2Icon from '@lucide/svelte/icons/building-2';
-	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
-	import DownloadIcon from '@lucide/svelte/icons/download';
-	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
-	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
-	import SettingsIcon from '@lucide/svelte/icons/settings';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
-	import SunMoonIcon from '@lucide/svelte/icons/sun-moon';
-	import TerminalIcon from '@lucide/svelte/icons/terminal';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import UserIcon from '@lucide/svelte/icons/user';
-	import UsersIcon from '@lucide/svelte/icons/users';
-	import WalletIcon from '@lucide/svelte/icons/wallet';
-	import type { Component } from 'svelte';
+	import { Icon, type IconName } from '@cerulean-works/ui';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
@@ -55,20 +42,20 @@
 		onjump?.();
 	}
 
-	const ICONS: Record<string, Component> = {
-		profile: UserIcon,
-		organizations: Building2Icon,
-		keys: KeyRoundIcon,
-		'sign-ins': TerminalIcon,
-		appearance: SunMoonIcon,
-		general: SettingsIcon,
-		members: UsersIcon,
-		budget: WalletIcon,
-		storage: HardDriveIcon,
-		assistant: SparklesIcon,
-		deleted: Trash2Icon,
-		import: DownloadIcon,
-		accounts: UsersIcon
+	const ICONS: Record<string, IconName> = {
+		profile: 'user',
+		organizations: 'building',
+		keys: 'key-round',
+		'sign-ins': 'terminal',
+		appearance: 'sun-moon',
+		general: 'settings',
+		members: 'users',
+		budget: 'wallet',
+		storage: 'hard-drive',
+		assistant: 'sparkles',
+		deleted: 'trash',
+		import: 'download',
+		accounts: 'users'
 	};
 
 	const entry = $derived(orgs.find((o) => o.name === org) ?? null);
@@ -113,26 +100,25 @@
 -->
 <div class="grid gap-px">
 	<a class={item} href={org ? entityHref(org) : resolve('/(app)')}>
-		<ChevronLeftIcon /> Back
+		<Icon name="chevron-left" /> Back
 	</a>
 </div>
 {#each groups as group (group.label)}
 	<div class="mt-5 flex h-7 items-center pl-2">
-		<h2 class="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">
+		<h2 class="min-w-0 flex-1 truncate text-small font-medium text-muted-foreground">
 			{group.label}
 		</h2>
 	</div>
 	<div class="grid gap-px" role="group" aria-label={group.label}>
 		{#each group.sections as section (section.slug)}
 			{@const href = group.href(section.slug)}
-			{@const Icon = ICONS[section.slug]}
 			<a
 				class={item}
 				{href}
 				aria-current={here(href) && toc.current === section.slug ? 'page' : undefined}
 				onclick={(e) => jump(e, href)}
 			>
-				<Icon />
+				<Icon name={ICONS[section.slug]} />
 				<span class="min-w-0 flex-1 truncate">{section.label}</span>
 			</a>
 		{/each}

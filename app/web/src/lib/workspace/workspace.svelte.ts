@@ -1,3 +1,4 @@
+import { SERIES_SLOTS } from '@cerulean-works/ui';
 import { createContext } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import {
@@ -62,63 +63,38 @@ export type { PanelConfig, PanelLayout } from './layout.ts';
 export type { PanelView } from './panels.ts';
 
 /**
- * Run colors. The first eight are a CVD-checked categorical order; the next eight are the same
- * hues one step deeper. A project has far more runs than any palette has distinguishable hues,
- * so colors repeat every 16 runs; identity is recovered through hover, the chart tooltips and the
- * run list rather than color alone. Color follows the run's position in the project, never its
- * rank on the current page, so sorting and paging never repaint a run.
+ * Run colors: the library's series tokens (`--series-1` to `--series-12`, a CVD-checked
+ * categorical order that the theme lifts on a dark page). A project has far more runs than any
+ * palette has distinguishable hues, so colors repeat every 12 runs; identity is recovered through
+ * hover, the chart tooltips and the run list rather than color alone. Color follows the run's
+ * position in the project, never its rank on the current page, so sorting and paging never
+ * repaint a run.
+ *
+ * The canvas can't draw a `var()`, so in the browser each token is read as the colour it holds
+ * under the scheme in force. The server (and a document without the theme) keeps the reference,
+ * which the legend's swatches draw as they are.
  */
-const PALETTE = [
-	'#2a78d6',
-	'#eb6834',
-	'#1baf7a',
-	'#eda100',
-	'#e87ba4',
-	'#008300',
-	'#4a3aa7',
-	'#e34948',
-	'#1c5cab',
-	'#b84a1c',
-	'#127a55',
-	'#a87300',
-	'#b8487a',
-	'#005c00',
-	'#7d70d1',
-	'#a83232'
-];
+const read = { dark: false, colors: [] as string[] };
+function palette(): string[] {
+	const dark = scheme.dark;
+	if (read.colors.length && read.dark === dark) return read.colors;
+	const style = typeof document === 'undefined' ? null : getComputedStyle(document.documentElement);
+	const colors = Array.from({ length: SERIES_SLOTS }, (_, i) => {
+		const token = `--series-${i + 1}`;
+		return style?.getPropertyValue(token).trim() || `var(${token})`;
+	});
+	// Kept only once the theme's stylesheet answered, so an early read is asked again.
+	if (!colors[0].startsWith('var(')) Object.assign(read, { dark, colors });
+	return colors;
+}
 
-/**
- * The same order on a dark page: the hues that sink into near-black (green, violet, the deep
- * half) are lifted, and the second eight go one step lighter instead of deeper.
- */
-const PALETTE_DARK = [
-	'#3d8be6',
-	'#eb6834',
-	'#1baf7a',
-	'#eda100',
-	'#e87ba4',
-	'#2fa82f',
-	'#8b7cf0',
-	'#ec5f5e',
-	'#7ab4f5',
-	'#f29b6e',
-	'#5fd3a8',
-	'#f5c451',
-	'#f2a6c3',
-	'#6cc46c',
-	'#b3a9f5',
-	'#f28a88'
-];
-
-const palette = () => (scheme.dark ? PALETTE_DARK : PALETTE);
-
-const runColor = (ordinal: number) => palette()[ordinal % PALETTE.length];
+const runColor = (ordinal: number) => palette()[ordinal % SERIES_SLOTS];
 
 /**
  * Color of the `k`th metric of a panel, when its lines are told apart by metric (one run, as on
  * a run's page): the run palette again, so a panel's first line keeps the first color.
  */
-export const metricColor = (k: number) => palette()[k % PALETTE.length];
+export const metricColor = (k: number) => palette()[k % SERIES_SLOTS];
 
 /** Where a plot is drawn: a grid card, the full-screen panel, or the panel editor's preview. */
 export type Surface = 'grid' | 'fullscreen' | 'editor';
@@ -583,6 +559,7 @@ export class Workspace {
 	}
 
 	/** Shared by cell lookups and live updates across this schema. */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup, never mutated after
 	columnIndex = $derived(new Map(this.meta.columns.map((col, i) => [col.key, i])));
 
 	/** A run's value in a table column (`tags`, `config.lr`, ...), or undefined without one. */

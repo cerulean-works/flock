@@ -1,9 +1,6 @@
 <script lang="ts">
+	import { Button, FormError, Input, Label } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
-	import FormError from '#lib/components/FormError.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { Billing } from '#lib/types.ts';
 	import { hours } from '#lib/utils.ts';
@@ -81,11 +78,13 @@
 	{/if}
 
 	<div>
-		<h3 class="text-[13px] font-medium text-muted-foreground">
+		<h3 class="text-body font-medium text-muted-foreground">
 			{credits ? 'NTD credits per GPU hour' : 'Price per GPU hour'}
 		</h3>
 		<div class="mt-2 border-t border-divider">
-			<div class={[GRID, 'h-9 border-b border-divider text-xs font-medium text-muted-foreground']}>
+			<div
+				class={[GRID, 'h-9 border-b border-divider text-small font-medium text-muted-foreground']}
+			>
 				<span>GPU</span>
 				<span class="hidden text-right sm:block">GPU hours</span>
 				<span class="hidden text-right sm:block">Runs</span>
@@ -117,7 +116,7 @@
 							/>
 						</li>
 					{:else}
-						<li class="border-b border-divider py-3 text-[13px] text-muted-foreground">
+						<li class="border-b border-divider py-3 text-body text-muted-foreground">
 							No GPUs seen yet.
 						</li>
 					{/each}
@@ -151,7 +150,7 @@
 				</ul>
 			</fieldset>
 		</div>
-		<p class="mt-2 text-[13px] text-muted-foreground">
+		<p class="mt-2 text-body text-muted-foreground">
 			{credits
 				? 'A rate change also re-prices past runs.'
 				: 'Budgets reset each UTC month. A price change also re-prices past months.'}

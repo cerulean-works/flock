@@ -1,8 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
-	import ArrowUpDownIcon from '@lucide/svelte/icons/arrow-up-down';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import { byDifference, pairRows, sameValue, type PairRow } from '#lib/compare.ts';
 	import { formatScore } from '#lib/evals.ts';
 	import type { RunDetail } from '#lib/types.ts';
@@ -122,7 +119,7 @@
 		class={[
 			'truncate px-3 py-1.5',
 			right && 'text-right tabular-nums',
-			mono && 'font-mono text-[12.5px]',
+			mono && 'font-mono text-small',
 			same || v === undefined || v === null ? 'text-muted-foreground' : 'text-foreground'
 		]}
 		{@attach hint(exact(v))}
@@ -132,7 +129,7 @@
 {/snippet}
 
 {#snippet head(columns: { label: string; right?: boolean }[])}
-	<thead class="border-b border-divider text-xs text-muted-foreground">
+	<thead class="border-b border-divider text-small text-muted-foreground">
 		<tr>
 			{#each columns as c (c.label)}
 				<th
@@ -145,7 +142,7 @@
 {/snippet}
 
 {#snippet empty(text: string)}
-	<p class="py-6 text-center text-[13px] text-muted-foreground">{text}</p>
+	<p class="py-6 text-center text-body text-muted-foreground">{text}</p>
 {/snippet}
 
 <!-- The house table: flat, hairline rows of 36px, the text on the page's 20px edges. -->
@@ -153,7 +150,7 @@
 	{#if view === 'summary' || view === 'scores'}
 		{#if pairs.length}
 			<table
-				class="w-full min-w-[40rem] table-fixed text-[13px] [&_tr>*:first-child]:pl-5 [&_tr>*:last-child]:pr-5"
+				class="w-full min-w-[40rem] table-fixed text-body [&_tr>*:first-child]:pl-5 [&_tr>*:last-child]:pr-5"
 			>
 				<colgroup>
 					<col />
@@ -161,7 +158,7 @@
 					<col class="w-[11rem]" />
 					<col class="w-[9rem]" />
 				</colgroup>
-				<thead class="border-b border-divider text-xs text-muted-foreground">
+				<thead class="border-b border-divider text-small text-muted-foreground">
 					<tr>
 						<th class="px-3 py-2 text-left font-medium">
 							<button
@@ -171,11 +168,12 @@
 								aria-pressed={order === 'key'}
 							>
 								{view === 'scores' ? 'Score' : 'Key'}
-								<ArrowUpDownIcon
-									class={[
-										'size-3',
-										order === 'key' ? 'text-foreground' : 'opacity-0 group-hover/sort:opacity-50'
-									]}
+								<Icon
+									name="arrow-up-down"
+									size="xs"
+									class={order === 'key'
+										? 'text-foreground'
+										: 'opacity-0 group-hover/sort:opacity-50'}
 								/>
 							</button>
 						</th>
@@ -190,13 +188,12 @@
 								{@attach hint('Most different first')}
 							>
 								A − B
-								<ArrowDownIcon
-									class={[
-										'size-3',
-										order === 'difference'
-											? 'text-foreground'
-											: 'opacity-0 group-hover/sort:opacity-50'
-									]}
+								<Icon
+									name="arrow-down"
+									size="xs"
+									class={order === 'difference'
+										? 'text-foreground'
+										: 'opacity-0 group-hover/sort:opacity-50'}
 								/>
 							</button>
 						</th>
@@ -226,7 +223,7 @@
 			</table>
 			{#if view === 'scores' && (scored.onlyA.length || scored.onlyB.length)}
 				<!-- What only one run scored, named at the foot as the charts do. -->
-				<p class="flex gap-4 px-5 py-2 text-xs text-muted-foreground">
+				<p class="flex gap-4 px-5 py-2 text-small text-muted-foreground">
 					{#each [['A', scored.onlyA], ['B', scored.onlyB]] as const as [label, keys] (label)}
 						{#if keys.length}
 							<span {@attach hint(keys.join('\n'))}>
@@ -244,7 +241,7 @@
 	{:else if view === 'config'}
 		{#if config.length}
 			<table
-				class="w-full min-w-[40rem] table-fixed text-[13px] [&_tr>*:first-child]:pl-5 [&_tr>*:last-child]:pr-5"
+				class="w-full min-w-[40rem] table-fixed text-body [&_tr>*:first-child]:pl-5 [&_tr>*:last-child]:pr-5"
 			>
 				<colgroup>
 					<col class="w-[40%]" />
@@ -268,17 +265,16 @@
 						<!-- The keys that agree, folded: one value each, across both columns. -->
 						<tr class="h-9 border-b border-divider">
 							<td colspan="3" class="px-3 py-1.5">
-								<button
-									type="button"
-									class="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+								<Button
+									variant="quiet"
+									size="sm"
+									icon="chevron-right"
+									class="-ml-2 text-body aria-expanded:[&_svg]:rotate-90"
 									aria-expanded={showSame}
 									onclick={() => (showSame = !showSame)}
 								>
-									<ChevronRightIcon
-										class={['size-3.5 transition-transform', showSame && 'rotate-90']}
-									/>
 									{agrees.length} the same
-								</button>
+								</Button>
 							</td>
 						</tr>
 						{#if showSame}
@@ -299,7 +295,7 @@
 		{/if}
 	{:else}
 		<table
-			class="w-full min-w-[40rem] table-fixed text-[13px] [&_tr>*:first-child]:pl-5 [&_tr>*:last-child]:pr-5"
+			class="w-full min-w-[40rem] table-fixed text-body [&_tr>*:first-child]:pl-5 [&_tr>*:last-child]:pr-5"
 		>
 			<colgroup>
 				<col class="w-[12rem]" />

@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
+	import { Input, toast } from '@cerulean-works/ui';
 	import { goto, invalidate } from '$app/navigation';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import AnchoredForm from '#lib/components/AnchoredForm.svelte';
 	import {
 		GROUPS,

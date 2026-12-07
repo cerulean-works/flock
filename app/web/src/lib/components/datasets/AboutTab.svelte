@@ -37,15 +37,15 @@
 <!-- The dataset's README (its facts are in the page's properties pane). -->
 <div class="max-w-3xl">
 	{#if missing}
-		<p class="text-[13px] text-muted-foreground">
+		<p class="text-body text-muted-foreground">
 			No README. Add a README.md to its folder to describe it.
 		</p>
 	{:else if failed}
-		<p class="text-[13px] text-destructive" role="alert">{failed}</p>
+		<p class="text-body text-destructive" role="alert">{failed}</p>
 	{:else if readme}
 		<Markdown text={readme.text} />
 		{#if readme.truncated}
-			<p class="mt-4 text-[13px] text-muted-foreground">Showing the first 1 MB of README.md.</p>
+			<p class="mt-4 text-body text-muted-foreground">Showing the first 1 MB of README.md.</p>
 		{/if}
 	{:else}
 		<Skeleton shape="lines" count={6} />

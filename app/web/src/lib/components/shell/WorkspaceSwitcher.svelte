@@ -1,17 +1,9 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
-	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
-	import LogOutIcon from '@lucide/svelte/icons/log-out';
-	import SettingsIcon from '@lucide/svelte/icons/settings';
-	import ShieldIcon from '@lucide/svelte/icons/shield';
+	import { Avatar, DropdownMenu, Icon, cn, hint } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import Avatar from '#lib/components/Avatar.svelte';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { datasetsHref } from '#lib/datasets.ts';
 	import { modelsHref } from '#lib/models.ts';
 	import { storageHref } from '#lib/storage.ts';
@@ -42,6 +34,8 @@
 	// and every label starts at the same place.
 	const ROW = 'gap-2';
 	const SLOT = 'grid w-6 flex-none place-items-center';
+	// A row led by an icon the item draws itself (14px): centred in the same 24px slot.
+	const LINK = 'gap-2 [&>svg]:mx-[5px]';
 
 	let form = $state<HTMLFormElement>();
 	let signOut = $state<HTMLFormElement>();
@@ -60,11 +54,13 @@
 
 <!-- The organization, and who is signed in: switching, its settings, and the account. -->
 <DropdownMenu.Root>
+	<!-- A ghost button made a card: two lines beside the marks, or the marks alone on the rail. -->
 	<DropdownMenu.Trigger
-		class={[
-			'group flex items-center gap-3 rounded-lg text-left outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-sidebar-accent',
+		variant="ghost"
+		class={cn(
+			'group h-auto justify-start gap-3 rounded-lg text-left font-normal hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent',
 			compact ? 'p-1.5' : 'w-full px-2 py-2'
-		]}
+		)}
 		aria-label="{label ?? 'No organization'}, signed in as {me.name}"
 		{@attach hint(compact ? `${label ?? 'No organization'}, signed in as ${me.name}` : undefined)}
 	>
@@ -76,20 +72,22 @@
 				<Avatar
 					name={me.name}
 					src={me.avatar_url}
-					class="absolute -right-1.5 -bottom-1.5 size-4 text-[7px] ring-2 ring-sidebar group-hover:ring-sidebar-accent group-aria-expanded:ring-sidebar-accent"
+					size="xs"
+					decorative
+					class="absolute -right-1.5 -bottom-1.5 ring-2 ring-sidebar group-hover:ring-sidebar-accent group-aria-expanded:ring-sidebar-accent"
 				/>
 			{:else}
-				<Avatar name={me.name} src={me.avatar_url} />
+				<Avatar name={me.name} src={me.avatar_url} size="md" decorative />
 			{/if}
 		</span>
 		{#if !compact}
 			<span class="grid min-w-0 flex-1 leading-tight">
 				<span class="truncate font-medium">{label ?? me.name}</span>
-				<span class="truncate text-xs text-muted-foreground">
+				<span class="truncate text-small text-muted-foreground">
 					{label ? me.name : orgs.length ? me.email : 'No organization yet'}
 				</span>
 			</span>
-			<ChevronsUpDownIcon class="size-4 flex-none text-muted-foreground" />
+			<Icon name="chevrons-up-down" class="flex-none text-muted-foreground" />
 		{/if}
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content
@@ -99,59 +97,49 @@
 	>
 		{#if orgs.length}
 			<DropdownMenu.Group>
-				<DropdownMenu.Label class="text-xs font-normal text-muted-foreground">
+				<DropdownMenu.GroupHeading class="text-small font-normal text-muted-foreground">
 					Organizations
-				</DropdownMenu.Label>
+				</DropdownMenu.GroupHeading>
 				{#each orgs as o (o.name)}
-					<DropdownMenu.Item class={ROW} onSelect={() => choose(o.name)} {@attach hint(o.name)}>
-						<span class={SLOT}>
-							<OrgMark name={o.display_name} src={o.avatar_url} class="size-5 text-[11px]" />
+					<DropdownMenu.Item onSelect={() => choose(o.name)} {@attach hint(o.name)}>
+						<span class={['flex items-center', ROW]}>
+							<span class={SLOT}>
+								<OrgMark name={o.display_name} src={o.avatar_url} class="size-5 text-micro" />
+							</span>
+							<span class="min-w-0 flex-1 truncate">{o.display_name}</span>
+							{#if o.name === org}<Icon name="check" class="text-muted-foreground" />{/if}
 						</span>
-						<span class="min-w-0 flex-1 truncate">{o.display_name}</span>
-						{#if o.name === org}<CheckIcon class="text-muted-foreground" />{/if}
 					</DropdownMenu.Item>
 				{/each}
 				{#if org}
-					<DropdownMenu.Item class={ROW}>
-						{#snippet child({ props })}
-							<a href={orgHref(org)} {...props}>
-								<span class={SLOT}><SettingsIcon /></span> Settings
-							</a>
-						{/snippet}
+					<DropdownMenu.Item href={orgHref(org)} icon="settings" class={LINK}>
+						Settings
 					</DropdownMenu.Item>
 				{/if}
 			</DropdownMenu.Group>
 			<DropdownMenu.Separator />
 		{/if}
 		<DropdownMenu.Group>
-			<DropdownMenu.Label class={['flex items-center font-normal', ROW]}>
+			<DropdownMenu.GroupHeading class={['flex items-center font-normal', ROW]}>
 				<span class={SLOT}>
-					<Avatar name={me.name} src={me.avatar_url} class="size-6 text-[10px]" />
+					<Avatar name={me.name} src={me.avatar_url} decorative />
 				</span>
 				<span class="grid min-w-0 leading-tight">
 					<span class="truncate font-medium text-foreground">{me.name}</span>
-					<span class="truncate text-xs text-muted-foreground">{me.email}</span>
+					<span class="truncate text-small text-muted-foreground">{me.email}</span>
 				</span>
-			</DropdownMenu.Label>
-			<DropdownMenu.Item class={ROW}>
-				{#snippet child({ props })}
-					<a href={resolve('/(app)/account')} {...props}>
-						<span class={SLOT}><KeyRoundIcon /></span> Account and keys
-					</a>
-				{/snippet}
+			</DropdownMenu.GroupHeading>
+			<DropdownMenu.Item href={resolve('/(app)/account')} icon="key-round" class={LINK}>
+				Account and keys
 			</DropdownMenu.Item>
 			{#if me.is_superadmin}
-				<DropdownMenu.Item class={ROW}>
-					{#snippet child({ props })}
-						<a href={resolve('/(app)/admin')} {...props}>
-							<span class={SLOT}><ShieldIcon /></span> Super admin
-						</a>
-					{/snippet}
+				<DropdownMenu.Item href={resolve('/(app)/admin')} icon="shield" class={LINK}>
+					Super admin
 				</DropdownMenu.Item>
 			{/if}
 			{#if session}
-				<DropdownMenu.Item class={ROW} onSelect={() => signOut?.requestSubmit()}>
-					<span class={SLOT}><LogOutIcon /></span> Sign out
+				<DropdownMenu.Item icon="log-out" class={LINK} onSelect={() => signOut?.requestSubmit()}>
+					Sign out
 				</DropdownMenu.Item>
 			{/if}
 		</DropdownMenu.Group>

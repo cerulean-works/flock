@@ -1,7 +1,5 @@
 <script lang="ts">
-	import PlugIcon from '@lucide/svelte/icons/plug';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import { Dialog } from '@cerulean-works/ui';
 	import ConnectPanel from './ConnectPanel.svelte';
 
 	interface Props {
@@ -17,12 +15,8 @@
 
 <!-- The Storage page's "Connect" button, opening how to reach the buckets from any S3 client. -->
 <Dialog.Root>
-	<Dialog.Trigger>
-		{#snippet child({ props })}
-			<Button {...props} variant="quiet" size="bar">
-				<PlugIcon /> <span class="max-sm:sr-only">Connect</span>
-			</Button>
-		{/snippet}
+	<Dialog.Trigger variant="quiet" size="bar" icon="plug">
+		<span class="max-sm:sr-only">Connect</span>
 	</Dialog.Trigger>
 	<Dialog.Content class="max-h-[calc(100dvh-4rem)] overflow-y-auto sm:max-w-xl">
 		<Dialog.Header>

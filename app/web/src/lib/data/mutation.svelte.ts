@@ -1,7 +1,7 @@
+import { toast } from '@cerulean-works/ui';
 import type { SubmitFunction } from '$app/forms';
 import { goto } from '$app/navigation';
 import type { ResolvedPathname } from '$app/types';
-import { toast } from 'svelte-sonner';
 import { clearRunPages } from './cache.ts';
 
 interface Options<T> {
@@ -22,6 +22,23 @@ interface Options<T> {
 	leave?: (data: T) => ResolvedPathname | null | undefined;
 	/** Toast refusals too, for forms with no room to show them (menu items, row buttons). */
 	toastErrors?: boolean;
+}
+
+/** How many of the runs in the way a refusal names before it counts the rest. */
+const NAMED = 5;
+
+/**
+ * A refusal with the runs Flock named as being in the way, shown by `label`: the one line a
+ * form's FormError shows.
+ */
+export function refusal(
+	error: string | null,
+	ids: readonly string[],
+	label: (id: string) => string = (id) => id
+): string | null {
+	if (!error || !ids.length) return error;
+	const more = ids.length > NAMED ? ` and ${ids.length - NAMED} more` : '';
+	return `${error}: ${ids.slice(0, NAMED).map(label).join(', ')}${more}`;
 }
 
 /**

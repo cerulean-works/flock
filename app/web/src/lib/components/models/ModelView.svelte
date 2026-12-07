@@ -1,15 +1,9 @@
 <script lang="ts">
+	import { Button, DropdownMenu } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import DownloadIcon from '@lucide/svelte/icons/download';
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
-	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import DetailPage from '#lib/components/DetailPage.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import VersionPicker from '#lib/components/VersionPicker.svelte';
 	import { nameOf } from '#lib/datasets.ts';
 	import { folderHref, modelApi, modelCall, sortTags } from '#lib/models.ts';
@@ -108,41 +102,35 @@
 
 {#snippet controls()}
 	{#if version}
-		<Button variant="quiet" size="bar" onclick={() => (loading = true)}>
-			<DownloadIcon /> <span class="max-sm:sr-only">Load</span>
+		<Button variant="quiet" size="bar" onclick={() => (loading = true)} icon="download">
+			<span class="max-sm:sr-only">Load</span>
 		</Button>
 	{/if}
 	<!-- Renaming, the files and deletion: less often, so tucked away, as a run's and a
 	     project's are. -->
 	<DropdownMenu.Root>
-		<DropdownMenu.Trigger>
-			{#snippet child({ props })}
-				<Button {...props} variant="quiet" size="icon-bar" aria-label="More model actions">
-					<EllipsisIcon />
-				</Button>
-			{/snippet}
-		</DropdownMenu.Trigger>
+		<DropdownMenu.Trigger
+			variant="quiet"
+			size="icon-bar"
+			aria-label="More model actions"
+			icon="ellipsis"
+		/>
 		<DropdownMenu.Content align="end" class="w-48">
 			<DropdownMenu.Item
 				onSelect={() => {
 					renameAnchor = openMenuTrigger();
 					renaming = true;
 				}}
+				icon="pencil"
 			>
-				<PencilIcon /> Rename…
+				Rename…
 			</DropdownMenu.Item>
 			{#if filesHref}
-				<DropdownMenu.Item>
-					{#snippet child({ props })}
-						<a {...props} href={filesHref}>
-							<FolderOpenIcon /> Browse files
-						</a>
-					{/snippet}
-				</DropdownMenu.Item>
+				<DropdownMenu.Item href={filesHref} icon="folder-open">Browse files</DropdownMenu.Item>
 				<DropdownMenu.Separator />
 			{/if}
-			<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)}>
-				<Trash2Icon /> Delete…
+			<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
+				Delete…
 			</DropdownMenu.Item>
 		</DropdownMenu.Content>
 	</DropdownMenu.Root>
@@ -155,7 +143,6 @@
 <DetailPage
 	title={nameOf(info.name)}
 	{trail}
-	titleHint={info.model}
 	{badges}
 	tabs={TABS}
 	{tab}
@@ -175,7 +162,7 @@
 			{now}
 		/>
 	{:else if !version}
-		<p class="text-[13px] text-muted-foreground">
+		<p class="text-body text-muted-foreground">
 			No versions yet. A version appears once its upload finishes.
 		</p>
 	{:else if tab === 'overview'}

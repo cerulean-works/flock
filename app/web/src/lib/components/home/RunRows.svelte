@@ -1,7 +1,6 @@
 <script lang="ts">
+	import { Avatar, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
-	import { hint } from '#lib/hint.svelte.ts';
-	import Avatar from '#lib/components/Avatar.svelte';
 	import { runCurves, type Curve } from '#lib/home/curves.ts';
 	import { mainMetric } from '#lib/home/pins.svelte.ts';
 	import type { HomeRun } from '#lib/home/runs.ts';
@@ -92,7 +91,7 @@
 			<a
 				href={runHref(r.org, r.project, r.id)}
 				class={[
-					'flex h-11 min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors duration-300 hover:bg-muted/70',
+					'flex h-11 min-w-0 items-center gap-2.5 rounded-md px-2 text-body transition-colors duration-300 hover:bg-muted/70',
 					on && 'bg-muted/70',
 					joinUp && 'rounded-t-none',
 					joinDown && 'rounded-b-none'
@@ -102,7 +101,7 @@
 			>
 				{#if who && r.owner}
 					<span class="relative flex-none" {@attach hint(r.owner.name)}>
-						<Avatar name={r.owner.name} src={r.owner.avatar_url} class="size-5 text-[9px]" />
+						<Avatar name={r.owner.name} src={r.owner.avatar_url} size="sm" decorative />
 						<span
 							class={[
 								'absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-card',
@@ -115,7 +114,7 @@
 				{/if}
 				<span class="grid min-w-0 flex-1 leading-tight">
 					<span class="truncate">{r.name}</span>
-					<span class="truncate text-[12px] text-muted-foreground">
+					<span class="truncate text-small text-muted-foreground">
 						{who && r.owner
 							? `${r.owner.id === me ? 'You' : r.owner.name.split(' ')[0]} · ${r.project}`
 							: r.project}
@@ -128,14 +127,14 @@
 						>{c ? even(lastOf(c.curve)) : ''}</span
 					>
 					<span
-						class="w-14 flex-none text-right text-[12px] text-muted-foreground tabular-nums"
+						class="w-14 flex-none text-right text-small text-muted-foreground tabular-nums"
 						{@attach hint(r.gpus ?? 'GPUs not known')}>{duration(r.runtime)}</span
 					>
 				{:else}
 					{#if ENDED[r.state]}
-						<span class="flex-none text-[12px] text-state-failed">{ENDED[r.state]}</span>
+						<span class="flex-none text-small text-state-failed">{ENDED[r.state]}</span>
 					{/if}
-					<span class="w-14 flex-none text-right text-[12px] text-muted-foreground tabular-nums"
+					<span class="w-14 flex-none text-right text-small text-muted-foreground tabular-nums"
 						>{relativeTime(r.at, now)}</span
 					>
 				{/if}

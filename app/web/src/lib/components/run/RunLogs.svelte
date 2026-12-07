@@ -1,21 +1,11 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import ChevronUpIcon from '@lucide/svelte/icons/chevron-up';
-	import ChevronsDownIcon from '@lucide/svelte/icons/chevrons-down';
-	import CopyIcon from '@lucide/svelte/icons/copy';
-	import DownloadIcon from '@lucide/svelte/icons/download';
-	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
+	import { Button, DropdownMenu, EmptyState, hint, toast } from '@cerulean-works/ui';
 	import { onMount, tick, untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
-	import { toast } from 'svelte-sonner';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
-	import EmptyState from '#lib/components/EmptyState.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { clock, elapsed, parseLine, type Level, type LogLine, type Span } from '#lib/logs.ts';
 	import type { RunLogs } from '#lib/types.ts';
 	import { dateTime, fileSafe, saveBlob } from '#lib/utils.ts';
@@ -491,9 +481,9 @@
 			p.bold && 'font-semibold',
 			p.italic && 'italic',
 			p.underline && 'underline',
-			p.mark === 'hit' && 'rounded-[2px] bg-ansi-yellow/25 text-foreground',
+			p.mark === 'hit' && 'rounded-xs bg-ansi-yellow/25 text-foreground',
 			p.mark === 'current' &&
-				'rounded-[2px] bg-ansi-yellow text-white outline-1 outline-ansi-yellow dark:text-black'
+				'rounded-xs bg-ansi-yellow text-white outline-1 outline-ansi-yellow dark:text-black'
 		];
 	}
 
@@ -539,7 +529,7 @@
 		>
 			{#snippet trailing()}
 				{#if q}
-					<span class="flex-none text-xs text-muted-foreground tabular-nums" aria-live="polite">
+					<span class="flex-none text-small text-muted-foreground tabular-nums" aria-live="polite">
 						{#if matches.length}
 							{(cur + 1).toLocaleString('en-US')} / {matches.length.toLocaleString(
 								'en-US'
@@ -555,9 +545,8 @@
 						aria-label="Previous match"
 						disabled={!matches.length}
 						onclick={() => step(-1)}
-					>
-						<ChevronUpIcon />
-					</Button>
+						icon="chevron-up"
+					/>
 					<Button
 						variant="ghost"
 						size="icon-xs"
@@ -565,9 +554,8 @@
 						aria-label="Next match"
 						disabled={!matches.length}
 						onclick={() => step(1)}
-					>
-						<ChevronDownIcon />
-					</Button>
+						icon="chevron-down"
+					/>
 				{/if}
 			{/snippet}
 		</BarSearch>
@@ -575,33 +563,25 @@
 		<!-- How the lines show, in one menu as a view's Display: the levels shown (only those the
 		     log has), the timestamps, wrapping. Lit while it hides levels. -->
 		<DropdownMenu.Root>
-			<DropdownMenu.Trigger>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						variant={hidden.length ? 'quiet-on' : 'quiet'}
-						size="icon-bar"
-						aria-label={hidden.length
-							? `Display, ${levelsShown} of ${present.length} levels shown`
-							: 'Display'}
-						{@attach hint(
-							hidden.length
-								? `Display: ${levelsShown} of ${present.length} levels shown`
-								: 'Display'
-						)}
-					>
-						<SlidersHorizontalIcon />
-					</Button>
-				{/snippet}
-			</DropdownMenu.Trigger>
+			<DropdownMenu.Trigger
+				variant={hidden.length ? 'quiet-on' : 'quiet'}
+				size="icon-bar"
+				aria-label={hidden.length
+					? `Display, ${levelsShown} of ${present.length} levels shown`
+					: 'Display'}
+				{@attach hint(
+					hidden.length ? `Display: ${levelsShown} of ${present.length} levels shown` : 'Display'
+				)}
+				icon="sliders-horizontal"
+			/>
 			<DropdownMenu.Content align="end" class="w-56">
 				{#if present.length > 1}
 					<DropdownMenu.Group>
-						<DropdownMenu.Label>Levels</DropdownMenu.Label>
+						<DropdownMenu.GroupHeading>Levels</DropdownMenu.GroupHeading>
 						{#each present as k (k)}
 							<DropdownMenu.CheckboxItem
 								checked={!hidden.includes(k)}
-								onCheckedChange={(on) => toggleLevel(k, on)}
+								onCheckedChange={(on: boolean) => toggleLevel(k, on)}
 							>
 								<span
 									class={[
@@ -616,7 +596,7 @@
 									]}
 								></span>
 								{LEVEL_LABEL[k]}
-								<span class="ml-auto text-xs text-muted-foreground tabular-nums">
+								<span class="ml-auto text-small text-muted-foreground tabular-nums">
 									{counts[k].toLocaleString('en-US')}
 								</span>
 							</DropdownMenu.CheckboxItem>
@@ -630,10 +610,10 @@
 					<DropdownMenu.Separator />
 				{/if}
 				<DropdownMenu.Group>
-					<DropdownMenu.Label>Timestamps</DropdownMenu.Label>
+					<DropdownMenu.GroupHeading>Timestamps</DropdownMenu.GroupHeading>
 					<DropdownMenu.RadioGroup
 						value={stamps}
-						onValueChange={(v) => ((stamps = v as Stamps), remember())}
+						onValueChange={(v: string) => ((stamps = v as Stamps), remember())}
 					>
 						{#each STAMPS as s (s.value)}
 							<DropdownMenu.RadioItem value={s.value}>{s.label}</DropdownMenu.RadioItem>
@@ -643,7 +623,7 @@
 				<DropdownMenu.Separator />
 				<DropdownMenu.CheckboxItem
 					checked={wrap}
-					onCheckedChange={(on) => ((wrap = on), remember())}
+					onCheckedChange={(on: boolean) => ((wrap = on), remember())}
 				>
 					Wrap long lines
 				</DropdownMenu.CheckboxItem>
@@ -659,9 +639,8 @@
 				aria-label="Follow new lines"
 				aria-pressed={following}
 				onclick={follow}
-			>
-				<ChevronsDownIcon />
-			</Button>
+				icon="chevrons-down"
+			/>
 		{/if}
 
 		{#if !bar}<span class="ml-auto"></span>{/if}
@@ -673,9 +652,8 @@
 			aria-label="Copy the lines loaded"
 			disabled={!shown.lines.length}
 			onclick={copy}
-		>
-			<CopyIcon />
-		</Button>
+			icon="copy"
+		/>
 		<Button
 			variant="quiet"
 			size="icon-bar"
@@ -684,15 +662,14 @@
 			aria-label="Download the console output"
 			disabled={downloading || !known}
 			onclick={download}
-		>
-			<DownloadIcon />
-		</Button>
+			icon="download"
+		/>
 	</div>
 
 	<!-- A stop of its own, so the keyboard can scroll the log (the line links are left out). -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div
-		class="relative min-h-0 flex-1 overflow-auto outline-none [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+		class="relative min-h-0 flex-1 overflow-auto [overflow-anchor:none]"
 		tabindex="0"
 		aria-label="Console output"
 		bind:this={scroller}
@@ -702,7 +679,7 @@
 	>
 		<div bind:offsetHeight={headH}>
 			{#if first > 0 && lines.length}
-				<div class="flex items-center gap-3 px-5 pt-3 pb-2 text-[13px] text-muted-foreground">
+				<div class="flex items-center gap-3 px-5 pt-3 pb-2 text-body text-muted-foreground">
 					<Button variant="outline" size="sm" onclick={earlier} pending={loading}>
 						Show earlier lines
 					</Button>
@@ -712,23 +689,24 @@
 		</div>
 
 		{#if failed}
-			<EmptyState tone="error">Couldn’t load the console output</EmptyState>
+			<EmptyState tone="error" title="Couldn’t load the console output" />
 		{:else if !lines.length && loading}
 			<Skeleton shape="lines" count={8} class="px-4 py-3" />
 		{:else if !lines.length}
-			<EmptyState>Nothing printed to the console</EmptyState>
+			<EmptyState title="Nothing printed to the console" />
 		{:else if !shown.lines.length}
-			<EmptyState>
-				No lines at the levels shown.
-				<button class="text-link hover:underline" onclick={() => ((hidden = []), remember())}>
-					Show all levels
-				</button>
+			<EmptyState title="No lines at the levels shown">
+				{#snippet actions()}
+					<Button variant="link" onclick={() => ((hidden = []), remember())}>
+						Show all levels
+					</Button>
+				{/snippet}
 			</EmptyState>
 		{:else}
 			<div class="relative" style:height="{offsets[shown.lines.length]}px">
 				<div
 					class={[
-						'absolute top-0 left-0 font-mono text-[12px] leading-5',
+						'absolute top-0 left-0 font-mono text-small leading-5',
 						wrap ? 'right-0' : 'w-max min-w-full'
 					]}
 					style:transform="translateY({offsets[range.from]}px)"
@@ -795,7 +773,7 @@
 					{/each}
 				</div>
 			</div>
-			<div class="px-5 py-3 text-xs text-muted-foreground">
+			<div class="px-5 py-3 text-small text-muted-foreground">
 				{#if laterCount > 0}
 					<Button variant="quiet" size="bar" onclick={later} pending={loadingLater}>
 						Show later lines

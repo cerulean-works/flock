@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { hint } from '@cerulean-works/ui';
 	import { signedMargin } from '#lib/evals.ts';
 	import { scheme } from '#lib/theme.svelte.ts';
 	import type { ItemKeep, ItemSuites } from '#lib/types.ts';
@@ -152,7 +152,12 @@
 </script>
 
 <figure class="grid flex-none snap-start gap-1" style:width="{side}px">
-	<div class="relative">
+	<!-- The square is one image to a screen reader; the canvas in it takes the pointer. -->
+	<div
+		class="relative"
+		role="img"
+		aria-label="{suite.suite}: {CELLS.map((k) => `${label(k)} ${suite.counts[k] ?? 0}`).join(', ')}"
+	>
 		<!-- Not reachable by keyboard: the task picker and the list's buttons do the same. -->
 		<canvas
 			{@attach draw}
@@ -162,10 +167,6 @@
 			]}
 			style:width="{side}px"
 			style:height="{side}px"
-			role="img"
-			aria-label="{suite.suite}: {CELLS.map((k) => `${label(k)} ${suite.counts[k] ?? 0}`).join(
-				', '
-			)}"
 			onmousemove={(e) => {
 				near = dotAt(e);
 				pointer = { x: e.clientX, y: e.clientY };
@@ -192,7 +193,7 @@
 			     or to the left near the window's right edge. Fixed, so the scrolling row can't clip it. -->
 			{@const flip = pointer.x > window.innerWidth - 260}
 			<span
-				class="pointer-events-none fixed z-50 grid max-w-64 -translate-y-full rounded-md border bg-popover px-2 py-1 font-mono text-[11px] leading-snug shadow-md"
+				class="pointer-events-none fixed z-50 grid max-w-64 -translate-y-full rounded-md border bg-popover px-2 py-1 font-mono text-micro leading-snug shadow-popover"
 				style:left={flip ? null : `${pointer.x + 10}px`}
 				style:right={flip ? `${window.innerWidth - pointer.x + 10}px` : null}
 				style:top="{pointer.y - 10}px"
@@ -203,7 +204,7 @@
 					{#each [{ run: 'A', m: a }, { run: 'B', m: b }] as { run, m } (run)}
 						<span class="text-muted-foreground">{run}</span>
 						<span
-							class="rounded px-1"
+							class="rounded-sm px-1"
 							style:background-color="color-mix(in srgb, var({m >= 0
 								? '--state-finished'
 								: '--destructive'}) {Math.round(35 * Math.min(Math.abs(m) / scale, 1))}%,
@@ -214,16 +215,13 @@
 			</span>
 		{:else if under}
 			<span
-				class="pointer-events-none absolute inset-x-0 bottom-1 mx-auto w-fit rounded bg-popover/90 px-1 text-[11px] whitespace-nowrap tabular-nums shadow-sm"
+				class="pointer-events-none absolute inset-x-0 bottom-1 mx-auto w-fit rounded-sm bg-popover/90 px-1 text-micro whitespace-nowrap tabular-nums"
 				>{label(under)} {suite.counts[under] ?? 0}</span
 			>
 		{/if}
 	</div>
 	<figcaption
-		class={[
-			'truncate font-mono text-[11px]',
-			current ? 'text-foreground' : 'text-muted-foreground'
-		]}
+		class={['truncate font-mono text-micro', current ? 'text-foreground' : 'text-muted-foreground']}
 		{@attach hint(suite.suite)}
 	>
 		{suite.suite}

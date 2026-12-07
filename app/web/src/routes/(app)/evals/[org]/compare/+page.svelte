@@ -1,23 +1,21 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import {
+		Button,
+		CopyButton,
+		DropdownMenu,
+		EmptyState,
+		Icon,
+		Tabs,
+		hint
+	} from '@cerulean-works/ui';
 	import { SCROLL_FADE, scrollFade } from '#lib/scroll-fade.ts';
-	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
-	import ArrowUpDownIcon from '@lucide/svelte/icons/arrow-up-down';
-	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import { onMount, tick, untrack } from 'svelte';
 	import { goto, replaceState } from '$app/navigation';
 
 	import { page } from '$app/state';
 
-	import CopyButton from '#lib/components/CopyButton.svelte';
-	import Page from '#lib/components/Page.svelte';
 	import EvalsHeader from '#lib/components/evals/EvalsHeader.svelte';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import InfoHint from '#lib/components/InfoHint.svelte';
 	import EvalItems from '#lib/components/run/EvalItems.svelte';
-	import EmptyState from '#lib/components/EmptyState.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import RunPicker from '#lib/components/run/RunPicker.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
 	import ChartsPane from '#lib/components/ChartsPane.svelte';
@@ -25,7 +23,6 @@
 	import PanelEditor from '#lib/components/PanelEditor.svelte';
 	import PlotSettings from '#lib/components/PlotSettings.svelte';
 	import CompareFacts from '#lib/components/compare/CompareFacts.svelte';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { releasePageReads } from '#lib/data/page-reads.ts';
 	import { pairWorkspace, type PairSide } from '#lib/data/run.ts';
 	import { Workspace, setWorkspace } from '#lib/workspace/workspace.svelte.ts';
@@ -401,7 +398,9 @@
 	{#if mine && steps?.source === 'training' && steps.step != null}
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger
-				class="-ml-1 flex h-7 flex-none items-center rounded-md px-1.5 text-[13px] text-muted-foreground hover:bg-muted hover:text-foreground data-[state=open]:bg-muted"
+				variant="quiet"
+				size="bar"
+				class="-ml-1 flex-none px-1.5 text-muted-foreground"
 				{@attach hint(`Scores at step ${steps.step}: pick another eval step`)}
 				>@{stepText(steps.step)}</DropdownMenu.Trigger
 			>
@@ -415,7 +414,7 @@
 						}}
 					>
 						<span class="flex-1 tabular-nums">{step.toLocaleString()}</span>
-						{#if step === steps.step}<span class="text-xs text-faint">shown</span>{/if}
+						{#if step === steps.step}<span class="text-small text-faint">shown</span>{/if}
 					</DropdownMenu.Item>
 				{/each}
 			</DropdownMenu.Content>
@@ -431,7 +430,7 @@
 		{#if Number.isFinite(a - b)}
 			<!-- A tint per sign, as strong as the lead is wide in the table: the items' margins'. -->
 			<span
-				class="rounded px-1"
+				class="rounded-sm px-1"
 				style:background-color="color-mix(in srgb, var({a >= b
 					? '--state-finished'
 					: '--destructive'}) {Math.round(
@@ -451,11 +450,11 @@
 	{#if t && (keep === 'only_a' || keep === 'only_b')}
 		{@const list = t[keep]}
 		<div class="min-w-0 px-3">
-			<p class="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
+			<p class="mb-1 flex items-center gap-1 text-small text-muted-foreground">
 				Doc ids ({list.length})
-				{#if list.length}<CopyButton text={list.join('\n')} label="Copy ids" class="size-6" />{/if}
+				{#if list.length}<CopyButton text={list.join('\n')} label="Copy ids" size="icon-xs" />{/if}
 			</p>
-			<p class="max-h-40 overflow-y-auto font-mono text-[12px] break-all">
+			<p class="max-h-40 overflow-y-auto font-mono text-small break-all">
 				{list.length ? list.join(' ') : '–'}
 			</p>
 		</div>
@@ -477,7 +476,7 @@
 	</colgroup>
 {/snippet}
 
-<Page width="full">
+<div class="flex min-h-0 flex-1 flex-col">
 	<EvalsHeader org={data.org} tab="compare" />
 	<!-- The pair's own bar, as Linear's view bar: the two quiet pickers, the views, then the
 	     view's own controls at the right. -->
@@ -488,7 +487,7 @@
 			<span class="flex max-w-[18rem] min-w-0 items-center max-sm:max-w-[10rem] max-sm:flex-none"
 				>{@render side('A', data.a, diff?.a)}</span
 			>
-			<span class="flex-none text-[13px] text-muted-foreground">vs</span>
+			<span class="flex-none text-body text-muted-foreground">vs</span>
 			<span class="flex max-w-[18rem] min-w-0 items-center max-sm:max-w-[10rem] max-sm:flex-none"
 				>{@render side('B', data.b, diff?.b)}</span
 			>
@@ -526,10 +525,10 @@
 			<div class="relative min-h-0 flex-1">
 				{#if !curves}
 					<p
-						class="flex items-center gap-2 px-5 pt-5 text-[13px] text-muted-foreground"
+						class="flex items-center gap-2 px-5 pt-5 text-body text-muted-foreground"
 						role="status"
 					>
-						<LoaderCircleIcon class="size-4 animate-spin" aria-hidden="true" />
+						<Icon name="loader-circle" class="animate-spin" aria-hidden="true" />
 						Reading both runs' curves…
 					</p>
 				{:else if charted}
@@ -542,13 +541,13 @@
 						onfullscreen={openPanel}
 					/>
 				{:else}
-					<EmptyState variant="compact">No metric was logged by both runs.</EmptyState>
+					<EmptyState title="No metric was logged by both runs" />
 				{/if}
 			</div>
 			{#if curves && (pair.only.a.length || pair.only.b.length)}
 				<!-- What only one run logged, named at the foot rather than charted alone. -->
 				<p
-					class="flex flex-none gap-4 border-t border-divider px-5 py-2 text-xs text-muted-foreground"
+					class="flex flex-none gap-4 border-t border-divider px-5 py-2 text-small text-muted-foreground"
 				>
 					{#each [['A', pair.only.a], ['B', pair.only.b]] as const as [label, keys] (label)}
 						{#if keys.length}
@@ -580,7 +579,7 @@
 		{@const mine = onA ? data.a : data.b}
 		{@const other = onA ? data.b : data.a}
 		<main class="@container min-h-0 flex-1 overflow-y-auto">
-			<div class="grid grid-cols-[minmax(0,1fr)] gap-4 px-5 pt-5 pb-16 text-[13px]">
+			<div class="grid grid-cols-[minmax(0,1fr)] gap-4 px-5 pt-5 pb-16 text-body">
 				<p class="text-muted-foreground">
 					{`${nameOf(other)} ${
 						data.single.trained
@@ -589,11 +588,7 @@
 					}`}
 				</p>
 				<section aria-labelledby="items">
-					<h2
-						id="items"
-						tabindex="-1"
-						class="mb-2 rounded-md text-[15px] font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-					>
+					<h2 id="items" tabindex="-1" class="mb-2 rounded-md text-large font-medium">
 						Items of {nameOf(mine)}
 					</h2>
 					{#key pathOf(mine)}
@@ -616,8 +611,8 @@
 		<!-- Compare opened alone (E21): the viewer's recent pairs, or just the pickers. -->
 		<main class="@container min-h-0 flex-1 overflow-y-auto">
 			{#if recent.length}
-				<h2 class="px-5 pt-5 pb-2 text-xs font-medium text-muted-foreground">Recent</h2>
-				<ul class="border-t border-divider text-[13px]">
+				<h2 class="px-5 pt-5 pb-2 text-small font-medium text-muted-foreground">Recent</h2>
+				<ul class="border-t border-divider text-body">
 					{#each recent as { a, b, names } (`${sideText(a)} ${sideText(b)}`)}
 						<li class="border-b border-divider">
 							<a
@@ -625,16 +620,16 @@
 								href={evalsCompareHref(data.org, a, b)}
 							>
 								<span class="min-w-0 truncate">{names[0]}</span>
-								<span class="flex-none text-xs text-faint">{a.project}</span>
+								<span class="flex-none text-small text-faint">{a.project}</span>
 								<span class="flex-none text-muted-foreground">vs</span>
 								<span class="min-w-0 truncate">{names[1]}</span>
-								<span class="flex-none text-xs text-faint">{b.project}</span>
+								<span class="flex-none text-small text-faint">{b.project}</span>
 							</a>
 						</li>
 					{/each}
 				</ul>
 			{:else}
-				<EmptyState variant="onboarding" title="Pick two runs to compare">
+				<EmptyState title="Pick two runs to compare">
 					{#snippet actions()}
 						<Button variant="quiet" size="bar" onclick={() => (pickingA = true)}>Pick run A</Button>
 					{/snippet}
@@ -643,7 +638,7 @@
 		</main>
 	{:else}
 		<main class="@container min-h-0 flex-1 overflow-y-auto">
-			<div class="grid grid-cols-[minmax(0,1fr)] gap-6 px-5 pt-5 pb-16 text-[13px]">
+			<div class="grid grid-cols-[minmax(0,1fr)] gap-6 px-5 pt-5 pb-16 text-body">
 				{#if failure}
 					<p class="bg-card px-3 py-2.5" role="alert">The comparison failed: {failure}</p>
 				{:else if refusal}
@@ -652,7 +647,7 @@
 					</p>
 				{:else if !data.b}
 					<!-- Only A so far: B's list may be closed without a pick. -->
-					<EmptyState variant="onboarding" title="Pick a run to compare">
+					<EmptyState title="Pick a run to compare">
 						{#snippet actions()}
 							<Button variant="quiet" size="bar" onclick={() => (pickingB = true)}
 								>Pick run B</Button
@@ -666,7 +661,7 @@
 							<h2
 								id="items"
 								tabindex="-1"
-								class="mb-2 scroll-mt-4 rounded-md text-[15px] font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+								class="mb-2 scroll-mt-4 rounded-md text-large font-medium"
 							>
 								Items
 							</h2>
@@ -697,25 +692,29 @@
 
 					{#if !diff}
 						<p class="flex items-center gap-2 text-muted-foreground" role="status">
-							<LoaderCircleIcon class="size-4 animate-spin" aria-hidden="true" />
+							<Icon name="loader-circle" class="animate-spin" aria-hidden="true" />
 							Comparing every task of the two runs…
 						</p>
 					{:else}
 						<section aria-labelledby="compared">
-							<h2 id="compared" class="mb-2 flex items-center gap-2 text-[15px] font-medium">
+							<h2
+								id="compared"
+								class="mb-2 w-fit text-large font-medium"
+								{@attach hint(
+									'A and B are each run’s accuracy on the docs compared, and Δ points is A’s ' +
+										'lead. Click a task to read its items above. Doc ids are the dataset’s own ' +
+										'ids, or a hash of the doc where it has none. Counts only: no test of ' +
+										'significance.'
+								)}
+							>
 								{diff.tasks.length} tasks compared
-								<InfoHint label="About these counts">
-									A and B are each run’s accuracy on the docs compared, and Δ points is A’s lead.
-									Click a task to read its items above. Doc ids are the dataset’s own ids, or a hash
-									of the doc where it has none. Counts only: no test of significance.
-								</InfoHint>
 							</h2>
 							<div class={['relative bleed overflow-x-auto', SCROLL_FADE]} {@attach scrollFade}>
 								<table
 									class="w-full min-w-[66rem] table-fixed border-t border-divider [&_tr>*:first-child]:pl-5 [&_tr>*:last-child]:pr-5"
 								>
 									{@render columns()}
-									<thead class="border-b text-xs text-muted-foreground">
+									<thead class="border-b text-small text-muted-foreground">
 										<tr>
 											{#each COLUMNS as c (c.key)}
 												{@const active = order?.by === c.key}
@@ -737,12 +736,18 @@
 														onclick={() => sortBy(c.key)}
 													>
 														{c.label}
-														{#if active && order?.desc}<ArrowDownIcon
-																class="size-3 text-foreground"
-															/>{:else if active}<ArrowUpIcon
-																class="size-3 text-foreground"
-															/>{:else}<ArrowUpDownIcon
-																class="size-3 opacity-0 group-hover/sort:opacity-50"
+														{#if active && order?.desc}<Icon
+																name="arrow-down"
+																size="xs"
+																class="text-foreground"
+															/>{:else if active}<Icon
+																name="arrow-up"
+																size="xs"
+																class="text-foreground"
+															/>{:else}<Icon
+																name="arrow-up-down"
+																size="xs"
+																class="opacity-0 group-hover/sort:opacity-50"
 															/>{/if}
 													</button>
 												</th>
@@ -804,7 +809,7 @@
 
 						{#if diff.not_compared.length}
 							<section aria-labelledby="not-compared">
-								<h2 id="not-compared" class="mb-2 text-[15px] font-medium">
+								<h2 id="not-compared" class="mb-2 text-large font-medium">
 									{diff.not_compared.length} tasks not compared
 								</h2>
 								<div class={['relative bleed overflow-x-auto', SCROLL_FADE]} {@attach scrollFade}>
@@ -831,7 +836,7 @@
 			</div>
 		</main>
 	{/if}
-</Page>
+</div>
 
 {#if fullscreen != null}
 	<FullscreenPanel

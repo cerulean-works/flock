@@ -1,20 +1,19 @@
 <script lang="ts">
-	/** Whether a group page's live stream is connected (D228), as the workspace's LiveStatus. */
+	import { StateMark } from '@cerulean-works/ui';
+
+	/** Whether a group page's live stream is connected (D228). */
 	let { connection }: { connection: 'connecting' | 'live' | 'offline' } = $props();
+
+	const state = $derived(
+		connection === 'live' ? 'finished' : connection === 'offline' ? 'preempting' : 'idle'
+	);
+	const label = $derived(
+		connection === 'live' ? 'Live' : connection === 'offline' ? 'Reconnecting…' : 'Connecting…'
+	);
 </script>
 
-<span class="connection flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
-	<span
-		class={[
-			'size-[7px] rounded-full',
-			connection === 'live'
-				? 'bg-state-finished'
-				: connection === 'offline'
-					? 'bg-state-preempting'
-					: 'bg-faint'
-		]}
-	></span>
-	<span class="max-sm:sr-only">
-		{connection === 'live' ? 'Live' : connection === 'offline' ? 'Reconnecting…' : 'Connecting…'}
-	</span>
+<!-- Just the dot on phones; it carries the words as its hint. -->
+<span class="connection flex items-center" role="status">
+	<StateMark {state} {label} dot class="sm:hidden" />
+	<StateMark {state} {label} class="text-small text-muted-foreground max-sm:hidden" />
 </span>

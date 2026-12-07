@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { Breadcrumbs } from '@cerulean-works/ui';
 import { render } from 'vitest-browser-svelte';
 import '../../../routes/layout.css';
 import type { Listing, ObjectDetails, ProjectInfo } from '#lib/types.ts';
-import Breadcrumbs from '../Breadcrumbs.svelte';
 import DeleteObjectsDialog from './DeleteObjectsDialog.svelte';
 import ObjectBrowser from './ObjectBrowser.svelte';
 import ObjectPreview from './ObjectPreview.svelte';
@@ -31,18 +31,21 @@ afterEach(() => vi.unstubAllGlobals());
 const object = (key: string, size = 10) => ({ key, size, last_modified: 1_790_000_000, etag: 'e' });
 
 describe('Breadcrumbs', () => {
-	it('links every level, the page itself last', async () => {
-		render(Breadcrumbs, { crumbs: crumbs('acme', 'Acme Lab', 'data', 'runs/v1/') });
-		const links = page.getByRole('link').all();
-		expect(links.map((l) => l.element().textContent?.trim())).toEqual([
+	it('links every level up to the page itself, which comes last', async () => {
+		const { container } = render(Breadcrumbs, {
+			items: crumbs('acme', 'Acme Lab', 'data', 'runs/v1/')
+		});
+		// From the markup: at a phone's width only the parent step is shown.
+		const links = [...container.querySelectorAll('a')];
+		expect(links.map((l) => l.textContent?.trim())).toEqual([
 			'Storage',
 			'Acme Lab',
 			'data',
-			'runs',
-			'v1'
+			'runs'
 		]);
-		expect(links.at(-1)!.element().getAttribute('aria-current')).toBe('page');
-		expect(links.at(-1)!.element().getAttribute('href')).toBe('/storage/acme/data/runs/v1/');
+		expect(links.at(-1)!.getAttribute('href')).toBe('/storage/acme/data/runs/');
+		const current = page.getByText('v1', { exact: true }).element();
+		expect(current.getAttribute('aria-current')).toBe('page');
 	});
 });
 

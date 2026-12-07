@@ -1,5 +1,5 @@
 <script lang="ts">
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import { Dialog } from '@cerulean-works/ui';
 	import type { Cell } from '#lib/types.ts';
 	import { bytes } from '#lib/utils.ts';
 
@@ -43,7 +43,7 @@
 					}}
 				/>
 			</div>
-			<dl class="flex flex-wrap gap-x-6 gap-y-1 text-[13px]" aria-label="Image">
+			<dl class="flex flex-wrap gap-x-6 gap-y-1 text-body" aria-label="Image">
 				<div class="flex gap-1.5">
 					<dt class="text-muted-foreground">Dimensions</dt>
 					<dd class="tabular-nums">

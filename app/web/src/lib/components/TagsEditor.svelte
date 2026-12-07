@@ -1,10 +1,8 @@
 <script lang="ts">
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Button, Icon, typeInto } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { runValues } from '#lib/data/run-values.svelte.ts';
 	import { changeTags } from '#lib/workspace/run-edits.ts';
-	import { typeInto } from '#lib/keys.svelte.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 
 	// Runs' tags as Notion's multi-select: chips in a field, the project's tags under it, each
@@ -91,7 +89,7 @@
 <!-- Keys typed here stay here: a menu around it would take letters and arrows for its own. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-	class="text-[13px]"
+	class="text-body"
 	onkeydown={(e) => {
 		if (e.key !== 'Escape' && e.key !== 'Tab') e.stopPropagation();
 	}}
@@ -106,31 +104,32 @@
 			{@const some = n < ids.length}
 			<span
 				class={[
-					'inline-flex h-6 max-w-full items-center rounded-md bg-muted text-xs',
+					'inline-flex h-6 max-w-full items-center rounded-md bg-muted text-small',
 					some && 'text-muted-foreground'
 				]}
 			>
 				{#if some}
 					<!-- On only some of the runs: a click puts it on all of them. -->
-					<button
-						type="button"
-						class="truncate py-0.5 pr-1 pl-2 hover:text-foreground"
+					<Button
+						variant="ghost"
+						class="h-6 min-w-0 rounded-r-none pr-1 pl-2 text-small font-normal text-inherit hover:bg-transparent hover:text-foreground"
 						aria-label="Add {tag} to every run"
 						onclick={() => addTag(tag)}
 					>
-						{tag} <span class="tabular-nums">{n} of {ids.length}</span>
-					</button>
+						<span class="truncate">{tag} <span class="tabular-nums">{n} of {ids.length}</span></span
+						>
+					</Button>
 				{:else}
 					<span class="truncate py-0.5 pr-1 pl-2">{tag}</span>
 				{/if}
-				<button
-					type="button"
-					class="grid h-6 w-5 flex-none place-items-center rounded-r-md text-muted-foreground hover:text-foreground"
+				<Button
+					variant="quiet"
+					size="icon-xs"
+					icon="x"
+					class="w-5 flex-none rounded-l-none rounded-r-md hover:bg-transparent"
 					aria-label="Remove {tag}"
 					onclick={() => removeTag(tag)}
-				>
-					<XIcon class="size-3" />
-				</button>
+				/>
 			</span>
 		{/each}
 		<input
@@ -152,26 +151,23 @@
 	<ul id="tag-options" role="listbox" class="max-h-60 overflow-y-auto p-1" aria-label="Tags">
 		{#each options as o, i (o.tag)}
 			<li role="option" aria-selected={i === active}>
-				<button
-					type="button"
-					class={[
-						'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left',
-						i === active ? 'bg-muted' : 'hover:bg-muted'
-					]}
+				<Button
+					variant="ghost"
+					class={['w-full justify-start gap-2 px-2 font-normal', i === active && 'bg-muted']}
 					onpointermove={() => (active = i)}
 					onclick={() => addTag(o.tag)}
 				>
 					{#if o.runs < 0}
-						<PlusIcon class="size-3.5 flex-none text-muted-foreground" />
+						<Icon name="plus" size="sm" class="flex-none text-muted-foreground" />
 						<span class="min-w-0 flex-1 truncate">Create “{o.tag}”</span>
 					{:else}
 						<span class="min-w-0 flex-1 truncate">{o.tag}</span>
-						<span class="text-xs text-muted-foreground tabular-nums">{o.runs}</span>
+						<span class="text-small text-muted-foreground tabular-nums">{o.runs}</span>
 					{/if}
-				</button>
+				</Button>
 			</li>
 		{:else}
-			<li class="px-2 py-2 text-xs text-muted-foreground">
+			<li class="px-2 py-2 text-small text-muted-foreground">
 				{known.length ? 'No other tags' : 'Type a tag, then Enter'}
 			</li>
 		{/each}

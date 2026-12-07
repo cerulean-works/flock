@@ -1,16 +1,10 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import MonitorIcon from '@lucide/svelte/icons/monitor';
-	import MoonIcon from '@lucide/svelte/icons/moon';
-	import SunIcon from '@lucide/svelte/icons/sun';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import { Button, Chip, Segmented, hint, type SegmentedOption } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import KeysSection from '#lib/components/KeysSection.svelte';
 	import ProfileSettings from '#lib/components/ProfileSettings.svelte';
 	import SettingsPage from '#lib/components/SettingsPage.svelte';
 	import SettingsSection from '#lib/components/SettingsSection.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { ACCOUNT_SECTIONS, settingsTarget } from '#lib/settings.ts';
 	import type { Theme } from '#lib/theme.ts';
@@ -33,10 +27,10 @@
 	});
 
 	const appearances = [
-		{ value: 'light', label: 'Light', icon: SunIcon },
-		{ value: 'dark', label: 'Dark', icon: MoonIcon },
-		{ value: 'system', label: 'System', icon: MonitorIcon }
-	] as const satisfies { value: Theme; label: string; icon: unknown }[];
+		{ value: 'light', label: 'Light', icon: 'sun' },
+		{ value: 'dark', label: 'Dark', icon: 'moon' },
+		{ value: 'system', label: 'System', icon: 'monitor' }
+	] as const satisfies SegmentedOption<Theme>[];
 
 	let theme = $derived(data.theme);
 </script>
@@ -64,11 +58,9 @@
 								href={entityHref(org.name)}
 								{@attach hint(org.name)}>{org.display_name}</a
 							>
-							<Badge variant="secondary" class="text-muted-foreground">
-								{org.role === 'admin' ? 'Admin' : 'Member'}
-							</Badge>
+							<Chip label={org.role === 'admin' ? 'Admin' : 'Member'} />
 							{#if org.name === data.profile.default_org}
-								<span class="ml-auto text-xs text-muted-foreground">
+								<span class="ml-auto text-small text-muted-foreground">
 									default for <code class="font-mono">wandb.init</code>
 								</span>
 							{:else}
@@ -110,11 +102,11 @@
 	<SettingsSection id="sign-ins" title={label('sign-ins')}>
 		<section>
 			<p class="text-muted-foreground">
-				Machines signed in with <code class="font-mono text-[0.9em]">flock login</code>.
+				Machines signed in with <code class="font-mono text-small">flock login</code>.
 			</p>
-			<table class="mt-4 w-full table-fixed border-collapse text-[13px]">
+			<table class="mt-4 w-full table-fixed border-collapse text-body">
 				<thead>
-					<tr class="h-9 border-b border-divider text-left text-xs text-muted-foreground">
+					<tr class="h-9 border-b border-divider text-left text-small text-muted-foreground">
 						<th class="pr-2 font-normal">Machine</th>
 						<th class="hidden w-40 px-2 font-normal sm:table-cell">Signed in</th>
 						<th class="w-32 px-2 font-normal">Last used</th>
@@ -144,17 +136,16 @@
 										class="text-muted-foreground hover:text-destructive"
 										aria-label="Revoke the sign-in of {name}"
 										{@attach hint('Sign this machine out')}
-									>
-										<Trash2Icon />
-									</Button>
+										icon="trash"
+									/>
 								</form>
 							</td>
 						</tr>
 					{:else}
 						<tr class="h-11 border-b border-divider">
 							<td colspan="4" class="pr-2 text-muted-foreground">
-								None yet. Run <code class="font-mono text-[0.9em]">flock login</code> to sign in from
-								a terminal.
+								None yet. Run <code class="font-mono text-small">flock login</code> to sign in from a
+								terminal.
 							</td>
 						</tr>
 					{/each}
@@ -167,28 +158,13 @@
 			<p class="text-muted-foreground">
 				System follows your computer’s light or dark setting. It’s saved in this browser.
 			</p>
-			<div
-				role="radiogroup"
-				aria-label="Appearance"
-				class="mt-4 inline-flex gap-1 rounded-lg border p-1"
-			>
-				{#each appearances as { value, label, icon: Icon } (value)}
-					<label
-						class="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-muted-foreground transition-colors select-none hover:text-foreground has-checked:bg-muted has-checked:text-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring/50 [&_svg]:size-4"
-					>
-						<input
-							type="radio"
-							name="theme"
-							class="sr-only"
-							{value}
-							checked={theme === value}
-							onchange={() => ((theme = value), setTheme(value))}
-						/>
-						<Icon />
-						{label}
-					</label>
-				{/each}
-			</div>
+			<Segmented
+				bind:value={theme}
+				options={appearances}
+				label="Appearance"
+				class="mt-4"
+				onchange={setTheme}
+			/>
 		</section>
 	</SettingsSection>
 </SettingsPage>

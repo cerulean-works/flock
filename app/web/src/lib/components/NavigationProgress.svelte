@@ -47,7 +47,7 @@
 	aria-hidden="true"
 >
 	<div
-		class="h-full origin-left bg-primary shadow-[0_0_8px_var(--color-primary)] transition-transform duration-200 ease-out motion-reduce:transition-none"
+		class="h-full origin-left bg-primary transition-transform duration-200 ease-out motion-reduce:transition-none"
 		style:transform="scaleX({progress})"
 	></div>
 </div>

@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Icon, hint } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import FileIcon from '@lucide/svelte/icons/file';
 	import { folderHref } from '#lib/models.ts';
 	import type { ModelVersionDetail } from '#lib/types.ts';
 	import { bytes } from '#lib/utils.ts';
@@ -25,7 +24,7 @@
 			{@attach hint(file.path)}>{file.path}</a
 		>
 	{:else if id === 'sha256'}
-		<span class="font-mono text-[12px] text-muted-foreground" {@attach hint(file.sha256)}
+		<span class="font-mono text-small text-muted-foreground" {@attach hint(file.sha256)}
 			>{file.sha256.slice(0, 12)}</span
 		>
 	{:else}
@@ -33,7 +32,7 @@
 	{/if}
 {/snippet}
 
-{#snippet lead()}<FileIcon />{/snippet}
+{#snippet lead()}<Icon name="file" />{/snippet}
 
 <!-- The list tables' look (Gate 2): each row opens the file in Storage. -->
 <DataTable {columns} rows={version.files} key={(f) => f.path} {cell} {lead} dense label="Files" />

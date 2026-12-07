@@ -1,16 +1,11 @@
 <script lang="ts">
+	import { Button, Checkbox, Dialog, FormError, Input, Label } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { HFError, defaultModelName, hfApi, hfCall, repoError } from '#lib/hf.ts';
 	import { tagError } from '#lib/models.ts';
 	import type { HFImport } from '#lib/types.ts';
 	import { parseTags } from '#lib/utils.ts';
-	import CopyBlock from '../CopyBlock.svelte';
-	import FormError from '../FormError.svelte';
+	import CodeSample from '../CodeSample.svelte';
 
 	// Asks for a model on the Hub and the version to make of it (D124). The API checks the rest
 	// before it starts.
@@ -101,7 +96,7 @@
 				<Label for="hf-model-repo">Repository</Label>
 				<Input
 					id="hf-model-repo"
-					class="font-mono text-[13px]"
+					class="font-mono text-body"
 					placeholder="e.g., Qwen/Qwen3-0.6B"
 					bind:value={repo}
 					disabled={pending}
@@ -114,7 +109,7 @@
 					<Label for="hf-model-revision">Revision</Label>
 					<Input
 						id="hf-model-revision"
-						class="font-mono text-[13px]"
+						class="font-mono text-body"
 						placeholder="e.g., main"
 						bind:value={revision}
 						disabled={pending}
@@ -126,7 +121,7 @@
 					<Label for="hf-model-name">Model name</Label>
 					<Input
 						id="hf-model-name"
-						class="font-mono text-[13px]"
+						class="font-mono text-body"
 						placeholder="e.g., qwen3-0.6b"
 						value={name}
 						oninput={(e) => (named = e.currentTarget.value.trim())}
@@ -161,17 +156,17 @@
 					disabled={pending}
 					autocomplete="off"
 				/>
-				<p class="text-[12.5px] text-muted-foreground">
+				<p class="text-small text-muted-foreground">
 					Only for gated and private models. Flock doesn’t keep it.
 				</p>
 			</div>
 			<FormError {error} />
-			{#if command}<CopyBlock lang="bash" code={command} />{/if}
+			{#if command}<CodeSample lang="bash" code={command} />{/if}
 			<Dialog.Footer>
 				<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
 					Cancel
 				</Button>
-				<Button type="submit" {pending}>Import</Button>
+				<Button variant="primary" type="submit" {pending}>Import</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

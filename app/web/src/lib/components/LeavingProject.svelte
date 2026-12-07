@@ -11,7 +11,7 @@
 </script>
 
 <!-- A move out of a project into global (D166, D169): the org sees it from then on. -->
-<p class="bg-card px-3 py-2.5 text-[13px]" role="status">
+<p class="bg-card px-3 py-2.5 text-body" role="status">
 	{#if paths.length === 1}
 		It will be visible to the whole org at {org}/{paths[0]}.
 	{:else}

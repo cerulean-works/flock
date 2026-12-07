@@ -1,21 +1,19 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import DownloadIcon from '@lucide/svelte/icons/download';
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import LinkIcon from '@lucide/svelte/icons/link';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { toast } from 'svelte-sonner';
+	import {
+		Button,
+		CopyButton,
+		DropdownMenu,
+		Properties,
+		Property,
+		hint,
+		toast
+	} from '@cerulean-works/ui';
 	import { goto } from '$app/navigation';
 	import DetailPage from '#lib/components/DetailPage.svelte';
-	import Properties from '#lib/components/Properties.svelte';
-	import Property from '#lib/components/Property.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { bucketCall, nameOf, objectHref, parentOf, s3Uri, type Crumb } from '#lib/storage.ts';
 	import type { ObjectDetails, Presigned } from '#lib/types.ts';
 	import { MODELS_BUCKET } from '#lib/models.ts';
 	import { bytes, dateTime } from '#lib/utils.ts';
-	import CopyButton from '../CopyButton.svelte';
 	import DeleteObjectsDialog from './DeleteObjectsDialog.svelte';
 	import ObjectPreview from './ObjectPreview.svelte';
 
@@ -63,30 +61,27 @@
 		aria-label="Download"
 		{@attach hint('Download')}
 		onclick={download}
-	>
-		<DownloadIcon />
-	</Button>
+		icon="download"
+	/>
 	<Button
 		variant="quiet"
 		size="icon-bar"
 		aria-label="Copy link"
 		{@attach hint('Copy a link that works for 1 hour')}
 		onclick={copyLink}
-	>
-		<LinkIcon />
-	</Button>
+		icon="link"
+	/>
 	{#if bucket !== MODELS_BUCKET}
 		<DropdownMenu.Root>
-			<DropdownMenu.Trigger>
-				{#snippet child({ props })}
-					<Button {...props} variant="quiet" size="icon-bar" aria-label="More object actions">
-						<EllipsisIcon />
-					</Button>
-				{/snippet}
-			</DropdownMenu.Trigger>
+			<DropdownMenu.Trigger
+				variant="quiet"
+				size="icon-bar"
+				aria-label="More object actions"
+				icon="ellipsis"
+			/>
 			<DropdownMenu.Content align="end" class="w-40">
-				<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)}>
-					<Trash2Icon /> Delete…
+				<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
+					Delete…
 				</DropdownMenu.Item>
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
@@ -98,7 +93,7 @@
 		<Property label="S3 URI" stack>
 			<span class="flex items-start gap-1">
 				<!-- Wrapping at its slashes, and anywhere only when a part is longer than the line. -->
-				<span class="min-w-0 pt-1 font-mono text-[12px] wrap-anywhere"
+				<span class="min-w-0 pt-1 font-mono text-small wrap-anywhere"
 					>{#each uri.split('/') as part, i (i)}{#if i}/<wbr />{/if}{part}{/each}</span
 				>
 				<CopyButton text={uri} label="Copy S3 URI" />
@@ -126,7 +121,7 @@
 	{/if}
 {/snippet}
 
-<DetailPage title={nameOf(object.key)} {trail} titleHint={uri} {controls} {properties}>
+<DetailPage title={nameOf(object.key)} {trail} {controls} {properties}>
 	<ObjectPreview {org} {bucket} {object} ondownload={download} />
 </DetailPage>
 

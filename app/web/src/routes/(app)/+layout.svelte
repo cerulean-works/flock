@@ -1,29 +1,35 @@
 <script lang="ts">
+	import {
+		Button,
+		CommandPalette,
+		KeyboardLayer,
+		Keymap,
+		PaletteController,
+		Sheet,
+		ShortcutSheet,
+		hint,
+		setKeymap,
+		setPalette
+	} from '@cerulean-works/ui';
 	import { tick } from 'svelte';
-	import { hint } from '#lib/hint.svelte.ts';
-	import ActivityIcon from '@lucide/svelte/icons/activity';
-	import BoxIcon from '@lucide/svelte/icons/box';
-	import DatabaseIcon from '@lucide/svelte/icons/database';
-	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
-	import LayersIcon from '@lucide/svelte/icons/layers';
-	import LogInIcon from '@lucide/svelte/icons/log-in';
-	import MenuIcon from '@lucide/svelte/icons/menu';
 	import SidebarToggleIcon from '#lib/components/shell/SidebarToggleIcon.svelte';
-	import { afterNavigate, beforeNavigate } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { openingCurveUrl, preloadRunCurves } from '#lib/data/run-navigation.ts';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import LogoMark from '#lib/components/LogoMark.svelte';
-	import KeyboardLayer from '#lib/components/keys/KeyboardLayer.svelte';
 	import ResizeHandle from '#lib/components/ResizeHandle.svelte';
 	import OrgMark from '#lib/components/shell/OrgMark.svelte';
 	import Sidebar from '#lib/components/shell/Sidebar.svelte';
 	import WorkspaceSwitcher from '#lib/components/shell/WorkspaceSwitcher.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Sheet from '#lib/components/ui/sheet/index.js';
 	import { datasetsHref } from '#lib/datasets.ts';
 	import { groupsHref } from '#lib/groups.ts';
+	import { SHORTCUTS, hintWithKeys, places, shortcut } from '#lib/keys/registry.ts';
 	import { modelsHref } from '#lib/models.ts';
+	import { homeField } from '#lib/palette/context.svelte.ts';
+	import { shellSources } from '#lib/palette/shell.svelte.ts';
+	import { warm } from '#lib/palette/warm.svelte.ts';
+	import { recent, visitKind } from '#lib/recent.svelte.ts';
 	import { entityHref, loginHref } from '#lib/workspace/url.ts';
 	import { storageHref } from '#lib/storage.ts';
 	import { SIDEBAR_W, saveWidth } from '#lib/widths.ts';
@@ -62,6 +68,52 @@
 	const signedIn = $derived(!!data.shell.me);
 	// From outside the org: none of its members' pages, and the org itself in the sidebar.
 	const outside = $derived(data.shell.access === 'public');
+
+	// The keys and the palette (signed in only: without it nothing below draws or answers them).
+	// The keymap is every place and shortcut, declared once in the registry; pages add their own
+	// rows and shortcuts while they show.
+	const keymap = setKeymap(
+		new Keymap({
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- built with resolve()
+			navigate: (href) => void goto(href),
+			shortcuts: SHORTCUTS
+		})
+	);
+	// Its Go to rows come from the shell's sources, not the controller: Datasets, Models and
+	// Storage open in place, which a library place can't say.
+	const palette = setPalette(new PaletteController({ navigate: (href) => keymap.navigate(href) }));
+	let sheet = $state(false);
+	const org = $derived(outside ? null : data.shell.org);
+	$effect(() =>
+		keymap.register({
+			places: places(org, data.shell.s3),
+			shortcuts: [shortcut('sidebar', () => setCollapsed(!collapsed))]
+		})
+	);
+	$effect(() => shellSources(palette, keymap));
+	// What ⌘K searches, read once the app is idle, so the first ⌘K has it.
+	$effect(() => {
+		const o = org;
+		if (!signedIn || !o || !data.shell.s3) return;
+		const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 1000));
+		const handle = idle(() => warm(o));
+		return () => (window.cancelIdleCallback ?? clearTimeout)(handle as number);
+	});
+	// Each page worth going back to joins Recent, named by its title's first part ("mix-w0.8 ·
+	// pretrain-350m · Flock" reads as the run, in its project).
+	afterNavigate(async ({ to }) => {
+		const kind = visitKind(to?.route.id ?? null);
+		if (!signedIn || !kind || !to) return;
+		await tick();
+		const [label, detail] = document.title.split(' · ');
+		if (!label || label === 'Flock') return;
+		recent.record({
+			href: to.url.pathname + (kind === 'run' ? '' : to.url.search),
+			label,
+			kind,
+			detail: detail && detail !== 'Flock' ? detail : undefined
+		});
+	});
 	const sidebar = $derived({
 		org: data.shell.org,
 		orgs: data.shell.orgs,
@@ -104,7 +156,7 @@
 <!-- Past the sidebar to the page, for the keyboard: shown on the first Tab. -->
 <a
 	href="#content"
-	class="fixed top-2 left-2 z-50 -translate-y-16 rounded-md bg-background px-3 py-1.5 text-[13px] font-medium shadow-md outline-none focus-visible:translate-y-0 focus-visible:ring-3 focus-visible:ring-ring/50"
+	class="fixed top-2 left-2 z-50 -translate-y-16 rounded-md bg-background px-3 py-1.5 text-body font-medium shadow-popover focus-visible:translate-y-0"
 	>Skip to content</a
 >
 <div class="flex h-full">
@@ -134,9 +186,9 @@
 				type="button"
 				tabindex="-1"
 				aria-hidden="true"
-				class="group/edge absolute inset-y-0 -right-[4px] z-10 w-[7px] cursor-e-resize outline-none"
+				class="group/edge absolute inset-y-0 -right-[4px] z-10 w-[7px] cursor-e-resize"
 				aria-label="Show sidebar"
-				{@attach hint('Click to open  [')}
+				{@attach hint(hintWithKeys(keymap, 'Click to open', 'sidebar'))}
 				onclick={() => setCollapsed(false)}
 			>
 				<span
@@ -149,7 +201,7 @@
 					size="icon-sm"
 					class="text-muted-foreground hover:bg-sidebar-accent"
 					aria-label="Show sidebar"
-					{@attach hint('Show sidebar  [')}
+					{@attach hint(hintWithKeys(keymap, 'Show sidebar', 'sidebar'))}
 					onclick={() => setCollapsed(false)}
 				>
 					<SidebarToggleIcon open={false} />
@@ -157,7 +209,7 @@
 			</div>
 			{#if outside && data.shell.org}
 				<a
-					class="mt-3 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+					class="mt-3 rounded-md"
 					href={entityHref(data.shell.org)}
 					aria-label={data.shell.orgName ?? data.shell.org}
 					{@attach hint(data.shell.orgName ?? data.shell.org)}
@@ -172,10 +224,9 @@
 					href={entityHref(data.shell.org)}
 					aria-current={onRuns ? 'page' : undefined}
 					aria-label="Runs"
-					{@attach hint('Runs  G then R')}
-				>
-					<ActivityIcon />
-				</Button>
+					{@attach hint(hintWithKeys(keymap, 'Runs', 'runs'))}
+					icon="activity"
+				/>
 			{/if}
 			{#if data.shell.s3 && data.shell.org && !outside}
 				<Button
@@ -187,10 +238,9 @@
 					]}
 					href={datasetsHref(data.shell.org)}
 					aria-label="Datasets"
-					{@attach hint('Datasets  G then D')}
-				>
-					<DatabaseIcon />
-				</Button>
+					{@attach hint(hintWithKeys(keymap, 'Datasets', 'datasets'))}
+					icon="database"
+				/>
 				<Button
 					variant="ghost"
 					size="icon-sm"
@@ -200,10 +250,9 @@
 					]}
 					href={modelsHref(data.shell.org)}
 					aria-label="Models"
-					{@attach hint('Models  G then M')}
-				>
-					<BoxIcon />
-				</Button>
+					{@attach hint(hintWithKeys(keymap, 'Models', 'models'))}
+					icon="box"
+				/>
 				<Button
 					variant="ghost"
 					size="icon-sm"
@@ -213,10 +262,9 @@
 					]}
 					href={storageHref(data.shell.org)}
 					aria-label="Storage"
-					{@attach hint('Storage  G then S')}
-				>
-					<HardDriveIcon />
-				</Button>
+					{@attach hint(hintWithKeys(keymap, 'Storage', 'storage'))}
+					icon="hard-drive"
+				/>
 			{/if}
 			{#if groupsProject && data.shell.org}
 				<!-- The project's own page, apart from the org's. -->
@@ -228,10 +276,9 @@
 					href={groupsHref(data.shell.org, groupsProject)}
 					aria-label="Groups in {groupsProject}"
 					aria-current={onGroups ? 'page' : undefined}
-					title="Groups"
-				>
-					<LayersIcon />
-				</Button>
+					{@attach hint('Groups')}
+					icon="layers"
+				/>
 			{/if}
 			<div class="mt-auto py-2">
 				{#if signedIn}
@@ -250,9 +297,8 @@
 						data-sveltekit-reload
 						aria-label="Sign in"
 						{@attach hint('Sign in')}
-					>
-						<LogInIcon />
-					</Button>
+						icon="log-in"
+					/>
 				{/if}
 			</div>
 		</aside>
@@ -268,15 +314,11 @@
 				aria-label="Show sidebar"
 				{@attach hint('Show sidebar')}
 				onclick={() => (drawer = true)}
-			>
-				<MenuIcon />
-			</Button>
-			<a
-				href={resolve('/(app)')}
-				class="flex items-center gap-2 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-			>
+				icon="menu"
+			/>
+			<a href={resolve('/(app)')} class="flex items-center gap-2 rounded-md">
 				<LogoMark class="size-4" />
-				<span class="text-[16px] font-semibold tracking-[-0.015em]">Flock</span>
+				<span class="text-large font-semibold">Flock</span>
 			</a>
 		</header>
 		{@render children()}
@@ -284,7 +326,13 @@
 </div>
 
 {#if signedIn}
-	<KeyboardLayer ontogglesidebar={() => setCollapsed(!collapsed)} />
+	<!-- On Home, ⌘K puts the cursor in its own field instead of opening the dialog. -->
+	<KeyboardLayer
+		onpalette={() => (homeField.focus && !palette.open ? homeField.focus() : palette.toggle())}
+		onsheet={() => (sheet = true)}
+	/>
+	<CommandPalette />
+	<ShortcutSheet bind:open={sheet} />
 {/if}
 
 <Sheet.Root bind:open={drawer}>

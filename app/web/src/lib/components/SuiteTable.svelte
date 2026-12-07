@@ -1,4 +1,5 @@
 <script lang="ts" module>
+	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import type { Scale } from '#lib/eval-table.ts';
 
 	/** A row as the table draws it: its cells by column, and its mean rank. */
@@ -30,10 +31,6 @@
 	the org's leaderboard both draw through it. The row's first cell is the caller's (`name`).
 -->
 <script lang="ts" generics="R extends SuiteRow">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
-	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import { tick, type Snippet } from 'svelte';
 	import { parentsOf, suiteLabel, type SuiteColumns, type SuiteSort } from '#lib/eval-table.ts';
 	import { formatScore } from '#lib/evals.ts';
@@ -117,9 +114,10 @@
 
 <!-- The sort's arrow, the icon every table's header uses. -->
 {#snippet arrowOf(key: string)}
-	{#if sorted(key) === 'desc'}<ArrowDownIcon
-			class="size-3"
-		/>{:else if sorted(key) === 'asc'}<ArrowUpIcon class="size-3" />{/if}
+	{#if sorted(key) === 'desc'}<Icon
+			name="arrow-down"
+			size="xs"
+		/>{:else if sorted(key) === 'asc'}<Icon name="arrow-up" size="xs" />{/if}
 {/snippet}
 
 <!-- A number column's header: its name on one line, its scale or count on the next, both centered
@@ -138,7 +136,7 @@
 			>{@render arrowOf(key)}</span
 		>
 	</button>
-	<div class="relative flex h-5 items-center justify-center text-[11px] text-faint">
+	<div class="relative flex h-5 items-center justify-center text-micro text-faint">
 		{@render opener?.()}
 		<span class="min-w-0 truncate px-4">{caption}</span>
 	</div>
@@ -148,10 +146,10 @@
 	{#if !rows.length}
 		{@render empty?.()}
 	{:else}
-		<table class="border-collapse text-[13px] tabular-nums">
+		<table class="border-collapse text-body tabular-nums">
 			<thead class="sticky top-0 z-2 bg-background">
 				{#if banded}
-					<tr class="text-xs text-muted-foreground">
+					<tr class="text-small text-muted-foreground">
 						<th class="sticky left-0 z-1 bg-background"></th>
 						<th class="sticky left-72 z-1 bg-background max-sm:static"></th>
 						{#each bands as band (band.key)}
@@ -167,7 +165,7 @@
 						{/each}
 					</tr>
 				{/if}
-				<tr class="border-b text-xs text-muted-foreground">
+				<tr class="border-b text-small text-muted-foreground">
 					<th
 						class="sticky left-0 z-1 w-72 min-w-72 bg-background px-4 pb-6.5 text-left align-bottom font-medium max-sm:w-44 max-sm:min-w-44"
 						data-names
@@ -199,15 +197,17 @@
 							data-suite={suite}
 						>
 							{#snippet opener()}
-								<button
-									type="button"
-									class="absolute top-0 -left-1 grid size-5 place-items-center rounded hover:bg-muted"
+								{@const verb = open.has(suite) ? 'Close' : 'Open'}
+								<Button
+									variant="quiet"
+									size="icon-xs"
+									icon="chevron-right"
+									class="absolute top-0 -left-1 size-5 aria-expanded:[&_svg]:rotate-90"
 									aria-expanded={open.has(suite)}
-									aria-label="{open.has(suite) ? 'Close' : 'Open'} {suite}'s suites"
+									aria-label="{verb} {suite}'s suites"
+									{@attach hint(`${verb} ${suite}'s suites`)}
 									onclick={() => (open.has(suite) ? open.delete(suite) : open.add(suite))}
-								>
-									<ChevronRightIcon class={['size-3.5', open.has(suite) && 'rotate-90']} />
-								</button>
+								/>
 							{/snippet}
 							{@render header(
 								`suite/${suite}`,
@@ -272,7 +272,7 @@
 											columnScale === 'accuracy' ? 'acc' : (columnScale ?? 'score')
 										)}</span
 									>
-									<span class="inline-block w-4 text-left text-[11px] text-faint"
+									<span class="inline-block w-4 text-left text-micro text-faint"
 										>{cell.rank ?? ''}</span
 									>
 								{/if}

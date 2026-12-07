@@ -1,9 +1,6 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import SearchIcon from '@lucide/svelte/icons/search';
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import { tick, type Snippet } from 'svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 
 	/**
 	 * A search in a view bar: an icon until it's wanted, then a field that stays open while it has
@@ -115,23 +112,22 @@
 		aria-label={label}
 		{@attach hint(keys ? `${label}  ${keys}` : label)}
 		onclick={() => void focus()}
-	>
-		<SearchIcon />
-	</Button>
+		icon="search"
+	/>
 {:else}
 	<label
 		class={[
-			'flex h-7 min-w-0 items-center gap-1.5 rounded-md bg-muted pr-0.5 pl-2 focus-within:ring-1 focus-within:ring-ring/40',
+			'flex h-7 min-w-0 items-center gap-1.5 rounded-md bg-muted pr-0.5 pl-2 has-focus-visible:focus-ring',
 			open ? 'w-full' : 'w-52',
 			className
 		]}
 	>
-		<SearchIcon class="size-3.5 flex-none text-muted-foreground" />
+		<Icon name="search" size="sm" class="flex-none text-muted-foreground" />
 		<input
 			bind:this={input}
 			bind:value
 			type="search"
-			class="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"
+			class="h-full min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:hidden"
 			{placeholder}
 			aria-label={label}
 			autocomplete="off"
@@ -146,18 +142,19 @@
 		/>
 		{@render trailing?.()}
 		{#if clearable && value}
-			<button
-				type="button"
-				class="grid size-6 flex-none place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+			<Button
+				variant="quiet"
+				size="icon-xs"
+				icon="x"
+				class="flex-none"
 				aria-label="Clear the search"
+				{@attach hint('Clear the search')}
 				onmousedown={(e) => e.preventDefault()}
 				onclick={() => {
 					clear();
 					input?.focus();
 				}}
-			>
-				<XIcon class="size-3.5" />
-			</button>
+			/>
 		{/if}
 	</label>
 {/if}

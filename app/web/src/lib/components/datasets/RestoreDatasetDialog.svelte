@@ -1,13 +1,8 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
+	import { Button, Dialog, FormError, Input, Label, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { DatasetError, datasetCall, datasetsApi, pathError } from '#lib/datasets.ts';
 	import type { TrashEntry } from '#lib/types.ts';
-	import FormError from '../FormError.svelte';
 
 	interface Props {
 		open: boolean;
@@ -93,7 +88,7 @@
 					<Label for="restore-path">Path</Label>
 					<Input
 						id="restore-path"
-						class="font-mono text-[13px]"
+						class="font-mono text-body"
 						bind:value={to}
 						disabled={pending}
 						autocomplete="off"
@@ -106,7 +101,7 @@
 				<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
 					Cancel
 				</Button>
-				<Button type="submit" {pending}>Restore</Button>
+				<Button variant="primary" type="submit" {pending}>Restore</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

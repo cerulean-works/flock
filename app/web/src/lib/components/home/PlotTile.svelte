@@ -1,7 +1,5 @@
 <script lang="ts">
-	import XIcon from '@lucide/svelte/icons/x';
-	import { fade } from 'svelte/transition';
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Button, hint } from '@cerulean-works/ui';
 	import CurveFace from '#lib/components/home/CurveFace.svelte';
 	import Tile from '#lib/components/home/Tile.svelte';
 	import { runCurves, type Curve } from '#lib/home/curves.ts';
@@ -10,11 +8,9 @@
 
 	interface Props {
 		pin: Pin;
-		index: number;
-		draw?: boolean;
 	}
 
-	let { pin, index, draw = false }: Props = $props();
+	let { pin }: Props = $props();
 
 	/** Seconds each curve shows before the next, while nobody is looking closely. */
 	const DWELL = 6;
@@ -50,8 +46,6 @@
 	// Idle, it steps to the next curve; hovering holds it, and a dot picks one.
 	let at = $state(0);
 	let held = $state(false);
-	const reduced =
-		typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 	$effect(() => {
 		if (held || curves.length < 2) return;
 		const id = setTimeout(() => (at = (at + 1) % curves.length), DWELL * 1000);
@@ -70,51 +64,39 @@
 	kind="plot"
 	title={pin.label}
 	href="{runHref(pin.org, pin.project, pin.run)}?tab=charts"
-	{index}
 >
 	{#snippet meta()}
 		{#if curves.length > 1}
 			<span class="flex items-center gap-1 px-1">
 				{#each curves as c, i (c.metric)}
-					<button
-						type="button"
+					<Button
+						variant="ghost"
 						class={[
-							'size-1.5 rounded-full transition-colors',
+							'size-1.5 rounded-full border-0 p-0',
 							i === at % curves.length
-								? 'bg-foreground/70'
+								? 'bg-foreground/70 hover:bg-foreground/70'
 								: 'bg-foreground/15 hover:bg-foreground/40'
 						]}
 						aria-label="Show {c.metric}"
 						{@attach hint(c.metric)}
 						onclick={() => (at = i)}
-					></button>
+					/>
 				{/each}
 			</span>
 		{/if}
-		<button
-			type="button"
-			class="-mr-1 grid size-5 place-items-center rounded opacity-0 group-hover/tile:opacity-100 hover:bg-muted focus-visible:opacity-100"
+		<Button
+			variant="quiet"
+			size="icon-xs"
+			icon="x"
+			class="-mr-1 size-5 opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100"
 			aria-label="Unpin"
 			{@attach hint('Unpin')}
 			onclick={() => pins.remove(pin)}
-		>
-			<XIcon class="size-3.5" />
-		</button>
+		/>
 	{/snippet}
 	{#if shown}
-		<!-- Keyed on the metric: the old curve fades out as the next fades and draws in. -->
-		<div class="grid min-h-0 flex-1">
-			{#key shown.metric}
-				<div
-					class="col-start-1 row-start-1 flex min-h-0 flex-col"
-					in:fade={{ duration: reduced ? 0 : 350, delay: reduced ? 0 : 150 }}
-					out:fade={{ duration: reduced ? 0 : 200 }}
-				>
-					<CurveFace metric={shown.metric} curve={shown.curve} draw={draw || at > 0} />
-				</div>
-			{/key}
-		</div>
+		<CurveFace metric={shown.metric} curve={shown.curve} />
 	{:else if missing}
-		<p class="text-[12px] text-muted-foreground">Not logged</p>
+		<p class="text-small text-muted-foreground">Not logged</p>
 	{/if}
 </Tile>

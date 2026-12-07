@@ -1,15 +1,17 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import SearchIcon from '@lucide/svelte/icons/search';
+	import {
+		Avatar,
+		Button,
+		Chip,
+		CopyButton,
+		Icon,
+		Properties,
+		Property,
+		StateMark,
+		hint
+	} from '@cerulean-works/ui';
 	import { tick } from 'svelte';
-	import Avatar from '#lib/components/Avatar.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
-	import CopyButton from '#lib/components/CopyButton.svelte';
-	import Properties from '#lib/components/Properties.svelte';
-	import Property from '#lib/components/Property.svelte';
-	import StateBadge from '#lib/components/StateBadge.svelte';
-	import TagChip from '#lib/components/TagChip.svelte';
 	import { flatten } from '#lib/data/run.ts';
 	import type { RunDetail, RunModels } from '#lib/types.ts';
 	import RunModelsList from './RunModels.svelte';
@@ -51,6 +53,9 @@
 		run.gpu_type !== run.gpu_detected.type || run.gpu_count !== run.gpu_detected.count
 	);
 
+	/** A group that is a folding list, not Property rows: set apart by Properties' own rule. */
+	const GROUP = 'mt-2 border-t border-divider pt-2';
+
 	// Each list's search: an icon on its row that opens a field in the title's place.
 	const queries = $state<Record<string, string | null>>({ Config: null, Summary: null });
 	const match = (rows: [string, unknown][], q: string | null) => {
@@ -80,7 +85,8 @@
 	<CopyButton
 		{text}
 		{label}
-		class="-my-1 size-6 flex-none opacity-0 group-hover/prop:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 [&_svg]:size-3.5"
+		size="icon-xs"
+		class="-my-1 flex-none opacity-0 group-hover/prop:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
 	/>
 {/snippet}
 
@@ -88,29 +94,31 @@
 	{@const q = queries[title]}
 	{@const rows = match(all, q)}
 	{#if all.length}
-		<Properties label={title}>
+		<section class={GROUP} aria-label={title}>
 			<details class="group/list" open>
 				<summary
-					class="-mx-2 flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md px-2 text-[13px] select-none hover:bg-muted/60 [&::-webkit-details-marker]:hidden"
+					class="-mx-2 flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md px-2 text-body select-none hover:bg-muted/60 [&::-webkit-details-marker]:hidden"
 				>
-					<ChevronRightIcon
-						class="size-3.5 flex-none text-muted-foreground transition-transform group-open/list:rotate-90"
+					<Icon
+						name="chevron-right"
+						size="sm"
+						class="text-muted-foreground group-open/list:rotate-90"
 					/>
 					<span class="font-medium">{title}</span>
 					<span class="text-muted-foreground tabular-nums">{all.length}</span>
 					{#if q == null}
-						<button
-							type="button"
-							class="-mr-1 ml-auto grid size-6 place-items-center rounded text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+						<Button
+							variant="quiet"
+							size="icon-xs"
+							icon="search"
+							class="-mr-1 ml-auto"
 							aria-label="Search {title.toLowerCase()} keys"
 							{@attach hint(`Search ${title.toLowerCase()} keys`)}
 							onclick={(e) => {
 								e.preventDefault();
 								void openSearch(title, e.currentTarget.closest('details'));
 							}}
-						>
-							<SearchIcon class="size-3.5" />
-						</button>
+						/>
 					{/if}
 				</summary>
 				<!-- Under the list's name, which stays: what's searched and how many keys it holds. -->
@@ -124,7 +132,7 @@
 							onclose={() => closeSearch(title)}
 						>
 							{#snippet trailing()}
-								<span class="flex-none pr-1.5 text-xs text-muted-foreground tabular-nums"
+								<span class="flex-none pr-1.5 text-small text-muted-foreground tabular-nums"
 									>{rows.length}</span
 								>
 							{/snippet}
@@ -133,13 +141,13 @@
 				{/if}
 				<!-- Keys take what the longest needs, up to two fifths; values the rest. -->
 				<dl
-					class="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 pt-1 pb-1 font-mono text-[12px] leading-6"
+					class="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 pt-1 pb-1 font-mono text-small leading-6"
 				>
 					{#each rows as [key, value] (key)}
 						{@const shown = formatValue(value)}
 						<!-- Copy on hover over the value's end (the full value): the value keeps the room. -->
 						<div
-							class="group/prop col-span-2 -mx-2 grid grid-cols-subgrid rounded px-2 hover:bg-muted"
+							class="group/prop col-span-2 -mx-2 grid grid-cols-subgrid rounded-sm px-2 hover:bg-muted"
 						>
 							<dt class="truncate text-muted-foreground" {@attach hint(key)}>{key}</dt>
 							<dd class="relative flex min-w-0 items-center justify-end">
@@ -157,13 +165,13 @@
 							</dd>
 						</div>
 					{:else}
-						<p class="col-span-2 py-1 font-sans text-[13px] text-muted-foreground">
+						<p class="col-span-2 py-1 font-sans text-body text-muted-foreground">
 							No matching keys
 						</p>
 					{/each}
 				</dl>
 			</details>
-		</Properties>
+		</section>
 	{/if}
 {/snippet}
 
@@ -172,17 +180,13 @@
 	<Property label="State">
 		<span class="flex flex-wrap items-baseline gap-x-2">
 			<span class="flex items-baseline gap-1.5">
-				<StateBadge state={runState} />
+				<StateMark state={runState} />
 				{#if run.exitcode != null && run.exitcode !== 0}
 					<span class="text-muted-foreground">· exit {run.exitcode}</span>
 				{/if}
 			</span>
 			{#if failed && onlogs}
-				<button
-					type="button"
-					class="rounded-sm text-link underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-					onclick={onlogs}>See logs</button
-				>
+				<Button variant="link" class="font-normal" onclick={onlogs}>See logs</Button>
 			{/if}
 		</span>
 	</Property>
@@ -213,11 +217,7 @@
 		{#if owner}
 			<!-- On the name's baseline, as every row: the avatar centres itself beside it. -->
 			<span class="flex min-w-0 items-baseline gap-2">
-				<Avatar
-					name={owner.name}
-					src={owner.avatar_url}
-					class="size-4 flex-none self-center text-[8px]"
-				/>
+				<Avatar name={owner.name} src={owner.avatar_url} size="xs" decorative class="self-center" />
 				<span class="truncate">{owner.name}</span>
 			</span>
 		{:else}
@@ -227,13 +227,13 @@
 	{#if gpu}
 		<Property label="GPUs">
 			{gpu}
-			{#if gpuSetByHand}<span class="text-muted-foreground">&nbsp;· set by hand</span>{/if}
+			{#if gpuSetByHand}<span class="text-muted-foreground">· set by hand</span>{/if}
 		</Property>
 	{/if}
 	{#if run.gpu_hours}
 		<Property label="GPU hours">
 			{hours(run.gpu_hours)}{#if currency && run.cost != null}<span class="text-muted-foreground"
-					>&nbsp;· {money(run.cost, currency)}</span
+					>· {money(run.cost, currency)}</span
 				>{/if}
 		</Property>
 	{/if}
@@ -245,7 +245,7 @@
 		<Property label={run.tags.length === 1 ? 'Tag' : 'Tags'}>
 			<ul class="flex flex-wrap gap-1" aria-label="Tags">
 				{#each run.tags as tag (tag)}
-					<TagChip as="li" {tag} />
+					<li class="flex min-w-0"><Chip label={tag} dot /></li>
 				{/each}
 			</ul>
 		</Property>
@@ -269,15 +269,15 @@
 </Properties>
 
 {#if models?.made.length}
-	<Properties label="Checkpoints">
+	<div class={GROUP}>
 		<RunModelsList title="Checkpoints" versions={models.made} />
-	</Properties>
+	</div>
 {/if}
 <!-- An API from before 025 answers no `scored`. -->
 {#if models?.scored?.length}
-	<Properties label="Models scored">
+	<div class={GROUP}>
 		<RunModelsList title="Models scored" versions={models.scored} />
-	</Properties>
+	</div>
 {/if}
 
 {@render list('Config', config)}

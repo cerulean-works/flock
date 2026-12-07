@@ -1,10 +1,7 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import BoxIcon from '@lucide/svelte/icons/box';
-	import FolderIcon from '@lucide/svelte/icons/folder';
+	import { Button, EmptyState, Icon, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { folderApi, modelCall, modelsHref, pushSnippet } from '#lib/models.ts';
 	import { nameOf, parentOf } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
@@ -12,9 +9,8 @@
 	import type { Selection } from '#lib/selection.svelte.ts';
 	import type { ModelEntry, ModelFolder, ModelMove } from '#lib/types.ts';
 	import { bytes, count, dateTime, relativeTime } from '#lib/utils.ts';
-	import CopyBlock from '../CopyBlock.svelte';
+	import CodeSample from '../CodeSample.svelte';
 	import DataTable, { type Column, ROW_LINK } from '../DataTable.svelte';
-	import EmptyState from '../EmptyState.svelte';
 	import RowMenuItems from '../RowMenuItems.svelte';
 	import DeleteModelDialog from './DeleteModelDialog.svelte';
 	import DeleteModelsDialog from './DeleteModelsDialog.svelte';
@@ -149,22 +145,21 @@
 </script>
 
 {#if !rows.length && path}
-	<EmptyState variant="onboarding" title="This folder is empty">
-		{#snippet lead()}
-			Move a model here, or save one under <code class="font-mono text-[0.9em]">{path}/</code>.
-		{/snippet}
-	</EmptyState>
+	<EmptyState
+		title="This folder is empty"
+		description={`Move a model here, or save one under ${path}/.`}
+	/>
 {:else if !rows.length}
 	<EmptyState
-		variant="onboarding"
 		title={scope.project === null ? 'No models yet' : `No models in ${scope.project} yet`}
+		description="Save a model from Python and it shows up here."
 	>
-		{#snippet lead()}Save a model from Python and it shows up here.{/snippet}
-		<CopyBlock lang="python" code={modelSnippet(scope)} />
+		<!-- Wider than the library's 28rem column, which cuts the longest lines. -->
+		<CodeSample lang="python" code={modelSnippet(scope)} class="lg:-mx-16" />
 		{#snippet actions()}
-			<span class="w-full">
+			<span class="w-full text-body text-balance text-muted-foreground">
 				You can also push a folder with
-				<code class="font-mono text-[0.9em] whitespace-nowrap">{pushSnippet(scope)}</code>.
+				<code class="font-mono whitespace-nowrap">{pushSnippet(scope)}</code>.
 			</span>
 		{/snippet}
 	</EmptyState>
@@ -182,7 +177,7 @@
 		footer={cursor || failed ? footer : undefined}
 	>
 		{#snippet lead(r)}
-			{#if r.kind === 'model'}<BoxIcon />{:else}<FolderIcon />{/if}
+			{#if r.kind === 'model'}<Icon name="box" />{:else}<Icon name="folder" />{/if}
 		{/snippet}
 		{#snippet cell(r, column)}
 			{#if column === 'name'}
@@ -242,7 +237,7 @@
 		<Button variant="outline" onclick={more} pending={loading}>Load more</Button>
 	{/if}
 	{#if failed}
-		<span class="text-[13px] text-destructive" role="alert">{failed}</span>
+		<span class="text-body text-destructive" role="alert">{failed}</span>
 	{/if}
 {/snippet}
 

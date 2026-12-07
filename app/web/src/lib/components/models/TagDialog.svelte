@@ -1,7 +1,6 @@
 <script lang="ts">
+	import { Input, toast } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import { toast } from 'svelte-sonner';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import {
 		ModelError,
 		isCheckpoint,

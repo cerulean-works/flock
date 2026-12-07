@@ -1,12 +1,10 @@
 <script lang="ts">
+	import { FormError, Label, Select } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { MAX_LIFETIMES, ephemeralChoices, fits, lifetimeLabel } from '#lib/s3.ts';
 	import type { OrgInfo } from '#lib/types.ts';
-	import FormError from './FormError.svelte';
 	import SavedTick, { AutoSave } from './SavedTick.svelte';
 
 	let { org }: { org: OrgInfo } = $props();
@@ -30,8 +28,8 @@
 	const save = () => void tick().then(() => saving.save(form, changed));
 </script>
 
-<p class="mt-2 text-muted-foreground">
-	Keys from <code class="font-mono text-[0.9em]">flock s3 credentials</code> and the Python client renew
+<p class="text-muted-foreground">
+	Keys from <code class="font-mono text-small">flock s3 credentials</code> and the Python client renew
 	themselves, so they can be short-lived. Keys made on the account page last up to the maximum, and lowering
 	it also expires older keys that outlive it.
 </p>

@@ -1,10 +1,7 @@
 <script lang="ts">
+	import { Button, FormError, Input, Label } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import AuthShell from '#lib/components/AuthShell.svelte';
-	import FormError from '#lib/components/FormError.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -33,7 +30,7 @@
 		>
 			<!-- Also tells password managers which account the new password belongs to. -->
 			<div class="grid gap-1.5">
-				<Label for="username" class="text-[13px]">Email</Label>
+				<Label for="username" class="text-body">Email</Label>
 				<Input
 					id="username"
 					name="username"
@@ -44,7 +41,7 @@
 				/>
 			</div>
 			<div class="grid gap-1.5">
-				<Label for="password" class="text-[13px]">New password</Label>
+				<Label for="password" class="text-body">New password</Label>
 				<Input
 					id="password"
 					name="password"
@@ -56,7 +53,8 @@
 				/>
 			</div>
 			<FormError error={form?.error ?? null} />
-			<Button type="submit" class="mt-2 h-9 w-full" {pending}>Set password</Button>
+			<Button variant="primary" type="submit" class="mt-2 h-9 w-full" {pending}>Set password</Button
+			>
 		</form>
 	{/if}
 </AuthShell>

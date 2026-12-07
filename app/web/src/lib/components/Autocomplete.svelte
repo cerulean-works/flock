@@ -7,8 +7,7 @@
 </script>
 
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import { Input } from '#lib/components/ui/input/index.js';
+	import { Input, hint } from '@cerulean-works/ui';
 
 	// A text input suggesting values: its list opens on focus with every option, narrows as you
 	// type, and is exactly as wide as the input. Free text is fine; the options only help.
@@ -161,7 +160,7 @@
 			id="{uid}-list"
 			role="listbox"
 			tabindex="-1"
-			class="absolute inset-x-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
+			class="absolute inset-x-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-popover"
 			onpointerdown={(e) => e.preventDefault()}
 		>
 			{#each matches as o, i (o.value)}
@@ -172,18 +171,18 @@
 					role="option"
 					tabindex="-1"
 					aria-selected={i === active}
-					class="flex cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-sm select-none aria-selected:bg-accent aria-selected:text-accent-foreground"
+					class="flex cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-body select-none aria-selected:bg-accent aria-selected:text-accent-foreground"
 					onpointermove={() => (active = i)}
 					onclick={() => pick(o)}
 				>
 					<span
-						class={['min-w-0 flex-1 truncate', mono && 'font-mono text-[12.5px]']}
+						class={['min-w-0 flex-1 truncate', mono && 'font-mono text-small']}
 						{@attach hint(o.value)}
 					>
 						{o.value}
 					</span>
 					{#if o.hint}
-						<span class="shrink-0 text-xs text-muted-foreground">{o.hint}</span>
+						<span class="shrink-0 text-small text-muted-foreground">{o.hint}</span>
 					{/if}
 				</div>
 			{/each}

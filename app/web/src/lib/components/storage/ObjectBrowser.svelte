@@ -1,12 +1,6 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import FileIcon from '@lucide/svelte/icons/file';
-	import FolderIcon from '@lucide/svelte/icons/folder';
-	import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
-	import UploadIcon from '@lucide/svelte/icons/upload';
+	import { Button, CopyButton, Icon, hint, toast } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
-	import { toast } from 'svelte-sonner';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import DataTable, { type Column, ROW_LINK } from '#lib/components/DataTable.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
 	import ListPage from '#lib/components/ListPage.svelte';
@@ -24,7 +18,6 @@
 	} from '#lib/uploads.svelte.ts';
 	import { MODELS_BUCKET, modelsHref } from '#lib/models.ts';
 	import { bytes, count, dateTime, relativeTime } from '#lib/utils.ts';
-	import CopyButton from '../CopyButton.svelte';
 	import RowMenuItems from '../RowMenuItems.svelte';
 	import CreateFolderDialog from './CreateFolderDialog.svelte';
 	import DeleteObjectsDialog from './DeleteObjectsDialog.svelte';
@@ -188,11 +181,12 @@
 			size="bar"
 			bind:ref={folderButton}
 			onclick={() => (creatingFolder = !creatingFolder)}
+			icon="folder-plus"
 		>
-			<FolderPlusIcon /> <span class="max-sm:sr-only">New folder</span>
+			<span class="max-sm:sr-only">New folder</span>
 		</Button>
-		<Button variant="quiet" size="bar" onclick={() => picker?.click()}>
-			<UploadIcon /> <span class="max-sm:sr-only">Upload</span>
+		<Button variant="quiet" size="bar" onclick={() => picker?.click()} icon="upload">
+			<span class="max-sm:sr-only">Upload</span>
 		</Button>
 	{/if}
 	<input
@@ -247,9 +241,8 @@
 	{#if readOnly || queue.uploads.length}
 		<div class="grid gap-3 px-5 pt-4 pb-1">
 			{#if readOnly}
-				<p class="text-[13px] text-muted-foreground">
-					Versions are added with <code class="font-mono text-[0.9em]">flock models push</code> and
-					deleted in
+				<p class="text-body text-muted-foreground">
+					Versions are added with <code class="font-mono">flock models push</code> and deleted in
 					<a class="text-link underline-offset-3 hover:underline" href={modelsHref(org)}>Models</a>.
 				</p>
 			{/if}
@@ -271,7 +264,7 @@
 		footer={failed || rows.length || cursor ? more : undefined}
 	>
 		{#snippet lead(row)}
-			{#if row.kind === 'folder'}<FolderIcon />{:else}<FileIcon />{/if}
+			{#if row.kind === 'folder'}<Icon name="folder" />{:else}<Icon name="file" />{/if}
 		{/snippet}
 		{#snippet cell(row, column)}
 			{#if column === 'name'}
@@ -288,7 +281,7 @@
 					</span>
 					{#if link}
 						<a
-							class="relative z-1 min-w-0 truncate text-[12.5px] text-muted-foreground underline-offset-3 hover:text-link hover:underline"
+							class="relative z-1 min-w-0 truncate text-small text-muted-foreground underline-offset-3 hover:text-link hover:underline"
 							href={link.href}>{link.name} in {link.tab}</a
 						>
 					{/if}
@@ -333,11 +326,11 @@
 
 {#snippet more()}
 	{#if failed}
-		<p class="text-[13px] text-destructive" role="alert">{failed}</p>
+		<p class="text-body text-destructive" role="alert">{failed}</p>
 	{/if}
 	<!-- Counted only while there's more to load. -->
 	{#if rows.length && cursor}
-		<span class="text-[13px] text-muted-foreground tabular-nums">
+		<span class="text-body text-muted-foreground tabular-nums">
 			{count(rows.length, 'entry', 'entries')} so far
 		</span>
 	{/if}

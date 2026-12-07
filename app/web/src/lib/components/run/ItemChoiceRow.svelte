@@ -1,7 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import InfoHint from '#lib/components/InfoHint.svelte';
+	import { Icon, hint } from '@cerulean-works/ui';
 	import type { EvalItem, ItemTokens, TokenHeat } from '#lib/types.ts';
 
 	/**
@@ -73,9 +71,9 @@
 	<td class="px-3 py-1">
 		{#if choice === item.gold}
 			<span
-				class="inline-flex items-center gap-0.5 rounded bg-secondary px-1 text-[11px] text-muted-foreground"
+				class="inline-flex items-center gap-0.5 rounded-sm bg-secondary px-1 text-micro text-muted-foreground"
 			>
-				<CheckIcon class="size-3" aria-hidden="true" />gold
+				<Icon name="check" size="xs" aria-hidden="true" />gold
 			</span>
 		{/if}
 	</td>
@@ -99,20 +97,25 @@
 			</span>
 			<!-- With no tokens for this run, why sits behind an icon at the numbers' end, so the first
 			     choice is as tall as the rest. -->
-			<span class="mt-1 flex items-center gap-1 text-[11px]">
+			<span class="mt-1 flex items-center gap-1 text-micro">
 				<span class={picked ? 'text-foreground' : 'text-muted-foreground'} aria-hidden="true"
 					>{said}</span
 				>
 				{#if choice === 0 && notes[side]}
-					<span class="flex text-muted-foreground">
-						<InfoHint label="Why {sides[side]} has no tokens">{notes[side]}</InfoHint>
+					<span
+						class="flex text-faint"
+						role="img"
+						aria-label={notes[side]}
+						{@attach hint(notes[side])}
+					>
+						<Icon name="info" size="sm" />
 					</span>
 				{/if}
 			</span>
 			{#if own}
 				<!-- The tokens as this run cut the choice; a dot where its tokenizer couldn't name one.
 				     Hover one for its numbers. -->
-				<span class="mt-1 flex flex-wrap gap-px font-mono text-[11px]">
+				<span class="mt-1 flex flex-wrap gap-px font-mono text-micro">
 					{#each own.logprob as logprob, i (i)}
 						{@const [tone, strength] = tint(side, i)}
 						<span

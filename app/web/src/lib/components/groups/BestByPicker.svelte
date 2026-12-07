@@ -1,9 +1,6 @@
 <script lang="ts">
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import TrophyIcon from '@lucide/svelte/icons/trophy';
+	import { DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { bestLabel, bestWords, isInternalKey, metricLabel, type BestOrder } from '#lib/groups.ts';
 
 	/** **Best by**: a summary column and lowest or highest (D217), shown as a trophy and the column. */
@@ -49,30 +46,26 @@
 </script>
 
 <DropdownMenu.Root onOpenChange={() => (query = '')}>
-	<DropdownMenu.Trigger {disabled}>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant={quiet ? 'quiet' : 'outline'}
-				size={quiet ? 'bar' : 'default'}
-				class={['gap-1.5 font-normal', !quiet && 'pr-2 text-muted-foreground']}
-				title={`Best by ${bestWords(key, order)}${title ? ` (${title})` : ''}`}
-			>
-				<TrophyIcon />
-				<span class="sr-only">Best by</span>
-				<span class="max-w-48 truncate font-medium text-foreground"
-					>{key ? bestLabel(key, order) : (placeholder ?? bestLabel(key, order))}</span
-				>
-				<ChevronDownIcon class="text-muted-foreground" />
-			</Button>
-		{/snippet}
+	<DropdownMenu.Trigger
+		{disabled}
+		variant={quiet ? 'quiet' : 'outline'}
+		size={quiet ? 'bar' : 'md'}
+		icon="trophy"
+		class={['gap-1.5 font-normal', !quiet && 'pr-2 text-muted-foreground']}
+		{@attach hint(`Best by ${bestWords(key, order)}${title ? ` (${title})` : ''}`)}
+	>
+		<span class="sr-only">Best by</span>
+		<span class="max-w-48 truncate font-medium text-foreground"
+			>{key ? bestLabel(key, order) : (placeholder ?? bestLabel(key, order))}</span
+		>
+		<Icon name="chevron-down" size="sm" class="text-muted-foreground" />
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content {align} class="w-64">
 		<DropdownMenu.Group>
-			<DropdownMenu.Label>Best is the</DropdownMenu.Label>
+			<DropdownMenu.GroupHeading>Best is the</DropdownMenu.GroupHeading>
 			<DropdownMenu.RadioGroup
 				value={order ?? ''}
-				onValueChange={(v) => key && onchange(key, v as BestOrder)}
+				onValueChange={(v: string) => key && onchange(key, v as BestOrder)}
 			>
 				<DropdownMenu.RadioItem value="asc" disabled={!key}>Lowest</DropdownMenu.RadioItem>
 				<DropdownMenu.RadioItem value="desc" disabled={!key}>Highest</DropdownMenu.RadioItem>
@@ -80,7 +73,7 @@
 		</DropdownMenu.Group>
 		<DropdownMenu.Separator />
 		<DropdownMenu.Group>
-			<DropdownMenu.Label>Summary column</DropdownMenu.Label>
+			<DropdownMenu.GroupHeading>Summary column</DropdownMenu.GroupHeading>
 			<!-- Typing here filters the columns; keys go to the input, not the menu's typeahead. -->
 			<MenuSearch
 				class="-mx-1 mb-1 border-t"
@@ -94,14 +87,14 @@
 			<div class="max-h-64 overflow-y-auto">
 				<DropdownMenu.RadioGroup
 					value={key ?? ''}
-					onValueChange={(v) => onchange(v, order ?? 'asc')}
+					onValueChange={(v: string) => onchange(v, order ?? 'asc')}
 				>
 					{#each matches.slice(0, SHOWN) as k (k)}
-						<DropdownMenu.RadioItem value={k} class="font-mono text-[12.5px]" closeOnSelect>
-							<span class="truncate">{metricLabel(k)}</span>
+						<DropdownMenu.RadioItem value={k} class="font-mono text-small" closeOnSelect>
+							{metricLabel(k)}
 						</DropdownMenu.RadioItem>
 					{:else}
-						<p class="px-1.5 py-1 text-xs text-muted-foreground">No matching columns</p>
+						<p class="px-1.5 py-1 text-small text-muted-foreground">No matching columns</p>
 					{/each}
 				</DropdownMenu.RadioGroup>
 			</div>

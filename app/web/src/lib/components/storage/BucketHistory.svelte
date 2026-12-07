@@ -1,5 +1,5 @@
 <script lang="ts">
-	import * as Sheet from '#lib/components/ui/sheet/index.js';
+	import { Sheet } from '@cerulean-works/ui';
 	import { eventVia } from '#lib/s3.ts';
 	import { bucketApi } from '#lib/storage.ts';
 	import type { BucketDetail } from '#lib/types.ts';
@@ -41,17 +41,17 @@
 <Sheet.Root bind:open>
 	<Sheet.Content side="right" class="gap-0 p-0 sm:max-w-md">
 		<Sheet.Header class="border-b border-divider px-5 py-4">
-			<Sheet.Title class="font-mono text-[15px] font-normal">{bucket}</Sheet.Title>
+			<Sheet.Title class="font-mono text-large font-normal">{bucket}</Sheet.Title>
 			<Sheet.Description>Who created and deleted the bucket, and how.</Sheet.Description>
 		</Sheet.Header>
-		<div class="overflow-y-auto px-5 py-4 text-[13px]">
+		<div class="overflow-y-auto px-5 py-4 text-body">
 			{#if error}
 				<p class="text-destructive">{error}</p>
 			{:else if !detail}
 				<Skeleton shape="lines" />
 			{:else}
 				<p class="text-muted-foreground">
-					On the S3 server: <span class="font-mono text-[12.5px]">{detail.upstream_name}</span>
+					On the S3 server: <span class="font-mono text-small">{detail.upstream_name}</span>
 				</p>
 				<ol class="mt-3 grid gap-2">
 					{#each detail.events as event, i (i)}

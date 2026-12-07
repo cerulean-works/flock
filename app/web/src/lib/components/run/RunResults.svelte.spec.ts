@@ -104,23 +104,24 @@ describe('the Results tab', () => {
 		noText();
 		render(RunResults, { run: run('r1'), results: { ...RESULTS, schema_version: 11 } });
 		// 0.1786 of 571 docs right is 102.
-		await expect.element(screen.getByRole('radio', { name: /Wrong/ })).toHaveTextContent('469');
-		await expect.element(screen.getByRole('radio', { name: /Right/ })).toHaveTextContent('102');
-		await expect.element(screen.getByRole('radio', { name: /All/ })).toHaveTextContent('571');
+		await expect.element(screen.getByRole('tab', { name: /Wrong/ })).toHaveTextContent('469');
+		await expect.element(screen.getByRole('tab', { name: /Right/ })).toHaveTextContent('102');
+		await expect.element(screen.getByRole('tab', { name: /All/ })).toHaveTextContent('571');
 		await expect.element(screen.getByRole('alert')).toHaveTextContent(/schema 10/);
 	});
 
 	it('says how to read the items of a run scored before predictions held text', async () => {
 		render(RunResults, { run: run('r1'), results: RESULTS });
 		await expect.element(screen.getByText(/hold no text \(results schema 9\)/)).toBeVisible();
-		expect(screen.getByRole('radio').all()).toHaveLength(0);
+		expect(screen.getByRole('tab').all()).toHaveLength(0);
 	});
 
 	it('says which schemas it reads instead of guessing at another', async () => {
 		noText();
 		render(RunResults, { run: run('r1'), results: { ...RESULTS, schema_version: 13 } });
+		await expect.element(screen.getByText(/has schema 13/)).toBeVisible();
 		await expect
-			.element(screen.getByText(/has schema 13; the dashboard reads schemas\s+8, 9, 10, 11, 12\./))
+			.element(screen.getByText(/The dashboard reads schemas 8, 9, 10, 11, 12\./))
 			.toBeVisible();
 	});
 });
@@ -168,7 +169,7 @@ describe('the compare page', () => {
 		// The items start on the first task with docs only A got right.
 		await expect.element(screen.getByRole('alert')).toHaveTextContent(/schema 10/);
 		await expect.element(screen.getByText('Mercury_1 Mercury_2')).toBeVisible();
-		await screen.getByRole('radio', { name: /Only B right/ }).click();
+		await screen.getByRole('tab', { name: /Only B right/ }).click();
 		await expect.element(screen.getByText('Mercury_3')).toBeVisible();
 		// The link follows the list, beside the pair (028 D200).
 		expect(page.url.search).toBe('?with=acme%2Fevals%2Fr2&task=arc_easy&keep=only_b');
@@ -304,7 +305,7 @@ describe('the compare page', () => {
 			.toBeVisible();
 		await expect.element(screen.getByRole('heading', { name: 'Items of olmo' })).toBeVisible();
 		// One run's keeps, counted as on its own page; the items ask for r1 alone.
-		await expect.element(screen.getByRole('radio', { name: /Wrong/ })).toHaveTextContent('469');
+		await expect.element(screen.getByRole('tab', { name: /Wrong/ })).toHaveTextContent('469');
 		const asked = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
 		expect(asked.length).toBeGreaterThan(0);
 		expect(asked.every((url) => url.startsWith('/api/projects/acme/evals/runs/r1/'))).toBe(true);

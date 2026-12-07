@@ -1,13 +1,9 @@
 <script lang="ts">
+	import { FormError, Input, Label, Select, Switch } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { AssistantTier, OrgInfo } from '#lib/types.ts';
-	import FormError from '../FormError.svelte';
 	import SavedTick, { AutoSave } from '../SavedTick.svelte';
 
 	/**
@@ -44,7 +40,7 @@
 	a group’s columns. It sends requests, column names, values and run names to OpenAI.
 </p>
 {#if org.assistant_available === false}
-	<p class="mt-2 text-[14px] text-muted-foreground" role="status">
+	<p class="mt-2 text-body text-muted-foreground" role="status">
 		This server has no OpenAI API key (<code>FLOCK_OPENAI_API_KEY</code>), so the assistant stays
 		off until one is set.
 	</p>
@@ -60,7 +56,7 @@
 	<input type="hidden" name="tier" value={tier} />
 	<div class="flex items-center gap-3">
 		<Switch id="assistant-enabled" bind:checked={on} disabled={noKey} onCheckedChange={save} />
-		<label for="assistant-enabled" class="text-[14px]">Turn on the assistant</label>
+		<label for="assistant-enabled" class="text-body">Turn on the assistant</label>
 	</div>
 	<div class="flex flex-wrap items-end gap-2">
 		<div class="grid gap-2">
@@ -68,7 +64,7 @@
 			<Input
 				id="assistant-model"
 				name="model"
-				class="w-60 font-mono text-[13px]"
+				class="w-60 font-mono text-body"
 				placeholder={org.assistant_default_model ?? 'gpt-6.2-sol'}
 				autocomplete="off"
 				spellcheck={false}
@@ -87,7 +83,7 @@
 						<Select.Item value={t.value} label={t.label}>
 							<span class="grid">
 								<span>{t.label}</span>
-								<span class="text-xs text-muted-foreground">{t.hint}</span>
+								<span class="text-small text-muted-foreground">{t.hint}</span>
 							</span>
 						</Select.Item>
 					{/each}
@@ -96,7 +92,7 @@
 		</div>
 		<div class="flex h-9 items-center"><SavedTick {saving} pending={mutation.pending} /></div>
 	</div>
-	<p class="-mt-2 text-xs text-muted-foreground">
+	<p class="-mt-2 text-small text-muted-foreground">
 		Leave the model empty to use the server’s default, {org.assistant_default_model ??
 			'gpt-6.2-sol'}. Fast and Ultrafast cost more per token, and Ultrafast runs on fewer models.
 	</p>

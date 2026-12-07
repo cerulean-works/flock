@@ -1,11 +1,6 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import { Button, Icon, Popover, hint } from '@cerulean-works/ui';
 	import { page } from '$app/state';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import type { Budget } from '#lib/types.ts';
 	import { count, gpus, hours, money, monthName, shiftMonth } from '#lib/utils.ts';
 	import { orgHref, projectHref, runHref, withParam } from '#lib/workspace/url.ts';
@@ -47,34 +42,25 @@
 <!-- The month's budget as one line in the header; the breakdown opens beside it on request.
      The line turns amber from 80% used and red when over, so a warning needs no click. -->
 <Popover.Root bind:open>
-	<Popover.Trigger>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant={open ? 'quiet-on' : 'quiet'}
-				size="bar"
-				class={[
-					'tabular-nums',
-					className,
-					over ? 'text-destructive' : near && 'text-state-preempting'
-				]}
-				{@attach hint(`Budget, ${monthName(budget.month)}`)}
-			>
-				{#if set}
-					{fmt(Math.abs(budget.remaining!))}
-					{over ? 'over' : 'left'}
-				{:else}
-					{fmt(budget.spent)} spent
-				{/if}
-				{#if !current}<span class="text-muted-foreground">· {monthName(budget.month)}</span>{/if}
-				<ChevronDownIcon class={['transition-transform', open && 'rotate-180']} />
-			</Button>
-		{/snippet}
+	<Popover.Trigger
+		variant={open ? 'quiet-on' : 'quiet'}
+		size="bar"
+		class={['tabular-nums', className, over ? 'text-destructive' : near && 'text-state-preempting']}
+		{@attach hint(`Budget, ${monthName(budget.month)}`)}
+	>
+		{#if set}
+			{fmt(Math.abs(budget.remaining!))}
+			{over ? 'over' : 'left'}
+		{:else}
+			{fmt(budget.spent)} spent
+		{/if}
+		{#if !current}<span class="text-muted-foreground">· {monthName(budget.month)}</span>{/if}
+		<Icon name="chevron-down" size="sm" class={open ? 'rotate-180' : undefined} />
 	</Popover.Trigger>
 	<Popover.Content
 		align="end"
 		collisionPadding={16}
-		class="grid w-[min(20rem,calc(100vw-2rem))] grid-cols-1 gap-5 p-4 text-[13px]"
+		class="grid w-[min(20rem,calc(100vw-2rem))] grid-cols-1 gap-5 p-4 text-body"
 		aria-labelledby="budget-title"
 	>
 		<div class="-mt-1 -mr-1 flex h-7 items-center gap-1">
@@ -89,9 +75,8 @@
 				data-sveltekit-noscroll
 				aria-label="Previous month"
 				{@attach hint('Previous month')}
-			>
-				<ChevronLeftIcon />
-			</Button>
+				icon="chevron-left"
+			/>
 			<span class="w-26 text-center text-muted-foreground tabular-nums"
 				>{monthName(budget.month)}</span
 			>
@@ -104,20 +89,14 @@
 				aria-label="Next month"
 				{@attach hint('Next month')}
 				aria-disabled={current}
-			>
-				<ChevronRightIcon />
-			</Button>
+				icon="chevron-right"
+			/>
 		</div>
 
 		<div class="grid gap-2">
 			{#if set}
 				<p class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-					<span
-						class={[
-							'text-[24px] leading-none tracking-[-0.02em] tabular-nums',
-							over && 'text-destructive'
-						]}
-					>
+					<span class={['text-title leading-none tabular-nums', over && 'text-destructive']}>
 						{fmt(Math.abs(budget.remaining!))}
 					</span>
 					<span class="whitespace-nowrap text-muted-foreground">
@@ -142,7 +121,7 @@
 				</p>
 			{:else}
 				<p class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-					<span class="text-[24px] leading-none tracking-[-0.02em] tabular-nums">
+					<span class="text-title leading-none tabular-nums">
 						{fmt(budget.spent)}
 					</span>
 					<span class="text-muted-foreground">spent</span>
@@ -168,8 +147,7 @@
 		</div>
 
 		<div>
-			<h3 class="text-xs font-medium text-muted-foreground">By project</h3>
-			<ul class="mt-1">
+			<ul aria-label="By project">
 				{#each budget.projects.slice(0, TOP_PROJECTS) as p (p.project)}
 					<li
 						class="py-1.5"
@@ -207,7 +185,7 @@
 				{/each}
 			</ul>
 			{#if budget.projects.length > TOP_PROJECTS}
-				<p class="mt-1 text-xs text-faint">
+				<p class="mt-1 text-small text-faint">
 					And {count(budget.projects.length - TOP_PROJECTS, 'more project')}
 				</p>
 			{/if}
@@ -215,8 +193,7 @@
 
 		{#if budget.top_runs.length}
 			<div>
-				<h3 class="text-xs font-medium text-muted-foreground">Top runs</h3>
-				<ol class="mt-1">
+				<ol aria-label="Top runs">
 					{#each budget.top_runs.slice(0, TOP_RUNS) as run (`${run.project}/${run.id}`)}
 						{@const hardware = gpus(run.gpu_type, run.gpu_count)}
 						<li class="flex items-baseline gap-2 py-1.5">

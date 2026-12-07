@@ -1,11 +1,9 @@
 <script lang="ts">
+	import { Button, Chip, Properties, Property } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
 	import { refHref } from '#lib/datasets.ts';
 	import type { DatasetInfo } from '#lib/types.ts';
 	import { bytes, dateTime } from '#lib/utils.ts';
-	import Properties from '../Properties.svelte';
-	import Property from '../Property.svelte';
-	import TagChip from '../TagChip.svelte';
 
 	interface Props {
 		scope: Scope;
@@ -54,7 +52,7 @@
 		<Property label={tags.length === 1 ? 'Tag' : 'Tags'}>
 			<ul class="flex flex-wrap gap-1" aria-label="Tags">
 				{#each tags as tag (tag)}
-					<TagChip as="li" {tag} />
+					<li class="flex min-w-0"><Chip label={tag} dot /></li>
 				{/each}
 			</ul>
 		</Property>
@@ -66,7 +64,7 @@
 		{#if origin.kind === 'fork'}
 			<Property label="Forked from">
 				<a
-					class={['font-mono text-[12px] break-all', LINK]}
+					class={['font-mono text-small break-all', LINK]}
 					href={refHref(scope.org, origin.source.path, origin.source.version)}
 					>{origin.source.path}</a
 				>
@@ -85,25 +83,27 @@
 					{#each origin.sources as s (s.path)}
 						<li>
 							<a
-								class={['font-mono text-[12px] break-all', LINK]}
+								class={['font-mono text-small break-all', LINK]}
 								href={refHref(scope.org, s.path, s.version)}>{s.path}</a
 							>
-							<p class="text-xs text-muted-foreground tabular-nums">{sourceFacts(s)}</p>
+							<p class="text-small text-muted-foreground tabular-nums">{sourceFacts(s)}</p>
 						</li>
 					{/each}
 				</ul>
 			</Property>
 		{/if}
 		{#if origin.independent}
-			<p class="py-1.5 text-[13px] text-muted-foreground">It has its own copy of the rows now.</p>
+			<p class="py-1.5 text-body text-muted-foreground">It has its own copy of the rows now.</p>
 		{/if}
 		{#if (onblendagain && origin.kind === 'blend') || (onindependent && !origin.independent)}
-			<div class="flex flex-wrap gap-x-3 gap-y-1 py-1.5 text-[13px]">
+			<div class="flex flex-wrap gap-x-3 gap-y-1 py-1.5 text-body">
 				{#if onblendagain && origin.kind === 'blend'}
-					<button type="button" class={LINK} onclick={onblendagain}>Blend again…</button>
+					<Button variant="link" class="font-normal" onclick={onblendagain}>Blend again…</Button>
 				{/if}
 				{#if onindependent && !origin.independent}
-					<button type="button" class={LINK} onclick={onindependent}>Make independent…</button>
+					<Button variant="link" class="font-normal" onclick={onindependent}>
+						Make independent…
+					</Button>
 				{/if}
 			</div>
 		{/if}
@@ -117,8 +117,7 @@
 			<ul class="grid gap-1" aria-label="Datasets reading this one">
 				{#each d.paths as p (p)}
 					<li>
-						<a class={['font-mono text-[12px] break-all', LINK]} href={refHref(scope.org, p)}>{p}</a
-						>
+						<a class={['font-mono text-small break-all', LINK]} href={refHref(scope.org, p)}>{p}</a>
 					</li>
 				{/each}
 				{#if d.trashed}
@@ -129,7 +128,7 @@
 				{/if}
 			</ul>
 		</Property>
-		<p class="py-1.5 text-xs text-muted-foreground">
+		<p class="py-1.5 text-small text-muted-foreground">
 			It can’t be renamed, moved or deleted while they read it.
 		</p>
 	</Properties>

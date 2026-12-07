@@ -365,7 +365,7 @@ describe('DatasetView', () => {
 
 		// The page moved on (the URL is the page's), and a hidden column isn't asked for.
 		await screen.getByRole('button', { name: 'Columns' }).click();
-		await screen.getByRole('checkbox').nth(1).click();
+		await screen.getByRole('option', { name: 'meta' }).click();
 		await vi.waitFor(() =>
 			expect(calls.at(-1)!.url).toBe(
 				'/api/datasets/acme/rows?path=eval%2Fmmlu&version=3&offset=50&limit=50&columns=id'
@@ -516,7 +516,7 @@ describe('DatasetView', () => {
 		).toBe('/datasets/acme/eval/mmlu?version=4&tab=versions');
 		// A tag's × takes no room until the tag is hovered.
 		await screen.getByText('v1.0', { exact: true }).hover();
-		await expect.element(screen.getByRole('button', { name: 'Remove the tag v1.0' })).toBeVisible();
+		await expect.element(screen.getByRole('button', { name: 'Remove v1.0' })).toBeVisible();
 		const current = document.querySelector('[role="row"][aria-current="true"]');
 		expect(current?.textContent).toContain('v1.0');
 		// The commit message reads as text; other properties keep their keys.
@@ -566,9 +566,11 @@ describe('DatasetView', () => {
 describe('a dataset’s visibility', () => {
 	/** The dataset page, public or not, seen with `access`. */
 	const view = (access: 'admin' | 'member' | 'public', pub: boolean) => {
-		serve({
+		const calls = serve({
 			'/api/datasets/acme/readme': () => ({ text: '', truncated: false }),
-			'/api/datasets/acme/versions': () => versions
+			'/api/datasets/acme/versions': () => versions,
+			// The confirmation posts the page's action by hand.
+			'?/visibility': () => ({ type: 'success', status: 200, data: {} })
 		});
 		resetApp('http://flock.test/datasets/acme/eval/mmlu');
 		render(DatasetView, {
@@ -581,6 +583,7 @@ describe('a dataset’s visibility', () => {
 			access,
 			now: 1_790_000_100
 		});
+		return calls;
 	};
 	const sent = () => app.sent.map((s) => ({ action: s.action, ...Object.fromEntries(s.form) }));
 	const badge = () => screen.getByText('Public', { exact: true });
@@ -601,7 +604,8 @@ describe('a dataset’s visibility', () => {
 	});
 
 	it('lets admins make it public, once they confirm', async () => {
-		view('admin', false);
+		const calls = view('admin', false);
+		const posts = () => calls.filter((c) => c.url === '?/visibility');
 		await more().click();
 		await screen.getByRole('menuitem', { name: 'Make public…' }).click();
 		const confirm = screen.getByRole('alertdialog');
@@ -612,10 +616,12 @@ describe('a dataset’s visibility', () => {
 				)
 			)
 			.toBeVisible();
-		expect(app.sent).toEqual([]);
+		expect(posts()).toEqual([]);
 		await confirm.getByRole('button', { name: 'Make public' }).click();
 		await vi.waitFor(() =>
-			expect(sent()).toEqual([{ action: '/datasets/acme/eval/mmlu?/visibility', public: 'true' }])
+			expect(posts().map((c) => Object.fromEntries(c.init!.body as FormData))).toEqual([
+				{ public: 'true' }
+			])
 		);
 	});
 

@@ -1,6 +1,5 @@
 <script lang="ts">
-	import TrophyIcon from '@lucide/svelte/icons/trophy';
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Icon, hint } from '@cerulean-works/ui';
 	import type { BestOrder } from '#lib/groups.ts';
 
 	/**
@@ -27,5 +26,5 @@
 	aria-label={text}
 	{@attach hint(text)}
 >
-	<TrophyIcon class="size-3" />
+	<Icon name="trophy" size="xs" />
 </span>

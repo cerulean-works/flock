@@ -1,12 +1,11 @@
 <script lang="ts">
 	import './layout.css';
+	import { HintLayer, Toaster } from '@cerulean-works/ui';
 	import { onMount } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import touchIcon from '#lib/assets/apple-touch-icon.png';
 	import favicon from '#lib/assets/favicon.png';
-	import HintLayer from '#lib/components/HintLayer.svelte';
 	import NavigationProgress from '#lib/components/NavigationProgress.svelte';
-	import { Toaster } from '#lib/components/ui/sonner/index.js';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();

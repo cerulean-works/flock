@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { hint } from '@cerulean-works/ui';
 	import { cellCut, cellText, shortFloat } from '#lib/datasets.ts';
 	import { prettyJson } from '#lib/storage.ts';
 	import type { Cell } from '#lib/types.ts';
@@ -41,11 +41,7 @@
 {:else if cell.k === 'time'}
 	<span class="tabular-nums">{cell.v}</span>
 {:else if cell.k === 'image'}
-	<button
-		class="block rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-		{@attach hint(cellText(cell))}
-		onclick={onopen}
-	>
+	<button class="block rounded-sm" {@attach hint(cellText(cell))} onclick={onopen}>
 		<img
 			src="data:{cell.mime};base64,{cell.data}"
 			alt={cellText(cell)}
@@ -59,19 +55,19 @@
 		{cell.size === null ? 'blob' : `blob, ${bytes(cell.size)}`}
 	</span>
 {:else if cell.k === 'vec'}
-	<span class="font-mono text-[12px] break-words">
+	<span class="font-mono text-small break-words">
 		<span class="text-muted-foreground">{cell.dtype}[{cell.len}]</span>
 		{cell.head.map(formatHead).join(', ')}{cell.head.length < cell.len ? ', …' : ''}
 	</span>
 {:else if full}
 	<!-- Long cells scroll in place, so a 1 MiB one doesn't stretch the table. -->
 	<div class="max-h-[60vh] overflow-y-auto">
-		<span class={['break-words whitespace-pre-wrap', cell.k === 'json' && 'font-mono text-[12px]']}
+		<span class={['break-words whitespace-pre-wrap', cell.k === 'json' && 'font-mono text-small']}
 			>{cell.k === 'json' ? (prettyJson(cell.v) ?? cell.v) : cell.v}{#if cellCut(cell)}…{/if}</span
 		>
 	</div>
 	{#if cellCut(cell)}
-		<p class="mt-1 text-[12px] text-muted-foreground">
+		<p class="mt-1 text-small text-muted-foreground">
 			{(cell.len ?? 0).toLocaleString('en-US')} characters
 		</p>
 	{/if}
@@ -81,12 +77,12 @@
 		class={[
 			'line-clamp-4',
 			wrap ? 'whitespace-pre-wrap' : 'whitespace-pre',
-			cell.k === 'json' && 'font-mono text-[12px]'
+			cell.k === 'json' && 'font-mono text-small'
 		]}
 		>{cell.v}{#if cellCut(cell)}…{/if}</span
 	>
 	{#if cellCut(cell)}
-		<span class="text-[12px] whitespace-nowrap text-muted-foreground">
+		<span class="text-small whitespace-nowrap text-muted-foreground">
 			{(cell.len ?? 0).toLocaleString('en-US')} characters
 		</span>
 	{/if}

@@ -1,12 +1,6 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import FolderIcon from '@lucide/svelte/icons/folder';
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Button, Icon, Popover, hint } from '@cerulean-works/ui';
 	import { tick, type Snippet } from 'svelte';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import type { ProjectInfo, RunChoice } from '#lib/types.ts';
 	import { relativeTime } from '#lib/utils.ts';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -200,27 +194,25 @@
 </script>
 
 <Popover.Root bind:open>
-	<Popover.Trigger>
-		{#snippet child({ props })}
-			{#if trigger}
+	{#if trigger}
+		<Popover.Trigger>
+			{#snippet child({ props })}
 				{@render trigger(props)}
-			{:else}
-				<!-- A quiet control in the view bar: the side's letter, the run, a caret. -->
-				<button
-					{...props}
-					type="button"
-					{@attach hint(`Change run ${side}  ${side}`)}
-					class="group/field flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-[13px] text-subtle transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-[state=open]:bg-muted data-[state=open]:text-foreground"
-				>
-					<span class="flex-none text-muted-foreground">{side}</span>
-					<span class="min-w-0 truncate">{@render children?.()}</span>
-					<ChevronDownIcon
-						class="size-3.5 flex-none text-muted-foreground transition-transform group-data-[state=open]/field:rotate-180"
-					/>
-				</button>
-			{/if}
-		{/snippet}
-	</Popover.Trigger>
+			{/snippet}
+		</Popover.Trigger>
+	{:else}
+		<!-- A quiet control in the view bar: the side's letter, the run, a caret. -->
+		<Popover.Trigger
+			variant="quiet"
+			size="bar"
+			class="max-w-full min-w-0 shrink justify-start"
+			{@attach hint(`Change run ${side}  ${side}`)}
+		>
+			<span class="flex-none text-muted-foreground">{side}</span>
+			<span class="min-w-0 truncate">{@render children?.()}</span>
+			<Icon name="chevron-down" size="sm" class="group-aria-expanded/button:rotate-180" />
+		</Popover.Trigger>
+	{/if}
 	<Popover.Content
 		align="start"
 		collisionPadding={16}
@@ -251,9 +243,11 @@
 		>
 			{#snippet before()}
 				{#if mode === 'runs'}
-					<button
-						type="button"
-						class="inline-flex max-w-40 flex-none items-center gap-1 rounded bg-secondary px-1.5 py-0.5 text-xs hover:bg-accent"
+					<Button
+						variant="secondary"
+						size="xs"
+						icon="folder"
+						class="max-w-40 min-w-0 font-normal [&_svg]:text-muted-foreground"
 						{@attach hint(
 							scope.project
 								? `Runs of ${scope.entity}/${scope.project}: click, or Backspace, to change project`
@@ -261,28 +255,27 @@
 						)}
 						onclick={toProjects}
 					>
-						<FolderIcon class="size-3 flex-none text-muted-foreground" />
 						<span class="truncate">{scope.project || 'All projects'}</span>
-						{#if scope.project}<XIcon class="size-3 flex-none text-muted-foreground" />{/if}
-					</button>
+						{#if scope.project}<Icon name="x" size="xs" />{/if}
+					</Button>
 				{:else}
-					<button
-						type="button"
-						class="flex-none rounded p-0.5 text-muted-foreground hover:bg-accent"
+					<Button
+						variant="quiet"
+						size="icon-xs"
+						icon="arrow-left"
 						aria-label="Back to the runs"
+						{@attach hint('Back to the runs')}
 						onclick={() => {
 							mode = 'runs';
 							refocus();
 						}}
-					>
-						<ArrowLeftIcon class="size-3.5" />
-					</button>
+					/>
 				{/if}
 			{/snippet}
 		</MenuSearch>
-		<div id="{id}-list" role="listbox" class="max-h-72 overflow-y-auto p-1 text-[13px]">
+		<div id="{id}-list" role="listbox" class="max-h-72 overflow-y-auto p-1 text-body">
 			{#if failed}
-				<p class="px-2 py-2 text-xs text-destructive" role="alert">{failed}</p>
+				<p class="px-2 py-2 text-small text-destructive" role="alert">{failed}</p>
 			{:else if mode === 'runs'}
 				{#if runs === null}
 					<Skeleton shape="lines" class="px-2" />
@@ -302,25 +295,26 @@
 						onmousemove={() => (active = i)}
 						onclick={() => pick(r)}
 					>
-						<CheckIcon class={['size-3.5 flex-none', !current && 'invisible']} />
+						<Icon name="check" size="sm" class={!current && 'invisible'} />
 						<!-- Three columns: the name takes the room, the model and the age one width each, so
 						     every row's model starts at one x. -->
 						<!-- Another project's run carries its project, faint, after the name. -->
 						<span class="flex min-w-0 flex-1 items-baseline gap-1.5">
 							<span class="min-w-0 truncate">{r.display_name ?? r.id}</span>
-							{#if away}<span class="flex-none truncate text-xs text-faint">{r.project}</span>{/if}
+							{#if away}<span class="flex-none truncate text-small text-faint">{r.project}</span
+								>{/if}
 						</span>
 						<span
 							class="w-32 flex-none truncate text-muted-foreground max-sm:hidden"
 							{@attach hint(r.model ?? undefined)}>{shortModel(r.model)}</span
 						>
-						<span class="w-14 flex-none text-right text-xs text-faint"
+						<span class="w-14 flex-none text-right text-small text-faint"
 							>{relativeTime(r.created_at, now)}</span
 						>
 					</div>
 				{:else}
 					{#if runs}
-						<p class="px-2 py-2 text-xs text-muted-foreground">
+						<p class="px-2 py-2 text-small text-muted-foreground">
 							No runs {query.trim() ? 'match' : scope.project ? 'in this project' : 'yet'}.
 						</p>
 					{/if}
@@ -340,13 +334,13 @@
 						onmousemove={() => (active = i)}
 						onclick={() => toRuns(p)}
 					>
-						<FolderIcon class="size-3.5 flex-none text-muted-foreground" />
+						<Icon name="folder" size="sm" class="flex-none text-muted-foreground" />
 						<span class="min-w-0 flex-1 truncate">{p.name}</span>
-						{#if p.name === scope.project}<CheckIcon class="size-3.5 flex-none" />{/if}
+						{#if p.name === scope.project}<Icon name="check" size="sm" class="flex-none" />{/if}
 					</div>
 				{:else}
 					{#if projects}
-						<p class="px-2 py-2 text-xs text-muted-foreground">
+						<p class="px-2 py-2 text-small text-muted-foreground">
 							{query.trim() ? 'No projects match.' : 'No projects have runs.'}
 						</p>
 					{/if}

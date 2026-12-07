@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Button, hint } from '@cerulean-works/ui';
 	interface Props {
 		/** Run color; omitted for the "all runs" toggle. */
 		color?: string;
@@ -14,10 +14,11 @@
 </script>
 
 <!-- A run's color doubles as its visibility toggle: filled when plotted, a ring when hidden. -->
-<button
-	class="eye -mx-1 grid size-[22px] flex-none place-items-center rounded-full hover:bg-muted"
-	class:on={shown}
-	style:--run={color ?? 'var(--foreground)'}
+<Button
+	variant="ghost"
+	size="icon-xs"
+	class="-mx-1 size-[22px] flex-none rounded-full"
+	style="--run: {color ?? 'var(--foreground)'}"
 	{onclick}
 	aria-label={label}
 	{@attach hint(label)}
@@ -30,4 +31,4 @@
 			partial && 'bg-[linear-gradient(90deg,var(--run)_50%,transparent_50%)]'
 		]}
 	></span>
-</button>
+</Button>

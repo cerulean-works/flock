@@ -43,11 +43,10 @@ const tab = (name: string) => page.getByRole('tab', { name, exact: true });
 beforeEach(() => resetApp('http://flock.test/account'));
 
 describe('the keys tabs', () => {
-	it('shows the wandb keys first, with what they are for', async () => {
+	it('shows the wandb keys first', async () => {
 		render(KeysSection, props);
 		await expect.element(tab('wandb')).toHaveAttribute('aria-selected', 'true');
 		await expect.element(tab('S3')).toHaveAttribute('aria-selected', 'false');
-		await expect.element(page.getByText(/^Use these keys with the wandb SDK/)).toBeVisible();
 		await expect.element(page.getByText('cluster')).toBeVisible();
 		await expect.element(page.getByText('laptop')).toBeVisible();
 		await expect.element(page.getByRole('button', { name: 'Delete key laptop' })).toBeVisible();

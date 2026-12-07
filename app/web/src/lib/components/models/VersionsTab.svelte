@@ -1,20 +1,13 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
+	import { Button, Chip, DropdownMenu, hint } from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
-	import EyeIcon from '@lucide/svelte/icons/eye';
 	import FootprintsIcon from '@lucide/svelte/icons/footprints';
-	import StarIcon from '@lucide/svelte/icons/star';
-	import TagIcon from '@lucide/svelte/icons/tag';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import type { ResolvedPathname } from '$app/types';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { DialogSubject } from '#lib/data/dialog-subject.svelte.ts';
 	import { modelApi, modelCall, runPathHref, sortTags } from '#lib/models.ts';
 	import type { ModelInfo, ModelVersion, ModelVersionsPage } from '#lib/types.ts';
 	import { bytes, dateTime, relativeTime } from '#lib/utils.ts';
 	import DataTable, { ROW_LINK, type Column } from '../DataTable.svelte';
-	import TagChip from '../TagChip.svelte';
 	import DeleteVersionDialog from './DeleteVersionDialog.svelte';
 	import MakePrimaryDialog from './MakePrimaryDialog.svelte';
 	import RemoveTagDialog from './RemoveTagDialog.svelte';
@@ -95,13 +88,15 @@
 				href={versionHref(String(v.number))}
 				aria-label="View version {v.number}">v{v.number}</a
 			>
-			{#if v.primary}<span class="ml-1.5 text-[12px] text-muted-foreground">Primary</span>{/if}
+			{#if v.primary}<span class="ml-1.5 text-small text-muted-foreground">Primary</span>{/if}
 		</span>
 	{:else if id === 'tags'}
 		{#if v.tags.length}
 			<ul class="relative z-1 flex flex-wrap gap-1" aria-label="Tags of version {v.number}">
 				{#each sortTags(v.tags) as tag (tag)}
-					<TagChip as="li" {tag} onremove={() => removing.show({ tag, version: v.number })} />
+					<li class="flex min-w-0">
+						<Chip label={tag} dot onremove={() => removing.show({ tag, version: v.number })} />
+					</li>
 				{/each}
 			</ul>
 		{/if}
@@ -119,7 +114,8 @@
 			{/if}
 			{#if v.step !== null}
 				<span class="inline-flex items-center gap-1 tabular-nums">
-					<FootprintsIcon class="size-3.5 text-faint" aria-hidden="true" />
+					<!-- Not in the library's icon set. -->
+					<FootprintsIcon size={14} strokeWidth={1.75} class="text-faint" aria-hidden="true" />
 					step {v.step.toLocaleString('en-US')}
 				</span>
 			{/if}
@@ -134,35 +130,31 @@
 {/snippet}
 
 {#snippet menu(v: ModelVersion)}
-	<DropdownMenu.Item>
-		{#snippet child({ props })}
-			<a {...props} href={versionHref(String(v.number))}>
-				<EyeIcon /> View
-			</a>
-		{/snippet}
-	</DropdownMenu.Item>
+	<DropdownMenu.Item href={versionHref(String(v.number))} icon="eye">View</DropdownMenu.Item>
 	<DropdownMenu.Item
 		disabled={v.primary}
 		onSelect={() => promoting.show({ number: v.number, current: info.primary })}
+		icon="star"
 	>
-		<StarIcon /> Make primary
+		Make primary
 	</DropdownMenu.Item>
 	<DropdownMenu.Item
 		onSelect={() => {
 			tagAnchor = openMenuTrigger();
 			tagging.show(v.number);
 		}}
+		icon="tag"
 	>
-		<TagIcon /> Add tag…
+		Add tag…
 	</DropdownMenu.Item>
 	<DropdownMenu.Separator />
-	<DropdownMenu.Item variant="destructive" onSelect={() => deleting.show(v)}>
-		<Trash2Icon /> Delete…
+	<DropdownMenu.Item variant="destructive" onSelect={() => deleting.show(v)} icon="trash">
+		Delete…
 	</DropdownMenu.Item>
 {/snippet}
 
 {#snippet more()}
-	{#if failed}<p class="text-[13px] text-destructive" role="alert">{failed}</p>{/if}
+	{#if failed}<p class="text-body text-destructive" role="alert">{failed}</p>{/if}
 	{#if cursor !== null}
 		<Button variant="quiet" size="bar" onclick={() => load(true)} pending={loading}
 			>Load more</Button
@@ -171,11 +163,11 @@
 {/snippet}
 
 {#if failed && !loaded}
-	<p class="px-5 pt-5 text-[13px] text-destructive" role="alert">{failed}</p>
+	<p class="px-5 pt-5 text-body text-destructive" role="alert">{failed}</p>
 {:else if !loaded}
 	<div class="px-5 pt-5"><Skeleton /></div>
 {:else if !versions.length}
-	<p class="px-5 pt-5 text-[13px] text-muted-foreground">No versions yet.</p>
+	<p class="px-5 pt-5 text-body text-muted-foreground">No versions yet.</p>
 {:else}
 	<!-- The list tables' look (Gate 2): 36px rows to the edges, the row opens its version. -->
 	<DataTable

@@ -1,15 +1,11 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
+	import { Button, Dialog, FormError, Label, toast } from '@cerulean-works/ui';
 	import { nameOf, parentOf } from '#lib/datasets.ts';
 	import { modelApi, modelCall, modelNameError } from '#lib/models.ts';
 	import { type Scope, scopeLabel } from '#lib/scope.ts';
 	import type { ModelMove } from '#lib/types.ts';
 	import { count } from '#lib/utils.ts';
 	import FolderPicker from '../FolderPicker.svelte';
-	import FormError from '../FormError.svelte';
 	import ItemFailures from '../ItemFailures.svelte';
 	import LeavingProject from '../LeavingProject.svelte';
 	import ScopePicker from '../ScopePicker.svelte';
@@ -149,12 +145,12 @@
 			<FormError {error} />
 			<Dialog.Footer>
 				{#if failures.length}
-					<Button type="button" onclick={() => (open = false)}>Close</Button>
+					<Button variant="primary" type="button" onclick={() => (open = false)}>Close</Button>
 				{:else}
 					<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
 						Cancel
 					</Button>
-					<Button type="submit" {pending}>Move</Button>
+					<Button variant="primary" type="submit" {pending}>Move</Button>
 				{/if}
 			</Dialog.Footer>
 		</form>

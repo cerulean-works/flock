@@ -1,6 +1,5 @@
 <script lang="ts">
-	import PickerField from '#lib/components/PickerField.svelte';
-	import PickerList from '#lib/components/PickerList.svelte';
+	import { Button, Icon, Picker } from '@cerulean-works/ui';
 	import { scopeLabel } from '#lib/scope.ts';
 
 	/** Where a move goes (D166): "Workspace", the org's own, or one of its projects. */
@@ -15,52 +14,30 @@
 
 	let { value = $bindable(), projects, id, disabled = false }: Props = $props();
 
-	let open = $state(false);
-	let query = $state('');
-	let active = $state(0);
+	/** The workspace's row: the picker's values are strings, and no project has this name. */
+	const WORKSPACE = '\0';
 
-	// The workspace, then the projects, narrowed by the search.
-	const choices = $derived.by(() => {
-		const all: (string | null)[] = [null, ...projects];
-		// The scope shown is always offered, even if the list doesn't have it.
-		if (value !== null && !projects.includes(value)) all.splice(1, 0, value);
-		const q = query.trim().toLowerCase();
-		const shown: (string | null)[] = [];
-		for (const c of all) {
-			if (scopeLabel(c).toLowerCase().includes(q)) shown.push(c);
-		}
-		return shown;
-	});
-
-	function onOpenChange(next: boolean) {
-		if (!next) return;
-		query = '';
-		active = Math.max(0, choices.indexOf(value));
-	}
-
-	function onpick(choice: string | null) {
-		value = choice;
-		open = false;
-	}
+	// The workspace, then the projects. The scope shown is always offered, even if the list
+	// doesn't have it.
+	const items = $derived(
+		[null, ...(value !== null && !projects.includes(value) ? [value] : []), ...projects].map(
+			(scope) => ({ value: scope ?? WORKSPACE, label: scopeLabel(scope) })
+		)
+	);
 </script>
 
-<PickerField bind:open {onOpenChange} {id} {disabled}>
-	<span class="min-w-0 flex-1 truncate">{scopeLabel(value)}</span>
-	{#snippet list()}
-		<PickerList
-			options={choices}
-			key={(c) => c ?? ''}
-			current={(c) => c === value}
-			noun="projects"
-			label="Search projects"
-			placeholder="Search projects…"
-			bind:query
-			bind:active
-			{onpick}
-		>
-			{#snippet row(c: string | null)}
-				<span class="min-w-0 flex-1 truncate">{scopeLabel(c)}</span>
-			{/snippet}
-		</PickerList>
+<Picker
+	bind:value={() => value ?? WORKSPACE, (next) => (value = next === WORKSPACE ? null : next)}
+	{items}
+	label="Search projects"
+	placeholder="Search projects…"
+	empty="No projects match."
+	class="w-80"
+>
+	{#snippet trigger({ props })}
+		<Button {...props} {id} {disabled} class="w-full justify-between font-normal">
+			<span class="min-w-0 flex-1 truncate text-left">{scopeLabel(value)}</span>
+			<Icon name="chevron-down" size="sm" class="text-muted-foreground" />
+		</Button>
 	{/snippet}
-</PickerField>
+</Picker>

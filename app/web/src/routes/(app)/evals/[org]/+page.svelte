@@ -1,24 +1,12 @@
 <script lang="ts">
-	import { hint } from '#lib/hint.svelte.ts';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import GitCompareArrowsIcon from '@lucide/svelte/icons/git-compare-arrows';
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import TrophyIcon from '@lucide/svelte/icons/trophy';
-	import XIcon from '@lucide/svelte/icons/x';
+	import { Button, Checkbox, Chip, DropdownMenu, EmptyState, hint } from '@cerulean-works/ui';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
-	import Page from '#lib/components/Page.svelte';
-	import EmptyState from '#lib/components/EmptyState.svelte';
 	import SuiteTable, { type SuiteRow } from '#lib/components/SuiteTable.svelte';
 	import EvalsHeader from '#lib/components/evals/EvalsHeader.svelte';
 	import HeadlineMenu from '#lib/components/evals/HeadlineMenu.svelte';
 	import RunPicker from '#lib/components/run/RunPicker.svelte';
 	import { ROW_MENU_TRIGGER } from '#lib/components/RowMenu.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { shownSuites, sortSuiteRows, type SuiteSort } from '#lib/eval-table.ts';
 	import {
 		evalsCompareHref,
@@ -156,27 +144,29 @@
 {#snippet items(row: Row)}
 	{@const entries = menuEntries(row)}
 	{#if entries.length > 1}
-		<DropdownMenu.Label class="text-xs font-normal text-muted-foreground">
-			{entries.length} selected
-		</DropdownMenu.Label>
+		<!-- A heading needs its group: outside one the menu doesn't render. -->
+		<DropdownMenu.Group>
+			<DropdownMenu.GroupHeading class="text-small font-normal text-muted-foreground">
+				{entries.length} selected
+			</DropdownMenu.GroupHeading>
+		</DropdownMenu.Group>
 	{/if}
 	{#if entries.length === 2}
-		<DropdownMenu.Item onSelect={() => compare(entries[0], entries[1])}>
-			<GitCompareArrowsIcon /> Compare
+		<DropdownMenu.Item onSelect={() => compare(entries[0], entries[1])} icon="git-compare-arrows">
+			Compare
 		</DropdownMenu.Item>
 	{:else if entries.length === 1}
-		<DropdownMenu.Item onSelect={() => compare(row.entry, null)}>
-			<GitCompareArrowsIcon /> Compare with…
+		<DropdownMenu.Item onSelect={() => compare(row.entry, null)} icon="git-compare-arrows">
+			Compare with…
 		</DropdownMenu.Item>
 		{#if leader && keyOf(leader) !== keyOf(row.entry)}
-			<DropdownMenu.Item onSelect={() => compare(row.entry, leader)}>
-				<TrophyIcon /> Compare with leader
+			<DropdownMenu.Item onSelect={() => compare(row.entry, leader)} icon="trophy">
+				Compare with leader
 			</DropdownMenu.Item>
 		{/if}
 	{/if}
 	<DropdownMenu.Separator />
-	<DropdownMenu.Item variant="destructive" onSelect={() => void remove(entries)}>
-		<XIcon />
+	<DropdownMenu.Item variant="destructive" onSelect={() => void remove(entries)} icon="x">
 		{entries.length > 1 ? `Remove ${entries.length} from leaderboard` : 'Remove from leaderboard'}
 	</DropdownMenu.Item>
 {/snippet}
@@ -195,18 +185,19 @@
 		{/if}
 		<!-- A model's older runs open under it (E27): a chevron only where there are some. -->
 		{#if !row.sub && row.model.older.length}
-			<button
-				type="button"
-				class="-mx-1 grid size-5 flex-none place-items-center rounded text-muted-foreground hover:bg-muted"
+			{@const older = `${expanded.has(row.key) ? 'Hide' : 'Show'} ${row.model.older.length} older run${
+				row.model.older.length === 1 ? '' : 's'
+			}`}
+			<Button
+				variant="quiet"
+				size="icon-xs"
+				icon="chevron-right"
+				class="-mx-1 size-5 aria-expanded:[&_svg]:rotate-90"
 				aria-expanded={expanded.has(row.key)}
-				aria-label="{expanded.has(row.key) ? 'Hide' : 'Show'} {row.model.older.length} older run{row
-					.model.older.length === 1
-					? ''
-					: 's'}"
+				aria-label={older}
+				{@attach hint(older)}
 				onclick={() => (expanded.has(row.key) ? expanded.delete(row.key) : expanded.add(row.key))}
-			>
-				<ChevronRightIcon class={['size-3.5', expanded.has(row.key) && 'rotate-90']} />
-			</button>
+			/>
 		{/if}
 		<a
 			class="min-w-0 truncate underline-offset-3 hover:text-link hover:underline"
@@ -219,24 +210,28 @@
 		{#if label}
 			<!-- The name wins the room: the label gives way first, and leaves phones to the hint. -->
 			<span
-				class="min-w-0 shrink-[999] truncate text-xs text-muted-foreground max-sm:hidden"
+				class="min-w-0 shrink-[999] truncate text-small text-muted-foreground max-sm:hidden"
 				{@attach hint(label.hint)}>{label.text}</span
 			>
 		{/if}
 		{#if row.other}
-			<Badge
-				variant="secondary"
-				class="bg-state-preempting/10 text-state-preempting"
+			<span
+				class="inline-flex flex-none"
 				{@attach hint(`Scored with another ${e.differs.join(', ')} than most runs: not ranked`)}
-				>Other settings</Badge
 			>
+				<Chip label="Other settings" dot="var(--state-preempting)" />
+			</span>
 		{/if}
 		{#if !row.sub}
 			<span class="ml-auto flex-none">
 				<DropdownMenu.Root>
-					<DropdownMenu.Trigger class={ROW_MENU_TRIGGER} aria-label="Actions for {modelName(e)}">
-						<EllipsisIcon class="size-4" />
-					</DropdownMenu.Trigger>
+					<DropdownMenu.Trigger
+						variant="quiet"
+						size="icon-sm"
+						class={ROW_MENU_TRIGGER}
+						aria-label="Actions for {modelName(e)}"
+						icon="ellipsis"
+					/>
 					<DropdownMenu.Content align="end" class="w-56">
 						{@render items(row)}
 					</DropdownMenu.Content>
@@ -246,7 +241,7 @@
 	</span>
 {/snippet}
 
-{#snippet addRuns(label: string, variant: 'quiet' | 'default')}
+{#snippet addRuns(label: string, variant: 'quiet' | 'primary')}
 	<!-- The org's runs, from every project; a tick pins, another unpins (E20). -->
 	<RunPicker
 		side="+"
@@ -260,20 +255,20 @@
 			void pins.set(org, [{ project, run, name: run }], !pinnedKeys.has(`${project}/${run}`))}
 	>
 		{#snippet trigger(props)}
-			<Button {...props} {variant} size="bar"><PlusIcon /> {label}</Button>
+			<Button {...props} {variant} size="bar" icon="plus">{label}</Button>
 		{/snippet}
 	</RunPicker>
 {/snippet}
 
 {#snippet empty()}
-	<EmptyState variant="onboarding" title="No runs pinned">
+	<EmptyState title="No runs pinned">
 		{#snippet actions()}
-			{@render addRuns('Add runs…', 'default')}
+			{@render addRuns('Add runs…', 'primary')}
 		{/snippet}
 	</EmptyState>
 {/snippet}
 
-<Page width="full">
+<div class="flex min-h-0 flex-1 flex-col">
 	<EvalsHeader {org} tab="leaderboard">
 		{#snippet controls()}
 			{#if board.other_settings.length}
@@ -308,7 +303,7 @@
 			{empty}
 		/>
 	</main>
-</Page>
+</div>
 
 {#if menuAt}
 	<DropdownMenu.Root bind:open={menuOpen}>

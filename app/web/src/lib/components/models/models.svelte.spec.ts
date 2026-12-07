@@ -600,6 +600,13 @@ describe('ModelView', () => {
 });
 
 describe('the tag dialogs', () => {
+	/** On a phone the form is a sheet that slides up: a click before it lands misses the button. */
+	async function addTag() {
+		const button = screen.getByRole('button', { name: 'Add tag' });
+		await expect.element(button).toBeInViewport();
+		await button.click();
+	}
+
 	it('tags a version, offering to move a tag that is elsewhere', async () => {
 		const calls = serve({
 			[`${API}/olmo2-1b/-/tags/release`]: (init) =>
@@ -616,7 +623,7 @@ describe('the tag dialogs', () => {
 			ontagged
 		});
 		await screen.getByLabelText('Name').fill('release');
-		await screen.getByRole('button', { name: 'Add tag' }).click();
+		await addTag();
 		await expect
 			.element(screen.getByText('release is on version 13. Move it to version 14?'))
 			.toBeVisible();
@@ -643,7 +650,7 @@ describe('the tag dialogs', () => {
 			ontagged: vi.fn()
 		});
 		await screen.getByLabelText('Name').fill('checkpoint-900');
-		await screen.getByRole('button', { name: 'Add tag' }).click();
+		await addTag();
 		await expect
 			.element(screen.getByRole('alert'))
 			.toHaveTextContent('checkpoint-900 is on version 13. Checkpoint tags don’t move.');
@@ -660,12 +667,12 @@ describe('the tag dialogs', () => {
 			ontagged: vi.fn()
 		});
 		await screen.getByLabelText('Name').fill('primary');
-		await screen.getByRole('button', { name: 'Add tag' }).click();
+		await addTag();
 		await expect
 			.element(screen.getByRole('alert'))
 			.toHaveTextContent('That name is for the primary version, so it can’t be a tag');
 		await screen.getByLabelText('Name').fill('12');
-		await screen.getByRole('button', { name: 'Add tag' }).click();
+		await addTag();
 		await expect.element(screen.getByRole('alert')).toHaveTextContent(/numbers alone are versions/);
 		expect(calls).toEqual([]);
 	});
@@ -974,7 +981,7 @@ describe('RunModels', () => {
 			title: 'Checkpoints',
 			versions: [version(13, { step: 900, tags: ['release', 'checkpoint-900'], primary: true })]
 		});
-		await expect.element(screen.getByRole('heading', { name: /Checkpoints/ })).toBeVisible();
+		await expect.element(screen.getByRole('region', { name: 'Checkpoints' })).toBeVisible();
 		const link = screen.getByRole('link', { name: 'olmo2-1b@13' });
 		expect(link.element().getAttribute('href')).toBe('/models/acme/olmo2-1b?version=13');
 		await expect.element(screen.getByText('Primary', { exact: true })).toBeVisible();

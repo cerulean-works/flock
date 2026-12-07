@@ -1,4 +1,5 @@
 <script lang="ts" module>
+	import { DropdownMenu, listKeys } from '@cerulean-works/ui';
 	/** A column of a `DataTable`. */
 	export interface Column {
 		id: string;
@@ -35,8 +36,6 @@
 	import type { Snippet } from 'svelte';
 	import RowCheckbox from '#lib/components/RowCheckbox.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { listKeys } from '#lib/keys.svelte.ts';
 	import type { Selection } from '#lib/selection.svelte.ts';
 
 	interface Props {
@@ -195,7 +194,7 @@
 <svelte:window onkeydown={(e) => selection?.onkeydown(e)} />
 
 <div
-	class="group/table grid grid-cols-(--cols-base) gap-x-5 text-[13px] sm:grid-cols-(--cols-sm) md:grid-cols-(--cols-md) lg:grid-cols-(--cols-lg) xl:grid-cols-(--cols-xl) 2xl:grid-cols-(--cols-2xl)"
+	class="group/table grid grid-cols-(--cols-base) gap-x-5 text-body sm:grid-cols-(--cols-sm) md:grid-cols-(--cols-md) lg:grid-cols-(--cols-lg) xl:grid-cols-(--cols-xl) 2xl:grid-cols-(--cols-2xl)"
 	role="table"
 	aria-label={label}
 	style:--cols-base={tracks.base}
@@ -208,7 +207,7 @@
 	<div
 		class={[
 			ROW,
-			'sticky top-0 z-2 h-9 border-b border-divider bg-background text-xs font-medium text-muted-foreground'
+			'sticky top-0 z-2 h-9 border-b border-divider bg-background text-small font-medium text-muted-foreground'
 		]}
 		role="row"
 	>
@@ -228,6 +227,8 @@
 			</span>
 		{/each}
 	</div>
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions (the rows' own controls act;
+	     these only read a shift-click or a right-click on one) -->
 	<div
 		class="col-span-full grid grid-cols-subgrid"
 		role="rowgroup"

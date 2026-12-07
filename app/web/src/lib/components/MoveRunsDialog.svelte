@@ -1,16 +1,11 @@
 <script lang="ts">
+	import { Button, Dialog, FormError, Input, Label, Select } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import type { ResolvedPathname } from '$app/types';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
-	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { Mutation, refusal } from '#lib/data/mutation.svelte.ts';
 	import { LIVE_STATES, type ProjectInfo } from '#lib/types.ts';
 	import { formText, projectNameError } from '#lib/utils.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
-	import FormError from './FormError.svelte';
 
 	interface Props {
 		/** Where to go once the runs are moved to project `to`, rather than reload this page. */
@@ -122,7 +117,7 @@
 						{#each projects ?? [] as p (p.name)}
 							<Select.Item value={p.name} label={p.name}>
 								{p.name}
-								<span class="ml-auto text-xs text-muted-foreground tabular-nums">
+								<span class="ml-auto text-small text-muted-foreground tabular-nums">
 									{runs(p.run_count)}
 								</span>
 							</Select.Item>
@@ -145,26 +140,23 @@
 				</div>
 			{/if}
 			{#if publishes}
-				<p class="bg-card px-3 py-2.5 text-[13px]" role="status">
+				<p class="bg-card px-3 py-2.5 text-body" role="status">
 					{target} is public. The runs you move will be public.
 				</p>
 			{/if}
 			{#if live}
-				<p class="text-[13px] text-muted-foreground">
+				<p class="text-body text-muted-foreground">
 					{live === ids.length && ids.length === 1
 						? 'This run is still running.'
 						: `${runs(live)} of these ${live === 1 ? 'is' : 'are'} still running.`}
 					Runs can move once they finish.
 				</p>
 			{/if}
-			<FormError error={mutation.error ?? listError} ids={mutation.ids} label={nameOf} />
+			<FormError error={refusal(mutation.error ?? listError, mutation.ids, nameOf)} />
 			<Dialog.Footer>
-				<Dialog.Close>
-					{#snippet child({ props })}
-						<Button {...props} variant="outline">Cancel</Button>
-					{/snippet}
-				</Dialog.Close>
+				<Dialog.Close>Cancel</Dialog.Close>
 				<Button
+					variant="primary"
 					type="submit"
 					disabled={!to || live > 0 || mutation.pending}
 					pending={mutation.pending}

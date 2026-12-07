@@ -1,6 +1,6 @@
 <script lang="ts">
+	import { hint } from '@cerulean-works/ui';
 	import { SCROLL_FADE, scrollFade } from '#lib/scroll-fade.ts';
-	import { hint } from '#lib/hint.svelte.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
@@ -198,13 +198,13 @@
 <!-- The list tables' look (Gate 2): 12px muted labels, rows and rules to the page's edges. -->
 <div class="grid gap-3">
 	{#if !shown.length}
-		<p class="px-5 pt-5 text-[13px] text-muted-foreground">Pick a column to show.</p>
+		<p class="px-5 pt-5 text-body text-muted-foreground">Pick a column to show.</p>
 	{:else if failed}
-		<p class="px-5 pt-5 text-[13px] text-destructive" role="alert">{failed}</p>
+		<p class="px-5 pt-5 text-body text-destructive" role="alert">{failed}</p>
 	{:else if !rows}
 		<div class="px-5 pt-5"><Skeleton count={10} /></div>
 	{:else if !rows.rows.length}
-		<p class="px-5 pt-5 text-[13px] text-muted-foreground">
+		<p class="px-5 pt-5 text-body text-muted-foreground">
 			{rows.total ? 'No rows on this page.' : 'This version has no rows.'}
 		</p>
 	{:else}
@@ -216,9 +216,9 @@
 		>
 			<!-- Short columns are pinned to their content (w-px), so the width left over goes to
 			     the columns that wrap, or to a filler when none do. -->
-			<table class="w-full border-collapse text-[13px]" bind:this={table}>
+			<table class="w-full border-collapse text-body" bind:this={table}>
 				<thead>
-					<tr class="h-9 border-b border-divider text-left text-xs text-muted-foreground">
+					<tr class="h-9 border-b border-divider text-left text-small text-muted-foreground">
 						<th class="w-px py-2 pr-2 pl-5 font-medium">#</th>
 						{#each rows.columns as column, j (column.name)}
 							{@const cap = capOf(j)}
@@ -235,7 +235,7 @@
 								<div class="truncate" {@attach hint(`${column.name} ${column.type}`)}>
 									<span>{column.name}</span>
 									<span
-										class="ml-1 inline-block truncate align-bottom font-mono text-[11px] font-normal text-faint"
+										class="ml-1 inline-block truncate align-bottom font-mono text-micro font-normal text-faint"
 										style:max-width="{TYPE_MAX}px">{column.type}</span
 									>
 								</div>
@@ -258,7 +258,7 @@
 							<!-- The number's button fills its cell: a target to aim at, and the keyboard's. -->
 							<td class="p-0 text-muted-foreground tabular-nums">
 								<button
-									class="block w-full py-1.5 pr-2 pl-5 text-left outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+									class="block w-full py-1.5 pr-2 pl-5 text-left hover:text-foreground"
 									aria-expanded={open}
 									aria-label="{open ? 'Close' : 'Open'} row {n}"
 									onclick={() => toggle(n, row)}
@@ -291,7 +291,7 @@
 										}}
 									/>
 									{#if got instanceof Error}
-										<p class="mt-1 text-[12px] text-destructive">{got.message}</p>
+										<p class="mt-1 text-small text-destructive">{got.message}</p>
 									{/if}
 								</td>
 							{/each}

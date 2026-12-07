@@ -1,23 +1,16 @@
 <script lang="ts">
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import PencilIcon from '@lucide/svelte/icons/pencil';
+	import { Button, DropdownMenu, EmptyState, StateMark, hint, toast } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
-	import { toast } from 'svelte-sonner';
 	import { goto, invalidate, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
 	import { bestRows, chartStyle } from '#lib/chart/grouping.ts';
 	import { runValues } from '#lib/data/run-values.svelte.ts';
-	import EmptyState from '#lib/components/EmptyState.svelte';
 	import { evalTable } from '#lib/eval-table.ts';
 	import { evalRuns } from '#lib/evals-view.svelte.ts';
-	import LiveStatus from '#lib/components/LiveStatus.svelte';
 	import RunView from '#lib/components/RunView.svelte';
 	import type { DisplaySetting } from '#lib/components/ViewSettings.svelte';
 	import DeleteGroupDialog from '#lib/components/groups/DeleteGroupDialog.svelte';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { clearRunPages } from '#lib/data/cache.ts';
 	import type { ProjectEvent } from '#lib/data/live.ts';
 	import {
@@ -358,69 +351,65 @@
 >
 	{#snippet leading()}
 		<!-- A 12px swatch: an icon's weight, not a block beside the title. -->
-		<span class="size-3 rounded-[3px]" style:background={group.color} title={about}></span>
+		<span class="size-3 rounded-[3px]" style:background={group.color} {@attach hint(about)}></span>
 	{/snippet}
 	{#snippet badges()}
 		{#if !readonly}
 			<DropdownMenu.Root>
-				<DropdownMenu.Trigger>
-					{#snippet child({ props })}
-						<Button
-							{...props}
-							variant="ghost"
-							size="icon-sm"
-							class="relative text-muted-foreground"
-							aria-label={group.new_count > 0
-								? `Group actions, ${count(group.new_count, 'new match', 'new matches')}`
-								: 'Group actions'}
-							title="Group actions"
-						>
-							<EllipsisIcon />
-							{#if group.new_count > 0}
-								<span
-									class="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-state-preempting"
-									aria-hidden="true"
-								></span>
-							{/if}
-						</Button>
-					{/snippet}
+				<DropdownMenu.Trigger
+					variant="ghost"
+					size="icon-sm"
+					icon="ellipsis"
+					class="relative text-muted-foreground"
+					aria-label={group.new_count > 0
+						? `Group actions, ${count(group.new_count, 'new match', 'new matches')}`
+						: 'Group actions'}
+					{@attach hint('Group actions')}
+				>
+					{#if group.new_count > 0}
+						<span
+							class="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-state-preempting"
+							aria-hidden="true"
+						></span>
+					{/if}
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="start" class="w-72">
-					<DropdownMenu.Label class="font-normal text-muted-foreground">{about}</DropdownMenu.Label>
+					<!-- A heading needs its group: outside one the menu doesn't render. -->
+					<DropdownMenu.Group>
+						<DropdownMenu.GroupHeading class="font-normal text-muted-foreground"
+							>{about}</DropdownMenu.GroupHeading
+						>
+					</DropdownMenu.Group>
 					<DropdownMenu.Separator />
-					<DropdownMenu.Item>
-						{#snippet child({ props })}
-							<a {...props} href={editHref()}><PencilIcon /> Edit group</a>
-						{/snippet}
-					</DropdownMenu.Item>
+					<DropdownMenu.Item href={editHref()} icon="pencil">Edit group</DropdownMenu.Item>
 					{#if group.new_count > 0}
-						<DropdownMenu.Item>
-							{#snippet child({ props })}
-								<a {...props} href={editHref(true)}>
-									<span class="mx-[3px] size-[7px] rounded-full bg-state-preempting"></span>
-									Review {count(group.new_count, 'new match', 'new matches')}
-								</a>
-							{/snippet}
+						<DropdownMenu.Item href={editHref(true)}>
+							<span class="mx-[3px] size-[7px] rounded-full bg-state-preempting"></span>
+							Review {count(group.new_count, 'new match', 'new matches')}
 						</DropdownMenu.Item>
 					{/if}
 					<DropdownMenu.Separator />
-					<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)}>
-						<Trash2Icon /> Delete group…
+					<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
+						Delete group…
 					</DropdownMenu.Item>
 				</DropdownMenu.Content>
 			</DropdownMenu.Root>
 		{/if}
 	{/snippet}
 	{#snippet actions()}
-		<LiveStatus />
+		<!-- The live stream says nothing while it's connected: only a lost connection is news. -->
+		{#if ws.connection === 'offline'}
+			<span class="connection flex" role="status">
+				<StateMark state="preempting" label="Reconnecting…" class="text-muted-foreground" />
+			</span>
+		{/if}
 	{/snippet}
 	{#snippet empty()}
 		<EmptyState
-			variant="onboarding"
 			class="empty absolute inset-0 z-4 overflow-y-auto bg-background"
 			title="No runs in this group"
+			description="Its runs were deleted or moved away, or none were added yet."
 		>
-			{#snippet lead()}Its runs were deleted or moved away, or none were added yet.{/snippet}
 			{#snippet actions()}
 				{#if !readonly}
 					<Button variant="outline" href={editHref()}>Edit group</Button>

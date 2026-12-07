@@ -1,7 +1,5 @@
 <script lang="ts">
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
+	import { Button, Input } from '@cerulean-works/ui';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { bucketNameError } from '#lib/s3.ts';
 	import AnchoredForm from '../AnchoredForm.svelte';
@@ -27,8 +25,9 @@
 	size="bar"
 	bind:ref={button}
 	onclick={() => (open = !open)}
+	icon="plus"
 >
-	<PlusIcon /> Create bucket
+	Create bucket
 </Button>
 <AnchoredForm
 	bind:open
@@ -55,7 +54,7 @@
 		autocomplete="off"
 		spellcheck="false"
 		maxlength={nameLimit}
-		class="font-mono text-base placeholder:font-sans sm:text-[13px]"
+		class="font-mono text-large placeholder:font-sans sm:text-body"
 	/>
 	{#snippet note()}
 		Lowercase letters, digits, hyphens and dots, up to {nameLimit} characters. Names can’t be changed

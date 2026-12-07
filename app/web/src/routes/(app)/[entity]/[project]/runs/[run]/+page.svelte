@@ -1,10 +1,5 @@
 <script lang="ts">
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import FolderInputIcon from '@lucide/svelte/icons/folder-input';
-	import GitCompareArrowsIcon from '@lucide/svelte/icons/git-compare-arrows';
-	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import TagIcon from '@lucide/svelte/icons/tag';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import { Button, DropdownMenu, EmptyState, StateMark, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { goto, invalidateAll, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
@@ -12,7 +7,6 @@
 	import DetailPage from '#lib/components/DetailPage.svelte';
 	import DeleteRunsDialog from '#lib/components/DeleteRunsDialog.svelte';
 	import EditRunDialog from '#lib/components/EditRunDialog.svelte';
-	import EmptyState from '#lib/components/EmptyState.svelte';
 	import FullscreenPanel from '#lib/components/FullscreenPanel.svelte';
 	import PanelEditor from '#lib/components/PanelEditor.svelte';
 	import MoveRunsDialog from '#lib/components/MoveRunsDialog.svelte';
@@ -21,15 +15,13 @@
 	import RunLogs from '#lib/components/run/RunLogs.svelte';
 	import RunOverview from '#lib/components/run/RunOverview.svelte';
 	import RunResults from '#lib/components/run/RunResults.svelte';
-	import StateBadge from '#lib/components/StateBadge.svelte';
 	import TagsEditor from '#lib/components/TagsEditor.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { projectUrl } from '#lib/data/cache.ts';
 	import { releasePageReads } from '#lib/data/page-reads.ts';
 	import { LiveConnection, type ProjectEvent } from '#lib/data/live.ts';
 	import { runWorkspace } from '#lib/data/run.ts';
-	import { keyboard } from '#lib/keys.svelte.ts';
+	import { pagePalette } from '#lib/palette/context.svelte.ts';
+	import { compareSource } from '#lib/palette/runs.svelte.ts';
 	import { compareHref, itemsViewOf, withItemsView } from '#lib/evals.ts';
 	import { leaderboardAction } from '#lib/workspace/run-actions.ts';
 	import { duration } from '#lib/utils.ts';
@@ -123,12 +115,10 @@
 	}
 
 	// The palette's Compare lists this project's runs first.
-	$effect(() => {
-		keyboard.compare = { entity: data.run.entity, project: data.run.project };
-		return () => {
-			keyboard.compare = null;
-		};
-	});
+	const palette = pagePalette();
+	$effect(() =>
+		palette.source(compareSource({ entity: data.run.entity, project: data.run.project }))
+	);
 
 	// Full-screen panels, as on the project's page: `?panel=<panel id>`.
 	const fullscreen = $derived.by(() => {
@@ -173,39 +163,42 @@
 <!-- Members' actions on the run. -->
 {#snippet runMenu()}
 	<DropdownMenu.Root>
-		<DropdownMenu.Trigger>
-			{#snippet child({ props })}
-				<Button {...props} variant="ghost" size="icon-sm" aria-label="Run actions">
-					<EllipsisIcon />
-				</Button>
-			{/snippet}
-		</DropdownMenu.Trigger>
+		<DropdownMenu.Trigger
+			variant="ghost"
+			size="icon-sm"
+			icon="ellipsis"
+			aria-label="Run actions"
+			{@attach hint('Run actions')}
+		/>
 		<DropdownMenu.Content align="start" class="w-48">
-			<DropdownMenu.Item onSelect={() => ws.openDialog('edit', 0)}>
-				<PencilIcon /> Edit run…
+			<DropdownMenu.Item onSelect={() => ws.openDialog('edit', 0)} icon="pencil">
+				Edit run…
 			</DropdownMenu.Item>
 			<DropdownMenu.Sub>
-				<DropdownMenu.SubTrigger><TagIcon /> Tags</DropdownMenu.SubTrigger>
+				<DropdownMenu.SubTrigger icon="tag">Tags</DropdownMenu.SubTrigger>
 				<DropdownMenu.SubContent class="w-72 p-0" sideOffset={6}>
 					<TagsEditor ids={[ws.page.runs[0].id]} />
 				</DropdownMenu.SubContent>
 			</DropdownMenu.Sub>
-			<DropdownMenu.Item onSelect={() => ws.openDialog('move', 0)}>
-				<FolderInputIcon /> Move to project…
+			<DropdownMenu.Item onSelect={() => ws.openDialog('move', 0)} icon="folder-input">
+				Move to project…
 			</DropdownMenu.Item>
-			<DropdownMenu.Item onSelect={() => compare()}>
-				<GitCompareArrowsIcon /> Compare with…
+			<DropdownMenu.Item onSelect={() => compare()} icon="git-compare-arrows">
+				Compare with…
 			</DropdownMenu.Item>
 			{@const board = leaderboardAction(ws, [0])}
 			{#if board}
-				<DropdownMenu.Item onSelect={() => board.run?.()}>
-					<board.icon />
+				<DropdownMenu.Item onSelect={() => board.run?.()} icon={board.icon}>
 					{board.label}
 				</DropdownMenu.Item>
 			{/if}
 			<DropdownMenu.Separator />
-			<DropdownMenu.Item variant="destructive" onSelect={() => ws.openDialog('delete', 0)}>
-				<Trash2Icon /> Delete run…
+			<DropdownMenu.Item
+				variant="destructive"
+				onSelect={() => ws.openDialog('delete', 0)}
+				icon="trash"
+			>
+				Delete run…
 			</DropdownMenu.Item>
 		</DropdownMenu.Content>
 	</DropdownMenu.Root>
@@ -218,7 +211,7 @@
 	<!-- The run's state at the row's end, apart from its menu: two marks side by side read as
 	     one cluster. Phones show it in the Details row instead, so the name keeps the width. -->
 	{#snippet actions()}
-		<span class="hidden sm:contents"><StateBadge state={runState} /></span>
+		<span class="hidden sm:contents"><StateMark state={runState} /></span>
 	{/snippet}
 	{#snippet controls()}
 		{#if tab === 'charts'}
@@ -229,8 +222,9 @@
 				size="bar"
 				data-sveltekit-preload-data="tap"
 				href={compareHref(data.run.entity, data.run.project, data.run.id)}
+				icon="git-compare-arrows"
 			>
-				<GitCompareArrowsIcon /> Compare with…
+				Compare with…
 			</Button>
 		{:else if tab === 'logs'}
 			<!-- The log's own controls land here. -->
@@ -249,7 +243,7 @@
 		/>
 	{/snippet}
 	{#snippet summary()}
-		<StateBadge state={runState} />
+		<StateMark state={runState} />
 		{#if data.run.runtime}<span>· {duration(data.run.runtime)}</span>{/if}
 	{/snippet}
 
@@ -269,11 +263,12 @@
 		{:else}
 			<!-- A live run may still log some; an ended one never will. -->
 			{#if LIVE_STATES.has(runState)}
-				<EmptyState variant="onboarding" title="No metrics yet">
-					{#snippet lead()}Charts appear once the run logs a metric.{/snippet}
-				</EmptyState>
+				<EmptyState
+					title="No metrics yet"
+					description="Charts appear once the run logs a metric."
+				/>
 			{:else}
-				<EmptyState variant="onboarding" title="No metrics logged" />
+				<EmptyState title="No metrics logged" />
 			{/if}
 		{/if}
 	{:else if tab === 'results'}
@@ -288,14 +283,10 @@
 				/>
 			{/key}
 		{:else}
-			<EmptyState variant="onboarding" title="No results yet">
-				{#snippet lead()}
-					Runs logged with <code class="font-mono text-[0.95em]"
-						>flock eval run --wandb-project</code
-					>
-					upload their results and predictions.
-				{/snippet}
-			</EmptyState>
+			<EmptyState
+				title="No results yet"
+				description="Runs logged with flock eval run --wandb-project upload their results and predictions."
+			/>
 		{/if}
 	{:else if tab === 'logs'}
 		{#key data.run.id}
