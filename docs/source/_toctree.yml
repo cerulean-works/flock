@@ -34,6 +34,10 @@ guide:
   sections:
   - local: training/trainer
     title: Train with Flock
+  - local: training/train-on-a-mix
+    title: Train on a mix recipe
+  - local: training/run-a-comparison
+    title: Run a data comparison
 - title: Evals
   sections:
   - local: evals/run-evaluation
@@ -111,6 +115,10 @@ reference:
   sections:
   - local: training/python-api
     title: Training API
+  - local: training/mixes-and-streams
+    title: Mixes and streams
+  - local: training/comparisons
+    title: Comparisons
 - title: Evals
   sections:
   - local: evals/commands
