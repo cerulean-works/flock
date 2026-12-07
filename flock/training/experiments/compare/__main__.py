@@ -43,10 +43,15 @@ def main() -> None:
     if args.stage == "table":
         for rank, (mean, row) in enumerate(ranked(args.results, args.metric, args.size), 1):
             versus = (row.get("against_base") or {}).get(args.metric, {})
-            print(
+            line = (
                 f"{rank:3d}  {mean:.4f}  {row['comparison']}.{row['arm']} ({row['size']}, "
                 f"{row['pipeline']})  {versus.get('verdict', '')}"
             )
+            # Rows written before the read-out stated it carry no own-SD verdict.
+            if versus.get("own_sd"):
+                own = versus["own_sd"]
+                line += f"  own SD: {own['verdict']} ({own['degrees_of_freedom']} df)"
+            print(line)
         return
     if args.stage == "fit":
         print(json.dumps(fit(args.results, args.size, args.targets, args.metric, args.minimum)))

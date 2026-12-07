@@ -52,7 +52,7 @@ def verdict(difference: float, floor: float | None) -> str:
 def readout(config: CompareConfig) -> list[dict]:
     """Append one row per scored arm and size to the results table, with its verdicts against the base.
 
-    An arm counts once all its seeds are scored. Each results file must score the run's own export: the results name the export at its contract, and the export's weights hash to it. Scores are bits per byte (lower is better); a difference is the base's mean minus the arm's, so positive is better. The beat rule (`2 x SD x sqrt(1/kA + 1/kB)`) uses the size's pooled SDs; where the two groups' own SDs differ more than sixfold the verdict with the larger one is stated beside. Rows already in the table (same comparison, arm, size and config) are not written twice.
+    An arm counts once all its seeds are scored. Each results file must score the run's own export: the results name the export at its contract, and the export's weights hash to it. Scores are bits per byte (lower is better); a difference is the base's mean minus the arm's, so positive is better. The beat rule (`2 x SD x sqrt(1/kA + 1/kB)`) uses the size's pooled SDs; where the two groups' own SDs differ more than sixfold the verdict with the larger one is stated beside. Each verdict is also stated under the comparison's own seed SD (`own_sd`): pooled over the base and every arm judged against it that is scored at this size when the row is written, with the pooled arms and the degrees of freedom named. Rows already in the table (same comparison, arm, size and config) are not written twice.
 
     Raises:
         `ValueError`: If a results file does not score its run's export, or the runs were scored with different evaluators, settings or documents (any of `INSTRUMENT`, a suite's hash, a task's hash or limit).
@@ -142,6 +142,14 @@ def readout(config: CompareConfig) -> list[dict]:
             base_seeds = groups[base, size_name][0]
             pooled = plan.floors.get(size_name, {})
             k = math.sqrt(1 / len(per_seed) + 1 / len(base_seeds))
+            # The comparison's own seed noise is pooled over the base and every arm judged
+            # against it that is scored now: an arm scored later is not in this row's pool.
+            family = [
+                name
+                for name, at in groups
+                if at == size_name and (name == base or config.base_of(name) == base)
+            ]
+            freedom = sum(len(groups[name, size_name][0]) - 1 for name in family)
             against = {}
             for m in metrics:
                 base_values = [s[m] for s in base_seeds.values()]
@@ -160,6 +168,23 @@ def readout(config: CompareConfig) -> list[dict]:
                     entry["with_larger_sd"] = {
                         "floor": larger,
                         "verdict": verdict(difference, larger),
+                    }
+                entry["own_sd"] = None
+                if freedom > 0:
+                    # Pooled variance: each group's variance weighted by its degrees of freedom.
+                    # A size's groups share its seeds, so each holds two or more here.
+                    squares = 0.0
+                    for name in family:
+                        values = [s[m] for s in groups[name, size_name][0].values()]
+                        squares += statistics.variance(values) * (len(values) - 1)
+                    own_sd = math.sqrt(squares / freedom)
+                    own_floor = 2 * own_sd * k
+                    entry["own_sd"] = {
+                        "sd": own_sd,
+                        "degrees_of_freedom": freedom,
+                        "arms": family,
+                        "floors": difference / own_floor if own_floor else None,
+                        "verdict": verdict(difference, own_floor),
                     }
                 against[m] = entry
         rows.append(
