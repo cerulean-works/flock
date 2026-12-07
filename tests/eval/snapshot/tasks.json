@@ -842,7 +842,8 @@
         "heldout:bbh",
         "heldout:mmlu_pro",
         "heldout:deepmind_math",
-        "heldout:lbpp"
+        "heldout:lbpp",
+        "heldout:cap"
       ],
       "metric": null,
       "micro": false,
@@ -880,6 +881,18 @@
       ],
       "metric": null,
       "micro": true,
+      "scored": true
+    },
+    "heldout:cap": {
+      "members": [
+        "cap_chinese",
+        "cap_english",
+        "cap_math",
+        "cap_science",
+        "cap_social"
+      ],
+      "metric": null,
+      "micro": false,
       "scored": true
     },
     "heldout:deepmind_math": {
@@ -3889,6 +3902,231 @@
       },
       "sample": null,
       "to_doc": "flock.eval.tasks.belebele.belebele_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "cap_chinese": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/cap-exams",
+        "revision": "97e194a1243cc0950e759e997f9fc66f2c16c0ce",
+        "row_index": false,
+        "split": "test",
+        "subset": "chinese"
+      },
+      "description": "以下是關於國文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "00b37e6316ce6ef12f26db3be513904cedc069b5bd511ae7249b66ed1bbd06ac",
+          "021dbe1c92b17d101a7bb4fb2883543a57a1542a9ada093d666d3b046a21f6c0",
+          "0084f930b6e014c6115c5ffa041fed10fb0463b88653024b986522c37a4ce0c4",
+          "00eaea4bbf907fb1fb252206d71639a8b2871e6fb8162fca7833e34759d3029b",
+          "00932e94490e1904ab8163114e641870902c6f5098ab083bd46b7ac36db2c9d4"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "record_id",
+          "number",
+          "roc_year",
+          "paper",
+          "publisher",
+          "source_dataset",
+          "extraction_method",
+          "check"
+        ],
+        "native_id": "uid",
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "cap_english": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/cap-exams",
+        "revision": "97e194a1243cc0950e759e997f9fc66f2c16c0ce",
+        "row_index": false,
+        "split": "test",
+        "subset": "english"
+      },
+      "description": "The following are multiple choice questions (with answers) about English.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "01c07987b49a5486513b5834dff777c5dc20308badd5501bde473d300dc6a2b2",
+          "01a5461dbbabfb3b70c17c3a6a8a2fea01ed05826d6523e480dee6ae81fd7981",
+          "001b05d2891efbd70321c9e274379e9d3c873178b8dbbc596abc98eabf8ae47e",
+          "01ceff6209c3a6a84e4c82b1d6e1f957c18ef7bd4e2199f4d242251f74f70175",
+          "021cfd18899d6cee749fe152f47c27f89c755fe2d7ee8e60ff6a200ecb41018a"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "record_id",
+          "number",
+          "roc_year",
+          "paper",
+          "publisher",
+          "source_dataset",
+          "extraction_method",
+          "check"
+        ],
+        "native_id": "uid",
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.english_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "Answer:"
+    },
+    "cap_math": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/cap-exams",
+        "revision": "97e194a1243cc0950e759e997f9fc66f2c16c0ce",
+        "row_index": false,
+        "split": "test",
+        "subset": "math"
+      },
+      "description": "以下是關於數學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "010b169d0eb73dca417ddc934ac38f59c9bb6081dd3e37f722287f92bd92f904",
+          "011cf241e1ddb9e09e7312ffc7eb5ad1cbed2aa8dffa22a8cc7d4137670f48b9",
+          "004ae20f5e3fb21498a521dbc710bea3bf85955ccd47ce8d39a3bd3d9b0545f2",
+          "013649f5c61c56ff13b887a6f947336c8935801f127a1eb4d44f6a725051278c",
+          "009eac89181ea7868ed993ded9dff0a21f908d7b4c51ff4dd3040f02151a2155"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "record_id",
+          "number",
+          "roc_year",
+          "paper",
+          "publisher",
+          "source_dataset",
+          "extraction_method",
+          "check"
+        ],
+        "native_id": "uid",
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "cap_science": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/cap-exams",
+        "revision": "97e194a1243cc0950e759e997f9fc66f2c16c0ce",
+        "row_index": false,
+        "split": "test",
+        "subset": "science"
+      },
+      "description": "以下是關於自然考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "01c44d33b7299f517c3c99171a63ca44591033d597468e1d603e0ef97b178b60",
+          "01ee0665a227a098636f95e114ae7d1a1d874cc2fc0fc2ca74c8cbda977100ea",
+          "00b28b7738690a9d610301e7d6f3093e0a242bdcc0bcca6bd06ae07fc13bd80d",
+          "00f385e0d7bbda6c3892c0b48e863064da5b26fbacfbd28c693f393c38308475",
+          "01ee49b7d51bb8872ac72b5f4bf2e1f12ee91285e81ae95d5be2e8f24dc00f26"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "record_id",
+          "number",
+          "roc_year",
+          "paper",
+          "publisher",
+          "source_dataset",
+          "extraction_method",
+          "check"
+        ],
+        "native_id": "uid",
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "cap_social": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/cap-exams",
+        "revision": "97e194a1243cc0950e759e997f9fc66f2c16c0ce",
+        "row_index": false,
+        "split": "test",
+        "subset": "social"
+      },
+      "description": "以下是關於社會考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "0051fff654808e1401e549ebd456691325b9c2dcaf4279372ac6788b2c327d9d",
+          "02055a9008dd5cbc1323e8198d9c67425ae4bf33a4ada9fb7ad7a14f59882bdf",
+          "02608a438eee13e941eb59721bad868e9dcac593d240d0e2c68bffa03e1e39b1",
+          "00c050d03933dbebeaecffb52b6af6a4ca56fa44763c22bdf713056b4a03745c",
+          "01eeff6092984fd8610528fdc1fb5c211bc9b395c20ce6e3ef0c7690fc29e2c2"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "record_id",
+          "number",
+          "roc_year",
+          "paper",
+          "publisher",
+          "source_dataset",
+          "extraction_method",
+          "check"
+        ],
+        "native_id": "uid",
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
     },

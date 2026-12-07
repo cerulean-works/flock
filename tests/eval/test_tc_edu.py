@@ -144,3 +144,27 @@ def test_manyshot_shots_are_the_head_of_the_long_context_split(
     assert [shot.id for shot in shots] == [f"l{i}" for i in range(19)]
     context = task.requests(docs, shots).requests[0].context
     assert context.count("問題：") == 20
+
+
+def test_cap_papers_take_tc_edu_cap_prompt_and_differ_only_in_their_items() -> None:
+    cap = SUITES["heldout:cap"]
+    assert [task.name for task in cap.tasks] == [
+        "cap_chinese",
+        "cap_english",
+        "cap_math",
+        "cap_science",
+        "cap_social",
+    ]
+    assert cap.scored and cap.metric is None
+    for task, tc_edu in zip(cap.tasks, SUITES["tc_edu:cap"].tasks, strict=True):
+        assert isinstance(task, MultipleChoiceTask) and isinstance(tc_edu, MultipleChoiceTask)
+        # The same header, format, shots and metric: only the dataset and its rows differ.
+        assert task.description == tc_edu.description
+        assert task.to_doc is tc_edu.to_doc
+        assert task.fewshot == tc_edu.fewshot
+        assert task.primary_metric == tc_edu.primary_metric
+        assert task.dataset.repo == "cerulean-works/cap-exams"
+        assert task.name.removeprefix("cap_") == tc_edu.name.removeprefix("tc_edu_jh_")
+        assert task.dataset.subset == task.name.removeprefix("cap_")
+        assert task.dataset.private
+        assert task.keep is None
