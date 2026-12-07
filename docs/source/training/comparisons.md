@@ -184,7 +184,7 @@ Each metric also carries `own_sd`, the same rule with the comparison's own seed 
 | `arms` | The pooled arms. |
 | `floors`, `verdict` | The difference in floors of `2 * sd * sqrt(1/kA + 1/kB)`, and its verdict. |
 
-`own_sd` is `null` when every group has one seed. A size's floors file may have been measured on another recipe, so read a verdict near one floor under both. Run `readout` once every arm is scored: a row written earlier pools only the arms scored by then, names them, and isn't rewritten.
+`own_sd` is `null` when every group has one seed. With few degrees of freedom the own SD is itself a rough estimate and the rule keeps its factor of 2, so read such a verdict as weak; one arm with a far wider spread widens the pool for every arm in it (each row's `scores` hold every group's SD). When the pooled spread is exactly zero, `floors` is `null` and any difference reads `better` or `worse`. A size's floors file may have been measured on another recipe, so read a verdict near one floor under both. Run `readout` once every arm is scored: a row written earlier pools only the arms scored by then, names them, and isn't rewritten.
 
 ### Read the table[[read-the-table]]
 
