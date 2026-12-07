@@ -34,10 +34,12 @@
 
 	let { data }: PageProps = $props();
 
-	// The first time in, the field rises and the tiles follow; after that Home just shows.
-	const arrive = !arrived;
+	// The first time in, the field rises and the tiles follow; after that Home just shows. The
+	// server always draws the arrival's first frame: its module outlives one visitor, and HTML
+	// drawn without it would show the tiles once before they rise.
+	const arrive = import.meta.env.SSR || !arrived;
 	// eslint-disable-next-line no-useless-assignment -- module state, read by the next Home
-	arrived = true;
+	if (!import.meta.env.SSR) arrived = true;
 	/** The tiles' places in the arrival, in the order they are drawn. */
 	let order = 0;
 	const next = () => ++order;
