@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import '../../routes/layout.css';
 import { goto, resetApp } from '#lib/testing/app.svelte.ts';
 import PaletteHarness from '#lib/testing/PaletteHarness.svelte';
+import { pageRunViews } from './context.svelte.ts';
 
 vi.mock('$app/navigation', () => import('#lib/testing/app.svelte.ts'));
 vi.mock('$app/state', () => import('#lib/testing/app.svelte.ts'));
@@ -150,5 +151,18 @@ describe("the palette with the app's rows", () => {
 		await expect.element(screen.getByRole('option', { name: 'train/loss' })).toBeVisible();
 		await expect.element(screen.getByRole('option', { name: 'lr', exact: true })).toBeVisible();
 		await expect.element(screen.getByRole('option', { name: /_step/ })).not.toBeInTheDocument();
+	});
+
+	it('leaves the run views to a page that offers its own', async () => {
+		render(PaletteHarness, { org: 'acme' });
+		await userEvent.keyboard('failed runs');
+		await expect.element(screen.getByRole('option', { name: /^Failed runs/ })).toBeVisible();
+
+		pageRunViews.count++;
+		await expect
+			.element(screen.getByRole('option', { name: /^Failed runs/ }))
+			.not.toBeInTheDocument();
+		pageRunViews.count--;
+		await expect.element(screen.getByRole('option', { name: /^Failed runs/ })).toBeVisible();
 	});
 });

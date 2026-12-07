@@ -4,6 +4,7 @@
  * The page that owns the state registers them (`filterCommands`, `sortCommands`).
  */
 import type { CommandItem, IconName, Keymap, Level, PaletteController } from '@cerulean-works/ui';
+import { untrack } from 'svelte';
 import { SvelteURLSearchParams } from 'svelte/reactivity';
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
@@ -22,7 +23,7 @@ import {
 import { naturalOrder, orderWords } from '#lib/workspace/natural-order.ts';
 import { entityHref, workspaceHref } from '#lib/workspace/url.ts';
 import { parseWhen } from '#lib/workspace/when.ts';
-import { ORDER } from './context.svelte.ts';
+import { ORDER, pageRunViews } from './context.svelte.ts';
 
 /** A column the palette can filter or sort by, named as the table names it. */
 export interface PaletteColumn {
@@ -308,13 +309,18 @@ export function filterCommands(
 			]
 		}),
 		palette.source({
-			id: 'run-views',
+			id: 'page-run-views',
 			order: ORDER.runViews,
 			items: () => runViews((mine, failed) => f.set(narrowed(f.applied(), mine, failed)))
 		}),
 		keymap.register({ shortcuts: [shortcut('filter', () => palette.show(filterLevel(f)))] })
 	];
-	return () => stops.forEach((stop) => stop());
+	// Untracked: the effect that calls this must not come to depend on the count it changes.
+	untrack(() => pageRunViews.count++);
+	return () => {
+		stops.forEach((stop) => stop());
+		untrack(() => pageRunViews.count--);
+	};
 }
 
 /** The filters with a view's added (mine, failed), the others kept. */

@@ -13,7 +13,7 @@ import { setTheme } from '#lib/theme.svelte.ts';
 import type { Theme } from '#lib/theme.ts';
 import type { ProjectInfo, RunDetail } from '#lib/types.ts';
 import { projectHref } from '#lib/workspace/url.ts';
-import { ORDER } from './context.svelte.ts';
+import { ORDER, pageRunViews } from './context.svelte.ts';
 import { orgRunViews } from './filters.svelte.ts';
 import {
 	bucketItem,
@@ -65,6 +65,15 @@ const folderOf = (path: string) =>
  * takes them away. Call it from an effect: it reads the org's lists once the palette shows.
  */
 export function shellSources(palette: PaletteController, keymap: Keymap): () => void {
+	const appearance = (): CommandItem[] =>
+		THEMES.map(({ theme, label, icon }) => ({
+			id: theme,
+			label,
+			group: 'Appearance',
+			keywords: ['theme'],
+			icon,
+			run: () => setTheme(theme)
+		}));
 	const shell = () => page.data.shell;
 	const org = (): string | null => {
 		const s = shell();
@@ -145,7 +154,7 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 				// On a run's page: pin one of its curves to Home (H10), its loss first.
 				const run = page.data.run as RunDetail | undefined;
 				if (o && run && run.entity === o) {
-					const keys = run.history_keys.filter((k) => !k.startsWith('_'));
+					const keys = (run.history_keys ?? []).filter((k) => !k.startsWith('_'));
 					const first = mainMetric(keys);
 					const ordered = first ? [first, ...keys.filter((k) => k !== first)] : keys;
 					const label = run.display_name || run.id;
@@ -244,7 +253,7 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 			order: ORDER.runViews,
 			items: () => {
 				const o = org();
-				return o ? orgRunViews(o) : [];
+				return o && !pageRunViews.count ? orgRunViews(o) : [];
 			}
 		}),
 		palette.source({
@@ -273,19 +282,7 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 				];
 			}
 		}),
-		palette.source({
-			id: 'appearance',
-			order: ORDER.appearance,
-			items: () =>
-				THEMES.map(({ theme, label, icon }) => ({
-					id: theme,
-					label,
-					group: 'Appearance',
-					keywords: ['theme'],
-					icon,
-					run: () => setTheme(theme)
-				}))
-		})
+		palette.source({ id: 'appearance', order: ORDER.appearance, items: appearance })
 	];
 
 	// `/` first, in the palette's empty field: only what can be done here. The palette has no
@@ -295,9 +292,12 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 		const field = e.target instanceof HTMLInputElement && e.target.role === 'combobox';
 		if (!field) return;
 		e.preventDefault();
-		const rows = palette.sections
-			.filter((s) => ACTIONS.includes(s.name))
-			.flatMap((s) => s.rows.map((r) => r.item));
+		// Home's field, just focused, lists its first section only: there the app's own actions.
+		const rows = palette.peeking
+			? appearance()
+			: palette.sections
+					.filter((s) => ACTIONS.includes(s.name))
+					.flatMap((s) => s.rows.map((r) => r.item));
 		palette.show({ id: 'actions', label: 'Actions', items: () => rows });
 	};
 	window.addEventListener('keydown', onkeydown, true);

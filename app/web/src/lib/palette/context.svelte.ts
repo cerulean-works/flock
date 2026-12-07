@@ -46,3 +46,10 @@ export function pageKeymap(): Keymap {
 
 /** Home's own command field: ⌘K puts the cursor there instead of opening the dialog. */
 export const homeField = $state<{ focus: (() => void) | null }>({ focus: null });
+
+/**
+ * How many pages offer run views of their own (see `filterCommands`): the app's stand down
+ * while one does. Counted rather than left to which source registered last, since a page's
+ * effects run before the layout's on a full load and after it on a navigation.
+ */
+export const pageRunViews = $state({ count: 0 });
