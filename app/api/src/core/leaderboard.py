@@ -13,6 +13,12 @@ from flock.eval.results import scale as metric_scale
 
 # The settings an eval run was scored under that make it one instrument with others (D212).
 INSTRUMENT = ("dtype", "attention", "sdpa_backend", "batch_tokens")
+# The tiers of ``flock.eval`` (``decide``, ``report``): a part of one, ``report:zh:mathematics``,
+# is a default column only on a board of that tier (D281).
+TIERS = ("decide", "report")
+# Suites shown for reference and never compared (D281): off by default and out of every mean
+# rank, as held-out ones are.
+REFERENCE = ("ceval",)
 
 
 @dataclass
@@ -41,6 +47,9 @@ class Scored:
     step: int | None = None
     pinned_by: dict[str, Any] | None = None
     pinned_at: float = 0.0
+    # The boards its config names (D279), and whether a member also added it by hand.
+    declared: list[str] = field(default_factory=list)
+    added: bool = True
 
     @property
     def verified(self) -> bool:
@@ -89,7 +98,13 @@ def heldout(suites: Iterable[str], members: Mapping[str, Sequence[str]]) -> set[
     ``heldout`` and its ``heldout:<name>`` members: reported beside the others and never used
     for a decision, so the app shows them only when asked and never counts them in a mean rank
     (040)."""
-    todo = [suite for suite in suites if suite == "heldout" or suite.startswith("heldout:")]
+    named = [suite for suite in suites if suite == "heldout" or suite.startswith("heldout:")]
+    return with_members(named, members)
+
+
+def with_members(names: Iterable[str], members: Mapping[str, Sequence[str]]) -> set[str]:
+    """``names`` with every suite and task ``members`` lists under them."""
+    todo = list(names)
     found = set()
     while todo:
         name = todo.pop()
@@ -209,6 +224,18 @@ def eval_steps(history: History) -> dict[int, EvalStep]:
             found.values[key.removeprefix("eval/")] = value
             found.rows[key.removeprefix("eval/")] = int(row) if math.isfinite(row) else None
     return dict(sorted(steps.items()))
+
+
+@dataclass(frozen=True)
+class Board:
+    """A named board of the org (D278): the runs that name it in their config or that a member
+    added to it, on the columns of ``suite`` and ordered by ``key``, a suite's name or a task's
+    metric as ``<task>/<metric>``."""
+
+    pk: int
+    name: str
+    suite: str
+    key: str
 
 
 @dataclass
@@ -331,12 +358,15 @@ class SuiteScales:
         return found
 
 
-def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, Any]:
+def leaderboard(
+    entries: list[Scored], headline: list[str] | None, board: Board | None = None
+) -> dict[str, Any]:
     """The org leaderboard over its pinned runs (D252 to D256), ready to send: one row per
     model at its newest comparable run, its older runs nested; columns, ranks and mean ranks as
     the Evals preset makes them (D211 to D213); in-loop rows always ranked (E11); eval runs on
     other settings hidden and unranked (D212); held-out columns shown only when the headline
-    names them and never in a mean rank (040)."""
+    names them and never in a mean rank (040). With ``board``, its runs on its suite's columns
+    in place of the headline, best in its key column first (D280)."""
     # One instrument: the settings most eval runs share, taken whole. In-loop rows are exempt
     # and carry their own settings instead.
     evals = [entry for entry in entries if entry.source == "eval"]
@@ -377,13 +407,19 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
         for key in row.scores:
             if key.startswith("suites/"):
                 suites.add(key.removeprefix("suites/"))
-    tasks = [key for key in headline or [] if "/" in key]
+    # The columns asked for by name: the org's headline, or on a board its key column.
+    asked = [board.key] if board is not None else list(headline or [])
+    tasks = [key for key in asked if "/" in key]
     # Each run's own members, so no path one run never logged hides a task; a suite named only
     # by its members (unscored) or by the headline counts too.
-    named = [*suites, *(key for key in headline or [] if "/" not in key)]
+    named = [*suites, *(key for key in asked if "/" not in key)]
     held_out = heldout(named, {})
+    # Held-out and reference suites with what they hold: never a default column, never counted.
+    uncounted = set(REFERENCE)
     for entry in entries:
         held_out |= heldout([*named, *entry.members], entry.members)
+        uncounted |= with_members(REFERENCE, entry.members)
+    uncounted |= held_out
 
     columns: dict[str, Column] = {}
     held = set()
@@ -434,12 +470,28 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
             continue
         roots.append(suite)
         reached |= {suite, *below(suite)}
-    # Held-out suites are columns only when the headline names them.
+    # Held-out and reference suites are columns only when the headline names them, and a
+    # tier's parts only on a board of that tier (D281).
     top = sorted(
-        (suite for suite in roots if suite not in held_out),
+        (
+            suite
+            for suite in roots
+            if suite not in uncounted and suite.partition(":")[0] not in TIERS
+        ),
         key=lambda suite: (columns[suite].scale != "accuracy", suite),
     )
-    shown = list(headline) if headline else top
+    if board is None:
+        shown = list(headline) if headline else top
+    else:
+        # The board's suite when a run scored it, else the member suites its runs list for it
+        # (``decide`` and ``report`` have no score of their own); its key column first.
+        listed = next((row.members[board.suite] for row in rows if board.suite in row.members), [])
+        tier = (
+            [board.suite]
+            if board.suite in suites
+            else [name for name in listed if name in suites and name not in uncounted]
+        )
+        shown = [board.key, *(key for key in tier if key != board.key)]
 
     # Cells: ranked under the column's hash on the usual settings, and in-loop rows always
     # (E11), when the column's scale is known.
@@ -490,7 +542,7 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
         key
         for key in shown
         if key in columns
-        and key not in held_columns
+        and (key.rpartition("/")[0] or key) not in uncounted
         and any(cells[id(row)][key]["rank"] is not None for row in anchors)
     ]
 
@@ -510,6 +562,8 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
             "cells": cells[id(entry)],
             "pinned_by": entry.pinned_by,
             "pinned_at": entry.pinned_at,
+            "declared": entry.declared,
+            "added": entry.added,
         }
 
     out_rows, hidden = [], []
@@ -523,8 +577,18 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
             "older": [described(entry) for entry in older[id(row)]],
         }
         (hidden if differs[id(row)] else out_rows).append(described_row)
-    out_rows.sort(key=lambda row: (row["mean_rank"] is None, row["mean_rank"] or 0, row["name"]))
+    if board is None:
+        out_rows.sort(
+            key=lambda row: (row["mean_rank"] is None, row["mean_rank"] or 0, row["name"])
+        )
+    else:
+        # A board reads in its key column's order; a row unranked there comes last.
+        ranks = {id(row): row["cells"].get(board.key, {}).get("rank") for row in out_rows}
+        out_rows.sort(key=lambda row: (ranks[id(row)] is None, ranks[id(row)] or 0, row["name"]))
     return {
+        "board": None
+        if board is None
+        else {"name": board.name, "suite": board.suite, "key": board.key},
         "columns": [
             {
                 "key": key,
@@ -553,7 +617,7 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
             for key, column in columns.items()
             if "/" not in key
         },
-        "headline": headline,
+        "headline": headline if board is None else None,
         "mean_over": mean_over,
         # The instrument the eval rows are ranked under, as one of them holds it.
         "settings": {key: usual_entry.settings.get(key) for key in INSTRUMENT}
@@ -564,9 +628,22 @@ def leaderboard(entries: list[Scored], headline: list[str] | None) -> dict[str, 
     }
 
 
+# The live runs of org $1 whose config names boards (D279), oldest first, in the shape of a pin:
+# no step (a training run reads at its last eval step), no author, no time.
+_DECLARED = """
+    SELECT v.run_pk, NULL::bigint, NULL::bigint, NULL::float8, pr.name, r.name, r.config,
+        r.summary, v.obj::text
+    FROM run_values v JOIN runs r ON r.pk = v.run_pk JOIN projects pr ON pr.pk = r.project_pk
+    WHERE pr.org_pk = $1 AND v.key = 'config.leaderboards' AND v.obj IS NOT NULL
+        AND r.deleted_at IS NULL AND pr.deleted_at IS NULL
+    ORDER BY r.created_at, r.pk
+"""
+
+
 class Leaderboard:
-    """An org's leaderboard (035): its pinned runs and its headline columns, kept in
-    ``leaderboard_pins`` and ``orgs.leaderboard_columns``."""
+    """An org's leaderboard (035) and its named boards (041): the pinned runs and headline
+    columns in ``leaderboard_pins`` and ``orgs.leaderboard_columns``, the boards and the runs
+    added to them in ``leaderboard_boards`` and ``leaderboard_board_runs``."""
 
     def __init__(self, store: Store) -> None:
         self.store = store
@@ -592,21 +669,66 @@ class Leaderboard:
         (history,) = await self.store.histories([run], [*wanted, "global_step", "_step"])
         return eval_steps(history)
 
-    async def pin(self, org: Org, run: Run, step: int | None, user_pk: int) -> None:
-        """Pin ``run`` at ``step`` (None: its last eval step), or move its pin there."""
-        await self.store.db.execute(
-            "INSERT INTO leaderboard_pins (org_pk, run_pk, step, added_by) "
-            "VALUES ($1, $2, $3, $4) ON CONFLICT (org_pk, run_pk) DO UPDATE SET step = $3",
+    async def boards(self, org: Org) -> list[Board]:
+        """The org's named boards, by name."""
+        records = await self.store.db.fetch(
+            "SELECT pk, name, suite, key_column FROM leaderboard_boards "
+            "WHERE org_pk = $1 ORDER BY name",
             org.pk,
-            run.pk,
-            step,
+        )
+        return [Board(*record) for record in records]
+
+    async def set_board(self, org: Org, name: str, suite: str, key: str, user_pk: int) -> None:
+        """Make the board ``name``, or change its suite and key column; its runs stay."""
+        await self.store.db.execute(
+            "INSERT INTO leaderboard_boards (org_pk, name, suite, key_column, created_by) "
+            "VALUES ($1, $2, $3, $4, $5) "
+            "ON CONFLICT (org_pk, name) DO UPDATE SET suite = $3, key_column = $4",
+            org.pk,
+            name,
+            suite,
+            key,
             user_pk,
         )
 
-    async def unpin(self, org: Org, run: Run) -> None:
-        await self.store.db.execute(
-            "DELETE FROM leaderboard_pins WHERE org_pk = $1 AND run_pk = $2", org.pk, run.pk
-        )
+    async def delete_board(self, board: Board) -> None:
+        await self.store.db.execute("DELETE FROM leaderboard_boards WHERE pk = $1", board.pk)
+
+    async def pin(
+        self, org: Org, run: Run, step: int | None, user_pk: int, board: Board | None = None
+    ) -> None:
+        """Pin ``run`` at ``step`` (None: its last eval step) to the org's board, or add it to
+        ``board``; a run already there moves to ``step``."""
+        if board is None:
+            await self.store.db.execute(
+                "INSERT INTO leaderboard_pins (org_pk, run_pk, step, added_by) "
+                "VALUES ($1, $2, $3, $4) ON CONFLICT (org_pk, run_pk) DO UPDATE SET step = $3",
+                org.pk,
+                run.pk,
+                step,
+                user_pk,
+            )
+        else:
+            await self.store.db.execute(
+                "INSERT INTO leaderboard_board_runs (board_pk, run_pk, step, added_by) "
+                "VALUES ($1, $2, $3, $4) ON CONFLICT (board_pk, run_pk) DO UPDATE SET step = $3",
+                board.pk,
+                run.pk,
+                step,
+                user_pk,
+            )
+
+    async def unpin(self, org: Org, run: Run, board: Board | None = None) -> None:
+        if board is None:
+            await self.store.db.execute(
+                "DELETE FROM leaderboard_pins WHERE org_pk = $1 AND run_pk = $2", org.pk, run.pk
+            )
+        else:
+            await self.store.db.execute(
+                "DELETE FROM leaderboard_board_runs WHERE board_pk = $1 AND run_pk = $2",
+                board.pk,
+                run.pk,
+            )
 
     async def pins(self, org: Org) -> list[dict[str, Any]]:
         """The org's pinned runs still there, without their scores: for a run's menu to say
@@ -630,22 +752,38 @@ class Leaderboard:
             "UPDATE orgs SET leaderboard_columns = $2 WHERE pk = $1", org.pk, columns or None
         )
 
-    async def scored(self, org: Org) -> list[Scored]:
-        """Every pinned run of ``org`` still there, as the leaderboard reads it; a training
-        run pinned at a step it no longer has, or with no eval step at all, is left out."""
+    async def scored(self, org: Org, board: Board | None = None) -> list[Scored]:
+        """The runs of ``org`` still there that its board holds, as the leaderboard reads them:
+        every pinned run and every run whose config names a board (D279), or with ``board`` the
+        runs added to it and those that name it. A training run at a step it no longer has, or
+        with no eval step at all, is left out."""
         store = self.store
-        records = await store.db.fetch(
+        added = await store.db.fetch(
             "SELECT p.run_pk, p.step, p.added_by, extract(epoch FROM p.added_at)::float8, "
-            "pr.name, r.name, r.config, r.summary FROM leaderboard_pins p "
-            "JOIN runs r ON r.pk = p.run_pk JOIN projects pr ON pr.pk = r.project_pk "
-            "WHERE p.org_pk = $1 AND r.deleted_at IS NULL AND pr.deleted_at IS NULL "
-            "ORDER BY p.added_at, p.run_pk",
-            org.pk,
+            "pr.name, r.name, r.config, r.summary FROM "
+            + ("leaderboard_pins" if board is None else "leaderboard_board_runs")
+            + " p JOIN runs r ON r.pk = p.run_pk JOIN projects pr ON pr.pk = r.project_pk "
+            f"WHERE p.{'org_pk' if board is None else 'board_pk'} = $1 "
+            "AND r.deleted_at IS NULL AND pr.deleted_at IS NULL ORDER BY p.added_at, p.run_pk",
+            org.pk if board is None else board.pk,
         )
-        users = await store.accounts.briefs(record[2] for record in records)
+        # A config is whatever a script logged: only a list's strings are board names.
+        declared: dict[int, list[str]] = {}
+        named = []
+        for record in await store.db.fetch(_DECLARED, org.pk):
+            found = loads_lenient(record[8])
+            names = (
+                [name for name in found if isinstance(name, str)] if isinstance(found, list) else []
+            )
+            if names if board is None else board.name in names:
+                declared[record[0]] = names
+                named.append(record[:8])
+        by_hand = {record[0] for record in added}
+        records = [*added, *(record for record in named if record[0] not in by_hand)]
+        users = await store.accounts.briefs(record[2] for record in added)
         projects = {}
         out = []
-        for _, step, added_by, added_at, project_name, run_name, config, summary in records:
+        for pk, step, added_by, added_at, project_name, run_name, config, summary in records:
             if project_name not in projects:
                 projects[project_name] = await store.project(org.name, project_name)
             project = projects[project_name]
@@ -666,6 +804,8 @@ class Leaderboard:
                     continue
                 entry = training_scored(run, settings, at, steps[at])
             entry.pinned_by = users.get(added_by)
-            entry.pinned_at = added_at
+            entry.pinned_at = added_at or 0.0
+            entry.declared = declared.get(pk, [])
+            entry.added = pk in by_hand
             out.append(entry)
         return out
