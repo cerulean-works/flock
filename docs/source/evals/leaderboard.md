@@ -82,6 +82,8 @@ Open the [`nest` workflow](https://github.com/cerulean-works/flock/actions/workf
 |---|---|
 | `left out, its project is public, not private` | Tag a run in a private project, or score the checkpoint by hand. |
 | `left out, more than one suite tag` | Keep one `suite:` tag. |
+| `left out, its suite tag is not a suite's name` | Check the name after `suite:` against [Tasks](tasks#suites). |
+| `left out, report needs generation` | Tag `suite:report_no_generation` instead. |
 | `left out, no checkpoint it asks for is saved to Flock` | The run has saved nothing to Flock yet, or no checkpoint at the step an `eval:step-` tag names. |
 | `started, try 1 of 3` | Its eval started this hour. |
 | `its eval runs` | It was started in an earlier hour and has not finished. |
