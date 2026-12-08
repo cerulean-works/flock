@@ -1,8 +1,19 @@
 <script lang="ts">
-	import { Button, Checkbox, Chip, DropdownMenu, EmptyState, hint } from '@cerulean-works/ui';
+	import {
+		Button,
+		Checkbox,
+		Chip,
+		ConfirmDialog,
+		DropdownMenu,
+		EmptyState,
+		hint,
+		toast
+	} from '@cerulean-works/ui';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import SuiteTable, { type SuiteRow } from '#lib/components/SuiteTable.svelte';
+	import BoardGrid from '#lib/components/evals/BoardGrid.svelte';
+	import BoardDialog from '#lib/components/evals/BoardDialog.svelte';
 	import EvalsHeader from '#lib/components/evals/EvalsHeader.svelte';
 	import HeadlineMenu from '#lib/components/evals/HeadlineMenu.svelte';
 	import RunPicker from '#lib/components/run/RunPicker.svelte';
@@ -10,6 +21,7 @@
 	import { shownSuites, sortSuiteRows, type SuiteSort } from '#lib/eval-table.ts';
 	import {
 		evalsCompareHref,
+		evalsHref,
 		modelName,
 		trainingLabel,
 		type BoardEntry,
@@ -24,6 +36,8 @@
 	let { data }: PageProps = $props();
 	const org = $derived(data.org);
 	const board = $derived(data.board);
+	/** The named board shown (041); null on the org's own board of pinned runs. */
+	const named = $derived(board.board);
 
 	/** A board row as the table draws it: the model's row, or one of its older runs under it. */
 	type Row = SuiteRow & { entry: BoardEntry; model: BoardRow; other: boolean };
@@ -55,8 +69,11 @@
 	const open = new SvelteSet<string>();
 	const shown = $derived(shownSuites(table, open));
 
-	// Flock orders the rows by mean rank (best first); a header sorts them here.
-	let sort = $state<SuiteSort>({ key: 'mean', best: true });
+	// Flock orders the rows by mean rank, or on a named board by its key column (best first); a
+	// header sorts them here.
+	// From the key column's name, not the board's object: a reload after a pin keeps a clicked sort.
+	const keyColumn = $derived(named?.key ?? null);
+	let sort = $derived<SuiteSort>({ key: keyColumn ? `suite/${keyColumn}` : 'mean', best: true });
 	const sortBy = (key: string) =>
 		(sort = sort?.key === key ? { key, best: !sort.best } : { key, best: true });
 
@@ -93,8 +110,14 @@
 		]);
 	});
 
-	/** The best model by mean rank, which Compare with leader pairs a row with. */
-	const leader = $derived(board.rows.find((r) => r.mean_rank !== null) ?? null);
+	/**
+	 * The row Compare with leader pairs another with: the best by mean rank, or on a named board
+	 * the best in its key column (Flock sends the rows in that order).
+	 */
+	const leader = $derived(
+		board.rows.find((r) => (keyColumn ? r.cells[keyColumn]?.rank != null : r.mean_rank !== null)) ??
+			null
+	);
 
 	// Ticked rows (keys of their runs), for Compare and Remove on several.
 	const selected = new SvelteSet<string>();
@@ -112,14 +135,46 @@
 	const compare = (a: BoardEntry, b: BoardEntry | null) =>
 		goto(evalsCompareHref(org, sideOf(a), b ? sideOf(b) : null));
 
+	// Only a run someone added can be removed: one that names a board in its config stays.
 	const remove = (entries: BoardEntry[]) => {
-		for (const e of entries) selected.delete(keyOf(e));
+		const added = entries.filter((e) => e.added);
+		for (const e of added) selected.delete(keyOf(e));
 		return pins.set(
 			org,
-			entries.map((e) => ({ project: e.project, run: e.run, name: modelName(e) })),
-			false
+			added.map((e) => ({ project: e.project, run: e.run, name: modelName(e) })),
+			false,
+			named?.name
 		);
 	};
+
+	// Ticks, opened rows and opened columns belong to the board they were made on: its name, not
+	// its object, which every reload replaces.
+	const boardName = $derived(named?.name ?? null);
+	$effect(() => {
+		void boardName;
+		selected.clear();
+		expanded.clear();
+		open.clear();
+	});
+
+	/** The org's own page with boards: all of them at a glance, unless the long table is asked for. */
+	let allColumns = $state(false);
+	const overview = $derived(
+		!named && data.groups.length > 0 && board.rows.length > 0 && !allColumns
+	);
+
+	let creating = $state(false);
+	let editing = $state(false);
+	let deleting = $state(false);
+	async function deleteBoard(name: string) {
+		const res = await fetch(
+			`/api/orgs/${encodeURIComponent(org)}/leaderboard/boards/${encodeURIComponent(name)}`,
+			{ method: 'DELETE' }
+		);
+		if (!res.ok) throw new Error(`Flock responded ${res.status}`);
+		toast.success(`${name} deleted`);
+		await goto(evalsHref(org), { invalidateAll: true });
+	}
 
 	// A right-click opens the row's menu where it was.
 	let menuAt = $state<{ x: number; y: number; row: Row } | null>(null);
@@ -132,13 +187,18 @@
 
 	const now = Date.now() / 1000;
 	const pinnedKeys = $derived(
-		new Set([...board.rows, ...board.other_settings].flatMap((r) => [r, ...r.older]).map(keyOf))
+		new Set(
+			[...board.rows, ...board.other_settings]
+				.flatMap((r) => [r, ...r.older])
+				.filter((e) => e.added)
+				.map(keyOf)
+		)
 	);
 	const meanOver = $derived(board.mean_over.length);
 </script>
 
 <svelte:head>
-	<title>Leaderboard · Evals</title>
+	<title>{named ? `${named.name} · ` : ''}Leaderboard · Evals</title>
 </svelte:head>
 
 {#snippet items(row: Row)}
@@ -165,10 +225,15 @@
 			</DropdownMenu.Item>
 		{/if}
 	{/if}
+	{@const added = entries.filter((e) => e.added).length}
 	<DropdownMenu.Separator />
-	<DropdownMenu.Item variant="destructive" onSelect={() => void remove(entries)} icon="x">
-		{entries.length > 1 ? `Remove ${entries.length} from leaderboard` : 'Remove from leaderboard'}
-	</DropdownMenu.Item>
+	{#if added}
+		<DropdownMenu.Item variant="destructive" onSelect={() => void remove(entries)} icon="x">
+			Remove {added > 1 ? `${added} ` : ''}from {named?.name ?? 'leaderboard'}
+		</DropdownMenu.Item>
+	{:else}
+		<DropdownMenu.Item disabled icon="file-cog">Named by the run’s config</DropdownMenu.Item>
+	{/if}
 {/snippet}
 
 {#snippet name(row: Row)}
@@ -252,7 +317,12 @@
 		label="Search runs to add"
 		ticked={(c) => pinnedKeys.has(`${c.project}/${c.id}`)}
 		onpick={(_, project, run) =>
-			void pins.set(org, [{ project, run, name: run }], !pinnedKeys.has(`${project}/${run}`))}
+			void pins.set(
+				org,
+				[{ project, run, name: run }],
+				!pinnedKeys.has(`${project}/${run}`),
+				named?.name
+			)}
 	>
 		{#snippet trigger(props)}
 			<Button {...props} {variant} size="bar" icon="plus">{label}</Button>
@@ -261,7 +331,12 @@
 {/snippet}
 
 {#snippet empty()}
-	<EmptyState title="No runs pinned">
+	<EmptyState
+		title={named ? `No runs on ${named.name}` : 'No runs pinned'}
+		description={named
+			? `A run joins by naming it in its config, as leaderboards: [${named.name}].`
+			: undefined}
+	>
 		{#snippet actions()}
 			{@render addRuns('Add runs…', 'primary')}
 		{/snippet}
@@ -271,7 +346,54 @@
 <div class="flex min-h-0 flex-1 flex-col">
 	<EvalsHeader {org} tab="leaderboard">
 		{#snippet controls()}
-			{#if board.other_settings.length}
+			<!-- The org's boards (041): its own, of pinned runs, then the named ones. -->
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger variant="quiet" size="bar" icon="trophy">
+					{named?.name ?? 'All runs'}
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Content align="end" class="w-64">
+					<DropdownMenu.Item
+						onSelect={() => void goto(evalsHref(org))}
+						icon={named ? undefined : 'check'}
+					>
+						All runs
+					</DropdownMenu.Item>
+					{#each board.boards as b (b.name)}
+						<DropdownMenu.Item
+							onSelect={() => void goto(evalsHref(org, b.name))}
+							icon={named?.name === b.name ? 'check' : undefined}
+						>
+							<span class="min-w-0 flex-1 truncate">{b.name}</span>
+							<span class="flex-none text-small text-muted-foreground">{b.key}</span>
+						</DropdownMenu.Item>
+					{/each}
+					<DropdownMenu.Separator />
+					<DropdownMenu.Item onSelect={() => (creating = true)} icon="plus">
+						New leaderboard…
+					</DropdownMenu.Item>
+					{#if named}
+						<DropdownMenu.Item onSelect={() => (editing = true)} icon="pencil">
+							Edit {named.name}…
+						</DropdownMenu.Item>
+						<DropdownMenu.Item
+							variant="destructive"
+							onSelect={() => (deleting = true)}
+							icon="trash"
+						>
+							Delete {named.name}
+						</DropdownMenu.Item>
+					{/if}
+				</DropdownMenu.Content>
+			</DropdownMenu.Root>
+			{#if !named && data.groups.length}
+				<Button
+					variant={allColumns ? 'quiet-on' : 'quiet'}
+					size="bar"
+					onclick={() => (allColumns = !allColumns)}
+					{@attach hint('Every run on every column, in one table')}>All columns</Button
+				>
+			{/if}
+			{#if board.other_settings.length && !overview}
 				<Button
 					variant={showOther ? 'quiet-on' : 'quiet'}
 					size="bar"
@@ -282,28 +404,70 @@
 			{/if}
 			{#if board.rows.length || board.other_settings.length}
 				{@render addRuns('Add runs…', 'quiet')}
-				<HeadlineMenu {org} {board} />
+				<!-- A named board's columns are its suite's; the org's own are the shared headline. -->
+				{#if !named && !overview}
+					<HeadlineMenu {org} {board} />
+				{/if}
 			{/if}
 		{/snippet}
 	</EvalsHeader>
-	<main class="relative min-h-0 flex-1">
-		<SuiteTable
-			{table}
-			{shown}
-			{rows}
-			{open}
-			{sort}
-			onsort={sortBy}
-			nameHeader="Model"
-			meanCaption="{meanOver} column{meanOver === 1 ? '' : 's'}"
-			meanHelp="A reading order: the mean of a model's ranks over {board.mean_over.join(', ') ||
-				'no column'}, the columns eval runs are ranked in; 1 is best. In-loop rows from training runs rank beside them, scored on fewer docs. No result rests on it."
-			{name}
-			{onrowmenu}
-			{empty}
-		/>
-	</main>
+	<!-- The org's own page opens on its boards at a glance, each a row of short tables by domain,
+	     then every run the same way; the long table of all columns is a click away. -->
+	{#if overview}
+		<main class="grid min-h-0 flex-1 content-start gap-16 overflow-y-auto px-6 pt-6 pb-18">
+			{#each data.groups as group (group.board?.name)}
+				{@const its = group.board!}
+				<section class="grid gap-6">
+					<h2 class="flex items-baseline gap-2 text-[15px] font-medium">
+						<a class="hover:underline" href={evalsHref(org, its.name)}>{its.name}</a>
+						<span class="text-small font-normal text-muted-foreground">
+							{its.suite}, ordered by {its.key}
+						</span>
+					</h2>
+					<BoardGrid board={group} suite={its.suite} key={its.key} />
+				</section>
+			{/each}
+			<section class="grid gap-6">
+				<h2 class="flex items-baseline gap-2 text-[15px] font-medium">
+					All runs
+					<span class="text-small font-normal text-muted-foreground">ordered by mean rank</span>
+				</h2>
+				<BoardGrid {board} suite="report" key={null} />
+			</section>
+		</main>
+	{:else}
+		<main class="relative min-h-0 flex-1">
+			<SuiteTable
+				{table}
+				{shown}
+				{rows}
+				{open}
+				{sort}
+				onsort={sortBy}
+				nameHeader="Model"
+				meanCaption="{meanOver} column{meanOver === 1 ? '' : 's'}"
+				meanHelp="A reading order: the mean of a model's ranks over {board.mean_over.join(', ') ||
+					'no column'}, the columns eval runs are ranked in; 1 is best. In-loop rows from training runs rank beside them, scored on fewer docs. No result rests on it."
+				{name}
+				{onrowmenu}
+				{empty}
+			/>
+		</main>
+	{/if}
 </div>
+
+<BoardDialog bind:open={creating} {org} {board} />
+{#if named}
+	<BoardDialog bind:open={editing} {org} {board} edit />
+	<ConfirmDialog
+		bind:open={deleting}
+		title="Delete {named.name}?"
+		description="Runs added to it by hand are forgotten. Runs that name it in their config show again if it is made again."
+		confirmLabel="Delete"
+		danger
+		onconfirm={() => deleteBoard(named.name)}
+	/>
+{/if}
 
 {#if menuAt}
 	<DropdownMenu.Root bind:open={menuOpen}>

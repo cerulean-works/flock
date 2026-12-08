@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	accuracySuites,
+	evalsHref,
 	modelName,
 	parseSide,
 	sideText,
@@ -25,7 +26,17 @@ const entry = (over: Partial<BoardEntry>): BoardEntry => ({
 	cells: {},
 	pinned_by: null,
 	pinned_at: 0,
+	declared: [],
+	added: true,
 	...over
+});
+
+describe('evalsHref', () => {
+	it('names a board in the query, and none for the org’s own', () => {
+		expect(evalsHref('lab')).toBe('/evals/lab');
+		expect(evalsHref('lab', null)).toBe('/evals/lab');
+		expect(evalsHref('lab', 'canary.zh')).toBe('/evals/lab?board=canary.zh');
+	});
 });
 
 describe('sides', () => {
