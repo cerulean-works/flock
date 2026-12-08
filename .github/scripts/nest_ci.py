@@ -233,10 +233,12 @@ def evaluate(
                     "config.dtype": {"$eq": "bfloat16"},
                     "config.batch_tokens": {"$eq": 16384},
                     "config.add_bos": {"$eq": add_bos},
+                    "config.sdpa_backend": {"$eq": "EFFICIENT_ATTENTION"},
                     "state": {"$eq": "finished"},
                 },
                 "columns": [],
                 "sort": ["-created_at"],
+                "limit": 100_000,
             }
             # The newest of them that holds this suite: the bank also keeps the model's rows
             # on other suites, which share only some of its tasks.
