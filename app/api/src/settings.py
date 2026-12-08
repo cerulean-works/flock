@@ -42,6 +42,11 @@ class Settings:
     timescale_merge_refresh: bool = field(
         default=False, doc="use MERGE on the curve refresh worker to reduce WAL on late writes"
     )
+    timescale_rollups: bool = field(
+        default=False,
+        doc="refresh the curve aggregates and convert closed curve chunks in the background; "
+        "when off, charts read raw points",
+    )
     api_public_url: str | None = field(
         default=None, doc="public API base URL for SDK file uploads; request URL when unset"
     )

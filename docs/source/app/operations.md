@@ -179,7 +179,7 @@ To resume, deploy the migration-aware API and change `paused` to `copying` in th
 
 ### Refreshing curve aggregates
 
-The curve worker refreshes `metric_blocks` from the metric points, then refreshes `metric_overviews` from those blocks. Each overview row holds the point count, minimum and maximum for one metric in 8,192 consecutive **line numbers**. Training steps can repeat or skip numbers. The overview contains materialized history through the last refresh. Chart reads include more recent points from the raw hypertable.
+With `FLOCK_TIMESCALE_ROLLUPS=true`, the curve worker refreshes `metric_blocks` from the metric points, then refreshes `metric_overviews` from those blocks. The setting is off by default. Every run starts at line zero, so one refresh window can cover the whole hypertable. On a large database that refresh outlasts the statement timeout, rolls back and starts again on the next round. With the setting off, charts read exact values from the raw points and no rollups are kept. Each overview row holds the point count, minimum and maximum for one metric in 8,192 consecutive **line numbers**. Training steps can repeat or skip numbers. The overview contains materialized history through the last refresh. Chart reads include more recent points from the raw hypertable.
 
 This query reads the historical loss of run `42` in bucket order. Replace `42` and `loss` with your run's primary key and logged metric name.
 

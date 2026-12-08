@@ -39,7 +39,7 @@ def point_database(request: pytest.FixtureRequest, postgres: Postgres) -> str:
 
 @pytest.fixture
 def point_server(point_database: str, make_flock: Flocks) -> FlockServer:
-    return make_flock(database_url=point_database)
+    return make_flock(database_url=point_database, timescale_rollups=True)
 
 
 def test_curves_match_chunks_across_a_partition(
@@ -96,7 +96,7 @@ def test_curves_match_chunks_across_a_partition(
     for field in ("curves", "envelopes", "mappings", "metric_runs"):
         np.testing.assert_equal(results[0][0][field], results[1][0][field])
     assert results[0][1:] == results[1][1:]
-    other = make_flock(reuse=point_server)
+    other = make_flock(reuse=point_server, timescale_rollups=True)
     with (
         closing(other.client()) as client,
         closing(
@@ -401,7 +401,7 @@ def test_expand_backfills_an_existing_rollup_database(
             await conn.close()
 
     asyncio.run(previous_schema())
-    upgraded = make_flock(reuse=point_server)
+    upgraded = make_flock(reuse=point_server, timescale_rollups=True)
     upgraded.call(upgraded.store.flush())
     rows = upgraded.call(
         upgraded.store.db.fetch("""
@@ -410,3 +410,21 @@ def test_expand_backfills_an_existing_rollup_database(
     """)
     )
     assert [tuple(row) for row in rows] == [(0, 8192, -8191.0, 0.0)]
+
+
+@pytest.mark.parametrize("point_database", ["timescale_native"], indirect=True)
+def test_rollups_off_reads_exact_raw_points(point_database: str, make_flock: Flocks) -> None:
+    raw = make_flock(database_url=point_database)
+    rows = [{"_step": i, "loss": np.nan if i % 7 == 0 else -i / 3} for i in range(9000)]
+    with closing(raw.client()) as a:
+        a.create_run("p", "r")
+        a.stream("p", "r", rows, complete=0)
+        raw.call(raw.store.flush())
+        for table in ("metric_blocks", "metric_rollup_progress"):
+            assert raw.call(raw.store.db.fetchval(f"SELECT count(*) FROM {table}")) == 0
+        before = a.run_history("p", "r", keys="loss")
+    rolled = make_flock(reuse=raw, timescale_rollups=True)
+    with closing(rolled.client()) as b:
+        rolled.call(rolled.store.flush())
+        assert rolled.call(rolled.store.db.fetchval("SELECT count(*) FROM metric_blocks")) > 0
+        np.testing.assert_equal(b.run_history("p", "r", keys="loss"), before)

@@ -2682,7 +2682,9 @@ class Store:
                     self._work_wanted.set()
                     break
             self.point_storage = self.rollup_storage = state == "active"
-        if self.rollup_storage:
+        # Each refresh window spans every run from line zero, so it can outgrow the
+        # statement timeout and retry forever on a large database. Reads stay exact without it.
+        if self.rollup_storage and self.settings.timescale_rollups:
             await metric_rollups.maintain(
                 self.db.pool,
                 wait=wait_for_rollups,
