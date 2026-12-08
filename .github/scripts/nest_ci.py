@@ -82,7 +82,7 @@ def evaluate(
     Raises:
         `ShardFailed`: if a shard's run fails; the other shards are stopped.
         `subprocess.CalledProcessError`: if the merge fails.
-        `NotLogged`: if `project` is not private, before anything is scored.
+        `NotLogged`: if `project` is not private, before anything is scored, or again before the row is logged, with the results already at `destination`.
         `ValueError`: if `project` already holds this run.
         `Exception`: whatever the fifth attempt to stage a pin raised.
     """

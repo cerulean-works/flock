@@ -75,7 +75,8 @@ jobs:
         env:
           FLOCK_TOKEN: ${{ secrets.FLOCK_EVAL_TOKEN }}
           TRACKER_KEY: ${{ secrets.CI_WANDB_FLOCK }}
-          # Only a gated model needs it; unset, the call reads public repos.
+          # Only a gated model needs it; unset, the call reads public repos. It travels in
+          # the call's arguments, so it is a read-only token.
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           MODEL: ${{ inputs.model }}
           SUITE: ${{ inputs.suite }}

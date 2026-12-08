@@ -69,4 +69,5 @@ The `concurrency` group of 062.D6 is gone. GitHub keeps one waiting run per grou
 
 - The seconds tables are OLMo 2 1B's. A larger model's long tasks grow unevenly (`drop` and `squad` on a 4B model), so its shards are less even; the scores do not move.
 - Two calls at once still depend on the Project's GPU limit, which only its owners read. A call that waits longer than half an hour for a slot fails and is dispatched again.
+- A run that fails while its files upload keeps its scores and its boards, and `log_results_file` lets the file be logged again, so the board can show it twice until the failed run is deleted; the board does not filter on a run's state.
 - The Flock token and the tracker key are a person's, as in 061. They and the Hugging Face token travel in the call's arguments, which a member of the Nest Project can read; the Hugging Face token should be read-only.
