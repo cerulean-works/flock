@@ -7,6 +7,7 @@ from typing import Any, ClassVar, Literal
 import numpy as np
 
 from app.api.src.core.history import History
+from app.api.src.core.models import display
 from app.api.src.core.store import Org, Run, Store
 from app.api.src.utils import loads_lenient
 from flock.eval.results import scale as metric_scale
@@ -417,7 +418,9 @@ def leaderboard(
         if row.saved is None or row.state != "finished":
             continue
         if board is not None and (
-            row.column_value(board.key) is None or row.hash_of(board.key) != key_hash
+            row.column_value(board.key) is None
+            or key_hash is None
+            or row.hash_of(board.key) != key_hash
         ):
             continue
         stands.setdefault(row.saved[:2], []).append(row)
@@ -874,16 +877,16 @@ class Leaderboard:
         # to every version it ever named, and the same bytes can be two versions, so only the
         # version its config names now counts: by name, number and digest.
         links = await store.db.fetch(
-            "SELECT e.run_pk, v.run_pk, v.step, v.digest, m.name, v.number "
+            "SELECT e.run_pk, v.run_pk, v.step, v.digest, m.name, v.number, p.name "
             "FROM model_version_runs e JOIN model_versions v ON v.pk = e.version_pk "
-            "JOIN models m ON m.pk = v.model_pk "
+            "JOIN models m ON m.pk = v.model_pk LEFT JOIN projects p ON p.pk = m.project_pk "
             "WHERE e.kind = 'eval' AND e.run_pk = ANY($1) AND v.run_pk IS NOT NULL "
             "AND v.step IS NOT NULL AND v.deleted_at IS NULL",
             [pk for pk, entry in out.items() if entry.source == "eval"],
         )
-        for pk, trainer, step, digest, name, number in links:
-            named = str(out[pk].settings.get("model", ""))
-            now = named.endswith((f"/{name}@{number}", f":{name}@{number}"))
+        for pk, trainer, step, digest, name, number, project in links:
+            written = f"flock:{display(org.name, project, name)}@{number}"
+            now = out[pk].settings.get("model") == written
             if trainer in out and now and out[pk].model.endswith(f"@{digest}"):
                 out[pk].saved = (out[trainer].project, out[trainer].run, step)
         return list(out.values())

@@ -46,3 +46,5 @@ Three limits keep a model from leaving the board with its preview:
 - Nothing on the board says that a training run's row was left out for its eval run.
 - Steps are compared as numbers. A run rewound below a saved checkpoint and trained again logs new in-loop evals at steps the old checkpoint covers, and the old checkpoint's eval run still stands for them until a new checkpoint is scored.
 - The eval run stands for the whole row. Where it scores fewer suites than the in-loop row, the board loses the model in the columns only the preview had.
+- On the organization's own board the eval run needs a shared suite, not a rank in it: one scored under a minority hash in every shared suite still stands for the row.
+- The in-loop row's step is `global_step`, or the history row for a run that logs none, while a checkpoint's step is the one it was pushed with. A run that logs no `global_step` compares two counters.
