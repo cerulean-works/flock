@@ -83,7 +83,11 @@
 					? under(top.key).map((key) => ({ key, head: nameOf(key), parts: 0, held: false }))
 					: [])
 			]);
-			return { title, shown, wide: !languages.length || shown.length > tops.length };
+			// Every column of a wide table is one width, enough for its longest name up to a cap (a
+			// longer name is cut, whole on hover), so the numbers line up evenly however many are open.
+			const longest = Math.max(...shown.map((column) => column.head.length));
+			const each = Math.min(8.5, Math.max(6, 0.5 * longest + 3));
+			return { title, shown, each, wide: !languages.length || shown.length > tops.length };
 		})
 	);
 
@@ -109,38 +113,36 @@
 </script>
 
 <!-- Three tables abreast on a wide screen, fewer as it narrows. A tier's one table, or one with
-     an opened column, takes the row: its columns are as wide as their names, and it scrolls both
+     an opened column, takes the row: its columns are one width, and it scrolls both
      ways inside its own frame with the models and the header held in place. -->
 <div class="grid items-start gap-x-12 gap-y-10 md:grid-cols-2 xl:grid-cols-3">
-	{#each tables as { title, shown, wide } (title)}
+	{#each tables as { title, shown, wide, each } (title)}
 		<div class={['min-w-0', wide && 'col-span-full max-h-128 overflow-auto']}>
 			<table
-				class={[
-					'border-collapse text-body tabular-nums',
-					wide ? 'w-max min-w-full' : 'w-full table-fixed'
-				]}
+				class="w-full table-fixed border-collapse text-body tabular-nums"
+				style:min-width={wide ? `${16 + each * shown.length}rem` : null}
 			>
 				<thead class={[wide && 'sticky top-0 z-2 bg-background']}>
 					<tr class="text-muted-foreground">
 						<th
 							class={[
 								'pb-2.5 text-left align-bottom font-medium text-foreground',
-								wide && 'sticky left-0 z-1 w-64 max-w-64 min-w-64 bg-background pr-4'
+								wide && 'sticky left-0 z-1 w-64 bg-background pr-4'
 							]}>{title}</th
 						>
 						{#each shown as { key, head, parts, held } (key)}
 							<th
 								class={[
-									'px-2 pb-2.5 text-center align-bottom font-normal whitespace-nowrap',
-									wide ? 'min-w-24' : 'w-24',
-									held && 'sticky left-64 z-1 w-24 bg-background'
+									'truncate px-2 pb-2.5 text-center align-bottom font-normal',
+									!wide && 'w-24',
+									held && 'sticky left-64 z-1 bg-background'
 								]}
 								aria-sort={sort.key !== key ? undefined : sort.best ? 'descending' : 'ascending'}
 							>
 								<button
 									type="button"
 									class={['hover:text-foreground', sort.key === key && 'text-foreground']}
-									title={key}
+									title={head === key ? key : `${head} (${key})`}
 									onclick={() => sortBy(key)}
 								>
 									{head}
