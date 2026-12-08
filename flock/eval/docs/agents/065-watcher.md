@@ -32,7 +32,7 @@ The registry links an eval run to the version it scored. A linked run counts whe
 
 ### 065.D3. An eval's key is the checkpoint's bytes, the suite and the bank's hashes
 
-`<digest, 16 hex>-<suite>-<hash of the bank's current suite hashes and the run's boards, 8 hex>`. The step sends a call under `flock-watch-<key>-<try>`, and Nest returns the existing call for a key it has seen. A cycle that finds a call still running under the key leaves it; one that finds it failed sends the next try, three in all, and then raises an error on the run and stops trying. A call whose state Nest does not know is left alone too: it may still run, and a second eval of the same bytes would log a second row. A second cycle over an unchanged organization therefore submits nothing.
+`<digest, 16 hex>-<suite>-<hash of the bank's current suite hashes, the run and its boards, 8 hex>`. The step sends a call under `flock-watch-<key>-<try>`, and Nest returns the existing call for a key it has seen. A cycle that finds a call still running under the key leaves it; one that finds it failed sends the next try, three in all, and then raises an error on the run and stops trying. A call whose state Nest does not know is left alone too: it may still run, and a second eval of the same bytes would log a second row. A second cycle over an unchanged organization therefore submits nothing.
 
 ### 065.D4. A cycle starts at most two evals of four GPUs each
 

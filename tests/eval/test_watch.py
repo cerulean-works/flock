@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from flock.cli import api
-from flock.eval.watch import INSTRUMENT, Missing, missing
+from flock.eval.watch import INSTRUMENT, LeftOut, Missing, missing
 
 HOST = "https://flock.test"
 DIGEST = "d" * 64
@@ -84,7 +84,7 @@ def flock(monkeypatch: pytest.MonkeyPatch) -> FakeFlock:
     return fake
 
 
-def watch() -> tuple[list[Missing], list[tuple[str, str]]]:
+def watch() -> tuple[list[Missing], list[LeftOut]]:
     client = api.Api(HOST, "flock-test")
     with client.client:
         return missing(client, "acme", "bank")
