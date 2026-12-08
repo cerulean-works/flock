@@ -96,13 +96,12 @@ jobs:
       # This log is public, and GitHub prints each step's variables in it. A checkpoint in
       # Flock is named by its project and path, and a row's project and notes may be private
       # too, so an eval's inputs are masked before any step holds them, read from the event's
-      # file and never from a variable. A released model's name is public and stays readable.
+      # file and never from a variable. The model too: a Hugging Face repo may be private.
       - name: Keep private names out of the log
         if: inputs.step == 'eval'
         env:
-          INPUTS: ${{ startsWith(inputs.model, 'flock:') && 'model' || '' }} project name notes leaderboards bank
         run: |
-          for input in $INPUTS; do
+          for input in model project name notes leaderboards bank; do
             # A mask covers one line, so each line of an input is masked by itself.
             jq -r --arg input "$input" '.inputs[$input] // empty' "$GITHUB_EVENT_PATH" |
               while IFS= read -r line; do

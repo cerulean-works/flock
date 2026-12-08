@@ -54,7 +54,7 @@ class Missing:
         leaderboards (`tuple[str, ...]`):
             The leaderboards the training run is tagged for, which the eval run joins.
         key (`str`):
-            Names this checkpoint's eval among all evals: equal for the same files, suite and bank hashes, so an eval already started under it is found instead of started again.
+            Names this checkpoint's eval among all evals: equal for the same files, suite, training run, boards and bank hashes, so an eval already started under it is found instead of started again.
     """
 
     model: str
@@ -200,9 +200,10 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[LeftOut]
                 if not scored:
                     # A change of any bank hash, or of the run's boards, starts a key anew,
                     # so a checkpoint whose evals failed under the old ones is tried again.
-                    stamp = hashlib.sha256(
-                        repr((sorted(current.items()), joined)).encode()
-                    ).hexdigest()[:8]
+                    # The run is in it too: two runs may save the same files, and each gets
+                    # its own row.
+                    stamped = repr((sorted(current.items()), joined, run))
+                    stamp = hashlib.sha256(stamped.encode()).hexdigest()[:8]
                     found.append(
                         Missing(
                             model=f"flock:{version['model']}@{version['number']}",
