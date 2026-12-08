@@ -1,17 +1,20 @@
 # /// script
 # requires-python = ">=3.14"
 # dependencies = [
+#     "click",
+#     "httpx",
 #     "nest @ git+https://github.com/cerulean-works/nest@701ceae3dcd996aae3038901d80a885db2c704e8",
 # ]
 # ///
-"""Runs calls on Nest from GitHub Actions: `hello` proves the job's sign-in on one GPU; `submit`, `wait` and `cancel` run one eval of a model on a suite across the GPUs of one node.
+"""Runs calls on Nest from GitHub Actions: `hello` proves the job's sign-in on one GPU; `submit`, `wait` and `cancel` run one eval of a model on a suite across the GPUs of one node; `watch` starts the evals of the checkpoints [`flock.eval.watch.missing`] lists, for `wait` and `cancel` to follow.
 
-Run it with `uv run --script`, so only Nest is installed on the runner. The job signs in with the OIDC token GitHub issues for the run (`.github/workflows/nest.yml` sets the `NEST_*` variables). The eval reads its tasks from the Flock hub's eval copies and its weights from Hugging Face, or from Flock for a checkpoint saved there, so the worker needs no shared filesystem. Its shards, one per GPU, are balanced by `seconds/<suite>.json`, each task's scoring seconds from a run of OLMo 2 1B on one H200 at the bank's settings; a suite without one is split by task count. With `--project`, the finished run is also logged there as `flock eval log` logs it, on the leaderboards `--leaderboard` names.
+Run it with `uv run --script`, so only Nest and an HTTP client are installed on the runner. The job signs in with the OIDC token GitHub issues for the run (`.github/workflows/nest.yml` sets the `NEST_*` variables). The eval reads its tasks from the Flock hub's eval copies and its weights from Hugging Face, or from Flock for a checkpoint saved there, so the worker needs no shared filesystem. Its shards, one per GPU, are balanced by `seconds/<suite>.json`, each task's scoring seconds from a run of OLMo 2 1B on one H200 at the bank's settings; a suite without one is split by task count. With `--project`, the finished run is also logged there as `flock eval log` logs it, on the leaderboards `--leaderboard` names.
 """
 
 import argparse
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -35,6 +38,15 @@ AT_PARITY = ("flock.training.core.models.olmo2:Olmo2",)
 # parameters, and from it up `report` without the tasks a Flock model can't generate for.
 LARGE = 1_000_000_000
 BY_SIZE = ("decide", "report_no_generation")
+# The watcher: the project whose eval runs say which suite hashes are current, and what one cycle
+# may start. A checkpoint's eval gets 4 GPUs for at most 2 hours and at most 2 start a cycle, so
+# a cycle spends at most 16 H200-hours. An eval that fails is sent again in a later cycle, 3
+# times in all.
+BANK = "bank-evals"
+CALLS = 2
+WATCH_GPUS = 4
+WATCH_TIME = "2:00:00"
+TRIES = 3
 
 
 class NotAtParity(Exception):
@@ -109,7 +121,6 @@ def evaluate(
     import shutil
     import signal
     import subprocess
-    import sys
     import tempfile
 
     os.environ["FLOCK_TOKEN"] = secrets["flock"]
@@ -192,7 +203,9 @@ def evaluate(
                 # their headers add a few kilobytes.
                 weights = [
                     file.size
-                    for file in models.cache.select(version.files or (), "*.safetensors", None, False)
+                    for file in models.cache.select(
+                        version.files or (), "*.safetensors", None, False
+                    )
                 ]
                 width = 2 if saved.get("dtype") in ("bfloat16", "float16") else 4
                 suite = BY_SIZE[sum(weights) / width >= LARGE]
@@ -415,6 +428,50 @@ def evaluate(
     return stages
 
 
+def send(
+    key: str,
+    model: str,
+    suite: str,
+    gpus: int,
+    add_bos: bool,
+    destination: str,
+    project: str,
+    leaderboards: list[str],
+    name: str,
+    notes: str,
+    bank: str,
+    limit: str,
+) -> Execution:
+    """
+    Sends one [`evaluate`] call to Nest under `key`, once, with the workflow's secrets, the suite's seconds table and the workflow run in the notes, and returns it without waiting.
+
+    Raises:
+        `SystemExit`: if a secret is missing.
+        `grpc.RpcError`: if Nest refuses the call, with `RESOURCE_EXHAUSTED` when the Project's GPUs are taken.
+    """
+    secrets = {
+        "flock": os.environ.get("FLOCK_TOKEN", ""),
+        "tracker": os.environ.get("TRACKER_KEY", ""),
+        "hf": os.environ.get("HF_TOKEN", ""),
+    }
+    if not secrets["flock"] or not secrets["tracker"]:
+        raise SystemExit("set the repository secrets FLOCK_EVAL_TOKEN and CI_WANDB_FLOCK")
+    seconds = {}
+    for table in BY_SIZE if suite == "auto" else [suite]:
+        path = Path(__file__).parent / "seconds" / f"{table}.json"
+        if path.exists():
+            seconds[table] = json.loads(path.read_text())
+    # Where a reader of the logged row finds its workflow run and its file.
+    run_url = f"github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/"
+    scored = f"Scored by {run_url}{os.environ['GITHUB_RUN_ID']}, results"
+    notes = f"{notes}\n\n{scored} {ORG}:{destination}.json.".strip()
+    call = nest.remote(gpu=gpus, cpu=12 * gpus, time=limit, project=FLOCK)(evaluate)
+    return call.submit_with_key(
+        key, model, suite, gpus, add_bos, seconds, os.environ["GITHUB_SHA"], secrets, key,
+        destination, project, leaderboards, name, notes, bank,
+    )  # fmt: skip
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     steps = parser.add_subparsers(dest="step", required=True)
@@ -430,6 +487,7 @@ def main() -> None:
     submit.add_argument("--name", default="")
     submit.add_argument("--notes", default="")
     submit.add_argument("--bank", default="")
+    steps.add_parser("watch")
     steps.add_parser("wait")
     steps.add_parser("cancel")
     args = parser.parse_args()
@@ -439,39 +497,26 @@ def main() -> None:
         print(f"ran as service principal {os.environ['NEST_SERVICE_PRINCIPAL_ID']}")
         return
 
-    # One key per workflow run and attempt: the later steps find the call by it, and a rerun of
-    # the workflow is a new call.
-    key = f"flock-ci-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+    # This log is public. A call is named here by its key and its execution id only, and a
+    # failure by its kind: Nest's message and the worker's traceback name hosts and jobs, and a
+    # member of the Project reads them from Nest.
     if args.step == "submit":
-        secrets = {
-            "flock": os.environ.get("FLOCK_TOKEN", ""),
-            "tracker": os.environ.get("TRACKER_KEY", ""),
-            "hf": os.environ.get("HF_TOKEN", ""),
-        }
-        if not secrets["flock"] or not secrets["tracker"]:
-            raise SystemExit("set the repository secrets FLOCK_EVAL_TOKEN and CI_WANDB_FLOCK")
-        seconds = {}
-        for suite in BY_SIZE if args.suite == "auto" else [args.suite]:
-            table = Path(__file__).parent / "seconds" / f"{suite}.json"
-            if table.exists():
-                seconds[suite] = json.loads(table.read_text())
-        # Where a reader of the logged row finds its workflow run and its file.
-        run_url = f"github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/"
-        scored = f"Scored by {run_url}{os.environ['GITHUB_RUN_ID']}, results"
-        notes = f"{args.notes}\n\n{scored} {ORG}:{args.destination}.json.".strip()
         if not args.project and (args.leaderboards or args.name or args.notes):
             raise SystemExit("a leaderboard, a name or notes need --project")
-        call = nest.remote(gpu=args.gpus, cpu=12 * args.gpus, time=TIME, project=FLOCK)(evaluate)
-        arguments = (
-            args.model, args.suite, args.gpus, args.add_bos, seconds, os.environ["GITHUB_SHA"],
-            secrets, key, args.destination, args.project, args.leaderboards, args.name, notes,
-            args.bank,
-        )  # fmt: skip
+        # One key per workflow run and attempt, so a rerun of the workflow is a new call.
+        key = f"flock-ci-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+        # Written before the call is sent, so the later steps find it by its key even when this
+        # one is cut short.
+        with open(os.environ["GITHUB_ENV"], "a") as env:
+            env.write(f"NEST_KEYS={key}\n")
         # The Project admits a fixed number of GPUs at a time. A call past it is refused at
         # once, so it is sent again each minute for half an hour, while another eval ends.
         for attempt in range(30):
             try:
-                job = call.submit_with_key(key, *arguments)
+                job = send(
+                    key, args.model, args.suite, args.gpus, args.add_bos, args.destination,
+                    args.project, args.leaderboards, args.name, args.notes, args.bank, TIME,
+                )  # fmt: skip
                 break
             except grpc.RpcError as error:
                 if error.code() != grpc.StatusCode.RESOURCE_EXHAUSTED or attempt == 29:
@@ -486,68 +531,149 @@ def main() -> None:
             summary.write(f"{where}\n")
         return
 
-    # This log is public. From here a failure prints only its kind and the state: Nest's
-    # message and the worker's traceback name hosts and jobs, and a member of the Project reads
-    # them from Nest. A failed shard's message is the script's own. Every call to Nest below is
-    # retried, as a lost connection or a refused poll says nothing about the call.
+    if args.step == "watch":
+        # Only Nest is installed here. The watcher needs flock's API client and nothing else
+        # of flock, so it is imported from this checkout.
+        sys.path.insert(0, str(FLOCK))
+        from flock.cli.api import Api
+        from flock.eval.watch import missing
+
+        api = Api("https://flock-api.cerulean.works", os.environ.get("FLOCK_TOKEN", ""))
+        try:
+            with api.client:
+                found, skipped = missing(api, ORG, BANK)
+        # Flock's reason names the project asked about, which may be private.
+        except ValueError:
+            raise SystemExit("Flock refused a query of the watcher") from None
+
+        # A run is named by its id and a checkpoint by its step: a private project's name and
+        # its models' paths stay out of this log.
+        lines = [f"run {run.rpartition('/')[2]}: left out, {why}" for run, why in skipped]
+        keys: list[str] = []
+        taken = False
+        for checkpoint in found:
+            label = f"run {checkpoint.run.rpartition('/')[2]} step {checkpoint.step}"
+            # Each try has its own key, so an eval sent in an earlier cycle is found by it:
+            # one that still runs is left alone, and one that failed moves on to the next try.
+            for attempt in range(1, TRIES + 1):
+                key = f"flock-watch-{checkpoint.key}-{attempt}"
+                job = Execution.find(key)
+                if job is not None:
+                    status = job.status()
+                    if status.state == "UNKNOWN" or (status.terminal and not status.succeeded):
+                        continue
+                    state = (
+                        "is scored and its row is not linked yet" if status.succeeded else "runs"
+                    )
+                    lines.append(f"{label}: its eval {state} ({key})")
+                    break
+                if taken or len(keys) == CALLS:
+                    lines.append(f"{label}: waits for a later cycle")
+                    break
+                path = checkpoint.model.removeprefix("flock:").rpartition("@")[0]
+                # Before the call is sent, as in `submit`; the last line written wins.
+                with open(os.environ["GITHUB_ENV"], "a") as env:
+                    env.write(f"NEST_KEYS={' '.join([*keys, key])}\n")
+                try:
+                    job = send(
+                        key, checkpoint.model, checkpoint.suite, WATCH_GPUS, False,
+                        f"eval-ci/nest/{key}", checkpoint.project, list(checkpoint.leaderboards),
+                        f"{path}, step {checkpoint.step}",
+                        f"Scored for the training run {checkpoint.run}.", "", WATCH_TIME,
+                    )  # fmt: skip
+                except grpc.RpcError as error:
+                    if error.code() != grpc.StatusCode.RESOURCE_EXHAUSTED:
+                        raise SystemExit(f"not submitted: {error.code().name}") from None
+                    taken = True
+                    lines.append(f"{label}: the Project's GPUs are taken, waits for a later cycle")
+                    break
+                keys.append(key)
+                lines.append(f"{label}: started, try {attempt} of {TRIES}, execution {job.id}")
+                break
+            else:
+                lines.append(f"{label}: its eval failed {TRIES} times and is not tried again")
+                print(f"::error title=Eval failed::{lines[-1]}")
+        print("\n".join(lines) or "nothing to score", flush=True)
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            summary.write("\n".join(f"- {line}" for line in lines) or "nothing to score")
+            summary.write("\n")
+        return
+
+    # The calls this job sent, by key. Every call to Nest below is retried, as a lost
+    # connection or a refused poll says nothing about the call.
+    keys = os.environ.get("NEST_KEYS", "").split()
     if args.step == "cancel":
         # Run after every eval, so a cancelled, timed-out or failed workflow holds no GPU. Sent
         # whatever the state: a call that has finished keeps its own, and a cancel is safe to
         # repeat.
-        for attempt in range(5):
-            try:
-                job = Execution.find(key)
-                if job is not None:
-                    job.cancel()
-                print(f"execution {job.id if job else 'none'}: cancel sent", flush=True)
-                return
-            except Exception as error:  # noqa: BLE001
-                print(f"cancel attempt {attempt + 1}: {type(error).__name__}", flush=True)
-                if attempt < 4:
-                    time.sleep(10 * 2**attempt)
-        raise SystemExit(f"no cancel reached Nest for {key}")
+        unreached = []
+        for key in keys:
+            for attempt in range(5):
+                try:
+                    job = Execution.find(key)
+                    if job is not None:
+                        job.cancel()
+                    print(f"execution {job.id if job else 'none'}: cancel sent", flush=True)
+                    break
+                except Exception as error:  # noqa: BLE001
+                    print(f"cancel attempt {attempt + 1}: {type(error).__name__}", flush=True)
+                    if attempt == 4:
+                        unreached.append(key)
+                    else:
+                        time.sleep(10 * 2**attempt)
+        if unreached:
+            raise SystemExit(f"no cancel reached Nest for {', '.join(unreached)}")
+        return
 
-    start, state, lost, job = time.monotonic(), None, 0, None
-    while True:
-        try:
-            job = job or Execution.find(key)
-            if job is None:
-                raise SystemExit(f"no execution under {key}")
-            status = job.status()
-            lost = 0
-        except SystemExit:
-            raise
-        except Exception as error:  # noqa: BLE001
-            lost += 1
-            if lost == 6:
-                raise SystemExit(f"{key}: {type(error).__name__}") from None
-            time.sleep(30)
-            continue
-        if status.state != state:
-            state = status.state
-            print(f"{time.monotonic() - start:6.0f} s  {state}", flush=True)
-        # `UNKNOWN` is final for the caller too: an operator reconciles it.
-        if status.terminal or state == "UNKNOWN":
-            break
-        time.sleep(30)
-    for attempt in range(3):
-        try:
-            stages = job.result()
-            break
-        except nest.errors.RemoteExecutionError as error:
-            ours = error.remote_type.endswith(
-                (".ShardFailed", ".NotLogged", ".NotAtParity", ".Regressed")
-            )
-            shard = error.remote_message if ours else ""
-            raise SystemExit(f"execution {job.id}: {error.remote_type} {shard}") from None
-        except Exception as error:  # noqa: BLE001
-            # A call that did not succeed raises the same each time; only a lost read is new.
-            if state == "SUCCEEDED" and attempt < 2:
+    # The calls run at once on Nest, so waiting for them in turn takes as long as the longest.
+    failed = []
+    for key in keys:
+        start_time, state, lost, job = time.monotonic(), None, 0, None
+        while True:
+            try:
+                job = job or Execution.find(key)
+                if job is None:
+                    raise SystemExit(f"no execution under {key}")
+                status = job.status()
+                lost = 0
+            except SystemExit:
+                raise
+            except Exception as error:  # noqa: BLE001
+                lost += 1
+                if lost == 6:
+                    raise SystemExit(f"{key}: {type(error).__name__}") from None
                 time.sleep(30)
                 continue
-            raise SystemExit(f"execution {job.id}: {type(error).__name__}") from None
-    for name, value in stages.items():
-        print(f"{name}: {value:.0f} s")
+            if status.state != state:
+                state = status.state
+                print(f"{key} {time.monotonic() - start_time:6.0f} s  {state}", flush=True)
+            # `UNKNOWN` is final for the caller too: an operator reconciles it.
+            if status.terminal or state == "UNKNOWN":
+                break
+            time.sleep(30)
+        for attempt in range(3):
+            try:
+                stages = job.result()
+                for name, value in stages.items():
+                    print(f"{name}: {value:.0f} s")
+                break
+            except nest.errors.RemoteExecutionError as error:
+                # Only the script's own errors carry a message written for this log.
+                ours = error.remote_type.endswith(
+                    (".ShardFailed", ".NotLogged", ".NotAtParity", ".Regressed")
+                )
+                message = error.remote_message if ours else ""
+                failed.append(f"execution {job.id}: {error.remote_type} {message}")
+                break
+            except Exception as error:  # noqa: BLE001
+                # A call that did not succeed raises the same each time; only a lost read is new.
+                if state == "SUCCEEDED" and attempt < 2:
+                    time.sleep(30)
+                    continue
+                failed.append(f"execution {job.id}: {type(error).__name__}")
+                break
+    if failed:
+        raise SystemExit("\n".join(failed))
 
 
 if __name__ == "__main__":

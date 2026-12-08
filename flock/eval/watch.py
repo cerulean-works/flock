@@ -59,9 +59,9 @@ class Missing:
     key: str
 
 
-def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[str]]:
+def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[str, str]]]:
     """
-    Reads `org`'s private projects for training runs tagged for a leaderboard and returns the checkpoints to score, oldest run first, and one line for each tagged run or checkpoint left out, saying why.
+    Reads `org`'s private projects for training runs tagged for a leaderboard and returns the checkpoints to score, oldest run first, and each tagged run left out, as `entity/project/id`, with why.
 
     A run opts in with the tag `board:<name>` for a leaderboard `org` has. Its last checkpoint, by step, is scored, or every one with the tag `eval:all`, or those saved at the steps of its `eval:step-<n>` tags. The suite is `auto` unless a `suite:<name>` tag names one. A checkpoint is left out once an eval run linked to it holds the suite at the bank's settings (BF16, the pinned SDPA kernel, batch tokens 16384) and agrees with the bank on the hash of every suite both hold. The bank's hash of a suite is the one in the newest finished run of the `bank` project that holds it.
 
@@ -80,7 +80,7 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[str]]:
         `click.ClickException`: if Flock can't be reached.
     """
     found: list[Missing] = []
-    skipped: list[str] = []
+    skipped: list[tuple[str, str]] = []
 
     boards = [board["name"] for board in _answer(api, "GET", f"orgs/{org}/leaderboard")["boards"]]
     tagged = {
@@ -113,11 +113,11 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[str]]:
         for run_id, tags in zip(runs["ids"], runs["data"]["tags"], strict=True):
             run = f"{org}/{name}/{run_id}"
             if project["visibility"] != "private":
-                skipped.append(f"{run}: its project is {project['visibility']}, not private")
+                skipped.append((run, f"its project is {project['visibility']}, not private"))
                 continue
             named = [tag.removeprefix(SUITE) for tag in tags if tag.startswith(SUITE)]
             if len(named) > 1:
-                skipped.append(f"{run}: more than one suite tag")
+                skipped.append((run, "more than one suite tag"))
                 continue
             suite = named[0] if named else AUTO
             wanted = BY_SIZE if suite == AUTO else (suite,)
@@ -133,7 +133,7 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[str]]:
             else:
                 versions = made[-1:]
             if not versions:
-                skipped.append(f"{run}: no checkpoint it asks for is saved to Flock")
+                skipped.append((run, "no checkpoint it asks for is saved to Flock"))
 
             for version in versions:
                 scored = False

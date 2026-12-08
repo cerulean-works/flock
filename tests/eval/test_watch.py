@@ -79,7 +79,7 @@ def flock(monkeypatch: pytest.MonkeyPatch) -> FakeFlock:
     return fake
 
 
-def watch() -> tuple[list[Missing], list[str]]:
+def watch() -> tuple[list[Missing], list[tuple[str, str]]]:
     client = api.Api(HOST, "flock-test")
     with client.client:
         return missing(client, "acme", "bank")
@@ -139,7 +139,7 @@ def test_a_suite_tag_names_the_suite_and_its_own_key(flock: FakeFlock) -> None:
     assert [checkpoint.suite for checkpoint in watch()[0]] == ["report:zh"]
 
     flock.runs["pretrain"]["run-1"].append("suite:decide")
-    assert watch() == ([], ["acme/pretrain/run-1: more than one suite tag"])
+    assert watch() == ([], [("acme/pretrain/run-1", "more than one suite tag")])
 
 
 @pytest.mark.parametrize(
@@ -184,9 +184,9 @@ def test_a_tagged_run_left_out_says_why(flock: FakeFlock) -> None:
     assert watch() == (
         [],
         [
-            "acme/pretrain/run-1: no checkpoint it asks for is saved to Flock",
-            "acme/pretrain/run-3: no checkpoint it asks for is saved to Flock",
-            "acme/open/run-2: its project is public, not private",
+            ("acme/pretrain/run-1", "no checkpoint it asks for is saved to Flock"),
+            ("acme/pretrain/run-3", "no checkpoint it asks for is saved to Flock"),
+            ("acme/open/run-2", "its project is public, not private"),
         ],
     )
 

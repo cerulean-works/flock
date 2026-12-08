@@ -4,6 +4,11 @@
 name: nest
 
 on:
+  # Each hour the watcher scores the checkpoints of training runs tagged `board:<name>` that
+  # have no eval run yet: at most 2 a cycle, 4 GPUs for at most 2 hours each, so at most 16
+  # H200-hours a cycle, and none when nothing is missing.
+  schedule:
+    - cron: "17 * * * *"
   # A change to the eval code or the lockfile scores OLMo 2 1B on base_easy again and
   # compares it with the bank's row: about 1.5 H200-hours a push.
   push:
@@ -12,9 +17,9 @@ on:
   workflow_dispatch:
     inputs:
       step:
-        description: "hello proves the sign-in on one GPU; eval scores the model on the suite"
+        description: "hello proves the sign-in on one GPU; eval scores the model on the suite; watch runs one cycle of the watcher"
         type: choice
-        options: [hello, eval]
+        options: [hello, eval, watch]
         default: hello
       model:
         description: "eval: a Hugging Face repo and revision, or a Flock checkpoint as flock:<project>:<path>@checkpoint-<step>"
@@ -50,6 +55,12 @@ on:
 permissions:
   contents: read
   id-token: write
+
+# One cycle of the watcher at a time: the next waits, and finds the evals of this one by their
+# keys. Every other run has a group of its own.
+concurrency:
+  group: ${{ github.event_name == 'schedule' && 'nest-watch' || github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   nest:
@@ -107,11 +118,21 @@ jobs:
             --bank "$BANK" \
             --destination "eval-ci/nest/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
-      - name: Wait for the eval
-        if: github.event_name == 'push' || inputs.step == 'eval'
+      # The log names a run by its id and an eval by its key, never a project or a model: a
+      # private project's names stay out of it.
+      - name: Start the evals of tagged runs' checkpoints
+        if: github.event_name == 'schedule' || inputs.step == 'watch'
+        env:
+          FLOCK_TOKEN: ${{ secrets.FLOCK_EVAL_TOKEN }}
+          TRACKER_KEY: ${{ secrets.CI_WANDB_FLOCK }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: uv run --script .github/scripts/nest_ci.py watch
+
+      - name: Wait for the evals
+        if: env.NEST_KEYS != ''
         timeout-minutes: 310
         run: uv run --script .github/scripts/nest_ci.py wait
 
       - name: Cancel the call if it still runs
-        if: always() && (github.event_name == 'push' || inputs.step == 'eval')
+        if: always() && env.NEST_KEYS != ''
         run: uv run --script .github/scripts/nest_ci.py cancel
