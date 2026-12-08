@@ -173,7 +173,7 @@ export function evalTable(
 	 * (a task whose bits per byte equal one of its accuracies) leave the scale unknown. With
 	 * none, the score reads as accuracy when it lies within what the means of the members'
 	 * accuracies allow, since a task's primary accuracy isn't logged. With none still, a suite
-	 * of suites that share one lower-is-better scale is on it, as a pooled suite is, whose score
+	 * of suites that share one lower-is-better scale is on it, as a flat suite is, whose score
 	 * is no mean of its members. A suite that holds itself has no scale. Kept per run, as nested
 	 * suites are read again from each parent.
 	 */
@@ -229,8 +229,8 @@ export function evalTable(
 			const high = byMember.reduce((sum, m) => sum + Math.max(...m.values()), 0) / members.length;
 			if (exact || (!fits.length && near(low, high))) fits.push('accuracy');
 		}
-		// A pooled suite (eval's `Suite.pooled`, `paloma`) scores its tasks' bits per byte over all
-		// their bytes, which is no mean of its member suites. A scored suite's members share one
+		// A flat suite (eval's `Suite.flat`, `paloma`) is the mean of every task under it, which is
+		// no mean of member suites of unequal size. A scored suite's members share one
 		// scale, so where nothing fits it is on the scale its member suites share.
 		if (!fits.length && members.every(isSuite)) {
 			const shared = new Set(members.map((m) => scaleOf(run, m)));

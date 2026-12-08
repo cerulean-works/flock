@@ -250,7 +250,7 @@ class SuiteScales:
     accuracy, one ``acc_*`` metric for every member task. Exactly one exact fit decides. With
     none, the score reads as accuracy when it lies within what the means of the members'
     accuracies allow, since a task's primary accuracy isn't logged. With none still, a suite
-    of suites that share one lower-is-better scale is on it, as a pooled suite is, whose score
+    of suites that share one lower-is-better scale is on it, as a flat suite is, whose score
     is no mean of its members. A suite that holds itself has no scale."""
 
     ACCURACY: ClassVar[re.Pattern[str]] = re.compile(r"^(.+)/(acc[^/]*)$")
@@ -327,8 +327,8 @@ class SuiteScales:
             if exact or (not fits and near(low, high)):
                 fits.append("accuracy")
 
-        # A pooled suite (eval's ``Suite.pooled``, ``paloma``) scores its tasks' bits per byte
-        # over all their bytes, which is no mean of its member suites. A scored suite's members
+        # A flat suite (eval's ``Suite.flat``, ``paloma``) is the mean of every task under it,
+        # which is no mean of member suites of unequal size. A scored suite's members
         # share one scale, so where nothing fits it is on the scale its member suites share.
         if not fits and all(member in entry.members for member in members):
             shared = {self.of(entry, member) for member in members}

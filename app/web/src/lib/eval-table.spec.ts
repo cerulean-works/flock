@@ -100,22 +100,23 @@ describe('the Evals table', () => {
 		expect(table.rows[0].meanRank).toBe(1);
 	});
 
-	it('reads a pooled suite on the scale its member suites share', () => {
-		// `paloma` as eval scores it: bits per byte over all bytes, not the mean of its sources.
-		const pooled = (row: number, big: number, small: number, pool: number) => {
+	it('reads a flat suite on the scale its member suites share', () => {
+		// `paloma` as eval scores it: the mean of every task, not the mean of its sources.
+		const flat = (row: number, big: number, small: number) => {
 			const r = run(row, [0.5, 0.5], [1, 1], 1);
 			Object.assign(r.values, {
 				'summary.u1/bits_per_byte': big,
-				'summary.u2/bits_per_byte': small,
+				'summary.u2/bits_per_byte': big,
+				'summary.u3/bits_per_byte': small,
 				'summary.suites/src:big': big,
 				'summary.suites/src:small': small,
-				'summary.suites/pool': pool,
-				'config.suite_members.src:big': ['u1'],
-				'config.suite_members.src:small': ['u2'],
-				'config.suite_members.pool': ['src:big', 'src:small'],
+				'summary.suites/flat': (2 * big + small) / 3,
+				'config.suite_members.src:big': ['u1', 'u2'],
+				'config.suite_members.src:small': ['u3'],
+				'config.suite_members.flat': ['src:big', 'src:small'],
 				'config.suite_hashes.src:big': 'h1',
 				'config.suite_hashes.src:small': 'h2',
-				'config.suite_hashes.pool': 'hp',
+				'config.suite_hashes.flat': 'hf',
 				// Members on two scales share none.
 				'summary.suites/both': 0.9,
 				'config.suite_members.both': ['qa', 'code'],
@@ -123,10 +124,10 @@ describe('the Evals table', () => {
 			});
 			return r;
 		};
-		const table = evalTable([pooled(0, 1.0, 3.0, 1.1), pooled(1, 1.2, 1.4, 1.21)]);
+		const table = evalTable([flat(0, 1.0, 3.0), flat(1, 1.2, 1.4)]);
 
-		expect(table.columns.pool.scale).toBe('bpb');
-		expect(table.rows.map((r) => r.cells.pool.rank)).toEqual([1, 2]);
+		expect(table.columns.flat.scale).toBe('bpb');
+		expect(table.rows.map((r) => r.cells.flat.rank)).toEqual([2, 1]);
 		expect(table.columns.both.scale).toBeNull();
 	});
 
