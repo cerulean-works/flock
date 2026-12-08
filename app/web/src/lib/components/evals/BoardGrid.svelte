@@ -83,11 +83,7 @@
 					? under(top.key).map((key) => ({ key, head: nameOf(key), parts: 0, held: false }))
 					: [])
 			]);
-			// Every column of a wide table is one width, enough for its longest name up to a cap (a
-			// longer name is cut, whole on hover), so the numbers line up evenly however many are open.
-			const longest = Math.max(...shown.map((column) => column.head.length));
-			const each = Math.min(8.5, Math.max(6, 0.5 * longest + 3));
-			return { title, shown, each, wide: !languages.length || shown.length > tops.length };
+			return { title, shown, wide: !languages.length || shown.length > tops.length };
 		})
 	);
 
@@ -107,27 +103,31 @@
 	// opened column slides over it in turn. It reads as a layer above: its numbers at full
 	// strength, and a short fade of the page's own colour over what passes under.
 	const HELD =
-		'sticky left-64 z-1 bg-background font-medium text-foreground after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-8 after:bg-linear-to-r after:from-background after:to-transparent';
+		'sticky left-(--models) z-1 bg-background font-medium text-foreground after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-8 after:bg-linear-to-r after:from-background after:to-transparent';
 	const shade = (heat: number) =>
 		`color-mix(in srgb, var(--primary) ${Math.round(4 + 32 * heat)}%, var(--background))`;
 </script>
 
 <!-- Three tables abreast on a wide screen, fewer as it narrows. A tier's one table, or one with
-     an opened column, takes the row: its columns are one width, and it scrolls both
+     an opened column, takes the row: its columns are as wide as a short table's (a longer name is cut, whole on hover), and it scrolls both
      ways inside its own frame with the models and the header held in place. -->
-<div class="grid items-start gap-x-12 gap-y-10 md:grid-cols-2 xl:grid-cols-3">
-	{#each tables as { title, shown, wide, each } (title)}
+<!-- `--models` is the models' column of a short table (its share of the row less two 6rem
+     columns), so a wide table's models line up with those of the short ones around it. -->
+<div
+	class="@container grid items-start gap-x-12 gap-y-10 [--models:10rem] md:grid-cols-2 md:[--models:calc((100cqw-3rem)/2-12rem)] xl:grid-cols-3 xl:[--models:calc((100cqw-6rem)/3-12rem)]"
+>
+	{#each tables as { title, shown, wide } (title)}
 		<div class={['min-w-0', wide && 'col-span-full max-h-128 overflow-auto']}>
 			<table
-				class="w-full table-fixed border-collapse text-body tabular-nums"
-				style:min-width={wide ? `${16 + each * shown.length}rem` : null}
+				class={['table-fixed border-collapse text-body tabular-nums', !wide && 'w-full']}
+				style:width={wide ? `calc(var(--models) + ${6 * shown.length}rem)` : null}
 			>
 				<thead class={[wide && 'sticky top-0 z-2 bg-background']}>
 					<tr class="text-muted-foreground">
 						<th
 							class={[
 								'pb-2.5 text-left align-bottom font-medium text-foreground',
-								wide && 'sticky left-0 z-1 w-64 bg-background pr-4'
+								wide && 'sticky left-0 z-1 w-(--models) bg-background pr-4'
 							]}>{title}</th
 						>
 						{#each shown as { key, head, parts, held } (key)}
@@ -135,7 +135,7 @@
 								class={[
 									'truncate px-2 pb-2.5 text-center align-bottom font-normal',
 									!wide && 'w-24',
-									held && 'sticky left-64 z-1 bg-background'
+									held && 'sticky left-(--models) z-1 bg-background'
 								]}
 								aria-sort={sort.key !== key ? undefined : sort.best ? 'descending' : 'ascending'}
 							>
@@ -173,9 +173,8 @@
 				<tbody>
 					{#each rows as row (`${row.project}/${row.run}/${row.step}`)}
 						<tr class="h-10 border-t border-divider">
-							<td
-								class={['pr-4', wide && 'sticky left-0 z-1 max-w-64 bg-background']}
-								title={row.name}><span class="block truncate">{modelName(row)}</span></td
+							<td class={['pr-4', wide && 'sticky left-0 z-1 bg-background']} title={row.name}
+								><span class="block truncate">{modelName(row)}</span></td
 							>
 							{#each shown as { key, held } (key)}
 								{@const cell = row.cells[key]}
