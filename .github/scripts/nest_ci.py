@@ -98,8 +98,8 @@ def gpu_tests(marker: str, repository: str, commit: str) -> dict[str, float]:
     import urllib.request
 
     clock = time.monotonic()
-    # A cancel or time limit sends SIGTERM, which skips the cleanup below (the folder, and
-    # pytest with its workers) unless it becomes an exit.
+    # A cancel or time limit sends SIGTERM, which skips the cleanup below unless it becomes
+    # an exit.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     # Compiled kernels and every temporary file land in a folder removed when the call ends.
     with tempfile.TemporaryDirectory(prefix="nest-gpu-tests-") as scratch:
@@ -143,16 +143,26 @@ def gpu_tests(marker: str, repository: str, commit: str) -> dict[str, float]:
             sys.executable, "-m", "pytest", "-q", "tests/training", "-m", marker, "-n", "8",
             "--dist=worksteal", "-p", "no:cacheprovider", "-rfE",
         ]  # fmt: skip
-        done = subprocess.run(
-            command, cwd=source, env=env, capture_output=True, text=True, check=False
-        )
-    print(done.stdout, done.stderr, sep="\n", flush=True)
-    if done.returncode:
+        # In its own process group, so a cancel ends pytest's workers with it before the
+        # folder under them is removed.
+        pytest = subprocess.Popen(
+            command, cwd=source, env=env, text=True, start_new_session=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )  # fmt: skip
+        try:
+            output, _ = pytest.communicate()
+        finally:
+            try:
+                os.killpg(pytest.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    print(output, flush=True)
+    if pytest.returncode:
         # Only pytest's count and the tests' own names reach the public log: a summary line
         # is `FAILED tests/<file>::<test> - <reason>`, and a reason, a captured log line or
         # a traceback may name a host or a path.
         count, failed = "pytest ended with an error", []
-        for line in done.stdout.splitlines():
+        for line in output.splitlines():
             if re.fullmatch(r"(=+ )?\d+ [\w ,]+ in [\d.]+s( \([\d:]+\))?( =+)?", line):
                 count = line.strip("= ")
             named = re.match(r"(FAILED|ERROR) tests/training/[\w/.:\[\]-]+", line)

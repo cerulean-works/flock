@@ -128,9 +128,10 @@ jobs:
             grep -Eq '^(flock/eval/|\.github/scripts/(nest_ci\.py$|seconds/)|uv\.lock$)'; then
             echo "EVAL=true" >> "$GITHUB_ENV"
           fi
-          # The tests of `tests/training` also import the eval and hub packages.
-          if grep -Eq '^(flock/(training|eval|hub)/|tests/(training/|conftest\.py$)|(pyproject\.toml|uv\.lock)$)' \
-            "$RUNNER_TEMP/changed"; then
+          # The tests of `tests/training` also import the eval and hub packages, and the
+          # script holds their harness.
+          if grep -v '^flock/eval/docs/' "$RUNNER_TEMP/changed" |
+            grep -Eq '^(flock/(training|eval|hub)/|tests/(training/|conftest\.py$)|\.github/scripts/nest_ci\.py$|(pyproject\.toml|uv\.lock)$)'; then
             echo "GPU_TESTS=true" >> "$GITHUB_ENV"
           fi
 
@@ -142,10 +143,11 @@ jobs:
         if: env.GPU_TESTS == 'true' || inputs.step == 'gpu-tests'
         run: uv run --script .github/scripts/nest_ci.py gpu-tests
 
-      # Sent even when the tests could not start, so a change to the eval code is always
-      # compared with the bank.
+      # On a push it is sent even when the tests could not start, so a change to the eval
+      # code is always compared with the bank. A dispatch keeps the usual rule: its inputs
+      # are printed here, and only the masking step above keeps them out of the log.
       - name: Submit the eval
-        if: ${{ !cancelled() && (env.EVAL == 'true' || inputs.step == 'eval') }}
+        if: ${{ (success() && inputs.step == 'eval') || (!cancelled() && env.EVAL == 'true') }}
         env:
           FLOCK_TOKEN: ${{ secrets.FLOCK_EVAL_TOKEN }}
           TRACKER_KEY: ${{ secrets.CI_WANDB_FLOCK }}
