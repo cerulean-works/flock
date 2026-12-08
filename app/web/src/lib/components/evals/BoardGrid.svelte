@@ -1,0 +1,204 @@
+<script lang="ts">
+	/**
+	 * A board at a glance (041): six short heat tables, three abreast, each a model column and one
+	 * column per language, so a reader skims a domain across languages. They are the suite's
+	 * overall score, the team's domains (commonsense, reading, knowledge, math and code) and last
+	 * the fit to plain text in bits per byte (PALOMA for English, TW Text for Chinese), in one
+	 * order on every board. A column a suite doesn't score yet stays, empty. A column opens to the
+	 * suites under it, and its table then takes the row. A suite with no
+	 * `<suite>:<language>:<domain>` parts (a tier of bits per byte) is one table of its columns.
+	 */
+	import { SvelteSet } from 'svelte/reactivity';
+	import { Icon } from '@cerulean-works/ui';
+	import { suiteLabel } from '#lib/eval-table.ts';
+	import { formatScore } from '#lib/evals.ts';
+	import { modelName, type Board } from '#lib/leaderboard.ts';
+
+	/** `suite` names the tables; `key` is the column the rows start ordered by, or null for the
+	 * order Flock sent. Both are plain strings, so a reload of the board keeps a clicked sort. */
+	let {
+		board,
+		suite: of,
+		key: start
+	}: { board: Board; suite: string; key: string | null } = $props();
+
+	// Code has no task of its own yet: until one joins `mathematics`, the table is the math score.
+	const DOMAINS = [
+		{ title: 'Commonsense', part: 'commonsense' },
+		{ title: 'Reading', part: 'reading' },
+		{ title: 'Knowledge', part: 'knowledge' },
+		{ title: 'Math and code', part: 'mathematics' }
+	];
+
+	const columns = $derived({
+		...board.suites,
+		...Object.fromEntries(board.columns.map((c) => [c.key, c]))
+	});
+	/** The languages the suite splits into: the middle part of each of its domain suites. */
+	const languages = $derived([
+		...new Set(
+			Object.keys(columns).flatMap((key) => {
+				const [suite, language, domain, ...rest] = key.split(':');
+				return suite === of && DOMAINS.some((d) => d.part === domain) && !rest.length
+					? [language]
+					: [];
+			})
+		)
+	]);
+	const nameOf = (key: string) => suiteLabel(key, columns[key]?.scale ?? null).name;
+	/** The suites under a column; for one with no score of its own (PALOMA), those named under it. */
+	const under = (key: string) =>
+		columns[key]?.children.filter((child) => child in columns) ??
+		Object.keys(columns).filter(
+			(each) => each.startsWith(`${key}:`) && !each.includes(':', key.length + 1)
+		);
+	/** Columns opened to the suites under them. */
+	const opened = new SvelteSet<string>();
+	const toggle = (key: string) => (opened.has(key) ? opened.delete(key) : opened.add(key));
+
+	const byLanguage = (title: string, keyOf: (language: string) => string) => ({
+		title,
+		columns: languages.map((language) => ({ key: keyOf(language), head: language }))
+	});
+	const tables = $derived(
+		(languages.length
+			? [
+					byLanguage('Overall', (l) => `${of}:${l}`),
+					...DOMAINS.map(({ title, part }) => byLanguage(title, (l) => `${of}:${l}:${part}`)),
+					{
+						title: 'Bits per byte',
+						columns: [
+							{ key: 'paloma', head: 'en' },
+							{ key: 'tw_text', head: 'zh' }
+						]
+					}
+				]
+			: [
+					{
+						title: of,
+						columns: board.columns.map((c) => ({ key: c.key, head: nameOf(c.key) }))
+					}
+				]
+		).map(({ title, columns: tops }) => {
+			// An opened column is followed by the suites under it, named in full; one already a column
+			// of the table isn't drawn twice.
+			const own = new Set(tops.map((top) => top.key));
+			const shown = tops.flatMap((top) => [
+				{ ...top, parts: under(top.key).length, held: opened.has(top.key) },
+				...(opened.has(top.key)
+					? under(top.key)
+							.filter((key) => !own.has(key))
+							.map((key) => ({ key, head: nameOf(key), parts: 0, held: false }))
+					: [])
+			]);
+			return { title, shown, wide: !languages.length || shown.length > tops.length };
+		})
+	);
+
+	// A header orders every table of the board by its column, best first, then worst first; rows
+	// the column doesn't rank keep Flock's order (the key column's) below the ranked.
+	let sort = $derived<{ key: string | null; best: boolean }>({ key: start, best: true });
+	const sortBy = (key: string) =>
+		(sort = sort.key === key ? { key, best: !sort.best } : { key, best: true });
+	const rows = $derived.by(() => {
+		const rankOf = (row: (typeof board.rows)[number]) =>
+			(sort.key === null ? null : row.cells[sort.key]?.rank) ?? null;
+		const ranked = board.rows.filter((row) => rankOf(row) !== null);
+		ranked.sort((a, b) => (rankOf(a)! - rankOf(b)!) * (sort.best ? 1 : -1));
+		return [...ranked, ...board.rows.filter((row) => rankOf(row) === null)];
+	});
+
+	// An opened column is held beside the models while its parts scroll under it, and the next
+	// opened column slides over it in turn. It reads as a layer above: its numbers at full
+	// strength, and a short fade of the page's own colour over what passes under.
+	const HELD =
+		'sticky left-(--models) z-1 bg-background font-medium text-foreground after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-8 after:bg-linear-to-r after:from-background after:to-transparent';
+	const shade = (heat: number) =>
+		`color-mix(in srgb, var(--primary) ${Math.round(4 + 32 * heat)}%, var(--background))`;
+</script>
+
+<!-- Three tables abreast on a wide screen, fewer as it narrows. A tier's one table, or one with
+     an opened column, takes the row: its columns are as wide as a short table's (a longer name is cut, whole on hover), and it scrolls both
+     ways inside its own frame with the models and the header held in place. -->
+<!-- `--models` is the models' column of a short table (its share of the row less two 6rem
+     columns), so a wide table's models line up with those of the short ones around it. -->
+<div
+	class="@container grid items-start gap-x-12 gap-y-10 [--models:10rem] md:grid-cols-2 md:[--models:calc((100cqw-3rem)/2-12rem)] xl:grid-cols-3 xl:[--models:calc((100cqw-6rem)/3-12rem)]"
+>
+	{#each tables as { title, shown, wide } (title)}
+		<div class={['min-w-0', wide && 'col-span-full max-h-128 overflow-auto']}>
+			<table
+				class={['table-fixed border-collapse text-body tabular-nums', !wide && 'w-full']}
+				style:width={wide ? `calc(var(--models) + ${6 * shown.length}rem)` : null}
+			>
+				<thead class={[wide && 'sticky top-0 z-2 bg-background']}>
+					<tr class="text-muted-foreground">
+						<th
+							class={[
+								'pb-2.5 text-left align-bottom font-medium text-foreground',
+								wide && 'sticky left-0 z-1 w-(--models) bg-background pr-4'
+							]}>{title}</th
+						>
+						{#each shown as { key, head, parts, held } (key)}
+							<th
+								class={[
+									'truncate px-2 pb-2.5 text-center align-bottom font-normal',
+									!wide && 'w-24',
+									held && 'sticky left-(--models) z-1 bg-background'
+								]}
+								aria-sort={sort.key !== key ? undefined : sort.best ? 'descending' : 'ascending'}
+							>
+								<button
+									type="button"
+									class={['hover:text-foreground', sort.key === key && 'text-foreground']}
+									title={head === key ? key : `${head} (${key})`}
+									onclick={() => sortBy(key)}
+								>
+									{head}
+									{#if sort.key === key}
+										<Icon name={sort.best ? 'arrow-down' : 'arrow-up'} size="xs" class="inline" />
+									{/if}
+								</button>
+								{#if parts}
+									<button
+										type="button"
+										class="hover:text-foreground"
+										aria-expanded={opened.has(key)}
+										aria-label="{opened.has(key) ? 'Close' : 'Open'} {key}"
+										title="{opened.has(key) ? 'Hide' : 'Show'} the {parts} under {key}"
+										onclick={() => toggle(key)}
+									>
+										<Icon
+											name={opened.has(key) ? 'chevron-left' : 'chevron-right'}
+											size="xs"
+											class="inline"
+										/>
+									</button>
+								{/if}
+							</th>
+						{/each}
+					</tr>
+				</thead>
+				<tbody>
+					{#each rows as row (`${row.project}/${row.run}/${row.step}`)}
+						<tr class="h-10 border-t border-divider">
+							<td class={['pr-4', wide && 'sticky left-0 z-1 bg-background']} title={row.name}
+								><span class="block truncate">{modelName(row)}</span></td
+							>
+							{#each shown as { key, held } (key)}
+								{@const cell = row.cells[key]}
+								{@const scale = columns[key]?.scale ?? null}
+								<td
+									class={['px-2 text-center', cell?.value == null && 'text-faint', held && HELD]}
+									style:background-color={cell?.heat == null ? null : shade(cell.heat)}
+								>
+									{formatScore(cell?.value, scale === 'accuracy' ? 'acc' : (scale ?? 'score'))}
+								</td>
+							{/each}
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+	{/each}
+</div>

@@ -44,6 +44,10 @@ export interface BoardEntry {
 	cells: Record<string, BoardCell>;
 	pinned_by: { name: string; email?: string } | null;
 	pinned_at: number;
+	/** The boards its config names in `leaderboards`. */
+	declared: string[];
+	/** Whether a member added it to this board by hand: such a row can be removed. */
+	added: boolean;
 }
 
 export interface BoardRow extends BoardEntry {
@@ -52,7 +56,22 @@ export interface BoardRow extends BoardEntry {
 	older: BoardEntry[];
 }
 
+/**
+ * A named board of the org (041): the runs that name it in their config or were added to it, on
+ * its suite's columns, ordered by its key column.
+ */
+export interface NamedBoard {
+	name: string;
+	suite: string;
+	/** A suite's name, or a task's metric as `<task>/<metric>`. */
+	key: string;
+}
+
 export interface Board {
+	/** The named board answered; null for the org's own, of pinned runs. */
+	board: NamedBoard | null;
+	/** The org's named boards, by name. */
+	boards: NamedBoard[];
 	columns: BoardColumn[];
 	suites: Record<string, Omit<BoardColumn, 'key'>>;
 	headline: string[] | null;
@@ -69,7 +88,10 @@ export interface Pin {
 	step: number | null;
 }
 
-export const evalsHref = (org: string) => resolve('/(app)/evals/[org]', { org });
+/** The org's leaderboard, or one of its named boards. */
+export const evalsHref = (org: string, board?: string | null) =>
+	(resolve('/(app)/evals/[org]', { org }) +
+		(board ? `?board=${encodeURIComponent(board)}` : '')) as ResolvedPathname;
 
 /** One side of a comparison: `project/run`, with a training run's eval step after `@`. */
 export interface Side {

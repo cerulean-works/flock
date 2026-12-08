@@ -9,6 +9,7 @@ import pytest
 
 from app.api.src.core.history import History
 from app.api.src.core.leaderboard import (
+    Board,
     EvalStep,
     Scored,
     eval_steps,
@@ -393,6 +394,82 @@ def test_heldout_is_read_from_each_runs_members_and_the_headline() -> None:
     assert board["mean_over"] == ["a", "t9/acc_raw"]
 
 
+# A run of the `decide` tier: the tier has no score, its part `decide:x` is one task's bits per
+# byte, and `ceval` is scored beside them.
+TIER_MEMBERS = {"a": ["t1", "t2"], "b": ["u1"], "decide": ["decide:x", "texts", "ceval"]}
+# `texts` has no score either and opens to `b`, and lists the tier again.
+TIER_MEMBERS |= {"decide:x": ["u2"], "texts": ["b", "decide"], "ceval": ["c1"]}
+TIER_HASHES = {"a": "ha", "b": "hb", "decide:x": "hx", "ceval": "hc"}
+
+
+def tier_scored(run: str, acc: float, bpb: float, part: float, ceval: float) -> Scored:
+    scores = suite_scores(acc, bpb) | {"u2/bpb": part, "suites/decide:x": part}
+    scores |= {"c1/acc_raw": ceval, "suites/ceval": ceval}
+    return scored(run, scores, members=TIER_MEMBERS, hashes=TIER_HASHES)
+
+
+def test_a_tiers_parts_and_ceval_are_off_the_orgs_board_and_never_in_its_mean_rank() -> None:
+    # y leads C-Eval and the tier's part, which would put it first if they counted.
+    entries = [tier_scored("x", 0.6, 1.0, 2.0, 0.1), tier_scored("y", 0.5, 1.4, 1.0, 0.9)]
+    board = leaderboard(entries, None)
+
+    assert [column["key"] for column in board["columns"]] == ["a", "b"]
+    assert board["mean_over"] == ["a", "b"] and board["board"] is None
+    assert [row["run"] for row in board["rows"]] == ["x", "y"]
+    # Both stay listed for the headline menu, and ranked within their own column.
+    assert {"ceval", "decide:x"} <= set(board["suites"])
+    # A part holds nothing here: a suite under one is a default column as before.
+    under = dict(TIER_MEMBERS) | {"decide:x": ["b"]}
+    entries_under = [
+        scored(
+            run,
+            suite_scores(acc, 1.0) | {"suites/decide:x": 1.0},
+            members=under,
+            hashes=TIER_HASHES,
+        )
+        for run, acc in (("x", 0.6), ("y", 0.5))
+    ]
+    assert [c["key"] for c in leaderboard(entries_under, None)["columns"]] == ["a", "b"]
+    assert rows_by_run(board)["y"]["cells"]["ceval"]["rank"] == 1
+
+    # Named by the headline they show; C-Eval and its task still don't count, the part does.
+    shown = leaderboard(entries, ["a", "ceval", "c1/acc_raw", "decide:x"])
+    assert shown["mean_over"] == ["a", "decide:x"]
+
+
+def test_a_board_shows_its_suites_columns_ordered_by_its_key_column() -> None:
+    entries = [tier_scored("x", 0.6, 1.0, 2.0, 0.1), tier_scored("y", 0.5, 1.4, 1.0, 0.9)]
+    entries.append(scored("z", suite_scores(0.9, 1.2)))
+
+    # `decide` has no score: the scored suites under it are the columns, the key column first,
+    # C-Eval left out.
+    proxy = leaderboard(entries, ["a"], Board(1, "proxy", "decide", "decide:x"))
+    assert proxy["board"] == {"name": "proxy", "suite": "decide", "key": "decide:x"}
+    assert [column["key"] for column in proxy["columns"]] == ["decide:x", "b"]
+    assert proxy["headline"] is None and proxy["mean_over"] == ["decide:x", "b"]
+    # Lower bits per byte first; z never scored the key column, so it comes last.
+    assert [row["run"] for row in proxy["rows"]] == ["y", "x", "z"]
+    assert rows_by_run(proxy)["z"]["mean_rank"] is None
+
+    # A scored suite is its own column, and a task's metric may be the key.
+    task = leaderboard(entries, None, Board(2, "reading", "a", "t1/acc_raw"))
+    assert [column["key"] for column in task["columns"]] == ["t1/acc_raw", "a"]
+    assert [row["run"] for row in task["rows"]] == ["z", "x", "y"]
+
+    # A board on a reference suite shows it, uncounted; a later row's longer list of the tier
+    # adds its columns.
+    assert leaderboard(entries, None, Board(4, "ref", "ceval", "ceval"))["mean_over"] == []
+    longer = dict(TIER_MEMBERS) | {"decide": ["decide:x", "a"]}
+    late = scored("w", suite_scores(0.1, 9.0), members=longer, created_at=9.0)
+    wide = leaderboard([*entries, late], None, Board(1, "proxy", "decide", "decide:x"))
+    assert [column["key"] for column in wide["columns"]] == ["decide:x", "b", "a"]
+
+    # A key column nobody scored is listed empty, and the rows keep their names' order.
+    empty = leaderboard(entries, None, Board(3, "new", "report", "report:en"))
+    assert [(c["key"], c["scale"]) for c in empty["columns"]] == [("report:en", None)]
+    assert [row["run"] for row in empty["rows"]] == ["x", "y", "z"]
+
+
 def test_eval_steps_read_in_loop_evals_by_global_step() -> None:
     history = History()
     history.append_rows(
@@ -675,6 +752,80 @@ def test_pin_an_eval_and_a_training_run_and_read_the_leaderboard_back(
     assert member.get("/api/v1/projects/flock/train/runs/t1run/eval-steps", step=7).status == 404
 
 
+def test_a_named_board_holds_the_runs_that_name_it_and_those_added_to_it(
+    flock: FlockServer, api: Client
+) -> None:
+    log_eval_run(api, "bank", "e1", 0.5)
+    log_eval_run(api, "bank", "e2", 0.6)
+    # Two training runs name boards in their config; the second also holds an odd name.
+    log_training_run(api, "train", "sweep1", {"leaderboards": ["proxy"]})
+    log_training_run(api, "train", "sweep2", {"leaderboards": ["proxy", "other", 7]})
+    log_training_run(api, "train", "plain", {"leaderboards": "proxy"})
+    log_training_run(api, "train", "typo", {"leaderboards": ["prxy"]})
+    api.create_run("train", "noeval", config={"leaderboards": ["proxy"]})
+    # An eval run that names the board and logged no score.
+    api.create_run("bank", "empty", config={"task_hashes": {"t1": "h1"}, "leaderboards": ["proxy"]})
+    api.stream("bank", "empty", summary={}, complete=0)
+    member = flock.add_user("m@x.io").api
+
+    made = member.request("PUT", f"{ORG}/leaderboard/boards/proxy", body={"suite": "b", "key": "b"})
+    assert made.json() == {"name": "proxy", "suite": "b", "key": "b"}
+    for name, body in (
+        ("Proxy", {"suite": "b", "key": "b"}),
+        ("proxy", {"suite": "a/b", "key": "b"}),
+    ):
+        refused = member.request("PUT", f"{ORG}/leaderboard/boards/{name}", body=body)
+        assert refused.status == 422, name
+    assert member.get(f"{ORG}/leaderboard", board="nope").status == 404
+
+    # The runs that name it, without a pin; a run with no eval scores is left out.
+    board = member.get(f"{ORG}/leaderboard", board="proxy").json()
+    assert board["board"] == {"name": "proxy", "suite": "b", "key": "b"}
+    assert board["boards"] == [board["board"]]
+    rows = rows_by_run(board)
+    assert set(rows) == {"sweep1", "sweep2"}
+    assert rows["sweep2"]["declared"] == ["proxy", "other"] and not rows["sweep2"]["added"]
+    assert rows["sweep1"]["step"] == 200
+
+    # A member adds a baseline by hand, and moves a run that names the board to another step.
+    assert member.request("PUT", f"{ORG}/leaderboard/runs/bank/e1?board=proxy").status == 200
+    moved = member.request(
+        "PUT", f"{ORG}/leaderboard/runs/train/sweep1?board=proxy", body={"step": 100}
+    )
+    assert moved.status == 200
+    assert member.request("PUT", f"{ORG}/leaderboard/runs/bank/e1?board=nope").status == 404
+    rows = rows_by_run(member.get(f"{ORG}/leaderboard", board="proxy").json())
+    assert set(rows) == {"e1", "sweep1", "sweep2"}
+    assert rows["e1"]["added"] and rows["e1"]["declared"] == []
+    assert member.get(f"{ORG}/leaderboard/runs", board="proxy").json() == {
+        "runs": [
+            {"project": "bank", "run": "e1", "step": None},
+            {"project": "train", "run": "sweep1", "step": 100},
+        ]
+    }
+    assert rows["sweep1"]["step"] == 100 and rows["sweep1"]["declared"] == ["proxy"]
+
+    # The org's own board: its pins and every run that names a board someone made, the added run
+    # and the run naming no such board not among them.
+    assert member.request("PUT", f"{ORG}/leaderboard/runs/bank/e2").status == 200
+    own = member.get(f"{ORG}/leaderboard").json()
+    assert set(rows_by_run(own)) == {"e2", "sweep1", "sweep2"} and own["board"] is None
+    assert rows_by_run(own)["sweep1"]["step"] == 200
+    assert member.get(f"{ORG}/leaderboard/runs").json() == {
+        "runs": [{"project": "bank", "run": "e2", "step": None}]
+    }
+
+    # Taken off, a run that names the board stays; the board goes with its added runs.
+    for run in ("bank/e1", "train/sweep1"):
+        assert member.request("DELETE", f"{ORG}/leaderboard/runs/{run}?board=proxy").status == 204
+    rows = rows_by_run(member.get(f"{ORG}/leaderboard", board="proxy").json())
+    assert set(rows) == {"sweep1", "sweep2"} and rows["sweep1"]["step"] == 200
+    assert member.request("DELETE", f"{ORG}/leaderboard/boards/proxy").status == 204
+    assert member.request("DELETE", f"{ORG}/leaderboard/boards/proxy").status == 404
+    own = member.get(f"{ORG}/leaderboard").json()
+    assert own["boards"] == [] and set(rows_by_run(own)) == {"e2"}
+
+
 def test_a_training_row_says_whether_its_run_is_still_training(
     flock: FlockServer, api: Client
 ) -> None:
@@ -717,6 +868,8 @@ def test_leaderboard_routes_are_for_members_only(flock: FlockServer, api: Client
 
     assert outsider.get(f"{ORG}/leaderboard").status == 404
     assert outsider.request("PUT", f"{ORG}/leaderboard/runs/bank/e1").status == 404
+    body = {"suite": "a", "key": "a"}
+    assert outsider.request("PUT", f"{ORG}/leaderboard/boards/proxy", body=body).status == 404
     assert outsider.get(f"{ORG}/runs/search", q="e1").status == 404
     assert outsider.get("/api/v1/projects/flock/bank/runs/e1/eval-steps").status == 404
     assert flock.anonymous().get(f"{ORG}/leaderboard").status == 401
