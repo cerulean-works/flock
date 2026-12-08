@@ -40,9 +40,11 @@ All figures come from `services`: Prometheus (node and process exporters), the P
 
 `metric_rollups.maintain` builds one window per run, from its refreshed line to its line count. Every run starts at line zero, so the windows merge into one, `[0, 108544)` in prod. That window is refreshed in one transaction (`buckets_per_batch: 0`). It groups 694M points with `array_agg(… ORDER BY line)` and spills its sort. The worker's connection comes from the request pool, so the 60 s `statement_timeout` cancels it. Progress is only written after every refresh succeeds, so the next round repeats the whole window.
 
-`FLOCK_TIMESCALE_ROLLUPS`, `false` by default, now gates `maintain`: both refreshes, the retired-series cleanup and the columnstore conversion. Without it, a run with no progress row reads with `cut = 0`, so every point comes from the raw hypertable, as it already did in prod. A database refreshed earlier still reads exactly: its blocks stop at each run's recorded `stop`, and a rewind lowers that `stop` (`Store` resets it in the same transaction).
+`FLOCK_TIMESCALE_ROLLUPS`, `false` by default, now gates `maintain`: both refreshes, the fallback that installs `metric_overviews`, the retired-series cleanup and the columnstore conversion. Without it, a run with no progress row reads with `cut = 0`, so every point comes from the raw hypertable, as it already did in prod. A database refreshed earlier still reads exactly: its blocks stop at each run's recorded `stop`, and a rewind lowers that `stop` in its own transaction, to the rewind line rounded down to 1,024.
 
 Defaulting to `true`, with `false` set only in Compose and Swarm, was dropped: standalone deployments with `FLOCK_TIMESCALE` would still loop. Lifting the statement timeout for the worker was dropped too: the refresh would become one multi-hour transaction over every point, and later writes would repeat it (D284). Columnstore conversion stays off with the refresh. In prod it would rewrite the chunk that every new run writes to, so it needs a window of its own.
+
+`maintain` writes progress with an unconditional upsert. A rewind that commits while a refresh is running can therefore have its lowered `stop` raised again, and stale blocks between the rewind line and the new `stop` are then read. That race already exists on `main`. With the gate on, a later refresh that overlaps those lines repairs the blocks, but with the gate off nothing does. Prod has no progress rows, so it is not exposed. D284 closes this race by locking the run row.
 
 ### D284. Proposed: materialize blocks per run, not by line range
 
@@ -50,14 +52,17 @@ An incremental refresh would not fix the steady state. A continuous aggregate in
 
 The proposal replaces the aggregate with a plain `metric_blocks` table that the worker fills per run and stream:
 
-- **Unit of work:** one run and stream, from its progress line to its line count: `INSERT … SELECT … FROM metric_points WHERE series_id = ANY(<the run's series>) AND line >= lo AND line < hi GROUP BY …`. The cost follows that run's new points.
-- **One transaction per unit:** a run's blocks and its `metric_rollup_progress` row commit together, so a round that stops early keeps what it finished.
+- **Unit of work:** one run and stream, from its progress line up to whole 1,024-line buckets (`lines/1024*1024`), so the existing cut logic stays valid. The insert is `INSERT … SELECT … FROM metric_points WHERE series_id = ANY(<the run's series>) AND line >= lo AND line < hi GROUP BY …`, so the cost follows that run's new points. A long run with many series is split into line ranges, and progress is committed after each one.
+- **One transaction per unit:** a run's blocks and its `metric_rollup_progress` row commit together, so a round that stops early keeps what it finished. Each unit locks the run row (`FOR SHARE … SKIP LOCKED`), so it can't race a rewind or an append.
+- **Rewinds:** the rewind transaction deletes the run's blocks at or above the rounded-down rewind line, as well as lowering progress. The next unit then rebuilds them without key conflicts.
 - **A time budget:** the worker runs without the request timeout, stops after a budget per round and resumes on the next one.
 - **Deletes:** the retire triggers delete a series' blocks directly. No window is refreshed.
-- **Overviews:** `metric_overviews` becomes a plain table, written from the run's blocks in the same transaction.
+- **Overviews:** `metric_overviews` becomes a plain table. An overview row spans 8 blocks and can span several units, so each unit upserts the touched rows, recomputing them from all of their blocks.
+- **Reset:** TRUNCATE of the runs also truncates both new tables.
+- **Columnstore:** chunk conversion moves out of the refresh into its own job. That job runs in a planned window, because the low-line chunks take writes from every new run.
 - **Backfill:** existing runs are queued oldest first under the same budget, so a 62 GB backlog drains over hours rather than in one statement.
 
-D284 needs a contract migration that drops both continuous aggregates. It also needs a benchmark shaped like prod, with thousands of short runs, before it ships.
+During a rolling deploy, old replicas still refresh and read the `metric_blocks` aggregate. The expand phase therefore writes tables under new names, and a contract migration drops both continuous aggregates after the contract delay. Dropping them also removes their invalidation logs. It also needs a benchmark shaped like prod, with thousands of short runs, before it ships.
 
 ---
 
@@ -69,3 +74,5 @@ D283 needs no migration and no environment change. Deploying stops the loop. Wit
 
 - While the refresh is off, `metric_rollup_retired` keeps growing by one row per deleted series (12,921 in prod). D284's cleanup drains it.
 - Long-run charts on small installs (dev Compose) read raw points. They stay exact but get slower.
+- The cancelled refreshes still committed the aggregate's invalidation threshold, at line 108,544 in prod. Writes below the threshold keep adding rows to `_timescaledb_catalog.continuous_aggs_hypertable_invalidation_log`, and with the gate off nothing drains it. Prod had 58 rows (104 kB) on 2026-12-09. Watch it until D284's contract migration drops the aggregates.
+- Without the gate, nothing in `test_curve_migration.py` runs `maintain` after activation. The native and resumed servers there pass `timescale_rollups=True`.

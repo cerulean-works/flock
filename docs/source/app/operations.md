@@ -179,9 +179,9 @@ To resume, deploy the migration-aware API and change `paused` to `copying` in th
 
 ### Refreshing curve aggregates
 
-With `FLOCK_TIMESCALE_ROLLUPS=true`, the curve worker refreshes `metric_blocks` from the metric points, then refreshes `metric_overviews` from those blocks. The setting is off by default. Every run starts at line zero, so one refresh window can cover the whole hypertable. On a large database that refresh outlasts the statement timeout, rolls back and starts again on the next round. With the setting off, charts read exact values from the raw points and no rollups are kept. Each overview row holds the point count, minimum and maximum for one metric in 8,192 consecutive **line numbers**. Training steps can repeat or skip numbers. The overview contains materialized history through the last refresh. Chart reads include more recent points from the raw hypertable.
+With `FLOCK_TIMESCALE_ROLLUPS=true`, the curve worker refreshes `metric_blocks` from the metric points, then refreshes `metric_overviews` from those blocks. The setting is off by default. Every run starts at line zero, so one refresh window can cover the whole hypertable. On a large database that refresh outlasts the statement timeout, rolls back and starts again on the next round. With the setting off, no new rollups are built. Blocks from earlier refreshes are still read up to each run's recorded progress, and charts read every later point from the raw hypertable, so values stay exact. Each overview row holds the point count, minimum and maximum for one metric in 8,192 consecutive **line numbers**. Training steps can repeat or skip numbers. The overview contains materialized history through the last refresh. Chart reads include more recent points from the raw hypertable.
 
-This query reads the historical loss of run `42` in bucket order. Replace `42` and `loss` with your run's primary key and logged metric name.
+With the setting on, this query reads the historical loss of run `42` in bucket order. Replace `42` and `loss` with your run's primary key and logged metric name.
 
 ```sql
 SELECT o.bucket AS first_line, o.n AS points, o.low, o.high
@@ -191,7 +191,7 @@ WHERE m.run_pk = 42 AND m.stream = 'history' AND m.key = 'loss'
 ORDER BY o.bucket;
 ```
 
-If late writes produce heavy WAL traffic, set `FLOCK_TIMESCALE_MERGE_REFRESH=true` on the API replicas you want to test. Each replica that wins the refresh lock uses its own setting. Compare WAL volume and refresh lag under similar write loads. In particular, check the difference between a run's `history_line_count` and its `history` stream's `stop` in `metric_rollup_progress`. MERGE can take longer when it compares values already in a bucket. Return the setting to `false` to use the database's configured refresh behavior.
+`FLOCK_TIMESCALE_MERGE_REFRESH` only applies with `FLOCK_TIMESCALE_ROLLUPS=true`. If late writes produce heavy WAL traffic, set `FLOCK_TIMESCALE_MERGE_REFRESH=true` on the API replicas you want to test. Each replica that wins the refresh lock uses its own setting. Compare WAL volume and refresh lag under similar write loads. In particular, check the difference between a run's `history_line_count` and its `history` stream's `stop` in `metric_rollup_progress`. MERGE can take longer when it compares values already in a bucket. Return the setting to `false` to use the database's configured refresh behavior.
 
 
 ### Updating an existing installation
