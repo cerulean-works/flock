@@ -48,6 +48,8 @@ Each eval opens one run in the private tracker project `cerulean-labs/eval-ci`, 
 
 The call is submitted under an idempotency key from the workflow run and attempt, in its own step, so GitHub serves the step's log, with the execution id and the tracker run, while the call runs. A second step waits and prints each change of state, and a last step that always runs finds the call by its key and cancels it if it still runs: a cancelled, failed or timed-out workflow no longer leaves its GPUs held until the Slurm limit, which a cancel inside the waiting step could not guarantee when GitHub killed that step first.
 
+The Nest Project admits 8 GPUs at a time and refuses a call past that at submission, so one eval fills it: the workflow runs in one `concurrency` group, and a second dispatch waits for the first instead of failing.
+
 ---
 
 ## 3. Plan
