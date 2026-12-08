@@ -457,8 +457,8 @@ class Selection:
             f"WHERE {' AND '.join(where)} ORDER BY {ordered}{page}"
             f") p JOIN runs r ON r.pk = p.pk {joined} ORDER BY {ordered}"
         )
-        # A clause that matches nothing drops the clauses it is combined with, and their
-        # parameters with them: PostgreSQL refuses a parameter no placeholder gives a type, so
+        # A clause that matches nothing or everything drops the clauses it is combined with,
+        # and their parameters stay behind: PostgreSQL refuses a parameter no placeholder gives a type, so
         # only those the statement still names are sent, renumbered.
         named = sorted({int(number) for number in re.findall(r"\$(\d+)", sql)})
         position = {old: new for new, old in enumerate(named, start=1)}

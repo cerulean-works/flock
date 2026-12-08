@@ -308,6 +308,11 @@ def table_api(api: Client) -> Client:
             {"$or": [{"config.opt": "lion"}, {"config.opt": "adam", "no.such.column": 1}]},
             ["r4"],
         ),
+        # And one that matches every run, which drops the other side of an `$or`.
+        (
+            {"$or": [{"config.opt": "adam"}, {"no.such.column": None}]},
+            ["r5", "r4", "r3", "r2", "r1", "r0"],
+        ),
     ],
 )
 def test_filters(
