@@ -52,6 +52,12 @@ A suite named under a tier, `decide:...` or `report:...`, is a default column on
 
 ---
 
+### D282. The Evals page opens on every board at a glance: one short heat table per domain
+
+A dozen scores in one long table are hard to read, and each ranking needs one metric to lead (team meeting, 2026-12-06). So the organization's Evals page opens on its boards stacked, then every run, and a board is not one long table but six short ones, three abreast: the suite's overall score, the team's four domains (commonsense, reading, knowledge, math and code) and the fit to plain text in bits per byte. Each has the models down the side and one column per language, so a domain reads across English and Chinese at a glance, with the heat kept. The domains and their order are fixed in the page, and a column the suite doesn't score yet (Chinese commonsense, code, PALOMA as one number) stays as dashes: the gap is the point. The languages come from the suite's own `<suite>:<language>:<domain>` names. A suite with no such parts, such as `decide`, is one table of its columns.
+
+A header sorts every table of its board together, so a row is the same model across domains. A column opens to the suites under it; its table then takes the row, scrolls in its own frame with the models held, and the opened column stays beside them while its parts pass under. The long table of every column is one click away (All columns, or a board's name).
+
 ## 3. Plan
 
 1. Migration 0034: `leaderboard_boards` and `leaderboard_board_runs`.
@@ -65,10 +71,16 @@ A suite named under a tier, `decide:...` or `report:...`, is a default column on
 - `leaderboard()` stays a pure function: it takes the entries, the headline and an optional `Board`. `with_members` is the walk `heldout` already did, shared with the reference suites.
 - The pin routes take `?board=` rather than a second set of routes, so one validation (a run with eval scores, a step it evaluated at) serves both.
 - The leaderboard's answer carries `boards`, so the page draws its menu from the one request.
+- The glance (D282) is one component, `BoardGrid.svelte`, drawn from the same answer as the long table; the organization's page reads each named board once more for it.
 - On the page a named board opens sorted by its key column; the Columns menu shows only on the organization's board, since a named board's columns are its suite's.
 - Tests: the pure function on a tier with an unscored suite, a part and C-Eval (default columns, mean rank, a board on the tier, a board on a scored suite with a task's metric as key, a key nobody scored); an API test makes a board, reads the runs that name it, adds and moves runs by hand, reads the organization's board, and deletes the board.
 
 ## 5. Known gaps
+
+- The glance's bits-per-byte table has no English number: PALOMA is scored per source, not as one suite score. English math (GSM8K's `pass_at_1`) has no scale, so it shows unranked and without heat. Both wait on the eval suite.
+- A column opens to suites only, not to single tasks: the leaderboard's answer carries no task scores.
+- The organization's page makes one more request per named board.
+- An opened column's fade is the one gradient in the app, against `design.md`'s rule.
 
 - The declared names are read on every request, one index range per project of the organization, and each row's run and in-loop history are read one by one, as for pins. A board of hundreds of declaring runs would want those reads batched and its rows paged.
 - A new board and a changed one are one `PUT`, so the form, not the route, refuses a name already taken.
