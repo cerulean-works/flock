@@ -46,7 +46,7 @@
 		)
 	]);
 	const nameOf = (key: string) => suiteLabel(key, columns[key]?.scale ?? null).name;
-	/** The suites under a column; for one with no score of its own (PALOMA), those named under it. */
+	/** The suites under a column; for one with no score of its own (PALOMA before eval scored it), those named under it. */
 	const under = (key: string) =>
 		columns[key]?.children.filter((child) => child in columns) ??
 		Object.keys(columns).filter(
