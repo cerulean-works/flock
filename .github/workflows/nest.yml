@@ -86,11 +86,13 @@ jobs:
           NAME: ${{ inputs.name }}
           NOTES: ${{ inputs.notes }}
         run: |
+          # No globbing: the board names are split on spaces and nothing else.
+          set -f
           boards=()
-          for board in $LEADERBOARDS; do boards+=(--leaderboard "$board"); done
+          for board in $LEADERBOARDS; do boards+=("--leaderboard=$board"); done
           uv run --script .github/scripts/nest_ci.py submit \
             --model "$MODEL" --suite "$SUITE" --gpus "$GPUS" $ADD_BOS \
-            --project "$PROJECT" "${boards[@]}" --name "$NAME" --notes "$NOTES" \
+            --project "$PROJECT" "${boards[@]}" --name="$NAME" --notes="$NOTES" \
             --destination "eval-ci/nest/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
       - name: Wait for the eval

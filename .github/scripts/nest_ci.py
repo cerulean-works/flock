@@ -93,6 +93,8 @@ def evaluate(
     import tempfile
 
     os.environ["FLOCK_TOKEN"] = secrets["flock"]
+    # The sign-in below and the logging step read one host, never the shared account's.
+    os.environ["FLOCK_HOST"] = "https://flock-api.cerulean.works"
     os.environ["FLOCK_COMMIT"] = commit
     os.environ["WANDB_API_KEY"] = secrets["tracker"]
     # Never the shared account's own token: a gated model loads only with the one sent.
@@ -123,7 +125,7 @@ def evaluate(
         import huggingface_hub
         import wandb
 
-        from flock.cli.api import Api
+        from flock.cli.api import Api, error_of
         from flock.eval import hub
         from flock.eval.run import shard_tasks
         from flock.eval.tasks import SUITES
@@ -134,13 +136,21 @@ def evaluate(
 
         # A run's page shows its host and job, so a row goes only to a private project (one
         # the run creates is private), and a refused one fails here, before any scoring.
-        if project:
-            api = Api("https://flock-api.cerulean.works", secrets["flock"])
+        # Asked again before the row is logged, since scoring takes hours.
+        def refuse_unless_private() -> None:
+            api = Api(os.environ["FLOCK_HOST"], secrets["flock"])
             with api.client:
                 found = api.get(f"projects/{ORG}/{project}")
-            visibility = found.json().get("visibility") if found.status_code == 200 else None
-            if visibility != "private" and found.status_code != 404:
+            missing = f"project {ORG}/{project} not found"
+            if found.status_code == 404 and error_of(found) == missing:
+                return
+            if found.status_code != 200:
+                raise NotLogged(f"the query of {ORG}/{project} answered {found.status_code}")
+            if found.json()["visibility"] != "private":
                 raise NotLogged(f"{ORG}/{project} is not a private project")
+
+        if project:
+            refuse_unless_private()
 
         tasks = list(by_name(SUITES[suite].tasks).values())
         planned = [len(shard) for shard in shard_tasks(tasks, gpus, seconds)]
@@ -204,9 +214,11 @@ def evaluate(
 
             # With the staged copies required and every Hugging Face read offline, a task that
             # would read anything but the hub's copy, or a shard that would fetch weights, fails.
-            # The tracker key stays with this process, which alone logs.
+            # The tracker key stays with this process, which alone logs, and the Hugging Face
+            # token with it: the shards read the cache offline.
+            kept = {"WANDB_API_KEY", "HF_TOKEN"}
             env = {
-                **{name: value for name, value in os.environ.items() if name != "WANDB_API_KEY"},
+                **{name: value for name, value in os.environ.items() if name not in kept},
                 "FLOCK_EVAL_HUB": str(staged),
                 "HF_DATASETS_OFFLINE": "1",
                 "HF_HUB_OFFLINE": "1",
@@ -229,6 +241,9 @@ def evaluate(
             balance = Path(scratch, "seconds.json")
             balance.write_text(json.dumps(seconds))
             folders = [Path(scratch, "out", f"shard-{index}") for index in range(1, gpus + 1)]
+            # The GPUs the scheduler gave this call, which on a shared node need not start at 0.
+            given = os.environ.get("CUDA_VISIBLE_DEVICES", "")
+            devices = given.split(",") if given else [str(index) for index in range(gpus)]
             shards = []
             try:
                 for index, folder in enumerate(folders, start=1):
@@ -240,7 +255,7 @@ def evaluate(
                     ]  # fmt: skip
                     if add_bos:
                         command.append("--add-bos")
-                    device = {"CUDA_VISIBLE_DEVICES": str(index - 1)}
+                    device = {"CUDA_VISIBLE_DEVICES": devices[index - 1]}
                     # The shard writes to its own copy of the file, so this one closes at once.
                     with Path(scratch, f"shard-{index}.log").open("w") as log:
                         shard = subprocess.Popen(
@@ -299,6 +314,7 @@ def evaluate(
             # project for those, and a file the project already holds.
             if project:
                 clock = time.monotonic()
+                refuse_unless_private()
                 log_results_file(
                     merged / "results.json",
                     project,

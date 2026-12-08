@@ -55,7 +55,9 @@ The `concurrency` group of 062.D6 is gone. GitHub keeps one waiting run per grou
 
 **A SentencePiece-only repo, offline.** The shards run with `HF_HUB_OFFLINE`, and `load_tokenizer` chooses a repo's SentencePiece model only when the cache records that the repo has no `tokenizer.json`. `snapshot_download` writes no such record, so the call asks for that one file after the download and lets the refusal write it.
 
-**Where the row goes.** `log_results_file` takes an `entity`, and the call passes `cerulean-labs`: the token is a person's, whose default organization need not be the one the workflow names. The call reads the project's visibility before it stages anything and refuses one that is not private (a project the run creates is private): a run's page shows the node and the job, which 061.D6 keeps out of public places, and a refusal after hours of scoring would cost the whole call.
+**Where the row goes.** `log_results_file` takes an `entity`, and the call passes `cerulean-labs`: the token is a person's, whose default organization need not be the one the workflow names. The call reads the project's visibility before it stages anything and refuses one that is not private (a project the run creates is private): a run's page shows the node and the job, which 061.D6 keeps out of public places, and a refusal after hours of scoring would cost the whole call. It asks again just before the row is logged.
+
+**The scheduler's GPUs.** With fewer than 8 GPUs a call can share its node, so each shard gets one entry of the call's own `CUDA_VISIBLE_DEVICES`, not an index counted from 0.
 
 **Nothing of a run stays on the shared account.** `WANDB_DIR` is the call's scratch folder, so the tracker's copies of the private predictions go with it, and `HF_TOKEN_PATH` and `HUGGING_FACE_HUB_TOKEN` are dropped with `HF_TOKEN`.
 
@@ -67,4 +69,4 @@ The `concurrency` group of 062.D6 is gone. GitHub keeps one waiting run per grou
 
 - The seconds tables are OLMo 2 1B's. A larger model's long tasks grow unevenly (`drop` and `squad` on a 4B model), so its shards are less even; the scores do not move.
 - Two calls at once still depend on the Project's GPU limit, which only its owners read. A call that waits longer than half an hour for a slot fails and is dispatched again.
-- The Flock token and the tracker key are a person's, as in 061.
+- The Flock token and the tracker key are a person's, as in 061. They and the Hugging Face token travel in the call's arguments, which a member of the Nest Project can read; the Hugging Face token should be read-only.
