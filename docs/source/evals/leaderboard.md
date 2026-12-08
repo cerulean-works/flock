@@ -10,7 +10,7 @@ Tag a training run once, and each checkpoint it saves to Flock is scored for you
 
 ## Before you start
 
-Your run qualifies when all three hold. You can tag a run that has already finished.
+Your run qualifies when all three hold. You can tag it while it trains or after it has finished.
 
 - **It saves checkpoints to Flock.** The Trainer does this when `save_to_hub_repo` is set ([Train with Flock](../training/trainer)). To check, open your project's **Models** page ([Browse and manage models](../app/browse-models)): the model you named there has one version per checkpoint, tagged `checkpoint-<step>`. A checkpoint that exists only on disk is never seen.
 - **Its project is private.** The eval run holds each task's predictions, and some tasks are private. A new project is private unless someone made it public ([Share projects and datasets publicly](../app/share-publicly)). A run in a public project is left out.
@@ -37,7 +37,7 @@ Remove the tag to stop: checkpoints saved later are no longer scored, and rows a
 
 ## What gets scored, and when
 
-Once an hour, a scheduled job looks for tagged runs and scores the **last checkpoint** each has saved, by step, if no eval run has scored it on that suite yet. When the run saves a later checkpoint, that one is scored in the next hour.
+Once an hour, a scheduled job looks for tagged runs. When a run has finished, the job scores the **last checkpoint** it saved, by step, if no eval run has scored it on that suite yet. A run that is still training, or that crashed, is not scored by default: ask for its checkpoints with the tags below.
 
 The suite follows the model's size ([Choose a tier](tiers)):
 
@@ -58,8 +58,8 @@ Add tags to the same run:
 
 | Tag | Effect |
 |---|---|
-| `eval:all` | Scores every checkpoint the run saved, not only the last |
-| `eval:step-12000` | Also scores the checkpoint saved at step 12000. Add one tag per step. |
+| `eval:all` | Scores every checkpoint the run saves, as they appear, not only the last |
+| `eval:step-12000` | Scores the checkpoint saved at step 12000, also while the run trains. Add one tag per step. |
 | `suite:decide` | Scores that suite, whatever the model's size. Use one name from [Tasks](tasks#suites), other than `report`, which holds the tasks a Flock model class cannot be scored on. |
 
 At most two checkpoints start each hour, so `eval:all` on a run with many checkpoints takes several hours to catch up.
@@ -72,7 +72,7 @@ In the dashboard, open **Evals**, then **Leaderboard**, and choose the board you
 
 ## What it costs
 
-Each eval takes four H200s. Scoring takes about 12 minutes for `decide` and 14 minutes for `report_no_generation` on a 1B model, plus a few minutes to load the model and the datasets. That is about 1 H200-hour a checkpoint. The GPUs are the eval workflow's own, not your training job's.
+Each eval takes four H200s for at most four hours. Scoring takes about 12 minutes for `decide` and 14 minutes for `report_no_generation` on a 1B model, plus a few minutes to load the model and the datasets. That is about 1 H200-hour a checkpoint. The GPUs are the eval workflow's own, not your training job's.
 
 ## When a run was not scored[[not-scored]]
 
@@ -81,6 +81,7 @@ Open the [`nest` workflow](https://github.com/cerulean-works/flock/actions/workf
 | The summary says | What it means |
 |---|---|
 | `left out, its project is public, not private` | Tag a run in a private project, or score the checkpoint by hand. |
+| `left out, running: its last checkpoint is scored once it finishes` | Wait for the run to finish, or add `eval:step-<n>` or `eval:all`. The same line starts with `crashed` or `failed` for a run that ended that way. |
 | `left out, more than one suite tag` | Keep one `suite:` tag. |
 | `left out, its suite tag is not a suite's name` | Check the name after `suite:` against [Tasks](tasks#suites). |
 | `left out, report needs generation` | Tag `suite:report_no_generation` instead. |
