@@ -120,6 +120,8 @@ jobs:
 
       # The log names a run by its id and an eval by its key, never a project or a model: a
       # private project's names stay out of it.
+      # The evals are left to run and are neither waited for nor cancelled here: each has
+      # its own time limit on Nest, and the next cycle reads its state.
       - name: Start the evals of tagged runs' checkpoints
         if: github.event_name == 'schedule' || inputs.step == 'watch'
         env:
@@ -128,7 +130,7 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: uv run --script .github/scripts/nest_ci.py watch
 
-      - name: Wait for the evals
+      - name: Wait for the eval
         if: env.NEST_KEYS != ''
         timeout-minutes: 310
         run: uv run --script .github/scripts/nest_ci.py wait

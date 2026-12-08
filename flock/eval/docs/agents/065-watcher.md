@@ -32,11 +32,11 @@ The registry links an eval run to the version it scored. A linked run counts whe
 
 ### 065.D3. An eval's key is the checkpoint's bytes, the suite and the bank's hashes
 
-`<digest, 16 hex>-<suite>-<hash of the bank's current suite hashes, 8 hex>`. The step sends a call under `flock-watch-<key>-<try>`, and Nest returns the existing call for a key it has seen. A cycle that finds a call still running under the key leaves it; one that finds it failed sends the next try, three in all, and then raises an error on the run and stops trying. A second cycle over an unchanged organization therefore submits nothing.
+`<digest, 16 hex>-<suite>-<hash of the bank's current suite hashes, 8 hex>`. The step sends a call under `flock-watch-<key>-<try>`, and Nest returns the existing call for a key it has seen. A cycle that finds a call still running under the key leaves it; one that finds it failed sends the next try, three in all, and then raises an error on the run and stops trying. A call whose state Nest does not know is left alone too: it may still run, and a second eval of the same bytes would log a second row. A second cycle over an unchanged organization therefore submits nothing.
 
 ### 065.D4. A cycle starts at most two evals of four GPUs and two hours each
 
-At most 16 H200-hours a cycle, none when nothing is missing, and the Project's GPU limit refuses anything past it. The schedule is hourly with one `concurrency` group, so cycles never overlap; here GitHub's rule of one waiting run per group is what is wanted.
+At most 16 H200-hours a cycle, none when nothing is missing, and the Project's GPU limit refuses anything past it. The step starts the evals and ends: it neither waits for them nor cancels them, so a cycle takes seconds, a cycle that fails halfway stops no eval an earlier one started, and a cancel never uses up a try. Each call has its own two-hour limit on Nest. The schedule is hourly with one `concurrency` group, so cycles never overlap.
 
 ### 065.D5. The row goes beside the training run, and only into a private project
 
@@ -48,7 +48,7 @@ The repository is public and so are its workflow logs. The step prints a run's i
 
 ### 065.D7. A push to `main` that touches the eval code is checked against the bank
 
-On a push that changes `flock/eval/**` or `uv.lock`, the workflow scores OLMo 2 1B on `base_easy` on eight GPUs and the worker runs `compare` against the bank's newest row of that model. A changed suite is listed as changed, as 021 has it; a score that moves under an unchanged hash fails the run with `Regressed`, whose message lists task names only. About 1.5 H200-hours a push.
+On a push that changes `flock/eval/**` or `uv.lock`, the workflow scores OLMo 2 1B on `base_easy` on eight GPUs and the worker runs `compare` against the bank's newest row of that model. The reference is the bank's newest finished run of the model at the same dtype, batch tokens and BOS flag. A task or suite scored differently on purpose (another hash) is listed on the progress run and fails nothing, as 021 has it; a score that moves under an unchanged hash fails the run with `Regressed`, whose message lists task names only. Why two files could not be compared goes to the worker's log, since the reason names paths on the node. About 1.5 H200-hours a push.
 
 ---
 
@@ -56,7 +56,7 @@ On a push that changes `flock/eval/**` or `uv.lock`, the workflow scores OLMo 2 
 
 1. The push check: the bank's reference read before any scoring, `compare` after the merge.
 2. `flock.eval.watch`: the tagged runs, their versions, the linked eval runs, the bank's hashes, the key.
-3. The `watch` step and the schedule; `wait` and `cancel` over every key a job sent.
+3. The `watch` step and the schedule.
 
 ---
 
@@ -64,13 +64,12 @@ On a push that changes `flock/eval/**` or `uv.lock`, the workflow scores OLMo 2 
 
 **No heavy import.** `flock.eval.watch` imports the API client only, so the step runs on the GitHub runner, where neither torch nor the task registry is installed.
 
-**The keys of a job.** Each step writes the keys it is about to send to `NEST_KEYS` before it sends, so `wait` and `cancel` find a call even when the step that sent it was cut short.
-
 **Measured.** One cycle over the organization with nothing tagged takes about six seconds and submits nothing.
 
 ## 5. Known gaps
 
 - A run in a public project gets no row. Its checkpoint can be scored by dispatch into a private project.
 - The watcher does not delete or supersede an older eval run under old hashes; the board shows a model's newest comparable run (the app's rule).
+- With no `suite:` tag, a linked eval run that holds either `decide` or `report_no_generation` counts, whichever the checkpoint's size calls for: the registry's listing of a run's versions carries no file sizes. A checkpoint scored by hand on the other suite is therefore not scored again.
 - Three failed tries end a checkpoint's evals until the bank's hashes change or the failed calls are looked at; the error names the key.
 - Nest's service principal admits a fixed number of sessions at a time. A cycle that starts while another run of the workflow holds them is refused at sign-in and fails; the next cycle tries again.
