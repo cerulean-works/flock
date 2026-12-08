@@ -186,6 +186,8 @@ def compare(banked: Path, new: Path) -> Comparison:
         for name in suites:
             a, b = bank_suites[name], new_suites[name]
             values.append((name, "members", a["members"], b["members"], 0))
+            # A pooled suite's score is bounded as a mean of its members too: the file doesn't
+            # say how a suite is scored, and its weights by bytes would need each task's bytes.
             tolerance = (
                 _suite_tolerance(name, bank_tasks, bank_suites) if a["score"] is not None else 0
             )

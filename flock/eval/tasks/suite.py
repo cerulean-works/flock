@@ -188,10 +188,11 @@ class Suite:
             # doc under the suite over their bytes, as each task divides its own (Paloma, App. B).
             bits, total_bytes = 0.0, 0
             for task in self.tasks:
+                bpb = metrics[task.name]["bits_per_byte"]
                 # Named, since a bare task name reads as a task without a result.
                 if task.name not in num_bytes:
                     raise KeyError(f"{self.name}: {task.name} has no num_bytes to weigh it by")
-                bits += metrics[task.name]["bits_per_byte"] * num_bytes[task.name]
+                bits += bpb * num_bytes[task.name]
                 total_bytes += num_bytes[task.name]
             # No bytes, no score: NaN, as a mean of nothing, so a training loop's step goes on.
             return bits / total_bytes if total_bytes else math.nan
