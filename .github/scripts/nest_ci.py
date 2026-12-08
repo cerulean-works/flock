@@ -39,7 +39,7 @@ AT_PARITY = ("flock.training.core.models.olmo2:Olmo2",)
 # parameters, and from it up `report` without the tasks a Flock model can't generate for.
 LARGE = 1_000_000_000
 # A Hugging Face repo id, as a checkpoint's config names its tokenizer: never a folder.
-REPO = re.compile(r"[\w.-]+(/[\w.-]+)?")
+REPO = re.compile(r"[\w-][\w.-]*/[\w-][\w.-]*")
 BY_SIZE = ("decide", "report_no_generation")
 # The watcher: the project whose eval runs say which suite hashes are current, and what one cycle
 # may start. A checkpoint's eval gets 4 GPUs for the call's time limit and at most 2 start a

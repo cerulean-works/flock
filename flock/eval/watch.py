@@ -71,7 +71,7 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
     """
     Reads `org`'s private projects for training runs tagged for a leaderboard and returns the checkpoints to score, oldest run first, and each tagged run left out, as `entity/project/id`, with why.
 
-    A run opts in with the tag `board:<name>` for a leaderboard `org` has. Once it has ended its last checkpoint, by step, is scored; every one with the tag `eval:all`, or those saved at the steps of its `eval:step-<n>` tags, also while it trains. The suite is `auto` unless a `suite:<name>` tag names one. A checkpoint is left out once an eval run linked to it, in the run's project and on its leaderboards, holds the suite on every doc at the bank's settings (BF16, the pinned SDPA kernel, batch tokens 16384, no BOS) and agrees with the bank on the hash of every suite both hold. The bank's hash of a suite is the one in the newest finished run of the `bank` project that holds it.
+    A run opts in with the tag `board:<name>` for a leaderboard `org` has. Once it has finished its last checkpoint, by step, is scored; every one with the tag `eval:all`, or those saved at the steps of its `eval:step-<n>` tags, also while it trains. The suite is `auto` unless a `suite:<name>` tag names one. A checkpoint is left out once an eval run linked to it, in the run's project and on its leaderboards, holds the suite on every doc at the bank's settings (BF16, the pinned SDPA kernel, batch tokens 16384, no BOS) and agrees with the bank on the hash of every suite both hold. The bank's hash of a suite is the one in the newest finished run of the `bank` project that holds it.
 
     Only private projects are read: an eval run holds a private task's predictions, which a public project would show. A tagged run of any other project is listed as left out.
 
@@ -151,9 +151,10 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
                 versions = made
             elif steps:
                 versions = [v for v in made if str(v["step"]) in steps]
-            elif state == "running":
-                # Its last checkpoint changes while it trains, and each would get an eval.
-                skipped.append((run, "still training: its last checkpoint is scored when it ends"))
+            elif state != "finished":
+                # Its last checkpoint changes while it trains, and each would get an eval. A
+                # preempted or crashed run may resume, so only a finished one has a last.
+                skipped.append((run, f"{state}: its last checkpoint is scored once it finishes"))
                 continue
             else:
                 versions = made[-1:]

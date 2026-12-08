@@ -24,7 +24,7 @@ A checkpoint reached a board only when someone dispatched the workflow for it. T
 
 A training run tagged `board:report` asks for its checkpoints on the `report` board. A tag needs no Trainer change and no new config key, can be added or removed on a running run from its page, and is visible in the runs table. The run query matches a tag only whole, so the watcher reads the organization's boards and asks for exactly those tags: a tag that names no board is never looked at. An untagged run is never touched.
 
-By default only the run's last saved checkpoint is scored, and only once the run has ended: while it trains its last checkpoint changes, and each would get an eval. `eval:all` asks for every saved one, and `eval:step-<n>` for the one saved at a step; `suite:<name>` replaces `auto` (064.D2).
+By default only the run's last saved checkpoint is scored, and only once the run has finished: while it trains its last checkpoint changes, and each would get an eval, and a preempted or crashed run may resume. `eval:all` asks for every saved one, and `eval:step-<n>` for the one saved at a step; `suite:<name>` replaces `auto` (064.D2).
 
 ### 065.D2. A checkpoint is done when a linked eval run holds its suite under the bank's hashes
 
@@ -73,6 +73,8 @@ On a push that changes `flock/eval/**` or `uv.lock`, the workflow scores OLMo 2 
 - With no `suite:` tag, a linked eval run that holds either `decide` or `report_no_generation` counts, whichever the checkpoint's size calls for: the registry's listing of a run's versions carries no file sizes. A checkpoint scored by hand on the other suite is therefore not scored again.
 - An eval's key changes whenever any bank hash does. A bank row logged while a checkpoint's eval is still running makes the next cycle start a second eval of the same bytes, and the board then holds two runs of one model, the older nested under the newer.
 - A `suite:` tag is checked for its characters only. One that names no suite, or a suite with generative tasks, fails on the worker, three times.
+- A checkpoint the worker refuses (another model class or attention) is learnt only from a started call, so it takes one of a cycle's two sends three times before it is given up. The registry's listing of a run's versions does not carry the class.
+- The bank's current hashes are read with one request per finished bank run, each cycle.
 - The checkpoints come back by project, then oldest run first, so a project listed early with many checkpoints is served before an older run elsewhere.
 - A run that saves two models at its last step gets one of them scored.
 - Three failed tries end a checkpoint's evals until the bank's hashes change or the failed calls are looked at; the error names the key.

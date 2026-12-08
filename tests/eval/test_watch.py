@@ -217,7 +217,7 @@ def test_a_run_still_training_waits_for_its_end_unless_it_names_steps(flock: Fak
     flock.states["run-1"] = "running"
     assert watch() == (
         [],
-        [("acme/pretrain/run-1", "still training: its last checkpoint is scored when it ends")],
+        [("acme/pretrain/run-1", "running: its last checkpoint is scored once it finishes")],
     )
     flock.runs["pretrain"]["run-1"].append("eval:step-100")
     found, skipped = watch()
