@@ -26,6 +26,8 @@ class FakeFlock:
             "bank/new": {"suite_hashes": {"decide": "hash-2"}},
             "bank/old": {"suite_hashes": {"decide": "hash-1", "report:en": "hash-en"}},
         }
+        # A training run's state when it is not finished.
+        self.states: dict[str, str] = {}
         self.queries: list[dict[str, Any]] = []
 
     def answer(self, request: httpx.Request) -> httpx.Response:
@@ -48,7 +50,8 @@ class FakeFlock:
                 for run, tags in self.runs.get(project, {}).items()
                 if set(tags) & set(asked)
             }
-            found = {"ids": list(runs), "data": {"tags": list(runs.values())}}
+            states = [self.states.get(run, "finished") for run in runs]
+            found = {"ids": list(runs), "data": {"tags": list(runs.values()), "state": states}}
             return httpx.Response(200, json=found)
         if rest[1:] == ["models"]:
             return httpx.Response(200, json={"made": self.made.get(rest[0], []), "scored": []})
@@ -70,7 +73,7 @@ def version(number: int, step: int | None, evals: tuple[str, ...] = ()) -> dict[
 
 def scored(number: int, **changed: Any) -> dict[str, Any]:
     """The config of an eval run of version `number` on `decide` at the bank's settings and hash."""
-    config = {**INSTRUMENT, "model_digest": f"{number}" + DIGEST[1:]}
+    config = {**INSTRUMENT, "model_digest": f"{number}" + DIGEST[1:], "leaderboards": ["report"]}
     return {**config, "suite_hashes": {"decide": "hash-2", "decide:part": "hash-part"}, **changed}
 
 
@@ -208,3 +211,31 @@ def test_a_refused_query_raises_with_flocks_reason(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(api, "TRANSPORT", refuse)
     with pytest.raises(ValueError, match="refused orgs/acme/leaderboard \\(not a member\\)"):
         watch()
+
+
+def test_a_run_still_training_waits_for_its_end_unless_it_names_steps(flock: FakeFlock) -> None:
+    flock.states["run-1"] = "running"
+    assert watch() == (
+        [],
+        [("acme/pretrain/run-1", "running: its last checkpoint is scored once it finishes")],
+    )
+    flock.runs["pretrain"]["run-1"].append("eval:step-100")
+    found, skipped = watch()
+    assert [checkpoint.step for checkpoint in found] == [100] and skipped == []
+
+
+@pytest.mark.parametrize(
+    ("eval_run", "changed"),
+    [
+        ("acme/scratch/eval-1", {}),
+        ("acme/pretrain/eval-1", {"leaderboards": []}),
+        ("acme/pretrain/eval-1", {"command": "flock eval run --suite decide --limit 50"}),
+        ("acme/pretrain/eval-1", {"add_bos": True}),
+    ],
+)
+def test_only_a_full_row_beside_the_run_on_its_boards_counts(
+    flock: FakeFlock, eval_run: str, changed: dict[str, Any]
+) -> None:
+    flock.made["run-1"][1]["evals"] = [eval_run]
+    flock.configs[eval_run.partition("/")[2]] = scored(2, **changed)
+    assert [checkpoint.step for checkpoint in watch()[0]] == [200]

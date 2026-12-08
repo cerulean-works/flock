@@ -24,15 +24,15 @@ A checkpoint reached a board only when someone dispatched the workflow for it. T
 
 A training run tagged `board:report` asks for its checkpoints on the `report` board. A tag needs no Trainer change and no new config key, can be added or removed on a running run from its page, and is visible in the runs table. The run query matches a tag only whole, so the watcher reads the organization's boards and asks for exactly those tags: a tag that names no board is never looked at. An untagged run is never touched.
 
-By default only the run's last saved checkpoint is scored. `eval:all` asks for every saved one, and `eval:step-<n>` for the one saved at a step; `suite:<name>` replaces `auto` (064.D2).
+By default only the run's last saved checkpoint is scored, and only once the run has finished: while it trains its last checkpoint changes, and each would get an eval, and a preempted or crashed run may resume. `eval:all` asks for every saved one, and `eval:step-<n>` for the one saved at a step; `suite:<name>` replaces `auto` (064.D2).
 
 ### 065.D2. A checkpoint is done when a linked eval run holds its suite under the bank's hashes
 
-The registry links an eval run to the version it scored. A linked run counts when its config names the version's digest, its settings are the bank's (BF16, 16,384 batch tokens, the pinned SDPA backend), it holds a wanted suite, and every suite hash it shares with the bank's current rows is equal. So a suite that changes on `main` makes every tagged checkpoint missing again once the bank has a row under the new hash, and not before: the bank is what says which instrument is current.
+The registry links an eval run to the version it scored. A linked run counts when it sits in the training run's project and on its boards, its config names the version's digest, its settings are the bank's (BF16, 16,384 batch tokens, the pinned SDPA backend, no BOS), its command sets no doc limit, it holds a wanted suite, and every suite hash it shares with the bank's current rows is equal. So a suite that changes on `main` makes every tagged checkpoint missing again once the bank has a row under the new hash, and not before: the bank is what says which instrument is current.
 
 ### 065.D3. An eval's key is the checkpoint's bytes, the suite and the bank's hashes
 
-`<digest, 16 hex>-<suite>-<hash of the bank's current suite hashes, 8 hex>`. The step sends a call under `flock-watch-<key>-<try>`, and Nest returns the existing call for a key it has seen. A cycle that finds a call still running under the key leaves it; one that finds it failed sends the next try, three in all, and then raises an error on the run and stops trying. A call whose state Nest does not know is left alone too: it may still run, and a second eval of the same bytes would log a second row. A second cycle over an unchanged organization therefore submits nothing.
+`<digest, 16 hex>-<suite>-<hash of the bank's current suite hashes and the run's boards, 8 hex>`. The step sends a call under `flock-watch-<key>-<try>`, and Nest returns the existing call for a key it has seen. A cycle that finds a call still running under the key leaves it; one that finds it failed sends the next try, three in all, and then raises an error on the run and stops trying. A call whose state Nest does not know is left alone too: it may still run, and a second eval of the same bytes would log a second row. A second cycle over an unchanged organization therefore submits nothing.
 
 ### 065.D4. A cycle starts at most two evals of four GPUs each
 
@@ -72,6 +72,10 @@ On a push that changes `flock/eval/**` or `uv.lock`, the workflow scores OLMo 2 
 - The watcher does not delete or supersede an older eval run under old hashes; the board shows a model's newest comparable run (the app's rule).
 - With no `suite:` tag, a linked eval run that holds either `decide` or `report_no_generation` counts, whichever the checkpoint's size calls for: the registry's listing of a run's versions carries no file sizes. A checkpoint scored by hand on the other suite is therefore not scored again.
 - An eval's key changes whenever any bank hash does. A bank row logged while a checkpoint's eval is still running makes the next cycle start a second eval of the same bytes, and the board then holds two runs of one model, the older nested under the newer.
-- A checkpoint whose tokenizer repo is a local folder fails after its download, three times.
+- A `suite:` tag is checked for its characters only. One that names no suite, or a suite with generative tasks, fails on the worker, three times.
+- A checkpoint the worker refuses (another model class or attention) is learnt only from a started call, so it takes one of a cycle's two sends three times before it is given up. The registry's listing of a run's versions does not carry the class.
+- The bank's current hashes are read with one request per finished bank run, each cycle.
+- The checkpoints come back by project, then oldest run first, so a project listed early with many checkpoints is served before an older run elsewhere.
+- A run that saves two models at its last step gets one of them scored.
 - Three failed tries end a checkpoint's evals until the bank's hashes change or the failed calls are looked at; the error names the key.
 - Nest's service principal admits a fixed number of sessions at a time. A cycle that starts while another run of the workflow holds them is refused at sign-in and fails; the next cycle tries again.

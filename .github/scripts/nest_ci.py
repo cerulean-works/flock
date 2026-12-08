@@ -14,6 +14,7 @@ Run it with `uv run --script`, so only Nest and an HTTP client are installed on 
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -37,6 +38,8 @@ AT_PARITY = ("flock.training.core.models.olmo2:Olmo2",)
 # The suite a Flock checkpoint is scored on when `--suite` is `auto`: `decide` below this many
 # parameters, and from it up `report` without the tasks a Flock model can't generate for.
 LARGE = 1_000_000_000
+# A Hugging Face repo id, as a checkpoint's config names its tokenizer: never a folder.
+REPO = re.compile(r"[\w-][\w.-]*/[\w-][\w.-]*")
 BY_SIZE = ("decide", "report_no_generation")
 # The watcher: the project whose eval runs say which suite hashes are current, and what one cycle
 # may start. A checkpoint's eval gets 4 GPUs for the call's time limit and at most 2 start a
@@ -49,7 +52,7 @@ TRIES = 3
 
 
 class NotAtParity(Exception):
-    """A checkpoint's model class is not in `AT_PARITY`, or its attention is not the bank's. Its message names only the class or the attention, so the public log prints it."""
+    """A checkpoint cannot be scored as the bank's rows are: its model class is not in `AT_PARITY`, its attention is not the bank's, or its config names no tokenizer repo. Its message names only the class or the attention, so the public log prints it."""
 
 
 class Regressed(Exception):
@@ -199,11 +202,14 @@ def evaluate(
                 raise NotAtParity(f"{saved['architecture']} has no parity on record")
             # The bank's rows are scored through the pinned SDPA kernel, which only a model
             # built with SDPA attention takes.
-            attention = json.loads(Path(folder, "config.json").read_text()).get(
-                "attn_implementation", "sdpa"
-            )
+            config = json.loads(Path(folder, "config.json").read_text())
+            attention = config.get("attn_implementation", "sdpa")
             if attention != "sdpa":
                 raise NotAtParity(f"its attention is {attention}, and the bank's rows use sdpa")
+            # Its tokenizer is downloaded by repo id for the offline shards.
+            tokenizer = config.get("hf_repo")
+            if not isinstance(tokenizer, str) or not REPO.fullmatch(tokenizer):
+                raise NotAtParity("its config names no Hugging Face repo for its tokenizer")
             if suite == "auto":
                 # The parameters are the weight files' bytes over the saved dtype's width;
                 # their headers add a few kilobytes.
@@ -631,9 +637,10 @@ def main() -> None:
                     lines.append(f"{label}: its eval failed {TRIES} times and is not tried again")
                     print(f"::error title=Eval failed::{lines[-1]}")
             # Nest's own message names hosts and jobs, so only the error's kind is printed.
+            # A send that failed may still have started, so nothing more is sent this cycle.
             except Exception as error:  # noqa: BLE001
                 lines.append(f"{label}: Nest could not be asked ({type(error).__name__})")
-                unreached = True
+                unreached = taken = True
         print("\n".join(lines) or "nothing to score", flush=True)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             summary.write("\n".join(f"- {line}" for line in lines) or "nothing to score")
