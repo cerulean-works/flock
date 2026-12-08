@@ -457,7 +457,13 @@ class Selection:
             f"WHERE {' AND '.join(where)} ORDER BY {ordered}{page}"
             f") p JOIN runs r ON r.pk = p.pk {joined} ORDER BY {ordered}"
         )
-        return sql, compiler.args
+        # A clause that matches nothing drops the clauses it is combined with, and their
+        # parameters with them: PostgreSQL refuses a parameter no placeholder gives a type, so
+        # only those the statement still names are sent, renumbered.
+        named = sorted({int(number) for number in re.findall(r"\$(\d+)", sql)})
+        position = {old: new for new, old in enumerate(named, start=1)}
+        sql = re.sub(r"\$(\d+)", lambda found: f"${position[int(found[1])]}", sql)
+        return sql, [compiler.args[old - 1] for old in named]
 
     async def runs(
         self,

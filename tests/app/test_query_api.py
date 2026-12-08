@@ -301,6 +301,13 @@ def table_api(api: Client) -> Client:
         ({"config.opt": {"$not": {"$in": ["adam", "sgd"]}}}, ["r4", "r2"]),
         ({"no.such.column": {"$gt": 1}}, []),
         ({"no.such.column": None}, ["r5", "r4", "r3", "r2", "r1", "r0"]),
+        # A column no run has, beside clauses that bind values: the dropped ones' too.
+        ({"$and": [{"config.opt": "adam"}, {"no.such.column": "x"}]}, []),
+        ({"$and": [{"state": {"$nin": ["failed"]}}, {"no.such.column": "x"}]}, []),
+        (
+            {"$or": [{"config.opt": "lion"}, {"config.opt": "adam", "no.such.column": 1}]},
+            ["r4"],
+        ),
     ],
 )
 def test_filters(
