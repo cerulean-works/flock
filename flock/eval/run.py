@@ -258,7 +258,7 @@ def score_suites(suites: Iterable[Suite], tasks: Iterable[TaskResult]) -> list[S
             The results of every task under them.
 
     Raises:
-        `KeyError`: if a task or member suite under a suite has no result, or comes later in `suites`.
+        `KeyError`: if a task or member suite under a suite has no result, or comes later in `suites`, or a task under a `pooled` suite has no `num_bytes`.
     """
     # Suite scores are means of the per-task means already on the host. A suite's hash covers
     # each member's hash, and members come first, so equal hashes mean the same members scored
@@ -266,10 +266,13 @@ def score_suites(suites: Iterable[Suite], tasks: Iterable[TaskResult]) -> list[S
     tasks = list(tasks)
     metrics = {result.task: result.metrics for result in tasks}
     num_docs = {result.task: result.num_docs for result in tasks}
+    # Only where recorded: a task read from a file older than schema 13 has none, and a pooled
+    # suite over it raises rather than weigh it by nothing.
+    num_bytes = {result.task: result.num_bytes for result in tasks if result.num_bytes is not None}
     hashes = {result.task: result.task_hash for result in tasks}
     results = []
     for suite in suites:
-        score = suite.score(metrics, num_docs) if suite.scored else None
+        score = suite.score(metrics, num_docs, num_bytes) if suite.scored else None
         members = [member.name for member in suite.members]
         definition = {
             "suite": suite.name,
@@ -280,6 +283,8 @@ def score_suites(suites: Iterable[Suite], tasks: Iterable[TaskResult]) -> list[S
         # Only where it is set, so the hashes of suites defined before it stay.
         if suite.micro:
             definition["micro"] = True
+        if suite.pooled:
+            definition["pooled"] = True
         hashes[suite.name] = hashlib.sha256(
             json.dumps(definition, sort_keys=True).encode()
         ).hexdigest()
@@ -644,6 +649,7 @@ def _score_perplexity(
         seconds=seconds,
         # Every token is predicted once, in windows that fit the model, so nothing is cut.
         truncation=Truncation(requests=0, docs=0, max_tokens_cut=0),
+        num_bytes=sum(num_bytes),
     )
 
 

@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 # The layouts `WrittenResults.read` accepts. The Flock app's dashboard reads the same ones, and a
 # test holds its list to this one.
-READ_SCHEMAS = (8, 9, 10, 11, 12)
+READ_SCHEMAS = (8, 9, 10, 11, 12, 13)
 
 
 def scale(metric: str) -> str:
@@ -81,6 +81,8 @@ class TaskResult:
             Wall time of scoring, excluding data and model loading.
         truncation (`Truncation`):
             How many requests and docs had their contexts cut from the left to fit the model.
+        num_bytes (`int`, *optional*):
+            The UTF-8 bytes of the docs a perplexity task scored, which its `bits_per_byte` divides by and a `pooled` suite weighs it by. `None` for any other task, and for a perplexity task read from a file older than schema 13.
     """
 
     task: str
@@ -92,6 +94,7 @@ class TaskResult:
     limit: int | None
     seconds: float
     truncation: Truncation
+    num_bytes: int | None = None
 
     @property
     def docs_per_second(self) -> float | None:
@@ -114,7 +117,7 @@ class SuiteResult:
         metric (`str`, *optional*):
             The metric read from each member task, or `None` for each task's primary metric.
         score (`float`, *optional*):
-            The unweighted mean of the members' scores, or `None` for a suite that only groups others.
+            The unweighted mean of the members' scores, their mean weighted by docs for a `micro` suite or its tasks' bits per byte over all their bytes for a `pooled` one, or `None` for a suite that only groups others.
     """
 
     suite: str
@@ -129,7 +132,7 @@ class Results:
     """
     Every task's scores from one run, and its provenance.
 
-    `schema_version`, 12, is the version of the file's layout, bumped when a field changes. It isn't an argument, so a file can't claim a layout it doesn't have.
+    `schema_version`, 13, is the version of the file's layout, bumped when a field changes. It isn't an argument, so a file can't claim a layout it doesn't have.
 
     Args:
         provenance (`Provenance`):
@@ -143,7 +146,7 @@ class Results:
     provenance: Provenance
     tasks: list[TaskResult]
     suites: list[SuiteResult] = field(default_factory=list)
-    schema_version: int = field(default=12, init=False)
+    schema_version: int = field(default=13, init=False)
 
     def to_dict(self) -> dict[str, Any]:
         """Returns the results as plain JSON-ready data, with each task's `docs_per_second` added."""
@@ -552,7 +555,7 @@ class WrittenResults:
         source (`str`):
             Where it was read: a folder, or a tracker run as `run:entity/project/id`.
         schema_version (`int`):
-            The file's layout, 8 to 12. Only rows from schema 9 on hold `correct`, and only schema 9 on records `dataset.private`: an older file's datasets read as not private. Schema 10 adds the provenance's `model_org`, `model_project` and `model_path`, which read as `None` before it. Only rows from schema 11 on hold the doc's text and `pick`. Schema 12 adds each row's source fields and hashes, each perplexity row's `source` and `domain`, and the provenance's `tokenizer` and `tokenizer_hash`, which read as `None` before it. A reader ignores row fields and `meta` keys it doesn't know, so a later schema can add them.
+            The file's layout, 8 to 13. Only rows from schema 9 on hold `correct`, and only schema 9 on records `dataset.private`: an older file's datasets read as not private. Schema 10 adds the provenance's `model_org`, `model_project` and `model_path`, which read as `None` before it. Only rows from schema 11 on hold the doc's text and `pick`. Schema 12 adds each row's source fields and hashes, each perplexity row's `source` and `domain`, and the provenance's `tokenizer` and `tokenizer_hash`, which read as `None` before it. Schema 13 adds each perplexity task's `num_bytes`, which reads as `None` before it, where a `pooled` suite has no score. A reader ignores row fields and `meta` keys it doesn't know, so a later schema can add them.
         provenance (`Provenance`):
             What produced the run.
         tasks (`list[TaskResult]`):
@@ -640,7 +643,7 @@ class WrittenResults:
 
         Raises:
             `FileNotFoundError`: if `read_file` finds no `results.json`.
-            `ValueError`: if `results.json` isn't a results file of schema 8 to 12.
+            `ValueError`: if `results.json` isn't a results file of schema 8 to 13.
         """
         text = read_file("results.json")
         if text is None:
@@ -650,7 +653,7 @@ class WrittenResults:
             # Schema 8 holds every field these types have but `dataset.private` and schema 10's
             # provenance fields, which default; older files lack other provenance fields.
             if data.get("schema_version") not in READ_SCHEMAS:
-                raise ValueError(f"schema {data.get('schema_version')}; only 8 to 12 are read")
+                raise ValueError(f"schema {data.get('schema_version')}; only 8 to 13 are read")
             # An object or a string would iterate as nothing, and a diff would read every task as
             # missing from this run.
             if not isinstance(data["tasks"], list) or not isinstance(data["suites"], list):
@@ -699,7 +702,7 @@ def read_results(source: str) -> WrittenResults:
 
     Raises:
         `FileNotFoundError`: if the folder or run has no `results.json`.
-        `ValueError`: if `results.json` isn't a results file of schema 8 to 12, `run:` isn't followed by `entity/project/id`, or Flock refuses the read.
+        `ValueError`: if `results.json` isn't a results file of schema 8 to 13, `run:` isn't followed by `entity/project/id`, or Flock refuses the read.
         `click.ClickException`: if Flock can't be reached.
     """
     if source.startswith("run:"):
@@ -732,6 +735,11 @@ def _read_task(entry: dict[str, Any], schema_version: int) -> TaskResult:
     )
     if entry["num_docs"] < 0:
         raise ValueError(f"{entry['task']}: num_docs is {entry['num_docs']}")
+    # A pooled suite's score weighs by these, so a bool or a string must not pass as a count. A
+    # file older than schema 13 has none.
+    _check_types(entry, {"num_bytes": (int, NoneType)}, f"{entry['task']}: ")
+    if entry.get("num_bytes") is not None and entry["num_bytes"] < 0:
+        raise ValueError(f"{entry['task']}: num_bytes is {entry['num_bytes']}")
     # Schema 9 always writes the mark, so a missing one is damage, not "public".
     if schema_version >= 9:
         _check_types(entry["dataset"], {"private": (bool,)}, f"{entry['task']}: dataset.")

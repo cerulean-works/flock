@@ -440,6 +440,21 @@ def test_cli_prints_causes_then_one_sided_names_then_breaches(
     ]
 
 
+def test_a_tasks_bytes_are_exact_where_both_files_record_them(
+    write: Callable[[str, Results], Path],
+) -> None:
+    text = dataclasses.replace(ARC, task="text", metrics={"bits_per_byte": 1.0}, num_bytes=100)
+    bank = write("bank", Results(PROVENANCE, [text], []))
+    moved = dataclasses.replace(text, num_bytes=101)
+    assert compare(bank, write("moved", Results(PROVENANCE, [moved], []))).breaches == [
+        Breach("text", "num_bytes", 100, 101)
+    ]
+
+    # A file older than schema 13 records none, which says nothing about what was scored.
+    older = dataclasses.replace(text, num_bytes=None)
+    assert compare(write("older", Results(PROVENANCE, [older], [])), bank).breaches == []
+
+
 def test_cli_prints_the_tokenizers_and_datasets_versions_when_they_differ(
     write: Callable[[str, Results], Path],
 ) -> None:
