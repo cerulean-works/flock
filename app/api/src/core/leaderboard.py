@@ -760,7 +760,8 @@ class Leaderboard:
         every pinned run and every run whose config names one of its boards (D279), or with
         ``board`` the runs added to it and those that name it. A training run with no eval step,
         or added at a step it no longer has, is left out, unless it names the board: then it
-        reads at its last."""
+        reads at its last. A training run's in-loop row is left out once an eval run of a
+        checkpoint it saved at that step or a later one is among them (D283)."""
         store = self.store
         added = await store.db.fetch(
             "SELECT run_pk, step, added_by, extract(epoch FROM added_at)::float8 FROM "
@@ -799,7 +800,7 @@ class Leaderboard:
         found_runs = {record[0]: record[1:] for record in records}
         users = await store.accounts.briefs(added_by for _, added_by, _ in by_hand.values())
         projects = {}
-        out = []
+        out: dict[int, Scored] = {}
         for pk in [*by_hand, *(pk for pk in joined if pk not in by_hand)]:
             if pk not in found_runs:
                 continue
@@ -834,5 +835,20 @@ class Leaderboard:
             entry.pinned_at = added_at or 0.0
             entry.declared = declared.get(pk, [])
             entry.added = pk in by_hand
-            out.append(entry)
-        return out
+            out[pk] = entry
+        # In-loop scores are a preview: a limit of docs, on the Trainer's settings. The eval run
+        # of a saved checkpoint is that checkpoint scored in full, so on a board that holds it,
+        # it stands for the training run up to the step it was saved at (D283).
+        checkpoints = await store.db.fetch(
+            "SELECT v.run_pk, max(v.step) FROM model_version_runs e "
+            "JOIN model_versions v ON v.pk = e.version_pk "
+            "WHERE e.kind = 'eval' AND e.run_pk = ANY($1) AND v.run_pk IS NOT NULL "
+            "AND v.step IS NOT NULL AND v.deleted_at IS NULL GROUP BY v.run_pk",
+            [pk for pk, entry in out.items() if entry.source == "eval"],
+        )
+        scored_to = dict(checkpoints)
+        return [
+            entry
+            for pk, entry in out.items()
+            if entry.source == "eval" or entry.step is None or entry.step > scored_to.get(pk, -1)
+        ]

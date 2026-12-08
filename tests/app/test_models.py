@@ -22,6 +22,7 @@ from botocore.exceptions import ClientError
 from app.api.src.core.models import Models, digest
 from app.api.src.db.migrate import Migrations
 from tests.app.conftest import Client, Flocks, FlockServer, S3Flock
+from tests.app.test_leaderboard import BF16, log_training_run, rows_by_run, suite_scores
 from tests.conftest import S3Server
 
 if TYPE_CHECKING:
@@ -590,6 +591,53 @@ def test_eval_runs_are_linked_from_their_config(flock: S3Flock, pusher: Pusher) 
     renamed = {"model": "flock:flock/before-rename@2", "model_digest": two["digest"]}
     api.create_run("evals", "e3", config=renamed)
     assert eval_links(flock) == [("e1", 1), ("e1", 2), ("e2", 1)]
+
+
+def test_a_checkpoints_eval_run_stands_for_its_training_run_on_a_board(
+    flock: S3Flock, pusher: Pusher
+) -> None:
+    """A board that holds the eval run of a checkpoint leaves out the in-loop row of the run that
+    saved it, up to the checkpoint's step (D283)."""
+    api = flock.client()
+    board = "/api/v1/orgs/flock/leaderboard"
+    assert (
+        api.request("PUT", f"{board}/boards/proxy", body={"suite": "b", "key": "b"}).status == 200
+    )
+    # Two training runs name the board, with in-loop evals at steps 100 and 200.
+    log_training_run(api, "train", "t1", {"leaderboards": ["proxy"]})
+    log_training_run(api, "train", "t2", {"leaderboards": ["proxy"]})
+    early = pusher.push("m", run="flock/train/t1", step=100)
+    changed = {**single(), "config.json": b'{"d_model": 16}'}
+    last = pusher.push("m", run="flock/train/t1", step=200, files=changed)
+    assert set(rows_by_run(api.get(board, board="proxy").json())) == {"t1", "t2"}
+
+    def log_eval(run: str, version: dict[str, Any], boards: list[str]) -> None:
+        config = {
+            "model": f"flock:flock/m@{version['number']}",
+            "model_digest": version["digest"],
+            **BF16,
+            "task_hashes": {"t1": "h1", "t2": "h2", "u1": "hu"},
+            "suite_members": {"a": ["t1", "t2"], "b": ["u1"]},
+            "suite_hashes": {"a": "ha", "b": "hb"},
+            "leaderboards": boards,
+        }
+        api.create_run("evals", run, config=config)
+        api.patch(f"/api/v1/projects/flock/evals/runs/{run}", {"job_type": "eval"})
+        api.stream("evals", run, summary=suite_scores(0.6, 1.3), complete=0)
+
+    # An eval of an earlier checkpoint leaves the row of the later step, and one off the board
+    # changes nothing on it.
+    log_eval("e100", early, ["proxy"])
+    log_eval("elsewhere", last, [])
+    assert set(rows_by_run(api.get(board, board="proxy").json())) == {"t1", "t2", "e100"}
+
+    # The last checkpoint's eval stands for its run; the other training run keeps its row.
+    log_eval("e200", last, ["proxy"])
+    rows = rows_by_run(api.get(board, board="proxy").json())
+    assert set(rows) == {"t2", "e100", "e200"}
+    assert rows["e200"]["source"] == "eval" and rows["t2"]["step"] == 200
+    # The organization's own board holds the same runs, so the same row goes.
+    assert set(rows_by_run(api.get(board).json())) == {"t2", "e100", "e200"}
 
 
 def test_the_same_bytes_in_two_models_link_only_the_named_one(
