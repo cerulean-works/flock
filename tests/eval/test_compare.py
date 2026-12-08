@@ -450,9 +450,16 @@ def test_a_tasks_bytes_are_exact_where_both_files_record_them(
         Breach("text", "num_bytes", 100, 101)
     ]
 
+    # A count lost on one side is a breach between two files that both write it.
+    lost = write("lost", Results(PROVENANCE, [dataclasses.replace(text, num_bytes=None)], []))
+    assert compare(bank, lost).breaches == [Breach("text", "num_bytes", 100, None)]
+
     # A file older than schema 13 records none, which says nothing about what was scored.
-    older = dataclasses.replace(text, num_bytes=None)
-    assert compare(write("older", Results(PROVENANCE, [older], [])), bank).breaches == []
+    data = json.loads(lost.read_text())
+    data["schema_version"] = 12
+    del data["tasks"][0]["num_bytes"]
+    lost.write_text(json.dumps(data))
+    assert compare(lost, bank).breaches == []
 
 
 def test_cli_prints_the_tokenizers_and_datasets_versions_when_they_differ(

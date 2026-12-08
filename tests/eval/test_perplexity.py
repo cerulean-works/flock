@@ -324,13 +324,20 @@ def test_a_pooled_suite_scores_all_bits_over_all_bytes(
 
     # A file older than schema 13 holds no bytes: its pooled suite can't be scored from it.
     old = [dataclasses.replace(task, num_bytes=None) for task in written.tasks]
-    with pytest.raises(KeyError, match="toy_text__news"):
+    with pytest.raises(KeyError, match="toy_text:all: toy_text__news has no num_bytes"):
         score_suites(pooled.suites, old)
     with pytest.raises(ValueError, match="weighs its tasks by num_bytes"):
         pooled.score({task.task: task.metrics for task in written.tasks})
+    # No bytes, no score, and no error that would stop a training loop.
     empty = dict.fromkeys(by_task, 0)
-    with pytest.raises(ValueError, match="scored no bytes"):
-        pooled.score({task.task: task.metrics for task in written.tasks}, num_bytes=empty)
+    metrics = {task.task: task.metrics for task in written.tasks}
+    assert math.isnan(pooled.score(metrics, num_bytes=empty))
+
+    # Schema 13 always writes a perplexity task's bytes, so a file without them is refused.
+    del data["tasks"][0]["num_bytes"]
+    (tmp_path / "results.json").write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="toy_text__news: num_bytes is None, not int"):
+        read_results(str(tmp_path))
 
 
 @pytest.mark.parametrize(

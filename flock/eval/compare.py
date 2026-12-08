@@ -173,10 +173,11 @@ def compare(banked: Path, new: Path) -> Comparison:
         for name in tasks:
             a, b = bank_tasks[name], new_tasks[name]
             values.append((name, "num_docs", a["num_docs"], b["num_docs"], 0))
-            # A perplexity task's bytes are exact, as its docs are. Only where both files record
-            # them: a file older than schema 13 has none, which is no change in what was scored.
-            if a.get("num_bytes") is not None and b.get("num_bytes") is not None:
-                values.append((name, "num_bytes", a["num_bytes"], b["num_bytes"], 0))
+            # A perplexity task's bytes are exact, as its docs are. A file older than schema 13
+            # records none, which is no change in what was scored, so only two files that both
+            # write them compare, and there a count lost on one side is a breach.
+            if bank["schema_version"] >= 13 and rerun["schema_version"] >= 13:
+                values.append((name, "num_bytes", a.get("num_bytes"), b.get("num_bytes"), 0))
             for group in ("metrics", "truncation"):
                 for key in sorted(a[group].keys() | b[group].keys()):
                     x, y = a[group].get(key), b[group].get(key)

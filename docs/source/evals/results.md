@@ -203,7 +203,7 @@ rows = run.tokens("arc_easy", ids=["Mercury_7017010"])  # None if the run has no
 
 ## Reading a run back
 
-[`~eval.results.read_results`] reads a written run from its folder, or from a tracker run that uploaded its files (see [Tracker runs](commands#tracker-runs)) as `run:<entity>/<project>/<id>`. It reads schema versions 8 to 12, and reads a task's predictions only when you ask for them, without the header line:
+[`~eval.results.read_results`] reads a written run from its folder, or from a tracker run that uploaded its files (see [Tracker runs](commands#tracker-runs)) as `run:<entity>/<project>/<id>`. It reads schema versions 8 to 13, and reads a task's predictions only when you ask for them, without the header line:
 
 ```python
 from flock.eval.results import read_results

@@ -740,6 +740,10 @@ def _read_task(entry: dict[str, Any], schema_version: int) -> TaskResult:
     _check_types(entry, {"num_bytes": (int, NoneType)}, f"{entry['task']}: ")
     if entry.get("num_bytes") is not None and entry["num_bytes"] < 0:
         raise ValueError(f"{entry['task']}: num_bytes is {entry['num_bytes']}")
+    # Schema 13 always writes a perplexity task's bytes, so a missing count is damage: a pooled
+    # suite over the task couldn't be scored from the file.
+    if schema_version >= 13 and "bits_per_byte" in entry["metrics"]:
+        _check_types(entry, {"num_bytes": (int,)}, f"{entry['task']}: ")
     # Schema 9 always writes the mark, so a missing one is damage, not "public".
     if schema_version >= 9:
         _check_types(entry["dataset"], {"private": (bool,)}, f"{entry['task']}: dataset.")

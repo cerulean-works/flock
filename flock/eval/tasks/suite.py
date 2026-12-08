@@ -1,3 +1,4 @@
+import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
@@ -170,10 +171,10 @@ class Suite:
         num_bytes: Mapping[str, int] | None = None,
     ) -> float:
         """
-        Returns the mean of the members' scores, with `micro` their mean weighted by their docs, or with `pooled` the bits per byte over all the bytes of the tasks under the suite, given each task's metrics, for a `micro` suite at any depth each task's doc count, and for a `pooled` one each task's byte count, by task name.
+        Returns the mean of the members' scores, with `micro` their mean weighted by their docs, or with `pooled` the bits per byte over all the bytes of the tasks under the suite (NaN if they scored no bytes), given each task's metrics, for a `micro` suite at any depth each task's doc count, and for a `pooled` one each task's byte count, by task name.
 
         Raises:
-            `ValueError`: if the suite is unscored, a `micro` suite gets no `num_docs`, or a `pooled` suite gets no `num_bytes` or its tasks scored no bytes.
+            `ValueError`: if the suite is unscored, a `micro` suite gets no `num_docs`, or a `pooled` suite gets no `num_bytes`.
             `KeyError`: if `metrics` lacks a member task or the metric read from it, `num_docs` a member of a `micro` suite, or `num_bytes` a task under a `pooled` one.
         """
         if not self.scored:
@@ -187,11 +188,13 @@ class Suite:
             # doc under the suite over their bytes, as each task divides its own (Paloma, App. B).
             bits, total_bytes = 0.0, 0
             for task in self.tasks:
+                # Named, since a bare task name reads as a task without a result.
+                if task.name not in num_bytes:
+                    raise KeyError(f"{self.name}: {task.name} has no num_bytes to weigh it by")
                 bits += metrics[task.name]["bits_per_byte"] * num_bytes[task.name]
                 total_bytes += num_bytes[task.name]
-            if total_bytes < 1:
-                raise ValueError(f"{self.name}: its tasks scored no bytes")
-            return bits / total_bytes
+            # No bytes, no score: NaN, as a mean of nothing, so a training loop's step goes on.
+            return bits / total_bytes if total_bytes else math.nan
 
         member_scores, weights = [], []
         for member in self.members:

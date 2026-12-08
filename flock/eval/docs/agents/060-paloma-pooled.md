@@ -30,7 +30,7 @@ The score is the summed bits of every doc in the nine sources over their summed 
 
 ### 060.D3. A perplexity task's result records its bytes, so the results file is schema 13
 
-`score_suites` sees task results only, in `evaluate` and in a training loop that scores tasks between steps, so the weight has to travel with the task: `TaskResult.num_bytes`, `None` for a task that isn't a perplexity task. A count is not a metric, so it is a field, and a field change bumps the schema. Files of schema 8 to 12 still read: their tasks have no bytes, and a pooled suite in them has no score. A task's bytes depend only on its pinned dataset, so an older run's score is recovered exactly from its own files, by summing `num_bytes` over each task's prediction rows. `flock eval compare` holds `num_bytes` exact where both files record it, as it holds doc counts, and says nothing where one side is older.
+`score_suites` sees task results only, in `evaluate` and in a training loop that scores tasks between steps, so the weight has to travel with the task: `TaskResult.num_bytes`, `None` for a task that isn't a perplexity task. A count is not a metric, so it is a field, and a field change bumps the schema. Files of schema 8 to 12 still read: their tasks have no bytes, and a pooled suite in them has no score. A task's bytes depend only on its pinned dataset, so an older run's score is recovered exactly from its own files, by summing `num_bytes` over each task's prediction rows. A schema 13 file whose perplexity task lacks its bytes is refused as damaged. `flock eval compare` holds `num_bytes` exact between two files of schema 13, as it holds doc counts, and says nothing where one side is older.
 
 ### 060.D4. `pooled` is in the suite hash, so `paloma`'s and `report`'s hashes move
 
@@ -50,7 +50,7 @@ A suite's hash says how its score was made, so `pooled` joins it where it is set
 
 ## 4. How it was actually built
 
-- The pooled score is a loop over `Suite.tasks` inside `Suite.score`, before the mean's own loop, and raises if the tasks scored no bytes.
+- The pooled score is a loop over `Suite.tasks` inside `Suite.score`, before the mean's own loop. It names the suite and the task when a task has no bytes, and is NaN when the tasks scored none, so a training loop's validation step goes on.
 - The snapshot's diff changes one suite, `paloma` (`metric`, `scored`, `pooled`), and adds `"pooled": false` to the other 123. No task entry changes.
 - The check that a pooled suite holds only perplexity tasks needed no code of its own: the existing check that every member reports the suite's metric already refuses any other task.
 - The Flock app's list of schemas it reads is held to `READ_SCHEMAS` by a test, so it gains 13 in the same change.
