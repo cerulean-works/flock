@@ -1758,6 +1758,20 @@
       "micro": false,
       "scored": true
     },
+    "report_no_generation": {
+      "members": [
+        "report:en",
+        "report:zh",
+        "base_easy:code_bpb",
+        "paloma",
+        "tw_text",
+        "report:zh:drcd_bpb",
+        "ceval"
+      ],
+      "metric": null,
+      "micro": false,
+      "scored": false
+    },
     "tc_edu": {
       "members": [
         "tc_edu_hs_chinese",

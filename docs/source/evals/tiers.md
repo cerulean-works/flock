@@ -35,7 +35,7 @@ uv run flock eval run \
 
 Each task runs once, even when both suites hold it. Compare only runs with the same `--dtype` and `--batch-tokens`. Both tiers read private datasets of the Cerulean organization (`tw_text`, `fineweb_zh_hant`, `tc_edu` and the 學測 mocks), so you need a Hugging Face token of a member in the environment.
 
-`report` holds six generative tasks: `gsm8k` and the five tasks of `genqa`. They decode with a key-value cache, which a Flock model doesn't keep, so a run that reaches them on a `flock:` model fails after the model loads and before any task is scored, `decide`'s included. For a Flock checkpoint, run `decide` on its own, and score `report` on a Hugging Face copy of the checkpoint.
+`report` holds six generative tasks: `gsm8k` and the five tasks of `genqa`. They decode with a key-value cache, which a Flock model doesn't keep, so a run that reaches them on a `flock:` model fails after the model loads and before any task is scored, `decide`'s included. For a Flock checkpoint, run `decide` on its own, or `report_no_generation`: `report` without those six tasks, so without English mathematics and GenQA. Its parts keep their names (`report:en`, `report:zh` and the rest), and each compares with the same part of a `report` run. Full `report` on a Flock checkpoint waits for generation; until then, score it on a Hugging Face copy of the checkpoint.
 
 ## decide
 
