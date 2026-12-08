@@ -47,15 +47,31 @@
 	);
 </script>
 
-<div class="flex flex-wrap items-start gap-x-8 gap-y-5">
+<!-- The tables share the page's width: three abreast on a wide screen, fewer as it narrows; a
+     tier's one table takes it all. -->
+<div
+	class={[
+		'grid items-start gap-x-12 gap-y-10 overflow-x-auto',
+		languages.length && 'grid-cols-[repeat(auto-fit,minmax(20rem,1fr))]'
+	]}
+>
 	{#each tables as { title, keys, heads } (title)}
-		<table class="border-collapse text-small tabular-nums">
+		<!-- A tier's one table keeps its columns readable on a phone and scrolls sideways. -->
+		<table
+			class={[
+				'w-full table-fixed border-collapse text-body tabular-nums',
+				!languages.length && 'min-w-232'
+			]}
+		>
 			<thead>
 				<tr class="text-muted-foreground">
-					<th class="w-40 pb-1 text-left font-medium text-foreground capitalize">{title}</th>
+					<th class="pb-2.5 text-left font-medium text-foreground capitalize">{title}</th>
 					{#each keys as key, i (key)}
 						<th
-							class="w-18 px-1 pb-1 text-center font-normal"
+							class={[
+								'px-2 pb-2.5 text-center align-bottom font-normal',
+								languages.length ? 'w-24' : 'w-[7.5%]'
+							]}
 							class:text-foreground={key === named.key}
 							title={key}>{heads[i]}</th
 						>
@@ -64,13 +80,13 @@
 			</thead>
 			<tbody>
 				{#each board.rows as row (`${row.project}/${row.run}/${row.step}`)}
-					<tr class="h-7 border-t border-divider">
-						<td class="max-w-40 truncate pr-3" title={row.name}>{modelName(row)}</td>
+					<tr class="h-10 border-t border-divider">
+						<td class="truncate pr-4" title={row.name}>{modelName(row)}</td>
 						{#each keys as key (key)}
 							{@const cell = row.cells[key]}
 							{@const scale = columns[key]?.scale ?? null}
 							<td
-								class="px-1 text-center"
+								class="px-2 text-center"
 								class:text-faint={cell?.value == null}
 								style:background-color={cell?.heat == null
 									? null

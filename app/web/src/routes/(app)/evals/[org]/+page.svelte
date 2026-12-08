@@ -409,10 +409,10 @@
 	<!-- The org's own page opens on its boards at a glance, each a row of short tables by domain,
 	     then every run the same way; the long table of all columns is a click away. -->
 	{#if overview}
-		<main class="grid min-h-0 flex-1 content-start gap-10 overflow-y-auto p-4 pb-18">
+		<main class="grid min-h-0 flex-1 content-start gap-16 overflow-y-auto px-6 pt-6 pb-18">
 			{#each data.groups as group (group.board?.name)}
 				{@const its = group.board!}
-				<section class="grid gap-4">
+				<section class="grid gap-6">
 					<h2 class="flex items-baseline gap-2 text-[15px] font-medium">
 						<a class="hover:underline" href={evalsHref(org, its.name)}>{its.name}</a>
 						<span class="text-small font-normal text-muted-foreground">
@@ -422,7 +422,7 @@
 					<BoardGrid board={group} named={its} />
 				</section>
 			{/each}
-			<section class="grid gap-4">
+			<section class="grid gap-6">
 				<h2 class="flex items-baseline gap-2 text-[15px] font-medium">
 					All runs
 					<span class="text-small font-normal text-muted-foreground">ordered by mean rank</span>
