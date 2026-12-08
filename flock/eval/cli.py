@@ -125,6 +125,15 @@ def main() -> None:
     help="Also log the summary to this tracker project, with results.json and predictions/.",
 )
 @click.option(
+    "--shard",
+    help="Score only shard I of N, as I/N, on this device; join the shards with flock eval merge.",
+)
+@click.option(
+    "--balance",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="With --shard, a JSON object of each task's scoring seconds, which balance the shards.",
+)
+@click.option(
     "--verbose",
     is_flag=True,
     help="Print every metric of every task and each suite's members.",
@@ -142,11 +151,22 @@ def run(
     no_tokens: bool,
     device: str | None,
     wandb_project: str | None,
+    shard: str | None,
+    balance: Path | None,
     verbose: bool,
 ) -> None:
     """Score a model on tasks and suites and write results.json."""
     from flock.eval.run import EvalConfig, evaluate
 
+    index, _, count = (shard or "").partition("/")
+    if shard is not None and not (index.isdecimal() and count.isdecimal()):
+        raise click.BadParameter(f"expected I/N, such as 2/8, got {shard!r}", param_hint="--shard")
+    try:
+        seconds = json.loads(balance.read_text()) if balance is not None else {}
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise click.BadParameter(str(error), param_hint="--balance") from None
+    if not isinstance(seconds, dict):
+        raise click.BadParameter("expected a JSON object of task seconds", param_hint="--balance")
     try:
         config = EvalConfig(
             model=model,
@@ -163,11 +183,60 @@ def run(
             wandb_project=wandb_project,
             # The program's name as invoked (`flock` for the script) and its arguments.
             command=shlex.join([Path(sys.argv[0]).name, *sys.argv[1:]]),
+            shard=(int(index), int(count)) if shard is not None else None,
+            seconds=seconds,
         )
     except ValueError as error:
         raise click.UsageError(str(error)) from None
 
     click.echo(format_results(evaluate(config), verbose=verbose))
+
+
+@main.command(name="merge")
+@click.argument(
+    "shards", nargs=-1, required=True, type=click.Path(exists=True, file_okay=False, path_type=Path)
+)
+@click.option(
+    "--task",
+    "tasks",
+    multiple=True,
+    type=LazyChoice(_task_names),
+    help="A task the shards ran; repeat for several.",
+)
+@click.option(
+    "--suite",
+    "suites",
+    multiple=True,
+    type=LazyChoice(_suite_names),
+    help="A suite the shards ran; repeat for several.",
+)
+@click.option(
+    "--out",
+    type=click.Path(path_type=Path),
+    required=True,
+    help="New or empty directory for the run's results.json and predictions/.",
+)
+@click.option(
+    "--verbose",
+    is_flag=True,
+    help="Print every metric of every task and each suite's members.",
+)
+def merge_command(
+    shards: tuple[Path, ...],
+    tasks: tuple[str, ...],
+    suites: tuple[str, ...],
+    out: Path,
+    verbose: bool,
+) -> None:
+    """Join the folders of a run's shards, each the --out of one flock eval run --shard, into the results.json and predictions/ one run on one device writes. Give the --task and --suite the shards ran."""
+    from flock.eval.run import merge_shards
+
+    try:
+        results = merge_shards(shards, out, tasks, suites)
+    except (OSError, ValueError) as error:
+        raise click.ClickException(str(error)) from None
+
+    click.echo(format_results(results, verbose=verbose))
 
 
 @main.command(name="digest")

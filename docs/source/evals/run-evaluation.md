@@ -223,6 +223,34 @@ uv run flock eval run \
 
 You can combine tasks and suites; overlapping tasks run once. A suite can report a mean score or only group other suites, so not every suite has one aggregate number. [Choose a suite](#choose-a-suite) shows what `base_easy:qa_rc` holds. Check the [catalog](tasks#suites) for membership and aggregation, then inspect `tasks` and `suites` in `results.json` to verify coverage.
 
+## Score a suite on several GPUs
+
+A suite's tasks are independent, so you can split them across the GPUs of a node and join the results. Each GPU runs `flock eval run` with `--shard I/N` and scores only its share of the tasks. `flock eval merge` then writes the `results.json` and `predictions/` that one run on one GPU writes: the same tasks in the same order, the same task and suite hashes, and the same scores and predictions. Each task is scored by one process, with its own batches, so splitting changes no score.
+
+Shards are balanced by each task's scoring seconds. Without them every task weighs the same, and one shard can end up with `drop` and `squad`, which take about half of `base_easy`'s scoring time. Write the seconds from an earlier run of the suite into a JSON object:
+
+```bash
+jq '[.tasks[] | {(.task): .seconds}] | add' results/olmo2-base-easy/results.json > base_easy-seconds.json
+```
+
+Then start one shard per GPU, each with the same suites, settings and seconds, and merge them once all have finished:
+
+```bash
+for i in 1 2 3 4 5 6 7 8; do
+  CUDA_VISIBLE_DEVICES=$((i - 1)) uv run flock eval run \
+    --model allenai/OLMo-2-0425-1B@a1847dff35000b4271fa70afc5db10fd29fedbdf \
+    --suite base_easy --shard $i/8 --balance base_easy-seconds.json \
+    --out results/olmo2-base-easy-shards/$i &
+done
+wait
+uv run flock eval merge results/olmo2-base-easy-shards/* \
+  --suite base_easy --out results/olmo2-base-easy-merged
+```
+
+Each shard loads the model and prepares its own tasks, so eight shards finish in about the time of the longest one. On one H200 node, `base_easy` on OLMo 2 1B has `drop` (7 of its 26 scoring minutes) as its longest task, and no split can finish before it.
+
+A shard's own `results.json` holds its tasks and no suite score, so read only the merged folder. `flock eval merge` refuses shards whose provenance differs in anything but the start time and command (another commit, model, dtype or GPU type), a task scored by two shards, and shards that leave out a task of the suites you name or hold one outside them. The merged provenance records the first folder's command, which names its `--shard`, and the earliest start. Log the merged folder with [`flock eval log`](commands#flock-eval-log); a shard is never logged.
+
 ## Log to Flock
 
 [Sign in](../cli/sign-in) and accept the wandb SDK setup. Add `--wandb-project model-evals` to the evaluation command. The SDK uses your default organization, just as a training script does.
