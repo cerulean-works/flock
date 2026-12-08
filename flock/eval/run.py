@@ -4,9 +4,10 @@ import dataclasses
 import hashlib
 import json
 import math
+import shutil
 import statistics
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import get_args
@@ -29,6 +30,7 @@ from flock.eval.results import (
     Sample,
     SuiteResult,
     TaskResult,
+    read_results,
     scale,
     tokens_name,
     write_generation_predictions,
@@ -89,9 +91,13 @@ class EvalConfig:
             With `out`, write each multiple-choice task's per-token values beside its predictions, as `predictions/<task>.tokens.parquet`: each choice's tokens with their values (see [Per-token values](results#per-token-values)).
         run_code (`bool`, *optional*, defaults to `False`):
             Score tasks that run the model's continuations as programs (`runs_code`, such as `lbpp`). Their guard is not a sandbox: the programs run as the evaluating user, so set it only where that user's files and network access can be risked. Without it, a run with such a task fails before the model loads.
+        shard (`tuple[int, int]`, *optional*):
+            Score only shard `i` of `n`, given as `(i, n)` with `i` from 1: the tasks [`shard_tasks`] puts there. Its results hold those tasks and no suite; [`merge_shards`] joins the shards' folders into the run's results.
+        seconds (`dict[str, float]`, *optional*):
+            With `shard`, each task's scoring seconds as a run measured them (`TaskResult.seconds`), which balance the shards. Every shard of a run must get the same.
 
     Raises:
-        `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, or `dtype` is not `"bfloat16"` or `"float32"`, before any model loads.
+        `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, `dtype` is not `"bfloat16"` or `"float32"`, `shard` is not `(i, n)` with `1 <= i <= n`, `seconds` is given without `shard` or holds a value that isn't a number of at least 0, or a shard would log to the tracker, before any model loads.
     """
 
     model: str
@@ -107,6 +113,8 @@ class EvalConfig:
     add_bos: bool = False
     tokens: bool = True
     run_code: bool = dataclasses.field(default=False, kw_only=True)
+    shard: tuple[int, int] | None = dataclasses.field(default=None, kw_only=True)
+    seconds: dict[str, float] = dataclasses.field(default_factory=dict, kw_only=True)
 
     def __post_init__(self) -> None:
         if not self.tasks and not self.suites:
@@ -123,11 +131,24 @@ class EvalConfig:
             raise ValueError(f"batch_tokens must be at least 1, got {self.batch_tokens}")
         if self.dtype not in get_args(Dtype):
             raise ValueError(f"dtype must be bfloat16 or float32, got {self.dtype}")
+        if self.shard is not None and not 1 <= self.shard[0] <= self.shard[1]:
+            raise ValueError(f"shard must be (i, n) with 1 <= i <= n, got {self.shard}")
+        if self.seconds and self.shard is None:
+            raise ValueError("seconds balance shards: give shard too")
+        # A bool is an int to Python but no time; a negative time would pull tasks onto a shard.
+        wrong = [name for name, value in self.seconds.items() if type(value) not in (int, float)]
+        if wrong or any(not value >= 0 for value in self.seconds.values()):
+            raise ValueError(
+                f"seconds must be numbers of at least 0; check {wrong or 'the values'}"
+            )
+        # A shard's results are part of a run: the tracker would show them as a whole one.
+        if self.shard is not None and self.wandb_project is not None:
+            raise ValueError("a shard isn't logged: merge the shards, then flock eval log")
 
 
 def evaluate(config: EvalConfig) -> Results:
     """
-    Loads the model, collects the provenance, scores every task and suite and writes the results, then logs them to the tracker if `wandb_project` is set.
+    Loads the model, collects the provenance, scores every task and suite and writes the results, then logs them to the tracker if `wandb_project` is set. With `shard`, scores only that shard's tasks and no suite.
 
     Raises:
         `KeyError`: if a task or suite name isn't in its registry.
@@ -136,29 +157,8 @@ def evaluate(config: EvalConfig) -> Results:
         `FileExistsError`: if `config.out` exists and isn't an empty directory.
         `FileNotFoundError`, `OSError`: if `FLOCK_EVAL_HUB` is set and a dataset a task reads isn't staged there, or can't be read there (see `hub.check_staged`).
     """
-    _check_names("tasks", config.tasks, TASKS)
-    _check_names("suites", config.suites, SUITES)
+    tasks, held = _plan(config.tasks, config.suites)
     _check_out(config.out)
-
-    # The named tasks run first, then each suite's tasks not yet listed, each task once. Every
-    # suite reached is scored, each after its members. Both plans are checked before the model
-    # loads, so a name clash costs no GPU time.
-    suites = [SUITES[name] for name in config.suites]
-    tasks = [TASKS[name] for name in config.tasks]
-    for suite in suites:
-        tasks.extend(suite.tasks)
-    tasks = list(by_name(tasks).values())
-    held = []
-    for suite in suites:
-        held.extend(suite.suites)
-    held = list(by_name(held).values())
-    # The tracker logs suite scores as `suites/<suite>` beside `<task>/<metric>`.
-    if any(task.name == "suites" for task in tasks):
-        raise ValueError("a task can't be named suites: suite scores are logged under that name")
-    # Results and suite hashes look members up by name, so a suite can't share one with a task.
-    clashes = sorted({task.name for task in tasks} & {suite.name for suite in held})
-    if clashes:
-        raise ValueError(f"a task and a suite share the names {clashes}")
 
     # Running model-written programs is never implied by a suite's name, so it fails here.
     runs_code = [task.name for task in tasks if isinstance(task, GenerativeTask) and task.runs_code]
@@ -166,6 +166,11 @@ def evaluate(config: EvalConfig) -> Results:
         raise ValueError(
             f"{runs_code} run the model's programs; pass run_code (`--run-code`) to allow it"
         )
+    if config.shard is not None:
+        index, count = config.shard
+        tasks = shard_tasks(tasks, count, config.seconds)[index - 1]
+        # A suite's members may be scored in other shards, so `merge_shards` scores the suites.
+        held = []
 
     # Every staged copy the run reads is checked before the model loads, so a missing one costs
     # no GPU time and no tasks scored for nothing.
@@ -284,6 +289,130 @@ def score_suites(suites: Iterable[Suite], tasks: Iterable[TaskResult]) -> list[S
             json.dumps(definition, sort_keys=True).encode()
         ).hexdigest()
         results.append(SuiteResult(suite.name, hashes[suite.name], members, suite.metric, score))
+    return results
+
+
+def _plan(task_names: Iterable[str], suite_names: Iterable[str]) -> tuple[list[Task], list[Suite]]:
+    """The tasks a run of `task_names` and `suite_names` scores, in order, and the suites it scores, each after its members, checked against each other before any model loads."""
+    task_names, suite_names = tuple(task_names), tuple(suite_names)
+    _check_names("tasks", task_names, TASKS)
+    _check_names("suites", suite_names, SUITES)
+
+    # The named tasks run first, then each suite's tasks not yet listed, each task once. Every
+    # suite reached is scored, each after its members.
+    suites = [SUITES[name] for name in suite_names]
+    tasks = [TASKS[name] for name in task_names]
+    for suite in suites:
+        tasks.extend(suite.tasks)
+    tasks = list(by_name(tasks).values())
+    held = []
+    for suite in suites:
+        held.extend(suite.suites)
+    held = list(by_name(held).values())
+    # The tracker logs suite scores as `suites/<suite>` beside `<task>/<metric>`.
+    if any(task.name == "suites" for task in tasks):
+        raise ValueError("a task can't be named suites: suite scores are logged under that name")
+    # Results and suite hashes look members up by name, so a suite can't share one with a task.
+    clashes = sorted({task.name for task in tasks} & {suite.name for suite in held})
+    if clashes:
+        raise ValueError(f"a task and a suite share the names {clashes}")
+    return tasks, held
+
+
+def shard_tasks(
+    tasks: Sequence[Task], count: int, seconds: Mapping[str, float]
+) -> list[list[Task]]:
+    """
+    Splits `tasks` into `count` shards of about equal scoring time, each keeping the order of `tasks`. Every shard of a run computes the same split from the same arguments.
+
+    The longest task goes first, each onto the shard with the least time so far, ties to the earlier task and the lower shard: Graham's longest-processing-time rule, whose longest shard is within 4/3 of the best split's. A task missing from `seconds` weighs the mean of the run's tasks that have one, or 1 when none has.
+
+    Raises:
+        `ValueError`: if `count` is less than 1.
+    """
+    if count < 1:
+        raise ValueError(f"count must be at least 1, got {count}")
+    known = [seconds[task.name] for task in tasks if task.name in seconds]
+    fallback = statistics.fmean(known) if known else 1.0
+    weights = [seconds.get(task.name, fallback) for task in tasks]
+
+    # `sorted` is stable, so equal weights keep the run's order.
+    loads = [0.0] * count
+    positions: list[list[int]] = [[] for _ in range(count)]
+    for position in sorted(range(len(tasks)), key=lambda p: -weights[p]):
+        lightest = loads.index(min(loads))
+        loads[lightest] += weights[position]
+        positions[lightest].append(position)
+    return [[tasks[p] for p in sorted(shard)] for shard in positions]
+
+
+def merge_shards(
+    folders: Sequence[Path],
+    out: Path,
+    tasks: tuple[str, ...] = (),
+    suites: tuple[str, ...] = (),
+) -> Results:
+    """
+    Joins the folders of a run's shards (see [`EvalConfig`]'s `shard`) into one run in `out`: a `results.json` with every task in the order one run scores them and every suite scored, as [`evaluate`] writes it, and the shards' predictions beside it.
+
+    The provenance is the shards' own, which must agree in everything but `created_at`, the earliest shard's, and `command`, the first folder's.
+
+    Args:
+        folders (`Sequence[Path]`):
+            Each shard's `out`.
+        out (`Path`):
+            A new or empty directory for the run.
+        tasks (`tuple[str, ...]`, *optional*), suites (`tuple[str, ...]`, *optional*):
+            The tasks and suites the shards were run with.
+
+    Raises:
+        `KeyError`: if a task or suite name isn't in its registry.
+        `ValueError`: if no folder is given, the shards' provenance differs in another field, a task is in two shards, or the shards' tasks aren't the run's, before anything is written; or a folder's `results.json` isn't a results file.
+        `FileNotFoundError`: if a folder has no `results.json`.
+        `FileExistsError`: if `out` exists and isn't an empty directory.
+    """
+    planned, held = _plan(tasks, suites)
+    _check_out(out)
+    if not folders:
+        raise ValueError("give at least one shard folder")
+    shards = [read_results(str(folder)) for folder in folders]
+
+    # Shards of one run are one instrument on one commit; only when and how each started differ.
+    first = shards[0].provenance
+    for folder, shard in zip(folders, shards, strict=True):
+        differs = [
+            field.name
+            for field in dataclasses.fields(first)
+            if field.name not in ("created_at", "command")
+            and getattr(shard.provenance, field.name) != getattr(first, field.name)
+        ]
+        if differs:
+            raise ValueError(f"{folder} and {folders[0]} differ in provenance {differs}")
+    scored: dict[str, TaskResult] = {}
+    for folder, shard in zip(folders, shards, strict=True):
+        for result in shard.tasks:
+            if result.task in scored:
+                raise ValueError(f"{result.task} is in two shards; {folder} is the second")
+            scored[result.task] = result
+    names = [task.name for task in planned]
+    missing, extra = sorted(set(names) - set(scored)), sorted(set(scored) - set(names))
+    if missing or extra:
+        raise ValueError(f"the shards miss the run's tasks {missing} and hold others {extra}")
+
+    task_results = [scored[name] for name in names]
+    provenance = dataclasses.replace(
+        first, created_at=min(shard.provenance.created_at for shard in shards)
+    )
+    results = Results(provenance, task_results, score_suites(held, task_results))
+    # Each task wrote its files in one shard, so no two names meet. `copy2` keeps a private
+    # task's owner-only mode.
+    for folder in folders:
+        source = folder / "predictions"
+        if source.is_dir():
+            (out / "predictions").mkdir(parents=True, exist_ok=True)
+            for path in sorted(source.iterdir()):
+                shutil.copy2(path, out / "predictions" / path.name)
+    results.write(out)
     return results
 
 
