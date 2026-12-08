@@ -249,8 +249,9 @@ class SuiteScales:
     its metric (a member suite's score when its scale is the same), up to float rounding; for
     accuracy, one ``acc_*`` metric for every member task. Exactly one exact fit decides. With
     none, the score reads as accuracy when it lies within what the means of the members'
-    accuracies allow, since a task's primary accuracy isn't logged. A suite that holds itself
-    has no scale."""
+    accuracies allow, since a task's primary accuracy isn't logged. With none still, a suite
+    of suites that share one lower-is-better scale is on it, as a pooled suite is, whose score
+    is no mean of its members. A suite that holds itself has no scale."""
 
     ACCURACY: ClassVar[re.Pattern[str]] = re.compile(r"^(.+)/(acc[^/]*)$")
     # The scales other than accuracy a suite's mean can be on, lower is better.
@@ -325,6 +326,14 @@ class SuiteScales:
             high = sum(max(metrics.values()) for metrics in by_member) / len(members)
             if exact or (not fits and near(low, high)):
                 fits.append("accuracy")
+
+        # A pooled suite (eval's ``Suite.pooled``, ``paloma``) scores its tasks' bits per byte
+        # over all their bytes, which is no mean of its member suites. A scored suite's members
+        # share one scale, so where nothing fits it is on the scale its member suites share.
+        if not fits and all(member in entry.members for member in members):
+            shared = {self.of(entry, member) for member in members}
+            if len(shared) == 1 and shared <= set(self.LOWER):
+                fits.append(shared.pop())
 
         found = fits[0] if len(fits) == 1 else None
         self.known[memo] = found
