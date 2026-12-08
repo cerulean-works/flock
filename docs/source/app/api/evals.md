@@ -78,7 +78,7 @@ A named board shows the runs that enter it on the columns of one suite, ordered 
 | Endpoint | Does |
 |---|---|
 | `PUT /orgs/{org}/leaderboard/boards/{name}` | Makes the board, or changes it, from `{"suite", "key"}`. `name` is lowercase letters, digits, `.`, `_` and `-`, 64 at most. `key` is a suite's name or a task's metric as `<task>/<metric>`. |
-| `DELETE /orgs/{org}/leaderboard/boards/{name}` | Deletes it with the list of runs added to it (204). |
+| `DELETE /orgs/{org}/leaderboard/boards/{name}` | Deletes it with the list of runs added to it (204), or 404 for an unknown board. |
 
 A run enters a board in two ways.
 

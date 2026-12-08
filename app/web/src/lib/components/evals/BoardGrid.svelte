@@ -12,9 +12,15 @@
 	import { Icon } from '@cerulean-works/ui';
 	import { suiteLabel } from '#lib/eval-table.ts';
 	import { formatScore } from '#lib/evals.ts';
-	import { modelName, type Board, type NamedBoard } from '#lib/leaderboard.ts';
+	import { modelName, type Board } from '#lib/leaderboard.ts';
 
-	let { board, named }: { board: Board; named: NamedBoard } = $props();
+	/** `suite` names the tables; `key` is the column the rows start ordered by, or null for the
+	 * order Flock sent. Both are plain strings, so a reload of the board keeps a clicked sort. */
+	let {
+		board,
+		suite: of,
+		key: start
+	}: { board: Board; suite: string; key: string | null } = $props();
 
 	// Code has no task of its own yet: until one joins `mathematics`, the table is the math score.
 	const DOMAINS = [
@@ -33,7 +39,7 @@
 		...new Set(
 			Object.keys(columns).flatMap((key) => {
 				const [suite, language, domain, ...rest] = key.split(':');
-				return suite === named.suite && DOMAINS.some((d) => d.part === domain) && !rest.length
+				return suite === of && DOMAINS.some((d) => d.part === domain) && !rest.length
 					? [language]
 					: [];
 			})
@@ -57,10 +63,8 @@
 	const tables = $derived(
 		(languages.length
 			? [
-					byLanguage('Overall', (l) => `${named.suite}:${l}`),
-					...DOMAINS.map(({ title, part }) =>
-						byLanguage(title, (l) => `${named.suite}:${l}:${part}`)
-					),
+					byLanguage('Overall', (l) => `${of}:${l}`),
+					...DOMAINS.map(({ title, part }) => byLanguage(title, (l) => `${of}:${l}:${part}`)),
 					{
 						title: 'Bits per byte',
 						columns: [
@@ -71,16 +75,20 @@
 				]
 			: [
 					{
-						title: named.suite,
+						title: of,
 						columns: board.columns.map((c) => ({ key: c.key, head: nameOf(c.key) }))
 					}
 				]
 		).map(({ title, columns: tops }) => {
-			// An opened column is followed by the suites under it, named in full.
+			// An opened column is followed by the suites under it, named in full; one already a column
+			// of the table isn't drawn twice.
+			const own = new Set(tops.map((top) => top.key));
 			const shown = tops.flatMap((top) => [
 				{ ...top, parts: under(top.key).length, held: opened.has(top.key) },
 				...(opened.has(top.key)
-					? under(top.key).map((key) => ({ key, head: nameOf(key), parts: 0, held: false }))
+					? under(top.key)
+							.filter((key) => !own.has(key))
+							.map((key) => ({ key, head: nameOf(key), parts: 0, held: false }))
 					: [])
 			]);
 			return { title, shown, wide: !languages.length || shown.length > tops.length };
@@ -89,11 +97,12 @@
 
 	// A header orders every table of the board by its column, best first, then worst first; rows
 	// the column doesn't rank keep Flock's order (the key column's) below the ranked.
-	let sort = $derived({ key: named.key, best: true });
+	let sort = $derived<{ key: string | null; best: boolean }>({ key: start, best: true });
 	const sortBy = (key: string) =>
 		(sort = sort.key === key ? { key, best: !sort.best } : { key, best: true });
 	const rows = $derived.by(() => {
-		const rankOf = (row: (typeof board.rows)[number]) => row.cells[sort.key]?.rank ?? null;
+		const rankOf = (row: (typeof board.rows)[number]) =>
+			(sort.key === null ? null : row.cells[sort.key]?.rank) ?? null;
 		const ranked = board.rows.filter((row) => rankOf(row) !== null);
 		ranked.sort((a, b) => (rankOf(a)! - rankOf(b)!) * (sort.best ? 1 : -1));
 		return [...ranked, ...board.rows.filter((row) => rankOf(row) === null)];

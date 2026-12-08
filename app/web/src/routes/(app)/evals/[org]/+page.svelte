@@ -147,16 +147,21 @@
 		);
 	};
 
-	// Ticks and opened rows belong to the board they were made on.
+	// Ticks, opened rows and opened columns belong to the board they were made on: its name, not
+	// its object, which every reload replaces.
+	const boardName = $derived(named?.name ?? null);
 	$effect(() => {
-		void named?.name;
+		void boardName;
 		selected.clear();
 		expanded.clear();
+		open.clear();
 	});
 
 	/** The org's own page with boards: all of them at a glance, unless the long table is asked for. */
 	let allColumns = $state(false);
-	const overview = $derived(!named && data.groups.length > 0 && !allColumns);
+	const overview = $derived(
+		!named && data.groups.length > 0 && board.rows.length > 0 && !allColumns
+	);
 
 	let creating = $state(false);
 	let editing = $state(false);
@@ -400,7 +405,7 @@
 			{#if board.rows.length || board.other_settings.length}
 				{@render addRuns('Add runs…', 'quiet')}
 				<!-- A named board's columns are its suite's; the org's own are the shared headline. -->
-				{#if !named}
+				{#if !named && !overview}
 					<HeadlineMenu {org} {board} />
 				{/if}
 			{/if}
@@ -419,7 +424,7 @@
 							{its.suite}, ordered by {its.key}
 						</span>
 					</h2>
-					<BoardGrid board={group} named={its} />
+					<BoardGrid board={group} suite={its.suite} key={its.key} />
 				</section>
 			{/each}
 			<section class="grid gap-6">
@@ -427,7 +432,7 @@
 					All runs
 					<span class="text-small font-normal text-muted-foreground">ordered by mean rank</span>
 				</h2>
-				<BoardGrid {board} named={{ name: 'All runs', suite: 'report', key: 'report:en' }} />
+				<BoardGrid {board} suite="report" key={null} />
 			</section>
 		</main>
 	{:else}
