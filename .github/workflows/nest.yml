@@ -92,7 +92,7 @@ jobs:
       - name: Keep a Flock checkpoint's names out of the log
         if: startsWith(inputs.model, 'flock:')
         run: |
-          for input in model project name notes; do
+          for input in model project name notes leaderboards bank; do
             # A mask covers one line, so each line of an input is masked by itself.
             jq -r --arg input "$input" '.inputs[$input] // empty' "$GITHUB_EVENT_PATH" |
               while IFS= read -r line; do
