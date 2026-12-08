@@ -52,4 +52,6 @@ A suite's hash says how its score was made, so `flat` joins it where it is set, 
 
 - The Paloma regression bank predates the score, so a rerun against it lists `paloma` as changed until the bank is refreshed.
 - `flock eval compare` bounds a flat score as a mean of its members, since a results file doesn't say how a suite is scored. For Paloma that bound is looser than the mean of 309 tasks would give.
-- The Flock app reads a suite score's scale by testing that it is the mean of its members, which a flat score over member suites of unequal size is not.
+- The Flock app reads a suite score's scale by testing that it is the mean of its members, which a flat score over member suites of unequal size is not; the app needs its own rule for it.
+- On a board, a run scored before this stage has the nine sources but no `paloma` score, so it has no rank in that column until its results are scored and logged again. The task scores it holds are enough to do that.
+- With the Paloma bank as it is, `flock eval compare` exits 2 for every rerun, which hides the exit code of a breach.
