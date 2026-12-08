@@ -496,7 +496,8 @@ def leaderboard(
         shown = list(headline) if headline else top
     else:
         # The board's suite when a run scored it, else what its runs list under it: a suite with
-        # no score of its own (``decide``, ``report``, ``paloma`` before eval scored it) opens to its members in turn.
+        # no score of its own (``decide``, ``report``, ``paloma`` before eval scored it) opens
+        # to its members in turn.
         # Its key column comes first.
         # Every row's lists count, each member once: a run of an older tier lists fewer.
         listed: dict[str, list[str]] = {}
