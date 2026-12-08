@@ -22,6 +22,12 @@ permissions:
   contents: read
   id-token: write
 
+# The Nest Project admits 8 GPUs at a time, so a second eval waits here instead of being
+# refused at submission.
+concurrency:
+  group: nest
+  cancel-in-progress: false
+
 jobs:
   nest:
     runs-on: ubuntu-latest
