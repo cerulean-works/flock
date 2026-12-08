@@ -199,6 +199,26 @@ def evaluate(
         elif suite == "auto":
             raise ValueError("only a Flock checkpoint's suite is chosen by its size")
 
+        # The reference is the bank's newest run of the model (a query lists newest first), read
+        # here so a bank without one fails before any scoring.
+        if bank:
+            query = {
+                "filter": {"config.model": {"$eq": model}, "state": {"$eq": "finished"}},
+                "columns": [],
+                "limit": 1,
+            }
+            api = Api(os.environ["FLOCK_HOST"], secrets["flock"])
+            with api.client:
+                answer = api.post(f"projects/{ORG}/{bank}/runs/query", query)
+            reference = answer.json()["ids"] if answer.status_code == 200 else []
+            if not reference:
+                raise Regressed(f"{ORG}/{bank} holds no finished run of {model}")
+            banked = Path(scratch, "banked.json")
+            written = read_run_bytes(f"{ORG}/{bank}/{reference[0]}", "results.json")
+            if written is None:
+                raise Regressed(f"{ORG}/{bank}/{reference[0]} holds no results.json")
+            banked.write_bytes(written)
+
         tasks = list(by_name(SUITES[suite].tasks).values())
         planned = [len(shard) for shard in shard_tasks(tasks, gpus, seconds.get(suite, {}))]
         # Opened before anything is staged, so a refused key fails first. It ends failed if
@@ -364,25 +384,8 @@ def evaluate(
             shutil.copy(merged / "results.json", Path(run.dir, "results.json"))
             run.save(str(Path(run.dir, "results.json")), base_path=run.dir, policy="now")
 
-            # Decided as `flock eval compare` decides, against the bank's newest run of the
-            # model (a query lists newest first).
+            # Decided as `flock eval compare` decides.
             if bank:
-                query = {
-                    "filter": {"config.model": {"$eq": model}, "state": {"$eq": "finished"}},
-                    "columns": [],
-                    "limit": 1,
-                }
-                api = Api(os.environ["FLOCK_HOST"], secrets["flock"])
-                with api.client:
-                    answer = api.post(f"projects/{ORG}/{bank}/runs/query", query)
-                reference = answer.json()["ids"] if answer.status_code == 200 else []
-                if not reference:
-                    raise Regressed(f"{ORG}/{bank} holds no finished run of {model}")
-                banked = Path(scratch, "banked.json")
-                written = read_run_bytes(f"{ORG}/{bank}/{reference[0]}", "results.json")
-                if written is None:
-                    raise Regressed(f"{ORG}/{bank}/{reference[0]} holds no results.json")
-                banked.write_bytes(written)
                 try:
                     found = compare(banked, merged / "results.json")
                 except ValueError as error:
