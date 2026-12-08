@@ -12,7 +12,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import SuiteTable, { type SuiteRow } from '#lib/components/SuiteTable.svelte';
-	import BoardCards from '#lib/components/evals/BoardCards.svelte';
+	import BoardGrid from '#lib/components/evals/BoardGrid.svelte';
 	import BoardDialog from '#lib/components/evals/BoardDialog.svelte';
 	import EvalsHeader from '#lib/components/evals/EvalsHeader.svelte';
 	import HeadlineMenu from '#lib/components/evals/HeadlineMenu.svelte';
@@ -153,6 +153,10 @@
 		selected.clear();
 		expanded.clear();
 	});
+
+	/** The org's own page with boards: all of them at a glance, unless the long table is asked for. */
+	let allColumns = $state(false);
+	const overview = $derived(!named && data.groups.length > 0 && !allColumns);
 
 	let creating = $state(false);
 	let editing = $state(false);
@@ -376,7 +380,15 @@
 					{/if}
 				</DropdownMenu.Content>
 			</DropdownMenu.Root>
-			{#if board.other_settings.length}
+			{#if !named && data.groups.length}
+				<Button
+					variant={allColumns ? 'quiet-on' : 'quiet'}
+					size="bar"
+					onclick={() => (allColumns = !allColumns)}
+					{@attach hint('Every run on every column, in one table')}>All columns</Button
+				>
+			{/if}
+			{#if board.other_settings.length && !overview}
 				<Button
 					variant={showOther ? 'quiet-on' : 'quiet'}
 					size="bar"
@@ -394,31 +406,49 @@
 			{/if}
 		{/snippet}
 	</EvalsHeader>
-	<!-- The org's own page opens on its boards, each a row of short tables, above every run. -->
-	{#if !named && data.groups.length}
-		<div class="grid max-h-[55%] flex-none gap-6 overflow-y-auto border-b border-divider p-4">
+	<!-- The org's own page opens on its boards at a glance, each a row of short tables by domain,
+	     then every run the same way; the long table of all columns is a click away. -->
+	{#if overview}
+		<main class="grid min-h-0 flex-1 content-start gap-10 overflow-y-auto p-4 pb-18">
 			{#each data.groups as group (group.board?.name)}
-				<BoardCards {org} board={group} />
+				{@const its = group.board!}
+				<section class="grid gap-4">
+					<h2 class="flex items-baseline gap-2 text-[15px] font-medium">
+						<a class="hover:underline" href={evalsHref(org, its.name)}>{its.name}</a>
+						<span class="text-small font-normal text-muted-foreground">
+							{its.suite}, ordered by {its.key}
+						</span>
+					</h2>
+					<BoardGrid board={group} named={its} />
+				</section>
 			{/each}
-		</div>
+			<section class="grid gap-4">
+				<h2 class="flex items-baseline gap-2 text-[15px] font-medium">
+					All runs
+					<span class="text-small font-normal text-muted-foreground">ordered by mean rank</span>
+				</h2>
+				<BoardGrid {board} named={{ name: 'All runs', suite: 'report', key: 'report:en' }} />
+			</section>
+		</main>
+	{:else}
+		<main class="relative min-h-0 flex-1">
+			<SuiteTable
+				{table}
+				{shown}
+				{rows}
+				{open}
+				{sort}
+				onsort={sortBy}
+				nameHeader="Model"
+				meanCaption="{meanOver} column{meanOver === 1 ? '' : 's'}"
+				meanHelp="A reading order: the mean of a model's ranks over {board.mean_over.join(', ') ||
+					'no column'}, the columns eval runs are ranked in; 1 is best. In-loop rows from training runs rank beside them, scored on fewer docs. No result rests on it."
+				{name}
+				{onrowmenu}
+				{empty}
+			/>
+		</main>
 	{/if}
-	<main class="relative min-h-0 flex-1">
-		<SuiteTable
-			{table}
-			{shown}
-			{rows}
-			{open}
-			{sort}
-			onsort={sortBy}
-			nameHeader="Model"
-			meanCaption="{meanOver} column{meanOver === 1 ? '' : 's'}"
-			meanHelp="A reading order: the mean of a model's ranks over {board.mean_over.join(', ') ||
-				'no column'}, the columns eval runs are ranked in; 1 is best. In-loop rows from training runs rank beside them, scored on fewer docs. No result rests on it."
-			{name}
-			{onrowmenu}
-			{empty}
-		/>
-	</main>
 </div>
 
 <BoardDialog bind:open={creating} {org} {board} />
