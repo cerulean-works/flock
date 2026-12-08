@@ -235,12 +235,13 @@ def log_results_file(
     path: Path,
     project: str,
     *,
+    entity: str | None = None,
     leaderboards: Sequence[str] = (),
     display_name: str | None = None,
     notes: str | None = None,
 ) -> str:
     """
-    Logs a written `results.json` to `project` as written, in the default organization of the signed-in Flock user, on the Flock API that user signed in to, and returns `entity/project`. The file goes on the run, with the predictions beside it from schema 9 on, as [`log_to_tracker`] uploads them, and `leaderboards`, `display_name` and `notes` are the run's as there.
+    Logs a written `results.json` to `project` as written, in the organization `entity` (the default organization of the signed-in Flock user when it is None), on the Flock API that user signed in to, and returns `entity/project`. The file goes on the run, with the predictions beside it from schema 9 on, as [`log_to_tracker`] uploads them, and `leaderboards`, `display_name` and `notes` are the run's as there.
 
     A field the file lacks stays absent from the run: an older file's missing `sdpa_backend` means an unknown kernel, not none. The tracker stamps the run with this machine's host, time and commit; the scoring job's are the config's `created_at` and `flock_commit`.
 
@@ -256,7 +257,8 @@ def log_results_file(
         raise ValueError(f"{path} has schema {results.get('schema_version')}; only 6 to 12 log")
     provenance = results["provenance"]
 
-    api, entity = _signed_in()
+    api, default_org = _signed_in()
+    entity = entity or default_org
     with api.client:
         # A run already logged, live or by an earlier backfill, has the same model and start
         # time. `task_hashes` isn't matched: the tracker keeps it as one column per task. A run

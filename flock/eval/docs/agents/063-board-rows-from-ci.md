@@ -55,7 +55,15 @@ The `concurrency` group of 062.D6 is gone. GitHub keeps one waiting run per grou
 
 **A SentencePiece-only repo, offline.** The shards run with `HF_HUB_OFFLINE`, and `load_tokenizer` chooses a repo's SentencePiece model only when the cache records that the repo has no `tokenizer.json`. `snapshot_download` writes no such record, so the call asks for that one file after the download and lets the refusal write it.
 
+**Where the row goes.** `log_results_file` takes an `entity`, and the call passes `cerulean-labs`: the token is a person's, whose default organization need not be the one the workflow names. The call reads the project's visibility before it stages anything and refuses one that is not private (a project the run creates is private): a run's page shows the node and the job, which 061.D6 keeps out of public places, and a refusal after hours of scoring would cost the whole call.
+
+**Nothing of a run stays on the shared account.** `WANDB_DIR` is the call's scratch folder, so the tracker's copies of the private predictions go with it, and `HF_TOKEN_PATH` and `HUGGING_FACE_HUB_TOKEN` are dropped with `HF_TOKEN`.
+
+**Timeouts.** The wait step allows 310 minutes for a call of at most 240, so a call that queues for an hour is not cancelled near its end.
+
 ## 5. Known gaps
+
+- A call has four hours whatever its GPU count, so `report` needs 4 or 8 GPUs; 1 and 2 are for a single suite.
 
 - The seconds tables are OLMo 2 1B's. A larger model's long tasks grow unevenly (`drop` and `squad` on a 4B model), so its shards are less even; the scores do not move.
 - Two calls at once still depend on the Project's GPU limit, which only its owners read. A call that waits longer than half an hour for a slot fails and is dispatched again.

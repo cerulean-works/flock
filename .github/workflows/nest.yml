@@ -18,7 +18,7 @@ on:
         description: "eval: a suite's name"
         default: base_easy
       gpus:
-        description: "eval: GPUs of the call, one shard each"
+        description: "eval: GPUs of the call, one shard each (a large suite needs 4 or 8 to end in four hours)"
         type: choice
         options: ["8", "4", "2", "1"]
         default: "8"
@@ -46,7 +46,7 @@ permissions:
 jobs:
   nest:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 350
     env:
       NEST_AUTH_URL: "https://main.nest.cerulean.works"
       NEST_CONTROLLER_ADDRESS: "grpc.main.nest.cerulean.works:443"
@@ -95,7 +95,7 @@ jobs:
 
       - name: Wait for the eval
         if: inputs.step == 'eval'
-        timeout-minutes: 250
+        timeout-minutes: 310
         run: uv run --script .github/scripts/nest_ci.py wait
 
       - name: Cancel the call if it still runs

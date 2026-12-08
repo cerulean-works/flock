@@ -29,6 +29,10 @@ FLOCK = Path(__file__).resolve().parents[2]
 TIME = "4:00:00"
 
 
+class NotLogged(Exception):
+    """The tracker project named for the row can't take it. Its message names only the project, so the public log prints it."""
+
+
 class ShardFailed(Exception):
     """A shard's `flock eval run` exited with an error. Its message names only the shard and its exit code, so the public log prints it."""
 
@@ -78,7 +82,8 @@ def evaluate(
     Raises:
         `ShardFailed`: if a shard's run fails; the other shards are stopped.
         `subprocess.CalledProcessError`: if the merge fails.
-        `ValueError`: if `project` is public and the suite holds a task on a private dataset, or already holds this run.
+        `NotLogged`: if `project` is not private, before anything is scored.
+        `ValueError`: if `project` already holds this run.
         `Exception`: whatever the fifth attempt to stage a pin raised.
     """
     import shutil
@@ -91,7 +96,8 @@ def evaluate(
     os.environ["FLOCK_COMMIT"] = commit
     os.environ["WANDB_API_KEY"] = secrets["tracker"]
     # Never the shared account's own token: a gated model loads only with the one sent.
-    os.environ.pop("HF_TOKEN", None)
+    for name in ("HF_TOKEN", "HF_TOKEN_PATH", "HUGGING_FACE_HUB_TOKEN"):
+        os.environ.pop(name, None)
     if secrets["hf"]:
         os.environ["HF_TOKEN"] = secrets["hf"]
 
@@ -108,6 +114,8 @@ def evaluate(
         # imports it: set here, they hold this call's files only, never the shared account's
         # cache (whose leftovers failed a download there).
         os.environ["HF_HOME"] = str(Path(scratch, "hf"))
+        # A tracker run keeps copies of its files, private predictions among them.
+        os.environ["WANDB_DIR"] = scratch
         # These would win over `HF_HOME` for the hub's files, here and in the offline shards.
         for name in ("HF_HUB_CACHE", "HF_XET_CACHE", "HUGGINGFACE_HUB_CACHE"):
             os.environ.pop(name, None)
@@ -115,6 +123,7 @@ def evaluate(
         import huggingface_hub
         import wandb
 
+        from flock.cli.api import Api
         from flock.eval import hub
         from flock.eval.run import shard_tasks
         from flock.eval.tasks import SUITES
@@ -122,6 +131,16 @@ def evaluate(
         from flock.eval.tracking import log_results_file, tracker_summary
         from flock.hub import s3
         from flock.hub.datasets._convert import Target
+
+        # A run's page shows its host and job, so a row goes only to a private project (one
+        # the run creates is private), and a refused one fails here, before any scoring.
+        if project:
+            api = Api("https://flock-api.cerulean.works", secrets["flock"])
+            with api.client:
+                found = api.get(f"projects/{ORG}/{project}")
+            visibility = found.json().get("visibility") if found.status_code == 200 else None
+            if visibility != "private" and found.status_code != 404:
+                raise NotLogged(f"{ORG}/{project} is not a private project")
 
         tasks = list(by_name(SUITES[suite].tasks).values())
         planned = [len(shard) for shard in shard_tasks(tasks, gpus, seconds)]
@@ -283,6 +302,7 @@ def evaluate(
                 log_results_file(
                     merged / "results.json",
                     project,
+                    entity=ORG,
                     leaderboards=leaderboards,
                     display_name=display_name or None,
                     notes=notes or None,
@@ -329,8 +349,10 @@ def main() -> None:
         seconds = json.loads(table.read_text()) if table.exists() else {}
         # Where a reader of the logged row finds its workflow run and its file.
         run_url = f"github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/"
-        notes = f"{args.notes} Scored by {run_url}{os.environ['GITHUB_RUN_ID']}, results"
-        notes = f"{notes} {ORG}:{args.destination}.json.".strip()
+        scored = f"Scored by {run_url}{os.environ['GITHUB_RUN_ID']}, results"
+        notes = f"{args.notes}\n\n{scored} {ORG}:{args.destination}.json.".strip()
+        if not args.project and (args.leaderboards or args.name or args.notes):
+            raise SystemExit("a leaderboard, a name or notes need --project")
         call = nest.remote(gpu=args.gpus, cpu=12 * args.gpus, time=TIME, project=FLOCK)(evaluate)
         arguments = (
             args.model, args.suite, args.gpus, args.add_bos, seconds, os.environ["GITHUB_SHA"],
@@ -404,7 +426,8 @@ def main() -> None:
             stages = job.result()
             break
         except nest.errors.RemoteExecutionError as error:
-            shard = error.remote_message if error.remote_type.endswith(".ShardFailed") else ""
+            ours = error.remote_type.endswith((".ShardFailed", ".NotLogged"))
+            shard = error.remote_message if ours else ""
             raise SystemExit(f"execution {job.id}: {error.remote_type} {shard}") from None
         except Exception as error:  # noqa: BLE001
             # A call that did not succeed raises the same each time; only a lost read is new.
