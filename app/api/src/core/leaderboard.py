@@ -332,8 +332,9 @@ class SuiteScales:
         # share one scale, so where nothing fits it is on the scale its member suites share.
         if not fits and all(member in entry.members for member in members):
             shared = {self.of(entry, member) for member in members}
-            if len(shared) == 1 and shared <= set(self.LOWER):
-                fits.append(shared.pop())
+            only = next(iter(shared))
+            if len(shared) == 1 and only in self.LOWER:
+                fits.append(only)
 
         found = fits[0] if len(fits) == 1 else None
         self.known[memo] = found
