@@ -76,11 +76,13 @@
 					}
 				]
 		).map(({ title, columns: tops }) => {
-			// An opened column is followed by the suites under it, named in full.
+			// An opened column is followed by the suites under it, named in full, and is held beside
+			// the models while they scroll by: `held` is its place among the held columns.
+			let held = 0;
 			const shown = tops.flatMap((top) => [
-				{ ...top, parts: under(top.key).length },
+				{ ...top, parts: under(top.key).length, held: opened.has(top.key) ? held++ : null },
 				...(opened.has(top.key)
-					? under(top.key).map((key) => ({ key, head: nameOf(key), parts: 0 }))
+					? under(top.key).map((key) => ({ key, head: nameOf(key), parts: 0, held: null }))
 					: [])
 			]);
 			return { title, shown, wide: !languages.length || shown.length > tops.length };
@@ -98,6 +100,9 @@
 		ranked.sort((a, b) => (rankOf(a)! - rankOf(b)!) * (sort.best ? 1 : -1));
 		return [...ranked, ...board.rows.filter((row) => rankOf(row) === null)];
 	});
+
+	/** Where a held column sticks: past the models (16rem) and the held columns before it (6rem each). */
+	const heldAt = (held: number | null) => (held === null ? null : `${16 + 6 * held}rem`);
 </script>
 
 <!-- Three tables abreast on a wide screen, fewer as it narrows. A tier's one table, or one with
@@ -117,15 +122,17 @@
 						<th
 							class={[
 								'pb-2.5 text-left align-bottom font-medium text-foreground',
-								wide && 'sticky left-0 z-1 bg-background pr-4'
+								wide && 'sticky left-0 z-1 w-64 max-w-64 min-w-64 bg-background pr-4'
 							]}>{title}</th
 						>
-						{#each shown as { key, head, parts } (key)}
+						{#each shown as { key, head, parts, held } (key)}
 							<th
 								class={[
 									'px-2 pb-2.5 text-center align-bottom font-normal whitespace-nowrap',
-									wide ? 'min-w-24' : 'w-24'
+									wide ? 'min-w-24' : 'w-24',
+									held !== null && 'sticky z-1 w-24 bg-background'
 								]}
+								style:left={heldAt(held)}
 								aria-sort={sort.key !== key ? undefined : sort.best ? 'descending' : 'ascending'}
 							>
 								<button
@@ -163,18 +170,19 @@
 					{#each rows as row (`${row.project}/${row.run}/${row.step}`)}
 						<tr class="h-10 border-t border-divider">
 							<td
-								class={[
-									'pr-4',
-									wide ? 'sticky left-0 z-1 bg-background whitespace-nowrap' : 'truncate'
-								]}
+								class={['truncate pr-4', wide && 'sticky left-0 z-1 max-w-64 bg-background']}
 								title={row.name}>{modelName(row)}</td
 							>
-							{#each shown as { key } (key)}
+							{#each shown as { key, held } (key)}
 								{@const cell = row.cells[key]}
 								{@const scale = columns[key]?.scale ?? null}
 								<td
-									class="px-2 text-center"
-									class:text-faint={cell?.value == null}
+									class={[
+										'px-2 text-center',
+										cell?.value == null && 'text-faint',
+										held !== null && 'sticky z-1 bg-background'
+									]}
+									style:left={heldAt(held)}
 									style:background-color={cell?.heat == null
 										? null
 										: `color-mix(in srgb, var(--primary) ${Math.round(4 + 32 * cell.heat)}%, var(--background))`}
