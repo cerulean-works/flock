@@ -77,7 +77,7 @@ def tw_text_suite(
     """
     Returns a revision of the Taiwan text set as a suite of its sources, each a `source_suite` of its domains in the `test` split.
 
-    Every task keeps `PerplexityTask`'s window of 2048 tokens, Paloma's, which every compared model has (026.D4). Unlike `paloma`, the suite has a score: the unweighted mean of its sources (026.D3). Each revision is its own suite under its own name, so a number never mixes two revisions' documents (038.D1).
+    Every task keeps `PerplexityTask`'s window of 2048 tokens, Paloma's, which every compared model has (026.D4). The suite's score is the unweighted mean of its sources (026.D3), where `paloma`'s is the mean of all its domains. Each revision is its own suite under its own name, so a number never mixes two revisions' documents (038.D1).
     """
     return Suite(
         name,

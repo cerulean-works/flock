@@ -108,13 +108,13 @@ class SuiteResult:
         suite (`str`):
             The suite's registry name.
         suite_hash (`str`):
-            sha256 of the suite's name, `metric`, `scored` and each member's name and hash (a task's `task_hash`, a suite's `suite_hash`), as [Results files](results#suites) defines it. Equal hashes mean the same members scored the same requests.
+            sha256 of the suite's name, `metric`, `scored`, `micro` or `flat` where set, and each member's name and hash (a task's `task_hash`, a suite's `suite_hash`), as [Results files](results#suites) defines it. Equal hashes mean the same members scored the same requests.
         members (`list[str]`):
             Its members' names, tasks and suites, each with an entry of its own in the results.
         metric (`str`, *optional*):
             The metric read from each member task, or `None` for each task's primary metric.
         score (`float`, *optional*):
-            The unweighted mean of the members' scores, or `None` for a suite that only groups others.
+            The unweighted mean of the members' scores, for a `micro` suite their mean weighted by docs, for a `flat` one the mean of every task under it, or `None` for a suite that only groups others.
     """
 
     suite: str
