@@ -162,8 +162,16 @@ def evaluate(
                 "HF_DATASETS_OFFLINE": "1",
                 "HF_HUB_OFFLINE": "1",
                 "TMPDIR": scratch,
-                # The call's CPUs, shared out by shard.
+                # The call's CPUs, shared out by shard. Every pool is capped: left to size
+                # itself by the node's CPUs, eight shards' pools passed the account's thread
+                # limit and a tokenizer could not start its own.
                 "OMP_NUM_THREADS": "12",
+                "MKL_NUM_THREADS": "12",
+                "OPENBLAS_NUM_THREADS": "1",
+                "RAYON_NUM_THREADS": "8",
+                "LANCE_CPU_THREADS": "2",
+                "LANCE_IO_THREADS": "4",
+                "TOKIO_WORKER_THREADS": "2",
             }
             # The environment holds flock's dependencies, not its `flock` command, so the command
             # starts from the sent source in the working directory, under its name.
