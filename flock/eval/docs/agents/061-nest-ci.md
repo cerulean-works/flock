@@ -67,6 +67,6 @@ The repository is public, so its run logs and artifacts are too. The log prints 
 ## 5. Known gaps
 
 - Anyone who can push a branch can run a changed copy of the workflow from it and read the secret. Nest refuses that run's sign-in, but the Flock token is not Nest's to guard. A deployment environment with a branch rule would close this, and a Console-approved trust policy accepts no environment.
-- The Flock token is a person's whole sign-in. A key that only reads the eval copies, issued on the runner and passed in place of the token, would need `hub.pull` to accept keys it did not issue itself.
+- The Flock token is a person's whole sign-in. A key that only reads the eval copies, issued on GitHub's machine and passed in place of the token, would need `hub.pull` to accept keys it did not issue itself.
 - `eval` has no pull request trigger and cannot have one on Nest. A check on a pull request's code needs a reviewed copy of it on a trusted ref.
 - The worker's partition is the Platform's default; the caller cannot choose it.
