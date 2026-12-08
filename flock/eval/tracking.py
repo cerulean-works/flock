@@ -42,18 +42,7 @@ def log_to_tracker(
         `ValueError`: if predictions of a task on a private dataset would go to a project that is public, or whose visibility can't be read (not signed in to Flock, or Flock refuses the query), or a `results_file` of schema 9 or later isn't a file named `results.json` or names one predictions file for two tasks, before the run is created.
         `click.ClickException`: if Flock can't be reached for that check.
     """
-    summary: dict[str, Any] = {}
-    for task in results["tasks"]:
-        for name, value in task["metrics"].items():
-            # A written file holds an infinite or NaN score as null: absent, as a null suite is.
-            if value is not None:
-                summary[f"{task['task']}/{name}"] = value
-        if task["docs_per_second"] is not None:
-            summary[f"{task['task']}/docs_per_second"] = task["docs_per_second"]
-    for suite in results["suites"]:
-        if suite["score"] is not None:
-            summary[f"suites/{suite['suite']}"] = suite["score"]
-
+    summary = tracker_summary(results)
     config = {
         **results["provenance"],
         "task_hashes": {task["task"]: task["task_hash"] for task in results["tasks"]},
@@ -125,6 +114,22 @@ def log_to_tracker(
             shutil.copyfile(path, copy)
             # Literally, not as a glob: a task name may hold `[`.
             run.save(str(copy), base_path=run.dir, policy="now", glob=False)
+
+
+def tracker_summary(results: dict[str, Any]) -> dict[str, Any]:
+    """The summary [`log_to_tracker`] gives a run of `results` (a results file's JSON form): each task's metrics and `docs_per_second` as `<task>/<metric>`, and each scored suite's score as `suites/<suite>`. A job that logs its own run, such as a progress view, gives it the same names."""
+    summary: dict[str, Any] = {}
+    for task in results["tasks"]:
+        for name, value in task["metrics"].items():
+            # A written file holds an infinite or NaN score as null: absent, as a null suite is.
+            if value is not None:
+                summary[f"{task['task']}/{name}"] = value
+        if task["docs_per_second"] is not None:
+            summary[f"{task['task']}/docs_per_second"] = task["docs_per_second"]
+    for suite in results["suites"]:
+        if suite["score"] is not None:
+            summary[f"suites/{suite['suite']}"] = suite["score"]
+    return summary
 
 
 def _run_files(results: dict[str, Any], results_file: Path | None) -> dict[str, Path]:
