@@ -12,10 +12,10 @@ on:
         options: [hello, eval]
         default: hello
       model:
-        description: "eval: a Hugging Face repo and revision"
+        description: "eval: a Hugging Face repo and revision, or a Flock checkpoint as flock:<project>:<path>@checkpoint-<step>"
         default: "allenai/OLMo-2-0425-1B@a1847dff35000b4271fa70afc5db10fd29fedbdf"
       suite:
-        description: "eval: a suite's name"
+        description: "eval: a suite's name, or auto for a Flock checkpoint (decide under 1B parameters, report_no_generation from there up)"
         default: base_easy
       gpus:
         description: "eval: GPUs of the call, one shard each (a large suite needs 4 or 8 to end in four hours)"

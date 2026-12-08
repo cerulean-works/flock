@@ -6,7 +6,7 @@
 # ///
 """Runs calls on Nest from GitHub Actions: `hello` proves the job's sign-in on one GPU; `submit`, `wait` and `cancel` run one eval of a model on a suite across the GPUs of one node.
 
-Run it with `uv run --script`, so only Nest is installed on the runner. The job signs in with the OIDC token GitHub issues for the run (`.github/workflows/nest.yml` sets the `NEST_*` variables). The eval reads its tasks from the Flock hub's eval copies and its weights from Hugging Face, so the worker needs no shared filesystem. Its shards, one per GPU, are balanced by `seconds/<suite>.json`, each task's scoring seconds from a run of OLMo 2 1B on one H200 at the bank's settings; a suite without one is split by task count. With `--project`, the finished run is also logged there as `flock eval log` logs it, on the leaderboards `--leaderboard` names.
+Run it with `uv run --script`, so only Nest is installed on the runner. The job signs in with the OIDC token GitHub issues for the run (`.github/workflows/nest.yml` sets the `NEST_*` variables). The eval reads its tasks from the Flock hub's eval copies and its weights from Hugging Face, or from Flock for a checkpoint saved there, so the worker needs no shared filesystem. Its shards, one per GPU, are balanced by `seconds/<suite>.json`, each task's scoring seconds from a run of OLMo 2 1B on one H200 at the bank's settings; a suite without one is split by task count. With `--project`, the finished run is also logged there as `flock eval log` logs it, on the leaderboards `--leaderboard` names.
 """
 
 import argparse
@@ -31,6 +31,10 @@ TIME = "4:00:00"
 # checkpoint of any other class is refused: its row would rank beside models it was never
 # compared with.
 AT_PARITY = ("flock.training.core.models.olmo2:Olmo2",)
+# The suite a Flock checkpoint is scored on when `--suite` is `auto`: `decide` below this many
+# parameters, and from it up `report` without the tasks a Flock model can't generate for.
+LARGE = 1_000_000_000
+BY_SIZE = ("decide", "report_no_generation")
 
 
 class NotAtParity(Exception):
@@ -59,7 +63,7 @@ def evaluate(
     suite: str,
     gpus: int,
     add_bos: bool,
-    seconds: dict[str, float],
+    seconds: dict[str, dict[str, float]],
     commit: str,
     secrets: dict[str, str],
     tracker_run: str,
@@ -74,10 +78,10 @@ def evaluate(
 
     Args:
         model (`str`): A Hugging Face repo with its revision, `<repo>@<commit>`, or a checkpoint stored in Flock, `flock:<project>:<path>@<version>` or `flock:cerulean-labs/<path>@<version>`, whose version is a number or a tag such as `checkpoint-12000`.
-        suite (`str`): A suite's name.
+        suite (`str`): A suite's name, or `auto` for a Flock checkpoint: `decide` under a billion parameters, `report_no_generation` from there up.
         gpus (`int`): The call's GPUs, one shard each.
         add_bos (`bool`): Start every context with BOS, as the bank does for Gemma.
-        seconds (`dict[str, float]`): Each task's scoring seconds, which balance the shards; empty to split them by task count.
+        seconds (`dict[str, dict[str, float]]`): By suite, each task's scoring seconds, which balance the shards; a suite without a table is split by task count.
         commit (`str`): The flock commit the source was sent from, recorded in the results.
         secrets (`dict[str, str]`): `flock`, a Flock token that reads `cerulean-labs`'s eval copies and writes `destination`; `tracker`, a Flock tracker key that logs to `cerulean-labs`; `hf`, a Hugging Face token for a gated model, or empty.
         tracker_run (`str`): The progress run's id in `cerulean-labs/eval-ci`, chosen before the call so the workflow can say where to watch it.
@@ -163,8 +167,32 @@ def evaluate(
         if project:
             refuse_unless_private()
 
+        if model.startswith("flock:"):
+            # By number from here on, so a tag moved while the shards load changes nothing.
+            version = models.cache.resolve(model.removeprefix("flock:"))
+            scope = f"{version.org}/" if version.project is None else f"{version.project}:"
+            model = f"flock:{scope}{version.name}@{version.number}"
+            # Its two small files first, so a class without parity fails before anything is
+            # staged or downloaded.
+            small = ["flock.json", "config.json"]
+            folder = models.download(model.removeprefix("flock:"), allow=small)
+            saved = json.loads(Path(folder, "flock.json").read_text())
+            if saved["architecture"] not in AT_PARITY:
+                raise NotAtParity(f"{saved['architecture']} has no parity on record")
+            if suite == "auto":
+                # The parameters are the weight files' bytes over the saved dtype's width;
+                # their headers add a few kilobytes.
+                weights = [
+                    file.size
+                    for file in models.cache.select(version.files, "*.safetensors", None, False)
+                ]
+                width = 2 if saved.get("dtype") in ("bfloat16", "float16") else 4
+                suite = BY_SIZE[sum(weights) / width >= LARGE]
+        elif suite == "auto":
+            raise ValueError("only a Flock checkpoint's suite is chosen by its size")
+
         tasks = list(by_name(SUITES[suite].tasks).values())
-        planned = [len(shard) for shard in shard_tasks(tasks, gpus, seconds)]
+        planned = [len(shard) for shard in shard_tasks(tasks, gpus, seconds.get(suite, {}))]
         # Opened before anything is staged, so a refused key fails first. It ends failed if
         # the call raises.
         with wandb.init(
@@ -212,14 +240,7 @@ def evaluate(
                         time.sleep(10 * 2**attempt)
             stages["staging"], clock = time.monotonic() - clock, time.monotonic()
             if model.startswith("flock:"):
-                # By number from here on, so a tag moved while the shards load changes nothing.
-                version = models.cache.resolve(model.removeprefix("flock:"))
-                scope = f"{version.org}/" if version.project is None else f"{version.project}:"
-                model = f"flock:{scope}{version.name}@{version.number}"
                 folder = models.download(model.removeprefix("flock:"))
-                architecture = json.loads(Path(folder, "flock.json").read_text())["architecture"]
-                if architecture not in AT_PARITY:
-                    raise NotAtParity(f"{architecture} has no parity on record")
                 # The tokenizer's repo, which the shards load offline.
                 tokenizer = json.loads(Path(folder, "config.json").read_text())["hf_repo"]
                 huggingface_hub.snapshot_download(
@@ -265,7 +286,7 @@ def evaluate(
             start = "import sys; sys.argv[0] = 'flock'; from flock.cli.main import main; main()"
             flock = [sys.executable, "-c", start]
             balance = Path(scratch, "seconds.json")
-            balance.write_text(json.dumps(seconds))
+            balance.write_text(json.dumps(seconds.get(suite, {})))
             folders = [Path(scratch, "out", f"shard-{index}") for index in range(1, gpus + 1)]
             # The GPUs the scheduler gave this call, which on a shared node need not start at 0.
             given = os.environ.get("CUDA_VISIBLE_DEVICES", "")
@@ -387,8 +408,11 @@ def main() -> None:
         }
         if not secrets["flock"] or not secrets["tracker"]:
             raise SystemExit("set the repository secrets FLOCK_EVAL_TOKEN and CI_WANDB_FLOCK")
-        table = Path(__file__).parent / "seconds" / f"{args.suite}.json"
-        seconds = json.loads(table.read_text()) if table.exists() else {}
+        seconds = {}
+        for suite in BY_SIZE if args.suite == "auto" else [args.suite]:
+            table = Path(__file__).parent / "seconds" / f"{suite}.json"
+            if table.exists():
+                seconds[suite] = json.loads(table.read_text())
         # Where a reader of the logged row finds its workflow run and its file.
         run_url = f"github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/"
         scored = f"Scored by {run_url}{os.environ['GITHUB_RUN_ID']}, results"
