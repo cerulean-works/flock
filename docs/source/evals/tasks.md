@@ -120,7 +120,7 @@ The `fineweb` suite scores held-out web text in three languages, all in windows 
 
 ## Suites
 
-A suite's score is the unweighted mean of its members' scores, as OLMES's `macro` aggregate, or, for a suite marked `micro`, the mean over all its tasks' docs, as OLMES's `micro` aggregate, so a large task counts for more. A member task gives the suite's `metric`, or its own primary metric if the suite sets none. A member suite counts as one member, whatever its size, and gives its own score, so a suite that sets `metric` holds only suites that set the same one. A scored suite's members share one scale: all accuracies, or all one other metric such as `bpb` or perplexity `bits_per_byte`, since those don't average. `base_easy` has no score of its own: it groups suites whose scores don't average, so that one name runs them all.
+A suite's score is the unweighted mean of its members' scores, as OLMES's `macro` aggregate, or, for a suite marked `micro`, the mean over all its tasks' docs, as OLMES's `micro` aggregate, so a large task counts for more. A suite marked `pooled` is scored from every task under it instead, as their bits per byte over all their bytes (see below). A member task gives the suite's `metric`, or its own primary metric if the suite sets none. A member suite counts as one member, whatever its size, and gives its own score, so a suite that sets `metric` holds only suites that set the same one. A scored suite's members share one scale: all accuracies, or all one other metric such as `bpb` or perplexity `bits_per_byte`, since those don't average. `base_easy` has no score of its own: it groups suites whose scores don't average, so that one name runs them all.
 
 | Name | Members | Metric | OLMES suite |
 |---|---|---|---|
@@ -165,7 +165,7 @@ A suite's score is the unweighted mean of its members' scores, as OLMES's `macro
 | `zh_cn` | `ceval`, `cmmlu` | each member suite's score | none |
 | `zh_cn:bpb` | `ceval:bpb`, `cmmlu:bpb` | `bpb` | none |
 | `paloma:<source>` | the source's tasks | `bits_per_byte` | OLMES's task `paloma_<source>::paloma`: the same number for a source with one domain, and its docs pooled instead of a mean of domains for a source with several |
-| `paloma` | the 9 `paloma:<source>` suites | unscored | none |
+| `paloma` | the 9 `paloma:<source>` suites | `bits_per_byte`, pooled over the bytes of all 309 tasks | none: OLMES's `paloma::paloma` is the mean of its sources |
 | `fineweb` | `fineweb_en`, `fineweb_zh_hant`, `fineweb_zh_hans` | `bits_per_byte` | none |
 | `tw_text:<source>` | the source's tasks | `bits_per_byte` | none |
 | `tw_text` | the 11 `tw_text:<source>` suites | `bits_per_byte` | none |
@@ -204,9 +204,11 @@ Unlike TMMLU+, `ceval` and `cmmlu` are the mean over all subjects, not over cate
 
 Two docs are left out, because one of their wrong choices is a lone symbol that most tokenizers merge into `答案：`, which leaves that choice no token to score: C-Eval `operating_system` row 32 (choice `<`) and CMMLU `computer_science` row 108 (choice `%`). A few more choices start with a character that merges into `答案：` in the same way, such as `“`, or `《` under Gemma 4's tokenizer. Their first character then isn't scored, though `acc_per_char` and `bpb` still count it. The `答案：` tokens stay intact for 99.6% of C-Eval's choices and 99.2% of CMMLU's under the OLMo 2, Qwen 2.5, Llama 3.2 and Qwen3.5 tokenizers, and for 98.2% and 97.4% under Gemma 4's. OLMES has no Chinese task, so the reference these tasks' requests and FP32 scores match is lm-evaluation-harness v0.4.3 rendering this format, as for TMMLU+.
 
-A Paloma source is a suite of its domains, scored as their unweighted mean, as the paper averages a source's domains. OLMES instead reports a source's bits per byte over all of its docs together, so a source with several domains differs from OLMES's number. `paloma` has no score, since Paloma defines none over all sources.
+A Paloma source is a suite of its domains, scored as their unweighted mean, as the paper averages a source's domains. OLMES instead reports a source's bits per byte over all of its docs together, so a source with several domains differs from OLMES's number.
 
-A `tw_text` or `tw_text_v1` source is a suite of its domains, scored as their unweighted mean, as a Paloma source is. Unlike `paloma`, each has a score: the unweighted mean of its 11 sources, so each source counts once whatever its size.
+`paloma` itself is pooled: its score is the total bits of every doc in the nine sources over their total UTF-8 bytes, which is each task's `bits_per_byte` weighed by the bytes it scored. This is the paper's "ordinary perplexity" over all data (sec. 4.1) in bits per byte, with code kept in. A source counts by its size, so three of them decide the score: `c4_100_domains` (31% of the bytes), `dolma_100_subreddits` (30%) and `dolma_100_programing_languages` (21%), while `ptb` has 0.3%. A model that reads one small source badly barely moves it. Use it to order models on a board, and read and quote Paloma per source, as the paper does.
+
+A `tw_text` or `tw_text_v1` source is a suite of its domains, scored as their unweighted mean, as a Paloma source is. Each also has a score: the unweighted mean of its 11 sources, so each source counts once whatever its size. That is not what `paloma`'s score is, which counts each byte once: the two are both bits per byte, but a mean of sources and a pool over bytes.
 
 ## Classes
 

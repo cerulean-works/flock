@@ -27,6 +27,7 @@ The `.tokens.parquet` files hold [per-token values](#per-token-values), for mult
       "limit": null,
       "seconds": ...,
       "truncation": {"requests": 0, "docs": 0, "max_tokens_cut": 0},
+      "num_bytes": null,
       "docs_per_second": ...
     },
     ...
@@ -45,11 +46,13 @@ The `.tokens.parquet` files hold [per-token values](#per-token-values), for mult
       "score": null
     }
   ],
-  "schema_version": 12
+  "schema_version": 13
 }
 ```
 
 `flock eval run` prints only a summary of this file (each suite's score and the primary metric of each task outside a scored suite, or every metric with `--verbose`), so read the file for the rest. The file is a [`~eval.results.Results`]. Each entry of `tasks` is a [`~eval.results.TaskResult`] plus its `docs_per_second`, which is `null` if the clock measured no time. A metric or suite score that isn't finite, such as a diverged checkpoint's `perplexity`, is written as `null`, since JSON has no infinity (RFC 8259, sec. 6). Each entry of `suites` is a [`~eval.results.SuiteResult`], and `provenance` is described below. The class docstrings at the end of this page define every field.
+
+`num_bytes` is the UTF-8 bytes of the docs a perplexity task scored, the number its `bits_per_byte` divides by, and `null` for every other task. Files written before schema version 13 have no `num_bytes`.
 
 `dataset.private` says whether the dataset's repository is private, such as the Taiwanese exam sets. A run never uploads a private dataset's predictions to a public tracker project, and it uploads them under `private/`, which only your organization's members read (see [Tracker runs](commands#tracker-runs)). In the run's folder they stay in `predictions/`, and every file a private task writes there (predictions and per-token values, a perplexity task's predictions too) is readable by its owner only. Task hashes leave it out, since it changes no request. Files written before schema version 9 have no `private`.
 
@@ -63,7 +66,7 @@ A generative task's hash also covers its decoding settings and sample count, eve
 
 ### Suites
 
-`suites` holds the suites the run was given and every suite they hold, each after its members, and is empty for a run of tasks only. Each entry lists its members by name, and every member has its own entry in `tasks` or `suites`, so you can recompute the score: the mean of each member task's `metric` (its `primary_metric` when `metric` is `null`) and each member suite's `score`. A suite that only groups others has a `null` score. A suite's members can grow between versions of `flock eval`, so compare two suite scores only when their `suite_hash`es are equal. `suite_hash` is the sha256 of the JSON object `{"suite": <name>, "metric": <metric>, "scored": <bool>, "members": [[<name>, <hash>], ...]}`, written with Python's `json.dumps(..., sort_keys=True)`, where each member gives its `task_hash` or `suite_hash`. Equal suite hashes mean the same members, all the way down, scored the same requests, so a `limit` shows up too. This is a check of our own: OLMES and lm-evaluation-harness record no hash for a group of tasks.
+`suites` holds the suites the run was given and every suite they hold, each after its members, and is empty for a run of tasks only. Each entry lists its members by name, and every member has its own entry in `tasks` or `suites`, so you can recompute the score: the mean of each member task's `metric` (its `primary_metric` when `metric` is `null`) and each member suite's `score`. A suite that only groups others has a `null` score. A pooled suite, `paloma`, is recomputed from the tasks under it instead: the sum of each task's `bits_per_byte` times its `num_bytes`, over the sum of their `num_bytes` (see [Suites](tasks#suites)). In a file written before schema version 13 its score is `null`, since the tasks record no bytes. A suite's members can grow between versions of `flock eval`, so compare two suite scores only when their `suite_hash`es are equal. `suite_hash` is the sha256 of the JSON object `{"suite": <name>, "metric": <metric>, "scored": <bool>, "members": [[<name>, <hash>], ...]}`, written with Python's `json.dumps(..., sort_keys=True)`, where each member gives its `task_hash` or `suite_hash`. A `micro` suite's object also holds `"micro": true`, and a pooled suite's `"pooled": true`, so a suite's hash changes when the way it is scored does. Equal suite hashes mean the same members, all the way down, scored the same requests, so a `limit` shows up too. This is a check of our own: OLMES and lm-evaluation-harness record no hash for a group of tasks.
 
 ### Truncation
 

@@ -53,4 +53,6 @@ A changed task or suite is listed and not compared, and the rest is still compar
 
 A change to the results file's layout doesn't require a refresh in the same change. The banks only need to load under the current layout, which CI checks, and `compare` prints a `schema_version` difference beside any breach it causes. Refresh a bank when its scores are meant to change, as in the steps above.
 
+The Paloma bank was written before `paloma` had a score. A rerun compares all 309 tasks and the nine sources with it, and lists `paloma` itself as changed (exit code 2), since the suite's hash covers how it is scored.
+
 Do not loosen tolerances to conceal a changed task or different evaluation settings. For deliberately changed tasks, record and review a new baseline.

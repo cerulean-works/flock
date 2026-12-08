@@ -91,7 +91,7 @@ Each domain is one [`~eval.tasks.PerplexityTask`]. It scores every document whol
 Read the results per source, as for Paloma:
 
 - `tw_text_v1:<source>` is the unweighted mean of its domains' `bits_per_byte`, as `paloma:<source>` is. Each domain counts once, whatever its size, so a small domain (LTN's 國際, 136,693 OLMo 2 tokens) moves its source's number as much as a large one (LTN's `other`, 521,544). Equal sampling narrows these gaps at `v1` but doesn't close them: the sample draws whole documents, a domain with less than its share keeps all it has, and an `other` pools many small sections.
-- `tw_text_v1` is the unweighted mean of the 11 sources, and `tw_text` likewise. Paloma has no score over its sources, but these sets were built for one comparison, so they have one. Each source counts once, so read the sources before the mean.
+- `tw_text_v1` is the unweighted mean of the 11 sources, and `tw_text` likewise. These sets were built for one comparison, so each source counts once. `paloma`'s own score instead pools every byte of its sources (see [Suites](tasks#suites)), so the two are not the same kind of number. Read the sources before the mean.
 
 Compare models on `bits_per_byte`, which divides by UTF-8 bytes rather than tokens and so works across tokenizers. `loss_per_token` and `perplexity` compare only models that share a tokenizer.
 
