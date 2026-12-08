@@ -5,11 +5,28 @@ import type { PageServerLoad } from './$types';
 
 /**
  * The org's leaderboard (035): its pinned runs, eval and training alike, ranked by Flock in one
- * request (E12). Members only: anyone else gets the org's 404.
+ * request (E12), or with `?board=` one of its named boards (041). The org's own page also reads
+ * each named board, for the short tables above its own. Members only: anyone else gets the org's
+ * 404.
  */
-export const load: PageServerLoad = async ({ params }) => {
-	const res = await flockAnswer(`/api/v1/orgs/${encodeURIComponent(params.org)}/leaderboard`);
-	if (res.status === 404) error(404, `organization ${params.org} not found`);
+export const load: PageServerLoad = async ({ params, url }) => {
+	const board = url.searchParams.get('board');
+	const res = await flockAnswer(
+		`/api/v1/orgs/${encodeURIComponent(params.org)}/leaderboard${board ? `?board=${encodeURIComponent(board)}` : ''}`
+	);
+	if (res.status === 404)
+		error(404, board ? `leaderboard ${board} not found` : `organization ${params.org} not found`);
 	if (!res.ok) error(res.status as 500, `Flock responded ${res.status}`);
-	return { org: params.org, board: (await res.json()) as Board };
+	const answer = (await res.json()) as Board;
+	const base = `/api/v1/orgs/${encodeURIComponent(params.org)}/leaderboard?board=`;
+	// A board deleted between the two reads is left out.
+	const others = board
+		? []
+		: await Promise.all(
+				answer.boards.map(async (each) => {
+					const one = await flockAnswer(base + encodeURIComponent(each.name));
+					return one.ok ? ((await one.json()) as Board) : null;
+				})
+			);
+	return { org: params.org, board: answer, groups: others.filter((each) => each !== null) };
 };
