@@ -90,11 +90,24 @@ def gpu_tests(marker: str) -> dict[str, float]:
     import subprocess
     import sys
     import tempfile
+    import tomllib
 
     clock = time.monotonic()
     # Compiled kernels and every temporary file land in a folder removed when the call ends.
     with tempfile.TemporaryDirectory(prefix="nest-gpu-tests-") as scratch:
+        # Nest builds the worker's environment without the dev group, so pytest and xdist are
+        # installed beside it, at the lockfile's versions.
+        locked = tomllib.loads(Path("uv.lock").read_text())["package"]
+        tools = [
+            f"{package['name']}=={package['version']}"
+            for package in locked
+            if package["name"] in ("pytest", "pytest-xdist")
+        ]
+        subprocess.run(["uv", "pip", "install", "--target", f"{scratch}/tools", *tools], check=True)
         env = os.environ | {
+            "PYTHONPATH": os.pathsep.join(
+                [f"{scratch}/tools", *filter(None, [os.environ.get("PYTHONPATH")])]
+            ),
             "TMPDIR": scratch,
             "TORCHINDUCTOR_CACHE_DIR": str(Path(scratch, "inductor")),
             "TRITON_CACHE_DIR": str(Path(scratch, "triton")),
