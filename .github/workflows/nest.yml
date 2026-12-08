@@ -10,16 +10,18 @@ on:
   schedule:
     - cron: "17 * * * *"
   # A change to the eval code or the lockfile scores OLMo 2 1B on base_easy again and
-  # compares it with the bank's row: about 1.5 H200-hours a push.
+  # compares it with the bank's row: about 1.5 H200-hours a push. A change to the training
+  # code, its tests or the lockfile runs the GPU tests on one H200. Nest trusts no pull
+  # request's run, so before a merge those tests run on Modal (pull-request.yaml).
   push:
     branches: [main]
-    paths: ["flock/eval/**", "uv.lock"]
+    paths: ["flock/eval/**", "flock/training/**", "tests/training/**", "uv.lock"]
   workflow_dispatch:
     inputs:
       step:
-        description: "hello proves the sign-in on one GPU; eval scores the model on the suite; watch runs one cycle of the watcher"
+        description: "hello proves the sign-in on one GPU; eval scores the model on the suite; watch runs one cycle of the watcher; gpu-tests runs the GPU tests of this ref"
         type: choice
-        options: [hello, eval, watch]
+        options: [hello, eval, watch, gpu-tests]
         default: hello
       model:
         description: "eval: a Hugging Face repo and revision, or a Flock checkpoint as flock:<project>:<path>@checkpoint-<step>"
@@ -85,12 +87,34 @@ jobs:
         if: inputs.step == 'hello'
         run: uv run --script .github/scripts/nest_ci.py hello
 
+      # Which of the two a push asks for, from the files it changed. A push too large to list
+      # whole asks for both.
+      - name: See what the push changed
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" \
+            --jq '.files[].filename' > "$RUNNER_TEMP/changed"
+          if [ "$(wc -l < "$RUNNER_TEMP/changed")" -ge 300 ]; then echo uv.lock >> "$RUNNER_TEMP/changed"; fi
+          if grep -Eq '^(flock/eval/|uv\.lock$)' "$RUNNER_TEMP/changed"; then
+            echo "EVAL=true" >> "$GITHUB_ENV"
+          fi
+          if grep -Eq '^(flock/training/|tests/training/|uv\.lock$)' "$RUNNER_TEMP/changed"; then
+            echo "GPU_TESTS=true" >> "$GITHUB_ENV"
+          fi
+
       # The call runs detached under a key from this run, so each step below is short and
       # the cancel step finds it even when this job was cancelled or timed out.
       # The Nest Project admits a fixed number of GPUs at a time: a call past it is sent
       # again each minute for half an hour, then this step fails.
+      - name: Start the GPU tests
+        if: env.GPU_TESTS == 'true' || inputs.step == 'gpu-tests'
+        run: uv run --script .github/scripts/nest_ci.py gpu-tests
+
       - name: Submit the eval
-        if: github.event_name == 'push' || inputs.step == 'eval'
+        if: env.EVAL == 'true' || inputs.step == 'eval'
         env:
           FLOCK_TOKEN: ${{ secrets.FLOCK_EVAL_TOKEN }}
           TRACKER_KEY: ${{ secrets.CI_WANDB_FLOCK }}
@@ -128,11 +152,11 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: uv run --script .github/scripts/nest_ci.py watch
 
-      - name: Wait for the evals
+      - name: Wait for the calls
         if: env.NEST_KEYS != ''
         timeout-minutes: 310
         run: uv run --script .github/scripts/nest_ci.py wait
 
-      - name: Cancel the call if it still runs
+      - name: Cancel the calls that still run
         if: always() && env.NEST_KEYS != ''
         run: uv run --script .github/scripts/nest_ci.py cancel

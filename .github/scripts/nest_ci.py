@@ -6,7 +6,7 @@
 #     "nest @ git+https://github.com/cerulean-works/nest@701ceae3dcd996aae3038901d80a885db2c704e8",
 # ]
 # ///
-"""Runs calls on Nest from GitHub Actions: `hello` proves the job's sign-in on one GPU; `submit`, `wait` and `cancel` run one eval of a model on a suite across the GPUs of one node; `watch` starts the evals of the checkpoints [`flock.eval.watch.missing`] lists, for `wait` and `cancel` to follow.
+"""Runs calls on Nest from GitHub Actions: `hello` proves the job's sign-in on one GPU; `submit`, `wait` and `cancel` run one eval of a model on a suite across the GPUs of one node; `watch` starts the evals of the checkpoints [`flock.eval.watch.missing`] lists and `gpu-tests` the GPU tests of `tests/training`, for `wait` and `cancel` to follow.
 
 Run it with `uv run --script`, so only Nest and an HTTP client are installed on the runner. The job signs in with the OIDC token GitHub issues for the run (`.github/workflows/nest.yml` sets the `NEST_*` variables). The eval reads its tasks from the Flock hub's eval copies and its weights from Hugging Face, or from Flock for a checkpoint saved there, so the worker needs no shared filesystem. Its shards, one per GPU, are balanced by `seconds/<suite>.json`, each task's scoring seconds from a run of OLMo 2 1B on one H200 at the bank's settings; a suite without one is split by task count. With `--project`, the finished run is also logged there as `flock eval log` logs it, on the leaderboards `--leaderboard` names.
 """
@@ -16,6 +16,7 @@ import json
 import os
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import grpc  # ty: ignore[unresolved-import]
@@ -61,6 +62,10 @@ class NotLogged(Exception):
     """The tracker project named for the row can't take it. Its message names only the project, so the public log prints it."""
 
 
+class TestsFailed(Exception):
+    """The GPU tests did not pass. Its message is pytest's last line and the failed tests' names, so the public log prints it."""
+
+
 class ShardFailed(Exception):
     """A shard's `flock eval run` exited with an error. Its message names only the shard and its exit code, so the public log prints it."""
 
@@ -72,6 +77,48 @@ def hello() -> str:
 
     query = ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"]
     return subprocess.run(query, capture_output=True, text=True, check=True).stdout.strip()
+
+
+@nest.remote(gpu=1, cpu=8, time="1:00:00", project=FLOCK)
+def gpu_tests(marker: str) -> dict[str, float]:
+    """
+    Runs the tests of `tests/training` marked `marker` on the worker's H200, with 8 pytest workers as on the Modal H100 they also run on, and returns the seconds they took. Their full output goes to the worker's log, which names hosts and paths and is read from Nest.
+
+    Raises:
+        `TestsFailed`: if pytest exits with an error.
+    """
+    import subprocess
+    import sys
+    import tempfile
+
+    clock = time.monotonic()
+    # Compiled kernels and every temporary file land in a folder removed when the call ends.
+    with tempfile.TemporaryDirectory(prefix="nest-gpu-tests-") as scratch:
+        env = os.environ | {
+            "TMPDIR": scratch,
+            "TORCHINDUCTOR_CACHE_DIR": str(Path(scratch, "inductor")),
+            "TRITON_CACHE_DIR": str(Path(scratch, "triton")),
+            "FLASH_ATTENTION_CUTE_DSL_CACHE_ENABLED": "1",
+            "FLASH_ATTENTION_CUTE_DSL_CACHE_DIR": str(Path(scratch, "cute")),
+            # The call's 8 CPUs, one per pytest worker.
+            "OMP_NUM_THREADS": "1",
+            "MKL_NUM_THREADS": "1",
+            "OPENBLAS_NUM_THREADS": "1",
+        }
+        # Work stealing keeps the few slow compile tests from queueing behind each other. No
+        # cache folder is written into the sent source.
+        command = [
+            sys.executable, "-m", "pytest", "-q", "tests/training", "-m", marker, "-n", "8",
+            "--dist=worksteal", "-p", "no:cacheprovider", "-rfE",
+        ]  # fmt: skip
+        done = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
+    print(done.stdout, done.stderr, sep="\n", flush=True)
+    if done.returncode:
+        lines = done.stdout.strip().splitlines()
+        # A summary line is `FAILED <test> - <reason>`: the reason may quote a path.
+        failed = [line.split(" - ")[0] for line in lines if line.startswith(("FAILED ", "ERROR "))]
+        raise TestsFailed("; ".join([*lines[-1:], *failed[:20]]))
+    return {"tests": time.monotonic() - clock}
 
 
 def evaluate(
@@ -428,6 +475,25 @@ def evaluate(
     return stages
 
 
+def admitted(call: Callable[[], Execution]) -> Execution:
+    """
+    Sends `call` to Nest until the Project admits it. The Project admits a fixed number of GPUs at a time and refuses a call past it at once, so the call is sent again each minute for half an hour, while another one ends.
+
+    Raises:
+        `SystemExit`: if Nest refuses it for another reason, or still after half an hour.
+    """
+    refused = 0
+    while True:
+        try:
+            return call()
+        except grpc.RpcError as error:
+            refused += 1
+            if error.code() != grpc.StatusCode.RESOURCE_EXHAUSTED or refused == 30:
+                raise SystemExit(f"not submitted: {error.code().name}") from None
+            print(f"{refused}: the Project's GPUs are taken, waiting", flush=True)
+            time.sleep(60)
+
+
 def send(
     key: str,
     model: str,
@@ -488,6 +554,8 @@ def main() -> None:
     submit.add_argument("--notes", default="")
     submit.add_argument("--bank", default="")
     steps.add_parser("watch")
+    tests = steps.add_parser("gpu-tests")
+    tests.add_argument("--marker", default="gpu")
     steps.add_parser("wait")
     steps.add_parser("cancel")
     args = parser.parse_args()
@@ -500,29 +568,40 @@ def main() -> None:
     # This log is public. A call is named here by its key and its execution id only, and a
     # failure by its kind: Nest's message and the worker's traceback name hosts and jobs, and a
     # member of the Project reads them from Nest.
+    # The calls this job has sent so far, by key: each step adds its own before sending, so the
+    # later steps find a call even when the one that sent it was cut short.
+    sent = os.environ.get("NEST_KEYS", "").split()
+    if args.step == "gpu-tests":
+        key = f"flock-gpu-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+        with open(os.environ["GITHUB_ENV"], "a") as env:
+            env.write(f"NEST_KEYS={' '.join([*sent, key])}\n")
+        job = admitted(lambda: gpu_tests.submit_with_key(key, args.marker))
+        print(f"execution {job.id}", flush=True)
+        return
+
     if args.step == "submit":
         if not args.project and (args.leaderboards or args.name or args.notes):
             raise SystemExit("a leaderboard, a name or notes need --project")
         # One key per workflow run and attempt, so a rerun of the workflow is a new call.
         key = f"flock-ci-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
-        # Written before the call is sent, so the later steps find it by its key even when this
-        # one is cut short.
         with open(os.environ["GITHUB_ENV"], "a") as env:
-            env.write(f"NEST_KEYS={key}\n")
-        # The Project admits a fixed number of GPUs at a time. A call past it is refused at
-        # once, so it is sent again each minute for half an hour, while another eval ends.
-        for attempt in range(30):
-            try:
-                job = send(
-                    key, args.model, args.suite, args.gpus, args.add_bos, args.destination,
-                    args.project, args.leaderboards, args.name, args.notes, args.bank, TIME,
-                )  # fmt: skip
-                break
-            except grpc.RpcError as error:
-                if error.code() != grpc.StatusCode.RESOURCE_EXHAUSTED or attempt == 29:
-                    raise SystemExit(f"not submitted: {error.code().name}") from None
-                print(f"{attempt + 1}: the Project's GPUs are taken, waiting", flush=True)
-                time.sleep(60)
+            env.write(f"NEST_KEYS={' '.join([*sent, key])}\n")
+        job = admitted(
+            lambda: send(
+                key,
+                args.model,
+                args.suite,
+                args.gpus,
+                args.add_bos,
+                args.destination,
+                args.project,
+                args.leaderboards,
+                args.name,
+                args.notes,
+                args.bank,
+                TIME,
+            )
+        )
         # This step ends here, so GitHub serves its log, and the id with it, while the call runs.
         where = f"execution {job.id}, tracker run {ORG}/eval-ci/{key}, results {args.destination}"
         print(where, flush=True)
@@ -571,9 +650,9 @@ def main() -> None:
                     lines.append(f"{label}: waits for a later cycle")
                     break
                 path = checkpoint.model.removeprefix("flock:").rpartition("@")[0]
-                # Before the call is sent, as in `submit`; the last line written wins.
+                # The last line written wins.
                 with open(os.environ["GITHUB_ENV"], "a") as env:
-                    env.write(f"NEST_KEYS={' '.join([*keys, key])}\n")
+                    env.write(f"NEST_KEYS={' '.join([*sent, *keys, key])}\n")
                 try:
                     job = send(
                         key, checkpoint.model, checkpoint.suite, WATCH_GPUS, False,
@@ -599,15 +678,14 @@ def main() -> None:
             summary.write("\n")
         return
 
-    # The calls this job sent, by key. Every call to Nest below is retried, as a lost
-    # connection or a refused poll says nothing about the call.
-    keys = os.environ.get("NEST_KEYS", "").split()
+    # Every call to Nest below is retried, as a lost connection or a refused poll says nothing
+    # about the call.
     if args.step == "cancel":
         # Run after every eval, so a cancelled, timed-out or failed workflow holds no GPU. Sent
         # whatever the state: a call that has finished keeps its own, and a cancel is safe to
         # repeat.
         unreached = []
-        for key in keys:
+        for key in sent:
             for attempt in range(5):
                 try:
                     job = Execution.find(key)
@@ -627,7 +705,7 @@ def main() -> None:
 
     # The calls run at once on Nest, so waiting for them in turn takes as long as the longest.
     failed = []
-    for key in keys:
+    for key in sent:
         start_time, state, lost, job = time.monotonic(), None, 0, None
         while True:
             try:
@@ -660,7 +738,7 @@ def main() -> None:
             except nest.errors.RemoteExecutionError as error:
                 # Only the script's own errors carry a message written for this log.
                 ours = error.remote_type.endswith(
-                    (".ShardFailed", ".NotLogged", ".NotAtParity", ".Regressed")
+                    (".ShardFailed", ".NotLogged", ".NotAtParity", ".Regressed", ".TestsFailed")
                 )
                 message = error.remote_message if ours else ""
                 failed.append(f"execution {job.id}: {error.remote_type} {message}")
