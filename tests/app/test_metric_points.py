@@ -428,3 +428,35 @@ def test_rollups_off_reads_exact_raw_points(point_database: str, make_flock: Flo
         rolled.call(rolled.store.flush())
         assert rolled.call(rolled.store.db.fetchval("SELECT count(*) FROM metric_blocks")) > 0
         np.testing.assert_equal(b.run_history("p", "r", keys="loss"), before)
+
+
+def test_rollup_refresh_follows_the_setting_and_backs_off(
+    flock: FlockServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Runs without TimescaleDB, so CI covers the gate: the worker refreshes only with
+    ``timescale_rollups``, and waits after a refresh the statement timeout cancelled."""
+    store = flock.store
+    calls = []
+
+    async def maintain(*args: object, **kwargs: object) -> None:
+        calls.append(kwargs)
+        if store.settings.statement_timeout == 0:
+            raise asyncpg.QueryCanceledError("canceling statement due to statement timeout")
+
+    monkeypatch.setattr(metric_rollups, "maintain", maintain)
+    monkeypatch.setattr(store, "rollup_storage", True)
+    flock.call(store.work())
+    assert not calls
+    monkeypatch.setattr(store.settings, "timescale_rollups", True)
+    flock.call(store.work())
+    assert calls
+    monkeypatch.setattr(store.settings, "statement_timeout", 0)  # the fake now cancels
+    flock.call(store.work())
+    cancelled = len(calls)
+    assert store._rollups_backoff == 60
+    for _ in range(3):
+        flock.call(store.work())
+    assert len(calls) == cancelled
+    monkeypatch.setattr(store, "_rollups_resume", 0.0)
+    flock.call(store.work())
+    assert store._rollups_backoff == 120

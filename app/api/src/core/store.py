@@ -384,6 +384,8 @@ class Store:
         self.mirror_curves = False
         self.point_storage = False
         self.rollup_storage = False
+        self._rollups_backoff = 0.0
+        self._rollups_resume = 0.0
         self.instance: Instance | None = None
         self._contracts: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
@@ -2579,6 +2581,7 @@ class Store:
     COMPACT_AFTER: ClassVar[int] = 64
     # How often each replica looks for background work, when nothing wakes it sooner.
     WORK_INTERVAL: ClassVar[float] = 5.0
+    ROLLUP_BACKOFF_MAX: ClassVar[float] = 3600.0
 
     async def compact(self) -> bool:
         """Merge the chunks of one run that needs it into one chunk per metric; returns
@@ -2683,13 +2686,30 @@ class Store:
                     break
             self.point_storage = self.rollup_storage = state == "active"
         # Each refresh window spans every run from line zero, so it can outgrow the
-        # statement timeout and retry forever on a large database. Reads stay exact without it.
-        if self.rollup_storage and self.settings.timescale_rollups:
-            await metric_rollups.maintain(
-                self.db.pool,
-                wait=wait_for_rollups,
-                merge_refresh=self.settings.timescale_merge_refresh,
-            )
+        # statement timeout on a large database (design 042). Reads stay exact without it.
+        if (
+            self.rollup_storage
+            and self.settings.timescale_rollups
+            and time.monotonic() >= self._rollups_resume
+        ):
+            try:
+                await metric_rollups.maintain(
+                    self.db.pool,
+                    wait=wait_for_rollups,
+                    merge_refresh=self.settings.timescale_merge_refresh,
+                )
+            except asyncpg.QueryCanceledError:
+                # A cancelled refresh keeps nothing, so retrying each round only loads the disk.
+                self._rollups_backoff = min(
+                    max(2 * self._rollups_backoff, 60.0), self.ROLLUP_BACKOFF_MAX
+                )
+                self._rollups_resume = time.monotonic() + self._rollups_backoff
+                log.warning(
+                    "curve rollup refresh was cancelled; retrying in %.0f s",
+                    self._rollups_backoff,
+                )
+            else:
+                self._rollups_backoff = 0.0
 
     async def _work_loop(self) -> None:
         """Every replica does background work every ``WORK_INTERVAL``, or sooner when one of

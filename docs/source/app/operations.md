@@ -179,7 +179,9 @@ To resume, deploy the migration-aware API and change `paused` to `copying` in th
 
 ### Refreshing curve aggregates
 
-With `FLOCK_TIMESCALE_ROLLUPS=true`, the curve worker refreshes `metric_blocks` from the metric points, then refreshes `metric_overviews` from those blocks. The setting is off by default. Every run starts at line zero, so one refresh window can cover the whole hypertable. On a large database that refresh outlasts the statement timeout, rolls back and starts again on the next round. With the setting off, no new rollups are built. Blocks from earlier refreshes are still read up to each run's recorded progress, and charts read every later point from the raw hypertable, so values stay exact. Each overview row holds the point count, minimum and maximum for one metric in 8,192 consecutive **line numbers**. Training steps can repeat or skip numbers. The overview contains materialized history through the last refresh. Chart reads include more recent points from the raw hypertable.
+With `FLOCK_TIMESCALE_ROLLUPS=true`, the curve worker refreshes `metric_blocks` from the metric points, then refreshes `metric_overviews` from those blocks. Each overview row holds the point count, minimum and maximum for one metric in 8,192 consecutive **line numbers**. Training steps can repeat or skip numbers. The overview contains materialized history through the last refresh. Chart reads include more recent points from the raw hypertable.
+
+The setting is off by default. Every run starts at line zero, so one refresh window can cover the whole hypertable. On a database with thousands of runs, that refresh outlasts the statement timeout and is rolled back. The worker then waits before retrying: 60 s at first, doubling up to an hour. Leave the setting off on such a database. With the setting off, no new rollups are built. Blocks from earlier refreshes are still read up to each run's recorded progress, and charts read every later point from the raw hypertable, so values stay exact.
 
 With the setting on, this query reads the historical loss of run `42` in bucket order. Replace `42` and `loss` with your run's primary key and logged metric name.
 
