@@ -321,9 +321,9 @@ DOMAINS: dict[str, tuple[str, ...]] = {
 }
 
 
-# One name runs every source. Its score is bits per byte over all their bytes, as Paloma's
-# "ordinary perplexity" over all data (sec. 4.1) pools its domains; the paper reads each source by
-# itself, as tables here do, and the pooled number only orders a board. Code stays in the pool.
+# One name runs every source. Its score is the unweighted mean of all 309 domains, each counting
+# once, as Paloma's macro average gives "all marked domains ... equal say" (sec. 4.1). The paper
+# reads that average per source, as tables here do; the one number only orders a board.
 PALOMA = Suite(
     "paloma",
     tuple(
@@ -342,5 +342,5 @@ PALOMA = Suite(
         for source, domains in DOMAINS.items()
     ),
     metric="bits_per_byte",
-    pooled=True,
+    flat=True,
 )

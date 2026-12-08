@@ -99,7 +99,7 @@ These are scored in the same run and never averaged into a macro:
 |---|---|---|
 | `report:en:mathematics` | GSM8K, as above | higher |
 | `base_easy:code_bpb` | code, as bits per byte of reference solutions | lower |
-| `paloma` | English text, one score per source, and their bits per byte pooled over all bytes to order a board | lower |
+| `paloma` | English text, one score per source, and the mean of all 309 domains to order a board | lower |
 | `tw_text` | Taiwan text, one score per source and their mean | lower |
 | `report:zh:drcd_bpb` | DRCD reading comprehension, as the gold answer's `bpb` | lower |
 | `genqa` | five question-answering sets with answers the model writes, scored by F1. Their multiple-choice forms already count in reading and knowledge. | higher |

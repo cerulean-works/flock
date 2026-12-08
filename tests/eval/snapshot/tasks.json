@@ -1,6 +1,7 @@
 {
   "suites": {
     "base_easy": {
+      "flat": false,
       "members": [
         "base_easy:qa_rc",
         "base_easy:qa_bpb",
@@ -9,10 +10,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": false
     },
     "base_easy:code_bpb": {
+      "flat": false,
       "members": [
         "humaneval",
         "mbpp",
@@ -20,10 +21,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "base_easy:math_bpb": {
+      "flat": false,
       "members": [
         "minerva_math_algebra",
         "minerva_math_counting_and_probability",
@@ -35,10 +36,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "base_easy:qa_bpb": {
+      "flat": false,
       "members": [
         "arc_easy",
         "arc_challenge",
@@ -65,10 +66,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "base_easy:qa_rc": {
+      "flat": false,
       "members": [
         "arc_easy",
         "arc_challenge",
@@ -95,10 +96,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "basic_skills": {
+      "flat": false,
       "members": [
         "basic_skills_arithmetic",
         "basic_skills_coding",
@@ -109,10 +110,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "basic_skills:bpb": {
+      "flat": false,
       "members": [
         "basic_skills_arithmetic",
         "basic_skills_coding",
@@ -123,10 +124,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "ceval": {
+      "flat": false,
       "members": [
         "ceval_advanced_mathematics",
         "ceval_college_chemistry",
@@ -183,10 +184,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "ceval:all": {
+      "flat": false,
       "members": [
         "ceval",
         "ceval:stem",
@@ -201,10 +202,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": false
     },
     "ceval:bpb": {
+      "flat": false,
       "members": [
         "ceval_advanced_mathematics",
         "ceval_college_chemistry",
@@ -261,10 +262,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "ceval:humanities": {
+      "flat": false,
       "members": [
         "ceval_art_studies",
         "ceval_chinese_language_and_literature",
@@ -280,10 +281,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "ceval:humanities:bpb": {
+      "flat": false,
       "members": [
         "ceval_art_studies",
         "ceval_chinese_language_and_literature",
@@ -299,10 +300,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "ceval:other": {
+      "flat": false,
       "members": [
         "ceval_accountant",
         "ceval_basic_medicine",
@@ -318,10 +319,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "ceval:other:bpb": {
+      "flat": false,
       "members": [
         "ceval_accountant",
         "ceval_basic_medicine",
@@ -337,10 +338,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "ceval:social_science": {
+      "flat": false,
       "members": [
         "ceval_business_administration",
         "ceval_college_economics",
@@ -355,10 +356,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "ceval:social_science:bpb": {
+      "flat": false,
       "members": [
         "ceval_business_administration",
         "ceval_college_economics",
@@ -373,10 +374,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "ceval:stem": {
+      "flat": false,
       "members": [
         "ceval_advanced_mathematics",
         "ceval_college_chemistry",
@@ -401,10 +402,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "ceval:stem:bpb": {
+      "flat": false,
       "members": [
         "ceval_advanced_mathematics",
         "ceval_college_chemistry",
@@ -429,10 +430,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "cmmlu": {
+      "flat": false,
       "members": [
         "cmmlu_anatomy",
         "cmmlu_astronomy",
@@ -504,10 +505,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "cmmlu:all": {
+      "flat": false,
       "members": [
         "cmmlu",
         "cmmlu:stem",
@@ -524,10 +525,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": false
     },
     "cmmlu:bpb": {
+      "flat": false,
       "members": [
         "cmmlu_anatomy",
         "cmmlu_astronomy",
@@ -599,10 +600,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "cmmlu:china_specific": {
+      "flat": false,
       "members": [
         "cmmlu_ancient_chinese",
         "cmmlu_chinese_civil_service_exam",
@@ -622,10 +623,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "cmmlu:china_specific:bpb": {
+      "flat": false,
       "members": [
         "cmmlu_ancient_chinese",
         "cmmlu_chinese_civil_service_exam",
@@ -645,10 +646,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "cmmlu:humanities": {
+      "flat": false,
       "members": [
         "cmmlu_arts",
         "cmmlu_chinese_history",
@@ -666,10 +667,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "cmmlu:humanities:bpb": {
+      "flat": false,
       "members": [
         "cmmlu_arts",
         "cmmlu_chinese_history",
@@ -687,10 +688,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "cmmlu:other": {
+      "flat": false,
       "members": [
         "cmmlu_agronomy",
         "cmmlu_chinese_driving_rule",
@@ -710,10 +711,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "cmmlu:other:bpb": {
+      "flat": false,
       "members": [
         "cmmlu_agronomy",
         "cmmlu_chinese_driving_rule",
@@ -733,10 +734,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "cmmlu:social_science": {
+      "flat": false,
       "members": [
         "cmmlu_ancient_chinese",
         "cmmlu_business_ethics",
@@ -763,10 +764,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "cmmlu:social_science:bpb": {
+      "flat": false,
       "members": [
         "cmmlu_ancient_chinese",
         "cmmlu_business_ethics",
@@ -793,10 +794,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "cmmlu:stem": {
+      "flat": false,
       "members": [
         "cmmlu_anatomy",
         "cmmlu_astronomy",
@@ -818,10 +819,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "cmmlu:stem:bpb": {
+      "flat": false,
       "members": [
         "cmmlu_anatomy",
         "cmmlu_astronomy",
@@ -843,10 +844,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "decide": {
+      "flat": false,
       "members": [
         "base_easy:qa_bpb",
         "decide:fineweb_en",
@@ -861,46 +862,46 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": false
     },
     "decide:belebele_zho_hant": {
+      "flat": false,
       "members": [
         "belebele_zho_hant"
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "decide:fineweb_en": {
+      "flat": false,
       "members": [
         "fineweb_en"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "decide:fineweb_zh_hant": {
+      "flat": false,
       "members": [
         "fineweb_zh_hant"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "decide:gsm8k_bpb": {
+      "flat": false,
       "members": [
         "gsm8k_bpb"
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "fineweb": {
+      "flat": false,
       "members": [
         "fineweb_en",
         "fineweb_zh_hant",
@@ -908,10 +909,10 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "genqa": {
+      "flat": false,
       "members": [
         "drop_gen",
         "jeopardy_gen",
@@ -921,10 +922,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "heldout": {
+      "flat": false,
       "members": [
         "heldout:bbh",
         "heldout:mmlu_pro",
@@ -934,10 +935,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": false
     },
     "heldout:bbh": {
+      "flat": false,
       "members": [
         "bbh_boolean_expressions",
         "bbh_causal_judgement",
@@ -969,10 +970,10 @@
       ],
       "metric": null,
       "micro": true,
-      "pooled": false,
       "scored": true
     },
     "heldout:cap": {
+      "flat": false,
       "members": [
         "cap_chinese",
         "cap_english",
@@ -982,10 +983,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "heldout:deepmind_math": {
+      "flat": false,
       "members": [
         "deepmind_math_algebra__linear_1d",
         "deepmind_math_algebra__linear_1d_composed",
@@ -1046,19 +1047,19 @@
       ],
       "metric": null,
       "micro": true,
-      "pooled": false,
       "scored": true
     },
     "heldout:lbpp": {
+      "flat": false,
       "members": [
         "lbpp"
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "heldout:mmlu_pro": {
+      "flat": false,
       "members": [
         "mmlu_pro_math",
         "mmlu_pro_health",
@@ -1077,10 +1078,10 @@
       ],
       "metric": null,
       "micro": true,
-      "pooled": false,
       "scored": true
     },
     "minerva_math_gen": {
+      "flat": false,
       "members": [
         "minerva_math_algebra_gen",
         "minerva_math_counting_and_probability_gen",
@@ -1092,10 +1093,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "mmlu": {
+      "flat": false,
       "members": [
         "mmlu_abstract_algebra",
         "mmlu_anatomy",
@@ -1157,10 +1158,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "mmlu:bpb": {
+      "flat": false,
       "members": [
         "mmlu_abstract_algebra",
         "mmlu_anatomy",
@@ -1222,10 +1223,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "mt_mbpp": {
+      "flat": false,
       "members": [
         "mt_mbpp_bash",
         "mt_mbpp_c",
@@ -1247,10 +1248,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "paloma": {
+      "flat": true,
       "members": [
         "paloma:c4_en",
         "paloma:mc4",
@@ -1264,10 +1265,10 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": true,
       "scored": true
     },
     "paloma:c4_100_domains": {
+      "flat": false,
       "members": [
         "paloma_c4_100_domains__1_www.nytimes.com",
         "paloma_c4_100_domains__2_en.wikipedia.org",
@@ -1371,19 +1372,19 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "paloma:c4_en": {
+      "flat": false,
       "members": [
         "paloma_c4_en"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "paloma:dolma-v1_5": {
+      "flat": false,
       "members": [
         "paloma_dolma-v1_5__common-crawl",
         "paloma_dolma-v1_5__pes2o",
@@ -1393,10 +1394,10 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "paloma:dolma_100_programing_languages": {
+      "flat": false,
       "members": [
         "paloma_dolma_100_programing_languages__00_text",
         "paloma_dolma_100_programing_languages__01_markdown",
@@ -1501,10 +1502,10 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "paloma:dolma_100_subreddits": {
+      "flat": false,
       "members": [
         "paloma_dolma_100_subreddits__00_AskReddit",
         "paloma_dolma_100_subreddits__01_politics",
@@ -1609,46 +1610,46 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "paloma:falcon-refinedweb": {
+      "flat": false,
       "members": [
         "paloma_falcon-refinedweb"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "paloma:mc4": {
+      "flat": false,
       "members": [
         "paloma_mc4"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "paloma:ptb": {
+      "flat": false,
       "members": [
         "paloma_ptb"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "paloma:wikitext_103": {
+      "flat": false,
       "members": [
         "paloma_wikitext_103"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "report": {
+      "flat": false,
       "members": [
         "report:en",
         "report:en:mathematics",
@@ -1662,10 +1663,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": false
     },
     "report:en": {
+      "flat": false,
       "members": [
         "report:en:commonsense",
         "report:en:reading",
@@ -1673,10 +1674,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "report:en:commonsense": {
+      "flat": false,
       "members": [
         "csqa",
         "hellaswag",
@@ -1686,10 +1687,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "report:en:knowledge": {
+      "flat": false,
       "members": [
         "arc_easy",
         "arc_challenge",
@@ -1705,19 +1706,19 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "report:en:mathematics": {
+      "flat": false,
       "members": [
         "gsm8k"
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "report:en:reading": {
+      "flat": false,
       "members": [
         "coqa",
         "drop",
@@ -1727,10 +1728,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "report:zh": {
+      "flat": false,
       "members": [
         "report:zh:reading",
         "report:zh:knowledge",
@@ -1738,19 +1739,19 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "report:zh:drcd_bpb": {
+      "flat": false,
       "members": [
         "drcd_bpb"
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "report:zh:knowledge": {
+      "flat": false,
       "members": [
         "tmmluplus",
         "report:zh:knowledge:tc_edu",
@@ -1758,10 +1759,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "report:zh:knowledge:tc_edu": {
+      "flat": false,
       "members": [
         "tc_edu_jh_science",
         "tc_edu_jh_social",
@@ -1771,10 +1772,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "report:zh:knowledge:tw_mock_exams": {
+      "flat": false,
       "members": [
         "tw_mock_exams_social",
         "tw_mock_exams_science",
@@ -1787,19 +1788,19 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "report:zh:mathematics": {
+      "flat": false,
       "members": [
         "tc_edu_jh_math"
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "report:zh:reading": {
+      "flat": false,
       "members": [
         "belebele_zho_hant",
         "report:zh:reading:tc_edu",
@@ -1807,10 +1808,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "report:zh:reading:tc_edu": {
+      "flat": false,
       "members": [
         "tc_edu_hs_chinese",
         "tc_edu_jh_chinese",
@@ -1818,20 +1819,20 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "report:zh:reading:tw_mock_exams": {
+      "flat": false,
       "members": [
         "tw_mock_exams_chinese",
         "tw_mock_exams_english"
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tc_edu": {
+      "flat": false,
       "members": [
         "tc_edu_hs_chinese",
         "tc_edu_jh_chinese",
@@ -1845,10 +1846,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tc_edu:all": {
+      "flat": false,
       "members": [
         "tc_edu",
         "tc_edu:jh",
@@ -1859,10 +1860,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": false
     },
     "tc_edu:bpb": {
+      "flat": false,
       "members": [
         "tc_edu_hs_chinese",
         "tc_edu_jh_chinese",
@@ -1876,10 +1877,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tc_edu:cap": {
+      "flat": false,
       "members": [
         "tc_edu_jh_chinese",
         "tc_edu_jh_english",
@@ -1889,10 +1890,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tc_edu:cap:bpb": {
+      "flat": false,
       "members": [
         "tc_edu_jh_chinese",
         "tc_edu_jh_english",
@@ -1902,10 +1903,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tc_edu:jh": {
+      "flat": false,
       "members": [
         "tc_edu_jh_chinese",
         "tc_edu_jh_english",
@@ -1918,10 +1919,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tc_edu:jh:bpb": {
+      "flat": false,
       "members": [
         "tc_edu_jh_chinese",
         "tc_edu_jh_english",
@@ -1934,10 +1935,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tmmluplus": {
+      "flat": false,
       "members": [
         "tmmluplus:stem",
         "tmmluplus:social_sciences",
@@ -1946,10 +1947,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tmmluplus:all": {
+      "flat": false,
       "members": [
         "tmmluplus",
         "tmmluplus:bpb",
@@ -1958,10 +1959,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": false
     },
     "tmmluplus:bpb": {
+      "flat": false,
       "members": [
         "tmmluplus:stem:bpb",
         "tmmluplus:social_sciences:bpb",
@@ -1970,10 +1971,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tmmluplus:humanities": {
+      "flat": false,
       "members": [
         "tmmluplus_administrative_law",
         "tmmluplus_anti_money_laundering",
@@ -1985,10 +1986,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tmmluplus:humanities:bpb": {
+      "flat": false,
       "members": [
         "tmmluplus_administrative_law",
         "tmmluplus_anti_money_laundering",
@@ -2000,10 +2001,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tmmluplus:other": {
+      "flat": false,
       "members": [
         "tmmluplus_accounting",
         "tmmluplus_agriculture",
@@ -2035,10 +2036,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tmmluplus:other:bpb": {
+      "flat": false,
       "members": [
         "tmmluplus_accounting",
         "tmmluplus_agriculture",
@@ -2070,10 +2071,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tmmluplus:social_sciences": {
+      "flat": false,
       "members": [
         "tmmluplus_chinese_language_and_literature",
         "tmmluplus_clinical_psychology",
@@ -2096,10 +2097,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tmmluplus:social_sciences:bpb": {
+      "flat": false,
       "members": [
         "tmmluplus_chinese_language_and_literature",
         "tmmluplus_clinical_psychology",
@@ -2122,10 +2123,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tmmluplus:stem": {
+      "flat": false,
       "members": [
         "tmmluplus_advance_chemistry",
         "tmmluplus_basic_medical_science",
@@ -2144,10 +2145,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tmmluplus:stem:bpb": {
+      "flat": false,
       "members": [
         "tmmluplus_advance_chemistry",
         "tmmluplus_basic_medical_science",
@@ -2166,10 +2167,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tmmluplus:taiwan": {
+      "flat": false,
       "members": [
         "tmmluplus_geography_of_taiwan",
         "tmmluplus_ttqav2",
@@ -2177,10 +2178,10 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tmmluplus:taiwan:bpb": {
+      "flat": false,
       "members": [
         "tmmluplus_geography_of_taiwan",
         "tmmluplus_ttqav2",
@@ -2188,10 +2189,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_mock_exams": {
+      "flat": false,
       "members": [
         "tw_mock_exams_english",
         "tw_mock_exams_social",
@@ -2206,20 +2207,20 @@
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_mock_exams:all": {
+      "flat": false,
       "members": [
         "tw_mock_exams",
         "tw_mock_exams:bpb"
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": false
     },
     "tw_mock_exams:bpb": {
+      "flat": false,
       "members": [
         "tw_mock_exams_english",
         "tw_mock_exams_social",
@@ -2234,10 +2235,10 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text": {
+      "flat": false,
       "members": [
         "tw_text:judicial",
         "tw_text:ly",
@@ -2253,28 +2254,28 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text:cna": {
+      "flat": false,
       "members": [
         "tw_text_cna"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text:cnyes": {
+      "flat": false,
       "members": [
         "tw_text_cnyes"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text:gov_press": {
+      "flat": false,
       "members": [
         "tw_text_gov_press__文化部",
         "tw_text_gov_press__行政院",
@@ -2283,48 +2284,48 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text:judicial": {
+      "flat": false,
       "members": [
         "tw_text_judicial__地方",
         "tw_text_judicial__高等"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text:ltn": {
+      "flat": false,
       "members": [
         "tw_text_ltn"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text:ly": {
+      "flat": false,
       "members": [
         "tw_text_ly__院會紀錄",
         "tw_text_ly__委員會紀錄"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text:pts": {
+      "flat": false,
       "members": [
         "tw_text_pts"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text:ptt": {
+      "flat": false,
       "members": [
         "tw_text_ptt__Stock",
         "tw_text_ptt__movie",
@@ -2337,38 +2338,38 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text:theses": {
+      "flat": false,
       "members": [
         "tw_text_theses__NYCU",
         "tw_text_theses__NTNU"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text:twreporter": {
+      "flat": false,
       "members": [
         "tw_text_twreporter"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text:zhwiki": {
+      "flat": false,
       "members": [
         "tw_text_zhwiki"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text_v1": {
+      "flat": false,
       "members": [
         "tw_text_v1:judicial",
         "tw_text_v1:ly",
@@ -2384,10 +2385,10 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text_v1:cna": {
+      "flat": false,
       "members": [
         "tw_text_v1_cna__地方",
         "tw_text_v1_cna__other",
@@ -2401,10 +2402,10 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text_v1:cnyes": {
+      "flat": false,
       "members": [
         "tw_text_v1_cnyes__announcement",
         "tw_text_v1_cnyes__other",
@@ -2414,10 +2415,10 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text_v1:gov_press": {
+      "flat": false,
       "members": [
         "tw_text_v1_gov_press__文化部",
         "tw_text_v1_gov_press__行政院",
@@ -2426,10 +2427,10 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text_v1:judicial": {
+      "flat": false,
       "members": [
         "tw_text_v1_judicial__地方民事",
         "tw_text_v1_judicial__最高民事",
@@ -2443,10 +2444,10 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text_v1:ltn": {
+      "flat": false,
       "members": [
         "tw_text_v1_ltn__other",
         "tw_text_v1_ltn__生活",
@@ -2458,10 +2459,10 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text_v1:ly": {
+      "flat": false,
       "members": [
         "tw_text_v1_ly__質詢",
         "tw_text_v1_ly__院會紀錄",
@@ -2469,10 +2470,10 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text_v1:pts": {
+      "flat": false,
       "members": [
         "tw_text_v1_pts__生活",
         "tw_text_v1_pts__全球",
@@ -2485,10 +2486,10 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text_v1:ptt": {
+      "flat": false,
       "members": [
         "tw_text_v1_ptt__WomenTalk",
         "tw_text_v1_ptt__MobileComm",
@@ -2501,10 +2502,10 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text_v1:theses": {
+      "flat": false,
       "members": [
         "tw_text_v1_theses__理學",
         "tw_text_v1_theses__醫護",
@@ -2517,58 +2518,58 @@
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text_v1:twreporter": {
+      "flat": false,
       "members": [
         "tw_text_v1_twreporter"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "tw_text_v1:zhwiki": {
+      "flat": false,
       "members": [
         "tw_text_v1_zhwiki"
       ],
       "metric": "bits_per_byte",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "zh_cn": {
+      "flat": false,
       "members": [
         "ceval",
         "cmmlu"
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "zh_cn:bpb": {
+      "flat": false,
       "members": [
         "ceval:bpb",
         "cmmlu:bpb"
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "zh_tw": {
+      "flat": false,
       "members": [
         "tmmluplus",
         "tw_mock_exams"
       ],
       "metric": null,
       "micro": false,
-      "pooled": false,
       "scored": true
     },
     "zh_tw:bpb": {
+      "flat": false,
       "members": [
         "tmmluplus:bpb",
         "drcd_bpb",
@@ -2576,7 +2577,6 @@
       ],
       "metric": "bpb",
       "micro": false,
-      "pooled": false,
       "scored": true
     }
   },

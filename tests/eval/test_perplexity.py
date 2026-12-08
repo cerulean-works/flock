@@ -14,7 +14,7 @@ from transformers import PreTrainedTokenizerBase
 from flock.eval import run
 from flock.eval.model import ScoringModel
 from flock.eval.requests import Scores
-from flock.eval.results import Results, perplexity_prediction_rows, read_results
+from flock.eval.results import Results, perplexity_prediction_rows
 from flock.eval.run import EvalConfig, evaluate, score_suites, score_task
 from flock.eval.tasks import SUITES, TASKS, Dataset, PerplexityTask, Suite, TextDoc
 from flock.eval.tasks.paloma import PALOMA
@@ -283,90 +283,50 @@ def test_evaluate_scores_perplexity_tasks_and_their_source(
     assert toys["score"] is None
 
 
-def test_a_pooled_suite_scores_all_bits_over_all_bytes(
+def test_a_flat_suite_scores_the_mean_of_every_task_under_it(
     monkeypatch: pytest.MonkeyPatch, scorer: ScoringModel, tmp_path: Path
 ) -> None:
-    # Two sources of unequal size, as Paloma's are: `news` holds two of the three docs.
+    # Two sources of unequal size, as Paloma's are: one holds two domains, the other one.
+    whole = dataclasses.replace(TEXT_TASK, name="toy_text_whole")
     sources = (
-        Suite("toy_text:news", (NEWS,), metric="bits_per_byte"),
-        Suite("toy_text:exam", (EXAM,), metric="bits_per_byte"),
+        Suite("toy_text:domains", (NEWS, EXAM), metric="bits_per_byte"),
+        Suite("toy_text:whole", (whole,), metric="bits_per_byte"),
     )
-    pooled = Suite("toy_text:all", sources, metric="bits_per_byte", pooled=True)
-    monkeypatch.setitem(run.SUITES, pooled.name, pooled)
+    flat = Suite("toy_text:all", sources, metric="bits_per_byte", flat=True)
+    monkeypatch.setitem(run.SUITES, flat.name, flat)
     monkeypatch.setattr(ScoringModel, "from_pretrained", lambda *args, **kwargs: scorer)
-    evaluate(EvalConfig(model="tiny@0", suites=(pooled.name,), out=tmp_path))
+    results = evaluate(EvalConfig(model="tiny@0", suites=(flat.name,), out=tmp_path))
 
-    # The oracle sums the per-doc rows: every doc's bits over every doc's UTF-8 bytes.
-    data = json.loads((tmp_path / "results.json").read_text())
-    rows = []
-    for task in (NEWS, EXAM):
-        lines = (tmp_path / "predictions" / f"{task.name}.jsonl").read_text().splitlines()
-        rows.extend(json.loads(line) for line in lines)
-    assert sum(row["num_bytes"] for row in rows) == sum(len(r["text"].encode()) for r in TEXT_ROWS)
-    bits = -sum(row["logprob"] for row in rows) / math.log(2)
-    news, exam, score = (suite["score"] for suite in data["suites"])
-    assert score == pytest.approx(bits / sum(row["num_bytes"] for row in rows))
-    # The sources keep their own scores, and the pooled one is not their mean.
-    assert score != pytest.approx((news + exam) / 2)
-    by_task = {task["task"]: task["num_bytes"] for task in data["tasks"]}
-    assert by_task == {
-        NEWS.name: len((TEXT_ROWS[0]["text"] + TEXT_ROWS[2]["text"]).encode()),
-        EXAM.name: len(TEXT_ROWS[1]["text"].encode()),
-    }
+    # Each of the three tasks counts once, so the source of two counts twice the source of one.
+    by_task = {task.task: task.metrics["bits_per_byte"] for task in results.tasks}
+    domains = (by_task[NEWS.name] + by_task[EXAM.name]) / 2
+    one = by_task[whole.name]
+    assert [suite.score for suite in results.suites] == [
+        pytest.approx(domains),
+        pytest.approx(one),
+        pytest.approx((2 * domains + one) / 3),
+    ]
+    assert domains != pytest.approx(one)  # so the flat mean is not the mean of the two sources
 
-    # `pooled` is in the suite hash only where it is set, and no member's hash moves with it.
-    written = read_results(str(tmp_path))
+    # `flat` is in the suite hash only where it is set, and no member's hash moves with it.
     mean = Suite("toy_text:all", sources, metric="bits_per_byte")
-    plain = score_suites(mean.suites, written.tasks)
-    assert [suite.suite_hash for suite in plain[:2]] == [s.suite_hash for s in written.suites[:2]]
-    assert plain[2].suite_hash != written.suites[2].suite_hash
-    assert plain[2].score == pytest.approx((news + exam) / 2)
-
-    # A file older than schema 13 holds no bytes: its pooled suite can't be scored from it.
-    old = [dataclasses.replace(task, num_bytes=None) for task in written.tasks]
-    with pytest.raises(KeyError, match="toy_text:all: toy_text__news has no num_bytes"):
-        score_suites(pooled.suites, old)
-    with pytest.raises(ValueError, match="weighs its tasks by num_bytes"):
-        pooled.score({task.task: task.metrics for task in written.tasks})
-    # No bytes, no score, and no error that would stop a training loop.
-    empty = dict.fromkeys(by_task, 0)
-    metrics = {task.task: task.metrics for task in written.tasks}
-    assert math.isnan(pooled.score(metrics, num_bytes=empty))
-
-    # Schema 13 always writes a perplexity task's bytes, so a file without them is refused.
-    del data["tasks"][0]["num_bytes"]
-    (tmp_path / "results.json").write_text(json.dumps(data))
-    with pytest.raises(ValueError, match="toy_text__news: num_bytes is None, not int"):
-        read_results(str(tmp_path))
+    plain = score_suites(mean.suites, results.tasks)
+    assert [suite.suite_hash for suite in plain[:2]] == [s.suite_hash for s in results.suites[:2]]
+    assert plain[2].suite_hash != results.suites[2].suite_hash
+    assert plain[2].score == pytest.approx((domains + one) / 2)
 
 
 @pytest.mark.parametrize(
     ("kwargs", "match"),
     [
-        pytest.param({"members": (NEWS, EXAM)}, "reads bits_per_byte", id="no metric"),
-        pytest.param(
-            {"members": (NEWS, EXAM), "metric": "perplexity"},
-            "reads bits_per_byte",
-            id="another metric",
-        ),
-        pytest.param(
-            {"members": (NEWS, EXAM), "metric": "bits_per_byte", "micro": True},
-            "never micro",
-            id="micro",
-        ),
-        # Only a perplexity task reports bits per byte, so no other task gets under one.
-        pytest.param(
-            {"members": (GOLD_ONLY,), "metric": "bits_per_byte"},
-            "gold doesn't report bits_per_byte",
-            id="not a perplexity task",
-        ),
+        pytest.param({}, "sets a metric", id="no metric"),
+        pytest.param({"metric": "bits_per_byte", "micro": True}, "never micro", id="micro"),
+        pytest.param({"scored": False}, "sets a metric", id="unscored"),
     ],
 )
-def test_a_pooled_suite_reads_bits_per_byte_and_is_never_micro(
-    kwargs: dict[str, Any], match: str
-) -> None:
+def test_a_flat_suite_sets_a_metric_and_is_never_micro(kwargs: dict[str, Any], match: str) -> None:
     with pytest.raises(ValueError, match=match):
-        Suite("pooled", pooled=True, **kwargs)
+        Suite("flat", (NEWS, EXAM), flat=True, **kwargs)
 
 
 def test_paloma_is_registered_as_sources_of_domain_tasks() -> None:
@@ -384,8 +344,8 @@ def test_paloma_is_registered_as_sources_of_domain_tasks() -> None:
     ]
     assert [suite.name for suite in PALOMA.members] == [f"paloma:{source}" for source in sources]
     assert [suite.metric for suite in PALOMA.suites] == ["bits_per_byte"] * 10
-    # The sources are means of their domains; only `paloma` itself pools bytes.
-    assert [suite.pooled for suite in PALOMA.suites] == [False] * 9 + [True]
+    # The sources are means of their domains; `paloma` itself is the mean of all 309.
+    assert [suite.flat for suite in PALOMA.suites] == [False] * 9 + [True]
     assert len(PALOMA.tasks) == 309
     wikitext = TASKS["paloma_wikitext_103"]
     assert isinstance(wikitext, PerplexityTask)
