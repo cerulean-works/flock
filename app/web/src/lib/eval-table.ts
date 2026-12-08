@@ -174,7 +174,8 @@ export function evalTable(
 	 * none, the score reads as accuracy when it lies within what the means of the members'
 	 * accuracies allow, since a task's primary accuracy isn't logged. With none still, a suite
 	 * of suites that share one lower-is-better scale is on it, as a pooled suite is, whose score
-	 * is no mean of its members. A suite that holds itself has no scale. Kept per run, as nested suites are read again from each parent.
+	 * is no mean of its members. A suite that holds itself has no scale. Kept per run, as nested
+	 * suites are read again from each parent.
 	 */
 	const scales = new Map<EvalTableRun, Map<string, Scale | null>>();
 	const scaleOf = (run: EvalTableRun, suite: string): Scale | null => {
