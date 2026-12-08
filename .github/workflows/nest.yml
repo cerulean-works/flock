@@ -69,8 +69,11 @@ jobs:
         if: startsWith(inputs.model, 'flock:')
         run: |
           for input in model project name notes; do
-            value=$(jq -r --arg input "$input" '.inputs[$input] // empty' "$GITHUB_EVENT_PATH")
-            if [ -n "$value" ]; then echo "::add-mask::$value"; fi
+            # A mask covers one line, so each line of an input is masked by itself.
+            jq -r --arg input "$input" '.inputs[$input] // empty' "$GITHUB_EVENT_PATH" |
+              while IFS= read -r line; do
+                if [ -n "$line" ]; then echo "::add-mask::$line"; fi
+              done
           done
 
       - name: Say hello from one GPU

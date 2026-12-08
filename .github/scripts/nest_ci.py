@@ -38,7 +38,7 @@ BY_SIZE = ("decide", "report_no_generation")
 
 
 class NotAtParity(Exception):
-    """A checkpoint's model class is not in `AT_PARITY`, or its attention is not the bank's. Its message names only the class or the attention, so the public log prints it."""
+    """A checkpoint cannot be scored as the bank's rows are: its model class is not in `AT_PARITY`, its attention is not the bank's, or its config names no tokenizer repo. Its message names only the class or the attention, so the public log prints it."""
 
 
 class NotLogged(Exception):
@@ -181,11 +181,14 @@ def evaluate(
                 raise NotAtParity(f"{saved['architecture']} has no parity on record")
             # The bank's rows are scored through the pinned SDPA kernel, which only a model
             # built with SDPA attention takes.
-            attention = json.loads(Path(folder, "config.json").read_text()).get(
-                "attn_implementation", "sdpa"
-            )
+            config = json.loads(Path(folder, "config.json").read_text())
+            attention = config.get("attn_implementation", "sdpa")
             if attention != "sdpa":
                 raise NotAtParity(f"its attention is {attention}, and the bank's rows use sdpa")
+            # Its tokenizer is downloaded by repo id for the offline shards.
+            tokenizer = config.get("hf_repo")
+            if not isinstance(tokenizer, str) or Path(tokenizer).exists():
+                raise NotAtParity("its config names no Hugging Face repo for its tokenizer")
             if suite == "auto":
                 # The parameters are the weight files' bytes over the saved dtype's width;
                 # their headers add a few kilobytes.
