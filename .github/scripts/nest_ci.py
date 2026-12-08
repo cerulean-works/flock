@@ -184,7 +184,9 @@ def evaluate(
                 # their headers add a few kilobytes.
                 weights = [
                     file.size
-                    for file in models.cache.select(version.files, "*.safetensors", None, False)
+                    for file in models.cache.select(
+                        version.files or (), "*.safetensors", None, False
+                    )
                 ]
                 width = 2 if saved.get("dtype") in ("bfloat16", "float16") else 4
                 suite = BY_SIZE[sum(weights) / width >= LARGE]
