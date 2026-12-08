@@ -1,0 +1,64 @@
+# Runs a call on Nest (Main) as a service principal. It holds no Nest secret: the job's only
+# Nest credential is the OIDC token GitHub issues for each run (id-token: write). Nest trusts
+# this file on main only, and never a pull request's run.
+name: nest
+
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: "hello proves the sign-in on one GPU; eval scores the model on the suite"
+        type: choice
+        options: [hello, eval]
+        default: hello
+      model:
+        description: "eval: a Hugging Face repo and revision"
+        default: "allenai/OLMo-2-0425-1B@a1847dff35000b4271fa70afc5db10fd29fedbdf"
+      suite:
+        description: "eval: a suite's name"
+        default: base_easy
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  nest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      NEST_AUTH_URL: "https://main.nest.cerulean.works"
+      NEST_CONTROLLER_ADDRESS: "grpc.main.nest.cerulean.works:443"
+      NEST_CONTROLLER_TLS: "true"
+      NEST_SERVICE_PRINCIPAL_ID: "fbe35236-b725-4513-aae9-f6ecb11356a5"
+      NEST_WORKLOAD_AUDIENCE: "https://main.nest.cerulean.works/workload"
+      NEST_PROJECT_ID: "481bd53a-6fc8-4df5-9c25-bae7fb1f25c9"
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+        with:
+          version: "0.12.17"
+
+      - name: Say hello from one GPU
+        if: inputs.step == 'hello'
+        run: uv run --script .github/scripts/nest_ci.py hello
+
+      - name: Score the model
+        if: inputs.step == 'eval'
+        env:
+          FLOCK_TOKEN: ${{ secrets.FLOCK_EVAL_TOKEN }}
+          MODEL: ${{ inputs.model }}
+          SUITE: ${{ inputs.suite }}
+        run: >
+          uv run --script .github/scripts/nest_ci.py eval
+          --model "$MODEL" --suite "$SUITE"
+          --destination "eval-ci/nest/$GITHUB_RUN_ID" --out results.json
+
+      - name: Keep the results
+        if: inputs.step == 'eval'
+        uses: actions/upload-artifact@v7
+        with:
+          name: results
+          path: results.json
