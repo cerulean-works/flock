@@ -40,11 +40,13 @@ def evaluate(model: str, suite: str, commit: str, token: str, destination: str) 
         suite (`str`): A suite's name.
         commit (`str`): The flock commit the source was sent from, recorded in the results.
         token (`str`): A Flock token that reads `cerulean-labs`'s eval copies and writes `destination`.
-        destination (`str`): The folder in `flock-datasets` the results are written to. It must already be private.
+        destination (`str`): Where in `flock-datasets` the results are written, as `<folder>/<name>`: `<name>.json` beside the folder's `README.md`. The folder must already be private.
 
     Raises:
         `subprocess.CalledProcessError`: if the run fails.
+        `Exception`: whatever the fifth attempt to stage a pin raised.
     """
+    import signal
     import subprocess
     import sys
     import tempfile
@@ -55,19 +57,26 @@ def evaluate(model: str, suite: str, commit: str, token: str, destination: str) 
 
     from flock.eval import hub
     from flock.eval.tasks import SUITES
-    from flock.eval.tasks.suite import by_name, pins
+    from flock.eval.tasks.suite import pins
     from flock.hub import s3
     from flock.hub.datasets._convert import Target
 
-    # The folder holds private eval copies and the weights, and is removed when the call ends.
+    # A Slurm cancel or time limit sends SIGTERM, which skips the cleanup below unless it
+    # becomes an exit.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    # The folder holds private eval copies, the weights and the S3 keys `hub.pull` fetches,
+    # and is removed when the call ends.
     with tempfile.TemporaryDirectory(prefix="nest-ci-") as scratch:
+        # Every later temporary file of this process lands inside it too.
+        tempfile.tempdir = scratch
         staged = Path(scratch, "evalhub")
-        for repo, revision in sorted(pins(by_name(SUITES[suite].tasks).values())):
+        for repo, revision in sorted(pins(SUITES[suite].tasks)):
             for attempt in range(5):
                 try:
                     hub.pull(staged, ORG, repo, revision)
                     break
-                except OSError, s3.S3Error:
+                # Any failure is retried: a storage read can fail under many names.
+                except Exception:
                     if attempt == 4:
                         raise
                     time.sleep(10 * 2**attempt)
@@ -79,10 +88,14 @@ def evaluate(model: str, suite: str, commit: str, token: str, destination: str) 
             "FLOCK_EVAL_HUB": str(staged),
             "HF_HOME": str(Path(scratch, "hf")),
             "HF_DATASETS_OFFLINE": "1",
+            "TMPDIR": scratch,
         }
         out = Path(scratch, "out")
         command = [
-            sys.executable, "-c", "from flock.cli.main import main; main()",
+            # The environment holds flock's dependencies, not its `flock` command, so the
+            # command starts from the sent source in the working directory, under its name.
+            sys.executable, "-c",
+            "import sys; sys.argv[0] = 'flock'; from flock.cli.main import main; main()",
             "eval", "run", "--model", model, "--suite", suite,
             "--dtype", "bfloat16", "--batch-tokens", "16384", "--out", str(out),
         ]  # fmt: skip
@@ -90,15 +103,16 @@ def evaluate(model: str, suite: str, commit: str, token: str, destination: str) 
 
         readme = Path(scratch, "README.md")
         readme.write_text(
-            f"# Eval from CI on Nest\n\n`results.json` is `flock eval run` of `{model}` on"
-            f" `{suite}` (BF16, batch tokens 16384) at flock `{commit}`, run by the `nest`"
-            " workflow of cerulean-works/flock on Nest. Tasks came from this org's eval"
-            " copies, weights from Hugging Face. Compare it with a banked file using"
+            "# Evals from CI on Nest\n\nEach `<run id>.json` is the `results.json` of one"
+            " `flock eval run` (BF16, batch tokens 16384) started by the `nest` workflow of"
+            " cerulean-works/flock and run on Nest; the id is the workflow run's. The file"
+            " records its model, suite and flock commit. Tasks came from this org's eval"
+            " copies, weights from Hugging Face. Compare a file with a banked one using"
             " `flock eval compare`.\n"
         )
         target = Target.s3(s3.credentials(ORG))
-        target.put(readme, f"{destination}/README.md")
-        target.put(out / "results.json", f"{destination}/results.json")
+        target.put(readme, f"{destination.rpartition('/')[0]}/README.md")
+        target.put(out / "results.json", f"{destination}.json")
         return (out / "results.json").read_text()
 
 
@@ -116,21 +130,29 @@ def main() -> None:
     # Detached, so no connection is held while the job runs: `result` polls in short requests.
     if args.step == "hello":
         job = hello.submit()
-        print(f"execution {job.id}")
-        print(f"gpu: {job.result(timeout=900)}")
-        print(f"ran as service principal {os.environ['NEST_SERVICE_PRINCIPAL_ID']}")
-        return
-
-    job = evaluate.submit(
-        args.model,
-        args.suite,
-        os.environ["GITHUB_SHA"],
-        os.environ["FLOCK_TOKEN"],
-        args.destination,
-    )
+    else:
+        token = os.environ.get("FLOCK_TOKEN")
+        if not token:
+            raise SystemExit("FLOCK_TOKEN is empty: set the repository secret FLOCK_EVAL_TOKEN")
+        job = evaluate.submit(
+            args.model, args.suite, os.environ["GITHUB_SHA"], token, args.destination
+        )
     print(f"execution {job.id}")
-    args.out.write_text(job.result(timeout=2 * 3600))
-    print(f"{job.status().state}: wrote {args.out} and {ORG}:{args.destination}/results.json")
+    try:
+        result = job.result(timeout=900 if args.step == "hello" else 2 * 3600)
+    # This log is public: a failure prints its kind, never Nest's message or the worker's
+    # traceback, which name hosts, users and jobs. A project member reads those from Nest.
+    except BaseException as error:  # noqa: BLE001
+        # A job nobody waits for would hold its GPU and could still write its results.
+        job.cancel()
+        raise SystemExit(f"execution {job.id}: {type(error).__name__}") from None
+
+    if args.step == "hello":
+        print(f"gpu: {result}")
+        print(f"ran as service principal {os.environ['NEST_SERVICE_PRINCIPAL_ID']}")
+    else:
+        args.out.write_text(result)
+        print(f"wrote {args.out} and {ORG}:{args.destination}.json")
 
 
 if __name__ == "__main__":
