@@ -34,9 +34,9 @@ The registry links an eval run to the version it scored. A linked run counts whe
 
 `<digest, 16 hex>-<suite>-<hash of the bank's current suite hashes, 8 hex>`. The step sends a call under `flock-watch-<key>-<try>`, and Nest returns the existing call for a key it has seen. A cycle that finds a call still running under the key leaves it; one that finds it failed sends the next try, three in all, and then raises an error on the run and stops trying. A call whose state Nest does not know is left alone too: it may still run, and a second eval of the same bytes would log a second row. A second cycle over an unchanged organization therefore submits nothing.
 
-### 065.D4. A cycle starts at most two evals of four GPUs and two hours each
+### 065.D4. A cycle starts at most two evals of four GPUs each
 
-At most 16 H200-hours a cycle, none when nothing is missing, and the Project's GPU limit refuses anything past it. The step starts the evals and ends: it neither waits for them nor cancels them, so a cycle takes seconds, a cycle that fails halfway stops no eval an earlier one started, and a cancel never uses up a try. Each call has its own two-hour limit on Nest. The schedule is hourly with one `concurrency` group, so cycles never overlap.
+A 1B checkpoint takes about one H200-hour; each call has the workflow's four-hour limit, so a 7B checkpoint ends too and a cycle commits at most 32. None when nothing is missing, and the Project's GPU limit refuses anything past it. The step starts the evals and ends: it neither waits for them nor cancels them, so a cycle takes seconds, a cycle that fails halfway stops no eval an earlier one started, and a cancel never uses up a try. Each call has its own time limit on Nest. The schedule is hourly with one `concurrency` group, so cycles never overlap.
 
 ### 065.D5. The row goes beside the training run, and only into a private project
 
@@ -48,7 +48,7 @@ The repository is public and so are its workflow logs. The step prints a run's i
 
 ### 065.D7. A push to `main` that touches the eval code is checked against the bank
 
-On a push that changes `flock/eval/**` or `uv.lock`, the workflow scores OLMo 2 1B on `base_easy` on eight GPUs and the worker runs `compare` against the bank's newest row of that model. The reference is the bank's newest finished run of the model at the same dtype, batch tokens and BOS flag. A task or suite scored differently on purpose (another hash) is listed on the progress run and fails nothing, as 021 has it; a score that moves under an unchanged hash fails the run with `Regressed`, whose message lists task names only. Why two files could not be compared goes to the worker's log, since the reason names paths on the node. About 1.5 H200-hours a push.
+On a push that changes `flock/eval/**` or `uv.lock`, the workflow scores OLMo 2 1B on `base_easy` on eight GPUs and the worker runs `compare` against the bank's newest row of that model. The reference is the bank's newest finished run of the model at the same dtype, batch tokens and BOS flag that holds the suite: the bank keeps the model's rows on other suites too, which share only some tasks. Stage files and other pages under `flock/eval/docs` start no check. A task or suite scored differently on purpose (another hash) is listed on the progress run and fails nothing, as 021 has it; a score that moves under an unchanged hash fails the run with `Regressed`, whose message lists task names only. Why two files could not be compared goes to the worker's log, since the reason names paths on the node. About 1.5 H200-hours a push.
 
 ---
 
@@ -71,5 +71,7 @@ On a push that changes `flock/eval/**` or `uv.lock`, the workflow scores OLMo 2 
 - A run in a public project gets no row. Its checkpoint can be scored by dispatch into a private project.
 - The watcher does not delete or supersede an older eval run under old hashes; the board shows a model's newest comparable run (the app's rule).
 - With no `suite:` tag, a linked eval run that holds either `decide` or `report_no_generation` counts, whichever the checkpoint's size calls for: the registry's listing of a run's versions carries no file sizes. A checkpoint scored by hand on the other suite is therefore not scored again.
+- An eval's key changes whenever any bank hash does. A bank row logged while a checkpoint's eval is still running makes the next cycle start a second eval of the same bytes, and the board then holds two runs of one model, the older nested under the newer.
+- A checkpoint whose tokenizer repo is a local folder fails after its download, three times.
 - Three failed tries end a checkpoint's evals until the bank's hashes change or the failed calls are looked at; the error names the key.
 - Nest's service principal admits a fixed number of sessions at a time. A cycle that starts while another run of the workflow holds them is refused at sign-in and fails; the next cycle tries again.

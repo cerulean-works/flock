@@ -3,6 +3,7 @@
 # Imports nothing heavy: it runs where only the Flock API can be reached, such as a CI runner.
 
 import hashlib
+import re
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -19,6 +20,8 @@ STEP = "eval:step-"
 # it once it knows the checkpoint's size.
 SUITE = "suite:"
 AUTO = "auto"
+# What a suite's name may hold.
+NAME = re.compile(r"[A-Za-z0-9_.:-]+")
 # The suites `auto` chooses between, so a row holding either answers it.
 BY_SIZE = ("decide", "report_no_generation")
 # The bank's settings: an eval run under any other is not the row a leaderboard ranks.
@@ -120,6 +123,13 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
                 skipped.append((run, "more than one suite tag"))
                 continue
             suite = named[0] if named else AUTO
+            # The name goes into the eval's key and its results path as written.
+            if not NAME.fullmatch(suite):
+                skipped.append((run, "its suite tag is not a suite's name"))
+                continue
+            if suite == "report":
+                skipped.append((run, "report needs generation: tag suite:report_no_generation"))
+                continue
             wanted = BY_SIZE if suite == AUTO else (suite,)
 
             path = f"projects/{org}/{quote(name, safe='')}/runs/{run_id}/models"
@@ -139,11 +149,14 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
                 scored = False
                 for eval_run in version["evals"]:
                     entity, eval_project, eval_id = eval_run.split("/")
-                    config = _answer(
-                        api,
-                        "GET",
-                        f"projects/{entity}/{quote(eval_project, safe='')}/runs/{eval_id}",
-                    )["config"]
+                    # A linked run this token cannot read, or one deleted since, counts for
+                    # nothing and stops nothing.
+                    held = api.request(
+                        "GET", f"projects/{entity}/{quote(eval_project, safe='')}/runs/{eval_id}"
+                    )
+                    if held.status_code != 200:
+                        continue
+                    config = held.json()["config"]
                     hashes = config.get("suite_hashes") or {}
                     scored = scored or (
                         config.get("model_digest") == version["digest"]

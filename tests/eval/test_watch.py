@@ -52,6 +52,8 @@ class FakeFlock:
             return httpx.Response(200, json=found)
         if rest[1:] == ["models"]:
             return httpx.Response(200, json={"made": self.made.get(rest[0], []), "scored": []})
+        if f"{project}/{rest[0]}" not in self.configs:
+            return httpx.Response(404, json={"error": "no such run"})
         return httpx.Response(200, json={"config": self.configs[f"{project}/{rest[0]}"]})
 
 
@@ -181,14 +183,24 @@ def test_a_tagged_run_left_out_says_why(flock: FakeFlock) -> None:
     flock.runs["open"] = {"run-2": ["board:report"]}
     flock.runs["pretrain"]["run-3"] = ["board:report"]
     flock.runs["pretrain"]["run-1"].append("eval:step-7")
+    flock.runs["pretrain"]["run-4"] = ["board:report", "suite:../decide"]
+    flock.runs["pretrain"]["run-5"] = ["board:report", "suite:report"]
     assert watch() == (
         [],
         [
             ("acme/pretrain/run-1", "no checkpoint it asks for is saved to Flock"),
             ("acme/pretrain/run-3", "no checkpoint it asks for is saved to Flock"),
+            ("acme/pretrain/run-4", "its suite tag is not a suite's name"),
+            ("acme/pretrain/run-5", "report needs generation: tag suite:report_no_generation"),
             ("acme/open/run-2", "its project is public, not private"),
         ],
     )
+
+
+def test_a_linked_eval_run_that_cannot_be_read_counts_for_nothing(flock: FakeFlock) -> None:
+    flock.made["run-1"][1]["evals"] = ["acme/pretrain/deleted"]
+    found, skipped = watch()
+    assert [checkpoint.step for checkpoint in found] == [200] and skipped == []
 
 
 def test_a_refused_query_raises_with_flocks_reason(monkeypatch: pytest.MonkeyPatch) -> None:

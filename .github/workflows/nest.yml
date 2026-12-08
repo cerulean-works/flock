@@ -13,7 +13,7 @@ on:
   # compares it with the bank's row: about 1.5 H200-hours a push.
   push:
     branches: [main]
-    paths: ["flock/eval/**", "uv.lock"]
+    paths: ["flock/eval/**", "!flock/eval/docs/**", "uv.lock"]
   workflow_dispatch:
     inputs:
       step:
@@ -59,7 +59,7 @@ permissions:
 # One cycle of the watcher at a time: the next waits, and finds the evals of this one by their
 # keys. Every other run has a group of its own.
 concurrency:
-  group: ${{ github.event_name == 'schedule' && 'nest-watch' || github.run_id }}
+  group: ${{ (github.event_name == 'schedule' || inputs.step == 'watch') && 'nest-watch' || github.run_id }}
   cancel-in-progress: false
 
 jobs:

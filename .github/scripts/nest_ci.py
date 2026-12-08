@@ -39,13 +39,12 @@ AT_PARITY = ("flock.training.core.models.olmo2:Olmo2",)
 LARGE = 1_000_000_000
 BY_SIZE = ("decide", "report_no_generation")
 # The watcher: the project whose eval runs say which suite hashes are current, and what one cycle
-# may start. A checkpoint's eval gets 4 GPUs for at most 2 hours and at most 2 start a cycle, so
-# a cycle spends at most 16 H200-hours. An eval that fails is sent again in a later cycle, 3
-# times in all.
+# may start. A checkpoint's eval gets 4 GPUs for the call's time limit and at most 2 start a
+# cycle, so a cycle commits at most 32 H200-hours; a 1B checkpoint uses about 1. An eval that
+# fails is sent again in a later cycle, 3 times in all.
 BANK = "bank-evals"
 CALLS = 2
 WATCH_GPUS = 4
-WATCH_TIME = "2:00:00"
 TRIES = 3
 
 
@@ -232,16 +231,24 @@ def evaluate(
                 },
                 "columns": [],
                 "sort": ["-created_at"],
-                "limit": 1,
             }
+            # The newest of them that holds this suite: the bank also keeps the model's rows
+            # on other suites, which share only some of its tasks.
+            reference = []
             api = Api(os.environ["FLOCK_HOST"], secrets["flock"])
             with api.client:
                 answer = api.post(f"projects/{ORG}/{bank}/runs/query", query)
-            if answer.status_code != 200:
-                raise Regressed(f"{ORG}/{bank} refused the query for its reference run")
-            reference = answer.json()["ids"]
+                if answer.status_code != 200:
+                    raise Regressed(f"{ORG}/{bank} refused the query for its reference run")
+                for run_id in answer.json()["ids"]:
+                    held = api.get(f"projects/{ORG}/{bank}/runs/{run_id}")
+                    if held.status_code == 200 and suite in (
+                        held.json()["config"].get("suite_hashes") or {}
+                    ):
+                        reference = [run_id]
+                        break
             if not reference:
-                raise Regressed(f"{ORG}/{bank} holds no finished run of the model")
+                raise Regressed(f"{ORG}/{bank} holds no finished run of the model on {suite}")
             banked = Path(scratch, "banked.json")
             written = read_run_bytes(f"{ORG}/{bank}/{reference[0]}", "results.json")
             if written is None:
@@ -426,7 +433,7 @@ def evaluate(
                 # compared and is only listed; a score that moved under the same hash fails.
                 run.summary["changed"] = [name for name, _ in found.changed]
                 moved = [f"{breach.name} {breach.field}" for breach in found.breaches]
-                if moved or not found.tasks:
+                if moved or not (found.tasks or found.changed):
                     listed = ", ".join(moved[:20]) or "no task in both files"
                     raise Regressed(f"against {ORG}/{bank}/{reference[0]}: {listed}")
                 run.summary["compared_with"] = f"{ORG}/{bank}/{reference[0]}"
@@ -607,7 +614,7 @@ def main() -> None:
                             key, checkpoint.model, checkpoint.suite, WATCH_GPUS, False,
                             f"eval-ci/nest/{key}", checkpoint.project, list(checkpoint.leaderboards),
                             f"{path}, step {checkpoint.step}",
-                            f"Scored for the training run {checkpoint.run}.", "", WATCH_TIME,
+                            f"Scored for the training run {checkpoint.run}.", "", TIME,
                         )  # fmt: skip
                     except grpc.RpcError as error:
                         if error.code() != grpc.StatusCode.RESOURCE_EXHAUSTED:
