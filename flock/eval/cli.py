@@ -337,7 +337,21 @@ def items_command(
 @main.command(name="log")
 @click.argument("results", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--project", required=True, help="The tracker project to log to.")
-def log_command(results: Path, project: str) -> None:
+@click.option(
+    "--leaderboard",
+    "leaderboards",
+    multiple=True,
+    help="A leaderboard of your organization the run joins; repeat for several.",
+)
+@click.option("--name", help="The run's display name.")
+@click.option("--notes", help="The run's notes.")
+def log_command(
+    results: Path,
+    project: str,
+    leaderboards: tuple[str, ...],
+    name: str | None,
+    notes: str | None,
+) -> None:
     """Log a written results.json to the tracker as written, in your default organization, with the predictions beside it from schema 9 on. Refuses a file whose model and start time already have a run in the project, and a private dataset's predictions for a public project."""
     # Imported here so the other commands don't import wandb.
     from wandb.errors import Error as WandbError
@@ -345,7 +359,9 @@ def log_command(results: Path, project: str) -> None:
     from flock.eval.tracking import log_results_file
 
     try:
-        logged = log_results_file(results, project)
+        logged = log_results_file(
+            results, project, leaderboards=leaderboards, display_name=name, notes=notes
+        )
     except (ValueError, WandbError) as error:
         raise click.ClickException(str(error)) from None
 

@@ -2,6 +2,7 @@
 
 import json
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -20,6 +21,9 @@ def log_to_tracker(
     results_file: Path | None = None,
     entity: str | None = None,
     host: str | None = None,
+    leaderboards: Sequence[str] = (),
+    display_name: str | None = None,
+    notes: str | None = None,
 ) -> None:
     """
     Logs one `eval` run to `project`: the provenance, each task's hash (`task_hashes`) and each suite's members and hash (`suite_members`, `suite_hashes`) as its config, and each task's metrics and `docs_per_second` as its summary, named `<task>/<metric>`, with each scored suite's score as `suites/<suite>`. With `results_file`, the run also gets that file as `results.json` and, from schema 9 on, each task's `predictions/<task>.jsonl` found beside it, under `private/predictions/<task>.jsonl` for a task on a private dataset.
@@ -37,6 +41,12 @@ def log_to_tracker(
             The organization to log to, or `None` for the SDK's default.
         host (`str`, *optional*):
             The tracker's URL, logged to online as a new run, or `None` for the SDK's settings.
+        leaderboards (`Sequence[str]`, *optional*):
+            The organization's leaderboards the run joins, logged as the config's `leaderboards`. A name no board has joins nothing. Not logged if empty.
+        display_name (`str`, *optional*):
+            The run's display name, or `None` for the tracker's.
+        notes (`str`, *optional*):
+            The run's notes, such as how its requests differ from the model's intended use.
 
     Raises:
         `ValueError`: if predictions of a task on a private dataset would go to a project that is public, or whose visibility can't be read (not signed in to Flock, or Flock refuses the query), or a `results_file` of schema 9 or later isn't a file named `results.json` or names one predictions file for two tasks, before the run is created.
@@ -52,6 +62,8 @@ def log_to_tracker(
         # Two suite scores are comparable only when their hashes are equal.
         "suite_hashes": {suite["suite"]: suite["suite_hash"] for suite in results["suites"]},
     }
+    if leaderboards:
+        config["leaderboards"] = list(leaderboards)
 
     files = _run_files(results, results_file)
     private = [name for name in files if name.startswith("private/")]
@@ -80,6 +92,8 @@ def log_to_tracker(
         entity=entity,
         project=project,
         job_type="eval",
+        name=display_name,
+        notes=notes,
         config=config,
         settings=settings,
         resume="never",
@@ -217,9 +231,16 @@ def _private_destination(
     return entity, api.host
 
 
-def log_results_file(path: Path, project: str) -> str:
+def log_results_file(
+    path: Path,
+    project: str,
+    *,
+    leaderboards: Sequence[str] = (),
+    display_name: str | None = None,
+    notes: str | None = None,
+) -> str:
     """
-    Logs a written `results.json` to `project` as written, in the default organization of the signed-in Flock user, on the Flock API that user signed in to, and returns `entity/project`. The file goes on the run, with the predictions beside it from schema 9 on, as [`log_to_tracker`] uploads them.
+    Logs a written `results.json` to `project` as written, in the default organization of the signed-in Flock user, on the Flock API that user signed in to, and returns `entity/project`. The file goes on the run, with the predictions beside it from schema 9 on, as [`log_to_tracker`] uploads them, and `leaderboards`, `display_name` and `notes` are the run's as there.
 
     A field the file lacks stays absent from the run: an older file's missing `sdpa_backend` means an unknown kernel, not none. The tracker stamps the run with this machine's host, time and commit; the scoring job's are the config's `created_at` and `flock_commit`.
 
@@ -265,7 +286,16 @@ def log_results_file(path: Path, project: str) -> str:
         raise ValueError(f"{path} is already logged as {entity}/{project}/{runs[0]}")
 
     # The run goes to the API and organization the query searched, whatever the SDK's settings.
-    log_to_tracker(results, project, results_file=path, entity=entity, host=api.host)
+    log_to_tracker(
+        results,
+        project,
+        results_file=path,
+        entity=entity,
+        host=api.host,
+        leaderboards=leaderboards,
+        display_name=display_name,
+        notes=notes,
+    )
     return f"{entity}/{project}"
 
 

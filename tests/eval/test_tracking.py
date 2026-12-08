@@ -206,6 +206,43 @@ def test_a_written_file_logs_the_run_its_live_run_logged(
     assert (logged["init"]["config"], logged["summary"]) == live
 
 
+def test_a_run_joins_the_leaderboards_it_is_logged_with(
+    logged: dict[str, Any], hub: FakeHub, tmp_path: Path
+) -> None:
+    results = Results(PROVENANCE, [task_result("toy", {"acc_raw": 0.5})], [])
+
+    log_to_tracker(results.to_dict(), "model-evals")
+    # No key at all without a board: an empty list would read as a declared, empty choice.
+    assert "leaderboards" not in logged["init"]["config"]
+    assert logged["init"]["name"] is None
+    assert logged["init"]["notes"] is None
+
+    log_results_file(
+        results.write(tmp_path),
+        "model-evals",
+        leaderboards=("report", "tw-text"),
+        display_name="Toy 1B",
+        notes="raw requests",
+    )
+    assert logged["init"]["config"]["leaderboards"] == ["report", "tw-text"]
+    assert logged["init"]["name"] == "Toy 1B"
+    assert logged["init"]["notes"] == "raw requests"
+
+
+def test_the_log_command_names_leaderboards_a_name_and_notes(
+    logged: dict[str, Any], hub: FakeHub
+) -> None:
+    path = str(LOGGED / "schema8.json")
+    options = ["--leaderboard", "report", "--leaderboard", "tw-text", "--name", "Toy 1B"]
+
+    result = CliRunner().invoke(main, ["log", path, "--project", "model-evals", *options])
+
+    assert result.exit_code == 0, result.output
+    assert logged["init"]["config"]["leaderboards"] == ["report", "tw-text"]
+    assert logged["init"]["name"] == "Toy 1B"
+    assert logged["init"]["notes"] is None
+
+
 @pytest.mark.parametrize("schema", [6, 7, 8])
 def test_a_banked_file_logs_its_provenance_as_written(
     logged: dict[str, Any], hub: FakeHub, schema: int
