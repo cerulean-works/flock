@@ -300,7 +300,8 @@ def main() -> None:
                 return
             except Exception as error:  # noqa: BLE001
                 print(f"cancel attempt {attempt + 1}: {type(error).__name__}", flush=True)
-                time.sleep(10 * 2**attempt)
+                if attempt < 4:
+                    time.sleep(10 * 2**attempt)
         raise SystemExit(f"no cancel reached Nest for {key}")
 
     start, state, lost, job = time.monotonic(), None, 0, None
