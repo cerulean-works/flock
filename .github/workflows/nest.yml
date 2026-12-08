@@ -5,15 +5,20 @@ name: nest
 
 on:
   # Each hour the watcher scores the checkpoints of training runs tagged `board:<name>` that
-  # have no eval run yet: at most 2 a cycle, 4 GPUs for at most 2 hours each, so at most 16
-  # H200-hours a cycle, and none when nothing is missing.
+  # have no eval run yet: at most 2 a cycle, 4 GPUs for at most 4 hours each, so at most 32
+  # H200-hours a cycle (about 1 for a 1B checkpoint), and none when nothing is missing.
   schedule:
     - cron: "17 * * * *"
   # A change to the eval code or the lockfile scores OLMo 2 1B on base_easy again and
   # compares it with the bank's row: about 1.5 H200-hours a push.
   push:
     branches: [main]
-    paths: ["flock/eval/**", "!flock/eval/docs/**", "uv.lock"]
+    paths:
+      - "flock/eval/**"
+      - "!flock/eval/docs/**"
+      - ".github/scripts/nest_ci.py"
+      - ".github/scripts/seconds/**"
+      - "uv.lock"
   workflow_dispatch:
     inputs:
       step:

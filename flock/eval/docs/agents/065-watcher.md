@@ -72,6 +72,8 @@ On a push that changes `flock/eval/**` or `uv.lock`, the workflow scores OLMo 2 
 - The watcher does not delete or supersede an older eval run under old hashes; the board shows a model's newest comparable run (the app's rule).
 - With no `suite:` tag, a linked eval run that holds either `decide` or `report_no_generation` counts, whichever the checkpoint's size calls for: the registry's listing of a run's versions carries no file sizes. A checkpoint scored by hand on the other suite is therefore not scored again.
 - An eval's key changes whenever any bank hash does. A bank row logged while a checkpoint's eval is still running makes the next cycle start a second eval of the same bytes, and the board then holds two runs of one model, the older nested under the newer.
-- A checkpoint whose tokenizer repo is a local folder fails after its download, three times.
+- A `suite:` tag is checked for its characters only. One that names no suite, or a suite with generative tasks, fails on the worker, three times.
+- The checkpoints come back by project, then oldest run first, so a project listed early with many checkpoints is served before an older run elsewhere.
+- A run that saves two models at its last step gets one of them scored.
 - Three failed tries end a checkpoint's evals until the bank's hashes change or the failed calls are looked at; the error names the key.
 - Nest's service principal admits a fixed number of sessions at a time. A cycle that starts while another run of the workflow holds them is refused at sign-in and fails; the next cycle tries again.

@@ -100,7 +100,12 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
 
     # Newest first, so the first hash seen for a suite is the bank's current one.
     current: dict[str, str] = {}
-    newest = {"filter": {"state": "finished"}, "columns": [], "sort": ["-created_at"]}
+    newest = {
+        "filter": {"state": "finished"},
+        "columns": [],
+        "sort": ["-created_at"],
+        "limit": 100_000,
+    }
     banked = _answer(api, "POST", f"projects/{org}/{quote(bank, safe='')}/runs/query", newest)
     for run_id in banked["ids"]:
         config = _answer(api, "GET", f"projects/{org}/{quote(bank, safe='')}/runs/{run_id}")
