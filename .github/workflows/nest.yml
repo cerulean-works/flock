@@ -45,13 +45,25 @@ jobs:
         if: inputs.step == 'hello'
         run: uv run --script .github/scripts/nest_ci.py hello
 
-      - name: Score the model
+      # The call runs detached under a key from this run, so each step below is short and
+      # the cancel step finds it even when this job was cancelled or timed out.
+      - name: Submit the eval to 8 GPUs
         if: inputs.step == 'eval'
         env:
           FLOCK_TOKEN: ${{ secrets.FLOCK_EVAL_TOKEN }}
+          TRACKER_KEY: ${{ secrets.CI_WANDB_FLOCK }}
           MODEL: ${{ inputs.model }}
           SUITE: ${{ inputs.suite }}
         run: >
-          uv run --script .github/scripts/nest_ci.py eval
+          uv run --script .github/scripts/nest_ci.py submit
           --model "$MODEL" --suite "$SUITE"
           --destination "eval-ci/nest/$GITHUB_RUN_ID"
+
+      - name: Wait for the eval
+        if: inputs.step == 'eval'
+        timeout-minutes: 140
+        run: uv run --script .github/scripts/nest_ci.py wait
+
+      - name: Cancel the call if it still runs
+        if: always() && inputs.step == 'eval'
+        run: uv run --script .github/scripts/nest_ci.py cancel
