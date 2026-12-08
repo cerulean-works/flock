@@ -639,6 +639,10 @@ def test_a_checkpoints_eval_run_stands_for_its_training_run_on_a_board(
     # The organization's own board holds the same runs, so the same row goes.
     assert set(rows_by_run(api.get(board).json())) == {"t2", "e100", "e200"}
 
+    # The run keeps its link to a version it named before: only the one it names now counts.
+    log_eval("e200", early, ["proxy"])
+    assert "t1" in rows_by_run(api.get(board, board="proxy").json())
+
 
 def test_the_same_bytes_in_two_models_link_only_the_named_one(
     flock: S3Flock, pusher: Pusher

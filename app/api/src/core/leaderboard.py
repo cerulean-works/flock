@@ -50,6 +50,9 @@ class Scored:
     # The boards its config names (D279), and whether a member also added it by hand.
     declared: list[str] = field(default_factory=list)
     added: bool = True
+    # An eval run of a registry checkpoint: the project, run and step of the training run that
+    # saved the version its config names now (D283).
+    saved: tuple[str, str, int] | None = None
 
     @property
     def verified(self) -> bool:
@@ -384,6 +387,26 @@ def leaderboard(
             if entry.source == "eval" and usual is not None
             else []
         )
+
+    # In-loop scores are a preview: a limit of docs, on the Trainer's settings. A checkpoint's
+    # eval run is that checkpoint scored in full, so where it is ranked it stands for the run
+    # that saved it, up to the checkpoint's step (D283). A row a member added by hand stays.
+    stood: dict[tuple[str, str], int] = {}
+    for entry in evals:
+        ranked = entry.state == "finished" and not differs[id(entry)]
+        if board is not None and entry.column_value(board.key) is None:
+            ranked = False
+        if entry.saved is not None and ranked:
+            project, run, step = entry.saved
+            stood[project, run] = max(step, stood.get((project, run), -1))
+    entries = [
+        entry
+        for entry in entries
+        if entry.source == "eval"
+        or entry.added
+        or entry.step is None
+        or entry.step > stood.get((entry.project, entry.run), -1)
+    ]
 
     # One row per model (E10): its newest run on the usual settings, else its newest; the
     # others nest under it, unranked.
@@ -836,19 +859,16 @@ class Leaderboard:
             entry.declared = declared.get(pk, [])
             entry.added = pk in by_hand
             out[pk] = entry
-        # In-loop scores are a preview: a limit of docs, on the Trainer's settings. The eval run
-        # of a saved checkpoint is that checkpoint scored in full, so on a board that holds it,
-        # it stands for the training run up to the step it was saved at (D283).
-        checkpoints = await store.db.fetch(
-            "SELECT v.run_pk, max(v.step) FROM model_version_runs e "
+        # Which training run saved the checkpoint each eval run scored. A run keeps the link
+        # to every version it ever named, so only the digest its config names now counts.
+        links = await store.db.fetch(
+            "SELECT e.run_pk, v.run_pk, v.step, v.digest FROM model_version_runs e "
             "JOIN model_versions v ON v.pk = e.version_pk "
             "WHERE e.kind = 'eval' AND e.run_pk = ANY($1) AND v.run_pk IS NOT NULL "
-            "AND v.step IS NOT NULL AND v.deleted_at IS NULL GROUP BY v.run_pk",
+            "AND v.step IS NOT NULL AND v.deleted_at IS NULL",
             [pk for pk, entry in out.items() if entry.source == "eval"],
         )
-        scored_to = dict(checkpoints)
-        return [
-            entry
-            for pk, entry in out.items()
-            if entry.source == "eval" or entry.step is None or entry.step > scored_to.get(pk, -1)
-        ]
+        for pk, trainer, step, digest in links:
+            if trainer in out and out[pk].model.endswith(f"@{digest}"):
+                out[pk].saved = (out[trainer].project, out[trainer].run, step)
+        return list(out.values())

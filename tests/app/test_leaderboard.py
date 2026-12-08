@@ -161,6 +161,26 @@ def test_eval_runs_on_other_settings_are_hidden_and_unranked() -> None:
     assert rows_by_run(board)["a2"]["cells"]["a"]["rank"] == 1
 
 
+def test_a_ranked_eval_of_a_checkpoint_stands_for_the_run_that_saved_it() -> None:
+    def rows(checkpoint: Scored, *, added: bool = False, step: int = 200) -> set[str]:
+        training = scored("train", suite_scores(0.55, 1.3), source="training", step=step)
+        training.added = added
+        checkpoint.saved = ("p", "train", 200)
+        others = [scored("e1", suite_scores(0.5, 1.0)), scored("e2", suite_scores(0.6, 1.2))]
+        return set(rows_by_run(leaderboard([*others, checkpoint, training], None)))
+
+    # Up to the checkpoint's step, and never a row a member added by hand.
+    assert "train" not in rows(scored("full", suite_scores(0.7, 0.9)))
+    assert "train" in rows(scored("full", suite_scores(0.7, 0.9)), step=300)
+    assert "train" in rows(scored("full", suite_scores(0.7, 0.9)), added=True)
+    # An eval run that is not ranked stands for nothing: other settings, or still running.
+    fp32 = scored("full", suite_scores(0.7, 0.9), settings={**BF16, "dtype": "float32"})
+    assert "train" in rows(fp32)
+    running = scored("full", suite_scores(0.7, 0.9))
+    running.state = "running"
+    assert "train" in rows(running)
+
+
 def test_another_suite_hash_shows_a_dash_and_a_missing_hash_is_unranked() -> None:
     board = leaderboard(
         [
