@@ -26,15 +26,15 @@ Nest's trust policy names one workflow file on one ref, `.github/workflows/nest.
 
 ### 061.D2. The calls live in a script with its own dependency header
 
-`nest_ci.py` declares Nest, pinned to a commit, in an inline script header and is run with `uv run --script`. Nest is then installed on the runner only, in a throwaway environment: flock's lockfile, wheel and import check never see it. The script sits under `.github/`, outside the packages the wheel ships.
+`nest_ci.py` declares Nest, pinned to a commit, in an inline script header and is run with `uv run --script`. Nest is then installed on GitHub's machine only, in a throwaway environment: flock's lockfile, wheel and import check never see it. The script sits under `.github/`, outside the packages the wheel ships.
 
 ### 061.D3. The worker runs this checkout, built from this lockfile
 
-The eval call passes the checkout as Nest's `project`, so the worker's environment is `uv.lock` as CI and a cluster job install it, and Nest sends the checkout's source with the call, so the code that scores is the commit the workflow ran at. That commit is recorded through `FLOCK_COMMIT`, as the worker has no git checkout to ask. Nest's archive is capped at 3 MiB compressed, and the whole workspace is 4.7 KB over it, so `[tool.nest.source]` in `pyproject.toml` leaves out `app`, `docs` and `tests`: a worker needs the `flock` package only.
+The eval call passes the checkout as Nest's `project`, so the worker's environment is built from `uv.lock`, and Nest sends the checkout's source with the call, so the code that scores is the commit the workflow ran at. That commit is recorded through `FLOCK_COMMIT`, as the worker has no git checkout to ask. Nest's archive is capped at 3 MiB compressed, and the whole workspace is just over it, so `[tool.nest.source]` in `pyproject.toml` leaves out `app`, `docs` and `tests`: a worker needs the `flock` package only.
 
 ### 061.D4. Tasks from the hub's eval copies, weights from Hugging Face
 
-A Nest worker on Main runs as a shared account and sees none of our folders on the cluster, so the call stages each pin the suite reads with `hub.pull` into a temporary folder and runs with `FLOCK_EVAL_HUB` set and Hugging Face datasets offline: a task that would read anything but the hub's copy fails (034.D5). The temporary folder holds private eval copies, the weights and the S3 keys the pull fetches, and is removed when the call ends, a Slurm cancel or time limit included (their SIGTERM becomes an exit).
+A Nest worker on Main runs as a shared account and sees none of our folders on the cluster, so the call stages each pin the suite reads with `hub.pull` into a temporary folder and runs with `FLOCK_EVAL_HUB` set and Hugging Face datasets offline: a task that would read anything but the hub's copy fails (034.D5). The temporary folder holds private eval copies, the weights and the sign-in the pull keeps on disk, and is removed when the call ends. A Slurm cancel or time limit sends SIGTERM, which the call turns into an exit so the removal still runs; a kill that cannot be caught leaves the folder behind.
 
 ### 061.D5. One stored secret, a Flock token, passed to the call
 
@@ -42,7 +42,7 @@ Reading the eval copies and writing the results need a Flock sign-in, and Flock 
 
 ### 061.D6. Results go to a private hub folder, and the public log stays small
 
-The repository is public, so its run logs and artifacts are too. The log prints the execution id, the GPU's model, the service principal's id (already in the workflow file) and where the results went: no hostname, cluster user or Slurm job id, and never the worker's own log. A failed call prints only the kind of its error, since Nest's messages and a worker's traceback name hosts and jobs; a member of the Nest Project reads those from Nest by the execution id. A call the job stops waiting for is cancelled, so it cannot hold a GPU or write results under a failed run. `results.json` is written as `eval-ci/nest/<run id>.json` in `flock-datasets`, beside the folder's README; the hub's visibility is set per exact path, so every run writes into the one folder that was made private before the first run. The file is also kept as a workflow artifact, which is public like the log and holds scores on public benchmarks only.
+The repository is public, so its run logs and artifacts are too. The log prints the execution id, the GPU's model, the service principal's id (already in the workflow file) and where the results went: no hostname, cluster user or Slurm job id, and never the worker's own log. A refused sign-in or submission prints Nest's reason, which names no machine. Once a call is submitted, a failure prints only the kind of its error, since Nest's messages and a worker's traceback name hosts and jobs; a member of the Nest Project reads those from Nest by the execution id. A lost poll is asked again five times, and a call the job then stops waiting for is cancelled, so it does not hold a GPU or write results under a failed run. `results.json` is written as `eval-ci/nest/<run id>.json` in `flock-datasets`, beside the folder's README; the hub's visibility is set per exact path, so every run writes into the one folder that was made private before the first run. The README is written before the run, so a token that cannot write fails in seconds. Nothing is kept as a workflow artifact: an artifact is public, and the suite and the model are free inputs.
 
 ---
 
@@ -62,7 +62,7 @@ The repository is public, so its run logs and artifacts are too. The log prints 
 
 **The CLI on the worker.** The worker's environment installs flock's dependencies but not flock, so there is no `flock` command: the call starts `flock eval run` through `flock.cli.main:main` with the worker's Python, from the folder Nest extracted the source to.
 
-**Before the merge.** Nest trusts the file on `main` only, so neither step could run from GitHub before this merged. What was checked first, from a person's sign-in on Main: a worker built this lockfile's environment and imported `flock.eval` from the sent source in ten minutes with a cold cache, with CUDA and the 24 pins `base_easy` reads.
+**Before the merge.** Nest trusts the file on `main` only, so neither step could run from GitHub before this merged. What was checked first, from a person's sign-in on Main: a worker built this lockfile's environment and imported `flock.eval` from the sent source in ten minutes with a cold cache, with CUDA, and listed the 24 pins `base_easy` reads without pulling them.
 
 ## 5. Known gaps
 

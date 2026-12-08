@@ -54,11 +54,4 @@ jobs:
         run: >
           uv run --script .github/scripts/nest_ci.py eval
           --model "$MODEL" --suite "$SUITE"
-          --destination "eval-ci/nest/$GITHUB_RUN_ID" --out results.json
-
-      - name: Keep the results
-        if: inputs.step == 'eval'
-        uses: actions/upload-artifact@v7
-        with:
-          name: results
-          path: results.json
+          --destination "eval-ci/nest/$GITHUB_RUN_ID"
