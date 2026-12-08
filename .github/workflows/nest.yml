@@ -21,7 +21,10 @@ on:
       - ".github/scripts/nest_ci.py"
       - ".github/scripts/seconds/**"
       - "flock/training/**"
+      - "flock/hub/**"
       - "tests/training/**"
+      - "tests/conftest.py"
+      - "pyproject.toml"
       - "uv.lock"
   workflow_dispatch:
     inputs:
@@ -126,7 +129,9 @@ jobs:
             grep -Eq '^(flock/eval/|\.github/scripts/(nest_ci\.py$|seconds/)|uv\.lock$)'; then
             echo "EVAL=true" >> "$GITHUB_ENV"
           fi
-          if grep -Eq '^(flock/training/|tests/training/|uv\.lock$)' "$RUNNER_TEMP/changed"; then
+          # The tests of `tests/training` also import the eval and hub packages.
+          if grep -Eq '^(flock/(training|eval|hub)/|tests/(training/|conftest\.py$)|(pyproject\.toml|uv\.lock)$)' \
+            "$RUNNER_TEMP/changed"; then
             echo "GPU_TESTS=true" >> "$GITHUB_ENV"
           fi
 
@@ -138,18 +143,21 @@ jobs:
         if: env.GPU_TESTS == 'true' || inputs.step == 'gpu-tests'
         run: uv run --script .github/scripts/nest_ci.py gpu-tests
 
+      # Sent even when the tests could not start, so a change to the eval code is always
+      # compared with the bank.
       - name: Submit the eval
-        if: env.EVAL == 'true' || inputs.step == 'eval'
+        if: ${{ !cancelled() && (env.EVAL == 'true' || inputs.step == 'eval') }}
         env:
           FLOCK_TOKEN: ${{ secrets.FLOCK_EVAL_TOKEN }}
           TRACKER_KEY: ${{ secrets.CI_WANDB_FLOCK }}
           # Only a gated model needs it; unset, the call reads public repos. It travels in
           # the call's arguments, so it is a read-only token.
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          # A push has no inputs: it takes the reference model, base_easy, 8 GPUs and the bank.
+          # A push has no inputs: it takes the reference model, base_easy, the bank, and the
+          # Project's 8 GPUs, or 4 beside its GPU tests, which hold one.
           MODEL: ${{ inputs.model || 'allenai/OLMo-2-0425-1B@a1847dff35000b4271fa70afc5db10fd29fedbdf' }}
           SUITE: ${{ inputs.suite || 'base_easy' }}
-          GPUS: ${{ inputs.gpus || '8' }}
+          GPUS: ${{ inputs.gpus || (env.GPU_TESTS == 'true' && '4' || '8') }}
           ADD_BOS: ${{ inputs.add_bos && '--add-bos' || '' }}
           PROJECT: ${{ inputs.project }}
           LEADERBOARDS: ${{ inputs.leaderboards }}
@@ -180,7 +188,7 @@ jobs:
         run: uv run --script .github/scripts/nest_ci.py watch
 
       - name: Wait for the calls
-        if: env.NEST_KEYS != ''
+        if: ${{ !cancelled() && env.NEST_KEYS != '' }}
         timeout-minutes: 310
         run: uv run --script .github/scripts/nest_ci.py wait
 

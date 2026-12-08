@@ -89,6 +89,7 @@ def gpu_tests(marker: str, repository: str, commit: str) -> dict[str, float]:
     Raises:
         `TestsFailed`: if pytest exits with an error.
     """
+    import signal
     import subprocess
     import sys
     import tarfile
@@ -97,6 +98,9 @@ def gpu_tests(marker: str, repository: str, commit: str) -> dict[str, float]:
     import urllib.request
 
     clock = time.monotonic()
+    # A cancel or time limit sends SIGTERM, which skips the cleanup below (the folder, and
+    # pytest with its workers) unless it becomes an exit.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     # Compiled kernels and every temporary file land in a folder removed when the call ends.
     with tempfile.TemporaryDirectory(prefix="nest-gpu-tests-") as scratch:
         # A call's source holds the `flock` package without the tests (`[tool.nest.source]`), so
@@ -116,12 +120,15 @@ def gpu_tests(marker: str, repository: str, commit: str) -> dict[str, float]:
             for package in locked
             if package["name"] in ("pytest", "pytest-xdist")
         ]
-        subprocess.run(["uv", "pip", "install", "--target", f"{scratch}/tools", *tools], check=True)
+        install = ["uv", "pip", "install", "--python", sys.executable]
+        subprocess.run([*install, "--target", f"{scratch}/tools", *tools], check=True)
         env = os.environ | {
             "PYTHONPATH": os.pathsep.join(
                 [f"{scratch}/tools", *filter(None, [os.environ.get("PYTHONPATH")])]
             ),
             "TMPDIR": scratch,
+            # Never the shared account's cache.
+            "HF_HOME": str(Path(scratch, "hf")),
             "TORCHINDUCTOR_CACHE_DIR": str(Path(scratch, "inductor")),
             "TRITON_CACHE_DIR": str(Path(scratch, "triton")),
             "FLASH_ATTENTION_CUTE_DSL_CACHE_ENABLED": "1",
@@ -141,10 +148,17 @@ def gpu_tests(marker: str, repository: str, commit: str) -> dict[str, float]:
         )
     print(done.stdout, done.stderr, sep="\n", flush=True)
     if done.returncode:
-        lines = done.stdout.strip().splitlines()
-        # A summary line is `FAILED <test> - <reason>`: the reason may quote a path.
-        failed = [line.split(" - ")[0] for line in lines if line.startswith(("FAILED ", "ERROR "))]
-        raise TestsFailed("; ".join([*lines[-1:], *failed[:20]]))
+        # Only pytest's count and the tests' own names reach the public log: a summary line
+        # is `FAILED tests/<file>::<test> - <reason>`, and a reason, a captured log line or
+        # a traceback may name a host or a path.
+        count, failed = "pytest ended with an error", []
+        for line in done.stdout.splitlines():
+            if re.fullmatch(r"=+ [\w ,]+ in [\d.]+s( \([\d:]+\))? =+", line):
+                count = line.strip("= ")
+            named = re.match(r"(FAILED|ERROR) tests/training/[\w/.:\[\]-]+", line)
+            if named:
+                failed.append(named.group())
+        raise TestsFailed("; ".join([count, *failed[:20]]))
     return {"tests": time.monotonic() - clock}
 
 
@@ -790,15 +804,17 @@ def main() -> None:
             try:
                 job = job or Execution.find(key)
                 if job is None:
-                    raise SystemExit(f"no execution under {key}")
+                    failed.append(f"no execution under {key}")
+                    break
                 status = job.status()
                 lost = 0
-            except SystemExit:
-                raise
             except Exception as error:  # noqa: BLE001
                 lost += 1
+                # This call is given up, and the others are still waited for.
                 if lost == 6:
-                    raise SystemExit(f"{key}: {type(error).__name__}") from None
+                    failed.append(f"{key}: {type(error).__name__}")
+                    job = None
+                    break
                 time.sleep(30)
                 continue
             if status.state != state:
@@ -808,7 +824,7 @@ def main() -> None:
             if status.terminal or state == "UNKNOWN":
                 break
             time.sleep(30)
-        for attempt in range(3):
+        for attempt in range(3 if job else 0):
             try:
                 stages = job.result()
                 for name, value in stages.items():
