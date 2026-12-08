@@ -153,7 +153,7 @@ def gpu_tests(marker: str, repository: str, commit: str) -> dict[str, float]:
         # a traceback may name a host or a path.
         count, failed = "pytest ended with an error", []
         for line in done.stdout.splitlines():
-            if re.fullmatch(r"=+ [\w ,]+ in [\d.]+s( \([\d:]+\))? =+", line):
+            if re.fullmatch(r"(=+ )?\d+ [\w ,]+ in [\d.]+s( \([\d:]+\))?( =+)?", line):
                 count = line.strip("= ")
             named = re.match(r"(FAILED|ERROR) tests/training/[\w/.:\[\]-]+", line)
             if named:
