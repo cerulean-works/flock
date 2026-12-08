@@ -139,7 +139,7 @@ def main() -> None:
         job = evaluate.submit(
             args.model, args.suite, os.environ["GITHUB_SHA"], token, args.destination
         )
-    print(f"execution {job.id}")
+    print(f"execution {job.id}", flush=True)
     # This log is public. A refused sign-in or submission above prints Nest's reason, which
     # names no machine. From here a failure prints only its kind: Nest's message and the
     # worker's traceback name hosts and jobs, and a member of the Project reads them from Nest.
