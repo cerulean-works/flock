@@ -836,7 +836,9 @@ def main() -> None:
             if status.terminal or state == "UNKNOWN":
                 break
             time.sleep(30)
-        for attempt in range(3 if job else 0):
+        if job is None:
+            continue
+        for attempt in range(3):
             try:
                 stages = job.result()
                 for name, value in stages.items():
