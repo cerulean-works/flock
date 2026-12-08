@@ -1,12 +1,14 @@
 <script lang="ts">
 	/**
-	 * A board at a glance (041): one short heat table per domain, each a model column and one
-	 * column per language, so a reader skims a domain across languages. The domains are the team's
-	 * (commonsense, reading, knowledge, math and code), in one order on every board, and the last
-	 * table is the fit to plain text in bits per byte: TW Text and PALOMA's sources. A domain a
-	 * suite doesn't score yet stays, empty. A suite with no `<suite>:<language>:<domain>` parts (a
-	 * tier of bits per byte) is one table of its columns.
+	 * A board at a glance (041): six short heat tables, three abreast, each a model column and one
+	 * column per language, so a reader skims a domain across languages. They are the suite's
+	 * overall score, the team's domains (commonsense, reading, knowledge, math and code) and last
+	 * the fit to plain text in bits per byte (PALOMA for English, TW Text for Chinese), in one
+	 * order on every board. A column a suite doesn't score yet stays, empty. A column opens to the
+	 * suites under it, and its table then takes the row. A suite with no
+	 * `<suite>:<language>:<domain>` parts (a tier of bits per byte) is one table of its columns.
 	 */
+	import { SvelteSet } from 'svelte/reactivity';
 	import { Icon } from '@cerulean-works/ui';
 	import { suiteLabel } from '#lib/eval-table.ts';
 	import { formatScore } from '#lib/evals.ts';
@@ -38,36 +40,51 @@
 		)
 	]);
 	const nameOf = (key: string) => suiteLabel(key, columns[key]?.scale ?? null).name;
-	/** PALOMA has no one score: its sources stand beside TW Text. */
-	const fit = $derived([
-		'tw_text',
-		...Object.keys(columns).filter((key) => /^paloma:[^:]+$/.test(key))
-	]);
+	/** The suites under a column; for one with no score of its own (PALOMA), those named under it. */
+	const under = (key: string) =>
+		columns[key]?.children.filter((child) => child in columns) ??
+		Object.keys(columns).filter(
+			(each) => each.startsWith(`${key}:`) && !each.includes(':', key.length + 1)
+		);
+	/** Columns opened to the suites under them. */
+	const opened = new SvelteSet<string>();
+	const toggle = (key: string) => (opened.has(key) ? opened.delete(key) : opened.add(key));
+
+	const byLanguage = (title: string, keyOf: (language: string) => string) => ({
+		title,
+		columns: languages.map((language) => ({ key: keyOf(language), head: language }))
+	});
 	const tables = $derived(
-		languages.length
+		(languages.length
 			? [
+					byLanguage('Overall', (l) => `${named.suite}:${l}`),
+					...DOMAINS.map(({ title, part }) =>
+						byLanguage(title, (l) => `${named.suite}:${l}:${part}`)
+					),
 					{
-						title: 'Overall',
-						keys: languages.map((l) => `${named.suite}:${l}`),
-						heads: languages,
-						wide: false
-					},
-					...DOMAINS.map(({ title, part }) => ({
-						title,
-						keys: languages.map((l) => `${named.suite}:${l}:${part}`),
-						heads: languages,
-						wide: false
-					})),
-					{ title: 'Bits per byte', keys: fit, heads: fit.map(nameOf), wide: true }
+						title: 'Bits per byte',
+						columns: [
+							{ key: 'paloma', head: 'en' },
+							{ key: 'tw_text', head: 'zh' }
+						]
+					}
 				]
 			: [
 					{
 						title: named.suite,
-						keys: board.columns.map((c) => c.key),
-						heads: board.columns.map((c) => nameOf(c.key)),
-						wide: true
+						columns: board.columns.map((c) => ({ key: c.key, head: nameOf(c.key) }))
 					}
 				]
+		).map(({ title, columns: tops }) => {
+			// An opened column is followed by the suites under it, named in full.
+			const shown = tops.flatMap((top) => [
+				{ ...top, parts: under(top.key).length, part: false },
+				...(opened.has(top.key)
+					? under(top.key).map((key) => ({ key, head: nameOf(key), parts: 0, part: true }))
+					: [])
+			]);
+			return { title, shown, wide: !languages.length || shown.length > tops.length };
+		})
 	);
 
 	// A header orders every table of the board by its column, best first, then worst first; rows
@@ -83,16 +100,10 @@
 	});
 </script>
 
-<!-- The tables share the page's width: three abreast on a wide screen, fewer as it narrows; a
-     tier's one table takes it all. -->
-<div
-	class={[
-		'grid items-start gap-x-12 gap-y-10 overflow-x-auto',
-		languages.length && 'grid-cols-[repeat(auto-fit,minmax(20rem,1fr))]'
-	]}
->
-	{#each tables as { title, keys, heads, wide } (title)}
-		<!-- A tier's one table keeps its columns readable on a phone and scrolls sideways. -->
+<!-- Three tables abreast on a wide screen, fewer as it narrows; a tier's one table, or one with
+     an opened column, takes the row and scrolls sideways on a phone. -->
+<div class="grid items-start gap-x-12 gap-y-10 overflow-x-auto md:grid-cols-2 xl:grid-cols-3">
+	{#each tables as { title, shown, wide } (title)}
 		<table
 			class={[
 				'w-full table-fixed border-collapse text-body tabular-nums',
@@ -101,12 +112,13 @@
 		>
 			<thead>
 				<tr class="text-muted-foreground">
-					<th class="pb-2.5 text-left font-medium text-foreground">{title}</th>
-					{#each keys as key, i (key)}
+					<th class="pb-2.5 text-left align-bottom font-medium text-foreground">{title}</th>
+					{#each shown as { key, head, parts, part } (key)}
 						<th
 							class={[
 								'px-2 pb-2.5 text-center align-bottom font-normal',
-								wide ? 'w-[7.5%]' : 'w-24'
+								wide ? 'w-[7.5%]' : 'w-24',
+								part && 'text-small'
 							]}
 							aria-sort={sort.key !== key ? undefined : sort.best ? 'descending' : 'ascending'}
 						>
@@ -116,11 +128,27 @@
 								title={key}
 								onclick={() => sortBy(key)}
 							>
-								{heads[i]}
+								{head}
 								{#if sort.key === key}
 									<Icon name={sort.best ? 'arrow-down' : 'arrow-up'} size="xs" class="inline" />
 								{/if}
 							</button>
+							{#if parts}
+								<button
+									type="button"
+									class="hover:text-foreground"
+									aria-expanded={opened.has(key)}
+									aria-label="{opened.has(key) ? 'Close' : 'Open'} {key}"
+									title="{opened.has(key) ? 'Hide' : 'Show'} the {parts} under {key}"
+									onclick={() => toggle(key)}
+								>
+									<Icon
+										name={opened.has(key) ? 'chevron-left' : 'chevron-right'}
+										size="xs"
+										class="inline"
+									/>
+								</button>
+							{/if}
 						</th>
 					{/each}
 				</tr>
@@ -129,7 +157,7 @@
 				{#each rows as row (`${row.project}/${row.run}/${row.step}`)}
 					<tr class="h-10 border-t border-divider">
 						<td class="truncate pr-4" title={row.name}>{modelName(row)}</td>
-						{#each keys as key (key)}
+						{#each shown as { key } (key)}
 							{@const cell = row.cells[key]}
 							{@const scale = columns[key]?.scale ?? null}
 							<td
