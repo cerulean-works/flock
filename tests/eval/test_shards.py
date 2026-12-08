@@ -168,6 +168,26 @@ def test_merge_refuses_shards_of_different_instruments(
     assert not (tmp_path / "merged").exists()
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "match"),
+    [("limit", 1, "different limits"), ("schema_version", 11, "schema 11")],
+)
+def test_merge_refuses_shards_no_single_run_writes(
+    two_shards: list[Path], tmp_path: Path, field: str, value: int, match: str
+) -> None:
+    path = two_shards[1] / "results.json"
+    data = json.loads(path.read_text())
+    if field == "limit":
+        data["tasks"][0]["limit"] = value
+    else:
+        data["schema_version"] = value
+    path.write_text(json.dumps(data))
+
+    with pytest.raises(ValueError, match=match):
+        merge_shards(two_shards, tmp_path / "merged", suites=("toys",))
+    assert not (tmp_path / "merged").exists()
+
+
 def test_merge_refuses_a_task_in_two_shards(two_shards: list[Path], tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="in two shards"):
         merge_shards([*two_shards, two_shards[0]], tmp_path / "merged", suites=("toys",))

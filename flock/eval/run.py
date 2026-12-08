@@ -367,7 +367,7 @@ def merge_shards(
 
     Raises:
         `KeyError`: if a task or suite name isn't in its registry.
-        `ValueError`: if no folder is given, the shards' provenance differs in another field, a task is in two shards, or the shards' tasks aren't the run's, before anything is written; or a folder's `results.json` isn't a results file.
+        `ValueError`: if no folder is given, the shards' provenance differs in another field, a shard's file isn't of the current schema, the shards used different doc limits, a task is in two shards, or the shards' tasks aren't the run's, before anything is written; or a folder's `results.json` isn't a results file.
         `FileNotFoundError`: if a folder has no `results.json`.
         `FileExistsError`: if `out` exists and isn't an empty directory.
     """
@@ -394,6 +394,10 @@ def merge_shards(
             if result.task in scored:
                 raise ValueError(f"{result.task} is in two shards; {folder} is the second")
             scored[result.task] = result
+    # One run scores every task with one doc limit.
+    limits = {result.limit for result in scored.values()}
+    if len(limits) > 1:
+        raise ValueError(f"the shards were scored with different limits {sorted(limits, key=str)}")
     names = [task.name for task in planned]
     missing, extra = sorted(set(names) - set(scored)), sorted(set(scored) - set(names))
     if missing or extra:
@@ -404,6 +408,10 @@ def merge_shards(
         first, created_at=min(shard.provenance.created_at for shard in shards)
     )
     results = Results(provenance, task_results, score_suites(held, task_results))
+    # A shard is written by this version of `evaluate`, so an older layout is no shard of it.
+    for folder, shard in zip(folders, shards, strict=True):
+        if shard.schema_version != results.schema_version:
+            raise ValueError(f"{folder} has schema {shard.schema_version}, not a shard's")
     # Each task wrote its files in one shard, so no two names meet. `copy2` keeps a private
     # task's owner-only mode.
     for folder in folders:

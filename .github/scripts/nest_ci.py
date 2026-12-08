@@ -10,7 +10,6 @@ Run it with `uv run --script`, so only Nest is installed on the runner. The job 
 """
 
 import argparse
-import contextlib
 import json
 import os
 import time
@@ -93,6 +92,9 @@ def evaluate(
         # imports it: set here, they hold this call's files only, never the shared account's
         # cache (whose leftovers failed a download there).
         os.environ["HF_HOME"] = str(Path(scratch, "hf"))
+        # These would win over `HF_HOME` for the hub's files, here and in the offline shards.
+        for name in ("HF_HUB_CACHE", "HF_XET_CACHE", "HUGGINGFACE_HUB_CACHE"):
+            os.environ.pop(name, None)
 
         import huggingface_hub
         import wandb
@@ -153,8 +155,9 @@ def evaluate(
 
             # With the staged copies required and every Hugging Face read offline, a task that
             # would read anything but the hub's copy, or a shard that would fetch weights, fails.
+            # The tracker key stays with this process, which alone logs.
             env = {
-                **os.environ,
+                **{name: value for name, value in os.environ.items() if name != "WANDB_API_KEY"},
                 "FLOCK_EVAL_HUB": str(staged),
                 "HF_DATASETS_OFFLINE": "1",
                 "HF_HUB_OFFLINE": "1",
@@ -195,8 +198,12 @@ def evaluate(
                     failed = [(i, code) for i, code in enumerate(codes, start=1) if code]
                     if failed:
                         index, code = failed[0]
-                        # Its log names hosts, so it goes to the private run, not to the message.
-                        run.save(str(Path(scratch, f"shard-{index}.log")), base_path=scratch)
+                        # Its log names hosts, so it goes to the private run, under `private/`
+                        # (members only even if the project is made public), not to the message.
+                        copy = Path(run.dir, "private", f"shard-{index}.log")
+                        copy.parent.mkdir(exist_ok=True)
+                        shutil.copy(Path(scratch, f"shard-{index}.log"), copy)
+                        run.save(str(copy), base_path=run.dir, policy="now")
                         raise ShardFailed(f"shard {index} of {SHARDS} exited with {code}")
                     if all(code == 0 for code in codes):
                         break
@@ -268,43 +275,60 @@ def main() -> None:
 
     # This log is public. From here a failure prints only its kind and the state: Nest's
     # message and the worker's traceback name hosts and jobs, and a member of the Project reads
-    # them from Nest. A failed shard's message is the script's own.
-    job = Execution.find(key)
+    # them from Nest. A failed shard's message is the script's own. Every call to Nest below is
+    # retried, as a lost connection or a refused poll says nothing about the call.
     if args.step == "cancel":
-        # Run after every eval, so a cancelled, timed-out or failed workflow holds no GPU.
-        with contextlib.suppress(Exception):
-            if job is not None and not job.status().terminal:
-                job.cancel()
-                print(f"execution {job.id}: cancel sent")
-        return
-    if job is None:
-        raise SystemExit(f"no execution under {key}")
+        # Run after every eval, so a cancelled, timed-out or failed workflow holds no GPU. Sent
+        # whatever the state: a call that has finished keeps its own, and a cancel is safe to
+        # repeat.
+        for attempt in range(5):
+            try:
+                job = Execution.find(key)
+                if job is not None:
+                    job.cancel()
+                print(f"execution {job.id if job else 'none'}: cancel sent", flush=True)
+                return
+            except Exception as error:  # noqa: BLE001
+                print(f"cancel attempt {attempt + 1}: {type(error).__name__}", flush=True)
+                time.sleep(10 * 2**attempt)
+        raise SystemExit(f"no cancel reached Nest for {key}")
 
-    start, state, lost = time.monotonic(), None, 0
+    start, state, lost, job = time.monotonic(), None, 0, None
     while True:
         try:
+            job = job or Execution.find(key)
+            if job is None:
+                raise SystemExit(f"no execution under {key}")
             status = job.status()
             lost = 0
-        # A lost connection or a refused poll says nothing about the job: ask again.
-        except (nest.errors.InfrastructureError, ConnectionError) as error:
+        except SystemExit:
+            raise
+        except Exception as error:  # noqa: BLE001
             lost += 1
             if lost == 6:
-                raise SystemExit(f"execution {job.id}: {type(error).__name__}") from None
+                raise SystemExit(f"{key}: {type(error).__name__}") from None
             time.sleep(30)
             continue
         if status.state != state:
             state = status.state
             print(f"{time.monotonic() - start:6.0f} s  {state}", flush=True)
-        if status.terminal:
+        # `UNKNOWN` is final for the caller too: an operator reconciles it.
+        if status.terminal or state == "UNKNOWN":
             break
         time.sleep(30)
-    try:
-        stages = job.result()
-    except nest.errors.RemoteExecutionError as error:
-        shard = error.remote_message if error.remote_type.endswith(".ShardFailed") else ""
-        raise SystemExit(f"execution {job.id}: {error.remote_type} {shard}") from None
-    except Exception as error:  # noqa: BLE001
-        raise SystemExit(f"execution {job.id}: {type(error).__name__}") from None
+    for attempt in range(3):
+        try:
+            stages = job.result()
+            break
+        except nest.errors.RemoteExecutionError as error:
+            shard = error.remote_message if error.remote_type.endswith(".ShardFailed") else ""
+            raise SystemExit(f"execution {job.id}: {error.remote_type} {shard}") from None
+        except Exception as error:  # noqa: BLE001
+            # A call that did not succeed raises the same each time; only a lost read is new.
+            if state == "SUCCEEDED" and attempt < 2:
+                time.sleep(30)
+                continue
+            raise SystemExit(f"execution {job.id}: {type(error).__name__}") from None
     for name, value in stages.items():
         print(f"{name}: {value:.0f} s")
 
