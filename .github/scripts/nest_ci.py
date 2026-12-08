@@ -92,12 +92,16 @@ def gpu_tests(marker: str) -> dict[str, float]:
     import tempfile
     import tomllib
 
+    import flock.eval
+
     clock = time.monotonic()
+    # The worker starts in Nest's own folder: the sent source is where `flock` was imported from.
+    source = Path(flock.eval.__file__).resolve().parents[2]
     # Compiled kernels and every temporary file land in a folder removed when the call ends.
     with tempfile.TemporaryDirectory(prefix="nest-gpu-tests-") as scratch:
         # Nest builds the worker's environment without the dev group, so pytest and xdist are
         # installed beside it, at the lockfile's versions.
-        locked = tomllib.loads(Path("uv.lock").read_text())["package"]
+        locked = tomllib.loads(Path(source, "uv.lock").read_text())["package"]
         tools = [
             f"{package['name']}=={package['version']}"
             for package in locked
@@ -124,7 +128,9 @@ def gpu_tests(marker: str) -> dict[str, float]:
             sys.executable, "-m", "pytest", "-q", "tests/training", "-m", marker, "-n", "8",
             "--dist=worksteal", "-p", "no:cacheprovider", "-rfE",
         ]  # fmt: skip
-        done = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
+        done = subprocess.run(
+            command, cwd=source, env=env, capture_output=True, text=True, check=False
+        )
     print(done.stdout, done.stderr, sep="\n", flush=True)
     if done.returncode:
         lines = done.stdout.strip().splitlines()
