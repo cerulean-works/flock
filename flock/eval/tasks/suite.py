@@ -1,4 +1,3 @@
-import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
@@ -39,7 +38,7 @@ def pins(tasks: Iterable[Task]) -> dict[tuple[str, str], set[Pair]]:
 @dataclass(frozen=True, slots=True)
 class Suite:
     """
-    A named group of tasks and suites. A scored suite's score is the unweighted mean of its members' scores, as OLMES's `macro` aggregate (`oe_eval/tasks/aggregate_tasks.py`), or with `micro` their mean weighted by each task's docs, as its `micro` aggregate, or with `pooled` the bits per byte of every task under it over all their bytes.
+    A named group of tasks and suites. A scored suite's score is the unweighted mean of its members' scores, as OLMES's `macro` aggregate (`oe_eval/tasks/aggregate_tasks.py`), or with `micro` their mean weighted by each task's docs, as its `micro` aggregate, or with `flat` the unweighted mean of every task under it, at any depth.
 
     A member task's score is its `metric`, or its primary metric if `metric` isn't set. A member suite's score is its own score, under its own `metric`. A scored suite's members share one scale: all accuracies, or all one other metric such as `bpb`, since those don't average.
 
@@ -54,11 +53,11 @@ class Suite:
             Whether the suite has a score. An unscored suite only groups suites whose scores don't average, such as an accuracy and a `bpb`, so that one name runs them all.
         micro (`bool`, *optional*, defaults to `False`):
             Whether the score weighs each member task by the docs it scored, so that it is the mean over all their docs, as OLMES scores BBH, MMLU-Pro and DeepMind Math. Its members are tasks only.
-        pooled (`bool`, *optional*, defaults to `False`):
-            Whether the score is total bits over total bytes across every task under the suite, at any depth: each task's `bits_per_byte` weighed by the bytes it scored, as Paloma's "ordinary perplexity" over all data (sec. 4.1) weighs a domain by its size. A task counts by its bytes, so the large ones decide the score, and member suites keep their own scores. Its `metric` is `bits_per_byte`, which only perplexity tasks report.
+        flat (`bool`, *optional*, defaults to `False`):
+            Whether the score is the unweighted mean of `metric` over every task under the suite, at any depth, so each task counts once and a member suite with many tasks counts for more than one with few. Paloma's macro average lets "all marked domains have equal say" (sec. 4.1) this way, and `paloma` is scored so over its 309 domains. Member suites keep their own scores. It sets `metric`.
 
     Raises:
-        `ValueError`: if `members` is empty or repeats a name, a member task doesn't report the metric read from it, members mix scales, `metric` is set next to a member suite with another `metric`, `scored` is `False` with a `metric` or a direct member task, `micro` is set on an unscored suite or one holding a suite, or `pooled` is set with `micro` or without the `bits_per_byte` metric. Also if a scored suite holds an unscored one, or two different tasks, or two different suites, under it share a name.
+        `ValueError`: if `members` is empty or repeats a name, a member task doesn't report the metric read from it, members mix scales, `metric` is set next to a member suite with another `metric`, `scored` is `False` with a `metric` or a direct member task, `micro` is set on an unscored suite or one holding a suite, or `flat` is set with `micro` or without a `metric`. Also if a scored suite holds an unscored one, or two different tasks, or two different suites, under it share a name.
     """
 
     name: str
@@ -66,7 +65,7 @@ class Suite:
     metric: str | None = None
     scored: bool = True
     micro: bool = False
-    pooled: bool = False
+    flat: bool = False
 
     def __post_init__(self) -> None:
         names = [member.name for member in self.members]
@@ -78,11 +77,11 @@ class Suite:
         # A suite's docs are its tasks' docs only when it holds no suite.
         if self.micro and (not self.scored or any(isinstance(m, Suite) for m in self.members)):
             raise ValueError(f"{self.name}: a micro suite is scored and holds only tasks")
-        # Only bits per byte weighed by bytes is bits over bytes, and only a perplexity task
-        # reports it, with the bytes it scored. An unscored suite has no metric, so it is
-        # refused here too.
-        if self.pooled and (self.micro or self.metric != "bits_per_byte"):
-            raise ValueError(f"{self.name}: a pooled suite reads bits_per_byte and is never micro")
+        # Its tasks sit under member suites that could each read another metric, so a flat
+        # suite names the one it reads from all of them. An unscored suite has no metric, so it
+        # is refused here too.
+        if self.flat and (self.micro or self.metric is None):
+            raise ValueError(f"{self.name}: a flat suite sets a metric and is never micro")
         if not self.scored:
             # An unscored suite only groups suites whose scores don't average, so one name runs
             # them all.
@@ -168,39 +167,28 @@ class Suite:
         self,
         metrics: Mapping[str, Mapping[str, float]],
         num_docs: Mapping[str, int] | None = None,
-        num_bytes: Mapping[str, int] | None = None,
     ) -> float:
         """
-        Returns the mean of the members' scores, with `micro` their mean weighted by their docs, or with `pooled` the bits per byte over all the bytes of the tasks under the suite (NaN if they scored no bytes), given each task's metrics, for a `micro` suite at any depth each task's doc count, and for a `pooled` one each task's byte count, by task name.
+        Returns the mean of the members' scores, with `micro` their mean weighted by their docs, or with `flat` the mean of `metric` over every task under the suite, given each task's metrics, and for a `micro` suite at any depth each task's doc count, by task name.
 
         Raises:
-            `ValueError`: if the suite is unscored, a `micro` suite gets no `num_docs`, or a `pooled` suite gets no `num_bytes`.
-            `KeyError`: if `metrics` lacks a member task or the metric read from it, `num_docs` a member of a `micro` suite, or `num_bytes` a task under a `pooled` one.
+            `ValueError`: if the suite is unscored, or a `micro` suite gets no `num_docs`.
+            `KeyError`: if `metrics` lacks a task under the suite or the metric read from it, or `num_docs` a member of a `micro` suite.
         """
         if not self.scored:
             raise ValueError(f"{self.name}: an unscored suite has no score")
         if self.micro and num_docs is None:
             raise ValueError(f"{self.name}: a micro suite weighs its tasks by num_docs")
-        if self.pooled:
-            if num_bytes is None:
-                raise ValueError(f"{self.name}: a pooled suite weighs its tasks by num_bytes")
-            # A task's bits per byte times its bytes is its bits, so this is the bits of every
-            # doc under the suite over their bytes, as each task divides its own (Paloma, App. B).
-            bits, total_bytes = 0.0, 0
-            for task in self.tasks:
-                bpb = metrics[task.name]["bits_per_byte"]
-                # Named, since a bare task name reads as a task without a result.
-                if task.name not in num_bytes:
-                    raise KeyError(f"{self.name}: {task.name} has no num_bytes to weigh it by")
-                bits += bpb * num_bytes[task.name]
-                total_bytes += num_bytes[task.name]
-            # No bytes, no score: NaN, as a mean of nothing, so a training loop's step goes on.
-            return bits / total_bytes if total_bytes else math.nan
+        # A flat suite always sets its metric, checked when it was built.
+        if self.flat and self.metric is not None:
+            # Every task once, whatever suite holds it: a suite's size is its number of tasks.
+            scores = [metrics[task.name][self.metric] for task in self.tasks]
+            return sum(scores) / len(scores)
 
         member_scores, weights = [], []
         for member in self.members:
             if isinstance(member, Suite):
-                member_scores.append(member.score(metrics, num_docs, num_bytes))
+                member_scores.append(member.score(metrics, num_docs))
             else:
                 member_scores.append(metrics[member.name][self.metric or member.primary_metric])
             weights.append(num_docs[member.name] if num_docs is not None and self.micro else 1)

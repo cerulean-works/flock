@@ -118,10 +118,10 @@ describe('the Results tab', () => {
 
 	it('says which schemas it reads instead of guessing at another', async () => {
 		noText();
-		render(RunResults, { run: run('r1'), results: { ...RESULTS, schema_version: 14 } });
-		await expect.element(screen.getByText(/has schema 14/)).toBeVisible();
+		render(RunResults, { run: run('r1'), results: { ...RESULTS, schema_version: 13 } });
+		await expect.element(screen.getByText(/has schema 13/)).toBeVisible();
 		await expect
-			.element(screen.getByText(/The dashboard reads schemas 8, 9, 10, 11, 12, 13\./))
+			.element(screen.getByText(/The dashboard reads schemas 8, 9, 10, 11, 12\./))
 			.toBeVisible();
 	});
 });

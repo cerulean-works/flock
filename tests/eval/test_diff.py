@@ -271,7 +271,7 @@ def test_reading_a_folder_refuses_what_is_not_a_results_file(tmp_path: Path) -> 
         read_results(str(tmp_path))
 
     a = write_run(tmp_path / "a", {"t": ("h", [True])}, schema=7)
-    with pytest.raises(ValueError, match="schema 7; only 8 to 13 are read"):
+    with pytest.raises(ValueError, match="schema 7; only 8 to 12 are read"):
         read_results(a)
 
     (tmp_path / "b").mkdir()
@@ -287,12 +287,6 @@ def test_reading_a_folder_refuses_what_is_not_a_results_file(tmp_path: Path) -> 
         read_results(c)
 
     data["tasks"][0]["metrics"]["acc_raw"] = 1.0
-    data["tasks"][0]["num_bytes"] = True
-    (tmp_path / "c" / "results.json").write_text(json.dumps(data))
-    with pytest.raises(ValueError, match="t: num_bytes is True, not int or NoneType"):
-        read_results(c)
-
-    del data["tasks"][0]["num_bytes"]
     data["tasks"][0]["task"] = ["t"]
     (tmp_path / "c" / "results.json").write_text(json.dumps(data))
     with pytest.raises(ValueError, match="a task's task is \\['t'\\], not str"):
