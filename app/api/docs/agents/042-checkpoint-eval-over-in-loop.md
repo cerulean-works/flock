@@ -23,8 +23,8 @@ The rows of a board are read as before. Each eval run among them that scored a r
 
 Three limits keep a model from leaving the board with its preview:
 
-- **Only a ranked eval run stands for the row.** It is finished, on the board's usual settings (D212), and on a board it has a score in the key column. An eval on other settings is hidden and unranked, so it replaces nothing.
-- **Only the version the eval run names now counts.** A run keeps its link to every version it ever named, so the link is matched to the digest in its config.
+- **Only a ranked eval run stands for the row.** It is its model's row (not a run nested under a newer one), finished, on the board's usual settings (D212), and it scores a suite the in-loop row scores. On a named board it has a score in the key column under the hash that column settles on. An eval on other settings is hidden and unranked, so it replaces nothing.
+- **Only the version the eval run names now counts.** A run keeps its link to every version it ever named, and the same bytes can be two versions, so the link is matched to the name, number and digest in its config.
 - **A row a member added by hand stays.** A pin is a deliberate act, often at an earlier step to compare an early model, and its menu must keep removing a row the member can see. Only a row the run's own config put on the board is left out.
 
 ---
@@ -45,4 +45,4 @@ Three limits keep a model from leaving the board with its preview:
 - The in-loop row and the eval run are tied only through a saved version. A checkpoint scored from a local folder or an exported copy has no link, so both rows show.
 - Nothing on the board says that a training run's row was left out for its eval run.
 - Steps are compared as numbers. A run rewound below a saved checkpoint and trained again logs new in-loop evals at steps the old checkpoint covers, and the old checkpoint's eval run still stands for them until a new checkpoint is scored.
-- An eval run whose key column is scored under another hash than the board's still stands for the row: the hash a column settles on is known only after the rows are chosen.
+- The eval run stands for the whole row. Where it scores fewer suites than the in-loop row, the board loses the model in the columns only the preview had.

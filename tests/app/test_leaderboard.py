@@ -162,23 +162,41 @@ def test_eval_runs_on_other_settings_are_hidden_and_unranked() -> None:
 
 
 def test_a_ranked_eval_of_a_checkpoint_stands_for_the_run_that_saved_it() -> None:
-    def rows(checkpoint: Scored, *, added: bool = False, step: int = 200) -> set[str]:
+    def rows(
+        *checkpoints: Scored, added: bool = False, step: int = 200, board: Board | None = None
+    ) -> set[str]:
         training = scored("train", suite_scores(0.55, 1.3), source="training", step=step)
         training.added = added
-        checkpoint.saved = ("p", "train", 200)
+        for checkpoint in checkpoints:
+            checkpoint.saved = ("p", "train", 200)
         others = [scored("e1", suite_scores(0.5, 1.0)), scored("e2", suite_scores(0.6, 1.2))]
-        return set(rows_by_run(leaderboard([*others, checkpoint, training], None)))
+        return set(rows_by_run(leaderboard([*others, *checkpoints, training], None, board)))
 
     # Up to the checkpoint's step, and never a row a member added by hand.
     assert "train" not in rows(scored("full", suite_scores(0.7, 0.9)))
+    assert "train" not in rows(scored("full", suite_scores(0.7, 0.9)), step=100)
     assert "train" in rows(scored("full", suite_scores(0.7, 0.9)), step=300)
     assert "train" in rows(scored("full", suite_scores(0.7, 0.9)), added=True)
-    # An eval run that is not ranked stands for nothing: other settings, or still running.
+    # An eval run that is not ranked stands for nothing: other settings, still running, or
+    # nested under a newer run of the same model that is.
     fp32 = scored("full", suite_scores(0.7, 0.9), settings={**BF16, "dtype": "float32"})
     assert "train" in rows(fp32)
     running = scored("full", suite_scores(0.7, 0.9))
     running.state = "running"
     assert "train" in rows(running)
+    again = scored("again", suite_scores(0.7, 0.9), model="m-full", created_at=5)
+    again.state = "running"
+    assert "train" in rows(scored("full", suite_scores(0.7, 0.9)), again)
+    # Nor one that scores no suite the in-loop row scores.
+    apart = scored("full", {"x1/acc_raw": 0.5, "suites/x": 0.5}, members={"x": ["x1"]})
+    assert "train" in rows(apart)
+    # On a board, its key column counts, under the hash the column settles on.
+    proxy = Board(1, "proxy", "b", "b")
+    assert "train" not in rows(scored("full", suite_scores(0.7, 0.9)), board=proxy)
+    other_hash = scored("full", suite_scores(0.7, 0.9), hashes={"a": "ha", "b": "old"})
+    assert "train" in rows(other_hash, board=proxy)
+    no_key = scored("full", {"t1/acc_raw": 0.7, "t2/acc_raw": 0.7, "suites/a": 0.7})
+    assert "train" in rows(no_key, board=proxy)
 
 
 def test_another_suite_hash_shows_a_dash_and_a_missing_hash_is_unranked() -> None:
