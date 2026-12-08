@@ -78,9 +78,9 @@
 		).map(({ title, columns: tops }) => {
 			// An opened column is followed by the suites under it, named in full.
 			const shown = tops.flatMap((top) => [
-				{ ...top, parts: under(top.key).length, part: false },
+				{ ...top, parts: under(top.key).length },
 				...(opened.has(top.key)
-					? under(top.key).map((key) => ({ key, head: nameOf(key), parts: 0, part: true }))
+					? under(top.key).map((key) => ({ key, head: nameOf(key), parts: 0 }))
 					: [])
 			]);
 			return { title, shown, wide: !languages.length || shown.length > tops.length };
@@ -100,79 +100,92 @@
 	});
 </script>
 
-<!-- Three tables abreast on a wide screen, fewer as it narrows; a tier's one table, or one with
-     an opened column, takes the row and scrolls sideways on a phone. -->
-<div class="grid items-start gap-x-12 gap-y-10 overflow-x-auto md:grid-cols-2 xl:grid-cols-3">
+<!-- Three tables abreast on a wide screen, fewer as it narrows. A tier's one table, or one with
+     an opened column, takes the row: its columns are as wide as their names, and it scrolls both
+     ways inside its own frame with the models and the header held in place. -->
+<div class="grid items-start gap-x-12 gap-y-10 md:grid-cols-2 xl:grid-cols-3">
 	{#each tables as { title, shown, wide } (title)}
-		<table
-			class={[
-				'w-full table-fixed border-collapse text-body tabular-nums',
-				wide && 'col-span-full min-w-232'
-			]}
-		>
-			<thead>
-				<tr class="text-muted-foreground">
-					<th class="pb-2.5 text-left align-bottom font-medium text-foreground">{title}</th>
-					{#each shown as { key, head, parts, part } (key)}
+		<div class={['min-w-0', wide && 'col-span-full max-h-128 overflow-auto']}>
+			<table
+				class={[
+					'border-collapse text-body tabular-nums',
+					wide ? 'w-max min-w-full' : 'w-full table-fixed'
+				]}
+			>
+				<thead class={[wide && 'sticky top-0 z-2 bg-background']}>
+					<tr class="text-muted-foreground">
 						<th
 							class={[
-								'px-2 pb-2.5 text-center align-bottom font-normal',
-								wide ? 'w-[7.5%]' : 'w-24',
-								part && 'text-small'
-							]}
-							aria-sort={sort.key !== key ? undefined : sort.best ? 'descending' : 'ascending'}
+								'pb-2.5 text-left align-bottom font-medium text-foreground',
+								wide && 'sticky left-0 z-1 bg-background pr-4'
+							]}>{title}</th
 						>
-							<button
-								type="button"
-								class={['hover:text-foreground', sort.key === key && 'text-foreground']}
-								title={key}
-								onclick={() => sortBy(key)}
+						{#each shown as { key, head, parts } (key)}
+							<th
+								class={[
+									'px-2 pb-2.5 text-center align-bottom font-normal whitespace-nowrap',
+									wide ? 'min-w-24' : 'w-24'
+								]}
+								aria-sort={sort.key !== key ? undefined : sort.best ? 'descending' : 'ascending'}
 							>
-								{head}
-								{#if sort.key === key}
-									<Icon name={sort.best ? 'arrow-down' : 'arrow-up'} size="xs" class="inline" />
-								{/if}
-							</button>
-							{#if parts}
 								<button
 									type="button"
-									class="hover:text-foreground"
-									aria-expanded={opened.has(key)}
-									aria-label="{opened.has(key) ? 'Close' : 'Open'} {key}"
-									title="{opened.has(key) ? 'Hide' : 'Show'} the {parts} under {key}"
-									onclick={() => toggle(key)}
+									class={['hover:text-foreground', sort.key === key && 'text-foreground']}
+									title={key}
+									onclick={() => sortBy(key)}
 								>
-									<Icon
-										name={opened.has(key) ? 'chevron-left' : 'chevron-right'}
-										size="xs"
-										class="inline"
-									/>
+									{head}
+									{#if sort.key === key}
+										<Icon name={sort.best ? 'arrow-down' : 'arrow-up'} size="xs" class="inline" />
+									{/if}
 								</button>
-							{/if}
-						</th>
-					{/each}
-				</tr>
-			</thead>
-			<tbody>
-				{#each rows as row (`${row.project}/${row.run}/${row.step}`)}
-					<tr class="h-10 border-t border-divider">
-						<td class="truncate pr-4" title={row.name}>{modelName(row)}</td>
-						{#each shown as { key } (key)}
-							{@const cell = row.cells[key]}
-							{@const scale = columns[key]?.scale ?? null}
-							<td
-								class="px-2 text-center"
-								class:text-faint={cell?.value == null}
-								style:background-color={cell?.heat == null
-									? null
-									: `color-mix(in srgb, var(--primary) ${Math.round(4 + 32 * cell.heat)}%, var(--background))`}
-							>
-								{formatScore(cell?.value, scale === 'accuracy' ? 'acc' : (scale ?? 'score'))}
-							</td>
+								{#if parts}
+									<button
+										type="button"
+										class="hover:text-foreground"
+										aria-expanded={opened.has(key)}
+										aria-label="{opened.has(key) ? 'Close' : 'Open'} {key}"
+										title="{opened.has(key) ? 'Hide' : 'Show'} the {parts} under {key}"
+										onclick={() => toggle(key)}
+									>
+										<Icon
+											name={opened.has(key) ? 'chevron-left' : 'chevron-right'}
+											size="xs"
+											class="inline"
+										/>
+									</button>
+								{/if}
+							</th>
 						{/each}
 					</tr>
-				{/each}
-			</tbody>
-		</table>
+				</thead>
+				<tbody>
+					{#each rows as row (`${row.project}/${row.run}/${row.step}`)}
+						<tr class="h-10 border-t border-divider">
+							<td
+								class={[
+									'pr-4',
+									wide ? 'sticky left-0 z-1 bg-background whitespace-nowrap' : 'truncate'
+								]}
+								title={row.name}>{modelName(row)}</td
+							>
+							{#each shown as { key } (key)}
+								{@const cell = row.cells[key]}
+								{@const scale = columns[key]?.scale ?? null}
+								<td
+									class="px-2 text-center"
+									class:text-faint={cell?.value == null}
+									style:background-color={cell?.heat == null
+										? null
+										: `color-mix(in srgb, var(--primary) ${Math.round(4 + 32 * cell.heat)}%, var(--background))`}
+								>
+									{formatScore(cell?.value, scale === 'accuracy' ? 'acc' : (scale ?? 'score'))}
+								</td>
+							{/each}
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
 	{/each}
 </div>
