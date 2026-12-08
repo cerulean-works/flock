@@ -6,7 +6,7 @@
 #     "nest @ git+https://github.com/cerulean-works/nest@701ceae3dcd996aae3038901d80a885db2c704e8",
 # ]
 # ///
-"""Runs calls on Nest from GitHub Actions: `hello` proves the job's sign-in on one GPU; `submit`, `wait` and `cancel` run one eval of a model on a suite across the GPUs of one node; `watch` starts the evals of the checkpoints [`flock.eval.watch.missing`] lists and `gpu-tests` the GPU tests of `tests/training`, for `wait` and `cancel` to follow.
+"""Runs calls on Nest from GitHub Actions: `hello` proves the job's sign-in on one GPU; `submit`, `wait` and `cancel` run one eval of a model on a suite across the GPUs of one node; `watch` starts the evals of the checkpoints [`flock.eval.watch.missing`] lists and leaves them to run: the next cycle finds each by its key; `gpu-tests` starts the GPU tests of `tests/training`, for `wait` and `cancel` to follow.
 
 Run it with `uv run --script`, so only Nest and an HTTP client are installed on the runner. The job signs in with the OIDC token GitHub issues for the run (`.github/workflows/nest.yml` sets the `NEST_*` variables). The eval reads its tasks from the Flock hub's eval copies and its weights from Hugging Face, or from Flock for a checkpoint saved there, so the worker needs no shared filesystem. Its shards, one per GPU, are balanced by `seconds/<suite>.json`, each task's scoring seconds from a run of OLMo 2 1B on one H200 at the bank's settings; a suite without one is split by task count. With `--project`, the finished run is also logged there as `flock eval log` logs it, on the leaderboards `--leaderboard` names.
 """
@@ -14,6 +14,7 @@ Run it with `uv run --script`, so only Nest and an HTTP client are installed on 
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from collections.abc import Callable
@@ -38,20 +39,21 @@ AT_PARITY = ("flock.training.core.models.olmo2:Olmo2",)
 # The suite a Flock checkpoint is scored on when `--suite` is `auto`: `decide` below this many
 # parameters, and from it up `report` without the tasks a Flock model can't generate for.
 LARGE = 1_000_000_000
+# A Hugging Face repo id, as a checkpoint's config names its tokenizer: never a folder.
+REPO = re.compile(r"[\w-][\w.-]*/[\w-][\w.-]*")
 BY_SIZE = ("decide", "report_no_generation")
 # The watcher: the project whose eval runs say which suite hashes are current, and what one cycle
-# may start. A checkpoint's eval gets 4 GPUs for at most 2 hours and at most 2 start a cycle, so
-# a cycle spends at most 16 H200-hours. An eval that fails is sent again in a later cycle, 3
-# times in all.
+# may start. A checkpoint's eval gets 4 GPUs for the call's time limit and at most 2 start a
+# cycle, so a cycle commits at most 32 H200-hours; a 1B checkpoint uses about 1. An eval that
+# fails is sent again in a later cycle, 3 times in all.
 BANK = "bank-evals"
 CALLS = 2
 WATCH_GPUS = 4
-WATCH_TIME = "2:00:00"
 TRIES = 3
 
 
 class NotAtParity(Exception):
-    """A checkpoint's model class is not in `AT_PARITY`. Its message names only the class, so the public log prints it."""
+    """A checkpoint cannot be scored as the bank's rows are: its model class is not in `AT_PARITY`, its attention is not the bank's, or its config names no tokenizer repo. Its message names only the class or the attention, so the public log prints it."""
 
 
 class Regressed(Exception):
@@ -182,8 +184,8 @@ def evaluate(
         bank (`str`): A tracker project of `cerulean-labs` whose newest finished run of `model` is the reference `flock eval compare` checks the scores against, or empty to compare with nothing.
 
     Raises:
-        `Regressed`: if `bank` holds no such run, or a task or suite in both files was scored differently or moved past its tolerance; the results are already at `destination`.
-        `NotAtParity`: if a Flock checkpoint's model class is not in `AT_PARITY`, before anything is scored.
+        `Regressed`: if `bank` holds no such run, the two files cannot be compared, or a task or suite in both moved past its tolerance; the results are already at `destination`.
+        `NotAtParity`: if a Flock checkpoint's model class is not in `AT_PARITY` or its attention is not SDPA, before anything is scored.
         `ShardFailed`: if a shard's run fails; the other shards are stopped.
         `subprocess.CalledProcessError`: if the merge fails.
         `NotLogged`: if `project` is not private, before anything is scored, or again before the row is logged, with the results already at `destination`.
@@ -270,6 +272,16 @@ def evaluate(
             saved = json.loads(Path(folder, "flock.json").read_text())
             if saved["architecture"] not in AT_PARITY:
                 raise NotAtParity(f"{saved['architecture']} has no parity on record")
+            # The bank's rows are scored through the pinned SDPA kernel, which only a model
+            # built with SDPA attention takes.
+            config = json.loads(Path(folder, "config.json").read_text())
+            attention = config.get("attn_implementation", "sdpa")
+            if attention != "sdpa":
+                raise NotAtParity(f"its attention is {attention}, and the bank's rows use sdpa")
+            # Its tokenizer is downloaded by repo id for the offline shards.
+            tokenizer = config.get("hf_repo")
+            if not isinstance(tokenizer, str) or not REPO.fullmatch(tokenizer):
+                raise NotAtParity("its config names no Hugging Face repo for its tokenizer")
             if suite == "auto":
                 # The parameters are the weight files' bytes over the saved dtype's width;
                 # their headers add a few kilobytes.
@@ -284,20 +296,37 @@ def evaluate(
         elif suite == "auto":
             raise ValueError("only a Flock checkpoint's suite is chosen by its size")
 
-        # The reference is the bank's newest run of the model (a query lists newest first), read
-        # here so a bank without one fails before any scoring.
+        # The reference is the bank's newest run of the model at these settings, read here so a
+        # bank without one fails before any scoring.
         if bank:
             query = {
-                "filter": {"config.model": {"$eq": model}, "state": {"$eq": "finished"}},
+                "filter": {
+                    "config.model": {"$eq": model},
+                    "config.dtype": {"$eq": "bfloat16"},
+                    "config.batch_tokens": {"$eq": 16384},
+                    "config.add_bos": {"$eq": add_bos},
+                    "state": {"$eq": "finished"},
+                },
                 "columns": [],
-                "limit": 1,
+                "sort": ["-created_at"],
             }
+            # The newest of them that holds this suite: the bank also keeps the model's rows
+            # on other suites, which share only some of its tasks.
+            reference = []
             api = Api(os.environ["FLOCK_HOST"], secrets["flock"])
             with api.client:
                 answer = api.post(f"projects/{ORG}/{bank}/runs/query", query)
-            reference = answer.json()["ids"] if answer.status_code == 200 else []
+                if answer.status_code != 200:
+                    raise Regressed(f"{ORG}/{bank} refused the query for its reference run")
+                for run_id in answer.json()["ids"]:
+                    held = api.get(f"projects/{ORG}/{bank}/runs/{run_id}")
+                    if held.status_code == 200 and suite in (
+                        held.json()["config"].get("suite_hashes") or {}
+                    ):
+                        reference = [run_id]
+                        break
             if not reference:
-                raise Regressed(f"{ORG}/{bank} holds no finished run of {model}")
+                raise Regressed(f"{ORG}/{bank} holds no finished run of the model on {suite}")
             banked = Path(scratch, "banked.json")
             written = read_run_bytes(f"{ORG}/{bank}/{reference[0]}", "results.json")
             if written is None:
@@ -331,9 +360,10 @@ def evaluate(
                 "# Evals from CI on Nest\n\nEach `<run id>.json` is the `results.json` of one"
                 " `flock eval run` (BF16, batch tokens 16384) started by the `nest` workflow of"
                 " cerulean-works/flock and run on Nest, its tasks scored as shards on the GPUs of"
-                " one node and joined with `flock eval merge`; the id is the workflow run's. The"
-                " file records its model, suite and flock commit. Tasks came from this org's eval"
-                " copies, weights from Hugging Face. Compare a file with a banked one using"
+                " one node and joined with `flock eval merge`; the id is the workflow run's, or"
+                " the key of a call the workflow sent by itself. The file records its model,"
+                " suite and flock commit. Tasks came from this org's eval copies, weights from"
+                " Hugging Face or Flock's model registry. Compare a file with a banked one using"
                 " `flock eval compare`.\n"
             )
             target = Target.s3(s3.credentials(ORG))
@@ -474,10 +504,14 @@ def evaluate(
                 try:
                     found = compare(banked, merged / "results.json")
                 except ValueError as error:
-                    raise Regressed(f"not comparable with {reference[0]}: {error}") from None
-                moved = [name for name, _ in found.changed]
-                moved += [f"{breach.name} {breach.field}" for breach in found.breaches]
-                if moved or not found.tasks:
+                    # Its reason names both files' paths on this node: for this log only.
+                    print(f"not comparable: {error}", flush=True)
+                    raise Regressed(f"not comparable with {ORG}/{bank}/{reference[0]}") from None
+                # A task or suite scored differently on purpose (another hash) cannot be
+                # compared and is only listed; a score that moved under the same hash fails.
+                run.summary["changed"] = [name for name, _ in found.changed]
+                moved = [f"{breach.name} {breach.field}" for breach in found.breaches]
+                if moved or not (found.tasks or found.changed):
                     listed = ", ".join(moved[:20]) or "no task in both files"
                     raise Regressed(f"against {ORG}/{bank}/{reference[0]}: {listed}")
                 run.summary["compared_with"] = f"{ORG}/{bank}/{reference[0]}"
@@ -657,54 +691,70 @@ def main() -> None:
         # A run is named by its id and a checkpoint by its step: a private project's name and
         # its models' paths stay out of this log.
         lines = [f"run {run.rpartition('/')[2]}: left out, {why}" for run, why in skipped]
-        keys: list[str] = []
-        taken = False
+        # The evals are left to run: nothing here waits for them or cancels them, so a cycle
+        # takes seconds and one that fails halfway stops no eval an earlier one started. The
+        # next cycle finds each by its key.
+        started, taken, unreached = 0, False, False
         for checkpoint in found:
             label = f"run {checkpoint.run.rpartition('/')[2]} step {checkpoint.step}"
-            # Each try has its own key, so an eval sent in an earlier cycle is found by it:
-            # one that still runs is left alone, and one that failed moves on to the next try.
-            for attempt in range(1, TRIES + 1):
-                key = f"flock-watch-{checkpoint.key}-{attempt}"
-                job = Execution.find(key)
-                if job is not None:
-                    status = job.status()
-                    if status.state == "UNKNOWN" or (status.terminal and not status.succeeded):
-                        continue
-                    state = (
-                        "is scored and its row is not linked yet" if status.succeeded else "runs"
-                    )
-                    lines.append(f"{label}: its eval {state} ({key})")
+            try:
+                # Each try has its own key: one that still runs is left alone, and one that
+                # failed moves on to the next try.
+                for attempt in range(1, TRIES + 1):
+                    key = f"flock-watch-{checkpoint.key}-{attempt}"
+                    job = Execution.find(key)
+                    if job is not None:
+                        status = job.status()
+                        # Not a failure: the call may still run, and an operator reconciles it.
+                        if status.state == "UNKNOWN":
+                            lines.append(f"{label}: Nest does not know its eval's state ({key})")
+                            break
+                        if status.terminal and not status.succeeded:
+                            lines.append(f"{label}: try {attempt} ended {status.state} ({key})")
+                            continue
+                        state = (
+                            "is scored and its row is not linked yet"
+                            if status.succeeded
+                            else "runs"
+                        )
+                        lines.append(f"{label}: its eval {state} ({key})")
+                        break
+                    if taken or started == CALLS:
+                        lines.append(f"{label}: waits for a later cycle")
+                        break
+                    path = checkpoint.model.removeprefix("flock:").rpartition("@")[0]
+                    try:
+                        job = send(
+                            key, checkpoint.model, checkpoint.suite, WATCH_GPUS, False,
+                            f"eval-ci/nest/{key}", checkpoint.project, list(checkpoint.leaderboards),
+                            f"{path}, step {checkpoint.step}",
+                            f"Scored for the training run {checkpoint.run}.", "", TIME,
+                        )  # fmt: skip
+                    except grpc.RpcError as error:
+                        if error.code() != grpc.StatusCode.RESOURCE_EXHAUSTED:
+                            raise
+                        taken = True
+                        lines.append(
+                            f"{label}: the Project's GPUs are taken, waits for a later cycle"
+                        )
+                        break
+                    started += 1
+                    lines.append(f"{label}: started, try {attempt} of {TRIES}, execution {job.id}")
                     break
-                if taken or len(keys) == CALLS:
-                    lines.append(f"{label}: waits for a later cycle")
-                    break
-                path = checkpoint.model.removeprefix("flock:").rpartition("@")[0]
-                # The last line written wins.
-                with open(os.environ["GITHUB_ENV"], "a") as env:
-                    env.write(f"NEST_KEYS={' '.join([*sent, *keys, key])}\n")
-                try:
-                    job = send(
-                        key, checkpoint.model, checkpoint.suite, WATCH_GPUS, False,
-                        f"eval-ci/nest/{key}", checkpoint.project, list(checkpoint.leaderboards),
-                        f"{path}, step {checkpoint.step}",
-                        f"Scored for the training run {checkpoint.run}.", "", WATCH_TIME,
-                    )  # fmt: skip
-                except grpc.RpcError as error:
-                    if error.code() != grpc.StatusCode.RESOURCE_EXHAUSTED:
-                        raise SystemExit(f"not submitted: {error.code().name}") from None
-                    taken = True
-                    lines.append(f"{label}: the Project's GPUs are taken, waits for a later cycle")
-                    break
-                keys.append(key)
-                lines.append(f"{label}: started, try {attempt} of {TRIES}, execution {job.id}")
-                break
-            else:
-                lines.append(f"{label}: its eval failed {TRIES} times and is not tried again")
-                print(f"::error title=Eval failed::{lines[-1]}")
+                else:
+                    lines.append(f"{label}: its eval failed {TRIES} times and is not tried again")
+                    print(f"::error title=Eval failed::{lines[-1]}")
+            # Nest's own message names hosts and jobs, so only the error's kind is printed.
+            # A send that failed may still have started, so nothing more is sent this cycle.
+            except Exception as error:  # noqa: BLE001
+                lines.append(f"{label}: Nest could not be asked ({type(error).__name__})")
+                unreached = taken = True
         print("\n".join(lines) or "nothing to score", flush=True)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             summary.write("\n".join(f"- {line}" for line in lines) or "nothing to score")
             summary.write("\n")
+        if unreached:
+            raise SystemExit("Nest could not be asked about every checkpoint")
         return
 
     # Every call to Nest below is retried, as a lost connection or a refused poll says nothing

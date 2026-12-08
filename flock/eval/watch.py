@@ -3,6 +3,7 @@
 # Imports nothing heavy: it runs where only the Flock API can be reached, such as a CI runner.
 
 import hashlib
+import re
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -19,10 +20,17 @@ STEP = "eval:step-"
 # it once it knows the checkpoint's size.
 SUITE = "suite:"
 AUTO = "auto"
+# What a suite's name may hold.
+NAME = re.compile(r"[A-Za-z0-9_.:-]+")
 # The suites `auto` chooses between, so a row holding either answers it.
 BY_SIZE = ("decide", "report_no_generation")
 # The bank's settings: an eval run under any other is not the row a leaderboard ranks.
-INSTRUMENT = {"dtype": "bfloat16", "batch_tokens": 16384, "sdpa_backend": "EFFICIENT_ATTENTION"}
+INSTRUMENT = {
+    "dtype": "bfloat16",
+    "batch_tokens": 16384,
+    "sdpa_backend": "EFFICIENT_ATTENTION",
+    "add_bos": False,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +71,7 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
     """
     Reads `org`'s private projects for training runs tagged for a leaderboard and returns the checkpoints to score, oldest run first, and each tagged run left out, as `entity/project/id`, with why.
 
-    A run opts in with the tag `board:<name>` for a leaderboard `org` has. Its last checkpoint, by step, is scored, or every one with the tag `eval:all`, or those saved at the steps of its `eval:step-<n>` tags. The suite is `auto` unless a `suite:<name>` tag names one. A checkpoint is left out once an eval run linked to it holds the suite at the bank's settings (BF16, the pinned SDPA kernel, batch tokens 16384) and agrees with the bank on the hash of every suite both hold. The bank's hash of a suite is the one in the newest finished run of the `bank` project that holds it.
+    A run opts in with the tag `board:<name>` for a leaderboard `org` has. Once it has finished its last checkpoint, by step, is scored; every one with the tag `eval:all`, or those saved at the steps of its `eval:step-<n>` tags, also while it trains. The suite is `auto` unless a `suite:<name>` tag names one. A checkpoint is left out once an eval run linked to it, in the run's project and on its leaderboards, holds the suite on every doc at the bank's settings (BF16, the pinned SDPA kernel, batch tokens 16384, no BOS) and agrees with the bank on the hash of every suite both hold. The bank's hash of a suite is the one in the newest finished run of the `bank` project that holds it.
 
     Only private projects are read: an eval run holds a private task's predictions, which a public project would show. A tagged run of any other project is listed as left out.
 
@@ -90,28 +98,34 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
                 {"job_type": {"$ne": "eval"}},
             ]
         },
-        "columns": ["tags"],
+        "columns": ["tags", "state"],
         "sort": ["created_at"],
         "limit": 100_000,
     }
 
     # Newest first, so the first hash seen for a suite is the bank's current one.
     current: dict[str, str] = {}
-    newest = {"filter": {"state": "finished"}, "columns": [], "sort": ["-created_at"]}
+    newest = {
+        "filter": {"state": "finished"},
+        "columns": [],
+        "sort": ["-created_at"],
+        "limit": 100_000,
+    }
     banked = _answer(api, "POST", f"projects/{org}/{quote(bank, safe='')}/runs/query", newest)
     for run_id in banked["ids"]:
         config = _answer(api, "GET", f"projects/{org}/{quote(bank, safe='')}/runs/{run_id}")
         for suite, suite_hash in (config["config"].get("suite_hashes") or {}).items():
             current.setdefault(suite, suite_hash)
-    # A change of any bank hash starts every key anew, so a checkpoint whose evals failed
-    # under the old hashes is tried again under the new ones.
-    stamp = hashlib.sha256(repr(sorted(current.items())).encode()).hexdigest()[:8]
+    banked = sorted(current.items())
 
     for project in _answer(api, "GET", f"projects?entity={quote(org)}")["projects"]:
         name = project["name"]
         runs = _answer(api, "POST", f"projects/{org}/{quote(name, safe='')}/runs/query", tagged)
-        for run_id, tags in zip(runs["ids"], runs["data"]["tags"], strict=True):
+        for run_id, tags, state in zip(
+            runs["ids"], runs["data"]["tags"], runs["data"]["state"], strict=True
+        ):
             run = f"{org}/{name}/{run_id}"
+            joined = tuple(board for board in boards if f"{BOARD}{board}" in tags)
             if project["visibility"] != "private":
                 skipped.append((run, f"its project is {project['visibility']}, not private"))
                 continue
@@ -120,6 +134,13 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
                 skipped.append((run, "more than one suite tag"))
                 continue
             suite = named[0] if named else AUTO
+            # The name goes into the eval's key and its results path as written.
+            if not NAME.fullmatch(suite):
+                skipped.append((run, "its suite tag is not a suite's name"))
+                continue
+            if suite == "report":
+                skipped.append((run, "report needs generation: tag suite:report_no_generation"))
+                continue
             wanted = BY_SIZE if suite == AUTO else (suite,)
 
             path = f"projects/{org}/{quote(name, safe='')}/runs/{run_id}/models"
@@ -130,6 +151,11 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
                 versions = made
             elif steps:
                 versions = [v for v in made if str(v["step"]) in steps]
+            elif state != "finished":
+                # Its last checkpoint changes while it trains, and each would get an eval. A
+                # preempted or crashed run may resume, so only a finished one has a last.
+                skipped.append((run, f"{state}: its last checkpoint is scored once it finishes"))
+                continue
             else:
                 versions = made[-1:]
             if not versions:
@@ -139,14 +165,22 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
                 scored = False
                 for eval_run in version["evals"]:
                     entity, eval_project, eval_id = eval_run.split("/")
-                    config = _answer(
-                        api,
-                        "GET",
-                        f"projects/{entity}/{quote(eval_project, safe='')}/runs/{eval_id}",
-                    )["config"]
+                    # A linked run this token cannot read, or one deleted since, counts for
+                    # nothing and stops nothing.
+                    held = api.request(
+                        "GET", f"projects/{entity}/{quote(eval_project, safe='')}/runs/{eval_id}"
+                    )
+                    if held.status_code != 200:
+                        continue
+                    config = held.json()["config"]
                     hashes = config.get("suite_hashes") or {}
+                    # A row beside the run, on its boards, of every doc: `flock eval run`
+                    # records a limit only in its command.
                     scored = scored or (
-                        config.get("model_digest") == version["digest"]
+                        eval_project == name
+                        and set(joined) <= set(config.get("leaderboards") or [])
+                        and "--limit" not in str(config.get("command", ""))
+                        and config.get("model_digest") == version["digest"]
                         and all(config.get(key) == value for key, value in INSTRUMENT.items())
                         and any(suite in hashes for suite in wanted)
                         and all(
@@ -154,6 +188,9 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
                         )
                     )
                 if not scored:
+                    # A change of any bank hash, or of the run's boards, starts a key anew,
+                    # so a checkpoint whose evals failed under the old ones is tried again.
+                    stamp = hashlib.sha256(repr((banked, joined)).encode()).hexdigest()[:8]
                     found.append(
                         Missing(
                             model=f"flock:{version['model']}@{version['number']}",
@@ -162,7 +199,7 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
                             run=run,
                             project=name,
                             suite=suite,
-                            leaderboards=tuple(b for b in boards if f"{BOARD}{b}" in tags),
+                            leaderboards=joined,
                             key=f"{version['digest'][:16]}-{suite.replace(':', '.')}-{stamp}",
                         )
                     )

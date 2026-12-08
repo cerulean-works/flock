@@ -32,7 +32,7 @@ Under a billion parameters a checkpoint is a proxy and is scored on `decide`; fr
 
 ### 064.D3. Only a model class on record as matching its Hugging Face twin is scored
 
-`AT_PARITY` lists the Flock classes whose scores on the same weights equal the Hugging Face class's. The call reads the version's `flock.json` before it stages or downloads anything else and refuses any other class with `NotAtParity`, whose message names the class only. A row from an unchecked class would rank beside rows it was never compared with. Today the list holds `Olmo2`.
+`AT_PARITY` lists the Flock classes whose scores on the same weights equal the Hugging Face class's. The call reads the version's `flock.json` before it stages or downloads anything else and refuses any other class with `NotAtParity`, whose message names the class only. A row from an unchecked class would rank beside rows it was never compared with. Today the list holds `Olmo2`. A checkpoint whose config names another attention than `sdpa` is refused the same way: the bank's rows go through the pinned SDPA kernel, and a FlashAttention model does not take it.
 
 ---
 
@@ -47,6 +47,8 @@ Under a billion parameters a checkpoint is a proxy and is scored on `decide`; fr
 ## 4. How it was actually built
 
 **A version by number.** The call resolves the ref once and passes `@<number>` on, so a tag that moves while the shards load changes nothing, and the row's config names the bytes that were scored.
+
+**A dispatch's inputs.** The repository is public, and GitHub prints each step's variables in its log. A registry checkpoint is named by its project and path, so an eval's project, name, notes, leaderboards and bank inputs, and the model when it is a `flock:` ref, are masked first, line by line, reading them from the event's file.
 
 **The tokenizer.** A registry version's `config.json` names the Hugging Face repo of its tokenizer. The call downloads that repo's tokenizer files into the shared cache before the shards start, since they run offline.
 
