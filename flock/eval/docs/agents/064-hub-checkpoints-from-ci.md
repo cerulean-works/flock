@@ -32,7 +32,7 @@ Under a billion parameters a checkpoint is a proxy and is scored on `decide`; fr
 
 ### 064.D3. Only a model class on record as matching its Hugging Face twin is scored
 
-`AT_PARITY` lists the Flock classes whose scores on the same weights equal the Hugging Face class's. The call reads the version's `flock.json` before it stages or downloads anything else and refuses any other class with `NotAtParity`, whose message names the class only. A row from an unchecked class would rank beside rows it was never compared with. Today the list holds `Olmo2`.
+`AT_PARITY` lists the Flock classes whose scores on the same weights equal the Hugging Face class's. The call reads the version's `flock.json` before it stages or downloads anything else and refuses any other class with `NotAtParity`, whose message names the class only. A row from an unchecked class would rank beside rows it was never compared with. Today the list holds `Olmo2`. A checkpoint whose config names another attention than `sdpa` is refused the same way: the bank's rows go through the pinned SDPA kernel, and a FlashAttention model does not take it.
 
 ---
 

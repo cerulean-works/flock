@@ -38,7 +38,7 @@ BY_SIZE = ("decide", "report_no_generation")
 
 
 class NotAtParity(Exception):
-    """A checkpoint's model class is not in `AT_PARITY`. Its message names only the class, so the public log prints it."""
+    """A checkpoint's model class is not in `AT_PARITY`, or its attention is not the bank's. Its message names only the class or the attention, so the public log prints it."""
 
 
 class NotLogged(Exception):
@@ -92,7 +92,7 @@ def evaluate(
         notes (`str`): That run's notes, or empty.
 
     Raises:
-        `NotAtParity`: if a Flock checkpoint's model class is not in `AT_PARITY`, before anything is scored.
+        `NotAtParity`: if a Flock checkpoint's model class is not in `AT_PARITY` or its attention is not SDPA, before anything is scored.
         `ShardFailed`: if a shard's run fails; the other shards are stopped.
         `subprocess.CalledProcessError`: if the merge fails.
         `NotLogged`: if `project` is not private, before anything is scored, or again before the row is logged, with the results already at `destination`.
@@ -179,6 +179,13 @@ def evaluate(
             saved = json.loads(Path(folder, "flock.json").read_text())
             if saved["architecture"] not in AT_PARITY:
                 raise NotAtParity(f"{saved['architecture']} has no parity on record")
+            # The bank's rows are scored through the pinned SDPA kernel, which only a model
+            # built with SDPA attention takes.
+            attention = json.loads(Path(folder, "config.json").read_text()).get(
+                "attn_implementation", "sdpa"
+            )
+            if attention != "sdpa":
+                raise NotAtParity(f"its attention is {attention}, and the bank's rows use sdpa")
             if suite == "auto":
                 # The parameters are the weight files' bytes over the saved dtype's width;
                 # their headers add a few kilobytes.
@@ -220,9 +227,10 @@ def evaluate(
                 "# Evals from CI on Nest\n\nEach `<run id>.json` is the `results.json` of one"
                 " `flock eval run` (BF16, batch tokens 16384) started by the `nest` workflow of"
                 " cerulean-works/flock and run on Nest, its tasks scored as shards on the GPUs of"
-                " one node and joined with `flock eval merge`; the id is the workflow run's. The"
-                " file records its model, suite and flock commit. Tasks came from this org's eval"
-                " copies, weights from Hugging Face. Compare a file with a banked one using"
+                " one node and joined with `flock eval merge`; the id is the workflow run's, or"
+                " the key of a call the workflow sent by itself. The file records its model,"
+                " suite and flock commit. Tasks came from this org's eval copies, weights from"
+                " Hugging Face or Flock's model registry. Compare a file with a banked one using"
                 " `flock eval compare`.\n"
             )
             target = Target.s3(s3.credentials(ORG))
