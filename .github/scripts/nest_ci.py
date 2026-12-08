@@ -80,29 +80,36 @@ def evaluate(
     os.environ["FLOCK_COMMIT"] = commit
     os.environ["WANDB_API_KEY"] = tracker_key
 
-    import huggingface_hub
-    import wandb
-
-    from flock.eval import hub
-    from flock.eval.run import shard_tasks
-    from flock.eval.tasks import SUITES
-    from flock.eval.tasks.suite import by_name, pins
-    from flock.eval.tracking import tracker_summary
-    from flock.hub import s3
-    from flock.hub.datasets._convert import Target
-
-    tasks = list(by_name(SUITES[suite].tasks).values())
-    planned = [len(shard) for shard in shard_tasks(tasks, SHARDS, seconds)]
     stages, clock = {}, time.monotonic()
     # A Slurm cancel or time limit sends SIGTERM, which skips the cleanup below unless it
     # becomes an exit.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     # The folder holds private eval copies, the weights and the sign-in `hub.pull` keeps,
-    # and is removed when the call ends. The tracker run opens first, so a refused key fails
-    # before anything is staged; it ends failed if the call raises.
-    with (
-        tempfile.TemporaryDirectory(prefix="nest-ci-") as scratch,
-        wandb.init(
+    # and is removed when the call ends.
+    with tempfile.TemporaryDirectory(prefix="nest-ci-") as scratch:
+        # Every later temporary file of this process lands inside it too.
+        tempfile.tempdir = scratch
+        # Hugging Face reads its cache folders once, when it is first imported, and flock
+        # imports it: set here, they hold this call's files only, never the shared account's
+        # cache (whose leftovers failed a download there).
+        os.environ["HF_HOME"] = str(Path(scratch, "hf"))
+
+        import huggingface_hub
+        import wandb
+
+        from flock.eval import hub
+        from flock.eval.run import shard_tasks
+        from flock.eval.tasks import SUITES
+        from flock.eval.tasks.suite import by_name, pins
+        from flock.eval.tracking import tracker_summary
+        from flock.hub import s3
+        from flock.hub.datasets._convert import Target
+
+        tasks = list(by_name(SUITES[suite].tasks).values())
+        planned = [len(shard) for shard in shard_tasks(tasks, SHARDS, seconds)]
+        # Opened before anything is staged, so a refused key fails first. It ends failed if
+        # the call raises.
+        with wandb.init(
             entity=ORG,
             project="eval-ci",
             id=tracker_run,
@@ -111,118 +118,113 @@ def evaluate(
             config={"model": model, "suite": suite, "flock_commit": commit, "shards": planned},
             settings=wandb.Settings(base_url="https://flock-api.cerulean.works"),
             resume="never",
-        ) as run,
-    ):
-        # Every later temporary file of this process lands inside it too.
-        tempfile.tempdir = scratch
-        # Written first, so a token that cannot write the folder fails before the run.
-        readme = Path(scratch, "README.md")
-        readme.write_text(
-            "# Evals from CI on Nest\n\nEach `<run id>.json` is the `results.json` of one"
-            " `flock eval run` (BF16, batch tokens 16384) started by the `nest` workflow of"
-            " cerulean-works/flock and run on Nest, its tasks scored as shards on the GPUs of"
-            " one node and joined with `flock eval merge`; the id is the workflow run's. The"
-            " file records its model, suite and flock commit. Tasks came from this org's eval"
-            " copies, weights from Hugging Face. Compare a file with a banked one using"
-            " `flock eval compare`.\n"
-        )
-        target = Target.s3(s3.credentials(ORG))
-        target.put(readme, f"{destination.rpartition('/')[0]}/README.md")
+        ) as run:
+            # Written first, so a token that cannot write the folder fails before the run.
+            readme = Path(scratch, "README.md")
+            readme.write_text(
+                "# Evals from CI on Nest\n\nEach `<run id>.json` is the `results.json` of one"
+                " `flock eval run` (BF16, batch tokens 16384) started by the `nest` workflow of"
+                " cerulean-works/flock and run on Nest, its tasks scored as shards on the GPUs of"
+                " one node and joined with `flock eval merge`; the id is the workflow run's. The"
+                " file records its model, suite and flock commit. Tasks came from this org's eval"
+                " copies, weights from Hugging Face. Compare a file with a banked one using"
+                " `flock eval compare`.\n"
+            )
+            target = Target.s3(s3.credentials(ORG))
+            target.put(readme, f"{destination.rpartition('/')[0]}/README.md")
 
-        # Staged and downloaded once, for every shard.
-        staged = Path(scratch, "evalhub")
-        for repo, revision in sorted(pins(tasks)):
-            for attempt in range(5):
-                try:
-                    hub.pull(staged, ORG, repo, revision)
-                    break
-                # Any failure is retried: a storage read can fail under many names.
-                except Exception:
-                    if attempt == 4:
-                        raise
-                    time.sleep(10 * 2**attempt)
-        stages["staging"], clock = time.monotonic() - clock, time.monotonic()
-        repo, _, revision = model.partition("@")
-        # Where `HF_HOME` below keeps the hub's files, so the shards find them there.
-        weights = Path(scratch, "hf", "hub")
-        huggingface_hub.snapshot_download(repo, revision=revision, cache_dir=weights)
-        stages["weights"], clock = time.monotonic() - clock, time.monotonic()
+            # Staged and downloaded once, for every shard.
+            staged = Path(scratch, "evalhub")
+            for repo, revision in sorted(pins(tasks)):
+                for attempt in range(5):
+                    try:
+                        hub.pull(staged, ORG, repo, revision)
+                        break
+                    # Any failure is retried: a storage read can fail under many names.
+                    except Exception:
+                        if attempt == 4:
+                            raise
+                        time.sleep(10 * 2**attempt)
+            stages["staging"], clock = time.monotonic() - clock, time.monotonic()
+            repo, _, revision = model.partition("@")
+            # Into `HF_HOME`, where the shards find them.
+            huggingface_hub.snapshot_download(repo, revision=revision)
+            stages["weights"], clock = time.monotonic() - clock, time.monotonic()
 
-        # With the staged copies required and every Hugging Face read offline, a task that
-        # would read anything but the hub's copy, or a shard that would fetch weights, fails.
-        env = {
-            **os.environ,
-            "FLOCK_EVAL_HUB": str(staged),
-            "HF_HOME": str(Path(scratch, "hf")),
-            "HF_DATASETS_OFFLINE": "1",
-            "HF_HUB_OFFLINE": "1",
-            "TMPDIR": scratch,
-            # The call's CPUs, shared out by shard.
-            "OMP_NUM_THREADS": "12",
-        }
-        # The environment holds flock's dependencies, not its `flock` command, so the command
-        # starts from the sent source in the working directory, under its name.
-        flock = [sys.executable, "-c", "import sys; sys.argv[0] = 'flock'; from flock.cli.main import main; main()"]  # fmt: skip
-        balance = Path(scratch, "seconds.json")
-        balance.write_text(json.dumps(seconds))
-        folders = [Path(scratch, "out", f"shard-{index}") for index in range(1, SHARDS + 1)]
-        shards = []
-        try:
-            for index, folder in enumerate(folders, start=1):
-                command = [
-                    *flock, "eval", "run", "--model", model, "--suite", suite,
-                    "--dtype", "bfloat16", "--batch-tokens", "16384",
-                    "--shard", f"{index}/{SHARDS}", "--balance", str(balance), "--out", str(folder),
-                ]  # fmt: skip
-                device = {"CUDA_VISIBLE_DEVICES": str(index - 1)}
-                # The shard writes to its own copy of the file, so this one closes at once.
-                with Path(scratch, f"shard-{index}.log").open("w") as log:
-                    shard = subprocess.Popen(
-                        command, env=env | device, stdout=log, stderr=subprocess.STDOUT
-                    )
-                shards.append(shard)
+            # With the staged copies required and every Hugging Face read offline, a task that
+            # would read anything but the hub's copy, or a shard that would fetch weights, fails.
+            env = {
+                **os.environ,
+                "FLOCK_EVAL_HUB": str(staged),
+                "HF_DATASETS_OFFLINE": "1",
+                "HF_HUB_OFFLINE": "1",
+                "TMPDIR": scratch,
+                # The call's CPUs, shared out by shard.
+                "OMP_NUM_THREADS": "12",
+            }
+            # The environment holds flock's dependencies, not its `flock` command, so the command
+            # starts from the sent source in the working directory, under its name.
+            flock = [sys.executable, "-c", "import sys; sys.argv[0] = 'flock'; from flock.cli.main import main; main()"]  # fmt: skip
+            balance = Path(scratch, "seconds.json")
+            balance.write_text(json.dumps(seconds))
+            folders = [Path(scratch, "out", f"shard-{index}") for index in range(1, SHARDS + 1)]
+            shards = []
+            try:
+                for index, folder in enumerate(folders, start=1):
+                    command = [
+                        *flock, "eval", "run", "--model", model, "--suite", suite,
+                        "--dtype", "bfloat16", "--batch-tokens", "16384",
+                        "--shard", f"{index}/{SHARDS}", "--balance", str(balance), "--out", str(folder),
+                    ]  # fmt: skip
+                    device = {"CUDA_VISIBLE_DEVICES": str(index - 1)}
+                    # The shard writes to its own copy of the file, so this one closes at once.
+                    with Path(scratch, f"shard-{index}.log").open("w") as log:
+                        shard = subprocess.Popen(
+                            command, env=env | device, stdout=log, stderr=subprocess.STDOUT
+                        )
+                    shards.append(shard)
 
-            # A task writes its predictions once it is scored, so their count is its shard's
-            # progress.
-            while True:
-                time.sleep(30)
-                done = [len(list(folder.glob("predictions/*.jsonl"))) for folder in folders]
-                progress = {f"shard_{i}/tasks_done": n for i, n in enumerate(done, start=1)}
-                run.log({"tasks_done": sum(done), "tasks": sum(planned), **progress})
-                codes = [shard.poll() for shard in shards]
-                failed = [(i, code) for i, code in enumerate(codes, start=1) if code]
-                if failed:
-                    index, code = failed[0]
-                    # Its log names hosts, so it goes to the private run, not to the message.
-                    run.save(str(Path(scratch, f"shard-{index}.log")), base_path=scratch)
-                    raise ShardFailed(f"shard {index} of {SHARDS} exited with {code}")
-                if all(code == 0 for code in codes):
-                    break
-        finally:
-            for shard in shards:
-                if shard.poll() is None:
-                    shard.kill()
-        stages["scoring"], clock = time.monotonic() - clock, time.monotonic()
+                # A task writes its predictions once it is scored, so their count is its shard's
+                # progress.
+                while True:
+                    time.sleep(30)
+                    done = [len(list(folder.glob("predictions/*.jsonl"))) for folder in folders]
+                    progress = {f"shard_{i}/tasks_done": n for i, n in enumerate(done, start=1)}
+                    run.log({"tasks_done": sum(done), "tasks": sum(planned), **progress})
+                    codes = [shard.poll() for shard in shards]
+                    failed = [(i, code) for i, code in enumerate(codes, start=1) if code]
+                    if failed:
+                        index, code = failed[0]
+                        # Its log names hosts, so it goes to the private run, not to the message.
+                        run.save(str(Path(scratch, f"shard-{index}.log")), base_path=scratch)
+                        raise ShardFailed(f"shard {index} of {SHARDS} exited with {code}")
+                    if all(code == 0 for code in codes):
+                        break
+            finally:
+                for shard in shards:
+                    if shard.poll() is None:
+                        shard.kill()
+            stages["scoring"], clock = time.monotonic() - clock, time.monotonic()
 
-        merged = Path(scratch, "out", "merged")
-        merge = [
-            *flock,
-            "eval",
-            "merge",
-            *map(str, folders),
-            "--suite",
-            suite,
-            "--out",
-            str(merged),
-        ]
-        subprocess.run(merge, env=env, check=True)
-        stages["merge"] = time.monotonic() - clock
+            merged = Path(scratch, "out", "merged")
+            merge = [
+                *flock,
+                "eval",
+                "merge",
+                *map(str, folders),
+                "--suite",
+                suite,
+                "--out",
+                str(merged),
+            ]
+            subprocess.run(merge, env=env, check=True)
+            stages["merge"] = time.monotonic() - clock
 
-        target.put(merged / "results.json", f"{destination}.json")
-        run.summary.update(tracker_summary(json.loads((merged / "results.json").read_text())))
-        run.summary.update({f"stage_seconds/{name}": value for name, value in stages.items()})
-        shutil.copy(merged / "results.json", Path(run.dir, "results.json"))
-        run.save(str(Path(run.dir, "results.json")), base_path=run.dir, policy="now")
+            target.put(merged / "results.json", f"{destination}.json")
+            run.summary.update(tracker_summary(json.loads((merged / "results.json").read_text())))
+            run.summary.update({f"stage_seconds/{name}": value for name, value in stages.items()})
+            shutil.copy(merged / "results.json", Path(run.dir, "results.json"))
+            run.save(str(Path(run.dir, "results.json")), base_path=run.dir, policy="now")
     return stages
 
 
