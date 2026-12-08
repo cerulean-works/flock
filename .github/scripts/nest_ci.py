@@ -41,6 +41,10 @@ class NotAtParity(Exception):
     """A checkpoint's model class is not in `AT_PARITY`. Its message names only the class, so the public log prints it."""
 
 
+class Regressed(Exception):
+    """The scores do not reproduce the bank's. Its message names the reference run, tasks and suites, so the public log prints it."""
+
+
 class NotLogged(Exception):
     """The tracker project named for the row can't take it. Its message names only the project, so the public log prints it."""
 
@@ -72,9 +76,10 @@ def evaluate(
     leaderboards: list[str],
     display_name: str,
     notes: str,
+    bank: str,
 ) -> dict[str, float]:
     """
-    Scores `model` on `suite` with the bank's settings as one shard per GPU, merges the shards and writes the run's `results.json`, with a README, to `destination` in the hub's datasets. Each shard's progress, then the scores, go to one run on the tracker. With `project`, the finished run is then logged there as `flock eval log` logs it. Returns the seconds each stage of the worker took.
+    Scores `model` on `suite` with the bank's settings as one shard per GPU, merges the shards and writes the run's `results.json`, with a README, to `destination` in the hub's datasets. Each shard's progress, then the scores, go to one run on the tracker. With `bank`, the file is then compared with that project's newest run of the model, and a score that moved fails the call. With `project`, the finished run is then logged there as `flock eval log` logs it. Returns the seconds each stage of the worker took.
 
     Args:
         model (`str`): A Hugging Face repo with its revision, `<repo>@<commit>`, or a checkpoint stored in Flock, `flock:<project>:<path>@<version>` or `flock:cerulean-labs/<path>@<version>`, whose version is a number or a tag such as `checkpoint-12000`.
@@ -90,8 +95,10 @@ def evaluate(
         leaderboards (`list[str]`): The leaderboards that run joins.
         display_name (`str`): That run's display name, or empty for the tracker's.
         notes (`str`): That run's notes, or empty.
+        bank (`str`): A tracker project of `cerulean-labs` whose newest finished run of `model` is the reference `flock eval compare` checks the scores against, or empty to compare with nothing.
 
     Raises:
+        `Regressed`: if `bank` holds no such run, or a task or suite in both files was scored differently or moved past its tolerance; the results are already at `destination`.
         `NotAtParity`: if a Flock checkpoint's model class is not in `AT_PARITY`, before anything is scored.
         `ShardFailed`: if a shard's run fails; the other shards are stopped.
         `subprocess.CalledProcessError`: if the merge fails.
@@ -142,10 +149,11 @@ def evaluate(
 
         from flock.cli.api import Api, error_of
         from flock.eval import hub
+        from flock.eval.compare import compare
         from flock.eval.run import shard_tasks
         from flock.eval.tasks import SUITES
         from flock.eval.tasks.suite import by_name, pins
-        from flock.eval.tracking import log_results_file, tracker_summary
+        from flock.eval.tracking import log_results_file, read_run_bytes, tracker_summary
         from flock.hub import models, s3
         from flock.hub.datasets._convert import Target
 
@@ -356,6 +364,36 @@ def evaluate(
             shutil.copy(merged / "results.json", Path(run.dir, "results.json"))
             run.save(str(Path(run.dir, "results.json")), base_path=run.dir, policy="now")
 
+            # Decided as `flock eval compare` decides, against the bank's newest run of the
+            # model (a query lists newest first).
+            if bank:
+                query = {
+                    "filter": {"config.model": {"$eq": model}, "state": {"$eq": "finished"}},
+                    "columns": [],
+                    "limit": 1,
+                }
+                api = Api(os.environ["FLOCK_HOST"], secrets["flock"])
+                with api.client:
+                    answer = api.post(f"projects/{ORG}/{bank}/runs/query", query)
+                reference = answer.json()["ids"] if answer.status_code == 200 else []
+                if not reference:
+                    raise Regressed(f"{ORG}/{bank} holds no finished run of {model}")
+                banked = Path(scratch, "banked.json")
+                written = read_run_bytes(f"{ORG}/{bank}/{reference[0]}", "results.json")
+                if written is None:
+                    raise Regressed(f"{ORG}/{bank}/{reference[0]} holds no results.json")
+                banked.write_bytes(written)
+                try:
+                    found = compare(banked, merged / "results.json")
+                except ValueError as error:
+                    raise Regressed(f"not comparable with {reference[0]}: {error}") from None
+                moved = [name for name, _ in found.changed]
+                moved += [f"{breach.name} {breach.field}" for breach in found.breaches]
+                if moved or not found.tasks:
+                    listed = ", ".join(moved[:20]) or "no task in both files"
+                    raise Regressed(f"against {ORG}/{bank}/{reference[0]}: {listed}")
+                run.summary["compared_with"] = f"{ORG}/{bank}/{reference[0]}"
+
             # A second run, in the project people read: the scores, the results file and every
             # task's predictions, a private task's under `private/`. It refuses a public
             # project for those, and a file the project already holds.
@@ -388,6 +426,7 @@ def main() -> None:
     submit.add_argument("--leaderboard", dest="leaderboards", action="append", default=[])
     submit.add_argument("--name", default="")
     submit.add_argument("--notes", default="")
+    submit.add_argument("--bank", default="")
     steps.add_parser("wait")
     steps.add_parser("cancel")
     args = parser.parse_args()
@@ -423,6 +462,7 @@ def main() -> None:
         arguments = (
             args.model, args.suite, args.gpus, args.add_bos, seconds, os.environ["GITHUB_SHA"],
             secrets, key, args.destination, args.project, args.leaderboards, args.name, notes,
+            args.bank,
         )  # fmt: skip
         # The Project admits a fixed number of GPUs at a time. A call past it is refused at
         # once, so it is sent again each minute for half an hour, while another eval ends.
@@ -492,7 +532,9 @@ def main() -> None:
             stages = job.result()
             break
         except nest.errors.RemoteExecutionError as error:
-            ours = error.remote_type.endswith((".ShardFailed", ".NotLogged", ".NotAtParity"))
+            ours = error.remote_type.endswith(
+                (".ShardFailed", ".NotLogged", ".NotAtParity", ".Regressed")
+            )
             shard = error.remote_message if ours else ""
             raise SystemExit(f"execution {job.id}: {error.remote_type} {shard}") from None
         except Exception as error:  # noqa: BLE001

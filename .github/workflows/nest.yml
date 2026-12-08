@@ -4,6 +4,11 @@
 name: nest
 
 on:
+  # A change to the eval code or the lockfile scores OLMo 2 1B on base_easy again and
+  # compares it with the bank's row: about 1 H200-hour a push.
+  push:
+    branches: [main]
+    paths: ["flock/eval/**", "uv.lock"]
   workflow_dispatch:
     inputs:
       step:
@@ -38,6 +43,9 @@ on:
       notes:
         description: "eval: the logged run's notes"
         default: ""
+      bank:
+        description: "eval: fail unless the scores reproduce this project's newest run of the model"
+        default: ""
 
 permissions:
   contents: read
@@ -71,21 +79,23 @@ jobs:
       # The Nest Project admits a fixed number of GPUs at a time: a call past it is sent
       # again each minute for half an hour, then this step fails.
       - name: Submit the eval
-        if: inputs.step == 'eval'
+        if: github.event_name == 'push' || inputs.step == 'eval'
         env:
           FLOCK_TOKEN: ${{ secrets.FLOCK_EVAL_TOKEN }}
           TRACKER_KEY: ${{ secrets.CI_WANDB_FLOCK }}
           # Only a gated model needs it; unset, the call reads public repos. It travels in
           # the call's arguments, so it is a read-only token.
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          MODEL: ${{ inputs.model }}
-          SUITE: ${{ inputs.suite }}
-          GPUS: ${{ inputs.gpus }}
+          # A push has no inputs: it takes the reference model, base_easy, 8 GPUs and the bank.
+          MODEL: ${{ inputs.model || 'allenai/OLMo-2-0425-1B@a1847dff35000b4271fa70afc5db10fd29fedbdf' }}
+          SUITE: ${{ inputs.suite || 'base_easy' }}
+          GPUS: ${{ inputs.gpus || '8' }}
           ADD_BOS: ${{ inputs.add_bos && '--add-bos' || '' }}
           PROJECT: ${{ inputs.project }}
           LEADERBOARDS: ${{ inputs.leaderboards }}
           NAME: ${{ inputs.name }}
           NOTES: ${{ inputs.notes }}
+          BANK: ${{ github.event_name == 'push' && 'bank-evals' || inputs.bank }}
         run: |
           # No globbing: the board names are split on spaces and nothing else.
           set -f
@@ -94,13 +104,14 @@ jobs:
           uv run --script .github/scripts/nest_ci.py submit \
             --model "$MODEL" --suite "$SUITE" --gpus "$GPUS" $ADD_BOS \
             --project "$PROJECT" "${boards[@]}" --name="$NAME" --notes="$NOTES" \
+            --bank "$BANK" \
             --destination "eval-ci/nest/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
       - name: Wait for the eval
-        if: inputs.step == 'eval'
+        if: github.event_name == 'push' || inputs.step == 'eval'
         timeout-minutes: 310
         run: uv run --script .github/scripts/nest_ci.py wait
 
       - name: Cancel the call if it still runs
-        if: always() && inputs.step == 'eval'
+        if: always() && (github.event_name == 'push' || inputs.step == 'eval')
         run: uv run --script .github/scripts/nest_ci.py cancel
