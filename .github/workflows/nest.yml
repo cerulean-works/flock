@@ -13,7 +13,7 @@ on:
   # compares it with the bank's row: about 1.5 H200-hours a push.
   push:
     branches: [main]
-    paths: ["flock/eval/**", "uv.lock"]
+    paths: ["flock/eval/**", "!flock/eval/docs/**", "uv.lock"]
   workflow_dispatch:
     inputs:
       step:
@@ -59,7 +59,7 @@ permissions:
 # One cycle of the watcher at a time: the next waits, and finds the evals of this one by their
 # keys. Every other run has a group of its own.
 concurrency:
-  group: ${{ github.event_name == 'schedule' && 'nest-watch' || github.run_id }}
+  group: ${{ (github.event_name == 'schedule' || inputs.step == 'watch') && 'nest-watch' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -80,6 +80,17 @@ jobs:
         uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
         with:
           version: "0.12.17"
+
+      # This log is public, and GitHub prints each step's variables in it. A checkpoint in
+      # Flock is named by its project and path, so its inputs are masked before any step
+      # holds them, read from the event's file and never from a variable.
+      - name: Keep a Flock checkpoint's names out of the log
+        if: startsWith(inputs.model, 'flock:')
+        run: |
+          for input in model project name notes; do
+            value=$(jq -r --arg input "$input" '.inputs[$input] // empty' "$GITHUB_EVENT_PATH")
+            if [ -n "$value" ]; then echo "::add-mask::$value"; fi
+          done
 
       - name: Say hello from one GPU
         if: inputs.step == 'hello'
