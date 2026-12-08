@@ -17,21 +17,36 @@ on:
       suite:
         description: "eval: a suite's name"
         default: base_easy
+      gpus:
+        description: "eval: GPUs of the call, one shard each (a large suite needs 4 or 8 to end in four hours)"
+        type: choice
+        options: ["8", "4", "2", "1"]
+        default: "8"
+      add_bos:
+        description: "eval: start every context with BOS (Gemma)"
+        type: boolean
+        default: false
+      project:
+        description: "eval: also log the run to this private tracker project, such as bank-evals"
+        default: ""
+      leaderboards:
+        description: "eval: leaderboards the logged run joins, separated by spaces"
+        default: ""
+      name:
+        description: "eval: the logged run's display name"
+        default: ""
+      notes:
+        description: "eval: the logged run's notes"
+        default: ""
 
 permissions:
   contents: read
   id-token: write
 
-# The Nest Project admits 8 GPUs at a time, so a second eval waits here instead of being
-# refused at submission.
-concurrency:
-  group: nest
-  cancel-in-progress: false
-
 jobs:
   nest:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 350
     env:
       NEST_AUTH_URL: "https://main.nest.cerulean.works"
       NEST_CONTROLLER_ADDRESS: "grpc.main.nest.cerulean.works:443"
@@ -53,21 +68,37 @@ jobs:
 
       # The call runs detached under a key from this run, so each step below is short and
       # the cancel step finds it even when this job was cancelled or timed out.
-      - name: Submit the eval to 8 GPUs
+      # The Nest Project admits a fixed number of GPUs at a time: a call past it is sent
+      # again each minute for half an hour, then this step fails.
+      - name: Submit the eval
         if: inputs.step == 'eval'
         env:
           FLOCK_TOKEN: ${{ secrets.FLOCK_EVAL_TOKEN }}
           TRACKER_KEY: ${{ secrets.CI_WANDB_FLOCK }}
+          # Only a gated model needs it; unset, the call reads public repos. It travels in
+          # the call's arguments, so it is a read-only token.
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           MODEL: ${{ inputs.model }}
           SUITE: ${{ inputs.suite }}
-        run: >
-          uv run --script .github/scripts/nest_ci.py submit
-          --model "$MODEL" --suite "$SUITE"
-          --destination "eval-ci/nest/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          GPUS: ${{ inputs.gpus }}
+          ADD_BOS: ${{ inputs.add_bos && '--add-bos' || '' }}
+          PROJECT: ${{ inputs.project }}
+          LEADERBOARDS: ${{ inputs.leaderboards }}
+          NAME: ${{ inputs.name }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          # No globbing: the board names are split on spaces and nothing else.
+          set -f
+          boards=()
+          for board in $LEADERBOARDS; do boards+=("--leaderboard=$board"); done
+          uv run --script .github/scripts/nest_ci.py submit \
+            --model "$MODEL" --suite "$SUITE" --gpus "$GPUS" $ADD_BOS \
+            --project "$PROJECT" "${boards[@]}" --name="$NAME" --notes="$NOTES" \
+            --destination "eval-ci/nest/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
       - name: Wait for the eval
         if: inputs.step == 'eval'
-        timeout-minutes: 140
+        timeout-minutes: 310
         run: uv run --script .github/scripts/nest_ci.py wait
 
       - name: Cancel the call if it still runs

@@ -124,6 +124,9 @@ uv run flock eval log results/olmo2-1b/results.json --project model-evals
 |---|---|---|
 | `RESULTS` | required | The `results.json` to log. It must have `schema_version` 6 to 12. It goes on the run as `results.json`, whatever its name, and from schema version 9 on so do the predictions in the `predictions/` folder beside it. From schema version 9 on, the file must be named `results.json`, so the predictions beside it are its own. |
 | `--project` | required | The tracker project. |
+| `--leaderboard` | none | A leaderboard of your organization the run joins, logged as `leaderboards` in its config; repeat for several. A name no board has joins nothing. See [how a run joins a board](../app/api/evals#boards). |
+| `--name` | the tracker's | The run's display name. |
+| `--notes` | none | The run's notes, for what a reader of the row must know, such as an instruction-tuned model scored on raw requests. |
 
 It needs both sign-ins: `flock login` for the duplicate check, and the wandb SDK's key for the same server to log the run. [Sign in](../cli/sign-in) sets up both. The run goes to the server you signed in to with `flock login` and to your default organization, online, whatever the SDK's own settings and `WANDB_MODE` say. A `WANDB_API_KEY` set for another server fails with HTTP 401.
 

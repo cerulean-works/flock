@@ -6,7 +6,7 @@
 # ///
 """Runs calls on Nest from GitHub Actions: `hello` proves the job's sign-in on one GPU; `submit`, `wait` and `cancel` run one eval of a model on a suite across the GPUs of one node.
 
-Run it with `uv run --script`, so only Nest is installed on the runner. The job signs in with the OIDC token GitHub issues for the run (`.github/workflows/nest.yml` sets the `NEST_*` variables). The eval reads its tasks from the Flock hub's eval copies and its weights from Hugging Face, so the worker needs no shared filesystem. Its shards are balanced by `seconds/<suite>.json`, each task's scoring seconds from a run on one H200 at the bank's settings; a suite without one is split by task count.
+Run it with `uv run --script`, so only Nest is installed on the runner. The job signs in with the OIDC token GitHub issues for the run (`.github/workflows/nest.yml` sets the `NEST_*` variables). The eval reads its tasks from the Flock hub's eval copies and its weights from Hugging Face, so the worker needs no shared filesystem. Its shards, one per GPU, are balanced by `seconds/<suite>.json`, each task's scoring seconds from a run of OLMo 2 1B on one H200 at the bank's settings; a suite without one is split by task count. With `--project`, the finished run is also logged there as `flock eval log` logs it, on the leaderboards `--leaderboard` names.
 """
 
 import argparse
@@ -14,6 +14,8 @@ import json
 import os
 import time
 from pathlib import Path
+
+import grpc  # ty: ignore[unresolved-import]
 
 # Installed by `uv run --script` from the header above, never in flock's own environment.
 import nest  # ty: ignore[unresolved-import]
@@ -23,8 +25,12 @@ from nest.execution import Execution  # ty: ignore[unresolved-import]
 ORG = "cerulean-labs"
 # The uv project whose lockfile builds the worker's environment: this checkout.
 FLOCK = Path(__file__).resolve().parents[2]
-# One shard per GPU of the node.
-SHARDS = 8
+# A report on a 7B model is set by its longest task, about two hours.
+TIME = "4:00:00"
+
+
+class NotLogged(Exception):
+    """The tracker project named for the row can't take it. Its message names only the project, so the public log prints it."""
 
 
 class ShardFailed(Exception):
@@ -40,33 +46,44 @@ def hello() -> str:
     return subprocess.run(query, capture_output=True, text=True, check=True).stdout.strip()
 
 
-@nest.remote(gpu=SHARDS, cpu=12 * SHARDS, time="1:30:00", project=FLOCK)
 def evaluate(
     model: str,
     suite: str,
+    gpus: int,
+    add_bos: bool,
     seconds: dict[str, float],
     commit: str,
-    token: str,
-    tracker_key: str,
+    secrets: dict[str, str],
     tracker_run: str,
     destination: str,
+    project: str,
+    leaderboards: list[str],
+    display_name: str,
+    notes: str,
 ) -> dict[str, float]:
     """
-    Scores `model` on `suite` with the bank's settings as one shard per GPU, merges the shards and writes the run's `results.json`, with a README, to `destination` in the hub's datasets. Each shard's progress, then the scores, go to one run on the tracker. Returns the seconds each stage of the worker took.
+    Scores `model` on `suite` with the bank's settings as one shard per GPU, merges the shards and writes the run's `results.json`, with a README, to `destination` in the hub's datasets. Each shard's progress, then the scores, go to one run on the tracker. With `project`, the finished run is then logged there as `flock eval log` logs it. Returns the seconds each stage of the worker took.
 
     Args:
         model (`str`): A Hugging Face repo with its revision, `<repo>@<commit>`.
         suite (`str`): A suite's name.
+        gpus (`int`): The call's GPUs, one shard each.
+        add_bos (`bool`): Start every context with BOS, as the bank does for Gemma.
         seconds (`dict[str, float]`): Each task's scoring seconds, which balance the shards; empty to split them by task count.
         commit (`str`): The flock commit the source was sent from, recorded in the results.
-        token (`str`): A Flock token that reads `cerulean-labs`'s eval copies and writes `destination`.
-        tracker_key (`str`): A Flock tracker key that logs to `cerulean-labs/eval-ci`, a private project.
-        tracker_run (`str`): The tracker run's id, chosen before the call so the workflow can say where to watch it.
+        secrets (`dict[str, str]`): `flock`, a Flock token that reads `cerulean-labs`'s eval copies and writes `destination`; `tracker`, a Flock tracker key that logs to `cerulean-labs`; `hf`, a Hugging Face token for a gated model, or empty.
+        tracker_run (`str`): The progress run's id in `cerulean-labs/eval-ci`, chosen before the call so the workflow can say where to watch it.
         destination (`str`): Where in `flock-datasets` the results are written, as `<folder>/<name>`: `<name>.json` beside the folder's `README.md`. The folder must already be private.
+        project (`str`): A tracker project of `cerulean-labs` the finished run is also logged to, with its predictions, or empty to log only the progress run.
+        leaderboards (`list[str]`): The leaderboards that run joins.
+        display_name (`str`): That run's display name, or empty for the tracker's.
+        notes (`str`): That run's notes, or empty.
 
     Raises:
         `ShardFailed`: if a shard's run fails; the other shards are stopped.
         `subprocess.CalledProcessError`: if the merge fails.
+        `NotLogged`: if `project` is not private, before anything is scored, or again before the row is logged, with the results already at `destination`.
+        `ValueError`: if `project` already holds this run.
         `Exception`: whatever the fifth attempt to stage a pin raised.
     """
     import shutil
@@ -75,9 +92,16 @@ def evaluate(
     import sys
     import tempfile
 
-    os.environ["FLOCK_TOKEN"] = token
+    os.environ["FLOCK_TOKEN"] = secrets["flock"]
+    # The sign-in below and the logging step read one host, never the shared account's.
+    os.environ["FLOCK_HOST"] = "https://flock-api.cerulean.works"
     os.environ["FLOCK_COMMIT"] = commit
-    os.environ["WANDB_API_KEY"] = tracker_key
+    os.environ["WANDB_API_KEY"] = secrets["tracker"]
+    # Never the shared account's own token: a gated model loads only with the one sent.
+    for name in ("HF_TOKEN", "HF_TOKEN_PATH", "HUGGING_FACE_HUB_TOKEN"):
+        os.environ.pop(name, None)
+    if secrets["hf"]:
+        os.environ["HF_TOKEN"] = secrets["hf"]
 
     stages, clock = {}, time.monotonic()
     # A Slurm cancel or time limit sends SIGTERM, which skips the cleanup below unless it
@@ -92,6 +116,8 @@ def evaluate(
         # imports it: set here, they hold this call's files only, never the shared account's
         # cache (whose leftovers failed a download there).
         os.environ["HF_HOME"] = str(Path(scratch, "hf"))
+        # A tracker run keeps copies of its files, private predictions among them.
+        os.environ["WANDB_DIR"] = scratch
         # These would win over `HF_HOME` for the hub's files, here and in the offline shards.
         for name in ("HF_HUB_CACHE", "HF_XET_CACHE", "HUGGINGFACE_HUB_CACHE"):
             os.environ.pop(name, None)
@@ -99,16 +125,35 @@ def evaluate(
         import huggingface_hub
         import wandb
 
+        from flock.cli.api import Api, error_of
         from flock.eval import hub
         from flock.eval.run import shard_tasks
         from flock.eval.tasks import SUITES
         from flock.eval.tasks.suite import by_name, pins
-        from flock.eval.tracking import tracker_summary
+        from flock.eval.tracking import log_results_file, tracker_summary
         from flock.hub import s3
         from flock.hub.datasets._convert import Target
 
+        # A run's page shows its host and job, so a row goes only to a private project (one
+        # the run creates is private), and a refused one fails here, before any scoring.
+        # Asked again before the row is logged, since scoring takes hours.
+        def refuse_unless_private() -> None:
+            api = Api(os.environ["FLOCK_HOST"], secrets["flock"])
+            with api.client:
+                found = api.get(f"projects/{ORG}/{project}")
+            missing = f"project {ORG}/{project} not found"
+            if found.status_code == 404 and error_of(found) == missing:
+                return
+            if found.status_code != 200:
+                raise NotLogged(f"the query of {ORG}/{project} answered {found.status_code}")
+            if found.json()["visibility"] != "private":
+                raise NotLogged(f"{ORG}/{project} is not a private project")
+
+        if project:
+            refuse_unless_private()
+
         tasks = list(by_name(SUITES[suite].tasks).values())
-        planned = [len(shard) for shard in shard_tasks(tasks, SHARDS, seconds)]
+        planned = [len(shard) for shard in shard_tasks(tasks, gpus, seconds)]
         # Opened before anything is staged, so a refused key fails first. It ends failed if
         # the call raises.
         with wandb.init(
@@ -117,7 +162,14 @@ def evaluate(
             id=tracker_run,
             name=tracker_run,
             job_type="eval-ci",
-            config={"model": model, "suite": suite, "flock_commit": commit, "shards": planned},
+            config={
+                "model": model,
+                "suite": suite,
+                "add_bos": add_bos,
+                "flock_commit": commit,
+                "shards": planned,
+                "logged_to": project,
+            },
             settings=wandb.Settings(base_url="https://flock-api.cerulean.works"),
             resume="never",
         ) as run:
@@ -151,13 +203,22 @@ def evaluate(
             repo, _, revision = model.partition("@")
             # Into `HF_HOME`, where the shards find them.
             huggingface_hub.snapshot_download(repo, revision=revision)
+            # A repo with only a SentencePiece model is scored through it once the cache
+            # records that the repo has no `tokenizer.json`, which only a refused download
+            # writes; offline, the shards could not tell.
+            try:
+                huggingface_hub.hf_hub_download(repo, "tokenizer.json", revision=revision)
+            except huggingface_hub.errors.EntryNotFoundError:
+                pass
             stages["weights"], clock = time.monotonic() - clock, time.monotonic()
 
             # With the staged copies required and every Hugging Face read offline, a task that
             # would read anything but the hub's copy, or a shard that would fetch weights, fails.
-            # The tracker key stays with this process, which alone logs.
+            # The tracker key stays with this process, which alone logs, and the Hugging Face
+            # token with it: the shards read the cache offline.
+            kept = {"WANDB_API_KEY", "HF_TOKEN"}
             env = {
-                **{name: value for name, value in os.environ.items() if name != "WANDB_API_KEY"},
+                **{name: value for name, value in os.environ.items() if name not in kept},
                 "FLOCK_EVAL_HUB": str(staged),
                 "HF_DATASETS_OFFLINE": "1",
                 "HF_HUB_OFFLINE": "1",
@@ -179,17 +240,22 @@ def evaluate(
             flock = [sys.executable, "-c", start]
             balance = Path(scratch, "seconds.json")
             balance.write_text(json.dumps(seconds))
-            folders = [Path(scratch, "out", f"shard-{index}") for index in range(1, SHARDS + 1)]
+            folders = [Path(scratch, "out", f"shard-{index}") for index in range(1, gpus + 1)]
+            # The GPUs the scheduler gave this call, which on a shared node need not start at 0.
+            given = os.environ.get("CUDA_VISIBLE_DEVICES", "")
+            devices = given.split(",") if given else [str(index) for index in range(gpus)]
             shards = []
             try:
                 for index, folder in enumerate(folders, start=1):
                     command = [
                         *flock, "eval", "run", "--model", model, "--suite", suite,
                         "--dtype", "bfloat16", "--batch-tokens", "16384",
-                        "--shard", f"{index}/{SHARDS}", "--balance", str(balance),
+                        "--shard", f"{index}/{gpus}", "--balance", str(balance),
                         "--out", str(folder),
                     ]  # fmt: skip
-                    device = {"CUDA_VISIBLE_DEVICES": str(index - 1)}
+                    if add_bos:
+                        command.append("--add-bos")
+                    device = {"CUDA_VISIBLE_DEVICES": devices[index - 1]}
                     # The shard writes to its own copy of the file, so this one closes at once.
                     with Path(scratch, f"shard-{index}.log").open("w") as log:
                         shard = subprocess.Popen(
@@ -214,7 +280,7 @@ def evaluate(
                         copy.parent.mkdir(exist_ok=True)
                         shutil.copy(Path(scratch, f"shard-{index}.log"), copy)
                         run.save(str(copy), base_path=run.dir, policy="now")
-                        raise ShardFailed(f"shard {index} of {SHARDS} exited with {code}")
+                        raise ShardFailed(f"shard {index} of {gpus} exited with {code}")
                     if all(code == 0 for code in codes):
                         break
             finally:
@@ -242,6 +308,22 @@ def evaluate(
             run.summary.update({f"stage_seconds/{name}": value for name, value in stages.items()})
             shutil.copy(merged / "results.json", Path(run.dir, "results.json"))
             run.save(str(Path(run.dir, "results.json")), base_path=run.dir, policy="now")
+
+            # A second run, in the project people read: the scores, the results file and every
+            # task's predictions, a private task's under `private/`. It refuses a public
+            # project for those, and a file the project already holds.
+            if project:
+                clock = time.monotonic()
+                refuse_unless_private()
+                log_results_file(
+                    merged / "results.json",
+                    project,
+                    entity=ORG,
+                    leaderboards=leaderboards,
+                    display_name=display_name or None,
+                    notes=notes or None,
+                )
+                run.summary["stage_seconds/logging"] = time.monotonic() - clock
     return stages
 
 
@@ -253,6 +335,12 @@ def main() -> None:
     submit.add_argument("--model", required=True)
     submit.add_argument("--suite", required=True)
     submit.add_argument("--destination", required=True)
+    submit.add_argument("--gpus", type=int, choices=[1, 2, 4, 8], default=8)
+    submit.add_argument("--add-bos", action="store_true")
+    submit.add_argument("--project", default="")
+    submit.add_argument("--leaderboard", dest="leaderboards", action="append", default=[])
+    submit.add_argument("--name", default="")
+    submit.add_argument("--notes", default="")
     steps.add_parser("wait")
     steps.add_parser("cancel")
     args = parser.parse_args()
@@ -266,15 +354,37 @@ def main() -> None:
     # the workflow is a new call.
     key = f"flock-ci-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
     if args.step == "submit":
-        token, tracker_key = os.environ.get("FLOCK_TOKEN"), os.environ.get("TRACKER_KEY")
-        if not token or not tracker_key:
+        secrets = {
+            "flock": os.environ.get("FLOCK_TOKEN", ""),
+            "tracker": os.environ.get("TRACKER_KEY", ""),
+            "hf": os.environ.get("HF_TOKEN", ""),
+        }
+        if not secrets["flock"] or not secrets["tracker"]:
             raise SystemExit("set the repository secrets FLOCK_EVAL_TOKEN and CI_WANDB_FLOCK")
         table = Path(__file__).parent / "seconds" / f"{args.suite}.json"
         seconds = json.loads(table.read_text()) if table.exists() else {}
-        sha = os.environ["GITHUB_SHA"]
-        job = evaluate.submit_with_key(
-            key, args.model, args.suite, seconds, sha, token, tracker_key, key, args.destination
-        )
+        # Where a reader of the logged row finds its workflow run and its file.
+        run_url = f"github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/"
+        scored = f"Scored by {run_url}{os.environ['GITHUB_RUN_ID']}, results"
+        notes = f"{args.notes}\n\n{scored} {ORG}:{args.destination}.json.".strip()
+        if not args.project and (args.leaderboards or args.name or args.notes):
+            raise SystemExit("a leaderboard, a name or notes need --project")
+        call = nest.remote(gpu=args.gpus, cpu=12 * args.gpus, time=TIME, project=FLOCK)(evaluate)
+        arguments = (
+            args.model, args.suite, args.gpus, args.add_bos, seconds, os.environ["GITHUB_SHA"],
+            secrets, key, args.destination, args.project, args.leaderboards, args.name, notes,
+        )  # fmt: skip
+        # The Project admits a fixed number of GPUs at a time. A call past it is refused at
+        # once, so it is sent again each minute for half an hour, while another eval ends.
+        for attempt in range(30):
+            try:
+                job = call.submit_with_key(key, *arguments)
+                break
+            except grpc.RpcError as error:
+                if error.code() != grpc.StatusCode.RESOURCE_EXHAUSTED or attempt == 29:
+                    raise SystemExit(f"not submitted: {error.code().name}") from None
+                print(f"{attempt + 1}: the Project's GPUs are taken, waiting", flush=True)
+                time.sleep(60)
         # This step ends here, so GitHub serves its log, and the id with it, while the call runs.
         where = f"execution {job.id}, tracker run {ORG}/eval-ci/{key}, results {args.destination}"
         print(where, flush=True)
@@ -332,7 +442,8 @@ def main() -> None:
             stages = job.result()
             break
         except nest.errors.RemoteExecutionError as error:
-            shard = error.remote_message if error.remote_type.endswith(".ShardFailed") else ""
+            ours = error.remote_type.endswith((".ShardFailed", ".NotLogged"))
+            shard = error.remote_message if ours else ""
             raise SystemExit(f"execution {job.id}: {error.remote_type} {shard}") from None
         except Exception as error:  # noqa: BLE001
             # A call that did not succeed raises the same each time; only a lost read is new.

@@ -78,7 +78,7 @@ def logged(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
 
 @dataclasses.dataclass
 class FakeHub:
-    """A Flock API whose run query finds the runs in `found`, or answers `status` with `error`, and records each query. Its project `acme/model-evals` answers `project` (its visibility, or an error as a status and body), and its run `acme/model-evals/run-1` holds `files`."""
+    """A Flock API whose run query finds the runs in `found`, or answers `status` with `error`, and records each query. Its project `<org>/model-evals` answers `project` (its visibility, or an error as a status and body), and its run `<org>/model-evals/run-1` holds `files`; the signed-in user's default organization is `acme` whatever `org` is."""
 
     found: list[str] = dataclasses.field(default_factory=list)
     status: int = 200
@@ -86,24 +86,26 @@ class FakeHub:
     queries: list[dict] = dataclasses.field(default_factory=list)
     project: str | tuple[int, dict] = "private"
     files: dict[str, str | bytes] = dataclasses.field(default_factory=dict)
+    org: str = "acme"
 
     def answer(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path == "/api/v1/me":
             return httpx.Response(200, json={"default_org": "acme"})
-        if path == "/api/v1/projects/acme/model-evals":
+        base = f"/api/v1/projects/{self.org}/model-evals"
+        if path == base:
             if isinstance(self.project, tuple):
                 return httpx.Response(self.project[0], json=self.project[1])
             return httpx.Response(200, json={"visibility": self.project})
-        prefix = "/api/v1/projects/acme/model-evals/runs/run-1/files/"
+        prefix = f"{base}/runs/run-1/files/"
         if path.startswith(prefix):
             name = path.removeprefix(prefix)
             if name in self.files:
                 return httpx.Response(200, content=self.files[name])
             return httpx.Response(404, json={"error": "file not found"})
-        if path.startswith("/api/v1/projects/acme/model-evals/runs/") and "/files/" in path:
+        if path.startswith(f"{base}/runs/") and "/files/" in path:
             return httpx.Response(404, json={"error": "run not found"})
-        assert path == "/api/v1/projects/acme/model-evals/runs/query"
+        assert path == f"{base}/runs/query"
         self.queries.append(json.loads(request.content))
         if self.status != 200:
             return httpx.Response(self.status, json=self.error)
@@ -204,6 +206,56 @@ def test_a_written_file_logs_the_run_its_live_run_logged(
     log_results_file(results.write(tmp_path), "model-evals")
 
     assert (logged["init"]["config"], logged["summary"]) == live
+
+
+def test_a_run_joins_the_leaderboards_it_is_logged_with(
+    logged: dict[str, Any], hub: FakeHub, tmp_path: Path
+) -> None:
+    results = Results(PROVENANCE, [task_result("toy", {"acc_raw": 0.5})], [])
+
+    log_to_tracker(results.to_dict(), "model-evals")
+    # No key at all without a board: an empty list would read as a declared, empty choice.
+    assert "leaderboards" not in logged["init"]["config"]
+    assert logged["init"]["name"] is None
+    assert logged["init"]["notes"] is None
+
+    log_results_file(
+        results.write(tmp_path),
+        "model-evals",
+        leaderboards=("report", "tw-text"),
+        display_name="Toy 1B",
+        notes="raw requests",
+    )
+    assert logged["init"]["config"]["leaderboards"] == ["report", "tw-text"]
+    assert logged["init"]["name"] == "Toy 1B"
+    assert logged["init"]["notes"] == "raw requests"
+
+
+def test_a_file_is_logged_to_the_organization_named(
+    logged: dict[str, Any], hub: FakeHub, tmp_path: Path
+) -> None:
+    results = Results(PROVENANCE, [task_result("toy", {"acc_raw": 0.5})], [])
+
+    # Not the signed-in user's default organization, which is `acme`.
+    hub.org = "other"
+    where = log_results_file(results.write(tmp_path), "model-evals", entity="other")
+
+    assert where == "other/model-evals"
+    assert logged["init"]["entity"] == "other"
+
+
+def test_the_log_command_names_leaderboards_a_name_and_notes(
+    logged: dict[str, Any], hub: FakeHub
+) -> None:
+    path = str(LOGGED / "schema8.json")
+    options = ["--leaderboard", "report", "--leaderboard", "tw-text", "--name", "Toy 1B"]
+
+    result = CliRunner().invoke(main, ["log", path, "--project", "model-evals", *options])
+
+    assert result.exit_code == 0, result.output
+    assert logged["init"]["config"]["leaderboards"] == ["report", "tw-text"]
+    assert logged["init"]["name"] == "Toy 1B"
+    assert logged["init"]["notes"] is None
 
 
 @pytest.mark.parametrize("schema", [6, 7, 8])
