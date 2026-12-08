@@ -80,25 +80,32 @@ def hello() -> str:
 
 
 @nest.remote(gpu=1, cpu=8, time="1:00:00", project=FLOCK)
-def gpu_tests(marker: str) -> dict[str, float]:
+def gpu_tests(marker: str, repository: str, commit: str) -> dict[str, float]:
     """
-    Runs the tests of `tests/training` marked `marker` on the worker's H200, with 8 pytest workers as on the Modal H100 they also run on, and returns the seconds they took. Their full output goes to the worker's log, which names hosts and paths and is read from Nest.
+    Runs the tests of `tests/training` marked `marker` at `commit` of the GitHub `repository` on the worker's H200, with 8 pytest workers as on the Modal H100 they also run on, and returns the seconds they took. Their full output goes to the worker's log, which names hosts and paths and is read from Nest.
 
     Raises:
         `TestsFailed`: if pytest exits with an error.
     """
     import subprocess
     import sys
+    import tarfile
     import tempfile
     import tomllib
-
-    import flock.eval
+    import urllib.request
 
     clock = time.monotonic()
-    # The worker starts in Nest's own folder: the sent source is where `flock` was imported from.
-    source = Path(flock.eval.__file__).resolve().parents[2]
     # Compiled kernels and every temporary file land in a folder removed when the call ends.
     with tempfile.TemporaryDirectory(prefix="nest-gpu-tests-") as scratch:
+        # A call's source holds the `flock` package without the tests (`[tool.nest.source]`), so
+        # the tests run from the commit's own archive, code and tests together.
+        archive = f"https://github.com/{repository}/archive/{commit}.tar.gz"
+        with (
+            urllib.request.urlopen(archive, timeout=120) as response,
+            tarfile.open(fileobj=response, mode="r|gz") as packed,
+        ):
+            packed.extractall(scratch, filter="data")
+        source = Path(scratch, f"{repository.partition('/')[2]}-{commit}")
         # Nest builds the worker's environment without the dev group, so pytest and xdist are
         # installed beside it, at the lockfile's versions.
         locked = tomllib.loads(Path(source, "uv.lock").read_text())["package"]
@@ -122,8 +129,7 @@ def gpu_tests(marker: str) -> dict[str, float]:
             "MKL_NUM_THREADS": "1",
             "OPENBLAS_NUM_THREADS": "1",
         }
-        # Work stealing keeps the few slow compile tests from queueing behind each other. No
-        # cache folder is written into the sent source.
+        # Work stealing keeps the few slow compile tests from queueing behind each other.
         command = [
             sys.executable, "-m", "pytest", "-q", "tests/training", "-m", marker, "-n", "8",
             "--dist=worksteal", "-p", "no:cacheprovider", "-rfE",
@@ -594,7 +600,11 @@ def main() -> None:
         key = f"flock-gpu-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
         with open(os.environ["GITHUB_ENV"], "a") as env:
             env.write(f"NEST_KEYS={' '.join([*sent, key])}\n")
-        job = admitted(lambda: gpu_tests.submit_with_key(key, args.marker))
+        job = admitted(
+            lambda: gpu_tests.submit_with_key(
+                key, args.marker, os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
+            )
+        )
         print(f"execution {job.id}", flush=True)
         return
 
