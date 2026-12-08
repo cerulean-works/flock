@@ -167,7 +167,8 @@ def evaluate(
             }
             # The environment holds flock's dependencies, not its `flock` command, so the command
             # starts from the sent source in the working directory, under its name.
-            flock = [sys.executable, "-c", "import sys; sys.argv[0] = 'flock'; from flock.cli.main import main; main()"]  # fmt: skip
+            start = "import sys; sys.argv[0] = 'flock'; from flock.cli.main import main; main()"
+            flock = [sys.executable, "-c", start]
             balance = Path(scratch, "seconds.json")
             balance.write_text(json.dumps(seconds))
             folders = [Path(scratch, "out", f"shard-{index}") for index in range(1, SHARDS + 1)]
@@ -177,7 +178,8 @@ def evaluate(
                     command = [
                         *flock, "eval", "run", "--model", model, "--suite", suite,
                         "--dtype", "bfloat16", "--batch-tokens", "16384",
-                        "--shard", f"{index}/{SHARDS}", "--balance", str(balance), "--out", str(folder),
+                        "--shard", f"{index}/{SHARDS}", "--balance", str(balance),
+                        "--out", str(folder),
                     ]  # fmt: skip
                     device = {"CUDA_VISIBLE_DEVICES": str(index - 1)}
                     # The shard writes to its own copy of the file, so this one closes at once.
