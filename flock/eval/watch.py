@@ -5,7 +5,7 @@
 import hashlib
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import quote
 
 from flock.cli.api import Api, error_of
@@ -67,9 +67,16 @@ class Missing:
     key: str
 
 
-def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[str, str]]]:
+class LeftOut(NamedTuple):
+    """A tagged training run none of whose checkpoints is scored, as `entity/project/id`, and why."""
+
+    run: str
+    reason: str
+
+
+def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[LeftOut]]:
     """
-    Reads `org`'s private projects for training runs tagged for a leaderboard and returns the checkpoints to score, oldest run first, and each tagged run left out, as `entity/project/id`, with why.
+    Reads `org`'s private projects for training runs tagged for a leaderboard and returns the checkpoints to score, oldest run first, and each tagged run left out, with why.
 
     A run opts in with the tag `board:<name>` for a leaderboard `org` has. Once it has finished its last checkpoint, by step, is scored; every one with the tag `eval:all`, or those saved at the steps of its `eval:step-<n>` tags, also while it trains. The suite is `auto` unless a `suite:<name>` tag names one. A checkpoint is left out once an eval run linked to it, in the run's project and on its leaderboards, holds the suite on every doc at the bank's settings (BF16, the pinned SDPA kernel, batch tokens 16384, no BOS) and agrees with the bank on the hash of every suite both hold. The bank's hash of a suite is the one in the newest finished run of the `bank` project that holds it.
 
@@ -88,7 +95,7 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
         `click.ClickException`: if Flock can't be reached.
     """
     found: list[Missing] = []
-    skipped: list[tuple[str, str]] = []
+    skipped: list[LeftOut] = []
 
     boards = [board["name"] for board in _answer(api, "GET", f"orgs/{org}/leaderboard")["boards"]]
     tagged = {
@@ -114,9 +121,8 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
     banked = _answer(api, "POST", f"projects/{org}/{quote(bank, safe='')}/runs/query", newest)
     for run_id in banked["ids"]:
         config = _answer(api, "GET", f"projects/{org}/{quote(bank, safe='')}/runs/{run_id}")
-        for suite, suite_hash in (config["config"].get("suite_hashes") or {}).items():
-            current.setdefault(suite, suite_hash)
-    banked = sorted(current.items())
+        for held_suite, suite_hash in (config["config"].get("suite_hashes") or {}).items():
+            current.setdefault(held_suite, suite_hash)
 
     for project in _answer(api, "GET", f"projects?entity={quote(org)}")["projects"]:
         name = project["name"]
@@ -127,19 +133,21 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
             run = f"{org}/{name}/{run_id}"
             joined = tuple(board for board in boards if f"{BOARD}{board}" in tags)
             if project["visibility"] != "private":
-                skipped.append((run, f"its project is {project['visibility']}, not private"))
+                skipped.append(LeftOut(run, f"its project is {project['visibility']}, not private"))
                 continue
             named = [tag.removeprefix(SUITE) for tag in tags if tag.startswith(SUITE)]
             if len(named) > 1:
-                skipped.append((run, "more than one suite tag"))
+                skipped.append(LeftOut(run, "more than one suite tag"))
                 continue
             suite = named[0] if named else AUTO
             # The name goes into the eval's key and its results path as written.
             if not NAME.fullmatch(suite):
-                skipped.append((run, "its suite tag is not a suite's name"))
+                skipped.append(LeftOut(run, "its suite tag is not a suite's name"))
                 continue
             if suite == "report":
-                skipped.append((run, "report needs generation: tag suite:report_no_generation"))
+                skipped.append(
+                    LeftOut(run, "report needs generation: tag suite:report_no_generation")
+                )
                 continue
             wanted = BY_SIZE if suite == AUTO else (suite,)
 
@@ -154,12 +162,13 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
             elif state != "finished":
                 # Its last checkpoint changes while it trains, and each would get an eval. A
                 # preempted or crashed run may resume, so only a finished one has a last.
-                skipped.append((run, f"{state}: its last checkpoint is scored once it finishes"))
+                reason = f"{state}: its last checkpoint is scored once it finishes"
+                skipped.append(LeftOut(run, reason))
                 continue
             else:
                 versions = made[-1:]
             if not versions:
-                skipped.append((run, "no checkpoint it asks for is saved to Flock"))
+                skipped.append(LeftOut(run, "no checkpoint it asks for is saved to Flock"))
 
             for version in versions:
                 scored = False
@@ -182,15 +191,18 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[tuple[st
                         and "--limit" not in str(config.get("command", ""))
                         and config.get("model_digest") == version["digest"]
                         and all(config.get(key) == value for key, value in INSTRUMENT.items())
-                        and any(suite in hashes for suite in wanted)
+                        and any(name_wanted in hashes for name_wanted in wanted)
                         and all(
-                            current.get(suite, value) == value for suite, value in hashes.items()
+                            current.get(held_suite, value) == value
+                            for held_suite, value in hashes.items()
                         )
                     )
                 if not scored:
                     # A change of any bank hash, or of the run's boards, starts a key anew,
                     # so a checkpoint whose evals failed under the old ones is tried again.
-                    stamp = hashlib.sha256(repr((banked, joined)).encode()).hexdigest()[:8]
+                    stamp = hashlib.sha256(
+                        repr((sorted(current.items()), joined)).encode()
+                    ).hexdigest()[:8]
                     found.append(
                         Missing(
                             model=f"flock:{version['model']}@{version['number']}",
