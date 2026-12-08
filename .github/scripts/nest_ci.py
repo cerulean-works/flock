@@ -27,6 +27,14 @@ ORG = "cerulean-labs"
 FLOCK = Path(__file__).resolve().parents[2]
 # A report on a 7B model is set by its longest task, about two hours.
 TIME = "4:00:00"
+# The Flock model classes whose scores match the Hugging Face class of the same weights. A
+# checkpoint of any other class is refused: its row would rank beside models it was never
+# compared with.
+AT_PARITY = ("flock.training.core.models.olmo2:Olmo2",)
+
+
+class NotAtParity(Exception):
+    """A checkpoint's model class is not in `AT_PARITY`. Its message names only the class, so the public log prints it."""
 
 
 class NotLogged(Exception):
@@ -65,7 +73,7 @@ def evaluate(
     Scores `model` on `suite` with the bank's settings as one shard per GPU, merges the shards and writes the run's `results.json`, with a README, to `destination` in the hub's datasets. Each shard's progress, then the scores, go to one run on the tracker. With `project`, the finished run is then logged there as `flock eval log` logs it. Returns the seconds each stage of the worker took.
 
     Args:
-        model (`str`): A Hugging Face repo with its revision, `<repo>@<commit>`.
+        model (`str`): A Hugging Face repo with its revision, `<repo>@<commit>`, or a checkpoint stored in Flock, `flock:<project>:<path>@<version>` or `flock:cerulean-labs/<path>@<version>`, whose version is a number or a tag such as `checkpoint-12000`.
         suite (`str`): A suite's name.
         gpus (`int`): The call's GPUs, one shard each.
         add_bos (`bool`): Start every context with BOS, as the bank does for Gemma.
@@ -80,6 +88,7 @@ def evaluate(
         notes (`str`): That run's notes, or empty.
 
     Raises:
+        `NotAtParity`: if a Flock checkpoint's model class is not in `AT_PARITY`, before anything is scored.
         `ShardFailed`: if a shard's run fails; the other shards are stopped.
         `subprocess.CalledProcessError`: if the merge fails.
         `NotLogged`: if `project` is not private, before anything is scored, or again before the row is logged, with the results already at `destination`.
@@ -118,6 +127,8 @@ def evaluate(
         os.environ["HF_HOME"] = str(Path(scratch, "hf"))
         # A tracker run keeps copies of its files, private predictions among them.
         os.environ["WANDB_DIR"] = scratch
+        # A Flock checkpoint's files, downloaded once below and read there by every shard.
+        os.environ["FLOCK_CACHE"] = str(Path(scratch, "flock"))
         # These would win over `HF_HOME` for the hub's files, here and in the offline shards.
         for name in ("HF_HUB_CACHE", "HF_XET_CACHE", "HUGGINGFACE_HUB_CACHE"):
             os.environ.pop(name, None)
@@ -131,7 +142,7 @@ def evaluate(
         from flock.eval.tasks import SUITES
         from flock.eval.tasks.suite import by_name, pins
         from flock.eval.tracking import log_results_file, tracker_summary
-        from flock.hub import s3
+        from flock.hub import models, s3
         from flock.hub.datasets._convert import Target
 
         # A run's page shows its host and job, so a row goes only to a private project (one
@@ -200,16 +211,31 @@ def evaluate(
                             raise
                         time.sleep(10 * 2**attempt)
             stages["staging"], clock = time.monotonic() - clock, time.monotonic()
-            repo, _, revision = model.partition("@")
-            # Into `HF_HOME`, where the shards find them.
-            huggingface_hub.snapshot_download(repo, revision=revision)
-            # A repo with only a SentencePiece model is scored through it once the cache
-            # records that the repo has no `tokenizer.json`, which only a refused download
-            # writes; offline, the shards could not tell.
-            try:
-                huggingface_hub.hf_hub_download(repo, "tokenizer.json", revision=revision)
-            except huggingface_hub.errors.EntryNotFoundError:
-                pass
+            if model.startswith("flock:"):
+                # By number from here on, so a tag moved while the shards load changes nothing.
+                version = models.cache.resolve(model.removeprefix("flock:"))
+                scope = f"{version.org}/" if version.project is None else f"{version.project}:"
+                model = f"flock:{scope}{version.name}@{version.number}"
+                folder = models.download(model.removeprefix("flock:"))
+                architecture = json.loads(Path(folder, "flock.json").read_text())["architecture"]
+                if architecture not in AT_PARITY:
+                    raise NotAtParity(f"{architecture} has no parity on record")
+                # The tokenizer's repo, which the shards load offline.
+                tokenizer = json.loads(Path(folder, "config.json").read_text())["hf_repo"]
+                huggingface_hub.snapshot_download(
+                    tokenizer, allow_patterns=["*.json", "*.model", "*.txt"]
+                )
+            else:
+                repo, _, revision = model.partition("@")
+                # Into `HF_HOME`, where the shards find them.
+                huggingface_hub.snapshot_download(repo, revision=revision)
+                # A repo with only a SentencePiece model is scored through it once the cache
+                # records that the repo has no `tokenizer.json`, which only a refused
+                # download writes; offline, the shards could not tell.
+                try:
+                    huggingface_hub.hf_hub_download(repo, "tokenizer.json", revision=revision)
+                except huggingface_hub.errors.EntryNotFoundError:
+                    pass
             stages["weights"], clock = time.monotonic() - clock, time.monotonic()
 
             # With the staged copies required and every Hugging Face read offline, a task that
@@ -442,7 +468,7 @@ def main() -> None:
             stages = job.result()
             break
         except nest.errors.RemoteExecutionError as error:
-            ours = error.remote_type.endswith((".ShardFailed", ".NotLogged"))
+            ours = error.remote_type.endswith((".ShardFailed", ".NotLogged", ".NotAtParity"))
             shard = error.remote_message if ours else ""
             raise SystemExit(f"execution {job.id}: {error.remote_type} {shard}") from None
         except Exception as error:  # noqa: BLE001
