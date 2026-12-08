@@ -12,6 +12,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import SuiteTable, { type SuiteRow } from '#lib/components/SuiteTable.svelte';
+	import BoardCards from '#lib/components/evals/BoardCards.svelte';
 	import BoardDialog from '#lib/components/evals/BoardDialog.svelte';
 	import EvalsHeader from '#lib/components/evals/EvalsHeader.svelte';
 	import HeadlineMenu from '#lib/components/evals/HeadlineMenu.svelte';
@@ -393,6 +394,14 @@
 			{/if}
 		{/snippet}
 	</EvalsHeader>
+	<!-- The org's own page opens on its boards, each a row of short tables, above every run. -->
+	{#if !named && data.groups.length}
+		<div class="grid max-h-[55%] flex-none gap-6 overflow-y-auto border-b border-divider p-4">
+			{#each data.groups as group (group.board?.name)}
+				<BoardCards {org} board={group} />
+			{/each}
+		</div>
+	{/if}
 	<main class="relative min-h-0 flex-1">
 		<SuiteTable
 			{table}
