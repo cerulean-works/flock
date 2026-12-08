@@ -1,3 +1,8 @@
+<script lang="ts" module>
+	/** Home's arrival plays once per load of the app (H13), not on every way back to it. */
+	let arrived = false;
+</script>
+
 <script lang="ts">
 	import {
 		Button,
@@ -28,6 +33,16 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	// The first time in, the field rises and the tiles follow; after that Home just shows. The
+	// server always draws the arrival's first frame: its module outlives one visitor, and HTML
+	// drawn without it would show the tiles once before they rise.
+	const arrive = import.meta.env.SSR || !arrived;
+	// eslint-disable-next-line no-useless-assignment -- module state, read by the next Home
+	if (!import.meta.env.SSR) arrived = true;
+	/** The tiles' places in the arrival, in the order they are drawn. */
+	let order = 0;
+	const next = () => ++order;
 
 	$effect(() => pollFeed());
 
@@ -181,8 +196,12 @@
 		{@const s = status}
 		<!-- A band the field's width, tucked 8px behind its top edge so the field's corners sit
 		     over it (Harry: not a tab off to one side): one fact, one action. -->
+		<!-- It slides up from behind the field a beat after Home shows. -->
 		<div
-			class="absolute inset-x-0 bottom-[calc(100%-8px)] z-0 flex min-w-0 items-center gap-2 rounded-t-lg bg-muted pt-1.5 pr-3 pb-3.5 pl-3.5 text-small text-muted-foreground"
+			class="absolute inset-x-0 bottom-[calc(100%-8px)] z-0 flex min-w-0 animate-arrive items-center gap-2 rounded-t-lg bg-muted pt-1.5 pr-3 pb-3.5 pl-3.5 text-small text-muted-foreground"
+			style:--arrive-from="100%"
+			style:--arrive-duration="260ms"
+			style:--arrive-delay={arrive ? '560ms' : '350ms'}
 		>
 			<span class="size-1.5 flex-none rounded-full {TONE[s.tone]}"></span>
 			<span class="min-w-0 truncate text-foreground/80">{s.text}</span>
@@ -214,30 +233,50 @@
 	</main>
 {:else}
 	<div class="flex min-h-0 flex-1 flex-col">
-		<main class="min-h-0 flex-1 overflow-y-auto px-4 md:px-6">
+		<main class="min-h-0 flex-1 overflow-y-auto px-4 md:px-6" data-arriving={arrive || undefined}>
 			<!-- One block (Harry): the welcome, the field and the tiles, centred in the window a touch
 			     above the middle; taller than the window, it starts at the top and scrolls. -->
 			<div class="flex min-h-full flex-col justify-center pt-10 pb-[max(2.5rem,6vh)]">
+				<!-- The arrival (H13): the field rises into place first; once it has landed (60ms + 420ms)
+				     the greeting and the tiles follow together, the tiles a beat apart (Harry). -->
 				<div class="relative z-20 mx-auto w-full max-w-240">
-					<!-- While the status band shows, the greeting sits higher to make room; the field stays put. -->
-					<div class={['mb-6 min-h-9 text-center', status && '-translate-y-6']}>
+					<!-- While the status band shows, the greeting rises to make room; the field stays put. -->
+					<div
+						class={[
+							'mb-6 min-h-9 text-center transition-transform duration-300',
+							'ease-[cubic-bezier(0,0,0.2,1)]',
+							status && '-translate-y-6'
+						]}
+					>
 						{#if welcome}
-							<h1 class="text-display font-medium">{welcome}</h1>
+							<h1
+								class="animate-arrive text-display font-medium"
+								style:--arrive-duration="500ms"
+								style:--arrive-delay={arrive ? '480ms' : '0ms'}
+							>
+								{welcome}
+							</h1>
 						{/if}
 					</div>
-					<div bind:this={fieldBox}>
+					<div
+						bind:this={fieldBox}
+						class="[[data-arriving]_&]:animate-arrive"
+						style:--arrive-delay="60ms"
+					>
 						<CommandPalette controller={palette} {above} />
 					</div>
 				</div>
 				<div
 					class={[
-						'mx-auto mt-10 grid w-full max-w-240 grid-flow-dense grid-cols-2 gap-3 md:auto-rows-[10.5rem] md:grid-cols-4',
+						'mx-auto mt-10 grid w-full max-w-240 grid-flow-dense grid-cols-2 gap-3 transition-opacity',
+						'duration-200 md:auto-rows-[10.5rem] md:grid-cols-4',
 						showing && 'pointer-events-none opacity-25'
 					]}
+					style:--arrive-delay={arrive ? '480ms' : undefined}
 					aria-hidden={showing}
 				>
 					{#if runs.length}
-						<Tile kind="runs" title="Runs" bare scroll>
+						<Tile kind="runs" title="Runs" bare scroll index={next()}>
 							<RunRows
 								{runs}
 								{now}
@@ -251,25 +290,32 @@
 					<!-- Right of the runs (2x2): Budget and Cluster a cell each, then the first pin (or the
 				     live runs) as a 2x1 strip; more pins follow as strips. -->
 					{#if data.credits}
+						{@const i = next()}
 						{#await data.credits}
-							<CreditsTile credits={null} />
+							<CreditsTile credits={null} index={i} />
 						{:then credits}
-							<CreditsTile {credits} down={!credits} />
+							<CreditsTile {credits} down={!credits} index={i} />
 						{/await}
 					{:else if data.budget}
-						<BudgetTile budget={data.budget} />
+						<BudgetTile budget={data.budget} index={next()} />
 					{/if}
 					<!-- Always its cell: faded when no Canopy is connected, so the grid keeps its shape. -->
-					<ClusterTile cluster={data.cluster} down={data.clusterDown} />
+					<ClusterTile cluster={data.cluster} down={data.clusterDown} index={next()} />
 					{#each pinned.slice(0, 1) as pin (`${pin.project}/${pin.run}/${pin.metric}`)}
-						<PlotTile {pin} />
+						<PlotTile {pin} index={next()} draw={arrive} />
 					{:else}
 						{#if runs.length}
-							<LiveChart {runs} {me} hovered={rowHovered} onshow={(keys) => (liveShown = keys)} />
+							<LiveChart
+								{runs}
+								{me}
+								hovered={rowHovered}
+								onshow={(keys) => (liveShown = keys)}
+								index={next()}
+							/>
 						{/if}
 					{/each}
 					{#each pinned.slice(1) as pin (`${pin.project}/${pin.run}/${pin.metric}`)}
-						<PlotTile {pin} />
+						<PlotTile {pin} index={next()} draw={arrive} />
 					{/each}
 				</div>
 			</div>

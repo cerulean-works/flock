@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, hint } from '@cerulean-works/ui';
+	import { Button, Swap, hint } from '@cerulean-works/ui';
 	import CurveFace from '#lib/components/home/CurveFace.svelte';
 	import Tile from '#lib/components/home/Tile.svelte';
 	import { runCurves, type Curve } from '#lib/home/curves.ts';
@@ -8,9 +8,13 @@
 
 	interface Props {
 		pin: Pin;
+		/** Its place in Home's arrival. */
+		index?: number;
+		/** The first curve draws itself in (Home's first load); later ones always do. */
+		draw?: boolean;
 	}
 
-	let { pin }: Props = $props();
+	let { pin, index, draw = false }: Props = $props();
 
 	/** Seconds each curve shows before the next, while nobody is looking closely. */
 	const DWELL = 6;
@@ -62,6 +66,7 @@
 	onfocusin={() => (held = true)}
 	onfocusout={() => (held = false)}
 	kind="plot"
+	{index}
 	title={pin.label}
 	href="{runHref(pin.org, pin.project, pin.run)}?tab=charts"
 >
@@ -95,7 +100,10 @@
 		/>
 	{/snippet}
 	{#if shown}
-		<CurveFace metric={shown.metric} curve={shown.curve} />
+		<!-- The next curve fades in over the last and draws itself in. -->
+		<Swap key={shown.metric} class="flex-1">
+			<CurveFace metric={shown.metric} curve={shown.curve} draw={draw || at > 0} />
+		</Swap>
 	{:else if missing}
 		<p class="text-small text-muted-foreground">Not logged</p>
 	{/if}

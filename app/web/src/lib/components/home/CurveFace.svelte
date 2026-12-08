@@ -9,9 +9,11 @@
 		curve: Curve;
 		/** The line above the value: the metric's name by default. */
 		label?: Snippet;
+		/** The curve draws itself in as it shows. */
+		draw?: boolean;
 	}
 
-	let { metric, curve, label }: Props = $props();
+	let { metric, curve, label, draw = false }: Props = $props();
 
 	const r = $derived(reading(curve));
 	// Losses read well going down; the rest as plain change.
@@ -43,5 +45,5 @@
 			</span>
 		{/if}
 	</div>
-	<Spark {curve} interactive class="min-h-16 min-w-0 flex-1" />
+	<Spark {curve} {draw} interactive class="min-h-16 min-w-0 flex-1" />
 </div>
