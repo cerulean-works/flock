@@ -76,16 +76,14 @@
 					}
 				]
 		).map(({ title, columns: tops }) => {
-			// An opened column is followed by the suites under it, named in full, and is held beside
-			// the models while they scroll by: `held` is its place among the held columns.
-			let held = 0;
+			// An opened column is followed by the suites under it, named in full.
 			const shown = tops.flatMap((top) => [
-				{ ...top, parts: under(top.key).length, held: opened.has(top.key) ? held++ : null },
+				{ ...top, parts: under(top.key).length, held: opened.has(top.key) },
 				...(opened.has(top.key)
-					? under(top.key).map((key) => ({ key, head: nameOf(key), parts: 0, held: null }))
+					? under(top.key).map((key) => ({ key, head: nameOf(key), parts: 0, held: false }))
 					: [])
 			]);
-			return { title, shown, held, wide: !languages.length || shown.length > tops.length };
+			return { title, shown, wide: !languages.length || shown.length > tops.length };
 		})
 	);
 
@@ -101,24 +99,20 @@
 		return [...ranked, ...board.rows.filter((row) => rankOf(row) === null)];
 	});
 
-	/** Where a held column sticks: past the models (16rem) and the held columns before it (6rem each). */
-	const heldAt = (held: number | null) => (held === null ? null : `${16 + 6 * held}rem`);
-
-	// The last opened column held in place casts a fade, a darker shade of its own colour, over what
-	// scrolls under it, so the layers read. `--fade` is that shade.
-	const FADE =
-		'after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-6 after:bg-linear-to-r after:from-(--fade) after:to-transparent';
-	const heatOf = (heat: number | null | undefined) =>
-		heat == null
-			? 'var(--background)'
-			: `color-mix(in srgb, var(--primary) ${Math.round(4 + 32 * heat)}%, var(--background))`;
+	// An opened column is held beside the models while its parts scroll under it, and the next
+	// opened column slides over it in turn. It reads as a layer above: its numbers at full
+	// strength, and a short fade of the page's own colour over what passes under.
+	const HELD =
+		'sticky left-64 z-1 bg-background font-medium text-foreground after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-8 after:bg-linear-to-r after:from-background after:to-transparent';
+	const shade = (heat: number) =>
+		`color-mix(in srgb, var(--primary) ${Math.round(4 + 32 * heat)}%, var(--background))`;
 </script>
 
 <!-- Three tables abreast on a wide screen, fewer as it narrows. A tier's one table, or one with
      an opened column, takes the row: its columns are as wide as their names, and it scrolls both
      ways inside its own frame with the models and the header held in place. -->
 <div class="grid items-start gap-x-12 gap-y-10 md:grid-cols-2 xl:grid-cols-3">
-	{#each tables as { title, shown, wide, held: holds } (title)}
+	{#each tables as { title, shown, wide } (title)}
 		<div class={['min-w-0', wide && 'col-span-full max-h-128 overflow-auto']}>
 			<table
 				class={[
@@ -139,10 +133,8 @@
 								class={[
 									'px-2 pb-2.5 text-center align-bottom font-normal whitespace-nowrap',
 									wide ? 'min-w-24' : 'w-24',
-									held !== null && 'sticky z-1 w-24 bg-background',
-									held === holds - 1 && FADE
+									held && 'sticky left-64 z-1 w-24 bg-background'
 								]}
-								style:left={heldAt(held)}
 								aria-sort={sort.key !== key ? undefined : sort.best ? 'descending' : 'ascending'}
 							>
 								<button
@@ -187,15 +179,8 @@
 								{@const cell = row.cells[key]}
 								{@const scale = columns[key]?.scale ?? null}
 								<td
-									class={[
-										'px-2 text-center',
-										cell?.value == null && 'text-faint',
-										held !== null && 'sticky z-1 bg-background',
-										held === holds - 1 && FADE
-									]}
-									style:left={heldAt(held)}
-									style:background-color={cell?.heat == null ? null : heatOf(cell.heat)}
-									style:--fade={`color-mix(in srgb, var(--primary) ${Math.round(30 + 32 * (cell?.heat ?? 0))}%, var(--background))`}
+									class={['px-2 text-center', cell?.value == null && 'text-faint', held && HELD]}
+									style:background-color={cell?.heat == null ? null : shade(cell.heat)}
 								>
 									{formatScore(cell?.value, scale === 'accuracy' ? 'acc' : (scale ?? 'score'))}
 								</td>
