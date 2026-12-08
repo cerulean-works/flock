@@ -5,7 +5,7 @@ name: nest
 
 on:
   # A change to the eval code or the lockfile scores OLMo 2 1B on base_easy again and
-  # compares it with the bank's row: about 1 H200-hour a push.
+  # compares it with the bank's row: about 1.5 H200-hours a push.
   push:
     branches: [main]
     paths: ["flock/eval/**", "uv.lock"]
