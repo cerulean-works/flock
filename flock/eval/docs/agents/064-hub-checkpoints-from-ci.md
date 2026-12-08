@@ -48,6 +48,8 @@ Under a billion parameters a checkpoint is a proxy and is scored on `decide`; fr
 
 **A version by number.** The call resolves the ref once and passes `@<number>` on, so a tag that moves while the shards load changes nothing, and the row's config names the bytes that were scored.
 
+**A dispatch's inputs.** The repository is public, and GitHub prints each step's variables in its log. A registry checkpoint is named by its project and path, so when the model is a `flock:` ref the workflow masks the model, project, name and notes inputs first, reading them from the event's file.
+
 **The tokenizer.** A registry version's `config.json` names the Hugging Face repo of its tokenizer. The call downloads that repo's tokenizer files into the shared cache before the shards start, since they run offline.
 
 **The seconds table.** `seconds/report_no_generation.json` is `report.json` without the six tasks: 568 tasks, 3,270 s in all on OLMo 2 1B, the longest 421 s, so four shards finish in about a quarter of an hour of scoring.

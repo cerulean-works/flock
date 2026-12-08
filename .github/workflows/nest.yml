@@ -62,6 +62,17 @@ jobs:
         with:
           version: "0.12.17"
 
+      # This log is public, and GitHub prints each step's variables in it. A checkpoint in
+      # Flock is named by its project and path, so its inputs are masked before any step
+      # holds them, read from the event's file and never from a variable.
+      - name: Keep a Flock checkpoint's names out of the log
+        if: startsWith(inputs.model, 'flock:')
+        run: |
+          for input in model project name notes; do
+            value=$(jq -r --arg input "$input" '.inputs[$input] // empty' "$GITHUB_EVENT_PATH")
+            if [ -n "$value" ]; then echo "::add-mask::$value"; fi
+          done
+
       - name: Say hello from one GPU
         if: inputs.step == 'hello'
         run: uv run --script .github/scripts/nest_ci.py hello
