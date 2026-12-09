@@ -32,9 +32,10 @@ ORG = "cerulean-labs"
 FLOCK = Path(__file__).resolve().parents[2]
 # A report on a 7B model is set by its longest task, about two hours.
 TIME = "4:00:00"
-# The Flock model classes whose scores match the Hugging Face class of the same weights, each
-# built with SDPA attention as `flock eval` builds it. A checkpoint of any other class is
-# refused: its row would rank beside models it was never compared with.
+# The Flock model classes at parity, each built with SDPA attention as `flock eval` builds it:
+# `Olmo2` scores as the Hugging Face class of the same weights, and a `Llama32` checkpoint scores
+# the same through this workflow as by a Slurm job. A checkpoint of any other class is refused:
+# its row would rank beside models it was never compared with.
 AT_PARITY = ("flock.training.core.models.olmo2:Olmo2", "flock.training.core.models.llama32:Llama32")
 # The suite a Flock checkpoint is scored on when `--suite` is `auto`: `decide` below this many
 # parameters, and from it up `report` without the tasks a Flock model can't generate for.
