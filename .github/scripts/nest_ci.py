@@ -6,7 +6,7 @@
 # ///
 """Runs calls on Nest from GitHub Actions: `hello` proves the job's sign-in on one GPU; `submit`, `wait` and `cancel` run one eval of a model on a suite across the GPUs of one node.
 
-Run it with `uv run --script`, so only Nest is installed on the runner. The job signs in with the OIDC token GitHub issues for the run (`.github/workflows/nest.yml` sets the `NEST_*` variables). The eval reads its tasks from the Flock hub's eval copies and its weights from Hugging Face, so the worker needs no shared filesystem. Its shards, one per GPU, are balanced by `seconds/<suite>.json`, each task's scoring seconds from a run of OLMo 2 1B on one H200 at the bank's settings; a suite without one is split by task count. With `--project`, the finished run is also logged there as `flock eval log` logs it, on the leaderboards `--leaderboard` names.
+Run it with `uv run --script`, so only Nest is installed on the runner. The job signs in with the OIDC token GitHub issues for the run (`.github/workflows/nest.yml` sets the `NEST_*` variables). The eval reads its tasks from the Flock hub's eval copies and its weights from Hugging Face, or from Flock for a checkpoint saved there, so the worker needs no shared filesystem. Its shards, one per GPU, are balanced by `seconds/<suite>.json`, each task's scoring seconds from a run of OLMo 2 1B on one H200 at the bank's settings; a suite without one is split by task count. With `--project`, the finished run is also logged there as `flock eval log` logs it, on the leaderboards `--leaderboard` names.
 """
 
 import argparse
@@ -27,6 +27,18 @@ ORG = "cerulean-labs"
 FLOCK = Path(__file__).resolve().parents[2]
 # A report on a 7B model is set by its longest task, about two hours.
 TIME = "4:00:00"
+# The Flock model classes whose scores match the Hugging Face class of the same weights. A
+# checkpoint of any other class is refused: its row would rank beside models it was never
+# compared with.
+AT_PARITY = ("flock.training.core.models.olmo2:Olmo2",)
+# The suite a Flock checkpoint is scored on when `--suite` is `auto`: `decide` below this many
+# parameters, and from it up `report` without the tasks a Flock model can't generate for.
+LARGE = 1_000_000_000
+BY_SIZE = ("decide", "report_no_generation")
+
+
+class NotAtParity(Exception):
+    """A checkpoint cannot be scored as the bank's rows are: its model class is not in `AT_PARITY`, its attention is not the bank's, or its config names no tokenizer repo. Its message names only the class or the attention, so the public log prints it."""
 
 
 class NotLogged(Exception):
@@ -51,7 +63,7 @@ def evaluate(
     suite: str,
     gpus: int,
     add_bos: bool,
-    seconds: dict[str, float],
+    seconds: dict[str, dict[str, float]],
     commit: str,
     secrets: dict[str, str],
     tracker_run: str,
@@ -65,11 +77,11 @@ def evaluate(
     Scores `model` on `suite` with the bank's settings as one shard per GPU, merges the shards and writes the run's `results.json`, with a README, to `destination` in the hub's datasets. Each shard's progress, then the scores, go to one run on the tracker. With `project`, the finished run is then logged there as `flock eval log` logs it. Returns the seconds each stage of the worker took.
 
     Args:
-        model (`str`): A Hugging Face repo with its revision, `<repo>@<commit>`.
-        suite (`str`): A suite's name.
+        model (`str`): A Hugging Face repo with its revision, `<repo>@<commit>`, or a checkpoint stored in Flock, `flock:<project>:<path>@<version>` or `flock:cerulean-labs/<path>@<version>`, whose version is a number or a tag such as `checkpoint-12000`.
+        suite (`str`): A suite's name, or `auto` for a Flock checkpoint: `decide` under a billion parameters, `report_no_generation` from there up.
         gpus (`int`): The call's GPUs, one shard each.
         add_bos (`bool`): Start every context with BOS, as the bank does for Gemma.
-        seconds (`dict[str, float]`): Each task's scoring seconds, which balance the shards; empty to split them by task count.
+        seconds (`dict[str, dict[str, float]]`): By suite, each task's scoring seconds, which balance the shards; a suite without a table is split by task count.
         commit (`str`): The flock commit the source was sent from, recorded in the results.
         secrets (`dict[str, str]`): `flock`, a Flock token that reads `cerulean-labs`'s eval copies and writes `destination`; `tracker`, a Flock tracker key that logs to `cerulean-labs`; `hf`, a Hugging Face token for a gated model, or empty.
         tracker_run (`str`): The progress run's id in `cerulean-labs/eval-ci`, chosen before the call so the workflow can say where to watch it.
@@ -80,6 +92,7 @@ def evaluate(
         notes (`str`): That run's notes, or empty.
 
     Raises:
+        `NotAtParity`: if a Flock checkpoint's model class is not in `AT_PARITY` or its attention is not SDPA, before anything is scored.
         `ShardFailed`: if a shard's run fails; the other shards are stopped.
         `subprocess.CalledProcessError`: if the merge fails.
         `NotLogged`: if `project` is not private, before anything is scored, or again before the row is logged, with the results already at `destination`.
@@ -118,6 +131,8 @@ def evaluate(
         os.environ["HF_HOME"] = str(Path(scratch, "hf"))
         # A tracker run keeps copies of its files, private predictions among them.
         os.environ["WANDB_DIR"] = scratch
+        # A Flock checkpoint's files, downloaded once below and read there by every shard.
+        os.environ["FLOCK_CACHE"] = str(Path(scratch, "flock"))
         # These would win over `HF_HOME` for the hub's files, here and in the offline shards.
         for name in ("HF_HUB_CACHE", "HF_XET_CACHE", "HUGGINGFACE_HUB_CACHE"):
             os.environ.pop(name, None)
@@ -131,7 +146,7 @@ def evaluate(
         from flock.eval.tasks import SUITES
         from flock.eval.tasks.suite import by_name, pins
         from flock.eval.tracking import log_results_file, tracker_summary
-        from flock.hub import s3
+        from flock.hub import models, s3
         from flock.hub.datasets._convert import Target
 
         # A run's page shows its host and job, so a row goes only to a private project (one
@@ -152,8 +167,44 @@ def evaluate(
         if project:
             refuse_unless_private()
 
+        if model.startswith("flock:"):
+            # By number from here on, so a tag moved while the shards load changes nothing.
+            version = models.cache.resolve(model.removeprefix("flock:"))
+            scope = f"{version.org}/" if version.project is None else f"{version.project}:"
+            model = f"flock:{scope}{version.name}@{version.number}"
+            # Its two small files first, so a class without parity fails before anything is
+            # staged or downloaded.
+            small = ["flock.json", "config.json"]
+            folder = models.download(model.removeprefix("flock:"), allow=small)
+            saved = json.loads(Path(folder, "flock.json").read_text())
+            if saved["architecture"] not in AT_PARITY:
+                raise NotAtParity(f"{saved['architecture']} has no parity on record")
+            # The bank's rows are scored through the pinned SDPA kernel, which only a model
+            # built with SDPA attention takes.
+            config = json.loads(Path(folder, "config.json").read_text())
+            attention = config.get("attn_implementation", "sdpa")
+            if attention != "sdpa":
+                raise NotAtParity(f"its attention is {attention}, and the bank's rows use sdpa")
+            # Its tokenizer is downloaded by repo id for the offline shards.
+            tokenizer = config.get("hf_repo")
+            if not isinstance(tokenizer, str) or Path(tokenizer).exists():
+                raise NotAtParity("its config names no Hugging Face repo for its tokenizer")
+            if suite == "auto":
+                # The parameters are the weight files' bytes over the saved dtype's width;
+                # their headers add a few kilobytes.
+                weights = [
+                    file.size
+                    for file in models.cache.select(
+                        version.files or (), "*.safetensors", None, False
+                    )
+                ]
+                width = 2 if saved.get("dtype") in ("bfloat16", "float16") else 4
+                suite = BY_SIZE[sum(weights) / width >= LARGE]
+        elif suite == "auto":
+            raise ValueError("only a Flock checkpoint's suite is chosen by its size")
+
         tasks = list(by_name(SUITES[suite].tasks).values())
-        planned = [len(shard) for shard in shard_tasks(tasks, gpus, seconds)]
+        planned = [len(shard) for shard in shard_tasks(tasks, gpus, seconds.get(suite, {}))]
         # Opened before anything is staged, so a refused key fails first. It ends failed if
         # the call raises.
         with wandb.init(
@@ -179,9 +230,10 @@ def evaluate(
                 "# Evals from CI on Nest\n\nEach `<run id>.json` is the `results.json` of one"
                 " `flock eval run` (BF16, batch tokens 16384) started by the `nest` workflow of"
                 " cerulean-works/flock and run on Nest, its tasks scored as shards on the GPUs of"
-                " one node and joined with `flock eval merge`; the id is the workflow run's. The"
-                " file records its model, suite and flock commit. Tasks came from this org's eval"
-                " copies, weights from Hugging Face. Compare a file with a banked one using"
+                " one node and joined with `flock eval merge`; the id is the workflow run's, or"
+                " the key of a call the workflow sent by itself. The file records its model,"
+                " suite and flock commit. Tasks came from this org's eval copies, weights from"
+                " Hugging Face or Flock's model registry. Compare a file with a banked one using"
                 " `flock eval compare`.\n"
             )
             target = Target.s3(s3.credentials(ORG))
@@ -200,16 +252,24 @@ def evaluate(
                             raise
                         time.sleep(10 * 2**attempt)
             stages["staging"], clock = time.monotonic() - clock, time.monotonic()
-            repo, _, revision = model.partition("@")
-            # Into `HF_HOME`, where the shards find them.
-            huggingface_hub.snapshot_download(repo, revision=revision)
-            # A repo with only a SentencePiece model is scored through it once the cache
-            # records that the repo has no `tokenizer.json`, which only a refused download
-            # writes; offline, the shards could not tell.
-            try:
-                huggingface_hub.hf_hub_download(repo, "tokenizer.json", revision=revision)
-            except huggingface_hub.errors.EntryNotFoundError:
-                pass
+            if model.startswith("flock:"):
+                folder = models.download(model.removeprefix("flock:"))
+                # The tokenizer's repo, which the shards load offline.
+                tokenizer = json.loads(Path(folder, "config.json").read_text())["hf_repo"]
+                huggingface_hub.snapshot_download(
+                    tokenizer, allow_patterns=["*.json", "*.model", "*.txt"]
+                )
+            else:
+                repo, _, revision = model.partition("@")
+                # Into `HF_HOME`, where the shards find them.
+                huggingface_hub.snapshot_download(repo, revision=revision)
+                # A repo with only a SentencePiece model is scored through it once the cache
+                # records that the repo has no `tokenizer.json`, which only a refused
+                # download writes; offline, the shards could not tell.
+                try:
+                    huggingface_hub.hf_hub_download(repo, "tokenizer.json", revision=revision)
+                except huggingface_hub.errors.EntryNotFoundError:
+                    pass
             stages["weights"], clock = time.monotonic() - clock, time.monotonic()
 
             # With the staged copies required and every Hugging Face read offline, a task that
@@ -239,7 +299,7 @@ def evaluate(
             start = "import sys; sys.argv[0] = 'flock'; from flock.cli.main import main; main()"
             flock = [sys.executable, "-c", start]
             balance = Path(scratch, "seconds.json")
-            balance.write_text(json.dumps(seconds))
+            balance.write_text(json.dumps(seconds.get(suite, {})))
             folders = [Path(scratch, "out", f"shard-{index}") for index in range(1, gpus + 1)]
             # The GPUs the scheduler gave this call, which on a shared node need not start at 0.
             given = os.environ.get("CUDA_VISIBLE_DEVICES", "")
@@ -361,8 +421,11 @@ def main() -> None:
         }
         if not secrets["flock"] or not secrets["tracker"]:
             raise SystemExit("set the repository secrets FLOCK_EVAL_TOKEN and CI_WANDB_FLOCK")
-        table = Path(__file__).parent / "seconds" / f"{args.suite}.json"
-        seconds = json.loads(table.read_text()) if table.exists() else {}
+        seconds = {}
+        for suite in BY_SIZE if args.suite == "auto" else [args.suite]:
+            table = Path(__file__).parent / "seconds" / f"{suite}.json"
+            if table.exists():
+                seconds[suite] = json.loads(table.read_text())
         # Where a reader of the logged row finds its workflow run and its file.
         run_url = f"github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/"
         scored = f"Scored by {run_url}{os.environ['GITHUB_RUN_ID']}, results"
@@ -442,7 +505,7 @@ def main() -> None:
             stages = job.result()
             break
         except nest.errors.RemoteExecutionError as error:
-            ours = error.remote_type.endswith((".ShardFailed", ".NotLogged"))
+            ours = error.remote_type.endswith((".ShardFailed", ".NotLogged", ".NotAtParity"))
             shard = error.remote_message if ours else ""
             raise SystemExit(f"execution {job.id}: {error.remote_type} {shard}") from None
         except Exception as error:  # noqa: BLE001

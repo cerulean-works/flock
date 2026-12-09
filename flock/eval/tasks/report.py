@@ -116,18 +116,20 @@ REPORT_ZH = Suite("report:zh", (READING_ZH, KNOWLEDGE_ZH, MATHEMATICS_ZH))
 # One name runs both languages and what is shown beside their macros, never inside: English
 # mathematics until it joins, code and text BPB, DRCD, GenQA (whose Gen2MC forms already count)
 # and C-Eval, Simplified Chinese, shown for reference and never the basis of a claim (058.D5).
+DRCD = Suite("report:zh:drcd_bpb", (DRCD_BPB,), metric="bpb")
 REPORT = Suite(
     "report",
-    (
-        REPORT_EN,
-        MATHEMATICS_EN,
-        REPORT_ZH,
-        CODE_BPB,
-        PALOMA,
-        TW_TEXT,
-        Suite("report:zh:drcd_bpb", (DRCD_BPB,), metric="bpb"),
-        GENQA,
-        CEVAL.suite,
-    ),
+    (REPORT_EN, MATHEMATICS_EN, REPORT_ZH, CODE_BPB, PALOMA, TW_TEXT, DRCD, GENQA, CEVAL.suite),
+    scored=False,
+)
+
+# `report` without the tasks a model must write text for: GSM8K, which is all of English
+# mathematics, and GenQA. A Flock checkpoint keeps no key-value cache and can't be scored on them,
+# so this is what it is scored on at 1B and up. Every part keeps its name and its docs, so a part
+# compares with the same part of a `report` run; the whole has its own name, since a run under
+# `report` holds those tasks (064.D1).
+REPORT_NO_GENERATION = Suite(
+    "report_no_generation",
+    (REPORT_EN, REPORT_ZH, CODE_BPB, PALOMA, TW_TEXT, DRCD, CEVAL.suite),
     scored=False,
 )

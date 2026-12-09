@@ -12,10 +12,10 @@ on:
         options: [hello, eval]
         default: hello
       model:
-        description: "eval: a Hugging Face repo and revision"
+        description: "eval: a Hugging Face repo and revision, or a Flock checkpoint as flock:<project>:<path>@checkpoint-<step>"
         default: "allenai/OLMo-2-0425-1B@a1847dff35000b4271fa70afc5db10fd29fedbdf"
       suite:
-        description: "eval: a suite's name"
+        description: "eval: a suite's name, or auto for a Flock checkpoint (decide under 1B parameters, report_no_generation from there up)"
         default: base_easy
       gpus:
         description: "eval: GPUs of the call, one shard each (a large suite needs 4 or 8 to end in four hours)"
@@ -61,6 +61,20 @@ jobs:
         uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
         with:
           version: "0.12.17"
+
+      # This log is public, and GitHub prints each step's variables in it. A checkpoint in
+      # Flock is named by its project and path, so its inputs are masked before any step
+      # holds them, read from the event's file and never from a variable.
+      - name: Keep a Flock checkpoint's names out of the log
+        if: startsWith(inputs.model, 'flock:')
+        run: |
+          for input in model project name notes; do
+            # A mask covers one line, so each line of an input is masked by itself.
+            jq -r --arg input "$input" '.inputs[$input] // empty' "$GITHUB_EVENT_PATH" |
+              while IFS= read -r line; do
+                if [ -n "$line" ]; then echo "::add-mask::$line"; fi
+              done
+          done
 
       - name: Say hello from one GPU
         if: inputs.step == 'hello'

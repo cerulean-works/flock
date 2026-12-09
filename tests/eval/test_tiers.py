@@ -1,6 +1,7 @@
 import pytest
 
 from flock.eval.tasks import SUITES
+from flock.eval.tasks.generative import GenerativeTask
 
 
 def test_decide_names_each_ruled_item_and_reads_only_bits_per_byte() -> None:
@@ -83,6 +84,28 @@ def test_report_shows_mathematics_code_and_text_beside_the_macros_never_inside()
 
 
 def test_every_tier_suite_is_registered_with_its_members() -> None:
-    for name in ("decide", "report"):
+    for name in ("decide", "report", "report_no_generation"):
         for suite in SUITES[name].suites:
             assert SUITES[suite.name] == suite
+
+
+def test_report_no_generation_is_report_without_the_tasks_a_model_writes() -> None:
+    report, without = SUITES["report"], SUITES["report_no_generation"]
+    assert not without.scored
+    dropped = [member.name for member in report.members if member not in without.members]
+    assert dropped == ["report:en:mathematics", "genqa"]
+    assert [member for member in without.members if member not in report.members] == []
+
+    # Exactly the generative tasks go, so a Flock model is refused on none of what is left.
+    generative = {task.name for task in report.tasks if isinstance(task, GenerativeTask)}
+    assert {task.name for task in report.tasks} - {
+        task.name for task in without.tasks
+    } == generative
+    assert generative == {
+        "gsm8k",
+        "coqa_gen",
+        "drop_gen",
+        "jeopardy_gen",
+        "naturalqs_gen",
+        "squad_gen",
+    }
