@@ -296,7 +296,7 @@ def run(
         emit(output, {"layout": layout, "runs": count, "profile": profile, **row})
 
     with database(layout) as dsn, tempfile.TemporaryDirectory() as directory:
-        server = FlockServer(dsn, Path(directory))
+        server = FlockServer(dsn, Path(directory), timescale_rollups=True)
         names = [f"run{i}" for i in range(count)]
         try:
             with closing(server.client()) as api:
