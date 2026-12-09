@@ -10,19 +10,20 @@ Tag a training run once, and each checkpoint it saves to Flock is scored for you
 
 ## Before you start
 
-Your run qualifies when both hold. You can tag it while it trains or after it has finished.
+Your run qualifies when all three hold. You can tag it while it trains or after it has finished.
 
 - **It saves checkpoints to Flock.** The Trainer does this when `save_to_hub_repo` is set ([Train with Flock](../training/trainer)). To check, open your project's **Models** page ([Browse and manage models](../app/browse-models)): the model you named there has one version per checkpoint, tagged `checkpoint-<step>`. A checkpoint that exists only on disk is never seen.
-- **Its model is `Llama32` or `Olmo2`.** `Llama32` is what the Trainer saves for a Llama 3.2 style model. A checkpoint is scored only when its Flock model class has been checked to score the same as the Hugging Face class on the same weights. Any other class is refused before anything is scored. The attention a run trained with doesn't matter: every checkpoint is scored with PyTorch's SDPA attention, as the reference models are.
+- **Its model is `Llama32` or `Olmo2`.** `Llama32` is what the Trainer saves for a Llama 3.2 style model. A checkpoint is scored only when its Flock model class has been checked against the reference models' settings. Any other class is refused before anything is scored. The attention a run trained with doesn't matter: every checkpoint is scored with PyTorch's SDPA attention, as the reference models are.
+- **Its config names a tokenizer.** The model config's `hf_repo` names the Hugging Face repo its tokenizer loads from, such as `meta-llama/Llama-3.2-1B`. The Trainer's Llama 3.2 1B preset sets it; a config you built yourself may not.
 
-The project can be public or private. The eval run holds each task's predictions, and some tasks are private, so a run in a public project gets its row in the organization's private project `model-evals` instead of its own ([Share projects and datasets publicly](../app/share-publicly)).
+The project can be public or private. An eval run's page shows the machine and job that scored it, and a results file with private tasks can't be logged to a public project, so a run in a public project gets its row in the organization's private project `model-evals` instead of its own ([Share projects and datasets publicly](../app/share-publicly)).
 
 ## Tag the run
 
 1. Open your project in [Cerulean's dashboard](https://flock.cerulean.works) and open the run.
-2. Open the run's menu at the top of its page, choose **Tags** and add `board:report`.
+2. Open the run's menu at the top of its page, choose **Tags** and add `board:<name>`, with the name of a leaderboard whose suite fits the model's size: `board:report` from a billion parameters up, where the reference models are, and a board on `decide` for a smaller proxy.
 
-The part after `board:` is the name of a leaderboard of your organization. Pick the board by the model's size: `report` from a billion parameters up, where the reference models are, and a board on `decide` for a smaller proxy. The boards are listed under **Evals**, then **Leaderboard**, each with its suite. A tag that names no board does nothing, and the other tags on this page do nothing without a `board:` tag.
+The part after `board:` is the name of a leaderboard of your organization. The boards are listed under **Evals**, then **Leaderboard**, each with its suite. A tag that names no board does nothing, and the other tags on this page do nothing without a `board:` tag.
 
 Nothing confirms the tag. The first sign is the scheduled job's summary within the hour ([When a run was not scored](#not-scored)), and the row follows when the eval ends, usually within two hours.
 
@@ -46,7 +47,7 @@ The board picks the suite ([Choose a tier](tiers)):
 |---|---|---|---|
 | `decide` | `decide` | 219 | proxies under a billion parameters |
 | `report` | `report_no_generation` | 568 | models from a billion parameters up |
-| any other | the board's suite | | |
+| any other | the board's suite | | a suite where no task has the model write its answer |
 
 `report_no_generation` is `report` without the six tasks where the model writes its answer, which a Flock model class cannot be scored on yet. Its parts keep their names, so they fill the same columns as the reference models' `report` rows. The full `report` waits for generation in Flock models. A run tagged for two boards on different suites gets one eval of each.
 
@@ -61,7 +62,7 @@ Add tags to the same run:
 | `eval:all` | Scores every checkpoint the run saves, as they appear, not only the last |
 | `eval:step-12000` | Scores the checkpoint saved at step 12000, also while the run trains. Add one tag per step. |
 
-At most two checkpoints start each hour, so `eval:all` on a run with many checkpoints takes several hours to catch up.
+At most two evals start each hour, and a run on boards of two suites uses both, so `eval:all` on a run with many checkpoints takes several hours to catch up.
 
 ## Find the row
 
@@ -87,7 +88,7 @@ Open the [`nest` workflow](https://github.com/cerulean-works/flock/actions/workf
 | `its eval runs` | It was started in an earlier hour and has not finished. |
 | `waits for a later cycle` | Two evals already started this hour. It starts in a later one. |
 | `the Project's GPUs are taken` | Other evals hold the workflow's GPUs. It starts in a later hour. |
-| `try 1 ended FAILED` | That eval failed, and the next try starts. A checkpoint of another model class fails every try. |
+| `try 1 ended FAILED` | That eval failed, and the next try starts. A checkpoint of another model class, with no `hf_repo` in its config, or on a board whose suite has the model write answers, fails every try. |
 | `its eval failed 3 times and is not tried again` | Open an issue in the Flock repository with the key from that line. |
 | Your run is not listed | It has no `board:` tag that names a board. |
 
