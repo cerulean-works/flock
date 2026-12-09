@@ -2,6 +2,9 @@
 
 Run a benchmark with `flock eval`, understand what it measures, and keep results that you can compare across Cerulean experiments.
 
+> [!TIP]
+> To have a training run's checkpoints scored and put on a leaderboard for you, start with [Get your run on the leaderboard](leaderboard). This page is the by-hand path: your own GPU, your own choice of tasks, and a results file you keep.
+
 ## What an evaluation measures
 
 A **task** defines a benchmark: a pinned dataset, the prompt for each question, any few-shot examples shown before it, and the metrics to report. `arc_easy`, for example, is a multiple-choice science benchmark. A **suite** groups tasks so you can run a broader assessment with one model load.
@@ -53,11 +56,12 @@ GSM8K has two tasks. `gsm8k` is the share of right answers among 8 solutions the
 
 ### Where the scores appear
 
-Scores reach the tracker by one of two routes, under the same task and suite names.
+Scores reach the tracker by one of three routes, under the same task and suite names.
 
 | Route | What it scores | Where the scores go |
 |---|---|---|
 | `flock eval run` on a saved model | Every task of the suites you name, all of each task's docs unless `--limit` is set | `results.json`. With `--wandb-project`, or later with [`flock eval log`](commands#flock-eval-log), also a run of its own with job type `eval`, whose summary holds `<task>/<metric>` and `suites/<suite>`. |
+| A `board:` tag on a training run ([Get your run on the leaderboard](leaderboard)) | The suite of the board the tag names (`report_no_generation` for `report`), all of each task's docs, on each checkpoint the run saves to Flock | A run of its own with job type `eval` in the training run's project (in `model-evals` for a public project), and a row on the board the tag names. |
 | The Trainer's in-loop validation | The tasks in `validation_tasks`, every `validation_steps` updates and at the final one, each cut to its first `validation_limit` docs | The training run's history against `global_step`: `eval/<task>/<metric>`, and `eval/suites/<suite>` for each suite whose tasks are all listed and that has a score of its own. |
 
 `flock eval` never writes to a training run: its scores stay on their own `eval` run, without the `eval/` prefix. The organization's [leaderboard](../app/api/evals#leaderboard) reads both kinds of run, and shows `suites/<suite>` and `eval/suites/<suite>` as one column.

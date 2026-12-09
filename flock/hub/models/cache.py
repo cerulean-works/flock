@@ -269,6 +269,7 @@ def load_from_hub(
     dtype: DType = None,
     project: str | None = None,
     org: str | None = None,
+    overrides: dict[str, Any] | None = None,
 ) -> LoadedModel:
     """
     Downloads a version and builds the model with its weights.
@@ -292,6 +293,10 @@ def load_from_hub(
             inside it.
         org (`str`, *optional*):
             The project's org. Defaults to your default org.
+        overrides (`dict[str, Any]`, *optional*):
+            Config values that replace the saved ones before the model is built, such as
+            `{"attn_implementation": "sdpa"}` to run a checkpoint trained with flash attention
+            through PyTorch's kernels.
 
     Returns:
         `BaseModel`: the model, such as an `Olmo2`.
@@ -315,7 +320,8 @@ def load_from_hub(
 
     version = resolve(ref, project=project, org=org)
     assert version.files is not None
-    return build(fetch(version, select(version.files, None, None, False)), device, dtype)
+    files = fetch(version, select(version.files, None, None, False))
+    return build(files, device, dtype, overrides)
 
 
 def load_training_state(

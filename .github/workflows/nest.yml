@@ -4,12 +4,27 @@
 name: nest
 
 on:
+  # Each hour the watcher scores the checkpoints of training runs tagged `board:<name>` that
+  # have no eval run yet: at most 2 a cycle, 4 GPUs for at most 4 hours each, so at most 32
+  # H200-hours a cycle (about 1 for a 1B checkpoint), and none when nothing is missing.
+  schedule:
+    - cron: "17 * * * *"
+  # A change to the eval code or the lockfile scores OLMo 2 1B on base_easy again and
+  # compares it with the bank's row: about 1.5 H200-hours a push.
+  push:
+    branches: [main]
+    paths:
+      - "flock/eval/**"
+      - "!flock/eval/docs/**"
+      - ".github/scripts/nest_ci.py"
+      - ".github/scripts/seconds/**"
+      - "uv.lock"
   workflow_dispatch:
     inputs:
       step:
-        description: "hello proves the sign-in on one GPU; eval scores the model on the suite"
+        description: "hello proves the sign-in on one GPU; eval scores the model on the suite; watch runs one cycle of the watcher"
         type: choice
-        options: [hello, eval]
+        options: [hello, eval, watch]
         default: hello
       model:
         description: "eval: a Hugging Face repo and revision, or a Flock checkpoint as flock:<project>:<path>@checkpoint-<step>"
@@ -38,10 +53,19 @@ on:
       notes:
         description: "eval: the logged run's notes"
         default: ""
+      bank:
+        description: "eval: fail unless the scores reproduce this project's newest run of the model"
+        default: ""
 
 permissions:
   contents: read
   id-token: write
+
+# One cycle of the watcher at a time: the next waits, and finds the evals of this one by their
+# keys. Every other run has a group of its own.
+concurrency:
+  group: ${{ (github.event_name == 'schedule' || inputs.step == 'watch') && 'nest-watch' || github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   nest:
@@ -63,12 +87,13 @@ jobs:
           version: "0.12.17"
 
       # This log is public, and GitHub prints each step's variables in it. A checkpoint in
-      # Flock is named by its project and path, so its inputs are masked before any step
-      # holds them, read from the event's file and never from a variable.
-      - name: Keep a Flock checkpoint's names out of the log
-        if: startsWith(inputs.model, 'flock:')
+      # Flock is named by its project and path, and a row's project and notes may be private
+      # too, so an eval's inputs are masked before any step holds them, read from the event's
+      # file and never from a variable. The model too: a Hugging Face repo may be private.
+      - name: Keep private names out of the log
+        if: inputs.step == 'eval'
         run: |
-          for input in model project name notes; do
+          for input in model project name notes leaderboards bank; do
             # A mask covers one line, so each line of an input is masked by itself.
             jq -r --arg input "$input" '.inputs[$input] // empty' "$GITHUB_EVENT_PATH" |
               while IFS= read -r line; do
@@ -85,21 +110,23 @@ jobs:
       # The Nest Project admits a fixed number of GPUs at a time: a call past it is sent
       # again each minute for half an hour, then this step fails.
       - name: Submit the eval
-        if: inputs.step == 'eval'
+        if: github.event_name == 'push' || inputs.step == 'eval'
         env:
           FLOCK_TOKEN: ${{ secrets.FLOCK_EVAL_TOKEN }}
           TRACKER_KEY: ${{ secrets.CI_WANDB_FLOCK }}
           # Only a gated model needs it; unset, the call reads public repos. It travels in
           # the call's arguments, so it is a read-only token.
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          MODEL: ${{ inputs.model }}
-          SUITE: ${{ inputs.suite }}
-          GPUS: ${{ inputs.gpus }}
+          # A push has no inputs: it takes the reference model, base_easy, 8 GPUs and the bank.
+          MODEL: ${{ inputs.model || 'allenai/OLMo-2-0425-1B@a1847dff35000b4271fa70afc5db10fd29fedbdf' }}
+          SUITE: ${{ inputs.suite || 'base_easy' }}
+          GPUS: ${{ inputs.gpus || '8' }}
           ADD_BOS: ${{ inputs.add_bos && '--add-bos' || '' }}
           PROJECT: ${{ inputs.project }}
           LEADERBOARDS: ${{ inputs.leaderboards }}
           NAME: ${{ inputs.name }}
           NOTES: ${{ inputs.notes }}
+          BANK: ${{ github.event_name == 'push' && 'bank-evals' || inputs.bank }}
         run: |
           # No globbing: the board names are split on spaces and nothing else.
           set -f
@@ -108,13 +135,26 @@ jobs:
           uv run --script .github/scripts/nest_ci.py submit \
             --model "$MODEL" --suite "$SUITE" --gpus "$GPUS" $ADD_BOS \
             --project "$PROJECT" "${boards[@]}" --name="$NAME" --notes="$NOTES" \
+            --bank "$BANK" \
             --destination "eval-ci/nest/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
+      # The log names a run by its id and an eval by its key, never a project or a model: a
+      # private project's names stay out of it.
+      # The evals are left to run and are neither waited for nor cancelled here: each has
+      # its own time limit on Nest, and the next cycle reads its state.
+      - name: Start the evals of tagged runs' checkpoints
+        if: github.event_name == 'schedule' || inputs.step == 'watch'
+        env:
+          FLOCK_TOKEN: ${{ secrets.FLOCK_EVAL_TOKEN }}
+          TRACKER_KEY: ${{ secrets.CI_WANDB_FLOCK }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: uv run --script .github/scripts/nest_ci.py watch
+
       - name: Wait for the eval
-        if: inputs.step == 'eval'
+        if: env.NEST_KEYS != ''
         timeout-minutes: 310
         run: uv run --script .github/scripts/nest_ci.py wait
 
       - name: Cancel the call if it still runs
-        if: always() && inputs.step == 'eval'
+        if: always() && env.NEST_KEYS != ''
         run: uv run --script .github/scripts/nest_ci.py cancel
