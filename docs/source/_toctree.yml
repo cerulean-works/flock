@@ -40,6 +40,8 @@ guide:
     title: Run a data comparison
 - title: Evals
   sections:
+  - local: evals/leaderboard
+    title: Get your run on the leaderboard
   - local: evals/run-evaluation
     title: Evaluate a model and read its scores
   - local: evals/tiers
