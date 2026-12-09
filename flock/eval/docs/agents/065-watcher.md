@@ -46,6 +46,8 @@ The eval run is logged to the training run's own project with `leaderboards` set
 
 The repository is public and so are its workflow logs. The step prints a run's id, a checkpoint's step, the key and the execution's id. Project, model and run names stay in the private progress run.
 
+**A correction to 064.** Its masking covered a `flock:` dispatch's model, project, name and notes, whole. Every eval dispatch now masks its model, project, name, notes, leaderboards and bank inputs, line by line (a mask covers one line, and a Hugging Face repo may be private too), and a checkpoint whose config names no Hugging Face repo for its tokenizer is refused with the classes that have no parity.
+
 ### 065.D7. A push to `main` that touches the eval code is checked against the bank
 
 On a push that changes `flock/eval/**` or `uv.lock`, the workflow scores OLMo 2 1B on `base_easy` on eight GPUs and the worker runs `compare` against the bank's newest row of that model. The reference is the bank's newest finished run of the model at the same dtype, batch tokens and BOS flag that holds the suite: the bank keeps the model's rows on other suites too, which share only some tasks. Stage files and other pages under `flock/eval/docs` start no check. A task or suite scored differently on purpose (another hash) is listed on the progress run and fails nothing, as 021 has it; a score that moves under an unchanged hash fails the run with `Regressed`, whose message lists task names only. Why two files could not be compared goes to the worker's log, since the reason names paths on the node. About 1.5 H200-hours a push.

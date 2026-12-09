@@ -170,7 +170,7 @@ def test_rollback_and_resume(curves: FlockServer, make_flock: Flocks) -> None:
         api.create_run("p", "r")
         api.stream("p", "r", [{"_step": 0, "loss": 3}])
     curves.stop()
-    native = make_flock(reuse=curves, timescale=True)
+    native = make_flock(reuse=curves, timescale=True, timescale_rollups=True)
     native.call(native.store.flush())
     assert native.store.rollup_storage
     with closing(native.client()) as api:
@@ -194,7 +194,7 @@ def test_rollback_and_resume(curves: FlockServer, make_flock: Flocks) -> None:
         rollback.store.mirror_curves = False  # The previous release only writes packed chunks.
         api.stream("p", "r", [{"_step": 2, "loss": 1}], offset=2)
     rollback.stop()
-    resumed = make_flock(reuse=native, timescale=True)
+    resumed = make_flock(reuse=native, timescale=True, timescale_rollups=True)
     resumed.call(
         resumed.store.db.execute("UPDATE meta SET value='copying' WHERE key='curve_storage'")
     )

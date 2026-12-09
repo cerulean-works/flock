@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import closing
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import pytest
 
 from tests.app.test_metric_points import point_database, point_server  # noqa: F401
@@ -12,7 +13,7 @@ from tests.app.test_metric_points import point_database, point_server  # noqa: F
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from tests.app.conftest import Client, EventStream, FlockServer
+    from tests.app.conftest import Client, EventStream, Flocks, FlockServer
 
 REWIND = """
 mutation RewindRun($runName: String!, $entity: String, $project: String,
@@ -165,3 +166,36 @@ def test_only_the_runs_owner_rewinds_it(flock: FlockServer) -> None:
         api.stream("p", "r", [{"_step": i} for i in range(3)])
     body = rewind(flock.add_user("bob@lab.test").api, "r", 0)
     assert "belongs to another user" in body["errors"][0]["message"]
+
+
+@pytest.mark.parametrize("point_database", ["timescale_native"], indirect=True)
+def test_rewind_after_rollups_turned_off_reads_exact(
+    point_database: str,  # noqa: F811
+    make_flock: Flocks,
+) -> None:
+    """Blocks refreshed earlier stay readable once refreshes stop: a rewind lowers the run's
+    recorded progress, and every later line comes from the raw points."""
+    rolled = make_flock(database_url=point_database, timescale_rollups=True)
+    ordinary = make_flock()
+    rows = [{"_step": i, "loss": float(i % 97)} for i in range(9000)]
+    relog = [{"_step": 5001 + i, "loss": -1000.0 - i} for i in range(4000)]
+    with closing(rolled.client()) as a, closing(ordinary.client()) as b:
+        for server, api in ((rolled, a), (ordinary, b)):
+            api.create_run("p", "r")
+            api.stream("p", "r", rows, complete=0)
+            server.call(server.store.flush())
+    progress = "SELECT stop FROM metric_rollup_progress WHERE stream='history'"
+    assert rolled.call(rolled.store.db.fetchval(progress)) == 8192
+    rolled.stop()
+    off = make_flock(reuse=rolled)
+    with closing(off.client()) as a, closing(ordinary.client()) as b:
+        for server, api in ((off, a), (ordinary, b)):
+            assert "errors" not in rewind(api, "r", 5000)
+            api.stream("p", "r", relog, offset=len(rows) + 1)  # past the old count
+            server.call(server.store.flush())
+        assert off.call(off.store.db.fetchval(progress)) == 4096
+        for points in (0, 100):
+            np.testing.assert_equal(
+                a.run_history("p", "r", keys="loss", max_points=points),
+                b.run_history("p", "r", keys="loss", max_points=points),
+            )
