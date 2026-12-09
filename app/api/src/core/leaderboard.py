@@ -410,7 +410,7 @@ def leaderboard(
     order = None
     if board is not None and (
         "/" in board.key
-        or any(entry.column_value(board.key) is not None for entry in entries)
+        or any(row.column_value(board.key) is not None for row in rows)
         or not any(board.key in entry.members for entry in entries)
     ):
         order = board.key

@@ -112,7 +112,7 @@
 
 	/**
 	 * The row Compare with leader pairs another with: the best by mean rank, or on a named board
-	 * the best in its key column (Flock sends the rows in that order).
+	 * ordered by its key column the best there (Flock sends the rows in that order).
 	 */
 	const leader = $derived(
 		board.rows.find((r) => (keyColumn ? r.cells[keyColumn]?.rank != null : r.mean_rank !== null)) ??

@@ -34,3 +34,10 @@ Refusing a suite with no score as a key when the board is made was considered an
 - One variable, `order`, replaces the board's key wherever the key decided something: the stand rule, the first column and the sort. The key itself is still sent in `board`, so the board's form edits what was set.
 - `ordered_by` sits at the top of the answer rather than in `board`, since `board` is also an entry of `boards`.
 - Tests: a board on `decide` keyed on `decide` (columns, mean rank, order, `ordered_by`), the stand rule on such a board, and `ordered_by` on the organization's board and on a board keyed on a scored suite.
+
+## 5. Known gaps
+
+- On a board keyed on a suite with no score, a checkpoint's eval run stands for its in-loop row by the organization board's rule: it shares a suite with the in-loop row, under any hash.
+- The mean rank on the `report` board leaves out GSM8K and GenQA today, since neither has a scale. If `pass_at_1` gets the accuracy scale, `report:en:mathematics` joins the mean rank, and a checkpoint scored on `report_no_generation` there has no mean rank and comes last.
+- A suite that has a score of its own but whose every shown row dropped it (a NaN is not logged) reads as a suite with no score until a row scores it.
+- A board keyed on `heldout` counts no column, so its rows have no mean rank and come in name order.
