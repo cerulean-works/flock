@@ -88,7 +88,7 @@ A run enters a board in two ways.
   wandb.init(project="canary", config={"leaderboards": ["canary", "tw-text"], ...})
   ```
 
-  A training run that names a board shows at its last eval step. A name with no board does nothing until someone makes that board, on the organization's board too.
+  A training run that names a board shows at its last eval step, until the board ranks an eval run of a checkpoint the run saved to the registry at that step or a later one: the eval run then stands for it. A training run a member added by hand always keeps its row. A name with no board does nothing until someone makes that board, on the organization's board too.
 - **A member adds it**, with the pin endpoints and `?board=`. Reference models and eval runs from [`flock eval log`](../../evals/run-evaluation) join this way.
 
 The board's columns are its suite when a run scored it, and else the member suites its runs list for it: `decide` and `report` have no score of their own, so a board on `report` shows `report:en`, `report:zh` and the suites beside them. The key column comes first. A run that never scored the key column comes last. The mean rank stays a reading order, as on the organization's board.
