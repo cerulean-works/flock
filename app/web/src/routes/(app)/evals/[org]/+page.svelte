@@ -69,10 +69,10 @@
 	const open = new SvelteSet<string>();
 	const shown = $derived(shownSuites(table, open));
 
-	// Flock orders the rows by mean rank, or on a named board by its key column (best first); a
-	// header sorts them here.
-	// From the key column's name, not the board's object: a reload after a pin keeps a clicked sort.
-	const keyColumn = $derived(named?.key ?? null);
+	// Flock orders the rows by mean rank, or on a named board by its key column (best first) when
+	// that column has a score; a header sorts them here.
+	// From the column's name, not the board's object: a reload after a pin keeps a clicked sort.
+	const keyColumn = $derived(board.ordered_by);
 	let sort = $derived<SuiteSort>({ key: keyColumn ? `suite/${keyColumn}` : 'mean', best: true });
 	const sortBy = (key: string) =>
 		(sort = sort?.key === key ? { key, best: !sort.best } : { key, best: true });
@@ -112,7 +112,7 @@
 
 	/**
 	 * The row Compare with leader pairs another with: the best by mean rank, or on a named board
-	 * the best in its key column (Flock sends the rows in that order).
+	 * ordered by its key column the best there (Flock sends the rows in that order).
 	 */
 	const leader = $derived(
 		board.rows.find((r) => (keyColumn ? r.cells[keyColumn]?.rank != null : r.mean_rank !== null)) ??
@@ -421,10 +421,10 @@
 					<h2 class="flex items-baseline gap-2 text-[15px] font-medium">
 						<a class="hover:underline" href={evalsHref(org, its.name)}>{its.name}</a>
 						<span class="text-small font-normal text-muted-foreground">
-							{its.suite}, ordered by {its.key}
+							{its.suite}, ordered by {group.ordered_by ?? 'mean rank'}
 						</span>
 					</h2>
-					<BoardGrid board={group} suite={its.suite} key={its.key} />
+					<BoardGrid board={group} suite={its.suite} key={group.ordered_by} />
 				</section>
 			{/each}
 			<section class="grid gap-6">

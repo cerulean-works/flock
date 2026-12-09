@@ -404,23 +404,31 @@ def leaderboard(
         older[id(head)] = [entry for entry in runs if entry is not head]
     comparable = [row for row in rows if row.source == "eval" and not differs[id(row)]]
 
+    # A board's key column orders it, unless it names a suite with no score of its own, which
+    # runs list members for but never score (a tier such as `report`, whose parts are on unlike
+    # scales): such a board reads in mean-rank order, as the org's does (D285).
+    order = None
+    if board is not None and (
+        "/" in board.key
+        or any(row.column_value(board.key) is not None for row in rows)
+        or not any(board.key in entry.members for entry in entries)
+    ):
+        order = board.key
     # In-loop scores are a preview: a limit of docs, on the Trainer's settings. A checkpoint's
     # eval run is that checkpoint scored in full, so where it is ranked it stands for the run
     # that saved it, up to the checkpoint's step (D283): a finished model row on the usual
-    # settings that scores a suite the in-loop row scores, on a board its key column under the
-    # hash that column settles on. A row a member added by hand stays.
+    # settings that scores a suite the in-loop row scores, on a board the column it is
+    # ordered by under the hash that column settles on. A row a member added by hand stays.
     key_hash = None
-    if board is not None:
-        voters = [row for row in comparable if row.column_value(board.key) is not None]
-        key_hash = most_common(voters, lambda row: row.hash_of(board.key))
+    if order is not None:
+        voters = [row for row in comparable if row.column_value(order) is not None]
+        key_hash = most_common(voters, lambda row: row.hash_of(order))
     stands: dict[tuple[str, str], list[Scored]] = {}
     for row in comparable:
         if row.saved is None or row.state != "finished":
             continue
-        if board is not None and (
-            row.column_value(board.key) is None
-            or key_hash is None
-            or row.hash_of(board.key) != key_hash
+        if order is not None and (
+            row.column_value(order) is None or key_hash is None or row.hash_of(order) != key_hash
         ):
             continue
         stands.setdefault(row.saved[:2], []).append(row)
@@ -523,7 +531,7 @@ def leaderboard(
     else:
         # The board's suite when a run scored it, else what its runs list under it: a suite with
         # no score of its own (``decide``, ``report``, ``paloma``) opens to its members in turn.
-        # Its key column comes first.
+        # The column it is ordered by comes first.
         # Every row's lists count, each member once: a run of an older tier lists fewer.
         listed: dict[str, list[str]] = {}
         for row in rows:
@@ -541,7 +549,7 @@ def leaderboard(
             elif name not in suites and name not in opened:
                 opened.add(name)
                 todo = [*listed.get(name, []), *todo]
-        shown = [board.key, *(key for key in tier if key != board.key)]
+        shown = tier if order is None else [order, *(name for name in tier if name != order)]
 
     # Cells: ranked under the column's hash on the usual settings, and in-loop rows always
     # (E11), when the column's scale is known.
@@ -627,13 +635,13 @@ def leaderboard(
             "older": [described(entry) for entry in older[id(row)]],
         }
         (hidden if differs[id(row)] else out_rows).append(described_row)
-    if board is None:
+    if order is None:
         out_rows.sort(
             key=lambda row: (row["mean_rank"] is None, row["mean_rank"] or 0, row["name"])
         )
     else:
         # A board reads in its key column's order; a row unranked there comes last.
-        ranks = {id(row): row["cells"].get(board.key, {}).get("rank") for row in out_rows}
+        ranks = {id(row): row["cells"].get(order, {}).get("rank") for row in out_rows}
         out_rows.sort(key=lambda row: (ranks[id(row)] is None, ranks[id(row)] or 0, row["name"]))
     return {
         "board": None
@@ -669,6 +677,8 @@ def leaderboard(
         },
         "headline": headline if board is None else None,
         "mean_over": mean_over,
+        # The column the rows are in the order of; None for mean-rank order.
+        "ordered_by": order,
         # The instrument the eval rows are ranked under, as one of them holds it.
         "settings": {key: usual_entry.settings.get(key) for key in INSTRUMENT}
         if usual_entry is not None
