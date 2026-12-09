@@ -7,6 +7,7 @@ from typing import Any, ClassVar, Literal
 import numpy as np
 
 from app.api.src.core.history import History
+from app.api.src.core.models import display
 from app.api.src.core.store import Org, Run, Store
 from app.api.src.utils import loads_lenient
 from flock.eval.results import scale as metric_scale
@@ -50,6 +51,9 @@ class Scored:
     # The boards its config names (D279), and whether a member also added it by hand.
     declared: list[str] = field(default_factory=list)
     added: bool = True
+    # An eval run of a registry checkpoint: the project, run and step of the training run that
+    # saved the version its config names now (D283).
+    saved: tuple[str, str, int] | None = None
 
     @property
     def verified(self) -> bool:
@@ -398,8 +402,40 @@ def leaderboard(
         head = like[0] if like else runs[0]
         rows.append(head)
         older[id(head)] = [entry for entry in runs if entry is not head]
-    ranked_rows = [row for row in rows if not differs[id(row)]]
-    comparable = [row for row in ranked_rows if row.source == "eval"]
+    comparable = [row for row in rows if row.source == "eval" and not differs[id(row)]]
+
+    # In-loop scores are a preview: a limit of docs, on the Trainer's settings. A checkpoint's
+    # eval run is that checkpoint scored in full, so where it is ranked it stands for the run
+    # that saved it, up to the checkpoint's step (D283): a finished model row on the usual
+    # settings that scores a suite the in-loop row scores, on a board its key column under the
+    # hash that column settles on. A row a member added by hand stays.
+    key_hash = None
+    if board is not None:
+        voters = [row for row in comparable if row.column_value(board.key) is not None]
+        key_hash = most_common(voters, lambda row: row.hash_of(board.key))
+    stands: dict[tuple[str, str], list[Scored]] = {}
+    for row in comparable:
+        if row.saved is None or row.state != "finished":
+            continue
+        if board is not None and (
+            row.column_value(board.key) is None
+            or key_hash is None
+            or row.hash_of(board.key) != key_hash
+        ):
+            continue
+        stands.setdefault(row.saved[:2], []).append(row)
+    shown = []
+    for row in rows:
+        stood = False
+        if row.source == "training" and not row.added and row.step is not None:
+            suites = {key for key in row.scores if key.startswith("suites/")}
+            for full in stands.get((row.project, row.run), []):
+                assert full.saved is not None
+                if row.step <= full.saved[2] and suites & full.scores.keys():
+                    stood = True
+        if not stood:
+            shown.append(row)
+    rows = shown
 
     scales = SuiteScales()
     suites = set()
@@ -760,7 +796,9 @@ class Leaderboard:
         every pinned run and every run whose config names one of its boards (D279), or with
         ``board`` the runs added to it and those that name it. A training run with no eval step,
         or added at a step it no longer has, is left out, unless it names the board: then it
-        reads at its last."""
+        reads at its last. An eval run of a registry checkpoint carries the training run and
+        step that saved it (``Scored.saved``), for ``leaderboard`` to decide which in-loop rows
+        it stands for (D283)."""
         store = self.store
         added = await store.db.fetch(
             "SELECT run_pk, step, added_by, extract(epoch FROM added_at)::float8 FROM "
@@ -799,7 +837,7 @@ class Leaderboard:
         found_runs = {record[0]: record[1:] for record in records}
         users = await store.accounts.briefs(added_by for _, added_by, _ in by_hand.values())
         projects = {}
-        out = []
+        out: dict[int, Scored] = {}
         for pk in [*by_hand, *(pk for pk in joined if pk not in by_hand)]:
             if pk not in found_runs:
                 continue
@@ -834,5 +872,21 @@ class Leaderboard:
             entry.pinned_at = added_at or 0.0
             entry.declared = declared.get(pk, [])
             entry.added = pk in by_hand
-            out.append(entry)
-        return out
+            out[pk] = entry
+        # Which training run saved the checkpoint each eval run scored. A run keeps the link
+        # to every version it ever named, and the same bytes can be two versions, so only the
+        # version its config names now counts: by name, number and digest.
+        links = await store.db.fetch(
+            "SELECT e.run_pk, v.run_pk, v.step, v.digest, m.name, v.number, p.name "
+            "FROM model_version_runs e JOIN model_versions v ON v.pk = e.version_pk "
+            "JOIN models m ON m.pk = v.model_pk LEFT JOIN projects p ON p.pk = m.project_pk "
+            "WHERE e.kind = 'eval' AND e.run_pk = ANY($1) AND v.run_pk IS NOT NULL "
+            "AND v.step IS NOT NULL AND v.deleted_at IS NULL",
+            [pk for pk, entry in out.items() if entry.source == "eval"],
+        )
+        for pk, trainer, step, digest, name, number, project in links:
+            written = f"flock:{display(org.name, project, name)}@{number}"
+            now = out[pk].settings.get("model") == written
+            if trainer in out and now and out[pk].model.endswith(f"@{digest}"):
+                out[pk].saved = (out[trainer].project, out[trainer].run, step)
+        return list(out.values())
