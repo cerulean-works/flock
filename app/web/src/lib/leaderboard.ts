@@ -76,6 +76,9 @@ export interface Board {
 	suites: Record<string, Omit<BoardColumn, 'key'>>;
 	headline: string[] | null;
 	mean_over: string[];
+	/** The column the rows come in the order of: a named board's key column, or null for mean
+	 * rank, as on the org's own board and on one whose key is a suite with no score of its own. */
+	ordered_by: string | null;
 	settings: Record<string, unknown> | null;
 	rows: BoardRow[];
 	other_settings: BoardRow[];
