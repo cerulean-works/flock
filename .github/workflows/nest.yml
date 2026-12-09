@@ -99,7 +99,6 @@ jobs:
       # file and never from a variable. The model too: a Hugging Face repo may be private.
       - name: Keep private names out of the log
         if: inputs.step == 'eval'
-        env:
         run: |
           for input in model project name notes leaderboards bank; do
             # A mask covers one line, so each line of an input is masked by itself.
