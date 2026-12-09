@@ -197,6 +197,11 @@ def test_a_ranked_eval_of_a_checkpoint_stands_for_the_run_that_saved_it() -> Non
     assert "train" in rows(other_hash, board=proxy)
     no_key = scored("full", {"t1/acc_raw": 0.7, "t2/acc_raw": 0.7, "suites/a": 0.7})
     assert "train" in rows(no_key, board=proxy)
+    # A board keyed on a suite with no score of its own reads as the org's board does.
+    tier = Board(2, "tier", "decide", "decide")
+    assert "train" not in rows(
+        scored("full", suite_scores(0.7, 0.9), members=TIER_MEMBERS), board=tier
+    )
 
 
 def test_another_suite_hash_shows_a_dash_and_a_missing_hash_is_unranked() -> None:
@@ -412,6 +417,7 @@ def test_a_tiers_parts_and_ceval_are_off_the_orgs_board_and_never_in_its_mean_ra
 
     assert [column["key"] for column in board["columns"]] == ["a", "b"]
     assert board["mean_over"] == ["a", "b"] and board["board"] is None
+    assert board["ordered_by"] is None
     assert [row["run"] for row in board["rows"]] == ["x", "y"]
     # Both stay listed for the headline menu, and ranked within their own column.
     assert {"ceval", "decide:x"} <= set(board["suites"])
@@ -442,6 +448,7 @@ def test_a_board_shows_its_suites_columns_ordered_by_its_key_column() -> None:
     # C-Eval left out.
     proxy = leaderboard(entries, ["a"], Board(1, "proxy", "decide", "decide:x"))
     assert proxy["board"] == {"name": "proxy", "suite": "decide", "key": "decide:x"}
+    assert proxy["ordered_by"] == "decide:x"
     assert [column["key"] for column in proxy["columns"]] == ["decide:x", "b"]
     assert proxy["headline"] is None and proxy["mean_over"] == ["decide:x", "b"]
     # Lower bits per byte first; z never scored the key column, so it comes last.
@@ -465,6 +472,18 @@ def test_a_board_shows_its_suites_columns_ordered_by_its_key_column() -> None:
     empty = leaderboard(entries, None, Board(3, "new", "report", "report:en"))
     assert [(c["key"], c["scale"]) for c in empty["columns"]] == [("report:en", None)]
     assert [row["run"] for row in empty["rows"]] == ["x", "y", "z"]
+
+    # A key that is a suite with no score of its own, the tier itself, orders nothing: it is
+    # no column, and the rows read in mean-rank order over the tier's columns.
+    tier = leaderboard(entries, None, Board(5, "tier", "decide", "decide"))
+    assert tier["ordered_by"] is None
+    assert [column["key"] for column in tier["columns"]] == ["decide:x", "b"]
+    assert tier["mean_over"] == ["decide:x", "b"]
+    assert [(row["run"], row["mean_rank"]) for row in tier["rows"]] == [
+        ("x", 1.5),
+        ("y", 2.0),
+        ("z", None),
+    ]
 
 
 def test_eval_steps_read_in_loop_evals_by_global_step() -> None:
