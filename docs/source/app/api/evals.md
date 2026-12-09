@@ -17,12 +17,13 @@ Ranks follow the project page's [Evals preset](../explore-runs#evals-preset): co
 |---|---|
 | `board` | The named board answered, as `{"name", "suite", "key"}`; `null` for the organization's own. |
 | `boards` | The organization's named boards, by name. |
-| `columns` | The headline columns in order, or the top suites when none are set, held-out suites left out. C-Eval (`ceval`) is left out too, and so is a part of a tier, such as `report:zh:mathematics`: the headline can still name them. On a named board, its suite's columns, the key column first. Each has `key`, `scale` (`accuracy`, `bpb`, `bits_per_byte`, ...; `null` when unknown), `hash` (the hash its ranks are under), `children` (the member suites it opens to) and `heldout` (whether it is a held-out suite or a held-out task's metric). |
+| `columns` | The headline columns in order, or the top suites when none are set, held-out suites left out. C-Eval (`ceval`) is left out too, and so is a part of a tier, such as `report:zh:mathematics`: the headline can still name them. On a named board, its suite's columns, the key column first when it has a score. Each has `key`, `scale` (`accuracy`, `bpb`, `bits_per_byte`, ...; `null` when unknown), `hash` (the hash its ranks are under), `children` (the member suites it opens to) and `heldout` (whether it is a held-out suite or a held-out task's metric). |
 | `suites` | Every scored suite by name, with `scale`, `hash`, `children` and `heldout`, so a column can open. |
 | `headline` | The headline columns as set, or `null`; always `null` on a named board, whose columns are its suite's. |
 | `mean_over` | The columns the mean rank counts: the shown columns that eval runs are ranked in, or with no eval run pinned, those the training runs are ranked in. A held-out column never counts, and neither does C-Eval, which is shown for reference only. |
 | `settings` | The instrument the eval rows are ranked under: `dtype`, `attention`, `sdpa_backend` and `batch_tokens`. |
-| `rows` | One row per model, best mean rank first; on a named board, best in its key column first. |
+| `ordered_by` | The column the rows are in the order of, or `null` for mean rank: the organization's board, and a named board whose key column is a suite with no score of its own, such as `report`. |
+| `rows` | One row per model, best mean rank first; on a named board ordered by its key column, best there first. |
 | `other_settings` | Eval rows scored with another instrument. They're never ranked. |
 
 A row is one model at its newest run on the usual settings. Its other pinned runs are in `older`, unranked. An eval run's model is the model it scored, with its digest. A training run is its own model.
@@ -91,7 +92,7 @@ A run enters a board in two ways.
   A training run that names a board shows at its last eval step, until the board ranks an eval run of a checkpoint the run saved to the registry at that step or a later one: the eval run then stands for it. A training run a member added by hand always keeps its row. A name with no board does nothing until someone makes that board, on the organization's board too.
 - **A member adds it**, with the pin endpoints and `?board=`. Reference models and eval runs from [`flock eval log`](../../evals/run-evaluation) join this way.
 
-The board's columns are its suite when a run scored it, and else the member suites its runs list for it: `decide` and `report` have no score of their own, so a board on `report` shows `report:en`, `report:zh` and the suites beside them. The key column comes first. A run that never scored the key column comes last. The mean rank stays a reading order, as on the organization's board.
+The board's columns are its suite when a run scored it, and else the member suites its runs list for it: `decide` and `report` have no score of their own, so a board on `report` shows `report:en`, `report:zh` and the suites beside them. The key column comes first, and a run that never scored it comes last. A key column that names a suite with no score of its own, such as `report` itself, orders nothing: it isn't shown, and the rows come in mean-rank order, as on the organization's board. The mean rank stays a reading order, as on the organization's board.
 
 ## Headline columns[[headline]]
 
