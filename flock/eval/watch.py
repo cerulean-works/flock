@@ -16,14 +16,14 @@ BOARD = "board:"
 # Tags that ask for more than the last checkpoint: every one, or the one saved at a step.
 ALL = "eval:all"
 STEP = "eval:step-"
-# The tag that names the suite, `suite:<name>`. Without it the suite is `auto`: the eval picks
-# it once it knows the checkpoint's size.
-SUITE = "suite:"
-AUTO = "auto"
-# What a suite's name may hold.
+# A board's suite a Flock checkpoint is scored on in its place: one without the tasks a Flock
+# model can't generate for, each part under its own name, so the board's columns still fill.
+NO_GENERATION = {"report": "report_no_generation"}
+# What a suite's name may hold, since it goes into an eval's key and its results path.
 NAME = re.compile(r"[A-Za-z0-9_.:-]+")
-# The suites `auto` chooses between, so a row holding either answers it.
-BY_SIZE = ("decide", "report_no_generation")
+# Where the row of a run in a project that is not private goes: an eval run holds a private
+# task's predictions, which such a project would show.
+ELSEWHERE = "model-evals"
 # The bank's settings: an eval run under any other is not the row a leaderboard ranks.
 INSTRUMENT = {
     "dtype": "bfloat16",
@@ -48,13 +48,13 @@ class Missing:
         run (`str`):
             The training run that saved it, as `entity/project/id`.
         project (`str`):
-            The training run's project, where the eval run is logged.
+            Where the eval run is logged: the training run's project, or `model-evals` when that project is not private.
         suite (`str`):
-            The suite to score, or `auto` for the one its size calls for.
+            The suite to score: its leaderboards' suite, `report_no_generation` for `report`.
         leaderboards (`tuple[str, ...]`):
-            The leaderboards the training run is tagged for, which the eval run joins.
+            The leaderboards on that suite the training run is tagged for, which the eval run joins.
         key (`str`):
-            Names this checkpoint's eval among all evals: equal for the same files, suite, training run, boards and bank hashes, so an eval already started under it is found instead of started again.
+            Names this eval among all evals: equal for the same files, suite, training run, boards and bank hashes, so an eval already started under it is found instead of started again.
     """
 
     model: str
@@ -76,11 +76,11 @@ class LeftOut(NamedTuple):
 
 def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[LeftOut]]:
     """
-    Reads `org`'s private projects for training runs tagged for a leaderboard and returns the checkpoints to score, oldest run first, and each tagged run left out, with why.
+    Reads `org`'s projects for training runs tagged for a leaderboard and returns the evals to start, oldest run first, and each tagged run left out, with why.
 
-    A run opts in with the tag `board:<name>` for a leaderboard `org` has. Once it has finished its last checkpoint, by step, is scored; every one with the tag `eval:all`, or those saved at the steps of its `eval:step-<n>` tags, also while it trains. The suite is `auto` unless a `suite:<name>` tag names one. A checkpoint is left out once an eval run linked to it, in the run's project and on its leaderboards, holds the suite on every doc at the bank's settings (BF16, the pinned SDPA kernel, batch tokens 16384, no BOS) and agrees with the bank on the hash of every suite both hold. The bank's hash of a suite is the one in the newest finished run of the `bank` project that holds it.
+    A run opts in with the tag `board:<name>` for a leaderboard `org` has. Once it has finished its last checkpoint, by step, is scored; every one with the tag `eval:all`, or those saved at the steps of its `eval:step-<n>` tags, also while it trains. The board picks the suite: its own, except `report_no_generation` for `report`, so a run on boards of two suites gets one eval of each. An eval is left out once an eval run linked to the checkpoint, where its row goes and on its leaderboards, holds the suite on every doc at the bank's settings (BF16, the pinned SDPA kernel, batch tokens 16384, no BOS) and agrees with the bank on the hash of every suite both hold. The bank's hash of a suite is the one in the newest finished run of the `bank` project that holds it.
 
-    Only private projects are read: an eval run holds a private task's predictions, which a public project would show. A tagged run of any other project is listed as left out.
+    The row goes beside the run in its project when the project is private, and else to `org`'s private `model-evals`: an eval run holds a private task's predictions, which a public project would show. While `model-evals` is not private, a run of such a project is listed as left out.
 
     Args:
         api (`Api`):
@@ -97,7 +97,12 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[LeftOut]
     found: list[Missing] = []
     skipped: list[LeftOut] = []
 
-    boards = [board["name"] for board in _answer(api, "GET", f"orgs/{org}/leaderboard")["boards"]]
+    # Each board's suite, as a Flock checkpoint is scored on it.
+    suite_of = {
+        board["name"]: NO_GENERATION.get(board["suite"], board["suite"])
+        for board in _answer(api, "GET", f"orgs/{org}/leaderboard")["boards"]
+    }
+    boards = list(suite_of)
     tagged = {
         "filter": {
             "$and": [
@@ -124,32 +129,30 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[LeftOut]
         for held_suite, suite_hash in (config["config"].get("suite_hashes") or {}).items():
             current.setdefault(held_suite, suite_hash)
 
-    for project in _answer(api, "GET", f"projects?entity={quote(org)}")["projects"]:
+    projects = _answer(api, "GET", f"projects?entity={quote(org)}")["projects"]
+    # A project the first row creates is private.
+    elsewhere = next(
+        (project["visibility"] for project in projects if project["name"] == ELSEWHERE), "private"
+    )
+    for project in projects:
         name = project["name"]
         runs = _answer(api, "POST", f"projects/{org}/{quote(name, safe='')}/runs/query", tagged)
         for run_id, tags, state in zip(
             runs["ids"], runs["data"]["tags"], runs["data"]["state"], strict=True
         ):
             run = f"{org}/{name}/{run_id}"
-            joined = tuple(board for board in boards if f"{BOARD}{board}" in tags)
-            if project["visibility"] != "private":
-                skipped.append(LeftOut(run, f"its project is {project['visibility']}, not private"))
+            target = name if project["visibility"] == "private" else ELSEWHERE
+            if elsewhere != "private" and target == ELSEWHERE:
+                skipped.append(LeftOut(run, f"its project and {ELSEWHERE} are not private"))
                 continue
-            named = [tag.removeprefix(SUITE) for tag in tags if tag.startswith(SUITE)]
-            if len(named) > 1:
-                skipped.append(LeftOut(run, "more than one suite tag"))
+            by_suite: dict[str, list[str]] = {}
+            for board in boards:
+                if f"{BOARD}{board}" in tags:
+                    by_suite.setdefault(suite_of[board], []).append(board)
+            unnamed = [suite for suite in by_suite if not NAME.fullmatch(suite)]
+            if unnamed:
+                skipped.append(LeftOut(run, "a board's suite is not a suite's name"))
                 continue
-            suite = named[0] if named else AUTO
-            # The name goes into the eval's key and its results path as written.
-            if not NAME.fullmatch(suite):
-                skipped.append(LeftOut(run, "its suite tag is not a suite's name"))
-                continue
-            if suite == "report":
-                skipped.append(
-                    LeftOut(run, "report needs generation: tag suite:report_no_generation")
-                )
-                continue
-            wanted = BY_SIZE if suite == AUTO else (suite,)
 
             path = f"projects/{org}/{quote(name, safe='')}/runs/{run_id}/models"
             made = [v for v in _answer(api, "GET", path)["made"] if v["step"] is not None]
@@ -171,37 +174,37 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[LeftOut]
                 skipped.append(LeftOut(run, "no checkpoint it asks for is saved to Flock"))
 
             for version in versions:
-                scored = False
+                # The linked eval runs this token can read: one deleted since, or one it
+                # cannot read, counts for nothing and stops nothing.
+                configs = []
                 for eval_run in version["evals"]:
                     entity, eval_project, eval_id = eval_run.split("/")
-                    # A linked run this token cannot read, or one deleted since, counts for
-                    # nothing and stops nothing.
                     held = api.request(
                         "GET", f"projects/{entity}/{quote(eval_project, safe='')}/runs/{eval_id}"
                     )
-                    if held.status_code != 200:
-                        continue
-                    config = held.json()["config"]
-                    hashes = config.get("suite_hashes") or {}
-                    # A row beside the run, on its boards, of every doc: `flock eval run`
+                    if held.status_code == 200 and eval_project == target:
+                        configs.append(held.json()["config"])
+                for suite, joined in by_suite.items():
+                    # A row where its row goes, on its boards, of every doc: `flock eval run`
                     # records a limit only in its command.
-                    scored = scored or (
-                        eval_project == name
-                        and set(joined) <= set(config.get("leaderboards") or [])
+                    scored = any(
+                        set(joined) <= set(config.get("leaderboards") or [])
                         and "--limit" not in str(config.get("command", ""))
                         and config.get("model_digest") == version["digest"]
                         and all(config.get(key) == value for key, value in INSTRUMENT.items())
-                        and any(name_wanted in hashes for name_wanted in wanted)
+                        and suite in (config.get("suite_hashes") or {})
                         and all(
                             current.get(held_suite, value) == value
-                            for held_suite, value in hashes.items()
+                            for held_suite, value in config["suite_hashes"].items()
                         )
+                        for config in configs
                     )
-                if not scored:
-                    # A change of any bank hash, or of the run's boards, starts a key anew,
-                    # so a checkpoint whose evals failed under the old ones is tried again.
-                    # The run is in it too: two runs may save the same files, and each gets
-                    # its own row.
+                    if scored:
+                        continue
+                    # A change of any bank hash, or of the run's boards, starts a key anew, so
+                    # a checkpoint whose evals failed under the old ones is tried again. The
+                    # run is in it too: two runs may save the same files, and each gets its own
+                    # row.
                     stamped = repr((sorted(current.items()), joined, run))
                     stamp = hashlib.sha256(stamped.encode()).hexdigest()[:8]
                     found.append(
@@ -210,9 +213,9 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[LeftOut]
                             digest=version["digest"],
                             step=version["step"],
                             run=run,
-                            project=name,
+                            project=target,
                             suite=suite,
-                            leaderboards=joined,
+                            leaderboards=tuple(joined),
                             key=f"{version['digest'][:16]}-{suite.replace(':', '.')}-{stamp}",
                         )
                     )

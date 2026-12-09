@@ -475,7 +475,7 @@ class ScoringModel:
         """
         Loads `repo@revision` from the Hugging Face Hub, `flock:org/path@version` or `flock:project:path@version` from the Flock registry, or `local:folder@digest` from a folder in the Hugging Face format.
 
-        The revision is resolved to its commit hash, which becomes the model's `name`, so a branch or tag in `model_id` is recorded as the exact weights that were scored. A Flock version (a tag, `primary`, or none for the primary) is resolved to its number, so the model's `name` is `flock:org/path@number` or `flock:project:path@number`, and its `digest` is the version's. A local folder is loaded only if [`folder_digest`] matches the digest given, and its `name` is `local:digest`, with that `digest`.
+        The revision is resolved to its commit hash, which becomes the model's `name`, so a branch or tag in `model_id` is recorded as the exact weights that were scored. A Flock version (a tag, `primary`, or none for the primary) is resolved to its number, so the model's `name` is `flock:org/path@number` or `flock:project:path@number`, and its `digest` is the version's. A Flock model is built with SDPA attention, whatever its saved config names. A local folder is loaded only if [`folder_digest`] matches the digest given, and its `name` is `local:digest`, with that `digest`.
 
         A Hugging Face model's or local folder's tokenizer comes from [`load_tokenizer`]. A Flock model is loaded with [`~hub.models.load_from_hub`] and wrapped in [`FlockCausalLM`]. Its tokenizer is the Hugging Face one its config's `hf_repo` names, through `AutoTokenizer`.
 
@@ -503,8 +503,14 @@ class ScoringModel:
 
         if ref.kind == "flock":
             # By number, not as given, so a tag moved since resolving can't load other weights.
+            # Built with SDPA attention whatever kernel it trained with: the weights are the
+            # same, and scoring pins the SDPA kernel for every model.
             flock_model = _flock_hub().load_from_hub(
-                f"{ref.repo}@{ref.revision}", device=device, dtype=dtype, org=ref.org
+                f"{ref.repo}@{ref.revision}",
+                device=device,
+                dtype=dtype,
+                org=ref.org,
+                overrides={"attn_implementation": "sdpa"},
             )
             flock_tokenizer = flock_model.get_hf_tokenizer()
             if flock_tokenizer is None:

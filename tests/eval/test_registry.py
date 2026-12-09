@@ -17,6 +17,7 @@ from flock.eval import cli, run
 from flock.eval.model import FlockCausalLM, ScoringModel
 from flock.eval.run import EvalConfig, evaluate, score_task
 from flock.hub import models
+from flock.training.core.attention import AttentionInterface, prepare_sdpa_mask, sdpa_attention
 from flock.training.core.models import Olmo2, Olmo2Config
 from flock.training.core.models.base import BaseModel
 from tests.app.conftest import Flocks, Postgres, S3Flock, User
@@ -121,6 +122,30 @@ def test_evaluate_scores_a_saved_version_and_records_its_number_and_digest(
         "flock:flock/tiny@2",
         second.digest,
     )
+
+
+def test_a_version_saved_with_another_attention_is_scored_with_sdpa(
+    signed_in: User,
+    olmo: Olmo2,
+    tokenizer: PreTrainedTokenizerFast,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        AttentionInterface, "_global_mapping", AttentionInterface._global_mapping.copy()
+    )
+    AttentionInterface.register("custom", sdpa_attention, mask_preparer=prepare_sdpa_mask)
+    trained = Olmo2(dataclasses.replace(olmo.config, attn_implementation="custom"))
+    trained.load_state_dict(olmo.state_dict())
+    models.save_to_hub(trained, "flock/tiny")
+
+    results = evaluate(
+        EvalConfig(model="flock:flock/tiny", tasks=("toy",), out=tmp_path / "a", dtype="float32")
+    )
+    provenance = json.loads((tmp_path / "a" / "results.json").read_text())["provenance"]
+    assert provenance["attention"] == "sdpa"
+    in_memory = ScoringModel(FlockCausalLM(olmo.eval()), tokenizer, name="tiny")
+    assert results.tasks[0].metrics == score_task(in_memory, TASK).metrics
 
 
 def test_an_unknown_version_fails_before_scoring(
