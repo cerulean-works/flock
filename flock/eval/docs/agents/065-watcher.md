@@ -58,7 +58,7 @@ A board already names its suite, so the run's tag says everything: a board on `r
 
 ### 065.D9. Every Flock checkpoint is scored with SDPA attention; `Llama32` is at parity
 
-The bank pins one attention kernel for every model, and a checkpoint's weights don't depend on the kernel it trained with. So `flock eval` builds every Flock checkpoint with `attn_implementation` set to `sdpa` (an `overrides` argument of `load_from_hub`), whatever its saved config names, and the attention refusal of 064 is gone. The model class still decides: only `Olmo2` and `Llama32` rank. `Llama32`, the class the Trainer saves, joins on a parity check of a real checkpoint (a 1.24B run trained with flash attention 4) scored on `decide` through the workflow and by a Slurm job at the same commit, compared with `compare`. Any other class, an experiment's included, is refused with its name in the log.
+The bank pins one attention kernel for every model, and a checkpoint's weights don't depend on the kernel it trained with. So `flock eval` builds every Flock checkpoint with `attn_implementation` set to `sdpa` (an `overrides` argument of `load_from_hub`), whatever its saved config names, and the attention refusal of 064 is gone. The model class still decides: only `Olmo2` and `Llama32` rank. `Llama32`, the class the Trainer saves, joins on a parity check of a real checkpoint (a 1.24B run trained with flash attention 4) scored on `decide` through the workflow and by a Slurm job at the same commit, compared with `compare`. Any other class, an experiment's included, is refused with its name in the log. This check is Flock against Flock on the bank's instrument, not the comparison with the Hugging Face class on the same weights that `Olmo2` has (064): no `Llama32` checkpoint has a Hugging Face export at the same step.
 
 **A correction to 064.** It refused a checkpoint whose attention was not SDPA and listed `Olmo2` alone.
 
@@ -93,4 +93,5 @@ Nest admits a few sessions of the workflow's service principal at a time, each h
 - The checkpoints come back by project, then oldest run first, so a project listed early with many checkpoints is served before an older run elsewhere.
 - A run that saves two models at its last step gets one of them scored.
 - Three failed tries end a checkpoint's evals until the bank's hashes change or the failed calls are looked at; the error names the key.
+- A push that starts both the eval check and the GPU tests can wait for admission and for sessions longer than the job's limit, which then ends it.
 - A cycle that waits half an hour for a session and is still refused fails; the next cycle tries again.

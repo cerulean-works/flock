@@ -204,10 +204,14 @@ def test_a_tagged_run_left_out_says_why(flock: FakeFlock) -> None:
 
 
 def test_a_public_projects_row_goes_to_the_private_model_evals(flock: FakeFlock) -> None:
-    flock.projects["open"] = "public"
+    flock.projects["open"] = "private"
     flock.runs = {"open": {"run-1": ["board:report"]}}
+    [beside] = watch()[0]
+    flock.projects["open"] = "public"
     [checkpoint] = watch()[0]
     assert (checkpoint.run, checkpoint.project) == ("acme/open/run-1", ELSEWHERE)
+    # A row that moves is a new eval, under a key of its own.
+    assert beside.project == "open" and checkpoint.key != beside.key
 
     # Only a row there counts, never one in the public project.
     flock.made["run-1"][1]["evals"] = ["acme/open/eval-1", f"acme/{ELSEWHERE}/eval-2"]
