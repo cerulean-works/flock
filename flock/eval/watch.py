@@ -201,11 +201,11 @@ def missing(api: Api, org: str, bank: str) -> tuple[list[Missing], list[LeftOut]
                     )
                     if scored:
                         continue
-                    # A change of any bank hash, or of the run's boards, starts a key anew, so
-                    # a checkpoint whose evals failed under the old ones is tried again. The
-                    # run is in it too: two runs may save the same files, and each gets its own
-                    # row.
-                    stamped = repr((sorted(current.items()), joined, run))
+                    # A change of any bank hash, of the run's boards or of where its row goes
+                    # starts a key anew, so a checkpoint whose evals failed under the old ones
+                    # is tried again. The run is in it too: two runs may save the same files,
+                    # and each gets its own row.
+                    stamped = repr((sorted(current.items()), tuple(joined), run, target))
                     stamp = hashlib.sha256(stamped.encode()).hexdigest()[:8]
                     found.append(
                         Missing(

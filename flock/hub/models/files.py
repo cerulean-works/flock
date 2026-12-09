@@ -294,7 +294,8 @@ def build(
     folder: Path, device: Any, dtype: Any, overrides: dict[str, Any] | None = None
 ) -> BaseModel:
     """The model in `folder`, built on the meta device and given its weights, its saved config
-    values replaced by `overrides`, such as `{"attn_implementation": "sdpa"}`."""
+    values replaced by those of `overrides` its config class declares, such as
+    `{"attn_implementation": "sdpa"}`."""
     torch = _torch()
     from safetensors.torch import load_file
 
@@ -307,7 +308,14 @@ def build(
     config_class = _flock_class(provenance.get("config_class"), "config_class")
     if not issubclass(architecture, BaseModel):
         raise ModelError(f"{provenance['architecture']} isn't a flock.training BaseModel")
-    config = config_class(**json.loads((folder / "config.json").read_text()) | (overrides or {}))
+    # Only the fields the config class declares: a class without one keeps its own behaviour.
+    declared = (
+        {field.name for field in dataclasses.fields(config_class)}
+        if dataclasses.is_dataclass(config_class)
+        else set()
+    )
+    replaced = {key: value for key, value in (overrides or {}).items() if key in declared}
+    config = config_class(**json.loads((folder / "config.json").read_text()) | replaced)
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
     device = torch.device(device)
