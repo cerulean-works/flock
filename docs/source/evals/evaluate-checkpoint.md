@@ -2,6 +2,9 @@
 
 Score a model that your training code already holds, without saving and reloading its weights.
 
+> [!TIP]
+> For a row on a leaderboard, you need none of this: tag the run and each checkpoint it saves is scored in full ([Get your run on the leaderboard](leaderboard)). Use this page to plot a few tasks on the training run itself while it trains.
+
 ## Before you start
 
 Your training process must hold a causal language model and tokenizer compatible with `ScoringModel`. The names `model`, `tokenizer`, `run` and `step` below refer to your existing training objects and step counter. Set aside enough memory for evaluation batches.
