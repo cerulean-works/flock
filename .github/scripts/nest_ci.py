@@ -17,6 +17,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import grpc  # ty: ignore[unresolved-import]
@@ -31,10 +32,10 @@ ORG = "cerulean-labs"
 FLOCK = Path(__file__).resolve().parents[2]
 # A report on a 7B model is set by its longest task, about two hours.
 TIME = "4:00:00"
-# The Flock model classes whose scores match the Hugging Face class of the same weights. A
-# checkpoint of any other class is refused: its row would rank beside models it was never
-# compared with.
-AT_PARITY = ("flock.training.core.models.olmo2:Olmo2",)
+# The Flock model classes whose scores match the Hugging Face class of the same weights, each
+# built with SDPA attention as `flock eval` builds it. A checkpoint of any other class is
+# refused: its row would rank beside models it was never compared with.
+AT_PARITY = ("flock.training.core.models.olmo2:Olmo2", "flock.training.core.models.llama32:Llama32")
 # The suite a Flock checkpoint is scored on when `--suite` is `auto`: `decide` below this many
 # parameters, and from it up `report` without the tasks a Flock model can't generate for.
 LARGE = 1_000_000_000
@@ -51,8 +52,21 @@ WATCH_GPUS = 4
 TRIES = 3
 
 
+def with_session[T](call: Callable[[], T]) -> T:
+    """`call()`, asked again each minute for half an hour while Nest refuses the job a session because the service principal's sessions, each held 10 minutes, are all taken (`session_quota`)."""
+    for attempt in range(1, 30):
+        try:
+            return call()
+        except nest.errors.AuthenticationRequiredError as error:
+            if "session_quota" not in str(error):
+                raise
+            print(f"{attempt}: Nest's sessions for this workflow are taken, waiting", flush=True)
+            time.sleep(60)
+    return call()
+
+
 class NotAtParity(Exception):
-    """A checkpoint cannot be scored as the bank's rows are: its model class is not in `AT_PARITY`, its attention is not the bank's, or its config names no tokenizer repo. Its message names only the class or the attention, so the public log prints it."""
+    """A checkpoint cannot be scored as the bank's rows are: its model class is not in `AT_PARITY`, or its config names no tokenizer repo. Its message names only the class, so the public log prints it."""
 
 
 class Regressed(Exception):
@@ -113,7 +127,7 @@ def evaluate(
 
     Raises:
         `Regressed`: if `bank` holds no such run, the two files cannot be compared, or a task or suite in both moved past its tolerance; the results are already at `destination`.
-        `NotAtParity`: if a Flock checkpoint's model class is not in `AT_PARITY` or its attention is not SDPA, before anything is scored.
+        `NotAtParity`: if a Flock checkpoint's model class is not in `AT_PARITY`, before anything is scored.
         `ShardFailed`: if a shard's run fails; the other shards are stopped.
         `subprocess.CalledProcessError`: if the merge fails.
         `NotLogged`: if `project` is not private, before anything is scored, or again before the row is logged, with the results already at `destination`.
@@ -200,12 +214,7 @@ def evaluate(
             saved = json.loads(Path(folder, "flock.json").read_text())
             if saved["architecture"] not in AT_PARITY:
                 raise NotAtParity(f"{saved['architecture']} has no parity on record")
-            # The bank's rows are scored through the pinned SDPA kernel, which only a model
-            # built with SDPA attention takes.
             config = json.loads(Path(folder, "config.json").read_text())
-            attention = config.get("attn_implementation", "sdpa")
-            if attention != "sdpa":
-                raise NotAtParity(f"its attention is {attention}, and the bank's rows use sdpa")
             # Its tokenizer is downloaded by repo id for the offline shards.
             tokenizer = config.get("hf_repo")
             if not isinstance(tokenizer, str) or not REPO.fullmatch(tokenizer):
@@ -549,10 +558,10 @@ def main() -> None:
         # once, so it is sent again each minute for half an hour, while another eval ends.
         for attempt in range(30):
             try:
-                job = send(
+                job = with_session(lambda: send(
                     key, args.model, args.suite, args.gpus, args.add_bos, args.destination,
                     args.project, args.leaderboards, args.name, args.notes, args.bank, TIME,
-                )  # fmt: skip
+                ))  # fmt: skip
                 break
             except grpc.RpcError as error:
                 if error.code() != grpc.StatusCode.RESOURCE_EXHAUSTED or attempt == 29:
@@ -596,9 +605,9 @@ def main() -> None:
                 # failed moves on to the next try.
                 for attempt in range(1, TRIES + 1):
                     key = f"flock-watch-{checkpoint.key}-{attempt}"
-                    job = Execution.find(key)
+                    job = with_session(lambda key=key: Execution.find(key))
                     if job is not None:
-                        status = job.status()
+                        status = with_session(job.status)
                         # Not a failure: the call may still run, and an operator reconciles it.
                         if status.state == "UNKNOWN":
                             lines.append(f"{label}: Nest does not know its eval's state ({key})")
@@ -618,12 +627,12 @@ def main() -> None:
                         break
                     path = checkpoint.model.removeprefix("flock:").rpartition("@")[0]
                     try:
-                        job = send(
+                        job = with_session(lambda key=key, checkpoint=checkpoint, path=path: send(
                             key, checkpoint.model, checkpoint.suite, WATCH_GPUS, False,
                             f"eval-ci/nest/{key}", checkpoint.project, list(checkpoint.leaderboards),
                             f"{path}, step {checkpoint.step}",
                             f"Scored for the training run {checkpoint.run}.", "", TIME,
-                        )  # fmt: skip
+                        ))  # fmt: skip
                     except grpc.RpcError as error:
                         if error.code() != grpc.StatusCode.RESOURCE_EXHAUSTED:
                             raise
@@ -662,9 +671,9 @@ def main() -> None:
         for key in keys:
             for attempt in range(5):
                 try:
-                    job = Execution.find(key)
+                    job = with_session(lambda key=key: Execution.find(key))
                     if job is not None:
-                        job.cancel()
+                        with_session(job.cancel)
                     print(f"execution {job.id if job else 'none'}: cancel sent", flush=True)
                     break
                 except Exception as error:  # noqa: BLE001
@@ -683,10 +692,10 @@ def main() -> None:
         start_time, state, lost, job = time.monotonic(), None, 0, None
         while True:
             try:
-                job = job or Execution.find(key)
+                job = job or with_session(lambda key=key: Execution.find(key))
                 if job is None:
                     raise SystemExit(f"no execution under {key}")
-                status = job.status()
+                status = with_session(job.status)
                 lost = 0
             except SystemExit:
                 raise

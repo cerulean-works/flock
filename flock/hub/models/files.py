@@ -290,8 +290,11 @@ def _tied_weight_names(model: BaseModel) -> dict[str, str]:
     return aliases
 
 
-def build(folder: Path, device: Any, dtype: Any) -> BaseModel:
-    """The model in `folder`, built on the meta device and given its weights."""
+def build(
+    folder: Path, device: Any, dtype: Any, overrides: dict[str, Any] | None = None
+) -> BaseModel:
+    """The model in `folder`, built on the meta device and given its weights, its saved config
+    values replaced by `overrides`, such as `{"attn_implementation": "sdpa"}`."""
     torch = _torch()
     from safetensors.torch import load_file
 
@@ -304,7 +307,7 @@ def build(folder: Path, device: Any, dtype: Any) -> BaseModel:
     config_class = _flock_class(provenance.get("config_class"), "config_class")
     if not issubclass(architecture, BaseModel):
         raise ModelError(f"{provenance['architecture']} isn't a flock.training BaseModel")
-    config = config_class(**json.loads((folder / "config.json").read_text()))
+    config = config_class(**json.loads((folder / "config.json").read_text()) | (overrides or {}))
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
     device = torch.device(device)
