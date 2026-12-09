@@ -97,7 +97,7 @@ def hello() -> str:
 @nest.remote(gpu=1, cpu=8, time="1:00:00", project=FLOCK)
 def gpu_tests(marker: str, repository: str, commit: str) -> dict[str, float]:
     """
-    Runs the tests of `tests/training` marked `marker` at `commit` of the GitHub `repository` on the worker's H200, with 8 pytest workers as on the Modal H100 they also run on, and returns the seconds they took. Their full output goes to the worker's log, which names hosts and paths and is read from Nest.
+    Runs the tests of `tests/training` marked `marker` at `commit` of the GitHub `repository` on the worker's H200, with 8 pytest workers as on the Modal H100 they also run on, all but the 32 that compile, and returns the seconds they took. Their full output goes to the worker's log, which names hosts and paths and is read from Nest.
 
     Raises:
         `TestsFailed`: if pytest exits with an error.
@@ -151,9 +151,12 @@ def gpu_tests(marker: str, repository: str, commit: str) -> dict[str, float]:
             "MKL_NUM_THREADS": "1",
             "OPENBLAS_NUM_THREADS": "1",
         }
-        # Work stealing keeps the few slow compile tests from queueing behind each other.
+        # The worker's image has no C compiler, which Triton needs, so the 32 tests that compile
+        # (the Trainer under `torch.compile`, flash attention over packed documents) are left
+        # to the Modal job of pull requests. Work stealing keeps the slow ones apart.
         command = [
-            sys.executable, "-m", "pytest", "-q", "tests/training", "-m", marker, "-n", "8",
+            sys.executable, "-m", "pytest", "-q", "tests/training", "-m", marker,
+            "-k", "not (compiled_trainer or (packed and flash_attention))", "-n", "8",
             "--dist=worksteal", "-p", "no:cacheprovider", "-rfE",
         ]  # fmt: skip
         # In its own process group, so a cancel ends pytest's workers with it before the
