@@ -7,4 +7,12 @@ from flock.eval.tasks.lbpp import LBPP_SUITE
 from flock.eval.tasks.mmlu_pro import MMLU_PRO
 from flock.eval.tasks.suite import Suite
 
-HELDOUT = Suite("heldout", (BBH, MMLU_PRO, DEEPMIND_MATH, LBPP_SUITE, CAP), scored=False)
+HELDOUT = Suite(
+    "heldout",
+    (BBH, MMLU_PRO, DEEPMIND_MATH, LBPP_SUITE, CAP),
+    scored=False,
+    about=(
+        "OLMo 3's held-out benchmarks and our real 會考 papers, reported at milestones to check "
+        "that development did not overfit, never used for a decision."
+    ),
+)

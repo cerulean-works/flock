@@ -119,9 +119,10 @@ def test_manyshot_tasks_change_only_the_name_revision_and_shots() -> None:
             assert task.fewshot == Fewshot("long_context", num_shots=num_shots)
             assert task.dataset.revision == "83677842ba8bd843c1163338a12af07eb6f4b095"
             assert task.dataset.private
-            # One instrument: the format, metric and targets are the subject task's.
+            # One instrument: the format, metric and targets are the subject task's. Only the
+            # sentence saying what it is differs too.
             same = dataclasses.replace(
-                task, name=base.name, dataset=base.dataset, fewshot=base.fewshot
+                task, name=base.name, dataset=base.dataset, fewshot=base.fewshot, about=base.about
             )
             assert same == base
 

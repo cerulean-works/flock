@@ -115,6 +115,12 @@ TMMLUPLUS_BENCHMARK = Benchmark(
             ),
         ),
     ),
+    # The paper's own description: "66 subjects from elementary to professional level" (p.1).
+    questions="TMMLU+'s Traditional Chinese exam questions",
+    about=(
+        "TMMLU+: Traditional Chinese exam questions from elementary to professional level, as "
+        "multiple choice, averaged by category, compared as part of zh_tw."
+    ),
     # The card's total is the mean of the four category means, "matching the ievals methodology",
     # so a category counts once however many subjects it has.
     averages_categories=True,
@@ -130,8 +136,23 @@ TAIWAN_TASKS = (
     TMMLUPLUS_BENCHMARK.tasks["ttqav2"],
     TMMLUPLUS_BENCHMARK.tasks["taiwanese_hokkien"],
 )
-TAIWAN = Suite("tmmluplus:taiwan", TAIWAN_TASKS)
-TAIWAN_BPB = Suite("tmmluplus:taiwan:bpb", TAIWAN_TASKS, metric="bpb")
+TAIWAN = Suite(
+    "tmmluplus:taiwan",
+    TAIWAN_TASKS,
+    about=(
+        "TMMLU+'s subjects on Taiwan (台灣地理, 台灣在地用語, 閩南語), as multiple choice, the "
+        "Taiwan columns of the Gemma-3-TAIDE model cards."
+    ),
+)
+TAIWAN_BPB = Suite(
+    "tmmluplus:taiwan:bpb",
+    TAIWAN_TASKS,
+    metric="bpb",
+    about=(
+        "TMMLU+'s subjects on Taiwan (台灣地理, 台灣在地用語, 閩南語), by bits per byte of the gold "
+        "answer, for models whose accuracy is still near chance."
+    ),
+)
 
 # An accuracy and a `bpb` don't average, so the group that runs them all has no score.
 TMMLUPLUS_ALL = TMMLUPLUS_BENCHMARK.all_suite(TAIWAN, TAIWAN_BPB)

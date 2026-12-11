@@ -64,4 +64,8 @@ BELEBELE_ZHO_HANT = MultipleChoiceTask(
     fewshot=Fewshot(split="test", ids=("0", "1", "3", "5", "7")),
     unconditional_context=CHINESE_ANSWER_PREFIX,
     keep=not_on_a_shot_passage,
+    about=(
+        "Belebele: Traditional Chinese reading comprehension, questions on FLORES passages, as "
+        "multiple choice."
+    ),
 )

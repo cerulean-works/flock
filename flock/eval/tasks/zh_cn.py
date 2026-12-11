@@ -41,6 +41,12 @@ CEVAL = Benchmark(
     fewshot_split="dev",
     header="以下是中国关于{}的单项选择题，请选出其中的正确答案。",
     to_doc=ceval_doc,
+    # The paper's levels: "middle school, high school, college, and professional" (abstract).
+    questions="C-Eval's Simplified Chinese exam questions",
+    about=(
+        "C-Eval: native Simplified Chinese exam questions from middle school to professional "
+        "level, as multiple choice, reported beside zh_tw but not compared."
+    ),
     categories=(
         Category(
             "stem",
@@ -129,6 +135,12 @@ CMMLU = Benchmark(
     fewshot_split="dev",
     header="以下是关于{}的单项选择题，请直接给出正确答案的选项。",
     to_doc=cmmlu_doc,
+    # The paper's scope: "natural science, social sciences, engineering, and humanities" (abstract).
+    questions="CMMLU's Simplified Chinese exam questions",
+    about=(
+        "CMMLU: Simplified Chinese questions from natural science to the humanities, many specific "
+        "to China, as multiple choice, reported beside zh_tw but not compared."
+    ),
     categories=(
         Category(
             "stem",
@@ -225,5 +237,20 @@ CMMLU_ALL = CMMLU.all_suite()
 
 # One member per benchmark through its own suite, so neither set's subject count decides the mix,
 # as `zh_tw` (stage file 017).
-ZH_CN = Suite("zh_cn", (CEVAL.suite, CMMLU.suite))
-ZH_CN_BPB = Suite("zh_cn:bpb", (CEVAL.bpb_suite, CMMLU.bpb_suite), metric="bpb")
+ZH_CN = Suite(
+    "zh_cn",
+    (CEVAL.suite, CMMLU.suite),
+    about=(
+        "C-Eval and CMMLU, Simplified Chinese exam questions by accuracy, each counted once, "
+        "reported beside zh_tw but not compared."
+    ),
+)
+ZH_CN_BPB = Suite(
+    "zh_cn:bpb",
+    (CEVAL.bpb_suite, CMMLU.bpb_suite),
+    metric="bpb",
+    about=(
+        "C-Eval and CMMLU by bits per byte of the gold answer, each counted once, reported beside "
+        "zh_tw:bpb but not compared."
+    ),
+)

@@ -31,9 +31,23 @@ from flock.eval.tasks.zh_cn import CEVAL
 # (058.D2). Each task is in the domain OLMo 3 gives its capability (2512.13961, Table 45), read
 # as commonsense, reading or knowledge; ARC and SciQ are knowledge. Basic Skills and Minerva MATH's
 # generative form are left out (058.D3).
-COMMONSENSE_EN = Suite("report:en:commonsense", (CSQA, HELLASWAG, WINOGRANDE, SOCIALIQA, PIQA))
+COMMONSENSE_EN = Suite(
+    "report:en:commonsense",
+    (CSQA, HELLASWAG, WINOGRANDE, SOCIALIQA, PIQA),
+    about=(
+        "English commonsense accuracy in the report tier: the unweighted mean of the benchmarks "
+        "OLMo 3 labels Commonsense QA."
+    ),
+)
 # QASPER gives the paper and LAMBADA the passage, so both are read from the text in front of them.
-READING_EN = Suite("report:en:reading", (COQA, DROP, SQUAD, QASPER_YESNO, LAMBADA))
+READING_EN = Suite(
+    "report:en:reading",
+    (COQA, DROP, SQUAD, QASPER_YESNO, LAMBADA),
+    about=(
+        "English reading accuracy in the report tier: the unweighted mean of benchmarks answered "
+        "from a passage or paper in front of the model."
+    ),
+)
 # MMLU is one member through its own suite, as in `base_easy:qa_rc`, and is also shown alone.
 KNOWLEDGE_EN = Suite(
     "report:en:knowledge",
@@ -50,11 +64,29 @@ KNOWLEDGE_EN = Suite(
         NATURALQS,
         MMLU,
     ),
+    about=(
+        "English knowledge accuracy in the report tier: the unweighted mean of science, medical, "
+        "trivia and general QA benchmarks."
+    ),
 )
 # GSM8K with its 8 worked answers. Its `pass_at_1` is not on the accuracy scale (`scale`), so until
 # it is, mathematics is shown beside `report:en`, not inside it (058.D4).
-MATHEMATICS_EN = Suite("report:en:mathematics", (GSM8K,))
-REPORT_EN = Suite("report:en", (COMMONSENSE_EN, READING_EN, KNOWLEDGE_EN))
+MATHEMATICS_EN = Suite(
+    "report:en:mathematics",
+    (GSM8K,),
+    about=(
+        "English mathematics in the report tier: GSM8K's sampled solutions graded, shown beside "
+        "report:en until its pass rate joins the accuracy scale."
+    ),
+)
+REPORT_EN = Suite(
+    "report:en",
+    (COMMONSENSE_EN, READING_EN, KNOWLEDGE_EN),
+    about=(
+        "English accuracy in the report tier: the unweighted mean of the commonsense, reading and "
+        "knowledge domains, to say how good a large model is."
+    ),
+)
 
 # tc-edu and the 學測 mocks are split by subject between reading (國文 and English), knowledge and
 # mathematics, each subject named, so a subject added later lands in no domain by accident. Each
@@ -69,10 +101,23 @@ READING_ZH = Suite(
         Suite(
             "report:zh:reading:tc_edu",
             (TC_EDU["hs_chinese"], TC_EDU["jh_chinese"], TC_EDU["jh_english"]),
+            about=(
+                "tc-edu's 國文 and English question-bank items, one reading benchmark of the "
+                "Traditional Chinese report, the mean of its subjects."
+            ),
         ),
         Suite(
-            "report:zh:reading:tw_mock_exams", (TW_MOCK_EXAMS["chinese"], TW_MOCK_EXAMS["english"])
+            "report:zh:reading:tw_mock_exams",
+            (TW_MOCK_EXAMS["chinese"], TW_MOCK_EXAMS["english"]),
+            about=(
+                "The 學測 mocks' 國文 and English papers, one reading benchmark of the Traditional "
+                "Chinese report, the mean of its subjects."
+            ),
         ),
+    ),
+    about=(
+        "Traditional Chinese reading accuracy in the report tier: Belebele and the 國文 and "
+        "English parts of tc-edu and the 學測 mocks, unweighted."
     ),
 )
 KNOWLEDGE_ZH = Suite(
@@ -91,6 +136,10 @@ KNOWLEDGE_ZH = Suite(
                     "jh_integrative_activities",
                 )
             ),
+            about=(
+                "tc-edu's junior-high science, social studies, arts, health and PE, and "
+                "integrative activities items, one knowledge benchmark of the Chinese report."
+            ),
         ),
         Suite(
             "report:zh:knowledge:tw_mock_exams",
@@ -107,20 +156,54 @@ KNOWLEDGE_ZH = Suite(
                     "chemistry",
                 )
             ),
+            about=(
+                "The 學測 mocks' social studies and science papers, one knowledge benchmark of the "
+                "Traditional Chinese report, the mean of its subjects."
+            ),
         ),
     ),
+    about=(
+        "Traditional Chinese knowledge accuracy in the report tier: TMMLU+ and the school-subject "
+        "parts of tc-edu and the 學測 mocks, unweighted."
+    ),
 )
-MATHEMATICS_ZH = Suite("report:zh:mathematics", (TC_EDU["jh_math"],))
-REPORT_ZH = Suite("report:zh", (READING_ZH, KNOWLEDGE_ZH, MATHEMATICS_ZH))
+MATHEMATICS_ZH = Suite(
+    "report:zh:mathematics",
+    (TC_EDU["jh_math"],),
+    about=(
+        "Traditional Chinese mathematics in the report tier: tc-edu's junior-high mathematics "
+        "question-bank items, as multiple choice."
+    ),
+)
+REPORT_ZH = Suite(
+    "report:zh",
+    (READING_ZH, KNOWLEDGE_ZH, MATHEMATICS_ZH),
+    about=(
+        "Traditional Chinese accuracy in the report tier: the unweighted mean of the reading, "
+        "knowledge and mathematics domains, to say how good a large model is."
+    ),
+)
 
 # One name runs both languages and what is shown beside their macros, never inside: English
 # mathematics until it joins, code and text BPB, DRCD, GenQA (whose Gen2MC forms already count)
 # and C-Eval, Simplified Chinese, shown for reference and never the basis of a claim (058.D5).
-DRCD = Suite("report:zh:drcd_bpb", (DRCD_BPB,), metric="bpb")
+DRCD = Suite(
+    "report:zh:drcd_bpb",
+    (DRCD_BPB,),
+    metric="bpb",
+    about=(
+        "DRCD's Traditional Chinese reading comprehension read by bits per byte of the gold "
+        "answer, shown beside the Chinese report and never averaged in."
+    ),
+)
 REPORT = Suite(
     "report",
     (REPORT_EN, MATHEMATICS_EN, REPORT_ZH, CODE_BPB, PALOMA, TW_TEXT, DRCD, GENQA, CEVAL.suite),
     scored=False,
+    about=(
+        "The tier for large models, baselines and release: English and Traditional Chinese "
+        "accuracy macros, with text, code and generation scores shown beside them."
+    ),
 )
 
 # `report` without the tasks a model must write text for: GSM8K, which is all of English
@@ -132,4 +215,8 @@ REPORT_NO_GENERATION = Suite(
     "report_no_generation",
     (REPORT_EN, REPORT_ZH, CODE_BPB, PALOMA, TW_TEXT, DRCD, CEVAL.suite),
     scored=False,
+    about=(
+        "The report tier without the tasks a model must write text for, for checkpoints that "
+        "can't generate yet; each part compares with the same part of report."
+    ),
 )

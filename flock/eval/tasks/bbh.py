@@ -148,9 +148,21 @@ BBH_TASKS = tuple(
         ),
         samples=1,
         grade=functools.partial(bbh_grade, subtask=subtask),
+        about=(
+            f"Reasoning: BIG-Bench Hard's {subtask.replace('_', ' ')} task, in English, graded "
+            "on the answer a sampled chain of thought reaches."
+        ),
     )
     for subtask in ANSWER_PATTERNS
 )
 
 # OLMES's `bbh:cot::olmo3:heldout`, the micro average over subtasks.
-BBH = Suite("heldout:bbh", BBH_TASKS, micro=True)
+BBH = Suite(
+    "heldout:bbh",
+    BBH_TASKS,
+    micro=True,
+    about=(
+        "BIG-Bench Hard: OLMo 3's held-out check of reasoning on unseen kinds of task, the pass "
+        "rate of sampled chains of thought over all subtasks."
+    ),
+)

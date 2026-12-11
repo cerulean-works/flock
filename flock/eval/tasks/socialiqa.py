@@ -34,4 +34,8 @@ SOCIALIQA = MultipleChoiceTask(
     # The first 5 of OLMES's curated `FEWSHOT_SOURCES["OLMES:social_i_qa"]`, found among the train
     # rows by content.
     fewshot=Fewshot(split="train", ids=("0", "8", "1", "13", "2")),
+    about=(
+        "Social QA: SocialIQA's questions about people's motives, reactions and feelings in "
+        "everyday situations, in English, as multiple choice."
+    ),
 )

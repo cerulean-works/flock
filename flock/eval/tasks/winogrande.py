@@ -38,4 +38,8 @@ WINOGRANDE = MultipleChoiceTask(
     # Every choice scores the same continuation, so pointwise mutual information (PMI) can't tell
     # them apart, and OLMES skips it.
     unconditional_context=None,
+    about=(
+        "Language Modeling: WinoGrande's Winograd-style sentences, choosing which person fills a "
+        "blank, in English, as multiple choice."
+    ),
 )

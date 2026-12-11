@@ -41,4 +41,8 @@ HUMANEVAL = GoldOnlyTask(
         ids=("HumanEval/112", "HumanEval/29", "HumanEval/1", "HumanEval/23"),
         num_shots=3,
     ),
+    about=(
+        "Code: HumanEval's Python functions from a signature and docstring, read by bits per byte "
+        "of the canonical solution."
+    ),
 )

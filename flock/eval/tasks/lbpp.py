@@ -61,5 +61,16 @@ LBPP = GenerativeTask(
     grade=lbpp_grade,
     runs_code=True,
     row_fields=RowFields(subject="title"),
+    about=(
+        "Code: LBPP's Python problems, harder than MBPP's, with English instructions, graded by "
+        "running sampled programs against their tests."
+    ),
 )
-LBPP_SUITE = Suite("heldout:lbpp", (LBPP,))
+LBPP_SUITE = Suite(
+    "heldout:lbpp",
+    (LBPP,),
+    about=(
+        "LBPP: OLMo 3's held-out code check, the pass rate of sampled Python programs on problems "
+        "harder than MBPP's."
+    ),
+)

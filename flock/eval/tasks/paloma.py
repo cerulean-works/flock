@@ -320,6 +320,47 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     ),
 }
 
+# Each source's sentence, in the terms of Paloma's sec. 2. A domain's task gets it with the domain
+# named after it, so the sources with many domains keep theirs short.
+ABOUT: dict[str, str] = {
+    "c4_en": (
+        "Paloma's C4: Common Crawl pages filtered to natural English, read by bits per byte of "
+        "whole documents."
+    ),
+    "mc4": (
+        "Paloma's mC4: the English part of a multilingual Common Crawl corpus, read by bits per "
+        "byte of whole documents."
+    ),
+    "wikitext_103": (
+        "Paloma's WikiText-103: English Wikipedia articles, a classic perplexity benchmark, read "
+        "by bits per byte of whole documents."
+    ),
+    "ptb": (
+        "Paloma's Penn Treebank: pretokenized Wall Street Journal articles, in English, read by "
+        "bits per byte of whole documents."
+    ),
+    "falcon-refinedweb": (
+        "Paloma's Falcon RefinedWeb: English Common Crawl text under interpretable filters, read "
+        "by bits per byte of whole documents."
+    ),
+    "dolma-v1_5": (
+        "Paloma's Dolma: web, academic, Reddit, code and Wikipedia text held out of OLMo's "
+        "training corpus, read by bits per byte."
+    ),
+    "c4_100_domains": (
+        "Paloma's C4 websites: English pages from the sites with the most pages in C4, read by "
+        "bits per byte."
+    ),
+    "dolma_100_subreddits": (
+        "Paloma's Dolma subreddits: posts held out of Dolma from its most active subreddits, in "
+        "English, read by bits per byte."
+    ),
+    "dolma_100_programing_languages": (
+        "Paloma's Dolma code: files held out of Dolma in The Stack's most common programming "
+        "languages, read by bits per byte."
+    ),
+}
+
 
 # One name runs every source. There is no score over all sources: Paloma defines none.
 PALOMA = Suite(
@@ -336,8 +377,13 @@ PALOMA = Suite(
                 split="test",
             ),
             domains,
+            about=ABOUT[source],
         )
         for source, domains in DOMAINS.items()
     ),
     scored=False,
+    about=(
+        "Paloma's English and code text, one bits-per-byte read per source and none over all, "
+        "to see where a large model fits text well or badly."
+    ),
 )

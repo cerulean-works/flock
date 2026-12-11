@@ -46,6 +46,10 @@ QASPER_YESNO = MultipleChoiceTask(
     ),
     # What the question's writer knew of the field and the topic, and whether they read the paper.
     row_fields=RowFields(meta=("nlp_background", "topic_background", "paper_read")),
+    about=(
+        "Science QA: Qasper's yes or no questions about NLP papers, answered from the paper's "
+        "evidence passages, in English."
+    ),
 )
 
 SCIRIFF_YESNO = MultipleChoiceTask(
@@ -67,5 +71,9 @@ SCIRIFF_YESNO = MultipleChoiceTask(
             "bioasq_yesno_qa:train:1179",
             "pubmedqa_qa:train:108",
         ),
+    ),
+    about=(
+        "Science QA: SciRIFF's yes or no questions about passages of scientific literature, "
+        "answered from the passage, in English."
     ),
 )

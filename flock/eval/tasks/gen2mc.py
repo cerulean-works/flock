@@ -95,8 +95,9 @@ def _gen2mc_task(
     to_doc: Callable[[dict[str, Any]], MCDoc],
     fewshot: Fewshot | None,
     row_fields: RowFields,
+    about: str,
 ) -> MultipleChoiceTask:
-    """OLMES's `<name>:rc::gen2mc:xlarge`, scored by accuracy per character on the one split its dataset has."""
+    """OLMES's `<name>:rc::gen2mc:xlarge`, scored by accuracy per character on the one split its dataset has, with `about` as its sentence."""
     return MultipleChoiceTask(
         name=name,
         dataset=Dataset(
@@ -109,6 +110,7 @@ def _gen2mc_task(
         primary_metric="acc_per_char",
         fewshot=fewshot,
         row_fields=row_fields,
+        about=about,
     )
 
 
@@ -121,6 +123,10 @@ COQA = _gen2mc_task(
     # Zero-shot in OLMES: each prompt already holds a long story.
     None,
     RowFields(),
+    about=(
+        "Conversation QA: CoQA's questions in a conversation about a story, with wrong answers "
+        "written by an LLM, in English, as multiple choice."
+    ),
 )
 DROP = _gen2mc_task(
     "drop",
@@ -130,6 +136,10 @@ DROP = _gen2mc_task(
     drop_doc,
     Fewshot(rows=DROP_SHOTS),
     RowFields(),
+    about=(
+        "Passage QA: DROP's questions needing counting, sorting or arithmetic over a passage, "
+        "with wrong answers written by an LLM, in English, as multiple choice."
+    ),
 )
 JEOPARDY = _gen2mc_task(
     "jeopardy",
@@ -141,6 +151,10 @@ JEOPARDY = _gen2mc_task(
     # The dataset's coarse category (5, such as `world_history`), not the show's category in
     # the clue, which the prompt shows.
     RowFields(subject="category_original"),
+    about=(
+        "Trivia QA: Jeopardy! quiz clues, with wrong answers written by an LLM, in English, as "
+        "multiple choice."
+    ),
 )
 NATURALQS = _gen2mc_task(
     "naturalqs",
@@ -150,6 +164,10 @@ NATURALQS = _gen2mc_task(
     naturalqs_doc,
     Fewshot(rows=NATURALQS_SHOTS),
     RowFields(),
+    about=(
+        "General QA: Natural Questions' real Google search queries answered from Wikipedia, with "
+        "wrong answers written by an LLM, in English, as multiple choice."
+    ),
 )
 SQUAD = _gen2mc_task(
     "squad",
@@ -160,4 +178,8 @@ SQUAD = _gen2mc_task(
     Fewshot(rows=SQUAD_SHOTS),
     # The Wikipedia article a question is about (48 over the validation rows).
     RowFields(subject="title_original"),
+    about=(
+        "General QA: SQuAD's crowdsourced questions on Wikipedia passages, with wrong answers "
+        "written by an LLM, in English, as multiple choice."
+    ),
 )

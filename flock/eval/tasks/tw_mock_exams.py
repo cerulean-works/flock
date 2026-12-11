@@ -107,6 +107,7 @@ def exam_task(
     revision: str,
     private: bool,
     row_fields: RowFields,
+    about: str,
     keep: Callable[[dict[str, Any]], bool] | None = None,
     fewshot: Fewshot | None = None,
 ) -> MultipleChoiceTask:
@@ -126,6 +127,8 @@ def exam_task(
             Whether the repo is private, as [`~eval.tasks.Dataset`] reads it.
         row_fields (`RowFields`):
             The task's `row_fields`: metadata columns only, never the item's text.
+        about (`str`):
+            The task's `about`, with `{subject}` for the subject's Chinese name and `{language}` for the language of its questions: English for 英文, Traditional Chinese for the others.
         keep (`Callable[[dict[str, Any]], bool]`, *optional*):
             The task's `keep`. Every row if not set.
         fewshot (`Fewshot`, *optional*):
@@ -136,10 +139,11 @@ def exam_task(
         description = (
             "The following are multiple choice questions (with answers) about English.\n\n"
         )
-        to_doc, unconditional_context = english_doc, "Answer:"
+        to_doc, unconditional_context, language = english_doc, "Answer:", "English"
     else:
         description = f"以下是關於{subject.chinese_name}考試單選題，請選出正確的答案。\n\n"
         to_doc, unconditional_context = chinese_doc, CHINESE_ANSWER_PREFIX
+        language = "Traditional Chinese"
 
     return MultipleChoiceTask(
         name=f"{prefix}_{subject.name}",
@@ -154,6 +158,7 @@ def exam_task(
         unconditional_context=unconditional_context,
         keep=keep,
         row_fields=row_fields,
+        about=about.format(subject=subject.chinese_name, language=language),
     )
 
 
@@ -300,12 +305,36 @@ TW_MOCK_EXAMS_TASKS = tuple(
                 "ocr_uncertain",
             ),
         ),
+        about=(
+            "Taiwanese senior-high mock exams for 學測, 指考 and 分科: {subject} questions, in "
+            "{language}, as multiple choice."
+        ),
     )
     for subject in SUBJECTS
 )
 
 # The subjects' unweighted mean, as OLMES averages MMLU's (009.D5).
-TW_MOCK_EXAMS = Suite("tw_mock_exams", TW_MOCK_EXAMS_TASKS)
-TW_MOCK_EXAMS_BPB = Suite("tw_mock_exams:bpb", TW_MOCK_EXAMS_TASKS, metric="bpb")
+TW_MOCK_EXAMS = Suite(
+    "tw_mock_exams",
+    TW_MOCK_EXAMS_TASKS,
+    about=(
+        "Taiwanese senior-high mock exams for 學測, 指考 and 分科, as multiple choice, averaged "
+        "over subjects, compared as part of zh_tw."
+    ),
+)
+TW_MOCK_EXAMS_BPB = Suite(
+    "tw_mock_exams:bpb",
+    TW_MOCK_EXAMS_TASKS,
+    metric="bpb",
+    about=(
+        "Taiwanese senior-high mock exams for 學測, 指考 and 分科, by bits per byte of the gold "
+        "answer, for models whose accuracy is still near chance."
+    ),
+)
 # An accuracy and a `bpb` don't average, so the group that runs both has no score.
-TW_MOCK_EXAMS_ALL = Suite("tw_mock_exams:all", (TW_MOCK_EXAMS, TW_MOCK_EXAMS_BPB), scored=False)
+TW_MOCK_EXAMS_ALL = Suite(
+    "tw_mock_exams:all",
+    (TW_MOCK_EXAMS, TW_MOCK_EXAMS_BPB),
+    scored=False,
+    about="Every mock exam suite, by accuracy and by bits per byte, run under one name.",
+)

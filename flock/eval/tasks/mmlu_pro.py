@@ -65,6 +65,10 @@ def mmlu_pro_task(category: str, position: int) -> MultipleChoiceTask:
             split="validation", ids=tuple(str(5 * position + shot) for shot in range(5))
         ),
         row_fields=RowFields(subject="category", meta=("src",)),
+        about=(
+            f"QA: MMLU-Pro's harder, reasoning-focused exam questions in the {category} category, "
+            "in English, as multiple choice by option letter."
+        ),
     )
 
 
@@ -73,4 +77,12 @@ def mmlu_pro_task(category: str, position: int) -> MultipleChoiceTask:
 MMLU_PRO_TASKS = tuple(
     mmlu_pro_task(category, position) for position, category in enumerate(CATEGORIES)
 )
-MMLU_PRO = Suite("heldout:mmlu_pro", MMLU_PRO_TASKS, micro=True)
+MMLU_PRO = Suite(
+    "heldout:mmlu_pro",
+    MMLU_PRO_TASKS,
+    micro=True,
+    about=(
+        "MMLU-Pro: OLMo 3's held-out QA check, harder exam questions with more options than "
+        "MMLU's, accuracy over all categories."
+    ),
+)

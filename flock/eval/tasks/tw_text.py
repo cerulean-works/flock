@@ -70,14 +70,86 @@ SOURCES_V1: dict[str, tuple[str, ...]] = {
     "theses": ("理學", "醫護", "人文社會", "商管", "工程", "教育", "藝術設計", "other"),
 }
 
+# Each source's sentence, the same at both revisions: its register and what it is, as
+# `docs/source/evals/tw-text.md` lists them.
+ABOUT: dict[str, str] = {
+    "judicial": (
+        "Taiwan text, formal: court judgments, in Traditional Chinese, read by bits per byte of "
+        "whole documents."
+    ),
+    "ly": (
+        "Taiwan text, formal: Legislative Yuan records, in Traditional Chinese, read by bits per "
+        "byte of whole documents."
+    ),
+    "gov_press": (
+        "Taiwan text, formal: Executive Yuan and ministry press releases, in Traditional Chinese, "
+        "read by bits per byte of whole documents."
+    ),
+    "cna": (
+        "Taiwan text, news: Central News Agency articles, in Traditional Chinese, read by bits per "
+        "byte of whole documents."
+    ),
+    "pts": (
+        "Taiwan text, news: Public Television Service articles, in Traditional Chinese, read by "
+        "bits per byte of whole documents."
+    ),
+    "ltn": (
+        "Taiwan text, news: Liberty Times articles, in Traditional Chinese, read by bits per byte "
+        "of whole documents."
+    ),
+    "cnyes": (
+        "Taiwan text, news: finance articles from Anue (鉅亨網), in Traditional Chinese, read by "
+        "bits per byte of whole documents."
+    ),
+    "twreporter": (
+        "Taiwan text, news: long-form reporting from The Reporter, in Traditional Chinese, read by "
+        "bits per byte of whole documents."
+    ),
+    "ptt": (
+        "Taiwan text, forum: posts on PTT boards, in Traditional Chinese, read by bits per byte of "
+        "whole documents."
+    ),
+    "zhwiki": (
+        "Taiwan text, encyclopedic: zh-Wikipedia pages new in the set's window, in Traditional "
+        "Chinese, read by bits per byte of whole documents."
+    ),
+    "theses": (
+        "Taiwan text, academic: full texts of master's and doctoral theses, not held out in time, "
+        "in Traditional Chinese, read by bits per byte."
+    ),
+}
+
 
 def tw_text_suite(
-    name: str, repo: str, revision: str, sources: dict[str, tuple[str, ...]], *, private: bool
+    name: str,
+    repo: str,
+    revision: str,
+    sources: dict[str, tuple[str, ...]],
+    *,
+    private: bool,
+    about: str,
+    sources_about: dict[str, str],
 ) -> Suite:
     """
     Returns a revision of the Taiwan text set as a suite of its sources, each a `source_suite` of its domains in the `test` split.
 
     Every task keeps `PerplexityTask`'s window of 2048 tokens, Paloma's, which every compared model has (026.D4). Unlike `paloma`, the suite has a score: the unweighted mean of its sources (026.D3). Each revision is its own suite under its own name, so a number never mixes two revisions' documents (038.D1).
+
+    Args:
+        name (`str`):
+            The suite's name, and the prefix of every name in it.
+        repo (`str`):
+            The dataset repository of the revision.
+        revision (`str`):
+            The pinned commit of `repo`.
+        sources (`dict[str, tuple[str, ...]]`):
+            Each source's domains at that revision.
+        private (`bool`):
+            Whether the dataset needs a member's token.
+        about (`str`):
+            The suite's plain sentence.
+        sources_about (`dict[str, str]`):
+            Each source's plain sentence, passed to its `source_suite`.
     """
     return Suite(
         name,
@@ -86,10 +158,12 @@ def tw_text_suite(
                 name,
                 Dataset(repo=repo, revision=revision, subset=source, split="test", private=private),
                 domains,
+                about=sources_about[source],
             )
             for source, domains in sources.items()
         ),
         metric="bits_per_byte",
+        about=about,
     )
 
 
@@ -99,6 +173,11 @@ TW_TEXT = tw_text_suite(
     "1786e787a4ab786d1ed021994007ef3c9590e497",
     SOURCES,
     private=True,
+    about=(
+        "Taiwan Traditional Chinese text newer than the compared models' data, frozen original "
+        "revision, the mean bits per byte of its sources, for decide and report."
+    ),
+    sources_about=ABOUT,
 )
 TW_TEXT_V1 = tw_text_suite(
     "tw_text_v1",
@@ -106,4 +185,9 @@ TW_TEXT_V1 = tw_text_suite(
     "b60d46e622d3c9ce7f022831004aab0bef91b32d",
     SOURCES_V1,
     private=True,
+    about=(
+        "The newer revision of the Taiwan text set, with domains from each source's metadata "
+        "sampled equally, the mean bits per byte of its sources."
+    ),
+    sources_about=ABOUT,
 )

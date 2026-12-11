@@ -16,6 +16,8 @@ from .. import toy
 
 TASKS_FILE = Path(__file__).parent / "tasks.json"
 TOY_REQUESTS_FILE = Path(__file__).parent / "toy_requests.json"
+# The docs page that lists every suite's and task's `about`, written by the same command.
+ABOUT_PAGE = Path(__file__).parents[3] / "docs" / "source" / "evals" / "suites-and-tasks.md"
 REGENERATE = "If the change is intended, run `uv run python -m tests.eval.snapshot` and commit it."
 
 
@@ -155,3 +157,30 @@ def _leaves(value: Any, path: str = "") -> Iterable[tuple[str, Any]]:
         return
     for key, child in children:
         yield from _leaves(child, f"{path}.{key}" if path else str(key))
+
+
+def about_page(tasks: Mapping[str, Task], suites: Mapping[str, Suite]) -> str:
+    """Returns the docs page listing every suite, with its task count, and every task, each with its `about`, in registry order."""
+    lines = [
+        "# What each suite and task measures",
+        "",
+        (
+            "Every suite and task says in one sentence what it measures. A logged eval run's notes"
+            " and the `nest` workflow's log print the same sentences, which come from the `about`"
+            " of each definition in `flock.eval.tasks` ([Adding a task](add-task)). This page is"
+            " generated from them by `uv run python -m tests.eval.snapshot`: edit the definitions,"
+            " not the page."
+        ),
+        "",
+        "## Suites",
+        "",
+        "| Suite | Tasks | What it measures |",
+        "|---|---|---|",
+    ]
+    # A `|` would end a table cell.
+    for name, suite in suites.items():
+        lines.append(f"| `{name}` | {len(suite.tasks)} | {suite.about.replace('|', '\\|')} |")
+    lines += ["", "## Tasks", "", "| Task | What it measures |", "|---|---|"]
+    for name, task in tasks.items():
+        lines.append(f"| `{name}` | {task.about.replace('|', '\\|')} |")
+    return "\n".join(lines) + "\n"

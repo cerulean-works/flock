@@ -17,15 +17,51 @@ DECIDE = Suite(
     "decide",
     (
         QA_BPB,
-        Suite("decide:fineweb_en", (FINEWEB_EN,), metric="bits_per_byte"),
-        Suite("decide:fineweb_zh_hant", (FINEWEB_ZH_HANT,), metric="bits_per_byte"),
+        Suite(
+            "decide:fineweb_en",
+            (FINEWEB_EN,),
+            metric="bits_per_byte",
+            about=(
+                "FineWeb-Edu's English web text read by bits per byte, so proxies with different "
+                "tokenizers compare on it when a proxy run is chosen."
+            ),
+        ),
+        Suite(
+            "decide:fineweb_zh_hant",
+            (FINEWEB_ZH_HANT,),
+            metric="bits_per_byte",
+            about=(
+                "FineWeb-2's Traditional Chinese web text read by bits per byte, so proxies with "
+                "different tokenizers compare on it when a proxy run is chosen."
+            ),
+        ),
         TW_TEXT,
-        Suite("decide:gsm8k_bpb", (GSM8K_BPB,), metric="bpb"),
+        Suite(
+            "decide:gsm8k_bpb",
+            (GSM8K_BPB,),
+            metric="bpb",
+            about=(
+                "GSM8K's human-written math solutions read by bits per byte, so proxies compare on "
+                "math while their accuracy has no signal yet."
+            ),
+        ),
         ZH_TW_BPB,
         TC_EDU_CAP_BPB,
-        Suite("decide:belebele_zho_hant", (BELEBELE_ZHO_HANT,), metric="bpb"),
+        Suite(
+            "decide:belebele_zho_hant",
+            (BELEBELE_ZHO_HANT,),
+            metric="bpb",
+            about=(
+                "Belebele's Traditional Chinese reading questions read by bits per byte of the gold "
+                "answer, so proxies compare where accuracy sits near chance."
+            ),
+        ),
         MATH_BPB,
         CODE_BPB,
     ),
     scored=False,
+    about=(
+        "The proxy tier: bits-per-byte reads that have signal at proxy scale, each named against "
+        "each rival to choose a proxy run, never averaged."
+    ),
 )

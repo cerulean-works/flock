@@ -67,6 +67,10 @@ MBPP = GoldOnlyTask(
     ),
     to_doc=mbpp_doc,
     fewshot=_SHOTS,
+    about=(
+        "Code: MBPP's short Python programs from an English description, read by bits per byte "
+        "of the gold code."
+    ),
 )
 
 # One task per language, as OLMES's `mt_mbpp_v2fix:<language>`.
@@ -83,9 +87,21 @@ MT_MBPP_TASKS = tuple(
         fewshot=_SHOTS,
         # The programming language, as MMLU's rows name their subject.
         row_fields=RowFields(subject="language"),
+        about=(
+            f"Code: MBPP's short programs from an English description, translated to {language} "
+            "code, read by bits per byte of the gold code."
+        ),
     )
     for language in LANGUAGES
 )
 
 # OLMES's `mt_mbpp_v2fix`: one member of `code_bpb`, its languages averaged first.
-MT_MBPP = Suite("mt_mbpp", MT_MBPP_TASKS, metric="bpb")
+MT_MBPP = Suite(
+    "mt_mbpp",
+    MT_MBPP_TASKS,
+    metric="bpb",
+    about=(
+        "Code: MBPP translated into many programming languages, by bits per byte of the gold "
+        "code, averaged over languages as one member of Base Easy's code suite."
+    ),
+)

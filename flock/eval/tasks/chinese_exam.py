@@ -106,6 +106,10 @@ class Benchmark:
             Turns one row into a doc. A module-level function, since the task snapshot (012) pins it by name.
         categories (`tuple[Category, ...]`):
             The subjects by the benchmark's own categories.
+        questions (`str`):
+            The benchmark's questions in a phrase, such as `TMMLU+'s Traditional Chinese exam questions`, which every task's and suite's `about` but the benchmark suite's is built from.
+        about (`str`):
+            The benchmark suite's `about`: what the questions are and what the score is for.
         averages_categories (`bool`, *optional*, defaults to `False`):
             Whether the benchmark's score is the mean of its category means, as TMMLU+'s card computes its total (005), rather than the mean of its subjects, as C-Eval and CMMLU report (C-Eval Table 3 caption, CMMLU Table 1 caption; 033.D3).
         private (`bool`, *optional*, defaults to `False`):
@@ -119,6 +123,8 @@ class Benchmark:
     header: str
     to_doc: Callable[[dict[str, Any]], MCDoc]
     categories: tuple[Category, ...]
+    questions: str
+    about: str
     averages_categories: bool = False
     private: bool = False
 
@@ -149,6 +155,7 @@ class Benchmark:
                     description=self.header.format(subject.chinese_name) + "\n\n",
                     unconditional_context=CHINESE_ANSWER_PREFIX,
                     keep=subject.keep,
+                    about=f"{self.questions} on {subject.chinese_name}, as multiple choice.",
                 )
 
         return tasks
@@ -166,32 +173,75 @@ class Benchmark:
     def _scored_suite(self, metric: str | None) -> Suite:
         """The mean of the subjects under `metric`, or of the category suites if the benchmark `averages_categories`."""
         suffix = f":{metric}" if metric else ""
+        about = (
+            f"{self.questions}, by bits per byte of the gold answer, for models whose accuracy is "
+            "still near chance."
+            if metric
+            else self.about
+        )
         if not self.averages_categories:
-            return Suite(f"{self.name}{suffix}", tuple(self.tasks.values()), metric=metric)
+            tasks = tuple(self.tasks.values())
+            return Suite(f"{self.name}{suffix}", tasks, metric=metric, about=about)
 
         members = []
         for category in self.categories:
             tasks = tuple(self.tasks[subject.name] for subject in category.subjects)
-            members.append(Suite(f"{self.name}:{category.name}{suffix}", tasks, metric=metric))
+            members.append(
+                Suite(
+                    f"{self.name}:{category.name}{suffix}",
+                    tasks,
+                    metric=metric,
+                    about=self._part_about(category, metric),
+                )
+            )
 
-        return Suite(f"{self.name}{suffix}", tuple(members), metric=metric)
+        return Suite(f"{self.name}{suffix}", tuple(members), metric=metric, about=about)
+
+    def _part_about(self, part: Category | None, metric: str | None) -> str:
+        """The `about` of a suite of one category's subjects, or of the China specific subjects if `part` is `None`, under `metric`."""
+        where = (
+            f"in the {part.name.replace('_', ' ')} category"
+            if part
+            else "on the subjects tagged China specific"
+        )
+        how = "by bits per byte of the gold answer" if metric else "as multiple choice"
+
+        return f"{self.questions} {where}, {how}, to read that part on its own."
 
     def all_suite(self, *more: Suite) -> Suite:
         """The unscored `<name>:all` group: the benchmark's suite, each category's unless the benchmark's suite holds them, and the China specific subjects' if any, then the `bpb` twin of each, then `more`."""
-        groups: dict[str, tuple[MultipleChoiceTask, ...]] = {}
+        # Each group's tasks and the category it is, `None` for the China specific subjects.
+        groups: dict[str, tuple[tuple[MultipleChoiceTask, ...], Category | None]] = {}
         china_specific = []
         for category in self.categories:
             tasks = tuple(self.tasks[subject.name] for subject in category.subjects)
             if not self.averages_categories:
-                groups[category.name] = tasks
+                groups[category.name] = (tasks, category)
             china_specific.extend(self.tasks[s.name] for s in category.subjects if s.china_specific)
         if china_specific:
-            groups["china_specific"] = tuple(china_specific)
+            groups["china_specific"] = (tuple(china_specific), None)
 
         accuracy = [self.suite]
         bpb = [self.bpb_suite]
-        for group, tasks in groups.items():
-            accuracy.append(Suite(f"{self.name}:{group}", tasks))
-            bpb.append(Suite(f"{self.name}:{group}:bpb", tasks, metric="bpb"))
+        for group, (tasks, part) in groups.items():
+            accuracy.append(
+                Suite(f"{self.name}:{group}", tasks, about=self._part_about(part, None))
+            )
+            bpb.append(
+                Suite(
+                    f"{self.name}:{group}:bpb",
+                    tasks,
+                    metric="bpb",
+                    about=self._part_about(part, "bpb"),
+                )
+            )
 
-        return Suite(f"{self.name}:all", (*accuracy, *bpb, *more), scored=False)
+        return Suite(
+            f"{self.name}:all",
+            (*accuracy, *bpb, *more),
+            scored=False,
+            about=(
+                f"Every suite of {self.questions}, by accuracy and by bits per byte, run under "
+                "one name."
+            ),
+        )

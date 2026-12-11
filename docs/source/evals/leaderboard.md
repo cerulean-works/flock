@@ -66,7 +66,7 @@ At most two evals start each hour, and a run on boards of two suites uses both, 
 
 ## Find the row
 
-The eval run appears in your run's own project, or in `model-evals` for a run of a public project, with job type `eval`, named after the checkpoint and its step: `proxy-400m, step 20000`. Its summary holds `<task>/<metric>` and `suites/<suite>`, and its files hold `results.json` and every task's predictions.
+The eval run appears in your run's own project, or in `model-evals` for a run of a public project, with job type `eval`, named after the checkpoint and its step: `proxy-400m, step 20000`. Its notes open with a sentence saying which checkpoint was scored on which suite, how many tasks on how many GPUs, then what the suite measures. Its summary holds `<task>/<metric>` and `suites/<suite>`, and its files hold `results.json` and every task's predictions.
 
 In the dashboard, open **Evals**, then **Leaderboard**, and choose the board you tagged. The eval run is a row there, ranked beside the reference models by the board's key column. To take the row off, delete the eval run.
 
@@ -76,7 +76,7 @@ Each eval takes four H200s for at most four hours. Scoring takes about 12 minute
 
 ## When a run was not scored[[not-scored]]
 
-Open the [`nest` workflow](https://github.com/cerulean-works/flock/actions/workflows/nest.yml) in the Flock repository and read the summary of the latest scheduled run. It lists each tagged run by its id, the last part of the run's address in the dashboard, with one line per checkpoint.
+Open the [`nest` workflow](https://github.com/cerulean-works/flock/actions/workflows/nest.yml) in the Flock repository and read the summary of the latest scheduled run. It lists each tagged run by its id, the last part of the run's address in the dashboard, with one line per checkpoint. A line about an eval that has started ends with the last thing it said: the task it is on and what that task measures, or for a failed try the task it stopped on and why.
 
 | The summary says | What it means |
 |---|---|

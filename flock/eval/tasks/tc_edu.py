@@ -108,6 +108,17 @@ SUBJECTS = (
     ),
 )
 
+
+def subject_about(subject: Subject, how: str) -> str:
+    """A subject's `about` template for `exam_task`, its items read `how`. `hs_chinese` is the one senior-high subject."""
+    level = "senior" if subject.name.startswith("hs_") else "junior"
+
+    return (
+        f"Publishers' question-bank items for Taiwan's {level}-high {{subject}}, in "
+        f"{{language}}, {how}."
+    )
+
+
 # The question bank's own id (`uid`; the doc's id is the row's `hash`), its record and number,
 # then where it comes from and how it was extracted and checked.
 ROW_FIELDS = RowFields(
@@ -134,16 +145,47 @@ TC_EDU_TASKS = tuple(
         revision="66c8db07fa379e9ee88af646debd3d22aed6a49e",
         private=True,
         row_fields=ROW_FIELDS,
+        about=subject_about(subject, "as multiple choice"),
     )
     for subject in SUBJECTS
 )
 
 # The subjects' unweighted mean, as the mock exams' (009.D5), and the junior-high subjects' alone.
 JUNIOR_HIGH_TASKS = tuple(task for task in TC_EDU_TASKS if task.name.startswith("tc_edu_jh_"))
-TC_EDU = Suite("tc_edu", TC_EDU_TASKS)
-TC_EDU_JH = Suite("tc_edu:jh", JUNIOR_HIGH_TASKS)
-TC_EDU_BPB = Suite("tc_edu:bpb", TC_EDU_TASKS, metric="bpb")
-TC_EDU_JH_BPB = Suite("tc_edu:jh:bpb", JUNIOR_HIGH_TASKS, metric="bpb")
+TC_EDU = Suite(
+    "tc_edu",
+    TC_EDU_TASKS,
+    about=(
+        "Publishers' question-bank items for Taiwan's junior-high subjects and senior-high 國文, "
+        "as multiple choice, to compare models on Taiwanese school knowledge."
+    ),
+)
+TC_EDU_JH = Suite(
+    "tc_edu:jh",
+    JUNIOR_HIGH_TASKS,
+    about=(
+        "Publishers' question-bank items for Taiwan's junior-high subjects, as multiple choice, "
+        "to compare models on Taiwanese junior-high knowledge."
+    ),
+)
+TC_EDU_BPB = Suite(
+    "tc_edu:bpb",
+    TC_EDU_TASKS,
+    metric="bpb",
+    about=(
+        "Publishers' question-bank items for Taiwan's junior-high subjects and senior-high 國文, "
+        "by bits per byte of the gold answer, for models near chance accuracy."
+    ),
+)
+TC_EDU_JH_BPB = Suite(
+    "tc_edu:jh:bpb",
+    JUNIOR_HIGH_TASKS,
+    metric="bpb",
+    about=(
+        "Publishers' question-bank items for Taiwan's junior-high subjects, by bits per byte of "
+        "the gold answer, for models whose accuracy is still near chance."
+    ),
+)
 # The 會考 (CAP), Taiwan's junior-high exit exam, has these five subjects besides its writing
 # test. The items are mostly publishers' items on those subjects, not 會考 papers.
 CAP_TASKS = tuple(
@@ -151,13 +193,32 @@ CAP_TASKS = tuple(
     for task in TC_EDU_TASKS
     if task.dataset.subset in ("jh_chinese", "jh_english", "jh_math", "jh_science", "jh_social")
 )
-TC_EDU_CAP = Suite("tc_edu:cap", CAP_TASKS)
-TC_EDU_CAP_BPB = Suite("tc_edu:cap:bpb", CAP_TASKS, metric="bpb")
+TC_EDU_CAP = Suite(
+    "tc_edu:cap",
+    CAP_TASKS,
+    about=(
+        "Question-bank items on the 會考's subjects, mostly publishers' items rather than 會考 "
+        "papers, as multiple choice, to compare models on junior-high knowledge."
+    ),
+)
+TC_EDU_CAP_BPB = Suite(
+    "tc_edu:cap:bpb",
+    CAP_TASKS,
+    metric="bpb",
+    about=(
+        "Question-bank items on the 會考's subjects, mostly publishers' items rather than 會考 "
+        "papers, by bits per byte of the gold answer, so proxies can compare on them."
+    ),
+)
 # An accuracy and a `bpb` don't average, so the group that runs both has no score.
 TC_EDU_ALL = Suite(
     "tc_edu:all",
     (TC_EDU, TC_EDU_JH, TC_EDU_CAP, TC_EDU_BPB, TC_EDU_JH_BPB, TC_EDU_CAP_BPB),
     scored=False,
+    about=(
+        "Every suite of the Taiwanese question-bank items, by accuracy and by bits per byte, run "
+        "under one name."
+    ),
 )
 
 # Many-shot tasks (stage 043): the same subjects, targets and format, with the shots a prefix of
@@ -186,5 +247,11 @@ for subject in SUBJECTS:
                 private=True,
                 row_fields=ROW_FIELDS,
                 fewshot=Fewshot(split="long_context", num_shots=num_shots),
+                about=subject_about(
+                    subject,
+                    "as multiple choice, the few-shot baseline of its many-shot tasks"
+                    if budget == "5shot"
+                    else "as multiple choice after as many examples as its token budget holds",
+                ),
             )
         )

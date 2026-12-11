@@ -1,11 +1,11 @@
-"""Rewrites the snapshot files from the code: `uv run python -m tests.eval.snapshot`."""
+"""Rewrites the snapshot files, and the docs page of every `about`, from the code: `uv run python -m tests.eval.snapshot`."""
 
 import json
 
 from flock.eval.tasks import SUITES, TASKS
 
 from .. import toy
-from . import TASKS_FILE, TOY_REQUESTS_FILE, definitions, toy_requests
+from . import ABOUT_PAGE, TASKS_FILE, TOY_REQUESTS_FILE, about_page, definitions, toy_requests
 
 if __name__ == "__main__":
     for path, snapshot in (
@@ -18,3 +18,5 @@ if __name__ == "__main__":
             encoding="utf-8",
         )
         print(f"wrote {path}")
+    ABOUT_PAGE.write_text(about_page(TASKS, SUITES), encoding="utf-8")
+    print(f"wrote {ABOUT_PAGE}")

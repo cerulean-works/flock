@@ -32,4 +32,5 @@ SCIQ = MultipleChoiceTask(
     # OLMES draws `Random(1234).sample(train, 5)` afresh for every doc, so every doc gets the same
     # 5 (`fewshot_examples`). Drawn once with OLMES's code.
     fewshot=Fewshot(split="train", ids=("7220", "1914", "122", "1485", "9539")),
+    about="Science QA: SciQ's crowdsourced science exam questions, in English, as multiple choice.",
 )

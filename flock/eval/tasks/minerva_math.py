@@ -50,6 +50,10 @@ MINERVA_MATH_TASKS = tuple(
         # The subject as the dataset names it, and the problem's difficulty, "Level 1" to
         # "Level 5", for slicing by it.
         row_fields=RowFields(subject="type", meta=("level",)),
+        about=(
+            f"Math: MATH's competition problems in {subject.replace('_', ' ')}, in English, read "
+            "by bits per byte of the gold worked solution."
+        ),
     )
     for subject in SUBJECTS
 )
@@ -310,9 +314,20 @@ MINERVA_MATH_GENERATION_TASKS = tuple(
         ),
         samples=4,
         grade=minerva_grade,
+        about=(
+            f"Math: MATH's competition problems in {task.dataset.subset.replace('_', ' ')}, in "
+            "English, with sampled solutions graded on their final answer as in Minerva."
+        ),
     )
     for task in MINERVA_MATH_TASKS
 )
 
 # OLMES's `minerva_math::olmes:n4:v2`, the unweighted mean over the 7 subjects.
-MINERVA_MATH_GENERATION = Suite("minerva_math_gen", MINERVA_MATH_GENERATION_TASKS)
+MINERVA_MATH_GENERATION = Suite(
+    "minerva_math_gen",
+    MINERVA_MATH_GENERATION_TASKS,
+    about=(
+        "Math: MATH's competition problems solved by the model, averaged over subjects, as OLMo "
+        "3's Base Main suite compares models that can already solve some."
+    ),
+)
