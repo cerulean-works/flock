@@ -52,6 +52,7 @@ class SizeConfig(_Frozen):
         h200_hours_per_run (`float`): Planned H200-h of one run, training and scoring, for the budget.
         lr (`float`, *optional*): AdamW's rate at this size, in place of the bench's.
         muon_lr (`float`, *optional*): Muon's rate at this size, in place of the bench's.
+        keep (`tuple[int, ...]`, *optional*): Updates whose saves are kept and exported beside the final, as `runs/<run>/early/export-<update>`, to score how an early save ranks; each a multiple of the bench's `save_steps` below `updates`.
     """
 
     model: dict[str, int]
@@ -63,6 +64,7 @@ class SizeConfig(_Frozen):
     h200_hours_per_run: float = Field(gt=0)
     lr: float | None = Field(default=None, gt=0)
     muon_lr: float | None = Field(default=None, gt=0)
+    keep: tuple[int, ...] = ()
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -278,6 +280,17 @@ class CompareConfig(_Frozen):
         if len(set(runs)) != len(runs):
             raise ValueError("two runs would share a name; rename an arm or a size")
         for size_name, size in self.sizes.items():
+            # The Trainer saves only every `save_steps` updates, and the final save is the export.
+            if any(
+                step % self.bench.save_steps or not 0 < step < size.updates for step in size.keep
+            ):
+                raise ValueError(
+                    f"{size_name} keeps {size.keep}: each must be a multiple of "
+                    f"{self.bench.save_steps} below {size.updates}"
+                )
+            # One spelling per meaning, so one choice has one digest.
+            if list(size.keep) != sorted(set(size.keep)):
+                raise ValueError(f"{size_name} keeps {size.keep}: list each update once, in order")
             # The schedule rounds fractions down to whole updates; each phase needs one.
             ends = [0, int(self.bench.warmup * size.updates)]
             ends += [int((1 - self.bench.decay) * size.updates), size.updates]
@@ -306,6 +319,9 @@ class CompareConfig(_Frozen):
         for source in decided["sources"].values():
             if source["labels"] is None:
                 del source["labels"]
+        for size in decided["sizes"].values():
+            if not size["keep"]:
+                del size["keep"]
         for arm in decided["arms"].values():
             if not arm["keep"]:
                 del arm["keep"]

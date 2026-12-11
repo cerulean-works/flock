@@ -1,8 +1,10 @@
 import hashlib
 import json
+import os
 import shutil
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import torch
 from huggingface_hub import snapshot_download
@@ -20,11 +22,24 @@ from flock.training.experiments.mix import MixManifest, MixStreamConfig, StreamT
 
 
 class CompareTrainer(StreamTrainer):
-    """A [`StreamTrainer`] that also appends every logged window to `loss.jsonl` beside its output directory, for the loss watch.
+    """A [`StreamTrainer`] that also appends every logged window to `loss.jsonl` beside its output directory, for the loss watch, and keeps the saves its size keeps by hard-linking them to `early/` before a later save prunes them.
 
     Args:
+        keep (`tuple[int, ...]`): Updates whose saves are linked to `early/checkpoint-<update>` beside the output directory.
         **kwargs: As for `StreamTrainer`.
     """
+
+    def __init__(self, *, keep: tuple[int, ...], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.keep = keep
+
+    def _save_model(self, step: int, blocking: bool = False) -> None:
+        super()._save_model(step, blocking)
+        # Links only: no network and no model build while the other ranks wait at the next
+        # update's collective. The export runs after training.
+        if step in self.keep and self.runtime.is_master and self.checkpoint_manager is not None:
+            checkpoints = self.checkpoint_manager.output_dir
+            keep_save(checkpoints / f"checkpoint-{step}", checkpoints.parent / "early")
 
     def _log_metrics(self, metrics_dict: dict[str, int | float]) -> None:
         super()._log_metrics(metrics_dict)
@@ -36,7 +51,7 @@ class CompareTrainer(StreamTrainer):
 def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
     """Train one run of the comparison from its arm's manifest, then export its final save for scoring.
 
-    The model is Meta's Llama 3.2 1B shape with the size's fields replaced, initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. The export lands at `runs/<run>/export-<update>`: a Hugging Face `LlamaForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
+    Saves at the size's `keep` updates are hard-linked to `runs/<run>/early/` as they are made and exported there after training. The model is Meta's Llama 3.2 1B shape with the size's fields replaced, initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. The export lands at `runs/<run>/export-<update>`: a Hugging Face `LlamaForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
     """
     plan = Plan.load(config)
     planned, shape, bench = plan.arm(arm, size), config.sizes[size], config.bench
@@ -111,10 +126,35 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
             tokenizer=tokenizer,
             mix=mix,
             runtime=runtime,
+            keep=shape.keep,
         )
+        early = output / "early"
+        if runtime.is_master:
+            # A run stopped between a kept save and its link resumes from that save.
+            for step in shape.keep:
+                checkpoint = output / "checkpoints" / f"checkpoint-{step}"
+                if checkpoint.exists():
+                    keep_save(checkpoint, early)
         trainer.train(resume_from_checkpoint=any((output / "checkpoints").glob("checkpoint-*")))
         if runtime.is_master:
             export(output / "checkpoints" / f"checkpoint-{shape.updates}", output, bench.tokenizer)
+            for step in shape.keep:
+                kept = early / f"checkpoint-{step}"
+                if not kept.exists():
+                    raise RuntimeError(f"{run} kept no save of update {step}")
+                export(kept, early, bench.tokenizer)
+
+
+def keep_save(checkpoint: Path, early: Path) -> Path:
+    """Hard-link a save's files to `early/<its name>`, unless there, so retention cannot delete them."""
+    kept = early / checkpoint.name
+    if kept.exists():
+        return kept
+    staging = kept.with_name(kept.name + ".incomplete")
+    shutil.rmtree(staging, ignore_errors=True)
+    shutil.copytree(checkpoint, staging, copy_function=os.link)
+    staging.rename(kept)
+    return kept
 
 
 def export(checkpoint: Path, run_dir: Path, tokenizer: str) -> Path:
