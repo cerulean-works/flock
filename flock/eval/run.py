@@ -247,6 +247,8 @@ def evaluate(config: EvalConfig) -> Results:
             results.to_dict(),
             config.wandb_project,
             results_file=config.out / "results.json" if config.out is not None else None,
+            # One process scores on one device.
+            gpus=1 if model.device.type == "cuda" else None,
         )
 
     return results

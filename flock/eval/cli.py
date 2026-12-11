@@ -344,7 +344,7 @@ def items_command(
     help="A leaderboard of your organization the run joins; repeat for several.",
 )
 @click.option("--name", help="The run's display name.")
-@click.option("--notes", help="The run's notes.")
+@click.option("--notes", help="More notes, after the sentence saying what was scored.")
 def log_command(
     results: Path,
     project: str,

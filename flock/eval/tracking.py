@@ -24,6 +24,8 @@ def log_to_tracker(
     leaderboards: Sequence[str] = (),
     display_name: str | None = None,
     notes: str | None = None,
+    gpus: int | None = None,
+    step: int | None = None,
 ) -> None:
     """
     Logs one `eval` run to `project`: the provenance, each task's hash (`task_hashes`) and each suite's members and hash (`suite_members`, `suite_hashes`) as its config, and each task's metrics and `docs_per_second` as its summary, named `<task>/<metric>`, with each scored suite's score as `suites/<suite>`. With `results_file`, the run also gets that file as `results.json` and, from schema 9 on, each task's `predictions/<task>.jsonl` found beside it, under `private/predictions/<task>.jsonl` for a task on a private dataset.
@@ -46,7 +48,11 @@ def log_to_tracker(
         display_name (`str`, *optional*):
             The run's display name, or `None` for the tracker's.
         notes (`str`, *optional*):
-            The run's notes, such as how its requests differ from the model's intended use.
+            More of the run's notes, such as how its requests differ from the model's intended use. The notes open with [`run_notes`] either way.
+        gpus (`int`, *optional*):
+            The GPUs the run was scored on, which the notes name. Left out of them if not set.
+        step (`int`, *optional*):
+            The training step a Flock checkpoint was saved at, which the notes name. Left out of them if not set.
 
     Raises:
         `ValueError`: if predictions of a task on a private dataset would go to a project that is public, or whose visibility can't be read (not signed in to Flock, or Flock refuses the query), or a `results_file` of schema 9 or later isn't a file named `results.json` or names one predictions file for two tasks, before the run is created.
@@ -93,7 +99,7 @@ def log_to_tracker(
         project=project,
         job_type="eval",
         name=display_name,
-        notes=notes,
+        notes="\n\n".join([run_notes(results, gpus=gpus, step=step), *filter(None, [notes])]),
         config=config,
         settings=settings,
         resume="never",
@@ -128,6 +134,48 @@ def log_to_tracker(
             shutil.copyfile(path, copy)
             # Literally, not as a glob: a task name may hold `[`.
             run.save(str(copy), base_path=run.dir, policy="now", glob=False)
+
+
+def run_notes(results: dict[str, Any], *, gpus: int | None = None, step: int | None = None) -> str:
+    """
+    The opening of a logged eval run's notes, for a teammate who meets the run cold: one sentence naming the model at its revision, version or `step`, the suites scored with their task count, the dtype and the `gpus`, then each suite's `about` as the registry has it now. Ids stay in the config.
+    """
+    # Imported here: the registry imports torch, and reading results stays torch-free.
+    from flock.eval.tasks import SUITES, TASKS
+
+    provenance = results["provenance"]
+    name, _, version = provenance["model"].partition("@")
+    if name.startswith("flock:"):
+        model = f"the Flock checkpoint {name.removeprefix('flock:')}, version {version}"
+        if step is not None:
+            model += f" (step {step:,})"
+    elif name.startswith("local:"):
+        model = f"the local model {name.removeprefix('local:')}"
+    else:
+        model = f"{name} at revision {version[:8]}"
+
+    # The suites asked for: those no other scored suite holds.
+    held = set()
+    for suite in results["suites"]:
+        held.update(suite["members"])
+    asked = [suite["suite"] for suite in results["suites"] if suite["suite"] not in held]
+    scored = f"on {' and '.join(asked)}" if asked else "on its own list of tasks"
+    # Dtypes are named as people write them, BF16 rather than bfloat16.
+    dtype = {"bfloat16": "BF16", "float32": "FP32", "float16": "FP16"}.get(provenance["dtype"])
+    tasks = len(results["tasks"])
+    opening = f"Scored {model} {scored}: {tasks} task{'' if tasks == 1 else 's'}"
+    opening += f" in {dtype or provenance['dtype']}"
+    if gpus is not None:
+        opening += f" on {gpus} GPU{'' if gpus == 1 else 's'}"
+
+    # A suite or task scored before it was renamed or removed has no sentence to give.
+    lines = [f"{opening}."]
+    if asked:
+        lines += [f"{suite}: {SUITES[suite].about}" for suite in asked if suite in SUITES]
+    else:
+        names = [task["task"] for task in results["tasks"]]
+        lines += [f"{task}: {TASKS[task].about}" for task in names if task in TASKS]
+    return "\n\n".join(lines)
 
 
 def tracker_summary(results: dict[str, Any]) -> dict[str, Any]:
@@ -239,9 +287,11 @@ def log_results_file(
     leaderboards: Sequence[str] = (),
     display_name: str | None = None,
     notes: str | None = None,
+    gpus: int | None = None,
+    step: int | None = None,
 ) -> str:
     """
-    Logs a written `results.json` to `project` as written, in the organization `entity` (the default organization of the signed-in Flock user when it is None), on the Flock API that user signed in to, and returns `entity/project`. The file goes on the run, with the predictions beside it from schema 9 on, as [`log_to_tracker`] uploads them, and `leaderboards`, `display_name` and `notes` are the run's as there.
+    Logs a written `results.json` to `project` as written, in the organization `entity` (the default organization of the signed-in Flock user when it is None), on the Flock API that user signed in to, and returns `entity/project`. The file goes on the run, with the predictions beside it from schema 9 on, as [`log_to_tracker`] uploads them, and `leaderboards`, `display_name`, `notes`, `gpus` and `step` are the run's as there.
 
     A field the file lacks stays absent from the run: an older file's missing `sdpa_backend` means an unknown kernel, not none. The tracker stamps the run with this machine's host, time and commit; the scoring job's are the config's `created_at` and `flock_commit`.
 
@@ -297,6 +347,8 @@ def log_results_file(
         leaderboards=leaderboards,
         display_name=display_name,
         notes=notes,
+        gpus=gpus,
+        step=step,
     )
     return f"{entity}/{project}"
 

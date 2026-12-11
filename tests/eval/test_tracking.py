@@ -13,7 +13,8 @@ from click.testing import CliRunner
 from flock.cli import api
 from flock.eval.cli import main
 from flock.eval.results import Results, SuiteResult, read_results
-from flock.eval.tracking import log_results_file, log_to_tracker, read_run_file
+from flock.eval.tasks import SUITES
+from flock.eval.tracking import log_results_file, log_to_tracker, read_run_file, run_notes
 
 from .toy import PROVENANCE, task_result, write_run
 
@@ -217,7 +218,11 @@ def test_a_run_joins_the_leaderboards_it_is_logged_with(
     # No key at all without a board: an empty list would read as a declared, empty choice.
     assert "leaderboards" not in logged["init"]["config"]
     assert logged["init"]["name"] is None
-    assert logged["init"]["notes"] is None
+    # Notes always open with what was scored, in words.
+    assert (
+        logged["init"]["notes"]
+        == "Scored tiny at revision 0 on its own list of tasks: 1 task in FP32."
+    )
 
     log_results_file(
         results.write(tmp_path),
@@ -228,7 +233,7 @@ def test_a_run_joins_the_leaderboards_it_is_logged_with(
     )
     assert logged["init"]["config"]["leaderboards"] == ["report", "tw-text"]
     assert logged["init"]["name"] == "Toy 1B"
-    assert logged["init"]["notes"] == "raw requests"
+    assert logged["init"]["notes"].endswith(".\n\nraw requests")
 
 
 def test_a_file_is_logged_to_the_organization_named(
@@ -255,7 +260,37 @@ def test_the_log_command_names_leaderboards_a_name_and_notes(
     assert result.exit_code == 0, result.output
     assert logged["init"]["config"]["leaderboards"] == ["report", "tw-text"]
     assert logged["init"]["name"] == "Toy 1B"
-    assert logged["init"]["notes"] is None
+    # The file's suite gives its sentence as the registry has it now.
+    about = SUITES["tw_text:judicial"].about
+    assert logged["init"]["notes"] == (
+        "Scored meta-llama/Llama-3.2-1B at revision 4e20de36 on tw_text:judicial: 2 tasks in FP32."
+        f"\n\ntw_text:judicial: {about}"
+    )
+
+
+def test_run_notes_name_the_checkpoint_the_suite_asked_for_and_the_gpus() -> None:
+    provenance = dataclasses.replace(
+        PROVENANCE, model="flock:canary:canary-11w4@19", dtype="bfloat16"
+    )
+    tasks = [task_result("toy", {"acc_raw": 0.5}), task_result("other", {"acc_raw": 0.4})]
+    # A suite inside another is not one the run asked for.
+    suites = [
+        SuiteResult("basic_skills:bpb", "h1", ["toy"], "bpb", 0.5),
+        SuiteResult("base_easy:qa_bpb", "h2", ["basic_skills:bpb", "other"], "bpb", 0.4),
+    ]
+    results = Results(provenance, tasks, suites).to_dict()
+
+    notes = run_notes(results, gpus=4, step=235713)
+
+    opening, about = notes.split("\n\n")
+    assert opening == (
+        "Scored the Flock checkpoint canary:canary-11w4, version 19 (step 235,713) on "
+        "base_easy:qa_bpb: 2 tasks in BF16 on 4 GPUs."
+    )
+    assert about == f"base_easy:qa_bpb: {SUITES['base_easy:qa_bpb'].about}"
+    # One GPU, and a suite no longer registered, which has no sentence to give.
+    results["suites"] = [{"suite": "gone", "members": ["toy", "other"]}]
+    assert run_notes(results, gpus=1).endswith("on gone: 2 tasks in BF16 on 1 GPU.")
 
 
 @pytest.mark.parametrize("schema", [6, 7, 8])
