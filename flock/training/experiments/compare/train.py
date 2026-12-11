@@ -3,6 +3,7 @@ import json
 import shutil
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import torch
 from huggingface_hub import snapshot_download
@@ -20,11 +21,29 @@ from flock.training.experiments.mix import MixManifest, MixStreamConfig, StreamT
 
 
 class CompareTrainer(StreamTrainer):
-    """A [`StreamTrainer`] that also appends every logged window to `loss.jsonl` beside its output directory, for the loss watch.
+    """A [`StreamTrainer`] that also appends every logged window to `loss.jsonl` beside its output directory, for the loss watch, and exports the saves its size keeps before a later save prunes them.
 
     Args:
+        keep (`tuple[int, ...]`): Updates whose saves are exported to `early/` beside the output directory.
+        export_tokenizer (`str`): The bench's tokenizer as `repo@revision`, for the export.
         **kwargs: As for `StreamTrainer`.
     """
+
+    def __init__(self, *, keep: tuple[int, ...], export_tokenizer: str, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.keep = keep
+        self.export_tokenizer = export_tokenizer
+
+    def _save_model(self, step: int, blocking: bool = False) -> None:
+        super()._save_model(step, blocking)
+        # Rank zero exports while the others wait at the next update's collective.
+        if step in self.keep and self.runtime.is_master and self.checkpoint_manager is not None:
+            checkpoints = self.checkpoint_manager.output_dir
+            export(
+                checkpoints / f"checkpoint-{step}",
+                checkpoints.parent / "early",
+                self.export_tokenizer,
+            )
 
     def _log_metrics(self, metrics_dict: dict[str, int | float]) -> None:
         super()._log_metrics(metrics_dict)
@@ -36,7 +55,7 @@ class CompareTrainer(StreamTrainer):
 def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
     """Train one run of the comparison from its arm's manifest, then export its final save for scoring.
 
-    The model is Meta's Llama 3.2 1B shape with the size's fields replaced, initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. The export lands at `runs/<run>/export-<update>`: a Hugging Face `LlamaForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
+    Saves at the size's `keep` updates are exported to `runs/<run>/early/` as they are made. The model is Meta's Llama 3.2 1B shape with the size's fields replaced, initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. The export lands at `runs/<run>/export-<update>`: a Hugging Face `LlamaForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
     """
     plan = Plan.load(config)
     planned, shape, bench = plan.arm(arm, size), config.sizes[size], config.bench
@@ -111,10 +130,22 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
             tokenizer=tokenizer,
             mix=mix,
             runtime=runtime,
+            keep=shape.keep,
+            export_tokenizer=bench.tokenizer,
         )
+        early = output / "early"
+        if runtime.is_master:
+            # A run stopped between a kept save and its export resumes from that save.
+            for step in shape.keep:
+                checkpoint = output / "checkpoints" / f"checkpoint-{step}"
+                if checkpoint.exists():
+                    export(checkpoint, early, bench.tokenizer)
         trainer.train(resume_from_checkpoint=any((output / "checkpoints").glob("checkpoint-*")))
         if runtime.is_master:
             export(output / "checkpoints" / f"checkpoint-{shape.updates}", output, bench.tokenizer)
+            missing = [s for s in shape.keep if not (early / f"export-{s:06d}").exists()]
+            if missing:
+                raise RuntimeError(f"{run} kept no export of updates {missing}")
 
 
 def export(checkpoint: Path, run_dir: Path, tokenizer: str) -> Path:
