@@ -320,6 +320,25 @@ def test_a_suite_hash_moves_with_any_hash_below_it(
     assert suite_hashes()["toy:rc"] != before["toy:rc"]
 
 
+def test_about_moves_no_task_or_suite_hash(
+    toy_suites: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def hashes() -> dict[str, str]:
+        results = evaluate(EvalConfig(model="tiny@0", suites=("toys",)))
+        tasks = {task.task: task.task_hash for task in results.tasks}
+        return tasks | {suite.suite: suite.suite_hash for suite in results.suites}
+
+    before = hashes()
+    # Every task and suite reworded: the sentence only tells a reader what each one is.
+    task = dataclasses.replace(TASK, about="Reworded.")
+    other = dataclasses.replace(OTHER, about="Reworded too.")
+    rc = Suite("toy:rc", (task, other), about="A reworded suite.")
+    bpb = Suite("toy:bpb", (task, other), metric="bpb", about="Another.")
+    for suite in Suite("toys", (rc, bpb), scored=False, about="The group.").suites:
+        monkeypatch.setitem(run.SUITES, suite.name, suite)
+    assert hashes() == before
+
+
 def test_evaluate_rejects_two_tasks_under_one_name(
     toy_suites: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -377,6 +377,8 @@ class MultipleChoiceTask:
             Turns each row of the scored split into the rows scored, before `keep`, as OLMES makes one CoQA doc of each turn of a story. Each keeps its row's position and `doc_hash`. One row each if not set. Like `to_doc`, it isn't in the task hash, but the docs it makes are.
         sample (`int`, *optional*):
             Scores `random.Random(1234).sample(rows, sample)` of the rows `keep` accepts, in the order drawn, where there are more, as OLMES's `limit` with its default `random_subsample_seed` 1234 draws them (`get_eval_docs` in `oe_eval/tasks/base_task.py`). Applied before `limit`. Every row if not set. It isn't in the task hash, but the docs it draws are.
+        about (`str`, *optional*, defaults to `""`):
+            One plain sentence for a reader who doesn't know the task: what it measures, on what text, in which language. A run's notes, the eval workflow's log and the docs print it. It changes no request, so the task hash leaves it out. Every registered task has one.
 
     Raises:
         `ValueError`: if `metrics` is empty or names a metric the task doesn't compute, `primary_metric` isn't reported, `sample` is below 1, a written-out example lacks the `"index"` a `row_index` dataset reads, `fewshot.num_shots` is set on `ids` from a split other than the scored one, or the examples are the scored split's first rows.
@@ -394,6 +396,7 @@ class MultipleChoiceTask:
     row_fields: RowFields = RowFields()
     expand: Callable[[dict[str, Any]], list[dict[str, Any]]] | None = None
     sample: int | None = None
+    about: str = ""
 
     def __post_init__(self) -> None:
         if self.metrics is not None:
@@ -614,12 +617,21 @@ class MultipleChoiceTask:
         # comes from the docs they make, keep and draw.
         # What a prediction row copies changes no request, and leaving it out keeps the hashes. A
         # generative task's `grade` grades, as a metric does, and no metric's code is hashed;
-        # `runs_code` only says how it grades.
+        # `runs_code` only says how it grades. `about` only tells a reader what the task is.
+        left_out = (
+            "to_doc",
+            "keep",
+            "row_fields",
+            "grade",
+            "runs_code",
+            "expand",
+            "sample",
+            "about",
+        )
         fields = {
             field.name: getattr(self, field.name)
             for field in dataclasses.fields(self)
-            if field.name
-            not in ("to_doc", "keep", "row_fields", "grade", "runs_code", "expand", "sample")
+            if field.name not in left_out
         }
         # Who may read the rows changes no request, and leaving it out keeps the hashes of tasks
         # defined before the field existed.
