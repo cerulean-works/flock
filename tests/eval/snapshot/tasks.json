@@ -1677,7 +1677,7 @@
       "scored": true
     },
     "report:en:commonsense": {
-      "about": "English commonsense accuracy in the report tier: the unweighted mean of the benchmarks OLMo 3 labels Commonsense QA.",
+      "about": "English commonsense accuracy in the report tier: the unweighted mean of benchmarks OLMo 3 labels Commonsense, Social, Physical QA or Language Modeling.",
       "members": [
         "csqa",
         "hellaswag",
@@ -26642,7 +26642,7 @@
       "window": 2048
     },
     "winogrande": {
-      "about": "Language Modeling: WinoGrande's Winograd-style sentences, choosing which person fills a blank, in English, as multiple choice.",
+      "about": "Language Modeling: WinoGrande's Winograd-style sentences, choosing which of two nouns fills a blank, in English, as multiple choice.",
       "dataset": {
         "private": false,
         "repo": "allenai/winogrande",

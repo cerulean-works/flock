@@ -48,9 +48,9 @@ The step and the GPUs aren't in a results file, so `log_to_tracker` and `log_res
 
 The GitHub runner installs only Nest's client, not flock, and the task registry imports torch, so the runner can't read a sentence itself. The Nest worker can: it holds the whole package. It prints plain lines marked `flock-eval: ` (for the log) or `flock-eval-summary: ` (for the log and the job summary). They say which suite it scores, with its sentence and task count; that it stages the datasets and downloads the weights; each time a shard moves on, the task it is on and what that task measures; that every task was scored, or on a failure which tasks are left, which task the shard stopped on, and the reason by kind (the GPU ran out of memory, a signal, or an exit code); whether the scores matched the bank; and that the row was logged.
 
-`wait` reads the call's log through Nest's `GetExecutionLog` (the CI principal may read its own calls with `run.read`, the grant it already uses for their status) at each look, from where it last stopped, and copies only the marked lines: every other line of the worker's log names hosts and paths. The marked lines never name the model, its project or the node, because a dispatched model may be private and a watched checkpoint's name always may be. The `submit` step says why the eval runs (a push that changed the eval code, or a dispatch, with the bank check and the row if asked). `watch` adds to each eval it finds the last marked line its worker wrote, so a failed try says where and why it stopped.
+`wait` reads the call's log through Nest's `GetExecutionLog` (the CI principal may read its own calls with `run.read`, the grant it already uses for their status) at each look, from where it last stopped, and copies only the marked lines: every other line of the worker's log names hosts and paths. The marked lines never name the model, its project or the node, because a dispatched model may be private and a watched checkpoint's name always may be. The `submit` step says why the eval runs (a push that changed the eval code, or a dispatch, with the bank check and the row if asked). `watch` adds to each eval it finds the last summary line its worker wrote, so a try that failed while scoring says where and why it stopped. `wait` reads the log once more after the final state, since the worker's last lines can reach its log after its state does.
 
-A log that can't be read leaves the call's state alone: the next look reads it again.
+A log that can't be read leaves the call's state and the watcher's cycle alone: the next look reads it again.
 
 ### 066.D6. The docs page is generated, never retyped
 
@@ -77,4 +77,5 @@ Two things moved on the way. `test_tc_edu`'s check that a many-shot task equals 
 
 - A shard that finishes a task and starts the next between two looks of the worker (30 seconds) is said to be on the later one only: the log names the task each shard is on at each look, not every task.
 - The leaderboard shows no sentence yet. Its column titles can read `about` from the same registry in an app change.
+- A try that failed outside scoring (a refused model class, a staging, download or merge error, a moved score) shows in `watch` only by its state and the last summary line before it; `wait` still prints the error's kind, and the script's own errors their message.
 - The reason a shard failed is given by kind only. The traceback stays in the private progress run's shard log, since it names hosts and paths.

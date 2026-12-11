@@ -109,16 +109,6 @@ SUBJECTS = (
 )
 
 
-def subject_about(subject: Subject, how: str) -> str:
-    """A subject's `about` template for `exam_task`, its items read `how`. `hs_chinese` is the one senior-high subject."""
-    level = "senior" if subject.name.startswith("hs_") else "junior"
-
-    return (
-        f"Publishers' question-bank items for Taiwan's {level}-high {{subject}}, in "
-        f"{{language}}, {how}."
-    )
-
-
 # The question bank's own id (`uid`; the doc's id is the row's `hash`), its record and number,
 # then where it comes from and how it was extracted and checked.
 ROW_FIELDS = RowFields(
@@ -145,7 +135,12 @@ TC_EDU_TASKS = tuple(
         revision="66c8db07fa379e9ee88af646debd3d22aed6a49e",
         private=True,
         row_fields=ROW_FIELDS,
-        about=subject_about(subject, "as multiple choice"),
+        # `exam_task` fills in the subject and language; `hs_chinese` is the one senior-high subject.
+        about=(
+            f"Publishers' question-bank items for Taiwan's "
+            f"{'senior' if subject.name.startswith('hs_') else 'junior'}-high {{subject}}, in "
+            "{language}, as multiple choice."
+        ),
     )
     for subject in SUBJECTS
 )
@@ -247,11 +242,16 @@ for subject in SUBJECTS:
                 private=True,
                 row_fields=ROW_FIELDS,
                 fewshot=Fewshot(split="long_context", num_shots=num_shots),
-                about=subject_about(
-                    subject,
-                    "as multiple choice, the few-shot baseline of its many-shot tasks"
-                    if budget == "5shot"
-                    else "as multiple choice after as many examples as its token budget holds",
+                # As the subject task's, then how its examples differ.
+                about=(
+                    f"Publishers' question-bank items for Taiwan's "
+                    f"{'senior' if subject.name.startswith('hs_') else 'junior'}-high {{subject}}, "
+                    "in {language}, as multiple choice"
+                    + (
+                        ", the few-shot baseline of its many-shot tasks."
+                        if budget == "5shot"
+                        else " after as many examples as its token budget holds."
+                    )
                 ),
             )
         )

@@ -315,7 +315,7 @@ MINERVA_MATH_GENERATION_TASKS = tuple(
         samples=4,
         grade=minerva_grade,
         about=(
-            f"Math: MATH's competition problems in {task.dataset.subset.replace('_', ' ')}, in "
+            f"Math: MATH's competition problems in {task.name.removeprefix('minerva_math_').replace('_', ' ')}, in "
             "English, with sampled solutions graded on their final answer as in Minerva."
         ),
     )

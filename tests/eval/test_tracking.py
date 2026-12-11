@@ -220,8 +220,7 @@ def test_a_run_joins_the_leaderboards_it_is_logged_with(
     assert logged["init"]["name"] is None
     # Notes always open with what was scored, in words.
     assert (
-        logged["init"]["notes"]
-        == "Scored tiny at revision 0 on its own list of tasks: 1 task in FP32."
+        logged["init"]["notes"] == "Scored tiny at revision 0 on 1 task of its own: 1 task in FP32."
     )
 
     log_results_file(
@@ -291,6 +290,9 @@ def test_run_notes_name_the_checkpoint_the_suite_asked_for_and_the_gpus() -> Non
     # One GPU, and a suite no longer registered, which has no sentence to give.
     results["suites"] = [{"suite": "gone", "members": ["toy", "other"]}]
     assert run_notes(results, gpus=1).endswith("on gone: 2 tasks in BF16 on 1 GPU.")
+    # A task asked for beside a suite is named and counted apart.
+    results["suites"] = [{"suite": "basic_skills:bpb", "members": ["toy"]}]
+    assert "on basic_skills:bpb and 1 task of its own: 2 tasks" in run_notes(results)
 
 
 @pytest.mark.parametrize("schema", [6, 7, 8])

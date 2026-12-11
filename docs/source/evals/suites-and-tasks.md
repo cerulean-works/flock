@@ -115,7 +115,7 @@ Every suite and task says in one sentence what it measures. A logged eval run's 
 | `decide:gsm8k_bpb` | 1 | GSM8K's human-written math solutions read by bits per byte, so proxies compare on math while their accuracy has no signal yet. |
 | `decide:belebele_zho_hant` | 1 | Belebele's Traditional Chinese reading questions read by bits per byte of the gold answer, so proxies compare where accuracy sits near chance. |
 | `decide` | 219 | The proxy tier: bits-per-byte reads that have signal at proxy scale, each named against each rival to choose a proxy run, never averaged. |
-| `report:en:commonsense` | 5 | English commonsense accuracy in the report tier: the unweighted mean of the benchmarks OLMo 3 labels Commonsense QA. |
+| `report:en:commonsense` | 5 | English commonsense accuracy in the report tier: the unweighted mean of benchmarks OLMo 3 labels Commonsense, Social, Physical QA or Language Modeling. |
 | `report:en:reading` | 5 | English reading accuracy in the report tier: the unweighted mean of benchmarks answered from a passage or paper in front of the model. |
 | `report:en:knowledge` | 67 | English knowledge accuracy in the report tier: the unweighted mean of science, medical, trivia and general QA benchmarks. |
 | `report:en` | 77 | English accuracy in the report tier: the unweighted mean of the commonsense, reading and knowledge domains, to say how good a large model is. |
@@ -140,7 +140,7 @@ Every suite and task says in one sentence what it measures. A logged eval run's 
 | `arc_challenge` | Science QA: ARC's Challenge set, the grade-school science questions that simple retrieval gets wrong, in English, as multiple choice. |
 | `csqa` | Commonsense QA: CommonsenseQA's questions written about ConceptNet concepts, needing everyday knowledge, in English, as multiple choice. |
 | `hellaswag` | Language Modeling: HellaSwag's commonsense choice of how a video caption or a WikiHow step goes on, in English, as multiple choice. |
-| `winogrande` | Language Modeling: WinoGrande's Winograd-style sentences, choosing which person fills a blank, in English, as multiple choice. |
+| `winogrande` | Language Modeling: WinoGrande's Winograd-style sentences, choosing which of two nouns fills a blank, in English, as multiple choice. |
 | `socialiqa` | Social QA: SocialIQA's questions about people's motives, reactions and feelings in everyday situations, in English, as multiple choice. |
 | `piqa` | Physical QA: PIQA's choice of the right way to reach an everyday physical goal, in English, as multiple choice. |
 | `sciq` | Science QA: SciQ's crowdsourced science exam questions, in English, as multiple choice. |

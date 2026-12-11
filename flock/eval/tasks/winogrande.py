@@ -39,7 +39,7 @@ WINOGRANDE = MultipleChoiceTask(
     # them apart, and OLMES skips it.
     unconditional_context=None,
     about=(
-        "Language Modeling: WinoGrande's Winograd-style sentences, choosing which person fills a "
-        "blank, in English, as multiple choice."
+        "Language Modeling: WinoGrande's Winograd-style sentences, choosing which of two nouns "
+        "fills a blank, in English, as multiple choice."
     ),
 )

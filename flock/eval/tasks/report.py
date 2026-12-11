@@ -35,8 +35,8 @@ COMMONSENSE_EN = Suite(
     "report:en:commonsense",
     (CSQA, HELLASWAG, WINOGRANDE, SOCIALIQA, PIQA),
     about=(
-        "English commonsense accuracy in the report tier: the unweighted mean of the benchmarks "
-        "OLMo 3 labels Commonsense QA."
+        "English commonsense accuracy in the report tier: the unweighted mean of benchmarks OLMo 3 "
+        "labels Commonsense, Social, Physical QA or Language Modeling."
     ),
 )
 # QASPER gives the paper and LAMBADA the passage, so both are read from the text in front of them.

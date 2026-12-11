@@ -87,6 +87,8 @@ def log_to_tracker(
     # can't overwrite another run or its files.
     # Always a new run, even inside a training script's active run, which `wandb.init` would
     # otherwise return (`reinit`'s default outside notebooks), with its own project.
+    # Notes open with what was scored, in words; the caller's follow.
+    opening = run_notes(results, gpus=gpus, step=step)
     settings = None
     if host is not None:
         settings = (
@@ -99,7 +101,7 @@ def log_to_tracker(
         project=project,
         job_type="eval",
         name=display_name,
-        notes="\n\n".join([run_notes(results, gpus=gpus, step=step), *filter(None, [notes])]),
+        notes=f"{opening}\n\n{notes}" if notes else opening,
         config=config,
         settings=settings,
         resume="never",
@@ -154,12 +156,14 @@ def run_notes(results: dict[str, Any], *, gpus: int | None = None, step: int | N
     else:
         model = f"{name} at revision {version[:8]}"
 
-    # The suites asked for: those no other scored suite holds.
+    # The suites asked for, those no other scored suite holds, and the tasks asked for alone.
     held = set()
     for suite in results["suites"]:
         held.update(suite["members"])
     asked = [suite["suite"] for suite in results["suites"] if suite["suite"] not in held]
-    scored = f"on {' and '.join(asked)}" if asked else "on its own list of tasks"
+    loose = [task["task"] for task in results["tasks"] if task["task"] not in held]
+    parts = [*asked, f"{len(loose)} task{'' if len(loose) == 1 else 's'} of its own"]
+    scored = f"on {' and '.join(parts if loose else asked)}"
     # Dtypes are named as people write them, BF16 rather than bfloat16.
     dtype = {"bfloat16": "BF16", "float32": "FP32", "float16": "FP16"}.get(provenance["dtype"])
     tasks = len(results["tasks"])
@@ -170,11 +174,8 @@ def run_notes(results: dict[str, Any], *, gpus: int | None = None, step: int | N
 
     # A suite or task scored before it was renamed or removed has no sentence to give.
     lines = [f"{opening}."]
-    if asked:
-        lines += [f"{suite}: {SUITES[suite].about}" for suite in asked if suite in SUITES]
-    else:
-        names = [task["task"] for task in results["tasks"]]
-        lines += [f"{task}: {TASKS[task].about}" for task in names if task in TASKS]
+    lines += [f"{suite}: {SUITES[suite].about}" for suite in asked if suite in SUITES]
+    lines += [f"{task}: {TASKS[task].about}" for task in loose if task in TASKS]
     return "\n\n".join(lines)
 
 

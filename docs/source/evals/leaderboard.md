@@ -76,7 +76,7 @@ Each eval takes four H200s for at most four hours. Scoring takes about 12 minute
 
 ## When a run was not scored[[not-scored]]
 
-Open the [`nest` workflow](https://github.com/cerulean-works/flock/actions/workflows/nest.yml) in the Flock repository and read the summary of the latest scheduled run. It lists each tagged run by its id, the last part of the run's address in the dashboard, with one line per checkpoint. A line about an eval that has started ends with the last thing it said: the task it is on and what that task measures, or for a failed try the task it stopped on and why.
+Open the [`nest` workflow](https://github.com/cerulean-works/flock/actions/workflows/nest.yml) in the Flock repository and read the summary of the latest scheduled run. It lists each tagged run by its id, the last part of the run's address in the dashboard, with one line per checkpoint. A line about an eval that has started ends with the last line of its own summary: the suite it scores and what that suite measures, how far it got, or for a try that failed while scoring, the task it stopped on and why.
 
 | The summary says | What it means |
 |---|---|

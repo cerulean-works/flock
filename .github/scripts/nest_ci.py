@@ -90,7 +90,7 @@ class TestsFailed(Exception):
 
 
 class ShardFailed(Exception):
-    """A shard's `flock eval run` exited with an error. Its message names only the shard and its exit code, so the public log prints it."""
+    """A shard's `flock eval run` exited with an error. Its message names only the shard, the task it was on with that task's `about`, and the reason by kind (out of GPU memory, a signal or an exit code), so the public log prints it."""
 
 
 @nest.remote(gpu=1, cpu=1, time="0:05:00", source=False)
@@ -841,9 +841,14 @@ def main() -> None:
                     job = with_session(lambda key=key: Execution.find(key))
                     if job is not None:
                         status = with_session(job.status)
-                        # What its worker said last: the task it is on, or why it failed.
-                        said, _ = public_lines(job, 0)
-                        last = f": {said[-1][1]}" if said else ""
+                        # What its worker last put in its summary: the suite it scores, how far
+                        # it got, or why it failed. A log that can't be read changes nothing here.
+                        try:
+                            said, _ = public_lines(job, 0)
+                        except Exception:  # noqa: BLE001
+                            said = []
+                        summed = [text for mark, text in said if mark == SUMMARY]
+                        last = f": {summed[-1]}" if summed else ""
                         # Not a failure: the call may still run, and an operator reconciles it.
                         if status.state == "UNKNOWN":
                             lines.append(f"{label}: Nest does not know its eval's state ({key})")
@@ -963,8 +968,18 @@ def main() -> None:
             if status.state != state:
                 state = status.state
                 print(f"{key} {time.monotonic() - start_time:6.0f} s  {state}", flush=True)
-            # `UNKNOWN` is final for the caller too: an operator reconciles it.
+            # `UNKNOWN` is final for the caller too: an operator reconciles it. The worker's last
+            # lines may reach its log after its state does, so the log is read once more.
             if status.terminal or state == "UNKNOWN":
+                time.sleep(15)
+                try:
+                    said, offset = public_lines(job, offset)
+                except Exception:  # noqa: BLE001
+                    said = []
+                for mark, text in said:
+                    print(text, flush=True)
+                    if mark == SUMMARY:
+                        summary.write(f"- {text}\n")
                 break
             time.sleep(30)
         if job is None:
@@ -990,7 +1005,10 @@ def main() -> None:
                     continue
                 failed.append(f"execution {job.id}: {type(error).__name__}")
                 break
-    summary.write("".join(f"- **Failed:** {failure}\n" for failure in failed))
+    # A shard's failure is already in the summary in the worker's words.
+    for failure in failed:
+        if ".ShardFailed " not in failure:
+            summary.write(f"- **Failed:** {failure}\n")
     summary.close()
     if failed:
         raise SystemExit("\n".join(failed))
