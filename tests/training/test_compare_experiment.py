@@ -190,17 +190,7 @@ def test_digest_ignores_key_order_and_operational_fields(tmp_path: Path) -> None
     assert make_config(tmp_path, budget_h200h=18.0).digest == config.digest  # operational
     assert make_config(tmp_path, metrics=["tw_text"]).digest != config.digest
 
-    # No kept saves hashes as before the field existed, so earlier plans still hold.
-    decided = config.model_dump(mode="json", exclude={"budget_h200h", "submit", "score", "results"})
-    del decided["leave_one_out"]
-    for source in decided["sources"].values():
-        del source["labels"]
-    for arm in decided["arms"].values():
-        del arm["keep"]
-    for size in decided["sizes"].values():
-        del size["keep"]
-    before = hashlib.sha256(json.dumps(decided, sort_keys=True).encode()).hexdigest()
-    assert config.digest == before
+    # Kept saves are in the digest; with none it hashes as before (the leave-one-out test).
     bench = config.bench.model_dump() | {"save_steps": 2}
     sizes = {"tiny": config.sizes["tiny"].model_dump() | {"keep": [2]}}
     assert (
@@ -358,6 +348,8 @@ def test_leave_one_out_arms_drop_one_writer_refill_pro_rata_and_nest_with_the_ba
         del source["labels"]
     for arm in dump["arms"].values():
         del arm["keep"]
+    for size in dump["sizes"].values():
+        del size["keep"]
     assert plain.digest == hashlib.sha256(json.dumps(dump, sort_keys=True).encode()).hexdigest()
 
     # The same block leaves one format out with no other change.
