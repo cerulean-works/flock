@@ -32,17 +32,46 @@ Run the commands in these docs from the repository root. `uv run flock` uses the
 
 ## Use Flock from another project
 
-A project of your own can depend on Flock straight from Git. Pin a commit:
+Flock is published to PyPI as [`cerulean-flock`](https://pypi.org/project/cerulean-flock/), because the name `flock` belongs to another project. The modules you import and the command it installs are still `flock`. Add a release listed on the [Releases page](https://github.com/cerulean-works/flock/releases) to a project of your own:
+
+```bash
+uv add "cerulean-flock==<version>"
+```
+
+To use the `flock` command without a project, install it as a tool, and upgrade it later:
+
+```bash
+uv tool install cerulean-flock
+uv tool upgrade cerulean-flock
+```
+
+Either way you get the `flock` command and the `flock.eval`, `flock.hub` and `flock.training` modules, with everything they need. For changes not released yet, depend on a commit from Git instead:
 
 ```toml
 [project]
-dependencies = ["flock"]
+dependencies = ["cerulean-flock"]
 
 [tool.uv.sources]
-flock = { git = "https://github.com/cerulean-works/flock.git", rev = "<commit>" }
+cerulean-flock = { git = "https://github.com/cerulean-works/flock.git", rev = "<commit>" }
 ```
 
-`uv sync` then installs the `flock` command and the `flock.eval`, `flock.hub` and `flock.training` modules, with everything they need. The app is not part of the package: [run it from the repository](app/run-locally).
+The app is not part of the package: [run it from the repository](app/run-locally).
+
+## Releases
+
+A maintainer publishes a release with the `Release` workflow (`.github/workflows/release.yml`). It never pushes to `main`: every version change is a pull request.
+
+1. **Prepare.** Run the workflow by hand on `main` with a bump (`patch`, `minor`, `major`) or an exact version. It opens a pull request from `release/v<version>` that sets `version` in `pyproject.toml` and `uv.lock`. `GITHUB_TOKEN` opens it, so no checks run on it: an admin reviews it and merges it with the ruleset bypass.
+2. **Publish.** The merge's own run waits for every other check on the merge commit on `main` to pass. Then it publishes the wheel and sdist to PyPI and as a GitHub Release, which creates the tag `v<version>`, and rebuilds the docs for that tag.
+3. **Or tag by hand.** A maintainer can push `v<version>` on a commit of `main` that already names that version; the tag's run checks and publishes it the same way. A tag that is not on `main` or names another version is refused.
+
+Setup, once: a PyPI trusted publisher for `cerulean-flock` (workflow `release.yml`, environment `pypi`), *Allow GitHub Actions to create and approve pull requests* under *Settings* > *Actions* > *General*, and *Repository admin* as a bypass actor (for pull requests only) in the rulesets of `main`.
+
+`main` names `0.1.0` and has no release yet: push the tag `v0.1.0` on a commit of `main` to publish it as the first release.
+
+### Moving from a Git install
+
+A project that depends on `flock` from Git must remove it before adding `cerulean-flock`: both install the same `flock` modules and command. Run `uv remove flock`, then `uv add "cerulean-flock==<version>"`.
 
 ## Choose your next task
 
