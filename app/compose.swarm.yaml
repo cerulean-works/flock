@@ -204,14 +204,16 @@ services:
     # service labels, under deploy, so it ignores these. They only describe the backend, and stay
     # the same across releases: Traefik drops a route whose containers disagree, which an old and
     # a new task would during an update. Its health check drops a draining task within a second
-    # or two.
+    # or two, since a draining proxy fails /healthz at once. The 3-second timeout lets a busy
+    # proxy's answer through: under a burst of new connections, a 1-second check timed out and
+    # left the node with no healthy proxy, answering 503 (D287).
     labels:
       - traefik.enable=true
       - flock.s3-edge=true
       - traefik.http.services.flock-s3-edge.loadbalancer.server.port=8090
       - traefik.http.services.flock-s3-edge.loadbalancer.healthcheck.path=/healthz
       - traefik.http.services.flock-s3-edge.loadbalancer.healthcheck.interval=1s
-      - traefik.http.services.flock-s3-edge.loadbalancer.healthcheck.timeout=1s
+      - traefik.http.services.flock-s3-edge.loadbalancer.healthcheck.timeout=3s
     healthcheck:
       test: ["CMD", "/usr/local/bin/flock-s3-proxy", "healthcheck"]
       interval: 10s
