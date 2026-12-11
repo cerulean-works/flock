@@ -2,6 +2,7 @@ import fcntl
 import hashlib
 import json
 import math
+import shutil
 import statistics
 from dataclasses import replace
 from pathlib import Path
@@ -159,6 +160,8 @@ def test_config_refuses_runs_it_could_not_launch_or_tell_apart(tmp_path: Path) -
     for keep in ([3], [4], [0]):
         with pytest.raises(ValidationError, match="must be a multiple of 2 below 4"):
             make_config(tmp_path, bench=bench, sizes={"tiny": size.model_dump() | {"keep": keep}})
+    with pytest.raises(ValidationError, match="once, in order"):
+        make_config(tmp_path, bench=bench, sizes={"tiny": size.model_dump() | {"keep": [2, 2]}})
 
 
 def test_sampled_arms_are_seeded_sum_to_one_and_leave_zero_centers_out(tmp_path: Path) -> None:
@@ -762,6 +765,23 @@ def test_fit_recovers_a_log_linear_law_and_refuses_too_few_points(tmp_path: Path
     assert fitted["points"] == 12 and fitted["loo_spearman"] > 0.95
     with pytest.raises(ValueError, match="needs 13"):
         fit(results, "200m", 100, "tw_text", minimum=13)
+
+
+def test_a_kept_save_outlives_retention_and_is_linked_once(tmp_path: Path) -> None:
+    checkpoint = tmp_path / "checkpoints" / "checkpoint-2"
+    checkpoint.mkdir(parents=True)
+    (checkpoint / "model.safetensors").write_bytes(b"weights")
+    early = tmp_path / "early"
+
+    kept = train.keep_save(checkpoint, early)
+    assert kept == early / "checkpoint-2"
+    assert (kept / "model.safetensors").stat().st_ino == (
+        checkpoint / "model.safetensors"
+    ).stat().st_ino
+    assert train.keep_save(checkpoint, early) == kept  # a restart finds it, links nothing twice
+
+    shutil.rmtree(checkpoint)  # as retention prunes it
+    assert (kept / "model.safetensors").read_bytes() == b"weights"
 
 
 def test_export_gives_hugging_face_llama_the_trained_logits(

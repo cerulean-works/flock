@@ -288,6 +288,9 @@ class CompareConfig(_Frozen):
                     f"{size_name} keeps {size.keep}: each must be a multiple of "
                     f"{self.bench.save_steps} below {size.updates}"
                 )
+            # One spelling per meaning, so one choice has one digest.
+            if list(size.keep) != sorted(set(size.keep)):
+                raise ValueError(f"{size_name} keeps {size.keep}: list each update once, in order")
             # The schedule rounds fractions down to whole updates; each phase needs one.
             ends = [0, int(self.bench.warmup * size.updates)]
             ends += [int((1 - self.bench.decay) * size.updates), size.updates]

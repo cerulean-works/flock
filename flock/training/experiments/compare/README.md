@@ -36,6 +36,7 @@ Every stage reads and writes the config's `workdir`. `plan.json` records the con
 - **A source swap** is two arms whose shares differ only in the swapped sources.
 - **A swarm** is a `sample` block: `count` arms with shares drawn from a Dirichlet distribution around `center` (after Olmix).
 - **A ladder** is several entries in `sizes`: every arm runs at every size. A size without a `floors` file reads "no floor measured".
+- **Early saves** are a size's `keep`: updates (multiples of the bench's `save_steps`, in order) whose saves are hard-linked to `runs/<run>/early/` as they are made and exported there after training, to score how an early save ranks. The scoring and readout stages read only the final export.
 - **Row filters:** a source's `exclude` lists row ordinals no arm draws (rows flagged for a phone number or email, or by a stored label).
 - **Leave one out** is a `leave_one_out` block: one arm per value of a labelled column, each the base arm with that value's rows of one source never drawn (below).
 - **An arm-level label filter** is an arm's `keep`: per source, a rule on the source's label table (`LabelRule` of `experiments.mix`); the arm fills that source's share from the rows the rule keeps.
