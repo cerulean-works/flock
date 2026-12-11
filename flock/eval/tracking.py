@@ -175,7 +175,9 @@ def run_notes(results: dict[str, Any], *, gpus: int | None = None, step: int | N
     # A suite or task scored before it was renamed or removed has no sentence to give.
     lines = [f"{opening}."]
     lines += [f"{suite}: {SUITES[suite].about}" for suite in asked if suite in SUITES]
-    lines += [f"{task}: {TASKS[task].about}" for task in loose if task in TASKS]
+    # A few tasks asked for alone are said in words; more would bury the opening.
+    if len(loose) <= 5:
+        lines += [f"{task}: {TASKS[task].about}" for task in loose if task in TASKS]
     return "\n\n".join(lines)
 
 

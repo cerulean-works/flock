@@ -386,7 +386,8 @@ def evaluate(
         # one it is on.
         sharded = shard_tasks(tasks, gpus, seconds.get(suite, {}))
         planned = [len(shard) for shard in sharded]
-        on = f"{len(tasks)} tasks on {gpus} GPU{'' if gpus == 1 else 's'}"
+        named = f"{len(tasks)} task{'' if len(tasks) == 1 else 's'}"
+        on = f"{named} on {gpus} GPU{'' if gpus == 1 else 's'}"
         print(f"{SUMMARY}Scoring {suite}, {on}: {SUITES[suite].about}", flush=True)
         if bank:
             print(
@@ -530,7 +531,7 @@ def evaluate(
                         if count < len(shard) and told[index - 1] != count:
                             told[index - 1] = count
                             print(
-                                f"{SAY}{sum(done)} of {len(tasks)} tasks done; shard {index} "
+                                f"{SAY}{sum(done)} of {named} done; shard {index} "
                                 f"scores {shard[count].name}: {shard[count].about}",
                                 flush=True,
                             )
@@ -558,14 +559,14 @@ def evaluate(
                         left = []
                         for shard, count in zip(sharded, done, strict=True):
                             left.extend(task.name for task in shard[count:])
-                        scored = f"{sum(done)} of {len(tasks)} tasks were scored"
+                        scored = f"{sum(done)} of {named} scored"
                         print(f"{SUMMARY}{scored}; left: {', '.join(left)}.", flush=True)
                         failure = ShardFailed(f"shard {index} of {gpus} stopped {where}: {reason}")
                         print(f"{SUMMARY}Failed: {failure}.", flush=True)
                         raise failure
                     if all(code == 0 for code in codes):
                         break
-                print(f"{SUMMARY}All {len(tasks)} tasks scored.", flush=True)
+                print(f"{SUMMARY}All {named} scored.", flush=True)
             finally:
                 for shard in shards:
                     if shard.poll() is None:
@@ -788,11 +789,13 @@ def main() -> None:
         # Why it runs, in words. The model is named only by the masked input, never here.
         if os.environ["GITHUB_EVENT_NAME"] == "push":
             why = (
-                f"A push to main changed the eval code, so the reference model is scored on "
+                f"A push to main changed the eval code or what it runs on, so the reference "
+                f"model is scored on "
                 f"{args.suite} again and must give the bank's scores."
             )
         else:
-            why = f"Started by hand: the model given is scored on {args.suite}"
+            chosen = "the suite its size picks" if args.suite == "auto" else args.suite
+            why = f"Started by hand: the model given is scored on {chosen}"
             if args.bank:
                 why += " and must give the bank's scores"
             why += ", logged as a row too." if args.project else "."
@@ -823,7 +826,8 @@ def main() -> None:
         # its models' paths stay out of this log.
         print(
             "Each finished training run tagged board:<name> has its last checkpoint scored on "
-            "its board's suite, unless a row of it is already there.",
+            "its board's suite, and one tagged eval:all or eval:step-<n> its checkpoints as it "
+            "trains, unless a row of them is already there.",
             flush=True,
         )
         lines = [f"run {run.rpartition('/')[2]}: left out, {why}" for run, why in skipped]
@@ -841,14 +845,13 @@ def main() -> None:
                     job = with_session(lambda key=key: Execution.find(key))
                     if job is not None:
                         status = with_session(job.status)
-                        # What its worker last put in its summary: the suite it scores, how far
-                        # it got, or why it failed. A log that can't be read changes nothing here.
+                        # What its worker said last: how far it got, or why it failed. A log
+                        # that can't be read changes nothing here.
                         try:
                             said, _ = public_lines(job, 0)
                         except Exception:  # noqa: BLE001
                             said = []
-                        summed = [text for mark, text in said if mark == SUMMARY]
-                        last = f": {summed[-1]}" if summed else ""
+                        last = f": {said[-1][1]}" if said else ""
                         # Not a failure: the call may still run, and an operator reconciles it.
                         if status.state == "UNKNOWN":
                             lines.append(f"{label}: Nest does not know its eval's state ({key})")
@@ -932,10 +935,12 @@ def main() -> None:
         return
 
     # The calls run at once on Nest, so waiting for them in turn takes as long as the longest.
-    failed = []
+    failed, said_already = [], []
     summary = open(os.environ["GITHUB_STEP_SUMMARY"], "a")  # noqa: SIM115 - kept for the step
     for key in sent:
         start_time, state, lost, job, offset = time.monotonic(), None, 0, None, 0
+        # Whether the worker's own words for a failure reached the summary.
+        worded = False
         while True:
             try:
                 job = job or with_session(lambda key=key: Execution.find(key))
@@ -964,6 +969,7 @@ def main() -> None:
                 print(text, flush=True)
                 if mark == SUMMARY:
                     summary.write(f"- {text}\n")
+                    worded = worded or text.startswith("Failed:")
             summary.flush()
             if status.state != state:
                 state = status.state
@@ -980,6 +986,7 @@ def main() -> None:
                     print(text, flush=True)
                     if mark == SUMMARY:
                         summary.write(f"- {text}\n")
+                        worded = worded or text.startswith("Failed:")
                 break
             time.sleep(30)
         if job is None:
@@ -997,6 +1004,9 @@ def main() -> None:
                 )
                 message = error.remote_message if ours else ""
                 failed.append(f"execution {job.id}: {error.remote_type} {message}")
+                # A shard's failure the worker already put in the summary is not written twice.
+                if worded and error.remote_type.endswith(".ShardFailed"):
+                    said_already.append(failed[-1])
                 break
             except Exception as error:  # noqa: BLE001
                 # A call that did not succeed raises the same each time; only a lost read is new.
@@ -1005,9 +1015,8 @@ def main() -> None:
                     continue
                 failed.append(f"execution {job.id}: {type(error).__name__}")
                 break
-    # A shard's failure is already in the summary in the worker's words.
     for failure in failed:
-        if ".ShardFailed " not in failure:
+        if failure not in said_already:
             summary.write(f"- **Failed:** {failure}\n")
     summary.close()
     if failed:
