@@ -59,13 +59,13 @@ The app is not part of the package: [run it from the repository](app/run-locally
 
 ## Releases
 
-A maintainer publishes a release with the `Release` workflow (`.github/workflows/release.yml`). It never pushes to `main`: every version change is a reviewed pull request.
+A maintainer publishes a release with the `Release` workflow (`.github/workflows/release.yml`). It never pushes to `main`: every version change is a pull request.
 
-1. **Prepare.** Run the workflow by hand on `main` with a bump (`patch`, `minor`, `major`) or an exact version. It opens a pull request from `release/v<version>` that sets `version` in `pyproject.toml` and `uv.lock`.
-2. **Tag.** Merging that pull request tags the merge commit `v<version>`. A maintainer can also push a `v<version>` tag on a commit of `main` that already names that version.
-3. **Publish.** The tag's run refuses a tag whose commit is not on `main` or names another version, waits for every other check on that commit to pass, and, once the `pypi` environment's reviewers approve, publishes the wheel and sdist to PyPI and as a GitHub Release.
+1. **Prepare.** Run the workflow by hand on `main` with a bump (`patch`, `minor`, `major`) or an exact version. It opens a pull request from `release/v<version>` that sets `version` in `pyproject.toml` and `uv.lock`. `GITHUB_TOKEN` opens it, so no checks run on it: an admin reviews it and merges it with the ruleset bypass.
+2. **Publish.** The merge's own run waits for every other check on the merge commit on `main` to pass. Then, once the `pypi` environment's reviewers approve, it publishes the wheel and sdist to PyPI and as a GitHub Release, which creates the tag `v<version>`, and rebuilds the docs for that tag.
+3. **Or tag by hand.** A maintainer can push `v<version>` on a commit of `main` that already names that version; the tag's run checks and publishes it the same way. A tag that is not on `main` or names another version is refused.
 
-The setup it needs (the PyPI trusted publisher, the `pypi` environment and the GitHub App that opens the pull request and pushes the tag) is described at the top of the workflow file.
+Setup, once: a PyPI trusted publisher for `cerulean-flock` (workflow `release.yml`, environment `pypi`), the `pypi` environment with required reviewers, *Allow GitHub Actions to create and approve pull requests* under *Settings* > *Actions* > *General*, and *Repository admin* as a bypass actor (for pull requests only) in the rulesets of `main`.
 
 `main` names `0.1.0` and has no release yet: push the tag `v0.1.0` on a commit of `main` to publish it as the first release.
 
