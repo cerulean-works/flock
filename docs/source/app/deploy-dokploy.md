@@ -198,6 +198,42 @@ docker network create --driver bridge --subnet 172.18.0.0/16 \
 
 Replace `enp3s0` with the node's network card, and `8942` with its MTU. Skip this when the MTU is 1500.
 
+With jumbo frames, also clamp the segment size of client connections to 1460 bytes. A client in the same cloud agrees on segments of nearly 9000 bytes with the node, but its path to the node's public IP can cross a 1500-byte hop that drops bigger packets without telling either end, and large uploads and downloads then stall. The clamp only touches port 443 from outside the private network, so the proxy's connections to the S3 server and the Swarm's traffic keep jumbo frames. Install it as a service, so it comes back after a reboot:
+
+```bash
+sudo tee /usr/local/sbin/s3-edge-mss-clamp >/dev/null <<'EOF'
+#!/bin/sh
+# Clamp the MSS of client connections to the S3 edge's Traefik (port 443) to 1460. Clients behind a
+# 1500-byte hop that drops bigger packets without ICMP would otherwise stall. The proxy's own
+# connections to NCHC (out to port 443) and the private network keep jumbo frames.
+set -e
+for dir in "-i enp3s0 -p tcp --dport 443 ! -s 10.1.254.0/24" "-o enp3s0 -p tcp --sport 443 ! -d 10.1.254.0/24"; do
+  # shellcheck disable=SC2086
+  iptables -t mangle -C FORWARD $dir --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1460 2>/dev/null ||
+    iptables -t mangle -I FORWARD $dir --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1460
+done
+EOF
+sudo chmod 0755 /usr/local/sbin/s3-edge-mss-clamp
+sudo tee /etc/systemd/system/s3-edge-mss-clamp.service >/dev/null <<'EOF'
+[Unit]
+Description=Clamp the MSS of S3 client connections to 1460
+After=network-online.target docker.service ufw.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/s3-edge-mss-clamp
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now s3-edge-mss-clamp.service
+```
+
+Replace `enp3s0` with the node's network card, and `10.1.254.0/24` with the private network. The rules only apply to connections opened afterwards. Check that client connections reach them with `sudo iptables -t mangle -L FORWARD -v`, whose packet counts grow as clients connect. The segment size inside the Traefik container still reads about 8900, since the rules rewrite it after it leaves the container.
+
 On the manager, print the command that joins a worker:
 
 ```bash
@@ -345,5 +381,7 @@ The old and new release share the database for a minute or more while the new on
 | An edge node answers with Traefik's default certificate, `TRAEFIK DEFAULT CERT` | Its Traefik couldn't get a certificate. Read why with `docker service logs flock-stack-abc123_flock-s3-edge-traefik`. Check the settings from [step 3](#3-set-the-certificates-settings), and that the Cloudflare token can edit the zone's DNS. |
 | An edge node answers 404 | Its Traefik has no healthy proxy on the same node. Check the node's `flock-s3-edge` task with `docker service ps`. |
 | An edge node serves a few hundred MiB/s at most, while its CPU is mostly idle | Its `docker_gwbridge` has a smaller MTU than the network. See [Use the network's MTU](#s3-edge-mtu). |
+| Large uploads or downloads through one edge node stall, while small requests and the other nodes work | The node lacks the segment-size clamp, so its client connections use jumbo frames across a 1500-byte hop. Install `s3-edge-mss-clamp` as in [step 2](#2-join-the-nodes). Connections opened before it keep stalling: close them with `ss -K` in the Traefik container's network namespace, or wait for the clients to reconnect. |
+| An edge node answers 503 to every request during a burst, then recovers | Its Traefik's health check of the proxy timed out, which leaves the node no healthy proxy. Check that the stack's `healthcheck.timeout` label for `flock-s3-edge` is `3s`, not `1s`. |
 | A `flock-s3-edge-traefik` task stays pending with `host-mode port already in use` | Something else holds port 443 on the node, such as the Traefik that Dokploy's **Setup Server** starts. Stop it. |
 | A `flock-s3-edge` task can't reach PostgreSQL | UDP 4789 or port 7946 is closed between the node and the manager. Check the firewalls and security groups from [step 1](#1-open-the-ports). |

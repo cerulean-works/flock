@@ -200,5 +200,8 @@ def test_swarm_s3_proxies_run_the_rust_image() -> None:
     traefik = services["flock-s3-edge-traefik"]["command"]
     assert "--accesslog=true" in traefik
     assert "--accesslog.filters.statuscodes=400-599" in traefik
+    # The edge Traefik waits 3 seconds for a busy proxy's /healthz before counting it down (D287).
+    labels = services["flock-s3-edge"]["labels"]
+    assert labels["traefik.http.services.flock-s3-edge.loadbalancer.healthcheck.timeout"] == "3s"
     # The API keeps its own image.
     assert services["api"]["image"] == "ghcr.io/cerulean-works/flock-api:main"
