@@ -451,6 +451,10 @@ def evaluate(
                 "HF_DATASETS_OFFLINE": "1",
                 "HF_HUB_OFFLINE": "1",
                 "TMPDIR": scratch,
+                # Qwen3.5's reference kernel pads each row to 64 tokens, so a batch of 5,461
+                # three-token requests peaks at 118 GiB. That fits a shard's H200 only if earlier
+                # tasks left the cache unfragmented; expandable segments change no score.
+                "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
                 # The call's CPUs, shared out by shard. Every pool is capped: left to size
                 # itself by the node's CPUs, eight shards' pools passed the account's thread
                 # limit and a tokenizer could not start its own.
