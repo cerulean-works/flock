@@ -32,17 +32,34 @@ Run the commands in these docs from the repository root. `uv run flock` uses the
 
 ## Use Flock from another project
 
-A project of your own can depend on Flock straight from Git. Pin a commit:
+Flock is published to PyPI as [`cerulean-flock`](https://pypi.org/project/cerulean-flock/), because the name `flock` belongs to another project. The modules you import and the command it installs are still `flock`. Add a release listed on the [Releases page](https://github.com/cerulean-works/flock/releases) to a project of your own:
+
+```bash
+uv add "cerulean-flock==<version>"
+```
+
+To use the `flock` command without a project, install it as a tool, and upgrade it later:
+
+```bash
+uv tool install cerulean-flock
+uv tool upgrade cerulean-flock
+```
+
+Either way you get the `flock` command and the `flock.eval`, `flock.hub` and `flock.training` modules, with everything they need. For changes not released yet, depend on a commit from Git instead:
 
 ```toml
 [project]
-dependencies = ["flock"]
+dependencies = ["cerulean-flock"]
 
 [tool.uv.sources]
-flock = { git = "https://github.com/cerulean-works/flock.git", rev = "<commit>" }
+cerulean-flock = { git = "https://github.com/cerulean-works/flock.git", rev = "<commit>" }
 ```
 
-`uv sync` then installs the `flock` command and the `flock.eval`, `flock.hub` and `flock.training` modules, with everything they need. The app is not part of the package: [run it from the repository](app/run-locally).
+The app is not part of the package: [run it from the repository](app/run-locally).
+
+## Releases
+
+A maintainer publishes a release with the `Release` workflow (`.github/workflows/release.yml`): run it by hand with a bump (`patch`, `minor`, `major`) or an exact version, or push a `v<version>` tag on a commit of `main`. The same version goes to PyPI, to a GitHub Release, and to `version` in `pyproject.toml` on `main`. The setup it needs is described at the top of the workflow file.
 
 ## Choose your next task
 
