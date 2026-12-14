@@ -4,6 +4,12 @@
 - **Package Manager**: pnpm
 - **Add-ons**: prettier, eslint, vitest, tailwindcss, ai-tools
 
+## Design
+
+Any interface change here follows the `design` skill (`.claude/skills/design` at the repo root), which
+loads the Cerulean design foundation (`docs/design.md` in `cerulean-works/ui`) from `main`. Linear is
+the benchmark; a missing component goes to `cerulean-works/ui` as a pull request.
+
 ---
 
 You are able to use the Svelte MCP server, where you have access to comprehensive Svelte 5 and SvelteKit documentation. Here's how to use the available tools effectively:
