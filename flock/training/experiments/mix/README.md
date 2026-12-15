@@ -130,9 +130,10 @@ Each loader worker reads a whole block of `block_rows` rows from the hub before 
 
 Equal rows give ranks unequal tokens, and a synchronous update waits for its busiest rank. With `balance_ranks=True` (off by default, packed batches only) the ranks trade whole tokenized documents just before each update: they gather every document's length, split the documents longest first by model FLOPs, and send each to the rank that trains on it.
 
-- **What stays.** An update holds exactly the documents it held before, so its targets, its mean loss and gradient (up to rounding) and the checkpoint's cursor are unchanged, and a run may switch the option at a resume. Nothing is computed ahead or stored.
+- **What stays.** An update holds exactly the documents it held before, so its targets, its mean loss and gradient (up to rounding) and the checkpoint's cursor are unchanged, and a run may switch the option at a resume. The split is made one update ahead, on a thread, and nothing is stored.
 - **How the loss is weighted.** As before: the Trainer scales each rank's mean loss by its share of the update's valid targets, so the gradient is the mean over all targets whichever rank holds them.
 - **What changes in the logs.** `train/loss_window_max` is the largest mean loss of one rank's batch, and the batches are now composed otherwise.
+- **Several nodes.** The exchange is between hosts over Gloo (TCP), which picks its network interface by the hostname. Where that is not the one the nodes reach each other on, set `GLOO_SOCKET_IFNAME`. Only one node has been tried.
 
 ## What it relies on in the core
 

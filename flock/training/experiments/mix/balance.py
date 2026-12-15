@@ -1,5 +1,6 @@
 import heapq
 from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from typing import cast
 
 import torch
@@ -14,7 +15,7 @@ class BalancedBatches:
 
     A synchronous update waits for its busiest rank, and equal rows give ranks unequal tokens. Each update keeps exactly the documents its ranks read, so its targets, its mean loss and the batch cursor are those of the plain loader: only the rank that computes a document changes. The Trainer already weights each rank by its valid targets.
 
-    Documents go, longest first, to the rank with the least work so far (longest processing time first, Graham 1969). Every rank derives the same split from the gathered lengths, then sends each document to the rank that trains on it. Both exchanges run between hosts over Gloo: the split is needed on the host, and reading it from the GPU would stall the step.
+    Documents go, longest first, to the rank with the least work so far (longest processing time first, Graham 1969). Every rank derives the same split from the gathered lengths, then sends each document to the rank that trains on it. Both exchanges run between hosts over Gloo, one update ahead on a thread: the split is needed on the host, and reading it from the GPU would stall the step.
 
     Args:
         batches (`Iterable[Batch]`): This rank's packed batches. Every rank must yield as many.
@@ -39,8 +40,18 @@ class BalancedBatches:
         self.group = cast(dist.ProcessGroup, dist.new_group(backend="gloo"))
 
     def __iter__(self) -> Iterator[Batch]:
-        for batch in self.batches:
-            yield self.balance(batch)
+        # Reading and balancing the next batch takes a few milliseconds of every rank's host, so a
+        # thread does it while the GPU computes the current one. One thread keeps the exchanges in
+        # the same order on every rank.
+        pool = ThreadPoolExecutor(max_workers=1)
+        balanced = map(self.balance, self.batches)
+        try:
+            pending = pool.submit(next, balanced, None)
+            while (batch := pending.result()) is not None:
+                pending = pool.submit(next, balanced, None)
+                yield batch
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
 
     def balance(self, batch: Batch) -> Batch:
         """Return this rank's share of the documents that all ranks read for one update."""
