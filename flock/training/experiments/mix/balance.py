@@ -46,9 +46,9 @@ class BalancedBatches:
         pool = ThreadPoolExecutor(max_workers=1)
         balanced = map(self.balance, self.batches)
         try:
-            pending = pool.submit(next, balanced, None)
+            pending = pool.submit(lambda: next(balanced, None))
             while (batch := pending.result()) is not None:
-                pending = pool.submit(next, balanced, None)
+                pending = pool.submit(lambda: next(balanced, None))
                 yield batch
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
