@@ -59,15 +59,22 @@ The app is not part of the package: [run it from the repository](app/run-locally
 
 ## Releases
 
-A maintainer publishes a release with the `Release` workflow (`.github/workflows/release.yml`). It never pushes to `main`: every version change is a pull request.
+A maintainer publishes a release with the `Release` workflow (`.github/workflows/release.yml`). It runs only by hand (*Actions* > *Release* > *Run workflow*, on `main`): no push, merge or tag starts it, and it never pushes to `main`. It has two actions.
 
-1. **Prepare.** Run the workflow by hand on `main` with a bump (`patch`, `minor`, `major`) or an exact version. It opens a pull request from `release/v<version>` that sets `version` in `pyproject.toml` and `uv.lock`. `GITHUB_TOKEN` opens it, so no checks run on it: an admin reviews it and merges it with the ruleset bypass.
-2. **Publish.** The merge's own run waits for every other check on the merge commit on `main` to pass. Then it publishes the wheel and sdist to PyPI and as a GitHub Release, which creates the tag `v<version>`, and rebuilds the docs for that tag.
-3. **Or tag by hand.** A maintainer can push `v<version>` on a commit of `main` that already names that version; the tag's run checks and publishes it the same way. A tag that is not on `main` or names another version is refused.
+1. **`prepare`** takes a bump (`patch`, `minor` or `major`) or an exact version. It sets `version` in `pyproject.toml` and `uv.lock` with `uv version`, pushes the result as the branch `release/v<version>`, opens its pull request into `main`, and stops. `GITHUB_TOKEN` opens the pull request, so no checks run on it: it only changes the version, and `main`'s checks run on the merge commit, which `publish` requires. It needs the usual review, and a maintainer merges it. Merging it publishes nothing.
+2. **`publish`** takes the version and the full SHA of the commit to publish. It refuses unless the run is on `main`, the SHA is main's head, `pyproject.toml` at the SHA names the version, the tag `v<version>` does not exist yet or already names the SHA, and every required workflow has a `push` run on the SHA on `main` that succeeded. The required workflows are `REQUIRED_WORKFLOWS` in `scripts/release/release_checks.py`: `Flock docs` and `Publish images`, the workflows that run on every push to `main`. A missing, unfinished, skipped or neutral run blocks publishing. Then it builds the wheel and sdist from the SHA and checks them. The `pypi` environment's job checks main's head and the required workflows again, tags the SHA `v<version>` (never moving a tag) and uploads the files PyPI doesn't have yet. Last come the GitHub Release, with the files' sha256 digests, and the docs for the tag.
 
-Setup, once: a PyPI trusted publisher for `cerulean-flock` (workflow `release.yml`, environment `pypi`), *Allow GitHub Actions to create and approve pull requests* under *Settings* > *Actions* > *General*, and *Repository admin* as a bypass actor (for pull requests only) in the rulesets of `main`.
+A re-run of `publish` for the same SHA and version finishes what is missing: it skips files PyPI already has with the same sha256, and fails if PyPI has a file with another sha256 or the tag names another commit.
 
-`main` names `0.1.0` and has no release yet: push the tag `v0.1.0` on a commit of `main` to publish it as the first release.
+`main` names `0.1.0` and has no release yet: run `publish` with the version `0.1.0` and main's head SHA to publish it as the first release, without `prepare`.
+
+**Set up by the maintainer, before the first run.** The workflow does not create, change or check these settings:
+
+1. A GitHub environment named `pypi`, with the protection the maintainer decides: required reviewers who approve each publish, and deployments only from `main`.
+2. On PyPI, a trusted publisher for `cerulean-flock` bound to this repository, the workflow file `release.yml` and the environment `pypi` (a *pending publisher* until the first upload).
+3. Under *Settings* > *Actions* > *General*, *Allow GitHub Actions to create and approve pull requests*, so that `prepare` can open the release pull request. No job of the workflow approves or merges a pull request.
+
+The workflow needs no ruleset bypass.
 
 ### Moving from a Git install
 
