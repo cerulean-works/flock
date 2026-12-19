@@ -170,6 +170,9 @@ services:
       - log_lock_waits=on
       - -c
       - log_temp_files=64MB
+      # Time spent waiting on disk shows in pg_stat_statements and EXPLAIN (ANALYZE, BUFFERS).
+      - -c
+      - track_io_timing=on
     shm_size: 1g
     volumes:
       - postgres-data:/var/lib/postgresql
