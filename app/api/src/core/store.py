@@ -1849,9 +1849,13 @@ class Store:
         ):
             return None
         # The files go up first, under a pk reserved for the run, with no transaction open
-        # (D298). If the run isn't inserted, they belong to no run: removed below, or by the
-        # sweep for runs that don't exist (``_sweep_files``) after a crash.
-        reserved = await self.db.fetchval("SELECT nextval(pg_get_serial_sequence('runs', 'pk'))")
+        # (D298). The reservation keeps the sweep for runs that don't exist (``_sweep_files``)
+        # off them meanwhile. If the run isn't inserted they belong to no run: removed below,
+        # or by the sweep once the reservation expires, after a crash.
+        reserved = await self.db.fetchval(
+            "INSERT INTO run_pk_reservations (pk) "
+            "VALUES (nextval(pg_get_serial_sequence('runs', 'pk'))) RETURNING pk"
+        )
         try:
             for name, content in data.files.items():
                 await self.files.put(reserved, name, content)
@@ -1860,16 +1864,21 @@ class Store:
             )
         except BaseException:
             # Unless the run was inserted after all (cancelled as it committed, say).
-            if data.files:
-                with contextlib.suppress(Exception):
-                    if not await self.db.fetchval("SELECT true FROM runs WHERE pk = $1", reserved):
+            with contextlib.suppress(Exception):
+                if not await self.db.fetchval("SELECT true FROM runs WHERE pk = $1", reserved):
+                    if data.files:
                         await self._remove_files([reserved])
+                    await self._unreserve(reserved)
             raise
         if pk is None:
             if data.files:
                 await self._remove_files([reserved])
+            await self._unreserve(reserved)
             return None
         return await self.project_run(project, data.name)
+
+    async def _unreserve(self, pk: int) -> None:
+        await self.db.execute("DELETE FROM run_pk_reservations WHERE pk = $1", pk)
 
     async def _insert_imported(
         self,
@@ -1931,6 +1940,7 @@ class Store:
             )
             if pk is None:
                 return None
+            await conn.execute("DELETE FROM run_pk_reservations WHERE pk = $1", pk)
             for table, lines in (("history", history), ("events", events), ("logs", logs)):
                 if lines:
                     await conn.copy_records_to_table(
@@ -2402,13 +2412,27 @@ class Store:
     # commit and its file removal): listing every run's directory isn't free.
     FILE_SWEEP_INTERVAL: ClassVar[float] = 3600.0
 
+    # How long a pk reserved for an import (D298) keeps the sweep off its files: far longer
+    # than any import's upload. Past it, the import died, and its files go.
+    RESERVATION_TTL: ClassVar[float] = 86400.0
+
     async def _sweep_files(self) -> int:
-        """Remove the files of runs that don't exist; returns of how many."""
+        """Remove the files of runs that don't exist and aren't being imported; returns of how
+        many."""
+        await self.db.execute(
+            "DELETE FROM run_pk_reservations WHERE reserved_at < now() - make_interval(secs => $1)",
+            self.RESERVATION_TTL,
+        )
         dirs = await self.files.runs()
         if not dirs:
             return 0
         existing = {
-            pk for (pk,) in await self.db.fetch("SELECT pk FROM runs WHERE pk = ANY($1)", dirs)
+            pk
+            for (pk,) in await self.db.fetch(
+                "SELECT pk FROM runs WHERE pk = ANY($1) "
+                "UNION ALL SELECT pk FROM run_pk_reservations WHERE pk = ANY($1)",
+                dirs,
+            )
         }
         orphans = [pk for pk in dirs if pk not in existing]
         await self._remove_files(orphans)

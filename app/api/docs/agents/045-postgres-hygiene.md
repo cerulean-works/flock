@@ -46,7 +46,7 @@ The migration runner, the backfill, the instance heartbeat and the bus hold no t
 3. **Record.** In one transaction, it deletes its own lease row, sets `purged_at` if it is still empty and, if so, writes the `purged` event. A replica that lost its lease records nothing, and the replica that took over records the purge.
 4. **Fail.** Any failure, not only `UpstreamError` and `httpx.HTTPError`, releases the lease and leaves the bucket for the next round, as before.
 
-A replica that dies mid-purge leaves its lease to run out, and any replica takes the bucket over 5 minutes later. Purging is idempotent: a bucket already gone counts as done.
+A replica stopped mid-purge (a shutdown) deletes its lease as the purge is cancelled, so another replica takes the bucket at its next round. A replica that dies leaves its lease to run out, and any replica takes the bucket over 5 minutes later. Purging is idempotent: a bucket already gone counts as done.
 
 The leases have a table of their own rather than columns on `s3_buckets`. `ADD COLUMN` takes `ACCESS EXCLUSIVE`, so 0038 would wait behind a purge the release before is running, for as long as a large bucket takes, and then fail the deploy after the runner's 10 attempts. Creating a table with a foreign key takes `SHARE ROW EXCLUSIVE` on `s3_buckets`, which a `FOR UPDATE` row lock doesn't block. A test applies 0038 while a transaction holds `ROW SHARE` on `s3_buckets`.
 
@@ -56,7 +56,7 @@ The leases have a table of their own rather than columns on `s3_buckets`. `ADD C
 1. A session-level `pg_advisory_lock` on the same key replaces the transaction's. Two creates of one name still wait for each other, and so do a create of this release and one of the release before, since both kinds of advisory lock share one key space.
 2. With no transaction open, it checks the name, asks the S3 server and creates the bucket. A refusal becomes `502 Bad Gateway`, an unreachable server too, and a bucket made outside Flock `409`.
 3. A short transaction inserts the row and its event.
-4. If that transaction fails, the new bucket is removed again (best effort). Otherwise the name would read as taken outside Flock. No key reaches a bucket without a row, so it is still empty.
+4. If that transaction fails, the new bucket is removed again (best effort). Otherwise the name would read as taken outside Flock. No key reaches a bucket without a row, so it is still empty. The bucket is removed only once a fresh query finds no row for it. A commit can go through even though the client saw it fail, when the connection drops during it. Removing the bucket then would leave the row pointing at nothing, and for a managed bucket that breaks the org's Datasets or Models tab. If the query itself fails, the bucket stays.
 5. A `finally` releases the lock. If the connection broke, the lock went with it, and the pool's reset releases any left.
 
 A crash between creating the bucket and inserting its row leaves an empty bucket upstream that Flock refuses to adopt. That failure mode was there before: the old transaction rolled back the row and left the bucket.
@@ -72,11 +72,13 @@ If the run was deleted meanwhile, the answer is still `404`. A run already purge
 
 `import_run` used to write the run's files inside the transaction that inserted the run, under the pk that insert returned. Now it does four steps:
 1. It returns `None` straight away if the project already has a run of that name, so an import that resumes writes nothing.
-2. It takes a pk from the run sequence (`nextval`).
+2. It takes a pk from the run sequence (`nextval`) and records it in `run_pk_reservations` (migration 0040), in one statement.
 3. It writes the files under that pk with no transaction open.
-4. It inserts the run with that pk (`OVERRIDING SYSTEM VALUE`).
+4. It inserts the run with that pk (`OVERRIDING SYSTEM VALUE`), and deletes the reservation in the same transaction.
 
-If the insert finds the name taken, or the transaction fails, the reserved pk's files are removed. On a failure, it checks first that no run with that pk exists, in case the run committed just before a cancellation. A crash leaves them to `_sweep_files`.
+If the insert finds the name taken, or the transaction fails, the reserved pk's files and its reservation are removed. On a failure, it checks first that no run with that pk exists, in case the run committed just before a cancellation.
+
+`_sweep_files` removes the files of pks with no run. It leaves a reserved pk's files alone, so it can run while an import writes them. Before, a sweep at that moment would have removed them. A reservation older than a day (`RESERVATION_TTL`) means the import died: the sweep deletes the reservation and then the files. Writing the files under the pk an uncommitted insert returned, as before, would have been just as exposed to the sweep.
 
 Two writes of one file name to one run can now land in either order, and the row records the size of the later transaction rather than the later write. The wandb SDK uploads each file from one process, so it doesn't race itself.
 
@@ -106,10 +108,28 @@ At the default of `-1`, `wal_buffers` is 1/32 of `shared_buffers`, capped at one
 
 Deploying changes the PostgreSQL command, so PostgreSQL restarts and the dashboard and the wandb protocol pause for a few seconds. Training clients retry.
 
-The release before still purges buckets with a row lock and knows nothing of leases. Until it's gone, a bucket it is purging can be leased and purged by this release at the same time. Both purges finish, since purging is idempotent. This release records a purge only if `purged_at` is still empty, but the release before records its own unconditionally, so a bucket it finishes second gets two `purged` events. Rolling back is a redeploy. `s3_bucket_purges` stays, unused.
+**The release before gets the 5-minute limit too.** PostgreSQL restarts with the new setting while replicas of the release before may still serve, and those have none of the changes above. Each of its transactions that waits on the S3 server for more than 5 minutes is ended and rolled back. That covers:
+- a dataset or model move, restore or removal from the trash
+- a model upload's commit checks
+- a bucket purge, a run file write or a bucket creation
+
+Each recovers as it does after a crash of the replica:
+- The dataset trash sweep settles a move left unfinished, and a model version's move to the trash runs again.
+- The bucket purge runs again on the next round.
+- The client sees an error for a request and can try again.
+
+The window lasts until the last replica of the release before is gone.
+
+**The release before still purges buckets with a row lock and knows nothing of leases.** This release claims a bucket in a short transaction that commits at once. So a replica of the release before can find the bucket's row unlocked and purge it while this release does. The other way round can't happen: this release skips a row the release before holds locked. Both purges finish, since purging is idempotent.
+
+The bucket still gets one `purged` event:
+- If the release before records first, it set `purged_at` while holding the row's lock. This release's update waits for that lock, then finds `purged_at` set and writes no event.
+- If this release records first, the release before can't pick the bucket any more, since it selects only rows with no `purged_at`.
+
+Rolling back is a redeploy. `s3_bucket_purges` and `run_pk_reservations` stay, unused.
 
 ## 5. Known gaps
 
 - **Dataset and model moves still hold a transaction while the S3 server works** (D299). They hold back vacuum's horizon for as long as a large move takes, as before. Leases for them are the follow-up.
-- **The run-file sweep can race an import.** `_sweep_files` removes files of pks with no run, and an import's files sit under a reserved pk until its transaction commits. The window is the import's upload, as long as before, when the files were written inside the uncommitted transaction. The sweep runs hourly on each replica.
+- **Two writes of one file name to one run can leave the wrong size in `run_files`.** The file listing shows it. The file itself is whichever write landed last (D298).
 - **A file whose row failed to commit stays readable.** `read_file` reads storage, not `run_files`, as before.

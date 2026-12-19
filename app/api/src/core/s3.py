@@ -477,9 +477,14 @@ class S3:
         except BaseException:
             # No row: remove the empty bucket again, or the name would look taken outside
             # Flock. Nothing can write to it meanwhile, since no key reaches a bucket without
-            # a row.
+            # a row. Unless the row committed after all (the connection dropped during the
+            # commit, say), or that can't be told: then the bucket stays.
             with contextlib.suppress(Exception):
-                await upstream.purge_bucket(upstream_name)
+                if not await self.store.db.fetchval(
+                    "SELECT true FROM s3_buckets WHERE upstream_name = $1 AND purged_at IS NULL",
+                    upstream_name,
+                ):
+                    await upstream.purge_bucket(upstream_name)
             raise
         return bucket
 
@@ -638,16 +643,15 @@ class S3:
                 log.warning("%s", e)
                 skipped.append(pk)
                 continue
+            except asyncio.CancelledError:
+                # Stopped (a shutdown): free the bucket now rather than when the lease runs out.
+                await self._release_lease(pk, claim)
+                raise
             except Exception as e:  # noqa: BLE001 - raised after the other buckets are tried
                 log.warning("could not purge bucket %s: %s", upstream_name, e)
                 failure = failure or e
                 skipped.append(pk)
-                with contextlib.suppress(Exception):
-                    await self.store.db.execute(
-                        "DELETE FROM s3_bucket_purges WHERE bucket_pk = $1 AND claim = $2",
-                        pk,
-                        claim,
-                    )
+                await self._release_lease(pk, claim)
                 continue
             async with self.store.db.pool.acquire() as conn, conn.transaction():
                 # Recorded only by the lease's holder: one that lost it leaves the record to
@@ -673,6 +677,16 @@ class S3:
         if failure is not None:
             raise failure
         return purged
+
+    async def _release_lease(self, pk: int, claim: uuid.UUID) -> None:
+        """Give up the lease ``claim`` on bucket ``pk``, if it's still held (best effort)."""
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(
+                self.store.db.execute(
+                    "DELETE FROM s3_bucket_purges WHERE bucket_pk = $1 AND claim = $2", pk, claim
+                ),
+                5,
+            )
 
     async def _purge_leased(
         self, upstream: Upstream, pk: int, upstream_name: str, claim: uuid.UUID

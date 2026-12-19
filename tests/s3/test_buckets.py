@@ -497,3 +497,58 @@ def test_creating_a_bucket_the_s3_server_can_t_be_reached_for(
     # The name's lock went with the request: the next try goes through.
     s3.upstream.create_bucket = create  # ty: ignore[invalid-assignment]
     assert env.api("alice").post(BUCKETS.format(org="flock"), {"name": name}).status == 201
+
+
+def test_a_bucket_whose_row_failed_is_removed_unless_the_row_committed(
+    make_flock: Flocks, s3_server: S3Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = make_env(make_flock, s3_server)
+    s3 = env.flock.store.s3
+    org = env.flock.call(env.flock.store.org("flock"))
+
+    async def broken(*args: Any) -> None:
+        raise RuntimeError("the connection dropped")
+
+    monkeypatch.setattr(s3, "_event", broken)
+    gone = env.name()
+    with pytest.raises(RuntimeError):
+        env.flock.call(s3._create(org, gone, None, {}))
+    assert env.upstream_name(gone) not in s3_server.buckets(env.flock.bucket_prefix)
+
+    # A commit that went through though the client saw it fail: the row's bucket stays.
+    db = env.flock.store.db
+    fetchval = db.fetchval
+
+    async def committed(query: str, *args: Any) -> Any:
+        if query.startswith("SELECT true FROM s3_buckets WHERE upstream_name"):
+            return True
+        return await fetchval(query, *args)
+
+    monkeypatch.setattr(db, "fetchval", committed)
+    kept = env.name()
+    with pytest.raises(RuntimeError):
+        env.flock.call(s3._create(org, kept, None, {}))
+    assert env.upstream_name(kept) in s3_server.buckets(env.flock.bucket_prefix)
+
+
+def test_a_purge_stopped_by_a_shutdown_frees_its_bucket(
+    make_flock: Flocks, s3_server: S3Server
+) -> None:
+    env = make_env(make_flock, s3_server)
+    name = env.bucket()
+    s3 = env.flock.store.s3
+    assert s3.upstream is not None
+    started = threading.Event()
+
+    async def stuck(bucket: str) -> int:
+        started.set()
+        await asyncio.sleep(3600)
+        return 0
+
+    s3.upstream.purge_bucket = stuck  # ty: ignore[invalid-assignment]
+    assert env.api("carol").delete(f"{BUCKETS.format(org='flock')}/{name}").status == 204
+    assert started.wait(10)
+    assert len(env.sql("SELECT * FROM s3_bucket_purges")) == 1
+    env.flock.call(s3.close())
+    assert env.sql("SELECT * FROM s3_bucket_purges") == []
+    assert not purged(env, env.upstream_name(name))

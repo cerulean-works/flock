@@ -159,6 +159,43 @@ def test_an_imported_run_that_lost_its_name_leaves_no_files(make_flock: Flocks) 
     assert run.pk != reserved
 
 
+def test_the_file_sweep_leaves_an_import_s_files_alone(make_flock: Flocks) -> None:
+    """The sweep for files of runs that don't exist runs while an import writes its files,
+    under a pk with no run yet (D298)."""
+    server = make_flock()
+    store = server.store
+    project = server.call(store.ensure_project("flock", "p"))
+    swept: list[int] = []
+
+    async def sweep(run_pk: int, name: str) -> None:
+        swept.append(await store._sweep_files())
+
+    stall_puts(store, sweep)
+    files = {"a.txt": b"a", "b.txt": b"b"}
+    run = server.call(store.import_run(project, imported("r", files=files)))
+    assert run is not None
+    assert swept == [0, 0]
+    for name, content in files.items():
+        assert server.call(store.read_file(run, name)) == content
+    assert server.call(store.db.fetch("SELECT * FROM run_pk_reservations")) == []
+
+
+def test_the_file_sweep_removes_files_of_an_import_that_died(make_flock: Flocks) -> None:
+    server = make_flock()
+    store = server.store
+    pk = server.call(
+        store.db.fetchval(
+            "INSERT INTO run_pk_reservations (pk, reserved_at) VALUES "
+            "(nextval(pg_get_serial_sequence('runs', 'pk')), now() - interval '2 days') "
+            "RETURNING pk"
+        )
+    )
+    server.call(store.files.put(pk, "a.txt", b"a"))
+    assert server.call(store._sweep_files()) == 1
+    assert pk not in server.call(store.files.runs())
+    assert server.call(store.db.fetch("SELECT * FROM run_pk_reservations")) == []
+
+
 def test_lifting_the_idle_timeout_keeps_a_transaction_alive(make_flock: Flocks) -> None:
     """What dataset and model moves rely on (D299)."""
     server = short_idle_flock(make_flock)
