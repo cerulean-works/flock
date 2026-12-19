@@ -36,17 +36,6 @@ class Settings:
         default=True,
         doc="apply pending migrations on startup; when off, refuse to start on an old schema",
     )
-    timescale: bool = field(
-        default=False, doc="start the verified TimescaleDB curve migration (enabled in Compose)"
-    )
-    timescale_merge_refresh: bool = field(
-        default=False, doc="use MERGE on the curve refresh worker to reduce WAL on late writes"
-    )
-    timescale_rollups: bool = field(
-        default=False,
-        doc="refresh the curve aggregates and convert closed curve chunks in the background; "
-        "when off, charts read raw points",
-    )
     api_public_url: str | None = field(
         default=None, doc="public API base URL for SDK file uploads; request URL when unset"
     )

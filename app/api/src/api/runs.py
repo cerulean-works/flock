@@ -386,9 +386,7 @@ async def query_history(
     else:
         selected = (await body.select(store, project, limit=body.limit))[0]
     x = body.x_axis
-    histories = await store.histories(
-        selected, [*body.keys, x], body.stream, x_range=x_range, axis=x
-    )
+    histories = await store.histories(selected, [*body.keys, x], body.stream)
 
     def response() -> Response:
         out = []
@@ -404,7 +402,7 @@ async def query_history(
             )
         return JSONResponse({"stream": body.stream, "x": x, "keys": body.keys, "runs": out})
 
-    return await asyncio.to_thread(response) if store.point_storage else response()
+    return response()
 
 
 def _curve_values(
@@ -585,15 +583,13 @@ async def get_run_history(
     x_range = zoom_range(x_min, x_max)
     x = x or ("_step" if stream == "history" else "_runtime")  # system samples have no _step
     names = [key.strip() for key in (keys or "").split(",") if key.strip()]
-    (hist,) = await store.histories(
-        [run], [*names, x] if names else None, stream, x_range=x_range, axis=x
-    )
+    (hist,) = await store.histories([run], [*names, x] if names else None, stream)
 
     def response() -> Response:
         series = _curve_values(hist, names or hist.keys(), x, max_points, x_range)
         return JSONResponse({"id": run.name, "stream": stream, "x": x, "series": series})
 
-    return await asyncio.to_thread(response) if store.point_storage else response()
+    return response()
 
 
 @public.get("/projects/{entity}/{project}/runs/{run}/logs")

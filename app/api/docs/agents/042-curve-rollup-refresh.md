@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | D283 implemented, pending review; D284 proposed |
+| Status | D283 implemented; D284 superseded by [044](044-packed-curves-only.md) (D288 to D291): no rollups are built, and `FLOCK_TIMESCALE_ROLLUPS` is removed |
 | Date | 2026-12-09 |
 | Builds on | [037](037-curve-storage.md) (D262: historical blocks and the live suffix) |
 | Amends | D262's refresh: the curve worker only refreshes `metric_blocks` and `metric_overviews` with `FLOCK_TIMESCALE_ROLLUPS` |
