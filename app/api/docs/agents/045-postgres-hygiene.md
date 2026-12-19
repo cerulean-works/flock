@@ -126,6 +126,8 @@ The bucket still gets one `purged` event:
 - If the release before records first, it set `purged_at` while holding the row's lock. This release's update waits for that lock, then finds `purged_at` set and writes no event.
 - If this release records first, the release before can't pick the bucket any more, since it selects only rows with no `purged_at`.
 
+**The release before ignores reservations.** Until its replicas are gone, their hourly run-file sweep doesn't read `run_pk_reservations`, so it can still remove the files of an import that this release is writing. That is the same exposure as before (D298).
+
 Rolling back is a redeploy. `s3_bucket_purges` and `run_pk_reservations` stay, unused.
 
 ## 5. Known gaps

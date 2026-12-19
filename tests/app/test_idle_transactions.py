@@ -13,6 +13,7 @@ import pytest
 from app.api.src.core.errors import NotFound
 from app.api.src.core.store import ImportedRun
 from app.api.src.db.timeouts import lift_idle_timeout
+from tests.app.conftest import HELD_TRANSACTIONS
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -22,6 +23,9 @@ if TYPE_CHECKING:
 
 IDLE = 1.0  # the databases' idle_in_transaction_session_timeout, in seconds
 STALL = 2.5  # how long storage stalls: longer than IDLE
+# Into a stall, no session has been idle in a transaction for HELD seconds: checked before
+# IDLE, when PostgreSQL would have ended such a session.
+CHECK, HELD = 0.6, 0.3
 
 
 def short_idle_flock(make_flock: Flocks) -> FlockServer:
@@ -30,12 +34,9 @@ def short_idle_flock(make_flock: Flocks) -> FlockServer:
     )
 
 
-async def idle_in_transaction(store: Store) -> int:
-    """Sessions of the flock's database idle in a transaction (this one is never)."""
-    return await store.db.fetchval(
-        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-        "AND state LIKE 'idle in transaction%'"
-    )
+async def held_transactions(store: Store) -> int:
+    """Sessions of the flock's database holding a transaction open across a wait."""
+    return await store.db.fetchval(HELD_TRANSACTIONS, HELD)
 
 
 def stall_puts(
@@ -48,8 +49,9 @@ def stall_puts(
 
     async def stalled(run_pk: int, name: str, data: bytes) -> None:
         written.append(run_pk)
-        await asyncio.sleep(STALL)
-        assert await idle_in_transaction(store) == 0
+        await asyncio.sleep(CHECK)
+        assert await held_transactions(store) == 0
+        await asyncio.sleep(STALL - CHECK)
         if during is not None:
             await during(run_pk, name)
         await put(run_pk, name, data)

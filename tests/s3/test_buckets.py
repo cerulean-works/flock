@@ -11,7 +11,7 @@ import httpx
 import pytest
 from botocore.exceptions import ClientError
 
-from tests.app.conftest import Flocks, S3Flock
+from tests.app.conftest import HELD_TRANSACTIONS, Flocks, S3Flock
 from tests.app.utils import cli_login
 from tests.conftest import S3Server
 from tests.s3.conftest import S3Env, code, make_env
@@ -342,11 +342,9 @@ def short_idle_env(make_flock: Flocks, s3_server: S3Server) -> S3Env:
     return make_env(make_flock, s3_server, database_url=url)
 
 
-def idle_in_transaction(env: S3Env) -> int:
-    return env.sql(
-        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-        "AND state LIKE 'idle in transaction%' AND pid <> pg_backend_pid()"
-    )[0][0]
+def held_transactions(env: S3Env) -> int:
+    """Sessions holding a transaction open across a wait, checked before the 1s limit."""
+    return env.sql(HELD_TRANSACTIONS, 0.3)[0][0]
 
 
 def test_a_purge_holds_no_transaction_while_the_bucket_empties(
@@ -373,8 +371,9 @@ def test_a_purge_holds_no_transaction_while_the_bucket_empties(
     wait_for(lambda: calls)
     leases = env.sql("SELECT until > now() AS live FROM s3_bucket_purges")
     assert [r["live"] for r in leases] == [True]
-    time.sleep(2.5)  # past the idle timeout
-    assert idle_in_transaction(env) == 0
+    time.sleep(0.6)
+    assert held_transactions(env) == 0
+    time.sleep(1.9)  # past the idle timeout
     release.set()
     wait_for(lambda: purged(env, upstream))
     assert calls == [upstream]  # once, and not cut short
@@ -460,13 +459,9 @@ def test_creating_a_bucket_holds_no_transaction_while_the_s3_server_answers(
     seen: list[int] = []
 
     async def slow(bucket: str) -> bool:
-        await asyncio.sleep(2.5)  # past the idle timeout
-        seen.append(
-            await env.flock.store.db.fetchval(
-                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-                "AND state LIKE 'idle in transaction%'"
-            )
-        )
+        await asyncio.sleep(0.6)
+        seen.append(await env.flock.store.db.fetchval(HELD_TRANSACTIONS, 0.3))
+        await asyncio.sleep(1.9)  # past the idle timeout
         return await exists(bucket)
 
     s3.upstream.bucket_exists = slow  # ty: ignore[invalid-assignment]

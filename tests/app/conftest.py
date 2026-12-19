@@ -372,6 +372,16 @@ class EventStream:
         self.conn.close()
 
 
+# Sessions of the current database (but this one) idle in a transaction for more than $1
+# seconds: a transaction held open across a wait. A shorter one is a transaction between two
+# of its statements, which background work shows now and then (045, D299).
+HELD_TRANSACTIONS = (
+    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+    "AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%' "
+    "AND state_change < clock_timestamp() - make_interval(secs => $1)"
+)
+
+
 class Postgres:
     """A PostgreSQL server for tests, handing out fresh databases."""
 
