@@ -29,6 +29,7 @@ import orjson
 
 from app.api.src.core.errors import BadGateway, Conflict, Invalid, NotFound
 from app.api.src.core.forks import PIN
+from app.api.src.db.timeouts import lift_idle_timeout
 from app.api.src.s3_proxy.upstream import DELETE_BATCH, ListedObject, Upstream, UpstreamError
 
 if TYPE_CHECKING:
@@ -1208,6 +1209,7 @@ class Datasets:
         """Hold the advisory locks of ``paths`` (D93, D95): renames, deletes and restores of
         the same path wait for each other. Yields the connection, in its transaction."""
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             for path in sorted(set(paths)):
                 await conn.execute(
                     "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))",
@@ -1748,6 +1750,7 @@ class Datasets:
         name = bucket.upstream_name
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             record = await self._claim(conn, org, pk)
             path = record[1]
             # Back into its own scope (D168), at its path or at ``to`` in the same scope.
@@ -1781,6 +1784,7 @@ class Datasets:
         """Remove a deleted dataset from the trash for good."""
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             await self._claim(conn, org, pk)
             await self._remove_prefix(trash, self._trash_prefix(org.pk, pk))
             await conn.execute("DELETE FROM dataset_trash WHERE pk = $1", pk)
@@ -1868,6 +1872,7 @@ class Datasets:
         done = {"expired": 0, "settled": 0, "orphans": 0}
         while True:
             async with self.store.db.pool.acquire() as conn, conn.transaction():
+                await lift_idle_timeout(conn)
                 record = await conn.fetchrow(
                     "SELECT pk, org_pk, path, extract(epoch FROM deleted_at)::float8, "
                     "moved_at IS NOT NULL, kind, objects FROM dataset_trash "

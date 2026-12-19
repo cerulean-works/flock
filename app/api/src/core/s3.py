@@ -12,6 +12,7 @@ import logging
 import math
 import re
 import time
+import uuid
 from collections.abc import Awaitable
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
@@ -93,6 +94,10 @@ class TooMany(Exception):
         self.command = command
 
 
+class LeaseLost(Exception):
+    """Another replica took over a purge whose lease ran out (D296)."""
+
+
 class S3:
     """Buckets, keys and lifetimes. Without the ``FLOCK_S3_*`` settings, S3 is off: the routes
     answer 404, and nothing here touches an S3 server."""
@@ -106,6 +111,10 @@ class S3:
     # every replica looks for work this often anyway, in case it missed a notification.
     PURGE_RETRY: ClassVar[float] = 60.0
     PURGE_CHANNEL: ClassVar[str] = "flock_s3_purge"
+    # A purge holds its bucket's lease this long (D296), and renews it this often while the S3
+    # server empties the bucket. A replica that dies frees its buckets when the lease runs out.
+    PURGE_LEASE: ClassVar[float] = 300.0
+    PURGE_RENEW: ClassVar[float] = 60.0
     # The file browser (D65, D69).
     OBJECT_PAGE: ClassVar[int] = 200
     FOLDER_DELETE_LIMIT: ClassVar[int] = 10_000
@@ -400,52 +409,78 @@ class S3:
         upstream = self.require()
         self.check_name(name, reserved=True)
         upstream_name = self.upstream_name(org, name)
-        async with self.store.db.pool.acquire() as conn, conn.transaction():
-            # Held until the transaction ends: two creates of one name wait for each other.
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended('s3:' || $1::text, 0))",
-                upstream_name,
-            )
-            taken = await conn.fetchval(
-                "SELECT deleted_at IS NOT NULL FROM s3_buckets "
-                "WHERE upstream_name = $1 AND purged_at IS NULL",
-                upstream_name,
-            )
-            if taken is not None:
-                raise Conflict(
-                    f"bucket {name} is still being deleted: try again in a moment"
-                    if taken
-                    else f"bucket {name} already exists"
-                )
-            record = await conn.fetchrow(
-                "INSERT INTO s3_buckets (org_pk, name, upstream_name, created_at, created_by, "
-                f"managed) VALUES ($1, $2, $3, now(), $4, $5) RETURNING {self.BUCKET_COLUMNS}",
-                org.pk,
-                name,
-                upstream_name,
-                user,
-                managed,
-            )
-            assert record is not None
-            bucket = Bucket(*record)
-            await self._event(conn, bucket.pk, "created", user, detail)
-            # Raising here rolls the row and its event back.
+        lock = "hashtextextended('s3:' || $1::text, 0)"
+        async with self.store.db.pool.acquire() as conn:
+            # A session lock, not a transaction's (D297): two creates of one name wait for each
+            # other, and no transaction stays open while the S3 server answers.
+            await conn.execute(f"SELECT pg_advisory_lock({lock})", upstream_name)
             try:
-                # Some servers answer creating a bucket that exists with a 200: look first, so
-                # a bucket made outside Flock is never adopted.
-                exists = await upstream.bucket_exists(upstream_name)
-                if not exists:
-                    await upstream.create_bucket(upstream_name)
-            except UpstreamError as e:
-                if e.code in ("BucketAlreadyExists", "BucketAlreadyOwnedByYou"):
-                    raise Conflict(
-                        f"a bucket {upstream_name} exists on the S3 server, outside Flock"
-                    ) from None
-                raise BadGateway(f"the S3 server refused to create the bucket: {e}") from None
-            except httpx.HTTPError as e:
-                raise BadGateway(f"the S3 server couldn't be reached: {e}") from None
-            if exists:
-                raise Conflict(f"a bucket {upstream_name} exists on the S3 server, outside Flock")
+                return await self._create_locked(
+                    conn, upstream, org, name, upstream_name, user, detail, managed
+                )
+            finally:
+                # A broken connection has lost the lock already, and the pool resets the rest.
+                with contextlib.suppress(Exception):
+                    await conn.execute(f"SELECT pg_advisory_unlock({lock})", upstream_name)
+
+    async def _create_locked(
+        self,
+        conn: asyncpg.Connection,
+        upstream: Upstream,
+        org: Org,
+        name: str,
+        upstream_name: str,
+        user: int | None,
+        detail: dict,
+        managed: str | None,
+    ) -> Bucket:
+        """``_create`` with the name's lock held: the bucket upstream first, then its row."""
+        taken = await conn.fetchval(
+            "SELECT deleted_at IS NOT NULL FROM s3_buckets "
+            "WHERE upstream_name = $1 AND purged_at IS NULL",
+            upstream_name,
+        )
+        if taken is not None:
+            raise Conflict(
+                f"bucket {name} is still being deleted: try again in a moment"
+                if taken
+                else f"bucket {name} already exists"
+            )
+        outside = Conflict(f"a bucket {upstream_name} exists on the S3 server, outside Flock")
+        try:
+            # Some servers answer creating a bucket that exists with a 200: look first, so a
+            # bucket made outside Flock is never adopted.
+            if await upstream.bucket_exists(upstream_name):
+                raise outside
+            await upstream.create_bucket(upstream_name)
+        except UpstreamError as e:
+            if e.code in ("BucketAlreadyExists", "BucketAlreadyOwnedByYou"):
+                raise outside from None
+            raise BadGateway(f"the S3 server refused to create the bucket: {e}") from None
+        except httpx.HTTPError as e:
+            raise BadGateway(f"the S3 server couldn't be reached: {e}") from None
+        try:
+            async with conn.transaction():
+                record = await conn.fetchrow(
+                    "INSERT INTO s3_buckets (org_pk, name, upstream_name, created_at, "
+                    "created_by, managed) VALUES ($1, $2, $3, now(), $4, $5) "
+                    f"RETURNING {self.BUCKET_COLUMNS}",
+                    org.pk,
+                    name,
+                    upstream_name,
+                    user,
+                    managed,
+                )
+                assert record is not None
+                bucket = Bucket(*record)
+                await self._event(conn, bucket.pk, "created", user, detail)
+        except BaseException:
+            # No row: remove the empty bucket again, or the name would look taken outside
+            # Flock. Nothing can write to it meanwhile, since no key reaches a bucket without
+            # a row.
+            with contextlib.suppress(Exception):
+                await upstream.purge_bucket(upstream_name)
+            raise
         return bucket
 
     async def delete_bucket(self, org: Org, name: str, user: User, detail: dict) -> None:
@@ -561,37 +596,109 @@ class S3:
 
     async def purge(self) -> int:
         """Empty and remove upstream every deleted bucket not yet purged. Returns how many
-        were; raises the first failure after trying them all. Each bucket is claimed while it
-        is purged, so replicas purging at once take different ones (D81)."""
+        were; raises the first failure after trying them all. Each bucket is leased while it is
+        purged (D296), so replicas purging at once take different ones, and a replica that
+        dies mid-purge leaves the bucket to another once its lease runs out."""
         upstream = self.require()
         failure: Exception | None = None
         purged = 0
-        failed: list[int] = []
+        skipped: list[int] = []
         while True:
+            claim = uuid.uuid4()
             async with self.store.db.pool.acquire() as conn, conn.transaction():
                 record = await conn.fetchrow(
-                    "SELECT pk, upstream_name FROM s3_buckets WHERE deleted_at IS NOT NULL "
-                    "AND purged_at IS NULL AND pk <> ALL($1) ORDER BY pk LIMIT 1 "
-                    "FOR UPDATE SKIP LOCKED",
-                    failed,
+                    "SELECT b.pk, b.upstream_name FROM s3_buckets b "
+                    "WHERE b.deleted_at IS NOT NULL AND b.purged_at IS NULL "
+                    "AND b.pk <> ALL($1) AND NOT EXISTS (SELECT FROM s3_bucket_purges p "
+                    "WHERE p.bucket_pk = b.pk AND p.until > now()) "
+                    "ORDER BY b.pk LIMIT 1 FOR UPDATE OF b SKIP LOCKED",
+                    skipped,
                 )
                 if record is None:
                     break
                 pk, upstream_name = record
-                try:
-                    objects = await upstream.purge_bucket(upstream_name)
-                except (UpstreamError, httpx.HTTPError) as e:
-                    log.warning("could not purge bucket %s: %s", upstream_name, e)
-                    failure = failure or e
-                    failed.append(pk)
-                    continue
-                await conn.execute("UPDATE s3_buckets SET purged_at = now() WHERE pk = $1", pk)
-                await self._event(conn, pk, "purged", None, {"via": "purge", "objects": objects})
-            log.info("purged bucket %s (%d objects)", upstream_name, objects)
-            purged += 1
+                # A lease another replica committed after this statement's snapshot isn't seen
+                # above, but this upsert reads the latest row: then the bucket is theirs.
+                leased = await conn.fetchval(
+                    "INSERT INTO s3_bucket_purges (bucket_pk, claim, until) "
+                    "VALUES ($1, $2, now() + make_interval(secs => $3)) "
+                    "ON CONFLICT (bucket_pk) DO UPDATE SET claim = excluded.claim, "
+                    "until = excluded.until WHERE s3_bucket_purges.until <= now() "
+                    "RETURNING true",
+                    pk,
+                    claim,
+                    self.PURGE_LEASE,
+                )
+            if not leased:
+                skipped.append(pk)
+                continue
+            try:
+                objects = await self._purge_leased(upstream, pk, upstream_name, claim)
+            except LeaseLost as e:
+                log.warning("%s", e)
+                skipped.append(pk)
+                continue
+            except Exception as e:  # noqa: BLE001 - raised after the other buckets are tried
+                log.warning("could not purge bucket %s: %s", upstream_name, e)
+                failure = failure or e
+                skipped.append(pk)
+                with contextlib.suppress(Exception):
+                    await self.store.db.execute(
+                        "DELETE FROM s3_bucket_purges WHERE bucket_pk = $1 AND claim = $2",
+                        pk,
+                        claim,
+                    )
+                continue
+            async with self.store.db.pool.acquire() as conn, conn.transaction():
+                # Recorded only by the lease's holder: one that lost it leaves the record to
+                # the replica that took it over.
+                held = await conn.fetchval(
+                    "DELETE FROM s3_bucket_purges WHERE bucket_pk = $1 AND claim = $2 "
+                    "RETURNING true",
+                    pk,
+                    claim,
+                )
+                # A replica of the release before, which takes no lease, may have purged it.
+                if held and await conn.fetchval(
+                    "UPDATE s3_buckets SET purged_at = now() "
+                    "WHERE pk = $1 AND purged_at IS NULL RETURNING true",
+                    pk,
+                ):
+                    await self._event(
+                        conn, pk, "purged", None, {"via": "purge", "objects": objects}
+                    )
+            if held:
+                log.info("purged bucket %s (%d objects)", upstream_name, objects)
+                purged += 1
         if failure is not None:
             raise failure
         return purged
+
+    async def _purge_leased(
+        self, upstream: Upstream, pk: int, upstream_name: str, claim: uuid.UUID
+    ) -> int:
+        """Purge the bucket ``pk`` with no transaction open, renewing its lease meanwhile.
+        Raises ``LeaseLost`` (and stops) if another replica took the lease over."""
+        work = asyncio.ensure_future(upstream.purge_bucket(upstream_name))
+        try:
+            while True:
+                done, _ = await asyncio.wait({work}, timeout=self.PURGE_RENEW)
+                if done:
+                    return work.result()
+                renewed = await self.store.db.fetchval(
+                    "UPDATE s3_bucket_purges SET until = now() + make_interval(secs => $3) "
+                    "WHERE bucket_pk = $1 AND claim = $2 RETURNING true",
+                    pk,
+                    claim,
+                    self.PURGE_LEASE,
+                )
+                if not renewed:
+                    raise LeaseLost(f"another replica took over purging {upstream_name}")
+        finally:
+            if not work.done():
+                work.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await work
 
     async def _purge_loop(self) -> None:
         """Purges after each deletion, at startup (resuming what a restart cut short), and again

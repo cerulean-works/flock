@@ -295,9 +295,11 @@ The Compose files start PostgreSQL with the settings below. Changing any of them
 | `log_min_duration_statement` | `1s` | `1s` | Logs each statement that takes a second or more. |
 | `log_lock_waits`, `log_temp_files` | `on`, `64MB` | `on`, `64MB` | Logs lock waits longer than a second, and each temporary file of 64 MB or more. |
 | `track_io_timing` | `on` | `on` | Records how long each query waits on disk, in `pg_stat_statements` and `EXPLAIN (ANALYZE, BUFFERS)`. Costs little on Linux. |
+| `idle_in_transaction_session_timeout` | `5min` | `5min` | Ends a session that leaves a transaction open with no statement for 5 minutes. Such a transaction holds its locks and keeps vacuum from removing dead rows. Flock waits on the S3 server outside its transactions, except where noted below. |
+| `wal_buffers` | `64MB` | `64MB` | Memory for WAL not yet written to disk. At the default of 16 MB, prod's WAL buffers filled 25 million times since October, and each time a committing session had to write WAL itself. Costs 48 MB more shared memory. |
 | `shared_preload_libraries` | `timescaledb,pg_stat_statements` | same | `pg_stat_statements` records the time each query takes. |
 
-PostgreSQL sets no `idle_in_transaction_session_timeout` yet: purging a deleted S3 bucket, uploading a run file and creating a bucket each wait on the S3 server inside an open transaction, and a large bucket or file, or a slow S3 server, takes longer than any short limit.
+Flock waits on the S3 server outside its transactions, so the 5-minute idle limit doesn't cut short purging a deleted bucket, uploading a run file or creating a bucket. Renaming a dataset, moving a dataset or a model to or from the trash, removing one from the trash, and checking a model upload's commit are the exception: each holds a lock while the S3 server copies or deletes its objects, and lifts the limit for its own transaction. A session ended by the limit logs `terminating connection due to idle-in-transaction timeout`.
 
 PostgreSQL itself sets no `statement_timeout`. The API limits each request's statements to 60 seconds (`FLOCK_STATEMENT_TIMEOUT`), and migrations, backfills and background work run without a limit, so a server-wide one would cut those short.
 
