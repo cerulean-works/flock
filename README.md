@@ -26,7 +26,8 @@ uv run --all-packages python -c "import flock.training; import flock.eval; impor
 ### Adding new dependencies
 
 The dependencies of everything under `flock/` are listed once, in the root
-`pyproject.toml`, so a project that depends on `flock` gets all of them. The app's
+`pyproject.toml`, so a project that depends on `cerulean-flock` (Flock's name on
+PyPI) gets all of them. The app's
 and the tests' dependencies stay in their own `pyproject.toml`, and shared
 development tools go in the `dev` group:
 

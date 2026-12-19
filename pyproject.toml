@@ -1,11 +1,13 @@
 [project]
-name = "flock"
+name = "cerulean-flock"
 version = "0.1.0"
 description = "Cerulean's monorepo for model training, evaluation, and development tooling."
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.14"
-# Everything the wheel's modules import, so a project that depends on `flock` can run every
-# `flock` command and import every module without adding anything itself. The app's server
+# Everything the wheel's modules import, so a project that depends on `cerulean-flock` can run
+# every `flock` command and import every module without adding anything itself. The app's server
 # dependencies stay in app/api/pyproject.toml: the app is deployed from source, not from the wheel.
 dependencies = [
     "accelerate>=1.15.0",
@@ -33,11 +35,18 @@ dependencies = [
 [project.scripts]
 flock = "flock.cli.main:main"
 
+[project.urls]
+Homepage = "https://github.com/cerulean-works/flock"
+Repository = "https://github.com/cerulean-works/flock"
+Releases = "https://github.com/cerulean-works/flock/releases"
+
 [build-system]
 requires = ["uv_build>=0.13.0,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
+# The distribution is `cerulean-flock` (`flock` is taken on PyPI); the packages it installs
+# are `flock.*`.
 module-root = ""
 module-name = ["flock.cli", "flock.eval", "flock.hub", "flock.training"]
 wheel-exclude = ["pyproject.toml"]
@@ -50,7 +59,7 @@ conflicts = [[{ group = "cpu-tests" }, { group = "gpu" }]]
 members = ["app/api", "tests"]
 
 [tool.uv.sources]
-flock = { workspace = true }
+cerulean-flock = { workspace = true }
 torch = { index = "pytorch-cpu", group = "cpu-tests", marker = "sys_platform == 'linux'" }
 flash-attn-3 = { index = "pytorch-cu130" }
 
