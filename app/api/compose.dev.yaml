@@ -154,9 +154,6 @@ services:
       # Time spent waiting on disk shows in pg_stat_statements and EXPLAIN (ANALYZE, BUFFERS).
       - -c
       - track_io_timing=on
-      # A session left open in a transaction holds locks and keeps vacuum from cleaning up.
-      - -c
-      - idle_in_transaction_session_timeout=5min
     shm_size: 1g
     ports:
       - 5432:5432
