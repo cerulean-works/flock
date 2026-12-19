@@ -125,18 +125,36 @@ services:
       POSTGRES_USER: flock
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flock}
       POSTGRES_DB: flock
+    # The production stack's settings (compose.swarm.yaml) with smaller memory defaults.
     command:
       - postgres
       - -c
-      - shared_preload_libraries=timescaledb
+      - shared_preload_libraries=timescaledb,pg_stat_statements
       - -c
       - shared_buffers=${POSTGRES_SHARED_BUFFERS:-1GB}
       - -c
       - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
       - -c
+      - work_mem=${POSTGRES_WORK_MEM:-32MB}
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
       - max_connections=${POSTGRES_MAX_CONNECTIONS:-256}
       - -c
+      - max_worker_processes=32
+      - -c
+      - random_page_cost=1.1
+      - -c
       - max_wal_size=4GB
+      - -c
+      - wal_compression=zstd
+      - -c
+      - log_min_duration_statement=1s
+      - -c
+      - log_lock_waits=on
+      - -c
+      - log_temp_files=64MB
+    shm_size: 1g
     ports:
       - 5432:5432
     volumes:

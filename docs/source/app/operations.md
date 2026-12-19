@@ -37,8 +37,9 @@ The SDK needs the API's wandb routes, including `/graphql`, `/files/...` and `/s
 | `POSTGRES_PASSWORD` | `flock` | Password of the Compose database user. Compose uses it for PostgreSQL and constructs the API's `FLOCK_DATABASE_URL` from it. Change it before first deployment. On an existing volume, changing this variable alone does not rotate the stored database password. |
 | `FLOCK_VERSION` | `latest` | Shared image tag for `flock-api`, `flock-ui` and `flock-s3`; all three images come from the same release. |
 | `FLOCK_S3_WORKERS` | `4` | Threads of the `flock-s3` proxy. Each one uses at most one CPU core, so raise it for heavy upload or download traffic. The threads share one pool of database connections, so this doesn't change how many the proxy opens (see [Database connections](#database-connections)). |
-| `POSTGRES_SHARED_BUFFERS` | `1GB` | PostgreSQL's shared buffer allocation. |
-| `POSTGRES_EFFECTIVE_CACHE_SIZE` | `3GB` | PostgreSQL's estimate of memory available for caching; it does not allocate that amount. |
+| `POSTGRES_SHARED_BUFFERS` | `1GB`, `8GB` on Swarm | PostgreSQL's shared buffer allocation. See [PostgreSQL settings](#postgresql-settings). |
+| `POSTGRES_EFFECTIVE_CACHE_SIZE` | `3GB`, `24GB` on Swarm | PostgreSQL's estimate of memory available for caching; it does not allocate that amount. |
+| `POSTGRES_WORK_MEM` | `32MB` | Memory each sort or hash step of a query may use before it spills to temporary files. |
 | `POSTGRES_MAX_CONNECTIONS` | `256` | Most connections PostgreSQL accepts. Changing it restarts PostgreSQL. See [Database connections](#database-connections). |
 
 All other API settings in [Settings](configuration#flock-settings) pass through both Compose files, except the database URL and files directory, which are fixed to the Compose database and mounted volume. This includes Google credentials, token lifetimes, Gravatar, cache limits, crash detection, CORS and logging. Optional entries are empty in Compose so their defaults are defined once in the API's `Settings`. With plain Docker or Python, set `FLOCK_DATABASE_URL` and `FLOCK_FILES_DIR` yourself.
@@ -239,11 +240,52 @@ Back up both together. A database backup without the run files loses them, and t
 ## Memory and database load
 
 - **Replicas hold little memory**: their open event streams and a cache of credentials. Startup takes a second or less, whatever the data, because nothing is loaded.
-- **PostgreSQL's buffer cache does the caching.** Give it memory for the hot run tables and curves. Compose gives PostgreSQL 1 GB of `shared_buffers` (`POSTGRES_SHARED_BUFFERS`) and an `effective_cache_size` of 3 GB (`POSTGRES_EFFECTIVE_CACHE_SIZE`).
+- **PostgreSQL's buffer cache does the caching.** Give it memory for the hot run tables and curves. See [PostgreSQL settings](#postgresql-settings).
 - **Database connections:** see [Database connections](#database-connections).
 - **After a bulk load**, such as thousands of new runs, Flock vacuums and analyzes the run table itself rather than wait for autovacuum, so filters keep fast plans.
 
 [Performance](architecture#performance) lists the latencies to expect.
+
+### PostgreSQL settings
+
+The Compose files start PostgreSQL with the settings below. Changing any of them restarts PostgreSQL, so the dashboard and the wandb protocol pause for a few seconds. Training clients retry, so runs keep going.
+
+| Setting | Swarm | Compose | Why |
+|---|---|---|---|
+| `shared_buffers` | `8GB` | `1GB` | PostgreSQL's own cache. The Swarm value assumes a host with about 64 GB of RAM shared with other stacks. On a host of its own, use a quarter of its RAM. |
+| `effective_cache_size` | `24GB` | `3GB` | Tells the planner how much the operating system caches too, so it prefers index reads. About three times `shared_buffers`. |
+| `work_mem` | `32MB` | `32MB` | Below this, sorts and hashes spill to temporary files. At the old 4 MB default, `services` wrote 45 TB of them. |
+| `maintenance_work_mem` | `1GB` | `256MB` | Memory for vacuum and index builds. |
+| `max_worker_processes` | `32` | `32` | TimescaleDB asks for 16 background workers, and parallel queries take up to 8 more. The default of 8 is below what TimescaleDB alone requests. |
+| `random_page_cost` | `1.1` | `1.1` | The default of 4 assumes spinning disks. With it, the runs table's cell query scans all of `run_values` instead of reading its primary key, which takes twice as long on `services`. |
+| `max_wal_size`, `checkpoint_timeout` | `16GB`, `15min` | `4GB`, default | Fewer checkpoints, so PostgreSQL writes fewer full-page images into the WAL. |
+| `wal_compression` | `zstd` | `zstd` | Compresses those full-page images. |
+| `log_min_duration_statement` | `1s` | `1s` | Logs each statement that takes a second or more. |
+| `log_lock_waits`, `log_temp_files` | `on`, `64MB` | `on`, `64MB` | Logs lock waits longer than a second, and each temporary file of 64 MB or more. |
+| `shared_preload_libraries` | `timescaledb,pg_stat_statements` | same | `pg_stat_statements` records the time each query takes. |
+
+Parallel queries share memory through `/dev/shm`, so both files give PostgreSQL 1 GB there instead of Docker's 64 MB.
+
+The `pg_stat_statements` view needs its extension created once per database. It's safe to run again. With Compose:
+
+```bash
+docker compose exec -T postgres psql -U flock -d flock -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
+```
+
+On Swarm, run it on the manager node, with your stack's name in place of `flock`:
+
+```bash
+docker exec "$(docker ps -q -f label=com.docker.swarm.service.name=flock_postgres)" \
+  psql -U flock -d flock -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
+```
+
+Then list the queries that take the most time in total:
+
+```sql
+SELECT round(total_exec_time) AS ms, calls, round(mean_exec_time::numeric, 1) AS mean_ms,
+       left(query, 120) AS query
+FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 15;
+```
 
 ### Database connections
 
