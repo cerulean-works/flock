@@ -43,7 +43,7 @@ A run has two series streams: its logged history and its system metrics. Each st
 - **Compaction merges a run's short chunks** into blocks of up to 4,096 points per metric, every 64 requests while the run is active. When the run finishes, what is left merges into full blocks plus one last chunk. A full block is never rewritten, so compaction's writes grow with the points a run logs, not with its length. A curve of n points is about n / 4,096 rows.
 - **Reads** load every requested curve of every run from its chunks in one query, active and finished runs alike. PostgreSQL's buffer cache keeps the hot rows in memory, and finished runs' sampled curves are kept (see [Kept samples](point-sampling#kept-samples)).
 
-Chunks are the only curve store. A database that an earlier release moved to TimescaleDB keeps its point table until contract migration `0036` drops it. See [Ending TimescaleDB curve storage](operations#migrating-metric-curves).
+Chunks are the only curve store. A database that an earlier release moved to TimescaleDB keeps its point table until contract migration `0037` drops it. See [Ending TimescaleDB curve storage](operations#migrating-metric-curves).
 
 The raw lines stay the source of truth. Chunks can always be rebuilt from them.
 
