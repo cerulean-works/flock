@@ -28,8 +28,8 @@ mkdir -p "$results" "$ROOT/logs"
 COLD=${COLD:-3}
 WARM=${WARM:-10}
 CONC_SECONDS=${CONC_SECONDS:-90}
-INGEST_RUNS=${INGEST_RUNS:-32}
-INGEST_LINES=${INGEST_LINES:-15}
+INGEST_RUNS=${INGEST_RUNS:-20}
+INGEST_LINES=${INGEST_LINES:-5}
 INGEST_REQUESTS=${INGEST_REQUESTS:-40}
 
 b() { (cd "$repo" && UV_PROJECT_ENVIRONMENT="$VENV" uv run --no-sync python "$here/bench.py" "$@"); }

@@ -492,6 +492,7 @@ async def reads(args: argparse.Namespace) -> None:
 
     try:
         for rnd in range(args.cold_rounds):
+            await clear.close()  # its connection doesn't survive the restart
             restart(args, cold=True)
             print(f"cold round {rnd + 1}/{args.cold_rounds}", flush=True)
             async with api_client(args.api_port) as client:

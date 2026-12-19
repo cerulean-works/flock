@@ -53,7 +53,7 @@ async def targets(args: argparse.Namespace) -> None:
         rows = await conn.fetch(
             """
             SELECT p.pk, p.org_pk, o.name AS entity, p.name, count(r.pk) AS runs,
-                   count(r.pk) FILTER (WHERE r.updated_at > $1 - interval '14 days') AS recent,
+                   count(r.pk) FILTER (WHERE r.updated_at > $1::timestamptz - interval '14 days') AS recent,
                    count(r.pk) FILTER (WHERE r.state IN ('running', 'preempting')) AS running
             FROM projects p JOIN orgs o ON o.pk = p.org_pk JOIN runs r ON r.project_pk = p.pk
             WHERE p.deleted_at IS NULL AND o.deleted_at IS NULL AND r.deleted_at IS NULL
@@ -109,7 +109,7 @@ async def targets(args: argparse.Namespace) -> None:
             )
         for org in {p["org_pk"] for p in projects}:
             await conn.execute(
-                "INSERT INTO memberships (user_pk, org_pk, role) VALUES ($1, $2, 'member') "
+                "INSERT INTO memberships (user_pk, org_pk, role, created_at) VALUES ($1, $2, 'member', now()) "
                 "ON CONFLICT DO NOTHING",
                 user,
                 org,
@@ -429,10 +429,19 @@ async def live_run(
 
 
 def api_pid(arm: str) -> int:
-    """uvicorn's pid: the child of the `uv run` process bench.sh started."""
+    """uvicorn's pid: the descendant of the `uv run` process bench.sh started that runs it."""
     parent = int((ROOT / "logs" / f"api-{arm}.pid").read_text())
-    children = Path(f"/proc/{parent}/task/{parent}/children").read_text().split()
-    return int(children[0]) if children else parent
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            cmdline = (proc / "cmdline").read_bytes().replace(b"\0", b" ")
+            ppid = int((proc / "stat").read_text().rsplit(")", 1)[1].split()[1])
+        except OSError:
+            continue
+        if b"uvicorn" in cmdline and b"uv run" not in cmdline and ppid == parent:
+            return int(proc.name)
+    raise RuntimeError(f"no uvicorn process under {parent}")
 
 
 def proc_cpu(pid: int) -> tuple[float, int]:
