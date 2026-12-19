@@ -41,11 +41,9 @@ A run has two series streams: its logged history and its system metrics. Each st
 
 - **Each request appends a chunk** per metric to PostgreSQL, in the same transaction as the lines it carries. A chunk holds the values as 64-bit floats, preceded by 32-bit line numbers unless the metric was logged on every line. Chunks are stored uncompressed and out of line, since floats barely compress, so reading one needs no decompression.
 - **Compaction merges a run's chunks** into one per metric: when the run finishes, and every 64 requests while it runs. So a curve is usually one row.
-- **Packed reads** load the requested series from their chunks. After the [TimescaleDB migration](operations#migrating-metric-curves), the API reads curves from the native layout.
+- **Reads** load every requested curve of every run from its chunks in one query, active and finished runs alike. PostgreSQL's buffer cache keeps the hot rows in memory, and finished runs' sampled curves are kept (see [Kept samples](point-sampling#kept-samples)).
 
-TimescaleDB runs in the same PostgreSQL database. A worker groups metric points into exact 1,024-line blocks. The API combines those blocks with points written since the last refresh and samples the result for the chart. A zoom can use the axis bounds to read a smaller set of blocks. See [Zooming in](point-sampling#zooming-in).
-
-A second continuous aggregate groups the blocks into 8,192-line summaries for SQL queries that need counts and extrema. See [Refreshing curve aggregates](operations#refreshing-curve-aggregates).
+Chunks are the only curve store. A database that an earlier release moved to TimescaleDB keeps its point table until you end that storage. See [Ending TimescaleDB curve storage](operations#migrating-metric-curves).
 
 The raw lines stay the source of truth. Chunks can always be rebuilt from them.
 

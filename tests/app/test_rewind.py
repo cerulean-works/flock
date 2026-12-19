@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import closing
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
+import asyncpg
 import pytest
 
-from tests.app.test_metric_points import point_database, point_server  # noqa: F401
+from app.api.src.db import curve_migration
+from tests.app import curves_037
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -31,7 +33,7 @@ query RunResumeStatus($project: String, $entity: String, $name: String!) {
   }
 }
 """
-# Enough rows that Timescale materializes blocks on both sides of the rewind.
+# Enough rows for older releases' 1,024-line blocks on both sides of the rewind.
 ROWS = 3000
 STEP = 1500
 
@@ -53,16 +55,7 @@ def rewind_and_relog(server: FlockServer, compact: bool = False) -> None:
             server.call(server.store.compact())
         server.call(server.store.flush())
 
-        if server.store.rollup_storage:
-            api.run_history("p", "r", keys="loss", x_min=10, x_max=50)
-            assert (
-                server.call(server.store.db.fetchval("SELECT stop FROM metric_zoom_axes")) == ROWS
-            )
         body = rewind(api, "r", STEP)
-        if server.store.rollup_storage:
-            assert not server.call(
-                server.store.db.fetchval("SELECT EXISTS (SELECT FROM metric_zoom_axes)")
-            )
         assert "errors" not in body, body
         rewound = body["data"]["rewindRun"]["rewoundRun"]
         # Dropped lines aren't reused: the client goes on one past the old count.
@@ -115,8 +108,52 @@ def test_rewind_trims_compacted_chunks(flock: FlockServer) -> None:
     rewind_and_relog(flock, compact=True)
 
 
-def test_rewind_drops_points_and_rollups(point_server: FlockServer) -> None:  # noqa: F811
-    rewind_and_relog(point_server)
+@pytest.mark.parametrize("compact", [False, True])
+def test_rewind_in_active_curve_storage_drops_points_too(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch, compact: bool
+) -> None:
+    """While older replicas read TimescaleDB's points (design 044, D289), a rewind cuts them
+    as it cuts the chunks, and lowers the progress of their blocks and zoom checks."""
+    old = make_flock()
+    with closing(old.client()) as api:
+        api.create_run("p", "other")
+        api.stream("p", "other", [{"_step": 0, "loss": 1}])
+    old.stop()
+    asyncio.run(curves_037.install(old.database_url))
+    server = make_flock(reuse=old)
+    assert server.store.mirror_points
+    db = server.store.db
+
+    async def older_reads() -> None:
+        # What an older replica's refresh and zoom would have recorded for run "r".
+        await db.execute(
+            "INSERT INTO metric_rollup_progress SELECT pk, 'history', 3072 FROM runs WHERE name='r'"
+        )
+        await db.execute(
+            "INSERT INTO metric_zoom_axes SELECT pk, 'history', 3000, 2999 FROM runs WHERE name='r'"
+        )
+
+    real = server.store.rewind_run
+
+    async def rewind_run(*args: Any, **kwargs: Any) -> Any:
+        await older_reads()
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(server.store, "rewind_run", rewind_run)
+    rewind_and_relog(server, compact=compact)
+    assert server.call(db.fetchval("SELECT stop FROM metric_rollup_progress")) == 1024
+    assert not server.call(db.fetchval("SELECT EXISTS (SELECT FROM metric_zoom_axes)"))
+    stored = asyncio.run(curves_037.points(server.database_url, "r", "loss"))
+    assert [line for line, _ in stored] == [*range(STEP + 1), *range(ROWS + 1, ROWS + 4)]
+
+    async def parity() -> list[Any]:
+        conn = await asyncpg.connect(server.database_url)
+        try:
+            return [m async for b in curve_migration.check(conn) for m in b.mismatches]
+        finally:
+            await conn.close()
+
+    assert asyncio.run(parity()) == []
 
 
 def test_rewind_past_the_last_step_keeps_every_line(flock: FlockServer) -> None:
@@ -166,36 +203,3 @@ def test_only_the_runs_owner_rewinds_it(flock: FlockServer) -> None:
         api.stream("p", "r", [{"_step": i} for i in range(3)])
     body = rewind(flock.add_user("bob@lab.test").api, "r", 0)
     assert "belongs to another user" in body["errors"][0]["message"]
-
-
-@pytest.mark.parametrize("point_database", ["timescale_native"], indirect=True)
-def test_rewind_after_rollups_turned_off_reads_exact(
-    point_database: str,  # noqa: F811
-    make_flock: Flocks,
-) -> None:
-    """Blocks refreshed earlier stay readable once refreshes stop: a rewind lowers the run's
-    recorded progress, and every later line comes from the raw points."""
-    rolled = make_flock(database_url=point_database, timescale_rollups=True)
-    ordinary = make_flock()
-    rows = [{"_step": i, "loss": float(i % 97)} for i in range(9000)]
-    relog = [{"_step": 5001 + i, "loss": -1000.0 - i} for i in range(4000)]
-    with closing(rolled.client()) as a, closing(ordinary.client()) as b:
-        for server, api in ((rolled, a), (ordinary, b)):
-            api.create_run("p", "r")
-            api.stream("p", "r", rows, complete=0)
-            server.call(server.store.flush())
-    progress = "SELECT stop FROM metric_rollup_progress WHERE stream='history'"
-    assert rolled.call(rolled.store.db.fetchval(progress)) == 8192
-    rolled.stop()
-    off = make_flock(reuse=rolled)
-    with closing(off.client()) as a, closing(ordinary.client()) as b:
-        for server, api in ((off, a), (ordinary, b)):
-            assert "errors" not in rewind(api, "r", 5000)
-            api.stream("p", "r", relog, offset=len(rows) + 1)  # past the old count
-            server.call(server.store.flush())
-        assert off.call(off.store.db.fetchval(progress)) == 4096
-        for points in (0, 100):
-            np.testing.assert_equal(
-                a.run_history("p", "r", keys="loss", max_points=points),
-                b.run_history("p", "r", keys="loss", max_points=points),
-            )

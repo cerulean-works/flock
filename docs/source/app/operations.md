@@ -152,50 +152,57 @@ ALTER TABLE projects DROP COLUMN legacy_note;
 
 Say in the pull request that the deploy has a short window in which the old release can see errors.
 
-### Migrating metric curves
+### Ending TimescaleDB curve storage[[migrating-metric-curves]]
 
-Compose and Swarm deploy PostgreSQL 18 with TimescaleDB preloaded. On an existing PostgreSQL 18 Flock volume, rebuild the stack with `docker compose up -d --build` or deploy the updated Swarm stack. The database restarts on the same volume. The first API replica installs the hypertable and starts the migration automatically. A standalone deployment can enable this with `FLOCK_TIMESCALE=true`, the extension installed on its database server and a database role allowed to create it. With startup migrations disabled, set the same variable on the migration job.
-
-Allow disk space for both layouts, their indexes and WAL. During the copy, dashboards read the existing packed chunks. Each worker transaction copies up to 65,536 line positions for one metric, verifies the line numbers and binary floating-point values, and commits its position. Replicas resume at the last committed position after a restart. A mismatch leaves reads on the packed chunks and logs the run, stream, metric and line. Writes from replicas still running the previous release are queued for verification.
-
-Inspect progress in the Flock database:
+Flock keeps each run's curves in packed chunks (see [Curve storage and reads](architecture#curves-chunks-appended-with-each-request)). Releases from December 2026 also copied them into a TimescaleDB hypertable, `metric_points`, read curves from it, and wrote every new point to both. This release reads curves from the chunks alone. A database records where its curves stand in the `curve_storage` row of `meta`:
 
 ```sql
-SELECT value AS mode FROM meta WHERE key = 'curve_storage';
-SELECT count(*) AS pending_series FROM curve_migration_pending;
+SELECT value FROM meta WHERE key = 'curve_storage';
 ```
 
-Once the queue is empty and the older API replicas have drained, Flock takes a short write barrier and automatically publishes `active`. Each API replica then serves curves from TimescaleDB. New writes also update the packed chunks in the same transaction so a rollback can include points logged after cutover.
+| Value | What Flock does |
+|---|---|
+| no row | Nothing: TimescaleDB curves were never installed. |
+| `copying` or `paused` | The copy to TimescaleDB never finished. The first replica to start records `packed`. |
+| `active` | Each replica writes every point to `metric_points` too, because replicas of earlier releases still read it. Run the switch below once they are gone. |
+| `packed` | Nothing writes or reads `metric_points`. |
 
-To return to packed reads, stop all API replicas and other curve writers, keep the Timescale-enabled database image, and run this transaction before restarting the API. The `paused` mode also permits the previous release to write packed chunks.
+`FLOCK_TIMESCALE`, `FLOCK_TIMESCALE_ROLLUPS` and `FLOCK_TIMESCALE_MERGE_REFRESH` are removed. A value that is still set is ignored.
 
-```sql
-BEGIN;
-UPDATE meta SET value = 'paused' WHERE key = 'curve_storage';
-TRUNCATE metric_rollup_progress;
-COMMIT;
-```
+To end `active` storage:
 
-To resume, deploy the migration-aware API and change `paused` to `copying` in the same row. Its worker verifies changes accumulated during the pause and activates TimescaleDB again.
+1. Deploy this release on every replica, and wait until no replica of an earlier release is left. The switch refuses while `flock_instances` holds any API row of an earlier release, however long ago it was last seen, because such a replica may only have missed its heartbeats:
 
-### Refreshing curve aggregates
+   ```sql
+   SELECT id, knows, started_at, seen_at FROM flock_instances WHERE service = 'api' AND knows::int < 35;
+   ```
 
-With `FLOCK_TIMESCALE_ROLLUPS=true`, the curve worker refreshes `metric_blocks` from the metric points, then refreshes `metric_overviews` from those blocks. Each overview row holds the point count, minimum and maximum for one metric in 8,192 consecutive **line numbers**. Training steps can repeat or skip numbers. The overview contains materialized history through the last refresh. Chart reads include more recent points from the raw hypertable.
+   A replica that stops cleanly deletes its row. A row left by a process that crashed stays: once you've made sure that process is gone, name it with `--ignore-instance <id>` (once per row) when you run the switch.
+2. Compare the two stores. The check reads every point. On a copy of prod (350 runs, 18.65M points), on an idle 32-vCPU VM, it took about 1 to 1.5 hours. Prod is slower, because its disk is shared with the running services, so run it when the disk is quiet:
 
-The setting is off by default. Every run starts at line zero, so one refresh window can cover the whole hypertable. On a database with thousands of runs, that refresh outlasts the statement timeout and is rolled back. The worker then waits before retrying: 60 s at first, doubling up to an hour. Leave the setting off on such a database. With the setting off, no new rollups are built. Blocks from earlier refreshes are still read up to each run's recorded progress, and charts read every later point from the raw hypertable, so values stay exact.
+   ```bash
+   uv run --package flock-app-api python -m app.api.src.db.curve_migration check
+   ```
 
-With the setting on, this query reads the historical loss of run `42` in bucket order. Replace `42` and `loss` with your run's primary key and logged metric name.
+   It compares each series' point count and a SHA-256 of its line numbers and exact 64-bit values. It reads 50 runs per read-only transaction and writes nothing, so you can stop it at any time. Every 10 seconds it logs the runs, series and points checked so far, the mismatches found, and the `--after` value to resume with. To resume, pass `--after` with that run. To slow it down, pass `--pause` with the seconds to wait between transactions. It exits with `1` and logs each series that differs, with the run, stream, metric and first differing line. Only the first 100 differences are described, since finding a first differing line reads the series again; the rest are counted. Change that with `--max-mismatches`:
 
-```sql
-SELECT o.bucket AS first_line, o.n AS points, o.low, o.high
-FROM metric_overviews AS o
-JOIN run_metrics AS m USING (series_id)
-WHERE m.run_pk = 42 AND m.stream = 'history' AND m.key = 'loss'
-ORDER BY o.bucket;
-```
+   ```text
+   ERROR app.api.src.db.curve_migration: curve parity: run 4812 acme/llm/run-7 history 'loss': different points at line 977 (1204 packed points, 1204 in metric_points)
+   ```
 
-`FLOCK_TIMESCALE_MERGE_REFRESH` only applies with `FLOCK_TIMESCALE_ROLLUPS=true`. If late writes produce heavy WAL traffic, set `FLOCK_TIMESCALE_MERGE_REFRESH=true` on the API replicas you want to test. Each replica that wins the refresh lock uses its own setting. Compare WAL volume and refresh lag under similar write loads. In particular, check the difference between a run's `history_line_count` and its `history` stream's `stop` in `metric_rollup_progress`. MERGE can take longer when it compares values already in a bucket. Return the setting to `false` to use the database's configured refresh behavior.
+3. Switch:
 
+   ```bash
+   uv run --package flock-app-api python -m app.api.src.db.curve_migration switch
+   ```
+
+   It checks every series again, and refuses if any differs, if the check missed a run, or if `flock_instances` still holds a row of an earlier release. Then it records `packed` in `meta`, in a transaction that locks no table. Within 5 seconds, every replica stops writing points. The TimescaleDB triggers stay until the contract migration drops the tables: on `packed` they do nothing that matters.
+
+   If the last step can't get its lock within 5 seconds, it tries 5 times, 3 seconds apart. If it still fails, or the database connection fails, it exits with `3` and records nothing. Run it again.
+
+With Compose, run the commands in the API container, for example `docker compose exec api python -m app.api.src.db.curve_migration check`.
+
+You can still roll back to the previous release after the switch. On `packed` it reads curves from the chunks, as it did while a copy was unfinished. The TimescaleDB tables, `metric_points`, the continuous aggregates and their bookkeeping, stay in the database until a later contract migration drops them.
 
 ### Updating an existing installation
 

@@ -1,4 +1,4 @@
-"""Local end-to-end comparison of Flock's curve layouts. Run with python -m tests.app.benchmark_series."""
+"""Local end-to-end benchmark of Flock's packed curves. Run with python -m tests.app.benchmark_series."""
 
 import argparse
 import asyncio
@@ -26,7 +26,7 @@ READ_REPEATS = 5
 
 
 @contextmanager
-def database(layout: str) -> Generator[str]:
+def database() -> Generator[str]:
     """A fresh volume per workload. PostgreSQL durability stays enabled on every arm."""
     cid = subprocess.check_output(
         [
@@ -68,14 +68,6 @@ def database(layout: str) -> Generator[str]:
                 raise RuntimeError("database did not start")
             try:
                 await Migrations().apply(dsn)
-                if layout != "chunks":
-                    from app.api.src.core.metric_points import install
-
-                    await install(
-                        conn,
-                        hypertable=layout in ("timescale", "timescale_native"),
-                        rollups=layout == "timescale_native",
-                    )
             finally:
                 await conn.close()
 
@@ -159,22 +151,13 @@ def replay(api: Client, run: str, cursor: int) -> None:
         assert event["series"]["loss"]["rows"] == list(range(cursor, cursor + 100))
 
 
-def stats(server: FlockServer, layout: str) -> dict[str, int]:
-    size = {
-        "chunks": "pg_total_relation_size('series_chunks')",
-        "points": "pg_total_relation_size('metric_points')",
-        "timescale": "hypertable_size('metric_points')",
-        "timescale_native": """hypertable_size('metric_points') + pg_total_relation_size('metric_rollup_progress')
-            + pg_total_relation_size('metric_rollup_retired') +
-            (SELECT hypertable_size(format('%I.%I', materialization_hypertable_schema,
-                materialization_hypertable_name)::regclass) FROM timescaledb_information.continuous_aggregates
-             WHERE view_name='metric_blocks')""",
-    }[layout]
+def stats(server: FlockServer) -> dict[str, int]:
     return dict(
         server.call(
             server.store.db.fetchrow(
                 "SELECT pg_database_size(current_database()) AS bytes, "
-                f"{size} + pg_total_relation_size('run_metrics') AS series_bytes, "
+                "pg_total_relation_size('series_chunks') + pg_total_relation_size('run_metrics') "
+                "AS series_bytes, "
                 "pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'0/0')::bigint AS wal, "
                 "(SELECT coalesce(sum(n_tup_del),0)::bigint FROM pg_stat_user_tables "
                 " WHERE relname='series_chunks') AS compacted_rows"
@@ -184,11 +167,11 @@ def stats(server: FlockServer, layout: str) -> dict[str, int]:
 
 
 def measure(
-    server: FlockServer, layout: str, names: list[str], first: int, batches: int, profile: str
+    server: FlockServer, names: list[str], first: int, batches: int, profile: str
 ) -> dict[str, Any]:
     stop = threading.Event()
     health, failures = [], []
-    before = stats(server, layout)
+    before = stats(server)
 
     def monitor() -> None:
         with closing(server.client()) as client:
@@ -236,7 +219,7 @@ def measure(
             drain_start = time.perf_counter()
             server.call(server.store.flush())
             steady_drain = time.perf_counter() - drain_start
-            steady_end = stats(server, layout)
+            steady_end = stats(server)
             operations = [
                 ("workspace_ms", lambda: workspace(reader, names)),
                 ("curves_ms", lambda: workspace(reader, names, curves=True)),
@@ -269,7 +252,7 @@ def measure(
     drain_start = time.perf_counter()
     server.call(server.store.flush())
     mixed_drain = time.perf_counter() - drain_start
-    after = stats(server, layout)
+    after = stats(server)
     return {
         **read_times,
         "steady_points_per_s": round(points(first) / steady_elapsed),
@@ -289,14 +272,12 @@ def measure(
     }
 
 
-def run(
-    layout: str, count: int, rows: int, rounds: int, batches: int, output: Path, profile: str
-) -> None:
+def run(count: int, rows: int, rounds: int, batches: int, output: Path, profile: str) -> None:
     def record(row: dict[str, Any]) -> None:
-        emit(output, {"layout": layout, "runs": count, "profile": profile, **row})
+        emit(output, {"layout": "chunks", "runs": count, "profile": profile, **row})
 
-    with database(layout) as dsn, tempfile.TemporaryDirectory() as directory:
-        server = FlockServer(dsn, Path(directory), timescale_rollups=True)
+    with database() as dsn, tempfile.TemporaryDirectory() as directory:
+        server = FlockServer(dsn, Path(directory))
         names = [f"run{i}" for i in range(count)]
         try:
             with closing(server.client()) as api:
@@ -316,7 +297,7 @@ def run(
             seed_elapsed = time.perf_counter() - seed_start
             for trial in range(rounds):
                 result = measure(
-                    server, layout, names, rows + 2 * trial * batches * BATCH, batches, profile
+                    server, names, rows + 2 * trial * batches * BATCH, batches, profile
                 )
                 record(
                     {
@@ -350,79 +331,9 @@ def run(
                         "finished_persisted_ms": persisted,
                     },
                 )
-            stop = rows + 2 * rounds * batches * BATCH
-            if layout == "chunks":
-                sql = "SELECT n,data FROM series_chunks WHERE run_pk=1 AND stream='history' AND key='loss'"
-            else:
-                sql = (
-                    "SELECT line,value FROM metric_points WHERE series_id=(SELECT series_id FROM "
-                    "run_metrics WHERE run_pk=1 AND stream='history' AND key='loss') "
-                    f"AND line >= {stop - 100} AND line < {stop} ORDER BY line"
-                )
+            sql = "SELECT n,data FROM series_chunks WHERE run_pk=1 AND stream='history' AND key='loss'"
             explain = server.call(server.store.db.fetch("EXPLAIN (ANALYZE, BUFFERS) " + sql))
             record({"replay_plan": [r[0] for r in explain]})
-            if layout == "timescale_native":
-                from app.api.src.core.metric_rollups import READ, WIDTH
-
-                plan = server.call(
-                    server.store.db.fetch(
-                        "EXPLAIN (ANALYZE, BUFFERS) " + READ,
-                        list(range(1, count + 1)),
-                        [stop] * count,
-                        "history",
-                        ["loss", "val_loss", "_step", "_runtime", "_timestamp"],
-                        WIDTH,
-                    )
-                )
-                detail = server.call(
-                    server.store.db.fetchrow("""
-                    SELECT (SELECT count(*) FROM metric_blocks) AS blocks,
-                           (SELECT count(*) FROM timescaledb_information.chunks
-                            WHERE hypertable_name='metric_points' AND is_compressed) AS columnstore_chunks,
-                           (SELECT min(stop) FROM metric_rollup_progress WHERE stream='history') AS history_frontier
-                    """)
-                )
-                # After timings and plans, verify that deleting one large run also removes
-                # its compressed segments and persisted aggregate blocks.
-                ids = [
-                    r[0]
-                    for r in server.call(
-                        server.store.db.fetch("SELECT series_id FROM run_metrics WHERE run_pk=1")
-                    )
-                ]
-                purge_start = time.perf_counter()
-                with closing(server.client()) as api:
-                    response = api.delete(BASE + "/runs/" + names[0])
-                    assert response.status in (200, 204), response.body
-                server.call(server.store.flush())
-                for relation in ("metric_blocks", "metric_points"):
-                    assert not server.call(
-                        server.store.db.fetchval(
-                            f"SELECT EXISTS (SELECT FROM {relation} WHERE series_id=ANY($1))", ids
-                        )
-                    )
-                record(
-                    {
-                        "rollup_read_plan": [r[0] for r in plan],
-                        "verified_purge_s": round(time.perf_counter() - purge_start, 2),
-                        **dict(detail),
-                    },
-                )
-            elif layout != "chunks":
-                from app.api.src.core.metric_points import SAMPLE
-
-                plan = server.call(
-                    server.store.db.fetch(
-                        "EXPLAIN (ANALYZE, BUFFERS) " + SAMPLE,
-                        1,
-                        "history",
-                        "loss",
-                        "_step",
-                        500,
-                        stop,
-                    )
-                )
-                record({"sample_plan": [r[0] for r in plan]})
         finally:
             server.stop()
 
@@ -436,12 +347,6 @@ def emit(path: Path, row: dict[str, Any]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--layouts",
-        nargs="+",
-        choices=("chunks", "points", "timescale", "timescale_native"),
-        default=["chunks", "points", "timescale", "timescale_native"],
-    )
     parser.add_argument("--profile", choices=("regular", "irregular"), default="regular")
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--batches", type=int, default=128)
@@ -453,9 +358,8 @@ def main() -> None:
     args = parser.parse_args()
     if min(args.long, args.parallel) < 100 or args.rounds < 1 or args.batches < 4 * READ_REPEATS:
         parser.error("need at least 100 seed rows and one measured round and twenty batches")
-    for layout in args.layouts:
-        for count, rows in [(1, args.long), (8, args.parallel)]:
-            run(layout, count, rows, args.rounds, args.batches, args.output, args.profile)
+    for count, rows in [(1, args.long), (8, args.parallel)]:
+        run(count, rows, args.rounds, args.batches, args.output, args.profile)
 
 
 if __name__ == "__main__":

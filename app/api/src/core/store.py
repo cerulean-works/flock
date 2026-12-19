@@ -13,7 +13,7 @@ from typing import Any, ClassVar, Self
 import asyncpg
 import orjson
 
-from app.api.src.core import gpus, live, metric_points, metric_rollups, values
+from app.api.src.core import gpus, live, metric_points, values
 from app.api.src.core.accounts import Accounts, User
 from app.api.src.core.avatars import Avatars
 from app.api.src.core.budgets import Budgets
@@ -381,11 +381,9 @@ class Store:
         self._writers = asyncio.Semaphore(
             max(1, min(settings.write_connections, settings.pool_size - 1))
         )
-        self.mirror_curves = False
-        self.point_storage = False
-        self.rollup_storage = False
-        self._rollups_backoff = 0.0
-        self._rollups_resume = 0.0
+        # The database is still in TimescaleDB's `active` curve storage, which releases before
+        # design 044 read: write each point to metric_points too, until the switch (D289).
+        self.mirror_points = False
         self.instance: Instance | None = None
         self._contracts: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
@@ -440,21 +438,11 @@ class Store:
         try:
             self.instance = Instance(self.db.pool, "api", self.migrations)
             await self.instance.start()
-            layout = await metric_points.layout(self.db.pool)
-            self.point_storage = layout is not None
-            self.rollup_storage = layout == "timescale_native"
-            state = await self.db.fetchval(curve_migration.STATE)
-            if self.settings.timescale and state is None:
-                if layout:
-                    raise SchemaError(
-                        "TimescaleDB migration requires the production packed-chunk layout"
-                    )
-                if not self.settings.migrate_on_startup:
-                    raise SchemaError("run the migration job to install TimescaleDB")
-            self.mirror_curves = state is not None
-            if self.mirror_curves:
-                await self._register_curve_writer()
-                self.point_storage = self.rollup_storage = state == "active"
+            if await self.db.fetchval(
+                "SELECT value FROM meta WHERE key = 'experiment_metric_points'"
+            ):
+                raise SchemaError("the experimental point layouts are gone (design 044)")
+            await self._settle_curves()
             secret = await self.db.fetchval("SELECT value FROM meta WHERE key = 'upload_secret'")
             self.secret = bytes.fromhex(secret)
             self.relay.start(self.db.pool)
@@ -480,12 +468,11 @@ class Store:
             await self.files.close()
             raise
 
-    async def _register_curve_writer(self) -> None:
-        if self.instance is not None:
-            await self.db.execute(
-                "UPDATE flock_instances SET mirrors_curves=true WHERE id=$1 AND NOT mirrors_curves",
-                self.instance.id,
-            )
+    async def _settle_curves(self) -> None:
+        """Follow the database's curve storage (D289): end an unfinished TimescaleDB copy,
+        and mirror points while it is still `active`."""
+        state = await curve_migration.settle(self.db.pool)
+        self.mirror_points = state == "active"
 
     async def close(self) -> None:
         await self.forks.close()
@@ -1176,16 +1163,14 @@ class Store:
                     hist.append_rows(new_from, parse_rows(lines[new_from - offset :]))
                     if hist.series:
                         fresh[stream] = new_from
-                        if self.point_storage or self.mirror_curves:
+                        chunk_rows.extend(
+                            (stream, key, new_from, s.n, s.encode(new_from))
+                            for key, s in hist.series.items()
+                        )
+                        if self.mirror_points:
                             point_streams[stream] = hist.series
-                        if self.mirror_curves or not self.point_storage:
-                            chunk_rows.extend(
-                                (stream, key, new_from, s.n, s.encode(new_from))
-                                for key, s in hist.series.items()
-                            )
             if point_streams:
-                if self.mirror_curves:
-                    await conn.execute(curve_migration.MIRRORED)
+                await conn.execute(curve_migration.MIRRORED)
                 await metric_points.write(conn, pk, point_streams)
             accrued = self.budgets.accrual(old_heartbeat, now)
             previous = (
@@ -1346,14 +1331,6 @@ class Store:
     async def _rewind_line(self, conn: asyncpg.Connection, pk: int, step: float) -> int | None:
         """The first history line logged after row ``step``, from the run's ``_step`` series
         (raw lines may hold NaN, which PostgreSQL's JSON refuses); None when there's none."""
-        if self.point_storage:
-            return await conn.fetchval(
-                "SELECT min(p.line) FROM metric_points p JOIN run_metrics m "
-                "ON m.series_id = p.series_id WHERE m.run_pk = $1 AND m.stream = 'history' "
-                "AND m.key = '_step' AND p.value > $2",
-                pk,
-                step,
-            )
         found = None
         for first_line, n, data in await conn.fetch(
             "SELECT first_line, n, data FROM series_chunks WHERE run_pk = $1 "
@@ -1367,66 +1344,50 @@ class Store:
         return found
 
     async def _drop_history(self, conn: asyncpg.Connection, pk: int, cut: int) -> None:
-        """Delete a run's history from line ``cut`` on: raw lines, points, chunks and kept
-        samples, in every storage the run's curves are written to."""
+        """Delete a run's history from line ``cut`` on: raw lines, chunks and kept samples
+        (and the mirrored points while TimescaleDB curves are still `active`, D289)."""
         await conn.execute("DELETE FROM history WHERE run_pk = $1 AND line >= $2", pk, cut)
         await conn.execute(
             "DELETE FROM series_samples WHERE run_pk = $1 AND stream = 'history'", pk
         )
-        if self.mirror_curves:
+        if self.mirror_points:
             await conn.execute(curve_migration.MIRRORED)
-        if self.point_storage or self.mirror_curves:
-            await conn.execute(
-                "DELETE FROM metric_points p USING run_metrics m WHERE m.run_pk = $1 "
-                "AND m.stream = 'history' AND p.series_id = m.series_id AND p.line >= $2",
-                pk,
-                cut,
-            )
-        if self.rollup_storage:
-            # Reads take raw points past a run's frontier, and the next refresh redoes the
-            # blocks from it (metric_rollups.READ, maintain).
-            await conn.execute(
-                "UPDATE metric_rollup_progress SET stop = least(stop, $2) "
-                "WHERE run_pk = $1 AND stream = 'history'",
-                pk,
-                cut // metric_rollups.WIDTH * metric_rollups.WIDTH,
-            )
-        if self.mirror_curves or not self.point_storage:
-            await conn.execute(
-                "DELETE FROM series_chunks WHERE run_pk = $1 AND stream = 'history' "
-                "AND first_line >= $2",
-                pk,
-                cut,
-            )
-            # Compacted chunks start before the cut and may run past it: keep their head.
-            for key, first_line, n, data in await conn.fetch(
-                "SELECT key, first_line, n, data FROM series_chunks WHERE run_pk = $1 "
-                "AND stream = 'history'",
-                pk,
-            ):
-                series = Series.decode(data, n, first_line)
-                if not len(series.rows) or series.rows[-1] < cut:
-                    continue
-                keep = series.rows < cut
-                head = Series(series.rows[keep].copy(), series.vals[keep].copy())
-                if head.n:
-                    await conn.execute(
-                        "UPDATE series_chunks SET n = $4, data = $5 WHERE run_pk = $1 "
-                        "AND stream = 'history' AND key = $2 AND first_line = $3",
-                        pk,
-                        key,
-                        first_line,
-                        head.n,
-                        head.encode(first_line),
-                    )
-                else:
-                    await conn.execute(
-                        "DELETE FROM series_chunks WHERE run_pk = $1 AND stream = 'history' "
-                        "AND key = $2 AND first_line = $3",
-                        pk,
-                        key,
-                        first_line,
-                    )
+            await metric_points.drop_history(conn, pk, cut)
+        await conn.execute(
+            "DELETE FROM series_chunks WHERE run_pk = $1 AND stream = 'history' "
+            "AND first_line >= $2",
+            pk,
+            cut,
+        )
+        # Compacted chunks start before the cut and may run past it: keep their head.
+        for key, first_line, n, data in await conn.fetch(
+            "SELECT key, first_line, n, data FROM series_chunks WHERE run_pk = $1 "
+            "AND stream = 'history'",
+            pk,
+        ):
+            series = Series.decode(data, n, first_line)
+            if not len(series.rows) or series.rows[-1] < cut:
+                continue
+            keep = series.rows < cut
+            head = Series(series.rows[keep].copy(), series.vals[keep].copy())
+            if head.n:
+                await conn.execute(
+                    "UPDATE series_chunks SET n = $4, data = $5 WHERE run_pk = $1 "
+                    "AND stream = 'history' AND key = $2 AND first_line = $3",
+                    pk,
+                    key,
+                    first_line,
+                    head.n,
+                    head.encode(first_line),
+                )
+            else:
+                await conn.execute(
+                    "DELETE FROM series_chunks WHERE run_pk = $1 AND stream = 'history' "
+                    "AND key = $2 AND first_line = $3",
+                    pk,
+                    key,
+                    first_line,
+                )
 
     async def resuming(self, run: Run) -> None:
         """A client resumes ``run`` from its stored line counts: its system metric and console
@@ -1919,13 +1880,12 @@ class Store:
                         records=[(pk, i, line) for i, line in enumerate(lines)],
                         columns=("run_pk", "line", "data"),
                     )
-            if self.mirror_curves:
+            if self.mirror_points:
                 await conn.execute(curve_migration.MIRRORED)
             for stream, hist in series.items():
-                if self.point_storage or self.mirror_curves:
+                await write_chunks(conn, pk, stream, 0, hist.series)
+                if self.mirror_points:
                     await metric_points.write(conn, pk, {stream: hist.series})
-                if self.mirror_curves or not self.point_storage:
-                    await write_chunks(conn, pk, stream, 0, hist.series)
             runtime = sum(seconds for _, seconds in ledger)
             imported = {
                 "name": data.name,
@@ -2438,21 +2398,27 @@ class Store:
         ORDER BY run_pk, key, first_line
     """
 
+    # The chunks of the runs $1 in stream $2 that may hold lines from $3 on: per series, the
+    # last chunk starting at or before $3 and every later one (an SSE replay).
+    TAIL: ClassVar[str] = """
+        SELECT c.run_pk, c.key, c.first_line, c.n, c.data FROM series_chunks c
+        WHERE c.run_pk = ANY($1) AND c.stream = $2 AND c.first_line >= coalesce((
+            SELECT max(b.first_line) FROM series_chunks b
+            WHERE b.run_pk = c.run_pk AND b.stream = c.stream AND b.key = c.key
+                AND b.first_line <= $3
+        ), 0)
+        ORDER BY c.run_pk, c.key, c.first_line
+    """
+
     async def series_present(
         self, runs: Sequence[Run], keys: Iterable[str] | None, stream: str = "history"
     ) -> list[set[str]]:
         """Which of ``keys`` (every series when None) each run has points of in ``stream``,
         from the chunks' row counts alone: their data isn't read (D244)."""
         found: dict[int, set[str]] = {run.pk: set() for run in runs}
-        source = "run_metrics" if self.point_storage else "series_chunks"
-        nonempty = (
-            "EXISTS (SELECT FROM metric_points p WHERE p.series_id=run_metrics.series_id)"
-            if self.point_storage
-            else "n > 0"
-        )
         for run_pk, key in await self.db.fetch(
-            f"SELECT DISTINCT run_pk, key FROM {source} WHERE run_pk = ANY($1) "
-            f"AND stream = $2 AND ($3::text[] IS NULL OR key = ANY($3)) AND {nonempty}",
+            "SELECT DISTINCT run_pk, key FROM series_chunks WHERE run_pk = ANY($1) "
+            "AND stream = $2 AND ($3::text[] IS NULL OR key = ANY($3)) AND n > 0",
             list(found),
             stream,
             None if keys is None else list(dict.fromkeys(keys)),
@@ -2523,25 +2489,20 @@ class Store:
         runs: Sequence[Run],
         keys: Iterable[str] | None = None,
         stream: str = "history",
-        *,
-        x_range: tuple[float, float] | None = None,
-        axis: str = "_step",
+        since: int | None = None,
     ) -> list[History]:
-        """Load the requested series of each run in the history or system stream (D78).
-        With a zoom, native rollups can omit blocks outside the plotted range and its
-        neighbours. Callers still apply the range when sampling the returned series."""
+        """Load the requested series of each run in the history or system stream from its
+        packed chunks (D78, D288). With ``since``, every series but only from the chunk that
+        holds line ``since`` on: enough for ``History.delta(since)``."""
         if stream not in self.STREAMS:
             raise ValueError(f"unknown series stream {stream!r}")
-        if self.point_storage:
-            wanted = list(keys) if keys is not None else None
-            if self.rollup_storage and wanted != []:
-                return await metric_rollups.histories(
-                    self.db, runs, wanted, stream, x_range=x_range, axis=axis
-                )
-            return await metric_points.histories(self.db, runs, wanted, stream)
         wanted = None if keys is None else list(dict.fromkeys(keys))
         pks = [run.pk for run in runs]
-        if wanted:  # only these: the other metrics' names aren't needed
+        if since is not None:
+            if wanted is not None:
+                raise ValueError("a tail is read for every series")
+            records = await self.db.fetch(self.TAIL, pks, stream, since)
+        elif wanted:  # only these: the other metrics' names aren't needed
             records = await self.db.fetch(self.CHUNKS, pks, stream, wanted)
         else:
             records = await self.db.fetch(self.HISTORIES, pks, stream, wanted)
@@ -2581,7 +2542,6 @@ class Store:
     COMPACT_AFTER: ClassVar[int] = 64
     # How often each replica looks for background work, when nothing wakes it sooner.
     WORK_INTERVAL: ClassVar[float] = 5.0
-    ROLLUP_BACKOFF_MAX: ClassVar[float] = 3600.0
 
     async def compact(self) -> bool:
         """Merge the chunks of one run that needs it into one chunk per metric; returns
@@ -2603,8 +2563,9 @@ class Store:
             merged = [(stream, key, parts) for (stream, key), parts in groups.items()]
             merged = [item for item in merged if len(item[2]) > 1]
             if merged:
-                if self.mirror_curves:
-                    await conn.execute("SET LOCAL flock.compacting_curves = 'on'")
+                # Repacks the same points: the TimescaleDB journal of a database still in
+                # `active` curve storage lets it through (D289).
+                await conn.execute(curve_migration.COMPACTING)
                 series = [Series.concat([part for _, part in parts]) for *_, parts in merged]
                 firsts = [parts[0][0] for *_, parts in merged]
                 streams, keys = [stream for stream, _, _ in merged], [key for _, key, _ in merged]
@@ -2650,7 +2611,7 @@ class Store:
                 "VACUUM (ANALYZE) project_key_changes, project_keys, runs, run_values, gpu_usage"
             )
 
-    async def work(self, sweep_files: bool = False, *, wait_for_rollups: bool = False) -> None:
+    async def work(self, sweep_files: bool = False) -> None:
         """One round of background work (D81), until there is none left: fold column count
         changes, compact chunks, purge deletes and remove expired rows (and, now and then or
         with ``sweep_files``, orphaned run files)."""
@@ -2669,47 +2630,7 @@ class Store:
             if removed := await self._sweep_files():
                 log.info("removed files of %d deleted runs", removed)
 
-        if not self.mirror_curves and not self.point_storage:
-            state = await self.db.fetchval(curve_migration.STATE)
-            if state is None and self.settings.timescale:
-                # Swarm updates the database and API independently. Continue serving packed
-                # data and retry on the next round if the database image is still rolling.
-                async with self.db.pool.acquire() as conn:
-                    state = await curve_migration.install(conn)
-            self.mirror_curves = state is not None
-        if self.mirror_curves and not self.rollup_storage:
-            await self._register_curve_writer()
-            deadline = time.monotonic() + self.WORK_INTERVAL
-            while (state := await curve_migration.advance(self.db.pool)) == "progress":
-                if not wait_for_rollups and time.monotonic() >= deadline:
-                    self._work_wanted.set()
-                    break
-            self.point_storage = self.rollup_storage = state == "active"
-        # Each refresh window spans every run from line zero, so it can outgrow the
-        # statement timeout on a large database (design 042). Reads stay exact without it.
-        if (
-            self.rollup_storage
-            and self.settings.timescale_rollups
-            and time.monotonic() >= self._rollups_resume
-        ):
-            try:
-                await metric_rollups.maintain(
-                    self.db.pool,
-                    wait=wait_for_rollups,
-                    merge_refresh=self.settings.timescale_merge_refresh,
-                )
-            except asyncpg.QueryCanceledError:
-                # A cancelled refresh keeps nothing, so retrying each round only loads the disk.
-                self._rollups_backoff = min(
-                    max(2 * self._rollups_backoff, 60.0), self.ROLLUP_BACKOFF_MAX
-                )
-                self._rollups_resume = time.monotonic() + self._rollups_backoff
-                log.warning(
-                    "curve rollup refresh was cancelled; retrying in %.0f s",
-                    self._rollups_backoff,
-                )
-            else:
-                self._rollups_backoff = 0.0
+        await self._settle_curves()
 
     async def _work_loop(self) -> None:
         """Every replica does background work every ``WORK_INTERVAL``, or sooner when one of
@@ -2730,4 +2651,4 @@ class Store:
             await asyncio.gather(*tasks, return_exceptions=True)
             self._tasks.difference_update(tasks)
         await self.accounts.flush()
-        await self.work(sweep_files=True, wait_for_rollups=True)
+        await self.work(sweep_files=True)

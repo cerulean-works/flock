@@ -141,7 +141,7 @@ For the S3 files backend or organization datasets, also take a consistent backup
    docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U flock -d flock -c 'SELECT timescaledb_post_restore()'
    ```
 
-   For a backup taken before the extension was installed, run only the `pg_restore` command against the empty database. The API migrates the restored curves on startup. [TimescaleDB logical backup and restore](https://www.tigerdata.com/docs/deploy/self-hosted/backup-and-restore/logical-backup)
+   For a backup taken before the extension was installed, run only the `pg_restore` command against the empty database. [TimescaleDB logical backup and restore](https://www.tigerdata.com/docs/deploy/self-hosted/backup-and-restore/logical-backup)
 
 3. Restore the files archive:
 

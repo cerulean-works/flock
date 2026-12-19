@@ -66,3 +66,12 @@ def test_x_at_matches_only_logged_rows(axis_rows: list[int]) -> None:
     expected = [row * 0.5 if row in axis_rows else np.nan for row in rows]
     np.testing.assert_array_equal(hist.x_at("axis", rows), expected)
     assert hist.x_at("axis", rows[:0]).size == 0
+
+
+def test_x_at_looks_up_a_short_axis_of_a_long_run() -> None:
+    """An axis read from a late chunk on, or logged rarely, isn't spread over the run."""
+    hist = History(n_rows=10_000_000)
+    axis = Series()
+    axis.extend([0, 2], [5.0, 7.0])
+    hist.series["axis"] = axis
+    np.testing.assert_array_equal(hist.x_at("axis", np.array([0, 1, 2])), [5.0, np.nan, 7.0])

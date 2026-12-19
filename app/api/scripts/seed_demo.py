@@ -838,9 +838,9 @@ class Writer:
 
     async def write(self) -> dict[str, Any]:
         conn, plan = self.conn, self.plan
-        self.mirror_curves = bool(await conn.fetchval(curve_migration.STATE))
-        self.point_storage = self.mirror_curves or bool(await metric_points.layout(conn))
-        if self.mirror_curves:
+        # A database still in TimescaleDB's `active` curve storage gets the points too (D289).
+        self.mirror_points = await conn.fetchval(curve_migration.STATE) == "active"
+        if self.mirror_points:
             await conn.execute(curve_migration.MIRRORED)
         avatars = {p.avatar for p in plan.people if p.avatar} | {
             o.avatar for o in plan.orgs if o.avatar
@@ -996,7 +996,7 @@ class Writer:
                     history += [(plan.pk, i, line) for i, line in enumerate(sent.history)]
                     events += [(plan.pk, i, line) for i, line in enumerate(sent.events)]
                     logs += [(plan.pk, i, line) for i, line in enumerate(sent.logs)]
-                    if self.point_storage:
+                    if self.mirror_points:
                         for stream in ("history", "system"):
                             series = {
                                 key: Series.decode(blob, n)
@@ -1004,8 +1004,7 @@ class Writer:
                                 if st == stream
                             }
                             await metric_points.write(conn, plan.pk, {stream: series})
-                    if self.mirror_curves or not self.point_storage:
-                        columns += [(plan.pk, *column) for column in sent.columns]
+                    columns += [(plan.pk, *column) for column in sent.columns]
                     self.stats["runs"] += 1
                     self.stats["history_lines"] += len(sent.history)
                     self.stats["system_samples"] += len(sent.events)
