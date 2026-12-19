@@ -463,7 +463,11 @@ async def concurrency(args: argparse.Namespace) -> None:
     stop = asyncio.Event()
     nocache = args.mode == "nocache"
 
+    done: list[dict[str, Any]] = []
+
     def record(**fields: Any) -> None:
+        if "status" in fields:
+            done.append(fields)
         out.write(json.dumps({"arm": args.arm, "mode": args.mode, "phase": "concurrent", **fields}) + "\n")
 
     async def viewer(i: int) -> None:
@@ -486,7 +490,12 @@ async def concurrency(args: argparse.Namespace) -> None:
         pks = [pk for p in projects for pk in p["page_pks"]]
         try:
             while not stop.is_set():
-                await conn.execute("DELETE FROM series_samples WHERE run_pk = ANY($1)", pks)
+                # SKIP LOCKED: never wait on (or deadlock with) the API's own upserts.
+                await conn.execute(
+                    "DELETE FROM series_samples WHERE ctid IN (SELECT ctid FROM series_samples "
+                    "WHERE run_pk = ANY($1) FOR UPDATE SKIP LOCKED)",
+                    pks,
+                )
                 await asyncio.sleep(0.5)
         finally:
             await conn.close()
@@ -512,8 +521,18 @@ async def concurrency(args: argparse.Namespace) -> None:
     if log_path.exists():
         with open(log_path, "rb") as f:
             f.seek(log_start)
-            stalls = [line.decode(errors="replace").strip() for line in f if b"event loop" in line]
-    record(cat="healthz", ms=round(max(health), 2), p99=round(pct(health, 99), 2), probes=len(health), stalls=len(stalls))
+            lines = [line.decode(errors="replace").strip() for line in f]
+        stalls = [line for line in lines if "event loop" in line]
+        errors = [line for line in lines if " ERROR " in line or "WARNING" in line and "503" in line]
+    else:
+        errors = []
+    requests = [r for r in done if r["status"] != 200]
+    record(
+        cat="healthz", ms=round(max(health), 2), p99=round(pct(health, 99), 2), probes=len(health),
+        stalls=len(stalls), errors=len(errors), non_200=len(requests), loads=len(done),
+    )
+    for line in errors[:10]:
+        print("  error:", line[:300])
     out.close()
     print(f"healthz max {max(health):.0f} ms p99 {pct(health, 99):.0f} ms; {len(stalls)} stall reports")
     for line in stalls[:20]:
@@ -537,7 +556,7 @@ async def write_stats(conn: asyncpg.Connection) -> dict[str, Any]:
     has_points = await conn.fetchval("SELECT to_regclass('metric_points') IS NOT NULL")
     if has_points:
         rows["metric_points"] = await conn.fetchval(
-            "SELECT coalesce(sum(s.n_tup_ins + s.n_tup_upd + s.n_tup_del), 0) FROM pg_stat_user_tables s "
+            "SELECT coalesce(sum(s.n_tup_ins + s.n_tup_upd + s.n_tup_del), 0)::bigint FROM pg_stat_user_tables s "
             "JOIN timescaledb_information.chunks c ON c.chunk_schema = s.schemaname AND c.chunk_name = s.relname "
             "WHERE c.hypertable_name = 'metric_points'"
         )
@@ -623,8 +642,25 @@ async def ingest(args: argparse.Namespace) -> None:
         if not left:
             break
         await asyncio.sleep(1)
-    await asyncio.sleep(5)
+    await asyncio.sleep(15)  # backends flush table statistics within about 10 s of idling
     after = await write_stats(conn)
+    # Exact contents of what the runs wrote, besides the statistics counters.
+    stored = dict(
+        await conn.fetchrow(
+            "SELECT (SELECT count(*) FROM series_chunks c WHERE c.run_pk = ANY(r.pks)) AS chunk_rows, "
+            "(SELECT coalesce(sum(n), 0)::bigint FROM series_chunks c WHERE c.run_pk = ANY(r.pks)) AS chunk_points, "
+            "(SELECT pg_size_pretty(coalesce(sum(pg_column_size(c.*)), 0)) FROM series_chunks c WHERE c.run_pk = ANY(r.pks)) AS chunk_bytes, "
+            "(SELECT count(*) FROM history h WHERE h.run_pk = ANY(r.pks)) AS history_rows "
+            "FROM (SELECT array_agg(r.pk) AS pks FROM runs r JOIN projects p ON p.pk = r.project_pk WHERE p.name = $1) r",
+            project,
+        )
+    )
+    if await conn.fetchval("SELECT to_regclass('metric_points') IS NOT NULL"):
+        stored["metric_points_rows"] = await conn.fetchval(
+            "SELECT count(*) FROM metric_points p JOIN run_metrics m ON m.series_id = p.series_id "
+            "JOIN runs r ON r.pk = m.run_pk JOIN projects j ON j.pk = r.project_pk WHERE j.name = $1",
+            project,
+        )
     await conn.close()
 
     def delta(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
@@ -649,6 +685,7 @@ async def ingest(args: argparse.Namespace) -> None:
         "max": round(max(latencies), 2),
         "during_writes": delta(before, written),
         "including_compaction": delta(before, after),
+        "stored": stored,
     }
     out.write(json.dumps(summary) + "\n")
     out.close()
@@ -860,7 +897,7 @@ def report(args: argparse.Namespace) -> None:
     if health:
         print("\n#### healthz during concurrency\n")
         for r in health:
-            print(f"- {r['arm']} {r['mode']}: max {r['ms']} ms, p99 {r['p99']} ms, {r['probes']} probes, {r['stalls']} stall reports")
+            print(f"- {r['arm']} {r['mode']}: max {r['ms']} ms, p99 {r['p99']} ms, {r['probes']} probes, {r['stalls']} stall reports, {r.get('errors', '?')} API errors, {r.get('non_200', '?')} non-200 of {r.get('loads', '?')} loads")
     for r in records:
         if r.get("phase") == "ingest_summary":
             print(f"\n- ingest {r['arm']} {r['cat']}: p50 {r['p50']} p95 {r['p95']} p99 {r['p99']} ms; "
