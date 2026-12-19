@@ -169,7 +169,7 @@ SELECT value FROM meta WHERE key = 'curve_storage';
 
 `FLOCK_TIMESCALE`, `FLOCK_TIMESCALE_ROLLUPS` and `FLOCK_TIMESCALE_MERGE_REFRESH` are removed. A value that is still set is ignored.
 
-To end `active` storage, use a release that has the `curve_migration` command: one built from the merge commit of [#291](https://github.com/cerulean-works/flock/pull/291) or later, before contract `0036` (its `flock-api` image is tagged with that commit's SHA):
+To end `active` storage, use a release that has the `curve_migration` command: the one built from commit `2d7a18833fb9f841d7149d3055bcb23bf6b58db3`, which merged [#291](https://github.com/cerulean-works/flock/pull/291) (image `flock-api:2d7a18833fb9f841d7149d3055bcb23bf6b58db3`), or any later one before contract `0036`:
 
 1. Deploy that release on every replica, and wait until no replica of an earlier release is left. The switch refuses while `flock_instances` holds any API row of an earlier release, however long ago it was last seen, because such a replica may only have missed its heartbeats:
 
