@@ -402,7 +402,8 @@ async def query_history(
             )
         return JSONResponse({"stream": body.stream, "x": x, "keys": body.keys, "runs": out})
 
-    return response()
+    # Building a large JSON body takes long enough to stall other requests (#211, #213).
+    return await asyncio.to_thread(response)
 
 
 def _curve_values(
@@ -589,7 +590,8 @@ async def get_run_history(
         series = _curve_values(hist, names or hist.keys(), x, max_points, x_range)
         return JSONResponse({"id": run.name, "stream": stream, "x": x, "series": series})
 
-    return response()
+    # Building a large JSON body takes long enough to stall other requests (#211, #213).
+    return await asyncio.to_thread(response)
 
 
 @public.get("/projects/{entity}/{project}/runs/{run}/logs")

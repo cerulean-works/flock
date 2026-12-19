@@ -180,7 +180,9 @@ class History:
             return np.full(len(rows), np.nan)
         if int(xs.rows[-1]) == xs.n - 1 and int(rows[-1]) < xs.n:
             return xs.vals[rows]  # dense x (``_step``, ``_runtime``, ...): row == position
-        if xs.rows[0] > 0:
+        # A sparse axis, or one read only from a late chunk on (an SSE replay), is looked
+        # up rather than spread over an array as long as the run.
+        if xs.rows[0] > 0 or xs.n * 2 < self.n_rows:
             pos = np.searchsorted(xs.rows, rows)
             pos = np.minimum(pos, xs.n - 1)
             return np.where(xs.rows[pos] == rows, xs.vals[pos], np.nan)

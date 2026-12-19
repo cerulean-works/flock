@@ -171,14 +171,20 @@ SELECT value FROM meta WHERE key = 'curve_storage';
 
 To end `active` storage:
 
-1. Deploy this release on every replica, and wait until no replica of an earlier release is left. A replica that stopped without deregistering counts as gone after 60 seconds.
+1. Deploy this release on every replica, and wait until no replica of an earlier release is left. The switch refuses while `flock_instances` holds any API row of an earlier release, however long ago it was last seen, because such a replica may only have missed its heartbeats:
+
+   ```sql
+   SELECT id, knows, started_at, seen_at FROM flock_instances WHERE service = 'api' AND knows::int < 35;
+   ```
+
+   A replica that stops cleanly deletes its row. A row left by a process that crashed stays: once you've made sure that process is gone, name it with `--ignore-instance <id>` (once per row) when you run the switch.
 2. Compare the two stores. The check reads every point, so on a large database run it when the disk is quiet:
 
    ```bash
    uv run --package flock-app-api python -m app.api.src.db.curve_migration check
    ```
 
-   It compares each series' point count and a SHA-256 of its line numbers and exact 64-bit values. It reads 50 runs per read-only transaction and writes nothing, so you can stop it at any time. To resume, pass `--after` with the last run it logged. To slow it down, pass `--pause` with the seconds to wait between transactions. It exits with `1` and logs each series that differs, with the run, stream, metric and first differing line:
+   It compares each series' point count and a SHA-256 of its line numbers and exact 64-bit values. It reads 50 runs per read-only transaction and writes nothing, so you can stop it at any time. To resume, pass `--after` with the last run it logged. To slow it down, pass `--pause` with the seconds to wait between transactions. It exits with `1` and logs each series that differs, with the run, stream, metric and first differing line. Only the first 100 differences are described, since finding a first differing line reads the series again; the rest are counted. Change that with `--max-mismatches`:
 
    ```text
    ERROR app.api.src.db.curve_migration: curve parity: run 4812 acme/llm/run-7 history 'loss': different points at line 977 (1204 packed points, 1204 in metric_points)
@@ -190,7 +196,9 @@ To end `active` storage:
    uv run --package flock-app-api python -m app.api.src.db.curve_migration switch
    ```
 
-   It checks every series again, and refuses if any differs or if a replica of an earlier release is running. Then it drops the TimescaleDB triggers on `series_chunks` and `run_metrics` and records `packed`. Within 5 seconds, every replica stops writing points.
+   It checks every series again, and refuses if any differs, if the check missed a run, or if `flock_instances` still holds a row of an earlier release. Then it records `packed` in `meta`, in a transaction that locks no table. Within 5 seconds, every replica stops writing points. The TimescaleDB triggers stay until the contract migration drops the tables: on `packed` they do nothing that matters.
+
+   If the last step can't get its lock within 5 seconds, it tries 5 times, 3 seconds apart. If it still fails, or the database connection fails, it exits with `3` and records nothing. Run it again.
 
 With Compose, run the commands in the API container, for example `docker compose exec api python -m app.api.src.db.curve_migration check`.
 

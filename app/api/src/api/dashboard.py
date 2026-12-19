@@ -115,6 +115,8 @@ class Snapshot:
     MAGIC = b"FLK2"
     # Total points per snapshot; per-series resolution shrinks as runs × metrics grows.
     POINT_BUDGET = 2_000_000
+    # A run with more raw points than this in its read series is sampled in a thread.
+    OFFLOAD_POINTS = 50_000
     MIN_POINTS = 32
     # Most points per system metric's series: noisy monitoring, read at a glance (D242).
     SYSTEM_POINTS = 150
@@ -453,37 +455,50 @@ class Snapshot:
             else:
                 syss = nothing
             keep_rows: list[tuple[int, str, str, str, int, int, bytes]] = []
+
+            def sample(
+                streams: dict[str, History | None],
+            ) -> tuple[list[Piece | None], list[Any]]:
+                """One run's pieces and mapping knots: NumPy only, so it can run in a thread."""
+                out = []
+                for stream, key, x_key in curve_slots:
+                    h = streams[stream]
+                    xy = h.curve(key, x_key) if h and key in h.series else None
+                    if x_range is not None:
+                        xy = cls._within(xy, x_range)
+                    out.append(cls._piece(xy, curve_cap(stream), stream == "system"))
+                maps = [
+                    cls._mapping(streams[stream], key, x_key, mapping_cap(stream, key))
+                    for stream, key, x_key in mapping_slots
+                ]
+                return out, maps
+
             for r, hist, sys in zip(unread, hists, syss, strict=True):
-                # Let other requests (and /healthz) run between runs: sampling one run's
-                # curves is short, a page's can take a second when several viewers miss at once.
-                await asyncio.sleep(0)
                 run = runs[r]
                 streams = {"history": hist, "system": sys}
+                raw = sum(s.n for h in (hist, sys) if h for s in h.series.values())
+                if raw > cls.OFFLOAD_POINTS:
+                    # Long curves take a while to sample: keep the event loop free (#211).
+                    sampled, sampled_knots = await asyncio.to_thread(sample, streams)
+                else:
+                    # Let other requests (and /healthz) run between runs.
+                    await asyncio.sleep(0)
+                    sampled, sampled_knots = sample(streams)
                 curves, maps = slot_keys(r)
-                pieces[r], knots[r] = [None] * len(curve_slots), [None] * len(mapping_slots)
+                pieces[r], knots[r] = sampled, sampled_knots
                 kept = not run.active
-                for m, (stream, key, x_key) in enumerate(curve_slots):
-                    h = streams[stream]
+                for m, (stream, key, _) in enumerate(curve_slots):
                     name = curves[m]
-                    if x_range is not None:
-                        xy = h.curve(key, x_key) if h and key in h.series else None
-                        within = cls._within(xy, x_range)
-                        piece = cls._piece(within, curve_cap(stream), stream == "system")
-                    else:
-                        xy = h.curve(key, x_key) if h and key in h.series else None
-                        piece = cls._piece(xy, curve_cap(stream), stream == "system")
-                    pieces[r][m] = piece
+                    piece = pieces[r][m]
                     if kept and name is not None and lookup(name) is cache.MISSING:
                         data = Piece.encode(piece)
                         cache.put(name, piece, 64 + len(data))
                         if x_range is None:
                             keep_rows.append((run.pk, stream, "c", key, name[5], name[3], data))
-                for a, (stream, key, x_key) in enumerate(mapping_slots):
-                    h = streams[stream]
+                for a, (stream, key, _) in enumerate(mapping_slots):
                     name = maps[a]
                     cap = mapping_cap(stream, key)
-                    knot = cls._mapping(h, key, x_key, cap)
-                    knots[r][a] = knot
+                    knot = knots[r][a]
                     if kept and name is not None and lookup(name) is cache.MISSING:
                         data = Piece.encode_knots(knot)
                         cache.put(name, knot, 64 + len(data))
@@ -978,10 +993,12 @@ async def stream(
                 for series_stream, x_key, since in replays:
                     if since is None or since >= run.lines(series_stream):
                         continue
-                    (hist,) = await store.histories([run], None, series_stream)
+                    # Only the chunks holding lines from `since` on, and off the event loop: a
+                    # reconnect to a long run would otherwise decode all of it here.
+                    (hist,) = await store.histories([run], None, series_stream, since=since)
                     if sub.closed:
                         return
-                    points = hist.delta(since, x_key)
+                    points = await asyncio.to_thread(hist.delta, since, x_key)
                     if points:
                         yield Hub.points_event(
                             series_stream, run.name, run.lines(series_stream), points

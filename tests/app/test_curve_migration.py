@@ -22,6 +22,14 @@ TRIGGERS = """
     SELECT array_agg(tgname::text ORDER BY tgname) FROM pg_trigger
     WHERE tgrelid IN ('series_chunks'::regclass, 'run_metrics'::regclass) AND NOT tgisinternal
 """
+# 037's triggers, which the switch leaves for contract 0036 (D289).
+TIMESCALE_TRIGGERS = [
+    "clear_blocks",
+    "journal_curve_chunk",
+    "remove_points",
+    "retire_blocks",
+    "truncate_points",
+]
 
 
 @pytest.fixture(autouse=True)
@@ -156,12 +164,12 @@ def test_active_storage_mirrors_points_until_the_switch(
     server.call(db.execute("DELETE FROM flock_instances WHERE id = $1", replica))
     assert command(monkeypatch, server.database_url, "switch") == 0
     assert state(server) == "packed"
-    assert server.call(db.fetchval(TRIGGERS)) is None
+    # Only `meta` changed: the triggers stay until contract 0036 (D289).
+    assert server.call(db.fetchval(TRIGGERS)) == TIMESCALE_TRIGGERS
     server.call(server.store.flush())
     assert not server.store.mirror_points
 
-    points = "SELECT count(*) FROM metric_points"
-    before = server.call(db.fetchval(points))
+    before = asyncio.run(curves_037.points(server.database_url, "r", "loss"))
     with closing(server.client()) as api:
         api.stream("p", "r", [{"_step": 18, "loss": -18}], offset=22)
         assert api.run_history("p", "r", keys="loss", max_points=0)["loss"]["x"][-2:] == [17, 18]
@@ -169,7 +177,7 @@ def test_active_storage_mirrors_points_until_the_switch(
         server.call(db.execute("UPDATE series_chunks SET n = n WHERE key = 'loss'"))
         assert api.delete("/api/v1/projects/flock/p/runs/other").status in (200, 204)
     server.call(server.store.flush())
-    assert server.call(db.fetchval(points)) == before
+    assert asyncio.run(curves_037.points(server.database_url, "r", "loss")) == before
     assert command(monkeypatch, server.database_url, "check") == 0  # nothing to compare
 
 
@@ -296,7 +304,7 @@ def test_an_unfinished_copy_ends_when_this_release_starts(
     db = server.store.db
     assert state(server) == "packed"
     assert not server.store.mirror_points
-    assert server.call(db.fetchval(TRIGGERS)) is None
+    assert server.call(db.fetchval(TRIGGERS)) == TIMESCALE_TRIGGERS
     pending = server.call(db.fetchval("SELECT count(*) FROM curve_migration_pending"))
     with closing(server.client()) as api:
         api.stream("p", "r", [{"_step": 14, "loss": 5}], offset=14)
@@ -344,3 +352,187 @@ def test_the_037_fixture_is_timescale_on_the_timescale_image(make_flock: Flocks)
         )
     )
     assert tuple(found) == (1, 2)
+
+
+def test_a_stale_older_replica_blocks_the_switch_until_ignored(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A replica of a release before 0035 that missed its heartbeats may still serve
+    `metric_points`: only an operator can tell a crashed one's row apart (D289)."""
+    old = make_flock()
+    log_runs(old)
+    server = upgrade(make_flock, old)
+    url = server.database_url
+    replica = older_replica(url)
+    execute(
+        url, f"UPDATE flock_instances SET seen_at = now() - interval '1 day' WHERE id = '{replica}'"
+    )
+    assert command(monkeypatch, url, "switch") == 2
+    assert state(server) == "active"
+    with pytest.raises(SystemExit):
+        command(monkeypatch, url, "check", "--ignore-instance", str(replica))
+    assert command(monkeypatch, url, "switch", "--ignore-instance", str(replica)) == 0
+    assert state(server) == "packed"
+
+
+def test_the_switch_waits_for_no_table_lock(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Writers hold their tables while the switch records `packed`: it changes `meta` alone,
+    so neither waits for the other."""
+    old = make_flock()
+    log_runs(old)
+    server = upgrade(make_flock, old)
+    url = server.database_url
+
+    async def run() -> int:
+        writer = await asyncpg.connect(url)
+        try:
+            async with writer.transaction():
+                await writer.execute(
+                    "LOCK TABLE runs, run_metrics, series_chunks IN ROW EXCLUSIVE MODE"
+                )
+                monkeypatch.setenv("FLOCK_DATABASE_URL", url)
+                return await curve_migration.main(["switch"])
+        finally:
+            await writer.close()
+
+    started = time.monotonic()
+    assert asyncio.run(run()) == 0
+    assert time.monotonic() - started < 4  # under the switch's 5 s lock timeout
+    assert state(server) == "packed"
+
+
+def test_a_switch_that_cant_get_its_lock_says_so_after_the_check(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = make_flock()
+    log_runs(old)
+    server = upgrade(make_flock, old)
+    url = server.database_url
+    monkeypatch.setattr(curve_migration, "LOCK_TIMEOUT", "100ms")
+    monkeypatch.setattr(curve_migration, "ATTEMPTS", 2)
+    monkeypatch.setattr(curve_migration, "RETRY_DELAY", 0.05)
+
+    async def run() -> int:
+        holder = await asyncpg.connect(url)
+        try:
+            await holder.execute("SELECT pg_advisory_lock($1)", curve_migration.LOCK)
+            monkeypatch.setenv("FLOCK_DATABASE_URL", url)
+            return await curve_migration.main(["switch"])
+        finally:
+            await holder.close()
+
+    assert asyncio.run(run()) == 3
+    assert state(server) == "active"
+    assert command(monkeypatch, url, "switch") == 0
+
+
+def test_a_check_must_cover_every_run(make_flock: Flocks, monkeypatch: pytest.MonkeyPatch) -> None:
+    old = make_flock()
+    log_runs(old)
+    server = upgrade(make_flock, old)
+    url = server.database_url
+    with pytest.raises(SystemExit):
+        command(monkeypatch, url, "switch", "--runs", "0")
+
+    async def run() -> tuple[int, int]:
+        conn = await asyncpg.connect(url)
+        try:
+            with pytest.raises(ValueError, match="at least one run"):
+                await anext(curve_migration.check(conn, runs=0))
+            pks = [pk for (pk,) in await conn.fetch("SELECT pk FROM runs ORDER BY pk")]
+            last = pks[-1]
+            return (
+                await curve_migration.unchecked(conn, last, pks),
+                await curve_migration.unchecked(conn, last, pks[:1]),
+            )
+        finally:
+            await conn.close()
+
+    assert asyncio.run(run()) == (0, 1)
+    assert state(server) == "active"
+
+
+def test_mismatches_past_the_limit_are_only_counted(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = make_flock()
+    log_runs(old)
+    server = upgrade(make_flock, old)
+    url = server.database_url
+    execute(url, "UPDATE metric_points SET value = value + 1 WHERE line = 0")
+
+    async def run() -> curve_migration.Checked:
+        conn = await asyncpg.connect(url)
+        try:
+            return await curve_migration.check_all(conn, runs=1, max_mismatches=2)
+        finally:
+            await conn.close()
+
+    found = asyncio.run(run())
+    assert len(found.mismatches) == 2 and all(m.line == 0 for m in found.mismatches)
+    assert found.more > 0
+    assert command(monkeypatch, url, "check", "--max-mismatches", "0") == 1
+    assert command(monkeypatch, url, "switch") == 1
+
+
+def test_a_purge_in_active_storage_keeps_parity(make_flock: Flocks) -> None:
+    old = make_flock()
+    log_runs(old)
+    server = upgrade(make_flock, old)
+    with closing(server.client()) as api:
+        assert api.delete("/api/v1/projects/flock/p/runs/other").status in (200, 204)
+    server.call(server.store.flush())
+    db = server.store.db
+    assert server.call(db.fetchval("SELECT count(*) FROM runs WHERE name = 'other'")) == 0
+    orphans = (
+        "SELECT count(*) FROM metric_points p "
+        "WHERE NOT EXISTS (SELECT FROM run_metrics m WHERE m.series_id = p.series_id)"
+    )
+    assert server.call(db.fetchval(orphans)) == 0
+    assert mismatches(server.database_url) == []
+
+
+def test_settle_keeps_a_state_the_switch_refused(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An older replica's copy can publish `active` between settle's read and its switch."""
+    old = make_flock()
+    old.stop()
+    asyncio.run(curves_037.install(old.database_url, "copying"))
+
+    async def refused(conn: asyncpg.Connection, **_: Any) -> str:
+        raise curve_migration.SwitchRefused("compare every series first", "active")
+
+    monkeypatch.setattr(curve_migration, "switch", refused)
+
+    async def run() -> str | None:
+        pool = await asyncpg.create_pool(old.database_url, min_size=1, max_size=1)
+        try:
+            return await curve_migration.settle(pool)
+        finally:
+            await pool.close()
+
+    assert asyncio.run(run()) == "active"
+
+
+def test_the_previous_release_still_works_after_the_switch(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rollback after the switch: the release before reads chunks on `packed` and still
+    writes points, which the journal lets through and nothing reads (D289)."""
+    old = make_flock()
+    log_runs(old)
+    server = upgrade(make_flock, old)
+    url = server.database_url
+    assert curves_037.OldRelease.reads_points("active")
+    assert command(monkeypatch, url, "switch") == 0
+    assert not curves_037.OldRelease.reads_points(state(server))
+    assert curves_037.OldRelease.mirrors(state(server))
+    asyncio.run(curves_037.old_write(url, "r", "loss", 30, 7.5))
+    assert asyncio.run(curves_037.points(url, "r", "loss"))[-1][0] == 30
+    run = server.call(server.store.get_run("flock", "p", "r"))
+    assert run is not None
+    (hist,) = server.call(server.store.histories([run], ["loss"]))
+    assert (int(hist.series["loss"].rows[-1]), float(hist.series["loss"].vals[-1])) == (30, 7.5)

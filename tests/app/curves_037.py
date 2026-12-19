@@ -6,6 +6,7 @@ Without the TimescaleDB extension, ``install`` makes ``metric_points`` an ordina
 leaves out the hypertable settings and continuous aggregates, so the parity check and the
 switch also run on CI's stock PostgreSQL."""
 
+import struct
 from pathlib import Path
 
 import asyncpg
@@ -207,5 +208,56 @@ async def points(url: str, run: str, key: str, stream: str = "history") -> list[
             stream,
         )
         return [(line, bytes(bits)) for line, bits in rows]
+    finally:
+        await conn.close()
+
+
+class OldRelease:
+    """What releases before 044 decided from ``meta.curve_storage``, frozen from their store
+    (``open`` and the background round): they mirrored points in any state that has a row,
+    and read points, rollups included, only in ``active``. Their copier only moved a
+    ``copying`` database on, so it leaves ``packed`` alone."""
+
+    @staticmethod
+    def mirrors(state: str | None) -> bool:
+        return state is not None
+
+    @staticmethod
+    def reads_points(state: str | None) -> bool:
+        return state == "active"
+
+
+async def old_write(url: str, run: str, key: str, line: int, value: float) -> None:
+    """An older release's write of one history point at ``line``: its chunk and, since it
+    mirrors in every state with a row, its point too, in one transaction."""
+    conn = await asyncpg.connect(url)
+    try:
+        async with conn.transaction():
+            state = await conn.fetchval("SELECT value FROM meta WHERE key = 'curve_storage'")
+            pk = await conn.fetchval("SELECT pk FROM runs WHERE name = $1", run)
+            await conn.execute(
+                "INSERT INTO series_chunks (run_pk, stream, key, first_line, n, data) "
+                "VALUES ($1, 'history', $2, $3, 1, $4)",
+                pk,
+                key,
+                line,
+                struct.pack("<d", value),  # a dense chunk: the value alone, little-endian
+            )
+            if OldRelease.mirrors(state):
+                await conn.execute("SET LOCAL flock.mirrored_curves = 'on'")
+                await conn.execute(
+                    "INSERT INTO run_metrics (run_pk, stream, key) VALUES ($1, 'history', $2) "
+                    "ON CONFLICT DO NOTHING",
+                    pk,
+                    key,
+                )
+                await conn.execute(
+                    "INSERT INTO metric_points SELECT series_id, $3, $4 FROM run_metrics "
+                    "WHERE run_pk = $1 AND stream = 'history' AND key = $2",
+                    pk,
+                    key,
+                    line,
+                    value,
+                )
     finally:
         await conn.close()

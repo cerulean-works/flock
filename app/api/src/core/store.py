@@ -2398,6 +2398,18 @@ class Store:
         ORDER BY run_pk, key, first_line
     """
 
+    # The chunks of the runs $1 in stream $2 that may hold lines from $3 on: per series, the
+    # last chunk starting at or before $3 and every later one (an SSE replay).
+    TAIL: ClassVar[str] = """
+        SELECT c.run_pk, c.key, c.first_line, c.n, c.data FROM series_chunks c
+        WHERE c.run_pk = ANY($1) AND c.stream = $2 AND c.first_line >= coalesce((
+            SELECT max(b.first_line) FROM series_chunks b
+            WHERE b.run_pk = c.run_pk AND b.stream = c.stream AND b.key = c.key
+                AND b.first_line <= $3
+        ), 0)
+        ORDER BY c.run_pk, c.key, c.first_line
+    """
+
     async def series_present(
         self, runs: Sequence[Run], keys: Iterable[str] | None, stream: str = "history"
     ) -> list[set[str]]:
@@ -2477,14 +2489,20 @@ class Store:
         runs: Sequence[Run],
         keys: Iterable[str] | None = None,
         stream: str = "history",
+        since: int | None = None,
     ) -> list[History]:
         """Load the requested series of each run in the history or system stream from its
-        packed chunks (D78, D288)."""
+        packed chunks (D78, D288). With ``since``, every series but only from the chunk that
+        holds line ``since`` on: enough for ``History.delta(since)``."""
         if stream not in self.STREAMS:
             raise ValueError(f"unknown series stream {stream!r}")
         wanted = None if keys is None else list(dict.fromkeys(keys))
         pks = [run.pk for run in runs]
-        if wanted:  # only these: the other metrics' names aren't needed
+        if since is not None:
+            if wanted is not None:
+                raise ValueError("a tail is read for every series")
+            records = await self.db.fetch(self.TAIL, pks, stream, since)
+        elif wanted:  # only these: the other metrics' names aren't needed
             records = await self.db.fetch(self.CHUNKS, pks, stream, wanted)
         else:
             records = await self.db.fetch(self.HISTORIES, pks, stream, wanted)

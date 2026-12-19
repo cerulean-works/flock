@@ -65,6 +65,39 @@ jobs:
         timeout-minutes: 10
         run: uv run --no-sync python -m pytest -q tests -n 10
 
+  Timescale:
+    name: Run curve storage tests on TimescaleDB
+    runs-on: blacksmith-8vcpu-ubuntu-2604
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+        with:
+          version: "0.12.17"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Setup Python
+        run: uv python install
+
+      - name: Install Dependencies
+        run: uv sync --all-extras --all-packages --dev --no-group gpu --group cpu-tests --frozen
+
+      # Prod's curve storage was a TimescaleDB hypertable with continuous aggregates
+      # (design 037). The suite above runs on stock PostgreSQL, where the tests that start
+      # from it get an ordinary table instead.
+      - name: Run the curve storage tests
+        timeout-minutes: 10
+        env:
+          FLOCK_TEST_POSTGRES_IMAGE: timescale/timescaledb:2.32.1-pg18
+        run: >-
+          uv run --no-sync python -m pytest -q -n 4
+          tests/app/test_curve_migration.py tests/app/test_rewind.py
+          tests/app/test_migrations.py tests/app/test_contracts.py
+
   Rust:
     name: Rust Linting and Testing
     runs-on: blacksmith-8vcpu-ubuntu-2604
