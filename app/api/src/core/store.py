@@ -391,6 +391,8 @@ class Store:
         self._work_wanted = asyncio.Event()
         self._worker: asyncio.Task | None = None
         self._files_swept = -float("inf")  # when orphaned run files were last looked for
+        # Runs whose compaction failed, and until when they are left out (D292).
+        self._compaction_failed: dict[int, float] = {}
         self.draining = False
         self.live = Hub()
         self.sampled = SampledCache(settings.sampled_cache_mb << 20)  # D245
@@ -2544,12 +2546,19 @@ class Store:
         SELECT pk, state NOT IN ('running', 'preempting') FROM runs
         WHERE uncompacted > 0 AND deleted_at IS NULL
             AND (state NOT IN ('running', 'preempting') OR uncompacted >= $1)
+            AND pk <> ALL($2::bigint[])
         ORDER BY pk LIMIT 1
         FOR UPDATE SKIP LOCKED
     """
     COMPACT_AFTER: ClassVar[int] = 64
     # Points in a full block: compaction never merges a chunk this long again (D292).
     BLOCK: ClassVar[int] = 4096
+    # Chunk bytes one compaction transaction reads at most, past its first series: a run
+    # with more to merge (a `wandb sync` of a long run) keeps `uncompacted` and is claimed
+    # again, so no transaction holds a run's lock and its memory for long.
+    COMPACT_BYTES: ClassVar[int] = 64 << 20
+    # Seconds a run whose compaction failed is left out, so it can't hold up the others.
+    COMPACT_RETRY: ClassVar[float] = 300.0
     # How often each replica looks for background work, when nothing wakes it sooner.
     WORK_INTERVAL: ClassVar[float] = 5.0
 
@@ -2563,8 +2572,9 @@ class Store:
         tail, is merged whole. Otherwise chunks merge like a binary counter: one merges into the
         one before it while that one is no longer, so a tail keeps a few chunks of falling
         size and a point is rewritten about log2(BLOCK / points per round) times, not once per
-        round. A merge is cut into full blocks from its start, the rest staying its last
-        chunk."""
+        round. Once a merge would fill a block, the whole tail before it joins that merge. A
+        merge is cut into full blocks from its start, the rest staying its last chunk, so the
+        merges leave nothing to merge until more chunks come."""
         ranges = []
         start = 0
         for stop in [*(i for i, n in enumerate(sizes) if n >= cls.BLOCK), len(sizes)]:
@@ -2575,14 +2585,20 @@ class Store:
                 stack: list[list[int]] = []
                 for i in range(start, stop):
                     stack.append([i, i + 1, sizes[i]])
-                    while (
-                        len(stack) > 1
-                        and stack[-2][2] % cls.BLOCK
-                        and stack[-2][2] % cls.BLOCK <= stack[-1][2] % cls.BLOCK
-                    ):
-                        _, end, points = stack.pop()
-                        stack[-1][1] = end
-                        stack[-1][2] += points
+                    while len(stack) > 1:
+                        if stack[-1][2] >= cls.BLOCK:
+                            # A merge filled a block: the chunks before it would be a tail
+                            # before a full block, merged whole next round. Merge them now,
+                            # so blocks are cut from the tail's start and nothing is left.
+                            stack[:] = [[stack[0][0], stack[-1][1], sum(s[2] for s in stack)]]
+                        elif stack[-2][2] % cls.BLOCK and (
+                            stack[-2][2] % cls.BLOCK <= stack[-1][2] % cls.BLOCK
+                        ):
+                            _, end, points = stack.pop()
+                            stack[-1][1] = end
+                            stack[-1][2] += points
+                        else:
+                            break
                 ranges += [(first, end) for first, end, _ in stack]
             start = stop + 1
         return [(first, end) for first, end in ranges if end - first > 1]
@@ -2600,71 +2616,113 @@ class Store:
 
     async def compact(self) -> bool:
         """Merge the short chunks of one run that needs it (D292): an active run's into
-        blocks of up to ``BLOCK`` points, a finished run's tail into one chunk. Full blocks
-        are neither read nor rewritten. Returns whether there was a run to compact."""
-        async with self.db.pool.acquire() as conn, conn.transaction():
-            await conn.execute(self.NO_STATEMENT_TIMEOUT)
-            claimed = await conn.fetchrow(self.CLAIM_COMPACTION, self.COMPACT_AFTER)
-            if claimed is None:
-                return False
-            pk, seal = claimed
-            sizes: dict[tuple[str, str], list[tuple[int, int]]] = {}
-            for stream, key, first_line, n in await conn.fetch(
-                "SELECT stream, key, first_line, n FROM series_chunks WHERE run_pk = $1 "
-                "ORDER BY stream, key, first_line",
-                pk,
-            ):
-                sizes.setdefault((stream, key), []).append((first_line, n))
-            # The chunks to merge, by series, as their first lines grouped in merges.
-            plans = {
-                series: [[chunks[i][0] for i in range(a, b)] for a, b in merges]
-                for series, chunks in sizes.items()
-                if (merges := self.merges([n for _, n in chunks], seal))
-            }
-            if plans:
-                # Repacks the same points: the TimescaleDB journal of a database still in
-                # `active` curve storage lets it through (D289).
-                await conn.execute(curve_migration.COMPACTING)
-                targets = [
-                    (stream, key, line)
-                    for (stream, key), groups in plans.items()
-                    for group in groups
-                    for line in group
-                ]
-                columns = [list(column) for column in zip(*targets, strict=True)]
-                # Two statements: one statement's insert would still see the rows it deletes.
-                read = {
-                    (stream, key, first_line): Series.decode(data, n, first_line)
-                    for stream, key, first_line, n, data in await conn.fetch(
-                        "DELETE FROM series_chunks c USING unnest($2::text[], $3::text[], "
-                        "$4::int[]) AS t(stream, key, first_line) WHERE c.run_pk = $1 "
-                        "AND c.stream = t.stream AND c.key = t.key "
-                        "AND c.first_line = t.first_line "
-                        "RETURNING c.stream, c.key, c.first_line, c.n, c.data",
-                        pk,
-                        *columns,
-                    )
-                }
-                rows = []
-                for (stream, key), groups in plans.items():
-                    for group in groups:
-                        merged = Series.concat([read[stream, key, line] for line in group])
-                        rows += [
-                            (stream, key, first, part.n, part.encode(first))
-                            for first, part in self.blocks(group[0], merged)
-                        ]
-                await conn.execute(
-                    """
-                    INSERT INTO series_chunks (run_pk, stream, key, first_line, n, data)
-                    SELECT $1, stream, key, first_line, n, data
-                    FROM unnest($2::text[], $3::text[], $4::int[], $5::int[], $6::bytea[])
-                        AS t(stream, key, first_line, n, data)
-                    """,
-                    pk,
-                    *([row[i] for row in rows] for i in range(5)),
+        blocks of up to ``BLOCK`` points, a finished run's tail into full blocks and one last
+        chunk. Full blocks are neither read nor rewritten. Returns whether there was a run to
+        compact. A run whose compaction fails is logged and left out for ``COMPACT_RETRY``
+        seconds, so the others still get theirs."""
+        now = time.monotonic()
+        self._compaction_failed = {
+            pk: until for pk, until in self._compaction_failed.items() if until > now
+        }
+        pk = None
+        try:
+            async with self.db.pool.acquire() as conn, conn.transaction():
+                await conn.execute(self.NO_STATEMENT_TIMEOUT)
+                claimed = await conn.fetchrow(
+                    self.CLAIM_COMPACTION, self.COMPACT_AFTER, list(self._compaction_failed)
                 )
-            await conn.execute("UPDATE runs SET uncompacted = 0 WHERE pk = $1", pk)
+                if claimed is None:
+                    return False
+                pk, seal = claimed
+                await self._compact_run(conn, pk, seal)
+        except Exception:
+            if pk is None:
+                raise
+            self._compaction_failed[pk] = time.monotonic() + self.COMPACT_RETRY
+            log.exception(
+                "compacting run %d failed: it is left out for %.0f s", pk, self.COMPACT_RETRY
+            )
         return True
+
+    async def _compact_run(self, conn: asyncpg.Connection, pk: int, seal: bool) -> None:
+        """Compact the claimed run ``pk`` (``seal``: it finished), up to ``COMPACT_BYTES``."""
+        sizes: dict[tuple[str, str], list[tuple[int, int]]] = {}
+        for stream, key, first_line, n in await conn.fetch(
+            "SELECT stream, key, first_line, n FROM series_chunks WHERE run_pk = $1 "
+            "ORDER BY stream, key, first_line",
+            pk,
+        ):
+            sizes.setdefault((stream, key), []).append((first_line, n))
+        # The chunks to merge, by series, as their first lines grouped in merges, until
+        # this transaction's budget is spent (always one series, so each round progresses).
+        plans: dict[tuple[str, str], list[list[int]]] = {}
+        budget, cut_short = self.COMPACT_BYTES, False
+        for series, chunks in sizes.items():
+            if not (merges := self.merges([n for _, n in chunks], seal)):
+                continue
+            # 12 bytes a point at most: a 4-byte line and an 8-byte value.
+            cost = 12 * sum(chunks[i][1] for a, b in merges for i in range(a, b))
+            if plans and cost > budget:
+                cut_short = True
+                break
+            budget -= cost
+            plans[series] = [[chunks[i][0] for i in range(a, b)] for a, b in merges]
+        if plans:
+            # Repacks the same points: the TimescaleDB journal of a database still in
+            # `active` curve storage lets it through (D289).
+            await conn.execute(curve_migration.COMPACTING)
+            targets = [
+                (stream, key, line)
+                for (stream, key), groups in plans.items()
+                for group in groups
+                for line in group
+            ]
+            columns = [list(column) for column in zip(*targets, strict=True)]
+            # Two statements: one statement's insert would still see the rows it deletes.
+            deleted = await conn.fetch(
+                "DELETE FROM series_chunks c USING unnest($2::text[], $3::text[], "
+                "$4::int[]) AS t(stream, key, first_line) WHERE c.run_pk = $1 "
+                "AND c.stream = t.stream AND c.key = t.key "
+                "AND c.first_line = t.first_line "
+                "RETURNING c.stream, c.key, c.first_line, c.n, c.data",
+                pk,
+                *columns,
+            )
+            # Decoding, merging and encoding is NumPy work on up to COMPACT_BYTES: off the
+            # event loop.
+            rows = await asyncio.to_thread(self._merged, deleted, plans)
+            await conn.execute(
+                """
+                INSERT INTO series_chunks (run_pk, stream, key, first_line, n, data)
+                SELECT $1, stream, key, first_line, n, data
+                FROM unnest($2::text[], $3::text[], $4::int[], $5::int[], $6::bytea[])
+                    AS t(stream, key, first_line, n, data)
+                """,
+                pk,
+                *([row[i] for row in rows] for i in range(5)),
+            )
+        if not cut_short:
+            await conn.execute("UPDATE runs SET uncompacted = 0 WHERE pk = $1", pk)
+
+    @classmethod
+    def _merged(
+        cls, deleted: Sequence[asyncpg.Record], plans: dict[tuple[str, str], list[list[int]]]
+    ) -> list[tuple[str, str, int, int, bytes]]:
+        """The chunks that replace the ``deleted`` ones: each planned group merged and cut
+        into blocks."""
+        read = {
+            (stream, key, first_line): Series.decode(data, n, first_line)
+            for stream, key, first_line, n, data in deleted
+        }
+        rows = []
+        for (stream, key), groups in plans.items():
+            for group in groups:
+                merged = Series.concat([read[stream, key, line] for line in group])
+                rows += [
+                    (stream, key, first, part.n, part.encode(first))
+                    for first, part in cls.blocks(group[0], merged)
+                ]
+        return rows
 
     # Column count changes that make a round's writes a bulk load (thousands of new runs).
     BULK_CHANGES: ClassVar[int] = 100_000

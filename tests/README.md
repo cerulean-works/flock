@@ -38,7 +38,7 @@ uv run --no-sync python -m pytest -q tests -m latency -n 0
 
 The [curve storage benchmark](../app/api/docs/agents/037-curve-storage.md) measures long training histories on local Docker volumes, with packed chunks. 037's point table and TimescaleDB arms were removed with those layouts ([044](../app/api/docs/agents/044-packed-curves-only.md)).
 
-The compaction benchmark counts the points compaction writes per point logged, for runs that log many metrics in small requests ([044](../app/api/docs/agents/044-packed-curves-only.md), D292):
+The compaction benchmark counts the points and rows compaction writes per point logged, for runs that log many metrics in small requests, then times full reads and measures the table after a `VACUUM` ([044](../app/api/docs/agents/044-packed-curves-only.md), D292). Set `FLOCK_BENCH_DATA` to a directory to keep the database's files there instead of in a Docker volume:
 
 ```sh
 uv run --no-sync python -m tests.app.benchmark_compaction --output compaction.jsonl
