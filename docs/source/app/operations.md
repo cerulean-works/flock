@@ -154,24 +154,24 @@ Say in the pull request that the deploy has a short window in which the old rele
 
 ### Ending TimescaleDB curve storage[[migrating-metric-curves]]
 
-Flock keeps each run's curves in packed chunks (see [Curve storage and reads](architecture#curves-chunks-appended-with-each-request)). Releases from December 2026 also copied them into a TimescaleDB hypertable, `metric_points`, read curves from it, and wrote every new point to both. This release reads curves from the chunks alone. A database records where its curves stand in the `curve_storage` row of `meta`:
+Flock keeps each run's curves in packed chunks (see [Curve storage and reads](architecture#curves-chunks-appended-with-each-request)). Releases from December 2026 also copied them into a TimescaleDB hypertable, `metric_points`, read curves from it, and wrote every new point to both. Releases since then read curves from the chunks alone, and this one no longer writes any points. A database records where its curves stand in the `curve_storage` row of `meta`:
 
 ```sql
 SELECT value FROM meta WHERE key = 'curve_storage';
 ```
 
-| Value | What Flock does |
+| Value | What to do |
 |---|---|
 | no row | Nothing: TimescaleDB curves were never installed. |
-| `copying` or `paused` | The copy to TimescaleDB never finished. The first replica to start records `packed`. |
-| `active` | Each replica writes every point to `metric_points` too, because replicas of earlier releases still read it. Run the switch below once they are gone. |
-| `packed` | Nothing writes or reads `metric_points`. |
+| `dropped` | Nothing: contracts `0036` and `0037` dropped them. |
+| `copying`, `paused` or `packed` | Nothing. Nothing reads `metric_points`, and contracts `0036` and `0037` drop it. |
+| `active` | Earlier releases still write every point to `metric_points`. This release refuses to start: end `active` storage first, as below. |
 
 `FLOCK_TIMESCALE`, `FLOCK_TIMESCALE_ROLLUPS` and `FLOCK_TIMESCALE_MERGE_REFRESH` are removed. A value that is still set is ignored.
 
-To end `active` storage:
+To end `active` storage, use a release that has the `curve_migration` command: the one built from commit `2d7a18833fb9f841d7149d3055bcb23bf6b58db3`, which merged [#291](https://github.com/cerulean-works/flock/pull/291) (image `flock-api:2d7a18833fb9f841d7149d3055bcb23bf6b58db3`), or any later one before contract `0036`:
 
-1. Deploy this release on every replica, and wait until no replica of an earlier release is left. The switch refuses while `flock_instances` holds any API row of an earlier release, however long ago it was last seen, because such a replica may only have missed its heartbeats:
+1. Deploy that release on every replica, and wait until no replica of an earlier release is left. The switch refuses while `flock_instances` holds any API row of an earlier release, however long ago it was last seen, because such a replica may only have missed its heartbeats:
 
    ```sql
    SELECT id, knows, started_at, seen_at FROM flock_instances WHERE service = 'api' AND knows::int < 35;
@@ -202,7 +202,32 @@ To end `active` storage:
 
 With Compose, run the commands in the API container, for example `docker compose exec api python -m app.api.src.db.curve_migration check`.
 
-You can still roll back to the previous release after the switch. On `packed` it reads curves from the chunks, as it did while a copy was unfinished. The TimescaleDB tables, `metric_points`, the continuous aggregates and their bookkeeping, stay in the database until a later contract migration drops them.
+Then deploy this release. Its contracts drop the TimescaleDB curve storage once every replica runs it, after `FLOCK_CONTRACT_DELAY` (see [Expand and contract migrations](#expand-and-contract-migrations)). With `FLOCK_MIGRATE_ON_STARTUP=false`, your migration job applies them with `python -m app.api.src.db.migrate --contract`. They run one after the other:
+
+- **`0036`** is short. It takes one `LOCK TABLE` on `runs`, `run_metrics`, `series_chunks` and `flock_instances`, so requests that read or write runs or curves wait while it runs. It drops the TimescaleDB triggers on those tables, the zoom, rollup progress and copy queue tables, `run_metrics.series_id` and `flock_instances.mirrors_curves`. If it waits more than 1 second for its locks, or deadlocks with a request, it is rolled back and tried again, up to 10 times, so each attempt holds up those requests for about a second at most.
+- **`0037`** drops `metric_points`, the `metric_blocks` and `metric_overviews` continuous aggregates, the rest of their tables and their functions. It takes no lock that a request uses. It records `dropped` in the `curve_storage` row.
+
+Both refuse to run while storage is `active`, and wait for a `switch` in progress to finish. `0037` also refuses until `0036` has run. To apply them by hand, use `python -m app.api.src.db.migrate --contract`, or `psql -1 -v ON_ERROR_STOP=1 -f <file>` for one file: without `-1` and `ON_ERROR_STOP`, psql goes on after a refusal and commits each later statement on its own. A rollback to the release before stays possible until they run, and is refused after.
+
+The contracts leave the `timescaledb` extension installed. Dropping it breaks every open database connection that has run a statement since it was installed: each later statement fails until the connection is replaced. Flock no longer needs it, so you can drop it with Flock stopped, before you move PostgreSQL to an image without TimescaleDB:
+
+1. Stop every Flock service that connects to the database: `api`, `flock-s3`, `flock-s3-edge`, and your migration job if you run one.
+2. In every database of the cluster that has the extension, `template1` and `postgres` included:
+
+   ```sql
+   -- Lists anything else that still uses TimescaleDB. The extension stays while this returns rows.
+   SELECT hypertable_schema, hypertable_name FROM timescaledb_information.hypertables;
+   DROP EXTENSION timescaledb;
+   ```
+
+3. Change the PostgreSQL image to a stock one. For Flock's own files, that means:
+   - `shared_preload_libraries` in `app/compose.yaml`, `app/compose.swarm.yaml` and `app/api/compose.dev.yaml`: remove `timescaledb` and keep `pg_stat_statements`.
+   - The `CMD` of `app/postgres/Dockerfile`, which preloads `timescaledb`, or the Dockerfile itself, since a stock `postgres:18` image needs no build.
+   - The `flock-postgres:18.7-ts2.32.1` image in `app/compose.swarm.yaml`, `app/compose.yaml` and `app/api/compose.dev.yaml`, and the tag that `.github/workflows/publish-images.yaml` builds and pushes.
+   - In [PostgreSQL settings](#postgresql-settings) below: the `shared_preload_libraries` row, and the `max_worker_processes` note, which counts TimescaleDB's background workers.
+4. Restart PostgreSQL, then the Flock services.
+
+Dumps taken before the extension was dropped still create it, so they restore only on the TimescaleDB image (see [Back up and restore](operate#back-up-and-restore)).
 
 ### Updating an existing installation
 

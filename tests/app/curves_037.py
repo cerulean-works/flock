@@ -1,12 +1,11 @@
 """Design 037's TimescaleDB curve storage, as releases before 044 installed it, for tests of
-the upgrade from it (design 044). The SQL is frozen from those releases' ``metric_points``,
-``metric_rollups`` and ``curve_migration`` modules.
+the contract that drops it (design 044, D294). The SQL is frozen from those releases'
+``metric_points``, ``metric_rollups`` and ``curve_migration`` modules.
 
 Without the TimescaleDB extension, ``install`` makes ``metric_points`` an ordinary table and
-leaves out the hypertable settings and continuous aggregates, so the parity check and the
-switch also run on CI's stock PostgreSQL."""
+leaves out the hypertable settings and continuous aggregates, so the contract's tests also run
+on CI's stock PostgreSQL."""
 
-import struct
 from pathlib import Path
 
 import asyncpg
@@ -139,10 +138,10 @@ async def timescale(conn: asyncpg.Connection) -> bool:
     )
 
 
-async def install(url: str, state: str = "active", *, upgrade: bool = True) -> bool:
+async def install(url: str, state: str = "active") -> bool:
     """Install 037's curve storage on the migrated database ``url`` in ``state``: ``active``
     with every packed point copied to ``metric_points``, or ``copying`` with nothing copied.
-    With ``upgrade``, apply migration 0035 again, as an upgrade from 0034 would after it.
+    Then apply migration 0035 again, as an upgrade from 0034 would after it.
     Returns whether TimescaleDB is installed."""
     conn = await asyncpg.connect(url)
     try:
@@ -165,8 +164,7 @@ async def install(url: str, state: str = "active", *, upgrade: bool = True) -> b
                 await copy(conn)
                 await conn.execute("DELETE FROM curve_migration_pending")
                 await conn.execute("UPDATE meta SET value = 'active' WHERE key = 'curve_storage'")
-            if upgrade:
-                await conn.execute((MIGRATIONS / "0035_packed_curves.sql").read_text())
+            await conn.execute((MIGRATIONS / "0035_packed_curves.sql").read_text())
         return hyper
     finally:
         await conn.close()
@@ -193,71 +191,3 @@ async def copy(conn: asyncpg.Connection) -> None:
     await conn.copy_records_to_table(
         "metric_points", records=records, columns=("series_id", "line", "value")
     )
-
-
-async def points(url: str, run: str, key: str, stream: str = "history") -> list[tuple[int, bytes]]:
-    """A series' points in ``metric_points``: line and the value's exact bits."""
-    conn = await asyncpg.connect(url)
-    try:
-        rows = await conn.fetch(
-            "SELECT p.line, float8send(p.value) FROM metric_points p "
-            "JOIN run_metrics m ON m.series_id = p.series_id JOIN runs r ON r.pk = m.run_pk "
-            "WHERE r.name = $1 AND m.key = $2 AND m.stream = $3 ORDER BY p.line",
-            run,
-            key,
-            stream,
-        )
-        return [(line, bytes(bits)) for line, bits in rows]
-    finally:
-        await conn.close()
-
-
-class OldRelease:
-    """What releases before 044 decided from ``meta.curve_storage``, frozen from their store
-    (``open`` and the background round): they mirrored points in any state that has a row,
-    and read points, rollups included, only in ``active``. Their copier only moved a
-    ``copying`` database on, so it leaves ``packed`` alone."""
-
-    @staticmethod
-    def mirrors(state: str | None) -> bool:
-        return state is not None
-
-    @staticmethod
-    def reads_points(state: str | None) -> bool:
-        return state == "active"
-
-
-async def old_write(url: str, run: str, key: str, line: int, value: float) -> None:
-    """An older release's write of one history point at ``line``: its chunk and, since it
-    mirrors in every state with a row, its point too, in one transaction."""
-    conn = await asyncpg.connect(url)
-    try:
-        async with conn.transaction():
-            state = await conn.fetchval("SELECT value FROM meta WHERE key = 'curve_storage'")
-            pk = await conn.fetchval("SELECT pk FROM runs WHERE name = $1", run)
-            await conn.execute(
-                "INSERT INTO series_chunks (run_pk, stream, key, first_line, n, data) "
-                "VALUES ($1, 'history', $2, $3, 1, $4)",
-                pk,
-                key,
-                line,
-                struct.pack("<d", value),  # a dense chunk: the value alone, little-endian
-            )
-            if OldRelease.mirrors(state):
-                await conn.execute("SET LOCAL flock.mirrored_curves = 'on'")
-                await conn.execute(
-                    "INSERT INTO run_metrics (run_pk, stream, key) VALUES ($1, 'history', $2) "
-                    "ON CONFLICT DO NOTHING",
-                    pk,
-                    key,
-                )
-                await conn.execute(
-                    "INSERT INTO metric_points SELECT series_id, $3, $4 FROM run_metrics "
-                    "WHERE run_pk = $1 AND stream = 'history' AND key = $2",
-                    pk,
-                    key,
-                    line,
-                    value,
-                )
-    finally:
-        await conn.close()

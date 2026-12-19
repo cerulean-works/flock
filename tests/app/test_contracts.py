@@ -340,6 +340,40 @@ def test_a_migration_waiting_for_a_lock_is_tried_again(
     assert "timed out waiting for a lock" in caplog.text
 
 
+def test_a_deadlocked_migration_is_tried_again(
+    postgres: Any, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A file that takes its locks in another order than a writer can deadlock with it.
+    PostgreSQL rolls one back: when that is the migration, it is tried again."""
+    url = postgres.create(migrated=False)
+    files = {"0002_t.sql": "CREATE TABLE t (a int); CREATE TABLE u (a int);"}
+    asyncio.run(release(tmp_path, "a", files).apply(url))
+    files["0003_alter.sql"] = (
+        "LOCK TABLE t IN ACCESS EXCLUSIVE MODE; LOCK TABLE u IN ACCESS EXCLUSIVE MODE;"
+        "ALTER TABLE t ADD COLUMN b int;"
+    )
+    b = release(tmp_path, "b", files, retry_delay=0.05, attempts=3)
+
+    async def scenario(pool: asyncpg.Pool) -> None:
+        conn = await asyncpg.connect(url)
+        try:
+            async with conn.transaction():
+                await conn.execute("LOCK TABLE u IN ACCESS EXCLUSIVE MODE")
+                applying = asyncio.create_task(b.apply(url))
+                await asyncio.sleep(0.5)  # it holds t and waits for u
+                # Waiting for t closes the cycle. The migration waited first, so its
+                # deadlock check (after deadlock_timeout, 1 s) finds it and rolls it back.
+                await conn.execute("LOCK TABLE t IN ACCESS SHARE MODE")
+        finally:
+            await conn.close()
+        assert await applying == ["0003_alter"]
+        assert await columns(pool, "t") == ["a", "b"]
+
+    with caplog.at_level(logging.WARNING, logger="app.api.src.db.migrate"):
+        run(url, scenario)
+    assert "0003_alter.sql deadlocked (attempt 1 of 3)" in caplog.text
+
+
 def test_a_migration_gives_up_after_its_attempts(postgres: Any, tmp_path: Path) -> None:
     url = postgres.create(migrated=False)
     asyncio.run(release(tmp_path, "a", TABLE).apply(url))

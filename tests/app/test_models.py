@@ -1525,7 +1525,11 @@ def test_project_and_global_trash_entries(flock: S3Flock, wait_for: Callable[...
     refused = ScopedPusher(flock, "pretrain").open("a", single())
     assert refused.status == 409 and refused.json()["taken"] is True
     applied = asyncio.run(Migrations().apply_contracts(flock.database_url, 0, force=True))
-    assert applied == ["0024_models_scope.contract"]
+    assert applied == [
+        "0024_models_scope.contract",
+        "0036_detach_timescale_curves.contract",
+        "0037_drop_timescale_curves.contract",
+    ]
     ScopedPusher(flock, "pretrain").push("a")
     assert api.delete(f"{MODELS}/a/-", project="pretrain").status == 200
     wait_for(lambda: all(e["moved"] for e in api.get(f"{MODELS}/-/trash").json()["entries"]))

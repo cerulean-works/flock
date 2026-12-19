@@ -2,20 +2,15 @@
 
 from __future__ import annotations
 
-import asyncio
 from contextlib import closing
 from typing import TYPE_CHECKING, Any
 
-import asyncpg
 import pytest
-
-from app.api.src.db import curve_migration
-from tests.app import curves_037
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from tests.app.conftest import Client, EventStream, Flocks, FlockServer
+    from tests.app.conftest import Client, EventStream, FlockServer
 
 REWIND = """
 mutation RewindRun($runName: String!, $entity: String, $project: String,
@@ -106,54 +101,6 @@ def test_rewind_drops_history_after_the_step(flock: FlockServer) -> None:
 
 def test_rewind_trims_compacted_chunks(flock: FlockServer) -> None:
     rewind_and_relog(flock, compact=True)
-
-
-@pytest.mark.parametrize("compact", [False, True])
-def test_rewind_in_active_curve_storage_drops_points_too(
-    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch, compact: bool
-) -> None:
-    """While older replicas read TimescaleDB's points (design 044, D289), a rewind cuts them
-    as it cuts the chunks, and lowers the progress of their blocks and zoom checks."""
-    old = make_flock()
-    with closing(old.client()) as api:
-        api.create_run("p", "other")
-        api.stream("p", "other", [{"_step": 0, "loss": 1}])
-    old.stop()
-    asyncio.run(curves_037.install(old.database_url))
-    server = make_flock(reuse=old)
-    assert server.store.mirror_points
-    db = server.store.db
-
-    async def older_reads() -> None:
-        # What an older replica's refresh and zoom would have recorded for run "r".
-        await db.execute(
-            "INSERT INTO metric_rollup_progress SELECT pk, 'history', 3072 FROM runs WHERE name='r'"
-        )
-        await db.execute(
-            "INSERT INTO metric_zoom_axes SELECT pk, 'history', 3000, 2999 FROM runs WHERE name='r'"
-        )
-
-    real = server.store.rewind_run
-
-    async def rewind_run(*args: Any, **kwargs: Any) -> Any:
-        await older_reads()
-        return await real(*args, **kwargs)
-
-    monkeypatch.setattr(server.store, "rewind_run", rewind_run)
-    rewind_and_relog(server, compact=compact)
-    assert server.call(db.fetchval("SELECT stop FROM metric_rollup_progress")) == 1024
-    assert not server.call(db.fetchval("SELECT EXISTS (SELECT FROM metric_zoom_axes)"))
-    stored = asyncio.run(curves_037.points(server.database_url, "r", "loss"))
-    assert [line for line, _ in stored] == [*range(STEP + 1), *range(ROWS + 1, ROWS + 4)]
-
-    async def parity() -> list[Any]:
-        conn = await asyncpg.connect(server.database_url)
-        try:
-            return [m async for b in curve_migration.check(conn) for m in b.mismatches]
-        finally:
-            await conn.close()
-
-    assert asyncio.run(parity()) == []
 
 
 def test_rewind_past_the_last_step_keeps_every_line(flock: FlockServer) -> None:

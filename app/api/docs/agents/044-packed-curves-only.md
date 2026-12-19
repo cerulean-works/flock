@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | D288 to D293 implemented, pending review |
+| Status | D288 to D291 in #291, D292 and D293 in #292. D294 and D295 (contracts 0036 and 0037) drafted, to merge only once prod records `packed` |
 | Date | 2026-12-19 |
 | Builds on | [012](012-postgres-only.md) (D78: packed curve chunks), [020](020-zero-downtime-deploys.md) (D146, D147: expand and contract migrations, `flock_instances`) |
 | Supersedes | [037](037-curve-storage.md) (D262, D263: TimescaleDB reads and the copy to it), [042-curve-rollup-refresh](042-curve-rollup-refresh.md) (D283, D284: the rollup refresh and per-run rollups) |
@@ -13,11 +13,10 @@ Since 037, every history and system point is written three times: as a raw JSON 
 
 1. **Make packed chunks the only curve store,** for reads and writes, without a window in which any replica of either release reads a store that misses points.
 2. **Check every series before the points stop being written:** the point count and the exact line numbers and float64 bits, read-only and in batches, against a large production database.
-3. **Leave the TimescaleDB objects in place.** A contract migration drops them later.
-
+3. **Leave the TimescaleDB objects in place** until no release that reads or writes them can run, then drop them with a contract migration (D294, D295).
 4. **Stop compaction rewriting whole series** (D292, D293, a separate change on top): with chunks as the only store, every point a run logs is rewritten each time its series is compacted.
 
-**Out of scope:** dropping the TimescaleDB objects and extension (the contract).
+**Out of scope:** moving PostgreSQL to an image without TimescaleDB. The extension stays installed (D295).
 
 ---
 
@@ -100,7 +99,7 @@ This release never installs TimescaleDB curves and never refreshes rollups, so t
 
 The experimental layouts of 037's benchmark (`points`, `timescale`, `timescale_native`) are removed with their readers. A database that recorded one in `meta.experiment_metric_points` is refused at startup. Only throwaway benchmark databases had one. `tests/app/benchmark_series.py` keeps the packed arm.
 
-`metric_points.py` keeps only the writes for `active` storage, and `curve_migration.py` only the switch and the check. The contract deletes both.
+`metric_points.py` keeps only the writes for `active` storage, and `curve_migration.py` only the switch and the check. The contract's release deletes both.
 
 ### D292. Compaction merges short chunks into blocks of up to 4,096 points and never rewrites a full one
 
@@ -108,7 +107,7 @@ Until now compaction merged all of a series' chunks into one: every 64 requests 
 
 A series' chunks now split at full blocks, chunks of `Store.BLOCK` (4,096) points or more. Full blocks are never read or written by compaction. The chunks between two of them, and after the last, are its tail:
 
-- **A tail before a full block** is merged whole. Only a rewind or an older replica leaves one.
+- **A tail before a full block** is merged whole. A rewind, an older replica, or a request of `BLOCK` points or more leaves one.
 - **The last tail of an active run** merges like a binary counter: a chunk merges into the one before it while that one, counting only points beyond full blocks, is no longer. Each round's new chunk joins the run of equal sizes before it, so a tail keeps about log2(BLOCK / points per round) chunks of falling size, and a point is rewritten at most that many times before it lands in a full block.
 - **Once a merge would fill a block**, the whole tail before it joins that merge. Otherwise the chunks before it would become a tail before a full block, and the next round would merge them again. With this rule a round's merges leave nothing to merge until new chunks arrive. A seeded randomized test checks that over thousands of request patterns, along with every point and value surviving, no overlaps and unique first lines.
 - **A merge of more than `BLOCK` points** is cut into full blocks from its first line, the rest staying the last chunk. A block's `first_line` is its first point's line, so sparse metrics' blocks start at their own lines.
@@ -151,6 +150,51 @@ Compaction claims a finished run only while `runs.uncompacted > 0`. A run that f
 
 A finished run that resumes is active again and its next rounds merge as D292 says. When it finishes again, its tail is sealed again.
 
+### D294. Contracts 0036 and 0037 drop 037's curve storage, and their release refuses `active` storage
+
+The objects go in two contract files, applied one after the other, each only if it exists:
+
+| | `0036_detach_timescale_curves` | `0037_drop_timescale_curves` |
+| --- | --- | --- |
+| Triggers | `journal_curve_chunk` on `series_chunks`; `remove_points`, `truncate_points`, `retire_blocks`, `clear_blocks` on `run_metrics`; `forget_rewound_zoom_axis` on `runs` | |
+| Tables | `metric_rollup_progress`, `metric_zoom_axes`, `curve_migration_pending`: small, and each has a foreign key to `runs` | `metric_points` (the hypertable), `metric_rollup_retired` |
+| Continuous aggregates | | `metric_overviews`, then `metric_blocks`, which it reads |
+| Functions | | `journal_curve_chunk`, `delete_metric_points`, `truncate_metric_points`, `retire_metric_blocks`, `forget_rewound_zoom_axis`, `install_metric_overviews`, `pack_metric_block`, `metric_line_now` |
+| Columns and rows | `run_metrics.series_id`, `flock_instances.mirrors_curves` | the `curve_storage` row of `meta` becomes `dropped` |
+
+0036 is the part that touches the tables every write uses, and it is short. It takes all its locks in one `LOCK TABLE runs, run_metrics, series_chunks, flock_instances IN ACCESS EXCLUSIVE MODE`, in the order writers take them (a run, then its series and chunks), so it never holds one lock while it waits for the next. Dropping a trigger or a column needs that lock anyway. While it waits, requests that read or write runs or curves queue behind it, so the file sets its own `lock_timeout` of 1 s, below the runner's 5 s: each attempt stalls them for about a second at most. The runner (D149) now tries a file again after a deadlock as well as after a lock timeout, up to 10 times. The tables with a foreign key to `runs` go here too, because dropping them takes a lock on `runs`.
+
+0037 drops the 96 GB: the hypertable, its aggregates, the rest of the bookkeeping and the functions. No write touches any of them once 0036 has dropped the triggers, and it takes no lock that writes use. A test runs it while a transaction holds `ROW EXCLUSIVE` on `runs`, `run_metrics`, `series_chunks`, `flock_instances` and `meta`. The triggers go first because their functions delete from `metric_points` when runs are purged.
+
+`metric_zoom_axes`, its trigger and `curve_migration_pending` come from expand migrations (0031, 0033), so every database has them, but only TimescaleDB curves used them. Migrations 0031 to 0035 stay as they are: the sequence is history.
+
+The `curve_storage` row becomes `dropped` rather than going away. That tells a database whose TimescaleDB curves were dropped from one that never had them, which has no row.
+
+The release that ships them writes no points, so `active` storage has to end before they run. Its replicas refuse to start on an `active` database with an error that names the switch, so a deploy from a release that still mirrors fails and Swarm rolls it back. Both contracts refuse too, in case they are forced with `--force` or applied by hand. Before each reads the state, it takes the switch's advisory lock (`curve_migration.LOCK` in the release before) and reads the `meta` row `FOR UPDATE`. A switch in progress therefore finishes first, and each reads the state it left. 0037 also refuses while 0036 hasn't run, which it tells by 0036's journal trigger or `curve_migration_pending` still being there. A contract applied by hand must go through `python -m app.api.src.db.migrate --contract`, or `psql -1 -v ON_ERROR_STOP=1 -f`: without `-1` and `ON_ERROR_STOP`, psql goes on after a refusal and commits each later statement on its own. `copying`, `paused` and `packed` need nothing more: nothing reads the points in any of them, and 0036 drops the journal that `copying` still feeds.
+
+A contract applies only once every live replica knows it, and that has held for `FLOCK_CONTRACT_DELAY` (D147). With `FLOCK_MIGRATE_ON_STARTUP` off, the migration job applies them with `python -m app.api.src.db.migrate --contract`. Until then the release before, which reads chunks on `packed`, can still be rolled back to. After, it refuses to start (D148). Dropping the hypertable and the aggregates doesn't disturb the replicas' open connections.
+
+The tests run on the TimescaleDB image with a server that keeps serving across the contracts. One fixture is shaped like prod and more:
+- points past the first 65,536-line hypertable chunk
+- both aggregates refreshed
+- one chunk in the columnstore
+- points written after the refresh, so both invalidation logs hold rows
+
+Afterwards no hypertable, chunk, continuous aggregate or invalidation log row is left.
+
+### D295. The `timescaledb` extension stays installed
+
+On the TimescaleDB 2.32.1 image with `timescaledb` in `shared_preload_libraries`, `DROP EXTENSION timescaledb` broke every open session that had run a statement since the extension was installed. It made no difference whether a session had created the extension, read a hypertable or only queried ordinary tables. After the drop:
+- **Bare asyncpg connections** failed every later statement, `SELECT count(*)` on an ordinary table included, with `could not open relation with OID …`, until they reconnected.
+- **Through an asyncpg pool**, as the API and the S3 proxies use, each such connection failed its next statement, here with `schema "_timescaledb_functions" does not exist`. The pool then replaced the connection, and later statements worked.
+- **Unaffected:** a session that had connected but run nothing, the session that dropped the extension, and new sessions.
+
+A contract runs while every replica holds such a pool, so dropping the extension there would fail a request on every pooled connection of every replica.
+
+The contracts leave the extension, and the operations guide has the operator drop it with every Flock service stopped (`api`, `flock-s3`, `flock-s3-edge` and the migration job). That is also when it matters: before PostgreSQL moves to an image without TimescaleDB, because the extension's event triggers call its library on every DDL statement. The guide lists the files a stock image changes, and a dump taken before the drop still needs the TimescaleDB image to restore. The tests drop the extension after the contracts and restart Flock on the result.
+
+Dropping it in the contract only when no hypertable remains was considered. It doesn't help, because the open sessions break whether or not other hypertables exist.
+
 ---
 
 ## 4. Rolling out
@@ -163,6 +207,12 @@ Rolling back is a redeploy of the previous release, before or after the switch (
 
 Bounded compaction (D292, D293) needs no migration and no step. Its release can roll out and back at any time: each release reads chunks of any size, and the older one merges whole series as it always did.
 
+Then the contracts' release (D294, D295):
+
+1. Merge and deploy it only once prod records `packed`. A replica refuses to start while storage is `active`.
+2. 0036 and then 0037 run by themselves `FLOCK_CONTRACT_DELAY` after the last replica of the release before has gone, or from the migration job with `python -m app.api.src.db.migrate --contract` when `FLOCK_MIGRATE_ON_STARTUP` is off. 0037 drops the 96 GB of `metric_points` and frees the disk.
+3. To move PostgreSQL to a stock image later, stop every Flock service, drop the `timescaledb` extension in every database that has it, and change the image and `shared_preload_libraries` (operations guide).
+
 ## 5. Known gaps
 
 - **Prod's check time is an estimate.** The 1 to 1.5 hours (D290) come from a copy of prod on an idle VM. Prod's shared disk will make it slower.
@@ -171,4 +221,5 @@ Bounded compaction (D292, D293) needs no migration and no step. Its release can 
 - **Every request still inserts a row per series, and compaction deletes it again.** That churn (D292's table) is unchanged by this release, and it bloats the `series_chunks` primary key. Prod's key is already bloated, and only `REINDEX INDEX CONCURRENTLY series_chunks_pkey` shrinks it; `VACUUM` doesn't.
 - **Some short chunks stay before full blocks.** A request with 4,096 points or more for a series makes a full block in one chunk, and the tail before it is merged whole but stays short. The same happens to a finished run's short last chunk when the run resumes with such a request. Reads pay one more row for each.
 - **Compaction only follows `uncompacted`, which counts requests.** A run's series are compacted together every 64 requests, however many points each carried. A run that logs a metric rarely still gets its tail merged on that schedule, which is harmless but not tuned.
-- **The tables stay until the contract migration.** That includes the 96 GB of `metric_points`, which a `VACUUM` won't return to the operating system.
+- **The tables stay until the contract migrations.** That includes the 96 GB of `metric_points`, which a `VACUUM` won't return to the operating system.
+- **The extension and the image stay.** Moving to a stock PostgreSQL image is a manual step with every Flock service stopped (D295). The contracts' tests can't show that a cluster has no other use for TimescaleDB.
