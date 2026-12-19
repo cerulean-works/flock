@@ -372,6 +372,16 @@ class EventStream:
         self.conn.close()
 
 
+# Sessions of the current database (but this one) idle in a transaction for more than $1
+# seconds: a transaction held open across a wait. A shorter one is a transaction between two
+# of its statements, which background work shows now and then (045, D299).
+HELD_TRANSACTIONS = (
+    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+    "AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%' "
+    "AND state_change < clock_timestamp() - make_interval(secs => $1)"
+)
+
+
 class Postgres:
     """A PostgreSQL server for tests, handing out fresh databases."""
 
@@ -395,6 +405,8 @@ class Postgres:
                 # Durability is irrelevant for throwaway test data; trade it for speed.
                 "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off",
                 "-c", "max_connections=500",
+                # As in the Compose files (D299): a transaction left idle that long fails a test.
+                "-c", "idle_in_transaction_session_timeout=5min",
             ],
             check=False, capture_output=True, text=True,
         )  # fmt: skip
@@ -457,11 +469,15 @@ class Postgres:
             f"WHERE datname = '{self.template}'",
         )
 
-    def create(self, migrated: bool = True) -> str:
-        """A new empty database (migrated: cloned from the migrated template); returns its URL."""
+    def create(self, migrated: bool = True, **settings: str) -> str:
+        """A new empty database (migrated: cloned from the migrated template); returns its URL.
+        ``settings`` are PostgreSQL settings its sessions start with."""
         name = f"flock_test_{os.getpid()}_{next(self._counter)}"
         template = self.template if migrated else "template0"
-        self._admin(f"CREATE DATABASE {name} TEMPLATE {template}")
+        self._admin(
+            f"CREATE DATABASE {name} TEMPLATE {template}",
+            *(f"ALTER DATABASE {name} SET {key} = '{value}'" for key, value in settings.items()),
+        )
         self.created.append(name)
         return self.url(name)
 
@@ -888,9 +904,15 @@ class Flocks:
             replicas.append(replica)
         return Replicas(replicas)
 
-    def s3(self, s3: S3Server, reuse: S3Flock | None = None, **settings: Any) -> S3Flock:
-        """A flock with S3 on over ``s3`` (see ``S3Flock``), fresh or restarted like ``reuse``
-        (with its bucket prefix)."""
+    def s3(
+        self,
+        s3: S3Server,
+        reuse: S3Flock | None = None,
+        database_url: str | None = None,
+        **settings: Any,
+    ) -> S3Flock:
+        """A flock with S3 on over ``s3`` (see ``S3Flock``), fresh (on a fresh database, or
+        ``database_url``) or restarted like ``reuse`` (with its bucket prefix)."""
         if reuse is not None:
             settings.setdefault("api_key", reuse.api_key)
             settings.setdefault("token", reuse.token)
@@ -898,7 +920,8 @@ class Flocks:
             server = S3Flock(reuse.database_url, reuse.files_dir, s3, **settings)
         else:
             files_dir = self.base / f"flock-files-{len(self.servers)}"
-            server = S3Flock(self.postgres.create(), files_dir, s3, **settings)
+            url = database_url or self.postgres.create()
+            server = S3Flock(url, files_dir, s3, **settings)
         self.servers.append(server)
         return server
 

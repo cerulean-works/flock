@@ -1396,26 +1396,39 @@ class Store:
         )
 
     async def save_file(self, run: Run, name: str, data: bytes) -> None:
+        """Store a run file and its ``run_files`` row (D298): the file first, with no
+        transaction open, then the row under the run's lock."""
         if self.file_parts(name) is None:
             raise ValueError(f"invalid file name {name!r}")
+        if not await self.db.fetchval(
+            "SELECT true FROM runs WHERE pk = $1 AND deleted_at IS NULL", run.pk
+        ):
+            raise NotFound(f"run {run.path} not found")
+        await self.files.put(run.pk, name, data)
+        purged = False
         async with self.db.pool.acquire() as conn, conn.transaction():
             locked = await conn.fetchrow(self.LOCK_RUN, run.pk)
             if locked is None:
-                raise NotFound(f"run {run.path} not found")
-            # Written under the run's lock: a purge removes the files after the row.
-            await self.files.put(run.pk, name, data)
-            await conn.execute(
-                "INSERT INTO run_files (run_pk, name, size, updated_at) "
-                "VALUES ($1, $2, $3, to_timestamp($4)) "
-                "ON CONFLICT (run_pk, name) DO UPDATE "
-                "SET size = excluded.size, updated_at = excluded.updated_at",
-                run.pk,
-                name,
-                len(data),
-                time.time(),
-            )
-            if name == self.METADATA_FILE:
-                await self._set_detected_gpus(conn, run, locked, *self._read_gpus(data))
+                # Deleted while the file was written. A deleted run's purge removes its files
+                # after its row, so only a run already purged leaves this file behind.
+                purged = not await conn.fetchval("SELECT true FROM runs WHERE pk = $1", run.pk)
+            else:
+                await conn.execute(
+                    "INSERT INTO run_files (run_pk, name, size, updated_at) "
+                    "VALUES ($1, $2, $3, to_timestamp($4)) "
+                    "ON CONFLICT (run_pk, name) DO UPDATE "
+                    "SET size = excluded.size, updated_at = excluded.updated_at",
+                    run.pk,
+                    name,
+                    len(data),
+                    time.time(),
+                )
+                if name == self.METADATA_FILE:
+                    await self._set_detected_gpus(conn, run, locked, *self._read_gpus(data))
+        if locked is None:
+            if purged:
+                await self._remove_files([run.pk])
+            raise NotFound(f"run {run.path} not found")
 
     # The file the wandb SDK describes the machine in, GPUs included.
     METADATA_FILE: ClassVar[str] = "wandb-metadata.json"
@@ -1829,18 +1842,73 @@ class Store:
         history, events, logs = (
             self._pg_text(lines) for lines in (data.history, data.events, data.logs)
         )
+        if await self.db.fetchval(
+            "SELECT true FROM runs WHERE project_pk = $1 AND name = $2 AND deleted_at IS NULL",
+            project.pk,
+            data.name,
+        ):
+            return None
+        # The files go up first, under a pk reserved for the run, with no transaction open
+        # (D298). The reservation keeps the sweep for runs that don't exist (``_sweep_files``)
+        # off them meanwhile. If the run isn't inserted they belong to no run: removed below,
+        # or by the sweep once the reservation expires, after a crash.
+        reserved = await self.db.fetchval(
+            "INSERT INTO run_pk_reservations (pk) "
+            "VALUES (nextval(pg_get_serial_sequence('runs', 'pk'))) RETURNING pk"
+        )
+        try:
+            for name, content in data.files.items():
+                await self.files.put(reserved, name, content)
+            pk = await self._insert_imported(
+                project, data, reserved, history, events, logs, series, ledger, gpu_type, gpu_count
+            )
+        except BaseException:
+            # Unless the run was inserted after all (cancelled as it committed, say).
+            with contextlib.suppress(Exception):
+                if not await self.db.fetchval("SELECT true FROM runs WHERE pk = $1", reserved):
+                    if data.files:
+                        await self._remove_files([reserved])
+                    await self._unreserve(reserved)
+            raise
+        if pk is None:
+            if data.files:
+                await self._remove_files([reserved])
+            await self._unreserve(reserved)
+            return None
+        return await self.project_run(project, data.name)
+
+    async def _unreserve(self, pk: int) -> None:
+        await self.db.execute("DELETE FROM run_pk_reservations WHERE pk = $1", pk)
+
+    async def _insert_imported(
+        self,
+        project: Project,
+        data: ImportedRun,
+        reserved: int,
+        history: list[str],
+        events: list[str],
+        logs: list[str],
+        series: dict[str, History],
+        ledger: list[tuple[Any, float]],
+        gpu_type: str | None,
+        gpu_count: int | None,
+    ) -> int | None:
+        """``import_run``'s rows, in one transaction, the run's with the pk ``reserved``; None
+        if the project has a run of that name."""
+        heartbeat_at = max(data.heartbeat_at, data.created_at)
         async with self.db.pool.acquire() as conn, conn.transaction():
             await self._lock_projects(conn, [project])
             pk = await conn.fetchval(
                 """
-                INSERT INTO runs (project_pk, name, display_name, state, created_at,
+                INSERT INTO runs (pk, project_pk, name, display_name, state, created_at,
                     updated_at, heartbeat_at, config, summary, tags, notes, group_name,
                     job_type, host, program, commit_hash, sweep, exitcode,
                     history_line_count, events_line_count, log_line_count, owner_pk,
                     gpu_type, gpu_count, metric_defs)
-                VALUES ($1, $2, $3, $4, to_timestamp($5), to_timestamp($6), to_timestamp($6),
-                    $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21,
-                    $22, $23, $24::jsonb)
+                OVERRIDING SYSTEM VALUE
+                VALUES ($25, $1, $2, $3, $4, to_timestamp($5), to_timestamp($6),
+                    to_timestamp($6), $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+                    $19, $20, $21, $22, $23, $24::jsonb)
                 ON CONFLICT (project_pk, name) WHERE deleted_at IS NULL DO NOTHING
                 RETURNING pk
                 """,
@@ -1868,9 +1936,11 @@ class Store:
                 gpu_type,
                 gpu_count,
                 orjson.dumps(parse_metric_defs(data.config) if data.config else []).decode(),
+                reserved,
             )
             if pk is None:
                 return None
+            await conn.execute("DELETE FROM run_pk_reservations WHERE pk = $1", pk)
             for table, lines in (("history", history), ("events", events), ("logs", logs)):
                 if lines:
                     await conn.copy_records_to_table(
@@ -1927,10 +1997,6 @@ class Store:
                     ),
                 )
             if data.files:
-                # Written before the commit: if the commit fails, the purge removes the files
-                # of a run that doesn't exist.
-                for name, content in data.files.items():
-                    await self.files.put(pk, name, content)
                 await conn.executemany(
                     "INSERT INTO run_files (run_pk, name, size, updated_at) "
                     "VALUES ($1, $2, $3, to_timestamp($4))",
@@ -1939,7 +2005,7 @@ class Store:
                         for name, content in data.files.items()
                     ],
                 )
-        return await self.project_run(project, data.name)
+        return pk
 
     # ------------------------------------------------------------------ organizations
 
@@ -2346,13 +2412,27 @@ class Store:
     # commit and its file removal): listing every run's directory isn't free.
     FILE_SWEEP_INTERVAL: ClassVar[float] = 3600.0
 
+    # How long a pk reserved for an import (D298) keeps the sweep off its files: far longer
+    # than any import's upload. Past it, the import died, and its files go.
+    RESERVATION_TTL: ClassVar[float] = 86400.0
+
     async def _sweep_files(self) -> int:
-        """Remove the files of runs that don't exist; returns of how many."""
+        """Remove the files of runs that don't exist and aren't being imported; returns of how
+        many."""
+        await self.db.execute(
+            "DELETE FROM run_pk_reservations WHERE reserved_at < now() - make_interval(secs => $1)",
+            self.RESERVATION_TTL,
+        )
         dirs = await self.files.runs()
         if not dirs:
             return 0
         existing = {
-            pk for (pk,) in await self.db.fetch("SELECT pk FROM runs WHERE pk = ANY($1)", dirs)
+            pk
+            for (pk,) in await self.db.fetch(
+                "SELECT pk FROM runs WHERE pk = ANY($1) "
+                "UNION ALL SELECT pk FROM run_pk_reservations WHERE pk = ANY($1)",
+                dirs,
+            )
         }
         orphans = [pk for pk in dirs if pk not in existing]
         await self._remove_files(orphans)

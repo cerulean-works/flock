@@ -356,6 +356,12 @@ services:
       # Time spent waiting on disk shows in pg_stat_statements and EXPLAIN (ANALYZE, BUFFERS).
       - -c
       - track_io_timing=on
+      # Ends a session left in a transaction with no statement for 5 minutes, and frees its locks.
+      - -c
+      - idle_in_transaction_session_timeout=5min
+      # The default (16 MB here) filled often, and committing sessions then wrote WAL themselves.
+      - -c
+      - wal_buffers=64MB
     volumes:
       - postgres-data:/var/lib/postgresql
       # Parallel queries share memory through /dev/shm. Docker's default of 64 MB is too small

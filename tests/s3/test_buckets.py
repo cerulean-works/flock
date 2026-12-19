@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 from botocore.exceptions import ClientError
 
-from tests.app.conftest import Flocks, S3Flock
+from tests.app.conftest import HELD_TRANSACTIONS, Flocks, S3Flock
 from tests.app.utils import cli_login
 from tests.conftest import S3Server
 from tests.s3.conftest import S3Env, code, make_env
@@ -329,3 +331,219 @@ def test_server_errors_creating_upstream_leave_nothing(env: S3Env) -> None:
     assert "InvalidBucketName" in refused.json()["error"]
     assert env.sql("SELECT pk FROM s3_buckets WHERE name = $1", name) == []
     assert status_of_org(env.api("alice"), "flock") == 200
+
+
+# ---------------------------------------------------------------------- no transaction held
+
+
+def short_idle_env(make_flock: Flocks, s3_server: S3Server) -> S3Env:
+    """An env whose database ends a session idle in a transaction after 1s (D299)."""
+    url = make_flock.postgres.create(idle_in_transaction_session_timeout="1s")
+    return make_env(make_flock, s3_server, database_url=url)
+
+
+def held_transactions(env: S3Env) -> int:
+    """Sessions holding a transaction open across a wait, checked before the 1s limit."""
+    return env.sql(HELD_TRANSACTIONS, 0.3)[0][0]
+
+
+def test_a_purge_holds_no_transaction_while_the_bucket_empties(
+    make_flock: Flocks, s3_server: S3Server, wait_for: Callable[..., Any]
+) -> None:
+    env = short_idle_env(make_flock, s3_server)
+    name = env.bucket()
+    upstream = env.upstream_name(name)
+    env.s3(env.key("alice")).put_object(Bucket=name, Key="x", Body=b"x")
+    calls: list[str] = []
+    s3 = env.flock.store.s3
+    assert s3.upstream is not None
+    purge = s3.upstream.purge_bucket
+    release = threading.Event()
+
+    async def slow(bucket: str) -> int:
+        calls.append(bucket)
+        while not release.is_set():
+            await asyncio.sleep(0.02)
+        return await purge(bucket)
+
+    s3.upstream.purge_bucket = slow  # ty: ignore[invalid-assignment]
+    assert env.api("carol").delete(f"{BUCKETS.format(org='flock')}/{name}").status == 204
+    wait_for(lambda: calls)
+    leases = env.sql("SELECT until > now() AS live FROM s3_bucket_purges")
+    assert [r["live"] for r in leases] == [True]
+    time.sleep(0.6)
+    assert held_transactions(env) == 0
+    time.sleep(1.9)  # past the idle timeout
+    release.set()
+    wait_for(lambda: purged(env, upstream))
+    assert calls == [upstream]  # once, and not cut short
+    kinds = env.sql(
+        "SELECT e.kind FROM s3_bucket_events e JOIN s3_buckets b ON b.pk = e.bucket_pk "
+        "WHERE b.upstream_name = $1 ORDER BY e.pk",
+        upstream,
+    )
+    assert [k["kind"] for k in kinds] == ["created", "deleted", "purged"]
+    assert env.sql("SELECT * FROM s3_bucket_purges") == []
+    assert upstream not in s3_server.buckets(env.flock.bucket_prefix)
+
+
+def test_a_purge_leaves_a_leased_bucket_until_the_lease_runs_out(
+    make_flock: Flocks, s3_server: S3Server, wait_for: Callable[..., Any]
+) -> None:
+    env = make_env(make_flock, s3_server)
+    name = env.bucket()
+    upstream = env.upstream_name(name)
+    (pk,) = env.sql("SELECT pk FROM s3_buckets WHERE upstream_name = $1", upstream)[0]
+    # Another replica holds the bucket's lease, then dies.
+    env.sql(
+        "INSERT INTO s3_bucket_purges (bucket_pk, claim, until) "
+        "VALUES ($1, gen_random_uuid(), now() + interval '1 hour')",
+        pk,
+    )
+    assert env.api("carol").delete(f"{BUCKETS.format(org='flock')}/{name}").status == 204
+    s3 = env.flock.store.s3
+    assert env.flock.call(s3.purge()) == 0
+    assert not purged(env, upstream)
+    assert upstream in s3_server.buckets(env.flock.bucket_prefix)
+
+    env.sql("UPDATE s3_bucket_purges SET until = now() - interval '1 second'")
+    env.flock.call(s3.purge())
+    wait_for(lambda: purged(env, upstream))
+    assert upstream not in s3_server.buckets(env.flock.bucket_prefix)
+    assert env.sql("SELECT * FROM s3_bucket_purges") == []
+
+
+def test_a_purge_renews_its_lease_and_stops_when_it_loses_it(
+    make_flock: Flocks,
+    s3_server: S3Server,
+    wait_for: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = make_env(make_flock, s3_server)
+    name = env.bucket()
+    upstream = env.upstream_name(name)
+    s3 = env.flock.store.s3
+    monkeypatch.setattr(type(s3), "PURGE_LEASE", 2.0)
+    monkeypatch.setattr(type(s3), "PURGE_RENEW", 0.2)
+    assert s3.upstream is not None
+    started, cancelled = threading.Event(), threading.Event()
+
+    async def stuck(bucket: str) -> int:
+        started.set()
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        return 0
+
+    s3.upstream.purge_bucket = stuck  # ty: ignore[invalid-assignment]
+    assert env.api("carol").delete(f"{BUCKETS.format(org='flock')}/{name}").status == 204
+    assert started.wait(10)
+    first = env.sql("SELECT until FROM s3_bucket_purges")[0]["until"]
+    wait_for(lambda: env.sql("SELECT until FROM s3_bucket_purges")[0]["until"] > first)
+    # Another replica takes the lease over (as if this one had stalled past it).
+    env.sql("UPDATE s3_bucket_purges SET claim = gen_random_uuid()")
+    assert cancelled.wait(10)
+    assert not purged(env, upstream)
+    assert len(env.sql("SELECT * FROM s3_bucket_purges")) == 1  # the other replica's
+
+
+def test_creating_a_bucket_holds_no_transaction_while_the_s3_server_answers(
+    make_flock: Flocks, s3_server: S3Server
+) -> None:
+    env = short_idle_env(make_flock, s3_server)
+    s3 = env.flock.store.s3
+    assert s3.upstream is not None
+    exists = s3.upstream.bucket_exists
+    seen: list[int] = []
+
+    async def slow(bucket: str) -> bool:
+        await asyncio.sleep(0.6)
+        seen.append(await env.flock.store.db.fetchval(HELD_TRANSACTIONS, 0.3))
+        await asyncio.sleep(1.9)  # past the idle timeout
+        return await exists(bucket)
+
+    s3.upstream.bucket_exists = slow  # ty: ignore[invalid-assignment]
+    name = env.name()
+    created = env.api("alice").post(BUCKETS.format(org="flock"), {"name": name})
+    assert created.status == 201, created.body
+    assert seen == [0]
+    assert env.upstream_name(name) in s3_server.buckets(env.flock.bucket_prefix)
+
+
+def test_creating_a_bucket_the_s3_server_can_t_be_reached_for(
+    make_flock: Flocks, s3_server: S3Server
+) -> None:
+    env = make_env(make_flock, s3_server)
+    s3 = env.flock.store.s3
+    assert s3.upstream is not None
+    create = s3.upstream.create_bucket
+
+    async def unreachable(bucket: str) -> None:
+        raise httpx.ConnectError("connection refused")
+
+    s3.upstream.create_bucket = unreachable  # ty: ignore[invalid-assignment]
+    name = env.name()
+    refused = env.api("alice").post(BUCKETS.format(org="flock"), {"name": name})
+    assert refused.status == 502, refused.body
+    assert "couldn't be reached" in refused.json()["error"]
+    assert env.sql("SELECT * FROM s3_buckets WHERE name = $1", name) == []
+    # The name's lock went with the request: the next try goes through.
+    s3.upstream.create_bucket = create  # ty: ignore[invalid-assignment]
+    assert env.api("alice").post(BUCKETS.format(org="flock"), {"name": name}).status == 201
+
+
+def test_a_bucket_whose_row_failed_is_removed_unless_the_row_committed(
+    make_flock: Flocks, s3_server: S3Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = make_env(make_flock, s3_server)
+    s3 = env.flock.store.s3
+    org = env.flock.call(env.flock.store.org("flock"))
+
+    async def broken(*args: Any) -> None:
+        raise RuntimeError("the connection dropped")
+
+    monkeypatch.setattr(s3, "_event", broken)
+    gone = env.name()
+    with pytest.raises(RuntimeError):
+        env.flock.call(s3._create(org, gone, None, {}))
+    assert env.upstream_name(gone) not in s3_server.buckets(env.flock.bucket_prefix)
+
+    # A commit that went through though the client saw it fail: the row's bucket stays.
+    db = env.flock.store.db
+    fetchval = db.fetchval
+
+    async def committed(query: str, *args: Any) -> Any:
+        if query.startswith("SELECT true FROM s3_buckets WHERE upstream_name"):
+            return True
+        return await fetchval(query, *args)
+
+    monkeypatch.setattr(db, "fetchval", committed)
+    kept = env.name()
+    with pytest.raises(RuntimeError):
+        env.flock.call(s3._create(org, kept, None, {}))
+    assert env.upstream_name(kept) in s3_server.buckets(env.flock.bucket_prefix)
+
+
+def test_a_purge_stopped_by_a_shutdown_frees_its_bucket(
+    make_flock: Flocks, s3_server: S3Server
+) -> None:
+    env = make_env(make_flock, s3_server)
+    name = env.bucket()
+    s3 = env.flock.store.s3
+    assert s3.upstream is not None
+    started = threading.Event()
+
+    async def stuck(bucket: str) -> int:
+        started.set()
+        await asyncio.sleep(3600)
+        return 0
+
+    s3.upstream.purge_bucket = stuck  # ty: ignore[invalid-assignment]
+    assert env.api("carol").delete(f"{BUCKETS.format(org='flock')}/{name}").status == 204
+    assert started.wait(10)
+    assert len(env.sql("SELECT * FROM s3_bucket_purges")) == 1
+    env.flock.call(s3.close())
+    assert env.sql("SELECT * FROM s3_bucket_purges") == []
+    assert not purged(env, env.upstream_name(name))
