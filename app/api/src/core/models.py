@@ -27,6 +27,7 @@ import orjson
 
 from app.api.src.core.datasets import GLOBAL, TAG, Scope
 from app.api.src.core.errors import BadGateway, Conflict, Forbidden, Invalid, NotFound
+from app.api.src.db.timeouts import lift_idle_timeout
 from app.api.src.s3_proxy.upstream import DELETE_BATCH, ListedObject, Upstream, UpstreamError
 
 if TYPE_CHECKING:
@@ -1153,6 +1154,7 @@ class Models:
         gone = False  # the model was deleted while the upload was open
         answer: tuple[int, dict[str, Any]] | None = None
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             # Held until the version is in: commits of one upload wait for each other, and the
             # sweep doesn't expire it meanwhile.
             upload = await self._upload(conn, org, name, ulid, lock=True, scope=scope)
@@ -1775,6 +1777,7 @@ class Models:
         Returns whether this call did it (False if done, or another is doing it)."""
         trash = await self._ensure_trash()
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             record = await conn.fetchrow(
                 "SELECT m.org_pk, m.prefix, u.ulid FROM model_versions v "
                 "JOIN models m ON m.pk = v.model_pk JOIN model_uploads u ON u.pk = v.upload_pk "
@@ -1908,6 +1911,7 @@ class Models:
         bucket = (await self.bucket(org)).upstream_name
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             model_pk = await conn.fetchval(
                 "SELECT m.pk FROM model_versions v JOIN models m ON m.pk = v.model_pk "
                 "WHERE v.pk = $1 AND m.org_pk = $2 AND v.deleted_at IS NOT NULL",
@@ -1963,6 +1967,7 @@ class Models:
         bucket = (await self.bucket(org)).upstream_name
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             records = await self._lock_nowait(
                 conn,
                 f"SELECT {MODEL_COLUMNS} FROM models m "
@@ -2010,6 +2015,7 @@ class Models:
         """Remove a deleted version from the trash for good."""
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             records = await self._lock_nowait(
                 conn,
                 "SELECT v.trashed_at IS NOT NULL FROM model_versions v "
@@ -2030,6 +2036,7 @@ class Models:
         """Remove a deleted model, and every deleted version of it, for good."""
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             records = await self._lock_nowait(
                 conn,
                 "SELECT m.pk FROM models m "
@@ -2257,6 +2264,7 @@ class Models:
         purged = 0
         while True:
             async with self.store.db.pool.acquire() as conn, conn.transaction():
+                await lift_idle_timeout(conn)
                 record = await conn.fetchrow(
                     "SELECT v.pk, m.org_pk FROM model_versions v "
                     "JOIN models m ON m.pk = v.model_pk WHERE v.trashed_at IS NOT NULL "
@@ -2274,6 +2282,7 @@ class Models:
         skipped: list[int] = []
         while True:
             async with self.store.db.pool.acquire() as conn, conn.transaction():
+                await lift_idle_timeout(conn)
                 record = await conn.fetchrow(
                     "SELECT pk, org_pk FROM models WHERE deleted_at IS NOT NULL "
                     "AND deleted_at < now() - make_interval(days => $1) AND pk <> ALL($2) "
