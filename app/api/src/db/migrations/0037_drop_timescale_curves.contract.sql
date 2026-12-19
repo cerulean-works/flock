@@ -2,6 +2,23 @@
 -- points, their continuous aggregates and functions. No write touches any of them any more,
 -- so this file takes no lock on a table that writes use.
 
+-- Its own guard, for a file applied by hand: the points stay while storage is `active`, or
+-- while 0036 hasn't detached them (its triggers would still write and delete them).
+SELECT pg_advisory_xact_lock(32776859903812980);
+
+DO $$
+BEGIN
+    IF (SELECT value FROM meta WHERE key = 'curve_storage' FOR UPDATE) = 'active' THEN
+        RAISE EXCEPTION 'TimescaleDB curve storage is still active: run '
+            '`python -m app.api.src.db.curve_migration switch` with the release before 0036';
+    END IF;
+    IF to_regclass('curve_migration_pending') IS NOT NULL
+        OR EXISTS (SELECT FROM pg_trigger WHERE tgname = 'journal_curve_chunk') THEN
+        RAISE EXCEPTION '0036_detach_timescale_curves has not run: apply the contracts with '
+            '`python -m app.api.src.db.migrate --contract`';
+    END IF;
+END $$;
+
 -- The overview aggregate reads the block aggregate, which reads the points.
 DROP MATERIALIZED VIEW IF EXISTS metric_overviews;
 DROP MATERIALIZED VIEW IF EXISTS metric_blocks;

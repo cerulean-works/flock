@@ -4,6 +4,10 @@
 -- Every object is dropped only if it exists: a database that never installed TimescaleDB
 -- curves has just 0031's queue and 0033's zoom axes.
 
+-- Each lock below waits at most 1 s, so an attempt stalls the readers queued behind it for
+-- about that long; the runner tries again after a timeout (D149).
+SET LOCAL lock_timeout = '1s';
+
 -- The release before this one switches curve storage holding this lock (curve_migration.LOCK,
 -- D289): a switch in progress finishes first, and the state is read after it.
 SELECT pg_advisory_xact_lock(32776859903812980);
@@ -19,8 +23,8 @@ BEGIN
 END $$;
 
 -- Every lock this file needs, at once and in the order writers take them (a run, then its
--- series and chunks), so it never holds one while waiting for the next. Each waits at most
--- lock_timeout; the runner tries again on a timeout or a deadlock (D149).
+-- series and chunks), so it never holds one while waiting for the next. The runner tries
+-- again on a timeout or a deadlock (D149).
 LOCK TABLE runs, run_metrics, series_chunks, flock_instances IN ACCESS EXCLUSIVE MODE;
 
 DROP TRIGGER IF EXISTS journal_curve_chunk ON series_chunks;

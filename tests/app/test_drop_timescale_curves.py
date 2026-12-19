@@ -328,3 +328,26 @@ def test_dropping_the_points_takes_no_lock_writes_use(make_flock: Flocks) -> Non
     asyncio.run(scenario())
     assert left(url)["tables"] == []
     assert left(url)["state"] == "dropped"
+
+
+@pytest.mark.parametrize(
+    ("state", "refusal"),
+    [
+        ("active", "curve storage is still active"),
+        ("packed", "0036_detach_timescale_curves has not run"),
+    ],
+)
+def test_0037_alone_refuses_before_dropping_anything(
+    make_flock: Flocks, state: str, refusal: str
+) -> None:
+    """Applied by hand without 0036, 0037 refuses first: on `active`, where writers still
+    mirror points, and on `packed`, where 0036's triggers still use them."""
+    old, _ = from_037(make_flock, state)
+    url = old.database_url
+    points = query(url, "SELECT count(*) FROM metric_points")
+    assert points > 0
+    before = left(url)
+    with pytest.raises(asyncpg.RaiseError, match=refusal):
+        execute(url, (MIGRATIONS / f"{CONTRACTS[1]}.sql").read_text())
+    assert query(url, "SELECT count(*) FROM metric_points") == points
+    assert left(url) == before
