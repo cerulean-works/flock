@@ -3,6 +3,8 @@
 import argparse
 import asyncio
 import json
+import os
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -27,13 +29,24 @@ READ_REPEATS = 5
 
 @contextmanager
 def database() -> Generator[str]:
-    """A fresh volume per workload. PostgreSQL durability stays enabled on every arm."""
+    """A fresh volume per workload. PostgreSQL durability stays enabled on every arm.
+
+    With ``FLOCK_BENCH_DATA`` set, the database's files go in a new directory under it,
+    owned by this user and removed afterwards, instead of a Docker volume on the root disk."""
+    data = os.environ.get("FLOCK_BENCH_DATA")
+    directory = tempfile.mkdtemp(prefix="pg-", dir=data) if data else None
+    mount = (
+        ["--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{directory}:/var/lib/postgresql"]
+        if directory
+        else []
+    )
     cid = subprocess.check_output(
         [
             "docker",
             "run",
             "-d",
             "--rm",
+            *mount,
             "--cpus=4",
             "--memory=4g",
             "--shm-size=256m",
@@ -75,6 +88,8 @@ def database() -> Generator[str]:
         yield dsn
     finally:
         subprocess.run(["docker", "stop", cid], check=True, stdout=subprocess.DEVNULL)
+        if directory:
+            shutil.rmtree(directory)
 
 
 def payload(first: int, count: int, profile: str) -> dict:

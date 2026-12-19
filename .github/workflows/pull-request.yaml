@@ -95,7 +95,7 @@ jobs:
           FLOCK_TEST_POSTGRES_IMAGE: timescale/timescaledb:2.32.1-pg18
         run: >-
           uv run --no-sync python -m pytest -q -n 4
-          tests/app/test_curve_migration.py tests/app/test_rewind.py
+          tests/app/test_curve_migration.py tests/app/test_rewind.py tests/app/test_compaction.py
           tests/app/test_migrations.py tests/app/test_contracts.py
 
   Rust:

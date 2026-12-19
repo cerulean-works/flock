@@ -40,7 +40,7 @@ This costs storage: 10,000 runs with 1,500 columns are 15 million rows, about 3.
 A run has two series streams: its logged history and its system metrics. Each stream holds one series per metric: line numbers and values. `_step`, `_runtime` and `_timestamp` are series like any other, which is why any metric can be a chart's x-axis.
 
 - **Each request appends a chunk** per metric to PostgreSQL, in the same transaction as the lines it carries. A chunk holds the values as 64-bit floats, preceded by 32-bit line numbers unless the metric was logged on every line. Chunks are stored uncompressed and out of line, since floats barely compress, so reading one needs no decompression.
-- **Compaction merges a run's chunks** into one per metric: when the run finishes, and every 64 requests while it runs. So a curve is usually one row.
+- **Compaction merges a run's short chunks** into blocks of up to 4,096 points per metric, every 64 requests while the run is active. When the run finishes, what is left merges into full blocks plus one last chunk. A full block is never rewritten, so compaction's writes grow with the points a run logs, not with its length. A curve of n points is about n / 4,096 rows.
 - **Reads** load every requested curve of every run from its chunks in one query, active and finished runs alike. PostgreSQL's buffer cache keeps the hot rows in memory, and finished runs' sampled curves are kept (see [Kept samples](point-sampling#kept-samples)).
 
 Chunks are the only curve store. A database that an earlier release moved to TimescaleDB keeps its point table until you end that storage. See [Ending TimescaleDB curve storage](operations#migrating-metric-curves).
