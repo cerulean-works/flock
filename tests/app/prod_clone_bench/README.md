@@ -7,8 +7,7 @@ database, through the real API over HTTP. It compares three arms:
 | --- | --- | --- | --- |
 | A | `main` | `active` | `metric_points` (TimescaleDB), as prod today |
 | B | `main` | `paused` | `series_chunks` (packed) |
-| C | `refactor/packed-curves` (#291) | `packed`, after its `switch` | `series_chunks` only |
-| C-drop | the same, after dropping `metric_points`, its aggregates and catalogs | `packed` | `series_chunks` |
+| C | #291's switch, then #294's contracts 0036 and 0037 (`metric_points`, its aggregates and catalogs dropped); reads on #294's code | `dropped` | `series_chunks` only |
 
 The clone holds real user data. Everything stays on the benchmark VM under `$ROOT`
 (`/mnt/data/andrew/flock-bench`): copies, logs, target lists (they name projects and runs),
@@ -93,18 +92,28 @@ $T/run_arm.sh A $PWD 55441 18441 - reads-prod conc-prod reads-nocache conc-nocac
 $T/run_arm.sh B $PWD 55442 18442 paused
 ```
 
-Arm C: deploy (its first start applies migration 0035), run its parity check and switch, then
-measure:
+Arm C: deploy #291 (its first start applies migration 0035), run its parity check and
+switch, apply #294's contracts by hand, then measure on #294's code:
 
 ```bash
 VENV=$ROOT/venv-c $T/run_arm.sh C $ROOT/src-c 55443 18443 - copy start prepare drain
 (cd $ROOT/src-c && FLOCK_DATABASE_URL=postgresql://flock:bench@127.0.0.1:55443/flock \
   UV_PROJECT_ENVIRONMENT=$ROOT/venv-c time uv run --no-sync python -m app.api.src.db.curve_migration switch)
-VENV=$ROOT/venv-c $T/run_arm.sh C $ROOT/src-c 55443 18443 - reads-prod conc-prod reads-nocache conc-nocache parity ingest sizes
+$T/bench.sh api-stop C
+$B sizes --arm C --db-port 55443 --label after-switch --out $ROOT/results/sizes.jsonl
+M=app/api/src/db/migrations
+for f in 0036_detach_timescale_curves 0037_drop_timescale_curves; do
+  git show origin/refactor/drop-timescale-curves:$M/$f.contract.sql |
+    docker exec -i flockbench-C psql -U flock -d flock -1 -v ON_ERROR_STOP=1 -f -
+  docker exec flockbench-C psql -U flock -d flock -c "INSERT INTO schema_migrations(version) VALUES ('$f.contract')"
+done
+git worktree add --detach $ROOT/src-294 origin/refactor/drop-timescale-curves   # and sync venv-294
+COLD=2 WARM=5 VENV=$ROOT/venv-294 $T/run_arm.sh C $ROOT/src-294 55443 18443 - \
+  prepare drain reads-prod conc-prod reads-nocache conc-nocache parity ingest sizes stop
 ```
 
-C-drop: the contract migration's drop by hand, then sizes and reads again (see the commands in
-the report).
+(`$B` is the `bench.py` command from the Results block below. The A and B runs used
+`COLD=2 WARM=5` too.)
 
 Results:
 
