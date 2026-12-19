@@ -13,7 +13,7 @@ from typing import Any, ClassVar, Self
 import asyncpg
 import orjson
 
-from app.api.src.core import gpus, live, metric_points, values
+from app.api.src.core import gpus, live, values
 from app.api.src.core.accounts import Accounts, User
 from app.api.src.core.avatars import Avatars
 from app.api.src.core.budgets import Budgets
@@ -31,7 +31,6 @@ from app.api.src.core.metric_defs import parse_metric_defs
 from app.api.src.core.models import Models
 from app.api.src.core.names import ADJECTIVES, NOUNS
 from app.api.src.core.s3 import S3
-from app.api.src.db import curve_migration
 from app.api.src.db.database import Database
 from app.api.src.db.instances import Instance
 from app.api.src.db.migrate import Migrations, SchemaError
@@ -381,9 +380,6 @@ class Store:
         self._writers = asyncio.Semaphore(
             max(1, min(settings.write_connections, settings.pool_size - 1))
         )
-        # The database is still in TimescaleDB's `active` curve storage, which releases before
-        # design 044 read: write each point to metric_points too, until the switch (D289).
-        self.mirror_points = False
         self.instance: Instance | None = None
         self._contracts: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
@@ -444,7 +440,16 @@ class Store:
                 "SELECT value FROM meta WHERE key = 'experiment_metric_points'"
             ):
                 raise SchemaError("the experimental point layouts are gone (design 044)")
-            await self._settle_curves()
+            # This release writes no points: an earlier one has to end `active` storage (D294).
+            if (
+                await self.db.fetchval("SELECT value FROM meta WHERE key = 'curve_storage'")
+                == "active"
+            ):
+                raise SchemaError(
+                    "TimescaleDB curve storage is still active: run `python -m "
+                    "app.api.src.db.curve_migration switch` with the release before 0036 "
+                    "(design 044)"
+                )
             secret = await self.db.fetchval("SELECT value FROM meta WHERE key = 'upload_secret'")
             self.secret = bytes.fromhex(secret)
             self.relay.start(self.db.pool)
@@ -469,12 +474,6 @@ class Store:
             await self.db.close()
             await self.files.close()
             raise
-
-    async def _settle_curves(self) -> None:
-        """Follow the database's curve storage (D289): end an unfinished TimescaleDB copy,
-        and mirror points while it is still `active`."""
-        state = await curve_migration.settle(self.db.pool)
-        self.mirror_points = state == "active"
 
     async def close(self) -> None:
         await self.forks.close()
@@ -1157,7 +1156,6 @@ class Store:
             # points, so chunks never overlap (D78). Each metric's are one chunk per stream.
             fresh: dict[str, int] = {}
             chunk_rows = []
-            point_streams: dict[str, dict[str, Series]] = {}
             for stream, offset, lines, stored in (
                 ("history", h_off, h_lines, old_history),
                 ("system", e_off, e_lines, old_events),
@@ -1172,11 +1170,6 @@ class Store:
                             (stream, key, new_from, s.n, s.encode(new_from))
                             for key, s in hist.series.items()
                         )
-                        if self.mirror_points:
-                            point_streams[stream] = hist.series
-            if point_streams:
-                await conn.execute(curve_migration.MIRRORED)
-                await metric_points.write(conn, pk, point_streams)
             accrued = self.budgets.accrual(old_heartbeat, now)
             previous = (
                 await self._prefixed(conn, pk, "summary.") if summary_data is not None else {}
@@ -1352,15 +1345,11 @@ class Store:
         return found
 
     async def _drop_history(self, conn: asyncpg.Connection, pk: int, cut: int) -> None:
-        """Delete a run's history from line ``cut`` on: raw lines, chunks and kept samples
-        (and the mirrored points while TimescaleDB curves are still `active`, D289)."""
+        """Delete a run's history from line ``cut`` on: raw lines, chunks and kept samples."""
         await conn.execute("DELETE FROM history WHERE run_pk = $1 AND line >= $2", pk, cut)
         await conn.execute(
             "DELETE FROM series_samples WHERE run_pk = $1 AND stream = 'history'", pk
         )
-        if self.mirror_points:
-            await conn.execute(curve_migration.MIRRORED)
-            await metric_points.drop_history(conn, pk, cut)
         await conn.execute(
             "DELETE FROM series_chunks WHERE run_pk = $1 AND stream = 'history' "
             "AND first_line >= $2",
@@ -1889,12 +1878,8 @@ class Store:
                         records=[(pk, i, line) for i, line in enumerate(lines)],
                         columns=("run_pk", "line", "data"),
                     )
-            if self.mirror_points:
-                await conn.execute(curve_migration.MIRRORED)
             for stream, hist in series.items():
                 await write_chunks(conn, pk, stream, 0, hist.series)
-                if self.mirror_points:
-                    await metric_points.write(conn, pk, {stream: hist.series})
             runtime = sum(seconds for _, seconds in ledger)
             imported = {
                 "name": data.name,
@@ -2668,9 +2653,6 @@ class Store:
             budget -= cost
             plans[series] = [[chunks[i][0] for i in range(a, b)] for a, b in merges]
         if plans:
-            # Repacks the same points: the TimescaleDB journal of a database still in
-            # `active` curve storage lets it through (D289).
-            await conn.execute(curve_migration.COMPACTING)
             targets = [
                 (stream, key, line)
                 for (stream, key), groups in plans.items()
@@ -2758,8 +2740,6 @@ class Store:
             self._files_swept = time.monotonic()
             if removed := await self._sweep_files():
                 log.info("removed files of %d deleted runs", removed)
-
-        await self._settle_curves()
 
     async def _work_loop(self) -> None:
         """Every replica does background work every ``WORK_INTERVAL``, or sooner when one of

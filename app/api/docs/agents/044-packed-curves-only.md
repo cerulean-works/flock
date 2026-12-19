@@ -2,7 +2,11 @@
 
 | | |
 | --- | --- |
+<<<<<<< HEAD
 | Status | D288 to D293 implemented, pending review |
+=======
+| Status | D288 to D291 implemented, pending review. D292 and D293 in #292. D294 and D295 (the contract) drafted, to apply after the switch |
+>>>>>>> 38f24bc6 (refactor(storage): drop TimescaleDB curve storage in contract 0036)
 | Date | 2026-12-19 |
 | Builds on | [012](012-postgres-only.md) (D78: packed curve chunks), [020](020-zero-downtime-deploys.md) (D146, D147: expand and contract migrations, `flock_instances`) |
 | Supersedes | [037](037-curve-storage.md) (D262, D263: TimescaleDB reads and the copy to it), [042-curve-rollup-refresh](042-curve-rollup-refresh.md) (D283, D284: the rollup refresh and per-run rollups) |
@@ -13,11 +17,15 @@ Since 037, every history and system point is written three times: as a raw JSON 
 
 1. **Make packed chunks the only curve store,** for reads and writes, without a window in which any replica of either release reads a store that misses points.
 2. **Check every series before the points stop being written:** the point count and the exact line numbers and float64 bits, read-only and in batches, against a large production database.
-3. **Leave the TimescaleDB objects in place.** A contract migration drops them later.
+3. **Leave the TimescaleDB objects in place** until no release that reads or writes them can run, then drop them with a contract migration (D294, D295).
 
+<<<<<<< HEAD
 4. **Stop compaction rewriting whole series** (D292, D293, a separate change on top): with chunks as the only store, every point a run logs is rewritten each time its series is compacted.
 
 **Out of scope:** dropping the TimescaleDB objects and extension (the contract).
+=======
+**Out of scope:** the compaction of chunks, which rewrites whole series (a separate change), and the PostgreSQL image, which keeps TimescaleDB.
+>>>>>>> 38f24bc6 (refactor(storage): drop TimescaleDB curve storage in contract 0036)
 
 ---
 
@@ -100,7 +108,33 @@ This release never installs TimescaleDB curves and never refreshes rollups, so t
 
 The experimental layouts of 037's benchmark (`points`, `timescale`, `timescale_native`) are removed with their readers. A database that recorded one in `meta.experiment_metric_points` is refused at startup. Only throwaway benchmark databases had one. `tests/app/benchmark_series.py` keeps the packed arm.
 
-`metric_points.py` keeps only the writes for `active` storage, and `curve_migration.py` only the switch and the check. The contract deletes both.
+`metric_points.py` keeps only the writes for `active` storage, and `curve_migration.py` only the switch and the check. The contract's release deletes both.
+
+### D294. Contract 0036 drops 037's curve storage, and its release refuses `active` storage
+
+`0036_drop_timescale_curves.contract.sql` drops, each only if it exists:
+
+| Kind | Objects |
+| --- | --- |
+| Triggers | `journal_curve_chunk` on `series_chunks`; `remove_points`, `truncate_points`, `retire_blocks`, `clear_blocks` on `run_metrics`; `forget_rewound_zoom_axis` on `runs` |
+| Continuous aggregates | `metric_overviews`, then `metric_blocks`, which it reads |
+| Tables | `metric_points` (the hypertable), `metric_rollup_progress`, `metric_rollup_retired`, `metric_zoom_axes`, `curve_migration_pending` |
+| Functions | `journal_curve_chunk`, `delete_metric_points`, `truncate_metric_points`, `retire_metric_blocks`, `forget_rewound_zoom_axis`, `install_metric_overviews`, `pack_metric_block`, `metric_line_now` |
+| Columns and rows | `run_metrics.series_id`, `flock_instances.mirrors_curves`, the `curve_storage` row of `meta` |
+
+`metric_zoom_axes`, its trigger and `curve_migration_pending` come from expand migrations (0031, 0033), so every database has them, but only TimescaleDB curves used them. Migrations 0031 to 0035 stay as they are: the sequence is history.
+
+The release that ships it writes no points, so `active` storage has to end before it runs. Its replicas refuse to start on an `active` database with an error that names the switch, so a deploy from a release that still mirrors fails and Swarm rolls it back. The contract refuses too, in case it is forced with `--force` or applied by hand. `copying`, `paused` and `packed` need nothing more: nothing reads the points in any of them, and the contract drops the journal that `copying` still feeds.
+
+A contract applies only once every live replica knows it, and that has held for `FLOCK_CONTRACT_DELAY` (D147). Until then the release before it, which reads chunks on `packed`, can still be rolled back to. After, it refuses to start (D148). Dropping the hypertable and the aggregates doesn't disturb the replicas' open connections, which never touched them. The tests check this on the TimescaleDB image with a server that keeps serving across the contract.
+
+### D295. The `timescaledb` extension stays installed
+
+On the TimescaleDB 2.32.1 image with `timescaledb` in `shared_preload_libraries`, `DROP EXTENSION timescaledb` broke every session that was already open. Each later statement in it, `SELECT count(*)` on an ordinary table included, failed with `could not open relation with OID …` until it reconnected. New sessions worked. A contract runs while every replica holds a pool of such sessions, so dropping the extension there would fail most queries until the pools were replaced.
+
+The contract leaves the extension, and the operations guide has the operator drop it with the API stopped. That is also when it matters: before PostgreSQL moves to an image without TimescaleDB, because the extension's event triggers call its library on every DDL statement. The tests drop it after the contract and restart Flock on the result.
+
+Dropping it in the contract only when no hypertable remains was considered. It doesn't help: the open sessions break whether or not other hypertables exist.
 
 ### D292. Compaction merges short chunks into blocks of up to 4,096 points and never rewrites a full one
 
@@ -161,7 +195,15 @@ A finished run that resumes is active again and its next rounds merge as D292 sa
 
 Rolling back is a redeploy of the previous release, before or after the switch (D289).
 
+<<<<<<< HEAD
 Bounded compaction (D292, D293) needs no migration and no step. Its release can roll out and back at any time: each release reads chunks of any size, and the older one merges whole series as it always did.
+=======
+Then the contract's release (D294, D295):
+
+1. Deploy it once the switch has recorded `packed`. A replica refuses to start while storage is `active`.
+2. 0036 runs by itself `FLOCK_CONTRACT_DELAY` after the last replica of the release before has gone. It drops the 96 GB of `metric_points` and frees the disk.
+3. To move PostgreSQL to a stock image later, stop the API, drop the `timescaledb` extension in every database that has it, remove it from `shared_preload_libraries`, and change the image.
+>>>>>>> 38f24bc6 (refactor(storage): drop TimescaleDB curve storage in contract 0036)
 
 ## 5. Known gaps
 
@@ -172,3 +214,4 @@ Bounded compaction (D292, D293) needs no migration and no step. Its release can 
 - **Some short chunks stay before full blocks.** A request with 4,096 points or more for a series makes a full block in one chunk, and the tail before it is merged whole but stays short. The same happens to a finished run's short last chunk when the run resumes with such a request. Reads pay one more row for each.
 - **Compaction only follows `uncompacted`, which counts requests.** A run's series are compacted together every 64 requests, however many points each carried. A run that logs a metric rarely still gets its tail merged on that schedule, which is harmless but not tuned.
 - **The tables stay until the contract migration.** That includes the 96 GB of `metric_points`, which a `VACUUM` won't return to the operating system.
+- **The extension and the image stay.** Moving to a stock PostgreSQL image is a manual step with the API stopped (D295). The contract's tests can't show that a cluster has no other use for TimescaleDB.

@@ -154,24 +154,23 @@ Say in the pull request that the deploy has a short window in which the old rele
 
 ### Ending TimescaleDB curve storage[[migrating-metric-curves]]
 
-Flock keeps each run's curves in packed chunks (see [Curve storage and reads](architecture#curves-chunks-appended-with-each-request)). Releases from December 2026 also copied them into a TimescaleDB hypertable, `metric_points`, read curves from it, and wrote every new point to both. This release reads curves from the chunks alone. A database records where its curves stand in the `curve_storage` row of `meta`:
+Flock keeps each run's curves in packed chunks (see [Curve storage and reads](architecture#curves-chunks-appended-with-each-request)). Releases from December 2026 also copied them into a TimescaleDB hypertable, `metric_points`, read curves from it, and wrote every new point to both. Releases since then read curves from the chunks alone, and this one no longer writes any points. A database records where its curves stand in the `curve_storage` row of `meta`:
 
 ```sql
 SELECT value FROM meta WHERE key = 'curve_storage';
 ```
 
-| Value | What Flock does |
+| Value | What to do |
 |---|---|
-| no row | Nothing: TimescaleDB curves were never installed. |
-| `copying` or `paused` | The copy to TimescaleDB never finished. The first replica to start records `packed`. |
-| `active` | Each replica writes every point to `metric_points` too, because replicas of earlier releases still read it. Run the switch below once they are gone. |
-| `packed` | Nothing writes or reads `metric_points`. |
+| no row | Nothing: TimescaleDB curves were never installed, or contract `0036` already dropped them. |
+| `copying`, `paused` or `packed` | Nothing. Nothing reads `metric_points`, and contract `0036` drops it. |
+| `active` | Earlier releases still write every point to `metric_points`. This release refuses to start: end `active` storage first, as below. |
 
 `FLOCK_TIMESCALE`, `FLOCK_TIMESCALE_ROLLUPS` and `FLOCK_TIMESCALE_MERGE_REFRESH` are removed. A value that is still set is ignored.
 
-To end `active` storage:
+To end `active` storage, use the last release before migration `0036`, which still has the `curve_migration` command:
 
-1. Deploy this release on every replica, and wait until no replica of an earlier release is left. The switch refuses while `flock_instances` holds any API row of an earlier release, however long ago it was last seen, because such a replica may only have missed its heartbeats:
+1. Deploy that release on every replica, and wait until no replica of an earlier release is left. The switch refuses while `flock_instances` holds any API row of an earlier release, however long ago it was last seen, because such a replica may only have missed its heartbeats:
 
    ```sql
    SELECT id, knows, started_at, seen_at FROM flock_instances WHERE service = 'api' AND knows::int < 35;
@@ -202,7 +201,17 @@ To end `active` storage:
 
 With Compose, run the commands in the API container, for example `docker compose exec api python -m app.api.src.db.curve_migration check`.
 
-You can still roll back to the previous release after the switch. On `packed` it reads curves from the chunks, as it did while a copy was unfinished. The TimescaleDB tables, `metric_points`, the continuous aggregates and their bookkeeping, stay in the database until a later contract migration drops them.
+Then deploy this release. Contract `0036` drops the TimescaleDB curve tables once every replica runs it, after `FLOCK_CONTRACT_DELAY` (see [Expand and contract migrations](#expand-and-contract-migrations)): `metric_points`, the `metric_blocks` and `metric_overviews` continuous aggregates, their bookkeeping tables, the zoom table, the copy queue, their functions and triggers, `run_metrics.series_id` and the `curve_storage` row. A rollback to the release before stays possible until it runs, and is refused after.
+
+The contract leaves the `timescaledb` extension installed. Dropping it while the API runs would break every open database connection until it reconnects. Flock no longer needs it, so you can drop it while the API is stopped, for example before you move PostgreSQL to an image without TimescaleDB:
+
+```sql
+-- Lists anything else that still uses TimescaleDB. The extension stays while this returns rows.
+SELECT hypertable_schema, hypertable_name FROM timescaledb_information.hypertables;
+DROP EXTENSION timescaledb;
+```
+
+Drop it in every database of the cluster that has it, `template1` included, before you remove `timescaledb` from `shared_preload_libraries`.
 
 ### Updating an existing installation
 
