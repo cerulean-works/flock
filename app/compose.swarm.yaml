@@ -321,20 +321,49 @@ services:
       POSTGRES_USER: flock
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flock}
       POSTGRES_DB: flock
+    # Sized for a host with about 64 GB of RAM shared with other stacks. Changing any setting
+    # restarts PostgreSQL. See docs/source/app/operations.md, "PostgreSQL settings".
     command:
       - postgres
       - -c
-      - shared_preload_libraries=timescaledb
+      - shared_preload_libraries=timescaledb,pg_stat_statements
       - -c
-      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-1GB}
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-8GB}
       - -c
-      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
+      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-24GB}
+      - -c
+      - work_mem=${POSTGRES_WORK_MEM:-32MB}
+      - -c
+      - maintenance_work_mem=1GB
       - -c
       - max_connections=${POSTGRES_MAX_CONNECTIONS:-256}
+      # TimescaleDB's 16 background workers plus 8 parallel query workers, with headroom.
       - -c
-      - max_wal_size=4GB
+      - max_worker_processes=32
+      # Network block storage, not spinning disks: at the default of 4 the runs table's cell
+      # query scans all of run_values instead of reading its primary key.
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - max_wal_size=16GB
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - wal_compression=zstd
+      - -c
+      - log_min_duration_statement=1s
+      - -c
+      - log_lock_waits=on
+      - -c
+      - log_temp_files=64MB
     volumes:
       - postgres-data:/var/lib/postgresql
+      # Parallel queries share memory through /dev/shm. Docker's default of 64 MB is too small
+      # once work_mem is above a few MB.
+      - type: tmpfs
+        target: /dev/shm
+        tmpfs:
+          size: 1073741824
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U flock -d flock"]
       interval: 2s
