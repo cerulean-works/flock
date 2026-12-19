@@ -178,13 +178,13 @@ To end `active` storage:
    ```
 
    A replica that stops cleanly deletes its row. A row left by a process that crashed stays: once you've made sure that process is gone, name it with `--ignore-instance <id>` (once per row) when you run the switch.
-2. Compare the two stores. The check reads every point, so on a large database run it when the disk is quiet:
+2. Compare the two stores. The check reads every point. On a copy of prod (350 runs, 18.65M points), on an idle 32-vCPU VM, it took about 1 to 1.5 hours. Prod is slower, because its disk is shared with the running services, so run it when the disk is quiet:
 
    ```bash
    uv run --package flock-app-api python -m app.api.src.db.curve_migration check
    ```
 
-   It compares each series' point count and a SHA-256 of its line numbers and exact 64-bit values. It reads 50 runs per read-only transaction and writes nothing, so you can stop it at any time. To resume, pass `--after` with the last run it logged. To slow it down, pass `--pause` with the seconds to wait between transactions. It exits with `1` and logs each series that differs, with the run, stream, metric and first differing line. Only the first 100 differences are described, since finding a first differing line reads the series again; the rest are counted. Change that with `--max-mismatches`:
+   It compares each series' point count and a SHA-256 of its line numbers and exact 64-bit values. It reads 50 runs per read-only transaction and writes nothing, so you can stop it at any time. Every 10 seconds it logs the runs, series and points checked so far, the mismatches found, and the `--after` value to resume with. To resume, pass `--after` with that run. To slow it down, pass `--pause` with the seconds to wait between transactions. It exits with `1` and logs each series that differs, with the run, stream, metric and first differing line. Only the first 100 differences are described, since finding a first differing line reads the series again; the rest are counted. Change that with `--max-mismatches`:
 
    ```text
    ERROR app.api.src.db.curve_migration: curve parity: run 4812 acme/llm/run-7 history 'loss': different points at line 977 (1204 packed points, 1204 in metric_points)

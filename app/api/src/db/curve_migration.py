@@ -47,6 +47,8 @@ ATTEMPTS = 5
 RETRY_DELAY = 3.0
 LOCK_TIMEOUT = "5s"
 
+PROGRESS_EVERY = 10.0  # seconds between the check's progress lines
+
 
 class SwitchRefused(RuntimeError):
     def __init__(self, message: str, state: str | None = "active") -> None:
@@ -396,17 +398,20 @@ async def check_all(
         found.mismatches += batch.mismatches
         found.more += batch.more
         found.pks += batch.pks
-        if time.monotonic() - last_log >= 10:
+        if time.monotonic() - last_log >= PROGRESS_EVERY:
             last_log = time.monotonic()
+            # Named fields: positional ones were once passed in the wrong order, which
+            # logged the run pk as the mismatch count and the point count as series.
             log.info(
-                "checked %d runs (through run %d), %d series, %d points, %d mismatches; "
-                "resume with --after %d",
-                totals[0],
-                batch.last_run,
-                totals[1],
-                totals[2],
-                found.differences,
-                batch.last_run,
+                "checked %(runs)d runs (through run %(last_run)d), %(series)d series, "
+                "%(points)d points, %(mismatches)d mismatches; resume with --after %(last_run)d",
+                {
+                    "runs": totals[0],
+                    "last_run": batch.last_run,
+                    "series": totals[1],
+                    "points": totals[2],
+                    "mismatches": found.differences,
+                },
             )
     if found.more:
         log.error(
@@ -415,10 +420,15 @@ async def check_all(
             max_mismatches,
         )
     log.info(
-        "checked %d runs, %d series and %d points in %.0f s: %d mismatches",
-        *totals,
-        time.monotonic() - started,
-        found.differences,
+        "checked %(runs)d runs, %(series)d series and %(points)d points in %(seconds).0f s: "
+        "%(mismatches)d mismatches",
+        {
+            "runs": totals[0],
+            "series": totals[1],
+            "points": totals[2],
+            "seconds": time.monotonic() - started,
+            "mismatches": found.differences,
+        },
     )
     return found
 

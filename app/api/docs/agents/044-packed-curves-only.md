@@ -82,7 +82,9 @@ For each series, PostgreSQL computes the point count and `sha256(string_agg(int4
 
 Each difference is logged with the run's pk and `entity/project/name`, the stream, the key, both point counts and the first differing line. The first line is found by reading that one series' points again, which only happens for series that differ, and only for the first 100 (`--max-mismatches`): a systemic difference would otherwise read every point twice and keep every difference in memory. The rest are counted. `--after` resumes after a run pk. `switch` always checks every run: `--runs` must be at least 1, and before it records `packed` it confirms that every run that existed when the check started, and still exists, was in a batch.
 
-On a local TimescaleDB 2.32.1 container (4 CPUs, 4 GiB, warm cache), the check read 10M points in 200 runs of 100 series each in 5.6 s, about 1.8M points/s. That database's `metric_points` took 799 MB. On prod the points are interleaved by time across runs and mostly not cached, so expect it to be disk-bound and much slower.
+On a local TimescaleDB 2.32.1 container (4 CPUs, 4 GiB, warm cache), the check read 10M points in 200 runs of 100 series each in 5.6 s, about 1.8M points/s. That database's `metric_points` took 799 MB. On a copy of prod, on an idle 32-vCPU VM, the full check took about 1 to 1.5 hours. It read 18.65M points in 350 runs and found no differences. Prod itself will be slower, because its disk is shared with the services running on it: points there are interleaved by time across runs and mostly not cached, so the check is disk-bound. Plan for more than 1.5 hours, and use `--pause` if the API slows down.
+
+The check logs its progress every 10 seconds with named fields. The first version passed them in the wrong order, so the prod copy's log showed the last run's pk (3,493) as the mismatch count and the `--after` value, and the point total as the series count. The final exit code and mismatch list were right. A test now checks each field of the progress and summary lines.
 
 Three alternatives were dropped:
 
@@ -110,7 +112,7 @@ Rolling back is a redeploy of the previous release, before or after the switch (
 
 ## 5. Known gaps
 
-- **Prod's check time is unknown.** The local figure (D290) comes from a warm cache with each run's points stored together.
+- **Prod's check time is an estimate.** The 1 to 1.5 hours (D290) come from a copy of prod on an idle VM. Prod's shared disk will make it slower.
 - **A difference has no repair command.** The check reports it. Raw lines can't always settle which store is right, since a resend may overwrite a raw line while both stores keep the original value. Repairs are decided series by series.
 - **SSE replays read more than on TimescaleDB.** A reconnect reads each series from the chunk holding its first missed line, and a compacted run's series is one chunk in this release. With bounded compaction (#292), new chunks are blocks of up to 4,096 points, so a reconnect reads one block and the tail. 037 measured 113 to 124 ms for a 100-line reconnect of a million-line run when the whole series was read, against 24 to 27 ms on TimescaleDB.
 - **The tables stay until the contract migration.** That includes the 96 GB of `metric_points`, which a `VACUUM` won't return to the operating system.

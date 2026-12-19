@@ -295,6 +295,50 @@ def test_check_reads_runs_in_batches_and_resumes(make_flock: Flocks) -> None:
     assert asyncio.run(batches(runs=2, after=3)) == [(5, 2, 2, 9)]
 
 
+def test_the_check_logs_its_progress_and_result(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    old = make_flock()
+    with closing(old.client()) as api:
+        for i in range(5):
+            api.create_run("p", f"r{i}")
+            api.stream("p", f"r{i}", [{"loss": i + j} for j in range(i + 1)])
+    server = upgrade(make_flock, old)
+    execute(
+        server.database_url,
+        "UPDATE metric_points SET value = value + 1 WHERE line = 0 AND series_id = "
+        "(SELECT series_id FROM run_metrics WHERE run_pk = 2)",
+    )
+    monkeypatch.setattr(curve_migration, "PROGRESS_EVERY", 0.0)
+
+    async def run() -> curve_migration.Checked:
+        conn = await asyncpg.connect(server.database_url)
+        try:
+            return await curve_migration.check_all(conn, runs=2)
+        finally:
+            await conn.close()
+
+    with caplog.at_level("INFO", logger=curve_migration.log.name):
+        found = asyncio.run(run())
+    assert found.differences == 1
+    lines = [r for r in caplog.records if r.getMessage().startswith("checked ")]
+    fields = []
+    for record in lines:
+        assert isinstance(record.args, dict)  # named fields, not positional ones
+        fields.append({k: v for k, v in record.args.items() if k != "seconds"})
+    assert fields == [
+        {"runs": 2, "last_run": 2, "series": 2, "points": 3, "mismatches": 1},
+        {"runs": 4, "last_run": 4, "series": 4, "points": 10, "mismatches": 1},
+        {"runs": 5, "last_run": 5, "series": 5, "points": 15, "mismatches": 1},
+        {"runs": 5, "series": 5, "points": 15, "mismatches": 1},
+    ]
+    assert lines[1].getMessage() == (
+        "checked 4 runs (through run 4), 4 series, 10 points, 1 mismatches; resume with --after 4"
+    )
+    assert lines[-1].getMessage().startswith("checked 5 runs, 5 series and 15 points in ")
+    assert lines[-1].getMessage().endswith(" s: 1 mismatches")
+
+
 def test_an_unfinished_copy_ends_when_this_release_starts(
     make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
 ) -> None:
