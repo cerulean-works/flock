@@ -27,6 +27,7 @@ into the repository except this harness.
   `parity-dump` and `parity-compare` check that arms return the same curves; `report` prints
   the tables.
 - `run_arm.sh`: one arm end to end.
+- `stress.py` and `run_stress.sh`: the 100-user stress test (below).
 
 ## What is measured
 
@@ -115,3 +116,56 @@ $B parity-compare A B C
 
 Percentiles are nearest-rank over every sample of a category (for example, 3 longest runs ×
 10 warm repetitions = 30 samples).
+
+## Stress test
+
+`stress.py` looks for pathologies, not benchmark numbers. On a fresh copy, `run` drives 100
+virtual users with 5–30 s of think time. They browse the project list, the runs table
+(sometimes sorted or filtered), workspaces and run pages (curves, history, logs), and
+sometimes hold a live SSE stream open for 1–2 minutes. Projects are weighted toward big and
+recently active ones (`targets`: the top 40 by sqrt(runs) × recent activity × running runs).
+The users run as a non-admin member, not as the super admin. Meanwhile 20 simulated live runs
+each post `file_stream` every 15 s (15 lines of 200 metrics plus a system sample). After
+20 minutes of load comes 10 minutes with no traffic. Throughout, it records:
+
+- per-endpoint latency, 5xx and client timeouts (60 s);
+- `/healthz` every 2 s;
+- the API process's CPU and RSS from `/proc`, and PostgreSQL's CPU and I/O from its cgroup,
+  every 5 s;
+- `pg_stat_activity` every 10 s;
+- `pg_stat_statements` deltas and row churn (`n_tup_*`) on the curve tables every 30 s.
+
+At the end it scans the API log for the stall watchdog's reports.
+
+The API runs with prod's background defaults: crash marking after 600 s (the abandoned live
+runs get marked about 10 minutes into the idle phase) and a contract delay of 1,800 s.
+
+`verdict` prints one PASS or FAIL per arm on these criteria:
+
+- no stall report over 1 s;
+- every `/healthz` probe under 1 s;
+- no 5xx;
+- idle CPU settles: a full minute with the API under 5 % and PostgreSQL under 10 %, starting
+  within 90 s of the end of load, and at most three isolated spikes after it;
+- no repeating background statement after two idle minutes: none runs more than once a
+  second or keeps the database busy for over 1 s in total (asyncpg's pool resets don't
+  count), and no row churn on the curve tables.
+
+```bash
+export ROOT=/mnt/data/andrew/flock-bench T=tests/app/prod_clone_bench
+git worktree add --detach $ROOT/src-291 origin/refactor/packed-curves   # likewise src-292
+(cd $ROOT/src-291 && UV_PROJECT_ENVIRONMENT=$ROOT/venv-291 uv sync --frozen --package flock-app-api --no-default-groups --no-dev)
+
+# prod/main, curve storage `active`
+$T/bench.sh copy Sprod && VENV=$ROOT/venv-main $T/run_stress.sh Sprod $PWD 55451 18451
+
+# #291 and #292 start from arm C's copy: C already applied 0035 and switched to `packed`,
+# and neither later head changes a migration (git diff f073507d a095b503 -- app/api/src/db/migrations)
+TEMPLATE=$ROOT/C $T/bench.sh copy S291 && VENV=$ROOT/venv-291 $T/run_stress.sh S291 $ROOT/src-291 55452 18452
+TEMPLATE=$ROOT/C $T/bench.sh copy S292 && VENV=$ROOT/venv-292 $T/run_stress.sh S292 $ROOT/src-292 55453 18453
+
+# the verdicts
+UV_PROJECT_ENVIRONMENT=$ROOT/venv-main uv run --no-sync python $T/stress.py verdict Sprod S291 S292
+```
+
+Results go to `$ROOT/stress/stress-ARM.jsonl`, with the API log at `$ROOT/logs/api-ARM.log`.

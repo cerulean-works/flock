@@ -684,6 +684,8 @@ def verdict_for(path: Path, arm: str) -> None:
     )
     # Stalls.
     logs = [r["line"] for r in records if r["kind"] == "log"]
+    if not logs and (ROOT / "logs" / f"api-{arm}.log").exists():
+        logs = (ROOT / "logs" / f"api-{arm}.log").read_text(errors="replace").splitlines()
     stalls = [
         float(m.group(1))
         for line in logs
@@ -709,6 +711,7 @@ def verdict_for(path: Path, arm: str) -> None:
             f"API RSS: start {rss[0]:.0f} MB, end of load {load[-1]['api_rss_mb'] if load else 0:.0f} MB, end {rss[-1]:.0f} MB, max {max(rss):.0f} MB"
         )
     settle_s = None
+    spikes: list[tuple[int, float, float]] = []
     if idle and idle_start:
         print("idle, per minute (API CPU % / PG CPU % / PG write MB/s, averages):")
         minutes: dict[int, list[dict[str, Any]]] = defaultdict(list)
@@ -719,12 +722,23 @@ def verdict_for(path: Path, arm: str) -> None:
             print(
                 f"  min {m}: {avg('api_cpu_pct'):.1f} / {avg('pg_cpu_pct'):.1f} / {avg('pg_write_mbs'):.2f}"
             )
-        # Settled: from then on every sample has API CPU under 5% and PostgreSQL CPU under 10%.
+        # Settled: the first full minute in which every sample has API CPU under 5% and
+        # PostgreSQL CPU under 10%. Later spikes are listed (crash marking, for one, runs
+        # once crash_timeout after the last heartbeat) and fail only if they keep coming.
+        quiet = [x["api_cpu_pct"] < 5 and x["pg_cpu_pct"] < 10 for x in idle]
         for i, r in enumerate(idle):
-            if all(x["api_cpu_pct"] < 5 and x["pg_cpu_pct"] < 10 for x in idle[i:]):
+            window = [q for x, q in zip(idle[i:], quiet[i:], strict=True) if x["t"] - r["t"] < 60]
+            if window and all(window) and idle[-1]["t"] - r["t"] >= 60:
                 settle_s = r["t"] - idle_start
+                spikes = [
+                    (round(x["t"] - idle_start), x["api_cpu_pct"], x["pg_cpu_pct"])
+                    for x, q in zip(idle[i:], quiet[i:], strict=True)
+                    if not q
+                ]
                 break
         print(f"idle CPU settled after: {'never' if settle_s is None else f'{settle_s:.0f} s'}")
+        if settle_s is not None and spikes:
+            print(f"  later spikes (s into idle, API %, PG %): {spikes}")
     # Background statements and churn in the idle phase, after the first two minutes.
     late = [
         r
@@ -733,16 +747,32 @@ def verdict_for(path: Path, arm: str) -> None:
         and idle_start
         and r["t"] - idle_start > 120
     ]
-    repeating: Counter[str] = Counter()
+    # A statement repeats if it runs more than once a second, or keeps the database busy (over
+    # 1 s of execution in total), after the first two idle minutes. The work loop's fixed 5 s
+    # poll (claims that find nothing, and the pool's connection resets) stays under both.
+    calls: Counter[str] = Counter()
+    busy: Counter[str] = Counter()
     calls_late = 0
     for r in late:
         if r["kind"] == "statements":
             calls_late += r["calls"]
             for s in r["top"]:
-                if s["calls"] > 0 and not s["query"].startswith(
-                    ("SELECT relname AS rel", "SELECT queryid", "SELECT backend_type")
+                # asyncpg resets every connection it returns to the pool; those four
+                # statements count pool releases (health checks, the poll), not work.
+                if (
+                    not s["query"].startswith(
+                        ("SELECT relname AS rel", "SELECT queryid", "SELECT backend_type")
+                    )
+                    and s["query"] not in POOL_RESET
                 ):
-                    repeating[s["query"]] += s["calls"]
+                    calls[s["query"]] += s["calls"]
+                    busy[s["query"]] += s["ms"]
+    span = max((r["t"] for r in late), default=0) - (idle_start or 0) - 120
+    repeating = {
+        q: (n, round(busy[q]))
+        for q, n in calls.items()
+        if (span > 0 and n / span > 1) or busy[q] > 1000
+    }
     churn_late: Counter[str] = Counter()
     for r in late:
         if r["kind"] == "churn":
@@ -755,7 +785,10 @@ def verdict_for(path: Path, arm: str) -> None:
         for a in r["active"]
         if a["backend_type"] == "client backend"
     )
-    print(f"idle after 2 min: {calls_late} statement calls; top: {repeating.most_common(8)}")
+    print(
+        f"idle after 2 min ({span:.0f} s): {calls_late} statement calls; most called: {calls.most_common(6)}"
+    )
+    print(f"repeating or busy statements (calls, ms): {repeating or 'none'}")
     print(
         f"idle after 2 min: row churn {dict(churn_late)}; still-active queries seen: {long_active.most_common(5)}"
     )
@@ -764,14 +797,18 @@ def verdict_for(path: Path, arm: str) -> None:
         "no stall over 1 s": not any(s > 1.0 for s in stalls),
         "/healthz always under 1 s": not bad_health,
         "no 5xx": five == 0,
-        "idle CPU settles (within ~1 min)": settle_s is not None and settle_s <= 90,
-        "no repeating background statement": not any(c >= 10 for c in repeating.values())
-        and not any(churn_late.values()),
+        "idle CPU settles (within ~1 min)": settle_s is not None
+        and settle_s <= 90
+        and len(spikes) <= 3,
+        "no repeating background statement": not repeating and not any(churn_late.values()),
     }
     print(
         "\n" + "\n".join(f"- {'PASS' if ok else 'FAIL'}: {name}" for name, ok in criteria.items())
     )
     print(f"\n**{arm}: {'PASS' if all(criteria.values()) else 'FAIL'}**")
+
+
+POOL_RESET = {"RESET ALL", "SELECT pg_advisory_unlock_all()", "CLOSE ALL", "UNLISTEN *"}
 
 
 def verdict(args: argparse.Namespace) -> None:
