@@ -250,14 +250,25 @@ async def targets(args: argparse.Namespace) -> None:
             "top_projects": [await project(r[0]) for r in top],
             "runs": {
                 "longest": [await run(pk) for pk in longest],
-                "p90": [await run(pk) for pk in await sample(int(p90 * 0.9), int(p90 * 1.1), args.typical)],
-                "p50": [await run(pk) for pk in await sample(int(p50 * 0.9), int(p50 * 1.1), args.typical)],
+                "p90": [
+                    await run(pk)
+                    for pk in await sample(int(p90 * 0.9), int(p90 * 1.1), args.typical)
+                ],
+                "p50": [
+                    await run(pk)
+                    for pk in await sample(int(p50 * 0.9), int(p50 * 1.1), args.typical)
+                ],
             },
             # Parity sample: the longest runs and seeded random runs with history.
             "parity": longest
             + sorted(
                 rng.sample(
-                    [r[0] for r in await conn.fetch(f"SELECT r.pk {base} AND r.history_line_count > 0")],
+                    [
+                        r[0]
+                        for r in await conn.fetch(
+                            f"SELECT r.pk {base} AND r.history_line_count > 0"
+                        )
+                    ],
                     args.parity,
                 )
             ),
@@ -268,9 +279,17 @@ async def targets(args: argparse.Namespace) -> None:
         print(f"wrote {path}")
         summary = {
             "quantiles": out["quantiles"],
-            "largest": {k: out["projects"]["largest"][k] for k in ("pk", "runs", "columns", "page_active", "page_lines")},
-            "wide": {k: out["projects"]["wide"][k] for k in ("pk", "runs", "columns", "page_active", "page_lines")},
-            "longest": [(r["pk"], r["lines"], r["metrics"], r["state"]) for r in out["runs"]["longest"]],
+            "largest": {
+                k: out["projects"]["largest"][k]
+                for k in ("pk", "runs", "columns", "page_active", "page_lines")
+            },
+            "wide": {
+                k: out["projects"]["wide"][k]
+                for k in ("pk", "runs", "columns", "page_active", "page_lines")
+            },
+            "longest": [
+                (r["pk"], r["lines"], r["metrics"], r["state"]) for r in out["runs"]["longest"]
+            ],
             "p90": [(r["pk"], r["lines"], r["metrics"]) for r in out["runs"]["p90"]],
             "p50": [(r["pk"], r["lines"], r["metrics"]) for r in out["runs"]["p50"]],
         }
@@ -294,12 +313,22 @@ def read_items(t: dict[str, Any]) -> list[dict[str, Any]]:
             dict(
                 cat=f"workspace/{label}",
                 path=f"{base}/workspace",
-                params={"sort": "-created_at", "offset": 0, "limit": 50, "system": "true", "system_curves": "false"},
+                params={
+                    "sort": "-created_at",
+                    "offset": 0,
+                    "limit": 50,
+                    "system": "true",
+                    "system_curves": "false",
+                },
                 pks=p["page_pks"],
             )
         )
         # The API's own default limits (limit=100, 500 points, no system metrics).
-        items.append(dict(cat=f"workspace_api_default/{label}", path=f"{base}/workspace", params={}, pks=None))
+        items.append(
+            dict(
+                cat=f"workspace_api_default/{label}", path=f"{base}/workspace", params={}, pks=None
+            )
+        )
         # Then the page's system curves (D241) and a page of runs' curves (D239).
         items.append(
             dict(
@@ -321,18 +350,41 @@ def read_items(t: dict[str, Any]) -> list[dict[str, Any]]:
             dict(
                 cat=f"runs_table/{label}",
                 path=f"{base}/runs/query",
-                body={"sort": "-created_at", "limit": 50, "columns": ["display_name", "state", "created_at", "summary.*", "config.*"]},
+                body={
+                    "sort": "-created_at",
+                    "limit": 50,
+                    "columns": ["display_name", "state", "created_at", "summary.*", "config.*"],
+                },
                 pks=None,
             )
         )
     for size in ("longest", "p90", "p50"):
         for r in t["runs"][size]:
             base = f"{API}/{r['entity']}/{r['project']}/runs/{r['id']}"
-            items.append(dict(cat=f"run_curves/{size}", path=f"{base}/curves", params={"max_points": 2000}, pks=[r["pk"]]))
-            items.append(dict(cat=f"run_history_2000/{size}", path=f"{base}/history", params={"max_points": 2000}, pks=None))
+            items.append(
+                dict(
+                    cat=f"run_curves/{size}",
+                    path=f"{base}/curves",
+                    params={"max_points": 2000},
+                    pks=[r["pk"]],
+                )
+            )
+            items.append(
+                dict(
+                    cat=f"run_history_2000/{size}",
+                    path=f"{base}/history",
+                    params={"max_points": 2000},
+                    pks=None,
+                )
+            )
             if r["key"]:
                 items.append(
-                    dict(cat=f"run_history_full_key/{size}", path=f"{base}/history", params={"keys": r["key"], "max_points": 0}, pks=None)
+                    dict(
+                        cat=f"run_history_full_key/{size}",
+                        path=f"{base}/history",
+                        params={"keys": r["key"], "max_points": 0},
+                        pks=None,
+                    )
                 )
             since = max(0, r["lines"] - 100)
             items.append(
@@ -426,7 +478,15 @@ async def reads(args: argparse.Namespace) -> None:
         ms, status, size = await timed(client, item)
         if status != 200:
             print(f"  {item['cat']} -> HTTP {status}", flush=True)
-        record(phase=phase, round=rnd, cat=item["cat"], path=item["path"], ms=round(ms, 2), status=status, bytes=size)
+        record(
+            phase=phase,
+            round=rnd,
+            cat=item["cat"],
+            path=item["path"],
+            ms=round(ms, 2),
+            status=status,
+            bytes=size,
+        )
         if nocache:
             await asyncio.sleep(0.3)  # let the response's background keep_samples land first
 
@@ -468,7 +528,9 @@ async def concurrency(args: argparse.Namespace) -> None:
     def record(**fields: Any) -> None:
         if "status" in fields:
             done.append(fields)
-        out.write(json.dumps({"arm": args.arm, "mode": args.mode, "phase": "concurrent", **fields}) + "\n")
+        out.write(
+            json.dumps({"arm": args.arm, "mode": args.mode, "phase": "concurrent", **fields}) + "\n"
+        )
 
     async def viewer(i: int) -> None:
         async with api_client(args.api_port) as client:
@@ -478,11 +540,39 @@ async def concurrency(args: argparse.Namespace) -> None:
                 k += 1
                 base = f"{API}/{p['entity']}/{p['name']}"
                 for cat, item in (
-                    ("workspace", dict(path=f"{base}/workspace", params={"sort": "-created_at", "offset": 0, "limit": 50, "system": "true", "system_curves": "false"})),
-                    ("workspace_system", dict(path=f"{base}/workspace/curves", params={"runs": ",".join(p["page_ids"]), "history": "false", "system": "true"})),
+                    (
+                        "workspace",
+                        dict(
+                            path=f"{base}/workspace",
+                            params={
+                                "sort": "-created_at",
+                                "offset": 0,
+                                "limit": 50,
+                                "system": "true",
+                                "system_curves": "false",
+                            },
+                        ),
+                    ),
+                    (
+                        "workspace_system",
+                        dict(
+                            path=f"{base}/workspace/curves",
+                            params={
+                                "runs": ",".join(p["page_ids"]),
+                                "history": "false",
+                                "system": "true",
+                            },
+                        ),
+                    ),
                 ):
                     ms, status, size = await timed(client, item)
-                    record(cat=f"{cat}/{args.viewers}_viewers", viewer=i, ms=round(ms, 2), status=status, bytes=size)
+                    record(
+                        cat=f"{cat}/{args.viewers}_viewers",
+                        viewer=i,
+                        ms=round(ms, 2),
+                        status=status,
+                        bytes=size,
+                    )
 
     async def clearer() -> None:
         # Without kept samples, every load reads the curve storage.
@@ -502,7 +592,9 @@ async def concurrency(args: argparse.Namespace) -> None:
 
     async def probe() -> list[float]:
         lat = []
-        async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{args.api_port}", timeout=60) as client:
+        async with httpx.AsyncClient(
+            base_url=f"http://127.0.0.1:{args.api_port}", timeout=60
+        ) as client:
             while not stop.is_set():
                 s = time.perf_counter()
                 await client.get("/healthz")
@@ -523,25 +615,44 @@ async def concurrency(args: argparse.Namespace) -> None:
             f.seek(log_start)
             lines = [line.decode(errors="replace").strip() for line in f]
         stalls = [line for line in lines if "event loop" in line]
-        errors = [line for line in lines if " ERROR " in line or "WARNING" in line and "503" in line]
+        errors = [
+            line for line in lines if " ERROR " in line or "WARNING" in line and "503" in line
+        ]
     else:
         errors = []
     requests = [r for r in done if r["status"] != 200]
     record(
-        cat="healthz", ms=round(max(health), 2), p99=round(pct(health, 99), 2), probes=len(health),
-        stalls=len(stalls), errors=len(errors), non_200=len(requests), loads=len(done),
+        cat="healthz",
+        ms=round(max(health), 2),
+        p99=round(pct(health, 99), 2),
+        probes=len(health),
+        stalls=len(stalls),
+        errors=len(errors),
+        non_200=len(requests),
+        loads=len(done),
     )
     for line in errors[:10]:
         print("  error:", line[:300])
     out.close()
-    print(f"healthz max {max(health):.0f} ms p99 {pct(health, 99):.0f} ms; {len(stalls)} stall reports")
+    print(
+        f"healthz max {max(health):.0f} ms p99 {pct(health, 99):.0f} ms; {len(stalls)} stall reports"
+    )
     for line in stalls[:20]:
         print("  ", line[:300])
 
 
 # ---------------------------------------------------------------------------- ingest
 
-WRITE_TABLES = ("series_chunks", "history", "events", "run_metrics", "run_values", "curve_migration_pending", "series_samples", "runs")
+WRITE_TABLES = (
+    "series_chunks",
+    "history",
+    "events",
+    "run_metrics",
+    "run_values",
+    "curve_migration_pending",
+    "series_samples",
+    "runs",
+)
 
 
 async def write_stats(conn: asyncpg.Connection) -> dict[str, Any]:
@@ -562,7 +673,13 @@ async def write_stats(conn: asyncpg.Connection) -> dict[str, Any]:
         )
     wal = await conn.fetchrow("SELECT wal_records, wal_fpi, wal_bytes FROM pg_stat_wal")
     lsn = await conn.fetchval("SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), '0/0')::bigint")
-    return {"rows": rows, "wal_bytes": int(wal["wal_bytes"]), "wal_records": wal["wal_records"], "wal_fpi": wal["wal_fpi"], "lsn": lsn}
+    return {
+        "rows": rows,
+        "wal_bytes": int(wal["wal_bytes"]),
+        "wal_records": wal["wal_records"],
+        "wal_fpi": wal["wal_fpi"],
+        "lsn": lsn,
+    }
 
 
 def history_payload(
@@ -590,14 +707,22 @@ async def ingest(args: argparse.Namespace) -> None:
     conn = await asyncpg.connect(dsn(args.db_port))
     out = open(args.out, "a")
     names = [f"bench{i:03d}{secrets.token_hex(3)}" for i in range(args.runs)]
-    async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{args.api_port}", auth=auth, timeout=600) as client:
+    async with httpx.AsyncClient(
+        base_url=f"http://127.0.0.1:{args.api_port}", auth=auth, timeout=600
+    ) as client:
         mutation = (
             "mutation UpsertBucket($name: String, $project: String, $entity: String) {"
             " upsertBucket(input: {name: $name, modelName: $project, entityName: $entity}) {"
             " bucket { id name } inserted } }"
         )
         for name in names:
-            resp = await client.post("/graphql", json={"query": mutation, "variables": {"name": name, "project": project, "entity": entity}})
+            resp = await client.post(
+                "/graphql",
+                json={
+                    "query": mutation,
+                    "variables": {"name": name, "project": project, "entity": entity},
+                },
+            )
             assert resp.status_code == 200 and "errors" not in resp.json(), resp.text
         await conn.execute("CHECKPOINT")
         before = await write_stats(conn)
@@ -613,21 +738,60 @@ async def ingest(args: argparse.Namespace) -> None:
                 first = k * args.lines
                 body = {
                     "files": {
-                        "wandb-history.jsonl": {"offset": first, "content": history_payload(first, args.lines, args.metrics, rng, t0, dt)},
+                        "wandb-history.jsonl": {
+                            "offset": first,
+                            "content": history_payload(
+                                first, args.lines, args.metrics, rng, t0, dt
+                            ),
+                        },
                         "wandb-events.jsonl": {
                             "offset": k,
-                            "content": [orjson.dumps({"_runtime": k * args.interval, "_timestamp": t0 + k * args.interval, **{f"system.gpu.{g}.gpu": rng.random() * 100 for g in range(8)}, **{f"system.gpu.{g}.memory": rng.random() * 100 for g in range(8)}, "system.cpu": rng.random() * 100}).decode()],
+                            "content": [
+                                orjson.dumps(
+                                    {
+                                        "_runtime": k * args.interval,
+                                        "_timestamp": t0 + k * args.interval,
+                                        **{
+                                            f"system.gpu.{g}.gpu": rng.random() * 100
+                                            for g in range(8)
+                                        },
+                                        **{
+                                            f"system.gpu.{g}.memory": rng.random() * 100
+                                            for g in range(8)
+                                        },
+                                        "system.cpu": rng.random() * 100,
+                                    }
+                                ).decode()
+                            ],
                         },
                     }
                 }
                 s = time.perf_counter()
-                resp = await client.post(f"/files/{entity}/{project}/{name}/file_stream", content=orjson.dumps(body))
+                resp = await client.post(
+                    f"/files/{entity}/{project}/{name}/file_stream", content=orjson.dumps(body)
+                )
                 ms = (time.perf_counter() - s) * 1000
                 assert resp.status_code == 200, resp.text
                 latencies.append(ms)
-                out.write(json.dumps({"arm": args.arm, "mode": "ingest", "phase": "ingest", "cat": f"file_stream/{args.runs}runs_{args.lines}x{args.metrics}", "round": k, "ms": round(ms, 2), "status": 200}) + "\n")
+                out.write(
+                    json.dumps(
+                        {
+                            "arm": args.arm,
+                            "mode": "ingest",
+                            "phase": "ingest",
+                            "cat": f"file_stream/{args.runs}runs_{args.lines}x{args.metrics}",
+                            "round": k,
+                            "ms": round(ms, 2),
+                            "status": 200,
+                        }
+                    )
+                    + "\n"
+                )
                 await asyncio.sleep(max(0.0, args.interval - (time.monotonic() - tick)))
-            resp = await client.post(f"/files/{entity}/{project}/{name}/file_stream", content=orjson.dumps({"files": {}, "complete": True, "exitcode": 0}))
+            resp = await client.post(
+                f"/files/{entity}/{project}/{name}/file_stream",
+                content=orjson.dumps({"files": {}, "complete": True, "exitcode": 0}),
+            )
             assert resp.status_code == 200, resp.text
 
         await asyncio.gather(*(writer(i, n) for i, n in enumerate(names)))
@@ -714,7 +878,9 @@ async def sizes(args: argparse.Namespace) -> None:
         result["database"] = await conn.fetchval("SELECT pg_database_size('flock')")
         rows = [dict(r) for r in await conn.fetch(SIZES)]
         result["relations"] = rows
-        has_ts = await conn.fetchval("SELECT count(*) FROM pg_extension WHERE extname = 'timescaledb'")
+        has_ts = await conn.fetchval(
+            "SELECT count(*) FROM pg_extension WHERE extname = 'timescaledb'"
+        )
         result["hypertables"] = []
         if has_ts:
             for h in await conn.fetch(
@@ -727,7 +893,9 @@ async def sizes(args: argparse.Namespace) -> None:
                     h[0],
                     h[1],
                 )
-                result["hypertables"].append({"name": f"{h[0]}.{h[1]}", "chunks": chunks, **dict(d)})
+                result["hypertables"].append(
+                    {"name": f"{h[0]}.{h[1]}", "chunks": chunks, **dict(d)}
+                )
             result["caggs"] = [
                 dict(r)
                 for r in await conn.fetch(
@@ -738,7 +906,13 @@ async def sizes(args: argparse.Namespace) -> None:
         state = await conn.fetchval("SELECT value FROM meta WHERE key = 'curve_storage'")
         result["curve_storage"] = state
         counts = {}
-        for table in ("series_chunks", "run_metrics", "series_samples", "curve_migration_pending", "metric_rollup_retired"):
+        for table in (
+            "series_chunks",
+            "run_metrics",
+            "series_samples",
+            "curve_migration_pending",
+            "metric_rollup_retired",
+        ):
             if await conn.fetchval("SELECT to_regclass($1) IS NOT NULL", table):
                 counts[table] = await conn.fetchval(
                     "SELECT reltuples::bigint FROM pg_class WHERE oid = $1::regclass", table
@@ -751,7 +925,9 @@ async def sizes(args: argparse.Namespace) -> None:
     gib = 2**30
     print(f"database {result['database'] / gib:.2f} GiB")
     for r in rows[:25]:
-        print(f"  {r['nspname']}.{r['relname']}: {r['total'] / gib:.2f} GiB (heap {r['heap'] / gib:.2f}, idx {r['indexes'] / gib:.2f}, toast {r['toast'] / gib:.2f})")
+        print(
+            f"  {r['nspname']}.{r['relname']}: {r['total'] / gib:.2f} GiB (heap {r['heap'] / gib:.2f}, idx {r['indexes'] / gib:.2f}, toast {r['toast'] / gib:.2f})"
+        )
     for h in result["hypertables"]:
         print(f"  hypertable {h['name']}: {h['total_bytes'] / gib:.2f} GiB in {h['chunks']} chunks")
 
@@ -781,13 +957,19 @@ async def parity_dump(args: argparse.Namespace) -> None:
             base = f"{API}/{r['entity']}/{r['project']}/runs/{r['id']}"
             for name, params in (("full", {"max_points": 0}), ("s2000", {"max_points": 2000})):
                 resp = await client.get(f"{base}/history", params=params)
-                (dest / f"{r['pk']}.{name}.json").write_bytes(resp.content if resp.status_code == 200 else b"HTTP %d" % resp.status_code)
+                (dest / f"{r['pk']}.{name}.json").write_bytes(
+                    resp.content if resp.status_code == 200 else b"HTTP %d" % resp.status_code
+                )
             await clear([r["pk"]])
             resp = await client.get(f"{base}/curves", params={"max_points": 2000})
             (dest / f"{r['pk']}.curves.flk2").write_bytes(resp.content)
             since = max(0, r["lines"] - 100)
             events = []
-            async with client.stream("GET", f"{API}/{r['entity']}/{r['project']}/stream", params={"runs": f"{r['id']}:{since}"}) as s:
+            async with client.stream(
+                "GET",
+                f"{API}/{r['entity']}/{r['project']}/stream",
+                params={"runs": f"{r['id']}:{since}"},
+            ) as s:
                 event = None
                 async for line in s.aiter_lines():
                     if line.startswith("event: "):
@@ -804,7 +986,13 @@ async def parity_dump(args: argparse.Namespace) -> None:
             await clear(p["page_pks"])
             resp = await client.get(
                 f"{API}/{p['entity']}/{p['name']}/workspace",
-                params={"sort": "-created_at", "offset": 0, "limit": 50, "system": "true", "system_curves": "true"},
+                params={
+                    "sort": "-created_at",
+                    "offset": 0,
+                    "limit": 50,
+                    "system": "true",
+                    "system_curves": "true",
+                },
             )
             (dest / f"workspace.{label}.flk2").write_bytes(resp.content)
     await clear.close()
@@ -822,7 +1010,10 @@ def same_series(a: dict[str, Any], b: dict[str, Any]) -> tuple[bool, str]:
                 return False, f"{key}.{field}: {va.shape} vs {vb.shape}"
             if not np.array_equal(va, vb, equal_nan=True):
                 bad = np.flatnonzero(~((va == vb) | (np.isnan(va) & np.isnan(vb))))
-                return False, f"{key}.{field}: {len(bad)} values differ, first at {bad[0]}: {va[bad[0]]!r} vs {vb[bad[0]]!r}"
+                return (
+                    False,
+                    f"{key}.{field}: {len(bad)} values differ, first at {bad[0]}: {va[bad[0]]!r} vs {vb[bad[0]]!r}",
+                )
     return True, ""
 
 
@@ -835,13 +1026,25 @@ def parity_compare(args: argparse.Namespace) -> None:
         odir = ROOT / "parity" / other
         for name in files:
             kind = name.split(".", 1)[1]
-            a, b = (rdir / name).read_bytes(), (odir / name).read_bytes() if (odir / name).exists() else b""
+            a, b = (
+                (rdir / name).read_bytes(),
+                (odir / name).read_bytes() if (odir / name).exists() else b"",
+            )
             if kind.endswith("flk2"):
                 try:
                     ha, ba = flk2(a)
                     hb, bb = flk2(b)
                     ok = ha == hb and ba == bb
-                    why = "" if ok else ("header differs: " + ",".join(k for k in set(ha) | set(hb) if ha.get(k) != hb.get(k)) if ha != hb else f"curve bytes differ ({len(ba)} vs {len(bb)})")
+                    why = (
+                        ""
+                        if ok
+                        else (
+                            "header differs: "
+                            + ",".join(k for k in set(ha) | set(hb) if ha.get(k) != hb.get(k))
+                            if ha != hb
+                            else f"curve bytes differ ({len(ba)} vs {len(bb)})"
+                        )
+                    )
                 except AssertionError as exc:
                     ok, why = False, f"not FLK2: {str(exc)[:80]}"
             elif kind == "sse.json":
@@ -872,7 +1075,9 @@ def report(args: argparse.Namespace) -> None:
     for path in args.results:
         with open(path) as f:
             records += [json.loads(line) for line in f if line.strip()]
-    groups: dict[tuple[str, str, str], dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+    groups: dict[tuple[str, str, str], dict[str, list[float]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
     arms: list[str] = []
     for r in records:
         if r.get("phase") in ("ingest_summary",) or r.get("cat") == "healthz":
@@ -881,7 +1086,7 @@ def report(args: argparse.Namespace) -> None:
             arms.append(r["arm"])
         groups[(r["mode"], r["phase"], r["cat"])][r["arm"]].append(r["ms"])
     arms = args.arms or arms
-    for (mode, phase) in sorted({(m, p) for m, p, _ in groups}):
+    for mode, phase in sorted({(m, p) for m, p, _ in groups}):
         print(f"\n#### {mode} / {phase}: p50 / p95 ms (n)\n")
         print("| request | " + " | ".join(arms) + " |")
         print("| --- | " + " | ".join("---:" for _ in arms) + " |")
@@ -897,19 +1102,25 @@ def report(args: argparse.Namespace) -> None:
     if health:
         print("\n#### healthz during concurrency\n")
         for r in health:
-            print(f"- {r['arm']} {r['mode']}: max {r['ms']} ms, p99 {r['p99']} ms, {r['probes']} probes, {r['stalls']} stall reports, {r.get('errors', '?')} API errors, {r.get('non_200', '?')} non-200 of {r.get('loads', '?')} loads")
+            print(
+                f"- {r['arm']} {r['mode']}: max {r['ms']} ms, p99 {r['p99']} ms, {r['probes']} probes, {r['stalls']} stall reports, {r.get('errors', '?')} API errors, {r.get('non_200', '?')} non-200 of {r.get('loads', '?')} loads"
+            )
     for r in records:
         if r.get("phase") == "ingest_summary":
-            print(f"\n- ingest {r['arm']} {r['cat']}: p50 {r['p50']} p95 {r['p95']} p99 {r['p99']} ms; "
-                  f"WAL {r['during_writes']['wal_bytes'] / 2**20:.0f} MiB during writes, "
-                  f"{r['including_compaction']['wal_bytes'] / 2**20:.0f} MiB incl. compaction; rows {r['including_compaction']['rows']}")
+            print(
+                f"\n- ingest {r['arm']} {r['cat']}: p50 {r['p50']} p95 {r['p95']} p99 {r['p99']} ms; "
+                f"WAL {r['during_writes']['wal_bytes'] / 2**20:.0f} MiB during writes, "
+                f"{r['including_compaction']['wal_bytes'] / 2**20:.0f} MiB incl. compaction; rows {r['including_compaction']['rows']}"
+            )
 
 
 # ---------------------------------------------------------------------------- main
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     def common(p: argparse.ArgumentParser, api: bool = True) -> None:
