@@ -38,6 +38,12 @@ uv run --no-sync python -m pytest -q tests -m latency -n 0
 
 The [curve storage benchmark](../app/api/docs/agents/037-curve-storage.md) measures long training histories on local Docker volumes, with packed chunks. 037's point table and TimescaleDB arms were removed with those layouts ([044](../app/api/docs/agents/044-packed-curves-only.md)).
 
+The compaction benchmark counts the points compaction writes per point logged, for runs that log many metrics in small requests ([044](../app/api/docs/agents/044-packed-curves-only.md), D292):
+
+```sh
+uv run --no-sync python -m tests.app.benchmark_compaction --output compaction.jsonl
+```
+
 Run GPU tests on a CUDA machine:
 
 ```sh
