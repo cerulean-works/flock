@@ -5,7 +5,7 @@
 | Status | D288 to D291 implemented, pending review |
 | Date | 2026-12-19 |
 | Builds on | [012](012-postgres-only.md) (D78: packed curve chunks), [020](020-zero-downtime-deploys.md) (D146, D147: expand and contract migrations, `flock_instances`) |
-| Supersedes | [037](037-curve-storage.md) (D262, D263: TimescaleDB reads and the copy to it), [042-curve-rollup-refresh](042-curve-rollup-refresh.md) (D284: per-run rollups) |
+| Supersedes | [037](037-curve-storage.md) (D262, D263: TimescaleDB reads and the copy to it), [042-curve-rollup-refresh](042-curve-rollup-refresh.md) (D283, D284: the rollup refresh and per-run rollups) |
 
 ## 1. Goal
 
