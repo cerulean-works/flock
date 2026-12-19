@@ -297,7 +297,7 @@ The Compose files start PostgreSQL with the settings below. Changing any of them
 | `track_io_timing` | `on` | `on` | Records how long each query waits on disk, in `pg_stat_statements` and `EXPLAIN (ANALYZE, BUFFERS)`. Costs little on Linux. |
 | `shared_preload_libraries` | `timescaledb,pg_stat_statements` | same | `pg_stat_statements` records the time each query takes. |
 
-PostgreSQL sets no `idle_in_transaction_session_timeout` yet: purging a deleted S3 bucket, uploading a run file and creating a bucket each wait on the S3 server inside an open transaction, and a large bucket or file takes longer than any short limit.
+PostgreSQL sets no `idle_in_transaction_session_timeout` yet: purging a deleted S3 bucket, uploading a run file and creating a bucket each wait on the S3 server inside an open transaction, and a large bucket or file, or a slow S3 server, takes longer than any short limit.
 
 PostgreSQL itself sets no `statement_timeout`. The API limits each request's statements to 60 seconds (`FLOCK_STATEMENT_TIMEOUT`), and migrations, backfills and background work run without a limit, so a server-wide one would cut those short.
 
