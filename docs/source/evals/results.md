@@ -27,6 +27,7 @@ The `.tokens.parquet` files hold [per-token values](#per-token-values), for mult
       "limit": null,
       "seconds": ...,
       "truncation": {"requests": 0, "docs": 0, "max_tokens_cut": 0},
+      "stages": {"load": ..., "requests": ..., "encode": ..., "score": ...},
       "docs_per_second": ...
     },
     ...
@@ -45,7 +46,7 @@ The `.tokens.parquet` files hold [per-token values](#per-token-values), for mult
       "score": null
     }
   ],
-  "schema_version": 12
+  "schema_version": 13
 }
 ```
 
@@ -68,6 +69,8 @@ A generative task's hash also covers its decoding settings and sample count, eve
 ### Truncation
 
 A context too long for the model loses tokens from the left, and the continuation is kept whole (see [How scoring works](scoring)). `truncation` says how often that happened in the task: how many requests were cut, how many docs had at least one cut request, and the most tokens cut from one request. Metrics on cut contexts can differ from metrics on whole ones, so check `docs` before comparing a task across models: a different `max_length` or tokenizer cuts different requests. `max_tokens_cut` counts the model's own tokens. All three are 0 when nothing was cut.
+
+`seconds` is the wall time of scoring the task, and `stages` splits where the whole of its time went, in wall seconds: `load` reads its dataset, `requests` builds its prompts (a perplexity task has none), `encode` tokenizes them, and `score` equals `seconds`. Reading and tokenizing are fast on a second run with the same tokenizer, which finds both in the [request store](scoring#the-request-store). Files written before schema version 13 have no `stages`.
 
 ## Provenance
 
@@ -200,7 +203,7 @@ rows = run.tokens("arc_easy", ids=["Mercury_7017010"])  # None if the run has no
 
 ## Reading a run back
 
-[`~eval.results.read_results`] reads a written run from its folder, or from a tracker run that uploaded its files (see [Tracker runs](commands#tracker-runs)) as `run:<entity>/<project>/<id>`. It reads schema versions 8 to 12, and reads a task's predictions only when you ask for them, without the header line:
+[`~eval.results.read_results`] reads a written run from its folder, or from a tracker run that uploaded its files (see [Tracker runs](commands#tracker-runs)) as `run:<entity>/<project>/<id>`. It reads schema versions 8 to 13, and reads a task's predictions only when you ask for them, without the header line:
 
 ```python
 from flock.eval.results import read_results
