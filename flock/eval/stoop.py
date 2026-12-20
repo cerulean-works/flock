@@ -38,8 +38,11 @@ class StoopEngine:
     def __init__(
         self, binary: Path, folder: Path, batch_tokens: int, keep: Path | None = None
     ) -> None:
-        self._temporary = None if keep else tempfile.TemporaryDirectory(prefix="stoop-eval-")
-        self.folder = keep or Path(self._temporary.name)  # type: ignore[union-attr]
+        self._temporary = None
+        if keep is None:
+            self._temporary = tempfile.TemporaryDirectory(prefix="stoop-eval-")
+            keep = Path(self._temporary.name)
+        self.folder = keep
         self.folder.mkdir(parents=True, exist_ok=True)
         self.calls = 0
         self.process = subprocess.Popen(
