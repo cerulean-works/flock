@@ -27,6 +27,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer, PreTrainedModel
 
 from flock.eval.defaults import DEFAULT_BATCH_TOKENS
 from flock.eval.requests import Generation, Request, Sampling, Scores, TokenValues
+from flock.eval.stoop import StoopEngine
 from flock.eval.tokenizer import SentencePieceTokenizer, Tokenizer
 
 # What a model id starts with when it names a version in the Flock registry, or a local folder.
@@ -420,6 +421,8 @@ class ScoringModel:
             The resolved Flock version the weights are, whose org, project and path [`~eval.run.evaluate`] records in the provenance. `None` for any other model.
         add_bos (`bool`, *optional*, defaults to `False`):
             Start every non-empty context with the tokenizer's beginning-of-sequence (BOS) token, as OLMES does for the models it configures with `add_bos_token`, all of them Gemma. A model trained to always see BOS, such as Gemma, scores poorly without it.
+        engine (`StoopEngine`, *optional*):
+            Score loglikelihood windows on this engine, which holds the same weights, instead of `model`. Tokenizing, cutting windows and every metric stay here; `attention` then reads `"stoop-eval"`, so a comparison refuses to mix its runs with PyTorch's. Generation still runs on `model`.
 
     Raises:
         `ValueError`: if `batch_tokens` or `max_length` is less than 1, `max_length` isn't given and the text config has no `max_position_embeddings`, or `add_bos` is set and the tokenizer has no BOS token.
@@ -436,6 +439,7 @@ class ScoringModel:
         digest: str | None = None,
         add_bos: bool = False,
         flock_ref: ModelRef | None = None,
+        engine: StoopEngine | None = None,
     ) -> None:
         if batch_tokens < 1:
             raise ValueError(f"batch_tokens must be at least 1, got {batch_tokens}")
@@ -461,6 +465,7 @@ class ScoringModel:
         self.digest = digest
         self.add_bos = add_bos
         self.flock_ref = flock_ref
+        self.engine = engine
 
     @classmethod
     def from_pretrained(
@@ -558,7 +563,9 @@ class ScoringModel:
 
     @property
     def attention(self) -> str:
-        """The attention implementation (`sdpa`, `eager`, ...), which changes BF16 scores."""
+        """The attention implementation (`sdpa`, `eager`, ...), which changes BF16 scores, or `"stoop-eval"` when an engine scores."""
+        if self.engine is not None:
+            return "stoop-eval"
         # transformers has no public accessor for it, only this private config attribute.
         return self.model.config._attn_implementation
 
@@ -744,6 +751,12 @@ class ScoringModel:
             min(len(context) + len(continuation), self.max_length + 1) - 1
             for context, continuation in encoded
         ]
+        if self.engine is not None:
+            windows = []
+            for (context, continuation), length in zip(encoded, input_lengths, strict=True):
+                windows.append([*context, *continuation][-(length + 1) :])
+            lengths = [len(continuation) for _, continuation in encoded]
+            return self.engine.score(windows, lengths, self.device, tokens)
         # Longest first, as lm-evaluation-harness sorts (`_collate` in `_loglikelihood_tokens`),
         # so the first request of each batch sets its padded width.
         order = sorted(range(len(encoded)), key=lambda i: -input_lengths[i])

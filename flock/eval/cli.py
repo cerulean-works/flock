@@ -138,6 +138,16 @@ def main() -> None:
     is_flag=True,
     help="Print every metric of every task and each suite's members.",
 )
+@click.option(
+    "--engine",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="A stoop-eval executable to score on instead of PyTorch; local folders only.",
+)
+@click.option(
+    "--engine-keep",
+    type=click.Path(path_type=Path),
+    help="With --engine, keep the engine's request and result files in this folder.",
+)
 def run(
     model: str,
     tasks: tuple[str, ...],
@@ -154,6 +164,8 @@ def run(
     shard: str | None,
     balance: Path | None,
     verbose: bool,
+    engine: Path | None,
+    engine_keep: Path | None,
 ) -> None:
     """Score a model on tasks and suites and write results.json."""
     from flock.eval.run import EvalConfig, evaluate
@@ -185,6 +197,8 @@ def run(
             command=shlex.join([Path(sys.argv[0]).name, *sys.argv[1:]]),
             shard=(int(index), int(count)) if shard is not None else None,
             seconds=seconds,
+            engine=engine,
+            engine_keep=engine_keep,
         )
     except ValueError as error:
         raise click.UsageError(str(error)) from None

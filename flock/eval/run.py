@@ -23,7 +23,7 @@ from flock.eval.metrics import (
     pass_at_k,
     ranking_scores,
 )
-from flock.eval.model import Encoded, FlockCausalLM, ScoringModel
+from flock.eval.model import Encoded, FlockCausalLM, ModelRef, ScoringModel
 from flock.eval.provenance import Provenance
 from flock.eval.results import (
     Results,
@@ -38,6 +38,7 @@ from flock.eval.results import (
     write_predictions,
     write_tokens,
 )
+from flock.eval.stoop import StoopEngine
 from flock.eval.tasks import (
     SUITES,
     TASKS,
@@ -95,9 +96,13 @@ class EvalConfig:
             Score only shard `i` of `n`, given as `(i, n)` with `i` from 1: the tasks [`shard_tasks`] puts there. Its results hold those tasks and no suite; [`merge_shards`] joins the shards' folders into the run's results.
         seconds (`dict[str, float]`, *optional*):
             With `shard`, each task's scoring seconds as a run measured them (`TaskResult.seconds`), which balance the shards. Every shard of a run must get the same.
+        engine (`Path`, *optional*):
+            A `stoop-eval` executable to score loglikelihood requests on instead of PyTorch (see [`~eval.stoop.StoopEngine`]). Only for a local folder. The provenance's `attention` reads `"stoop-eval"`.
+        engine_keep (`Path`, *optional*):
+            With `engine`, keep every request and result file the engine reads and writes in this folder.
 
     Raises:
-        `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, `dtype` is not `"bfloat16"` or `"float32"`, `shard` is not `(i, n)` with `1 <= i <= n`, `seconds` is given without `shard` or holds a value that isn't a number of at least 0, or a shard would log to the tracker, before any model loads.
+        `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, `dtype` is not `"bfloat16"` or `"float32"`, `shard` is not `(i, n)` with `1 <= i <= n`, `seconds` is given without `shard` or holds a value that isn't a number of at least 0, a shard would log to the tracker, or `engine` is given for a model that isn't a local folder or `engine_keep` without `engine`, before any model loads.
     """
 
     model: str
@@ -115,6 +120,8 @@ class EvalConfig:
     run_code: bool = dataclasses.field(default=False, kw_only=True)
     shard: tuple[int, int] | None = dataclasses.field(default=None, kw_only=True)
     seconds: dict[str, float] = dataclasses.field(default_factory=dict, kw_only=True)
+    engine: Path | None = dataclasses.field(default=None, kw_only=True)
+    engine_keep: Path | None = dataclasses.field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not self.tasks and not self.suites:
@@ -144,6 +151,11 @@ class EvalConfig:
         # A shard's results are part of a run: the tracker would show them as a whole one.
         if self.shard is not None and self.wandb_project is not None:
             raise ValueError("a shard isn't logged: merge the shards, then flock eval log")
+        # The engine loads the folder's files itself; it has no hub or registry client.
+        if self.engine is not None and not self.model.startswith("local:"):
+            raise ValueError(f"engine scores a local folder only, got {self.model}")
+        if self.engine_keep is not None and self.engine is None:
+            raise ValueError("engine_keep keeps the engine's files: give engine too")
 
 
 def evaluate(config: EvalConfig) -> Results:
@@ -184,6 +196,21 @@ def evaluate(config: EvalConfig) -> Results:
         batch_tokens=config.batch_tokens,
         add_bos=config.add_bos,
     )
+    if config.engine is not None:
+        # The folder `from_pretrained` checked against its digest, so both hold the same weights.
+        folder = Path(ModelRef.parse(config.model).repo)
+        model.engine = StoopEngine(config.engine, folder, config.batch_tokens, config.engine_keep)
+    try:
+        return _score_and_write(config, model, tasks, held)
+    finally:
+        if model.engine is not None:
+            model.engine.close()
+
+
+def _score_and_write(
+    config: EvalConfig, model: ScoringModel, tasks: list[Task], held: list[Suite]
+) -> Results:
+    """The rest of [`evaluate`], once the model has loaded."""
     # Checked before scoring, so a model too short for a perplexity task, or one that can't
     # generate, fails in seconds rather than after every task before it.
     for task in tasks:
