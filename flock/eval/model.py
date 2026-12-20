@@ -1073,19 +1073,23 @@ class ScoringModel:
         # tokenizer, since hashing the definition takes a while.
         if self._store_key is None or self._store_key[0] is not self.tokenizer:
             definition = None
-            if self.tokenizer_hash is not None:
-                kind = type(self.tokenizer)
+            kind = type(self.tokenizer)
+            # Only classes whose code a package version pins: a subclass defined elsewhere
+            # could change its ids with no change to the key.
+            known = kind.__module__.startswith("transformers.") or kind is SentencePieceTokenizer
+            if known and self.tokenizer_hash is not None:
                 definition = [
                     f"{kind.__module__}.{kind.__qualname__}",
                     self.tokenizer_hash,
                     *(version(name) for name in ("transformers", "tokenizers", "sentencepiece")),
                 ]
                 # Its code is ours, so no package version follows a change to it.
-                if isinstance(self.tokenizer, SentencePieceTokenizer):
+                if kind is SentencePieceTokenizer:
                     definition.append(SENTENCEPIECE_SOURCE)
             self._store_key = (self.tokenizer, definition)
         definition = self._store_key[1]
-        # A tokenizer written in Python has no definition to key its ids by, so none are kept.
+        # A tokenizer written in Python, or a class of someone's own, has no definition to key
+        # its ids by, so none are kept.
         if definition is None:
             return tokenize(texts)
         # Read at each call, as the tokenizer reads it.

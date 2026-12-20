@@ -50,16 +50,14 @@ class Dataset:
         rows = []
         for part in (split or self.split).split("+"):
             read = functools.partial(self._read, root, part)
-            # Only rows that can't change are kept: those of a commit, read from Hugging Face
-            # by these versions of the code that decodes them. A staged copy can be replaced
-            # under the same path, and is read again every time.
-            pinned = re.fullmatch(r"[0-9a-f]{40}", self.revision)
-            if folder is not None and root is None and pinned:
-                readers = [version(name) for name in ("datasets", "pyarrow")]
+            # Only rows that can't change are kept: those of a commit, decoded by these
+            # versions of the code that reads them (pandas parses CSV files).
+            if folder is not None and re.fullmatch(r"[0-9a-f]{40}", self.revision):
+                readers = [version(name) for name in ("datasets", "pyarrow", "pandas")]
                 pin = [self.repo, self.revision, self.subset, part, *readers]
                 part_rows = store.rows(folder, pin, read)
             else:
-                part_rows = read()
+                part_rows, _ = read()
             # Every row has the same columns, so the first one shows them all.
             if self.row_index and part_rows and "index" in part_rows[0]:
                 where = f"{self.repo} {self.subset or ''} {part}".replace("  ", " ")
@@ -70,16 +68,22 @@ class Dataset:
                 rows.append(row)
         return rows
 
-    def _read(self, root: Path | None, part: str) -> list[dict[str, Any]]:
-        """The rows of one split, from the staged copy under `root` if given, else from the Hugging Face Hub. A job on a node with no network sets `root`, so a missing copy fails instead of falling back to the network."""
+    def _read(self, root: Path | None, part: str) -> tuple[list[dict[str, Any]], bool]:
+        """The rows of one split, from the staged copy under `root` if given, else from the Hugging Face Hub, and whether they may be stored: only if they are surely the pinned commit's and can't change. A job on a node with no network sets `root`, so a missing copy fails instead of falling back to the network."""
         # Imported here, as in `load`.
         import datasets
 
         from flock.eval import hub
 
+        # A staged copy can be replaced under the same path, so it is read again every time.
         if root:
-            return list(hub.staged_rows(root, self.repo, self.revision, self.subset, part))
+            staged = hub.staged_rows(root, self.repo, self.revision, self.subset, part)
+            return list(staged), False
 
-        return list(
-            datasets.load_dataset(self.repo, self.subset, revision=self.revision, split=part)
-        )
+        rows = datasets.load_dataset(self.repo, self.subset, revision=self.revision, split=part)
+        # Offline, or when the Hub can't be reached, `datasets` falls back to the newest cached
+        # copy of the repo, whatever its commit, with only a warning. Each commit is cached in a
+        # folder named for it, which shows where the rows came from.
+        files = [Path(file["filename"]) for file in rows.cache_files]
+        exact = bool(files) and all(path.parent.name == self.revision for path in files)
+        return list(rows), exact

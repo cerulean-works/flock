@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import errno
 import os
 import stat
 from typing import TYPE_CHECKING, Never
@@ -137,21 +138,37 @@ def test_a_tokenizer_with_no_definition_to_key_by_is_never_stored(
     scorer: ScoringModel, folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A tokenizer written in Python has no hash: its code could change its ids unseen.
-    monkeypatch.setattr(ScoringModel, "tokenizer_hash", property(lambda self: None))
-    assert scorer.tokenize(TEXTS) == scorer.tokenizer(TEXTS, add_special_tokens=False)["input_ids"]
+    expected = scorer.tokenizer(TEXTS, add_special_tokens=False)["input_ids"]
+    with monkeypatch.context() as patch:
+        patch.setattr(ScoringModel, "tokenizer_hash", property(lambda self: None))
+        assert scorer.tokenize(TEXTS) == expected
     assert entries(folder, "token_ids") == []
+
+    # Nor does a class of someone's own: no package version follows a change to its code.
+    scorer.tokenizer = copy.deepcopy(scorer.tokenizer)
+    scorer.tokenizer.__class__ = type("Normalizing", (type(scorer.tokenizer),), {})
+    assert scorer.tokenize(TEXTS) == expected
+    assert entries(folder, "token_ids") == []
+
+
+def cached(rows: list[dict[str, Any]], cache: Path, commit: str) -> datasets.Dataset:
+    """`rows` as `datasets.load_dataset` returns them: read from its cache, in a folder named for the commit they are from."""
+    path = cache / str(len(list(cache.glob("*")))) / commit
+    datasets.Dataset.from_list(rows).save_to_disk(path)
+    return datasets.Dataset.load_from_disk(path)
 
 
 def test_rows_are_read_once_per_pinned_split_and_every_load_gets_its_own(
     real_load: Callable[..., list[dict[str, Any]]],
     folder: Path,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     reads = []
 
     def load_dataset(*args: Any, split: str, revision: str, **kwargs: Any) -> datasets.Dataset:
         reads.append((revision, split))
-        return datasets.Dataset.from_list([{"q": f"{split} 1"}, {"q": f"{split} 2"}])
+        return cached([{"q": f"{split} 1"}, {"q": f"{split} 2"}], tmp_path / "cache", revision)
 
     monkeypatch.setattr(datasets, "load_dataset", load_dataset)
     dataset = Dataset("cerulean/toy", "0" * 40, None, "train+test", row_index=True)
@@ -186,6 +203,33 @@ def test_rows_are_read_once_per_pinned_split_and_every_load_gets_its_own(
     assert len(entries(folder, "rows")) == 3
 
 
+def test_rows_of_another_commit_are_never_stored_as_the_pinned_ones(
+    real_load: Callable[..., list[dict[str, Any]]],
+    folder: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Offline, `datasets` answers with the newest cached commit, whichever was asked for.
+    reads = []
+
+    def load_dataset(*args: Any, revision: str, **kwargs: Any) -> datasets.Dataset:
+        reads.append(revision)
+        return cached([{"q": "from another commit"}], tmp_path / "cache", "1" * 40)
+
+    monkeypatch.setattr(datasets, "load_dataset", load_dataset)
+    dataset = Dataset("cerulean/toy", "0" * 40, None, "test")
+    assert real_load(dataset) == real_load(dataset) == [{"q": "from another commit"}]
+    assert len(reads) == 2
+    assert entries(folder, "rows") == []
+
+    # Rows held only in memory don't say where they came from either.
+    monkeypatch.setattr(
+        datasets, "load_dataset", lambda *args, **kwargs: datasets.Dataset.from_list([{"q": "a"}])
+    )
+    real_load(dataset)
+    assert entries(folder, "rows") == []
+
+
 def test_a_staged_copy_is_read_again_every_time(
     real_load: Callable[..., list[dict[str, Any]]],
     folder: Path,
@@ -207,15 +251,26 @@ def test_a_staged_copy_is_read_again_every_time(
     assert entries(folder, "rows") == []
 
 
-def test_every_entry_and_folder_is_owner_only(scorer: ScoringModel, folder: Path) -> None:
+def test_every_entry_and_folder_is_owner_only(
+    scorer: ScoringModel, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     scorer.tokenize(TEXTS)
-    store.rows(folder, ["cerulean/toy", "0" * 40, None, "test", None], lambda: [{"q": "a"}])
+    store.rows(folder, ["cerulean/toy", "0" * 40, None, "test"], lambda: ([{"q": "a"}], True))
 
     for path in [folder, *folder.iterdir()]:
         assert stat.S_IMODE(path.stat().st_mode) == 0o700
     for kind in ("rows", "token_ids"):
         (entry,) = entries(folder, kind)
         assert stat.S_IMODE(entry.stat().st_mode) == 0o600
+
+    # An entry someone else wrote is never read: a pickle could run their code, and ids would
+    # be scored as the task's.
+    someone = os.getuid() + 1
+    monkeypatch.setattr(os, "getuid", lambda: someone)
+    with pytest.raises(PermissionError, match="isn't yours"):
+        store.rows(folder, ["cerulean/toy", "0" * 40, None, "test"], lambda: ([], True))
+    with pytest.raises(PermissionError, match="isn't yours"):
+        scorer.tokenize(TEXTS)
 
 
 def test_a_half_written_entry_is_never_read(
@@ -240,6 +295,19 @@ def test_a_half_written_entry_is_never_read(
     assert scorer.tokenize(TEXTS) == expected
     assert scorer.tokenize(TEXTS) == expected
     assert len(entries(folder, "token_ids")) == 1
+
+
+def test_a_full_disk_only_skips_storing(
+    scorer: ScoringModel, folder: Path, monkeypatch: pytest.MonkeyPatch, caplog: Any
+) -> None:
+    def full(file: Any, **arrays: Any) -> Never:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(np, "savez", full)
+    expected = scorer.tokenizer(TEXTS, add_special_tokens=False)["input_ids"]
+    assert scorer.tokenize(TEXTS) == expected
+    assert list((folder / "token_ids").iterdir()) == []
+    assert "Couldn't store" in caplog.text
 
 
 def test_the_store_is_used_only_when_asked_for_and_refuses_a_folder_others_could_write(
