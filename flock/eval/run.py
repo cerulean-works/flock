@@ -23,7 +23,7 @@ from flock.eval.metrics import (
     pass_at_k,
     ranking_scores,
 )
-from flock.eval.model import Encoded, FlockCausalLM, ModelRef, ScoringModel
+from flock.eval.model import Encoded, FlockCausalLM, ModelRef, ScoringModel, folder_digest
 from flock.eval.provenance import Provenance
 from flock.eval.results import (
     Results,
@@ -97,12 +97,12 @@ class EvalConfig:
         seconds (`dict[str, float]`, *optional*):
             With `shard`, each task's scoring seconds as a run measured them (`TaskResult.seconds`), which balance the shards. Every shard of a run must get the same.
         engine (`Path`, *optional*):
-            A `stoop-eval` executable to score loglikelihood requests on instead of PyTorch (see [`~eval.stoop.StoopEngine`]). Only for a local folder. The provenance's `attention` reads `"stoop-eval"`.
+            A `stoop-eval` executable to score loglikelihood requests on instead of PyTorch (see [`~eval.stoop.StoopEngine`]). Only for a local folder, in BF16 on CUDA, and no generative task. The provenance's `attention` reads `stoop-eval@` and the start of the executable's sha256.
         engine_keep (`Path`, *optional*):
-            With `engine`, keep every request and result file the engine reads and writes in this folder.
+            With `engine`, keep every request and result file the engine reads and writes in this folder, which must not exist yet.
 
     Raises:
-        `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, `dtype` is not `"bfloat16"` or `"float32"`, `shard` is not `(i, n)` with `1 <= i <= n`, `seconds` is given without `shard` or holds a value that isn't a number of at least 0, a shard would log to the tracker, or `engine` is given for a model that isn't a local folder or `engine_keep` without `engine`, before any model loads.
+        `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, `dtype` is not `"bfloat16"` or `"float32"`, `shard` is not `(i, n)` with `1 <= i <= n`, `seconds` is given without `shard` or holds a value that isn't a number of at least 0, a shard would log to the tracker, or `engine` is given for a model that isn't a local folder, a `dtype` other than `"bfloat16"` or a device other than CUDA, or `engine_keep` without `engine`, before any model loads.
     """
 
     model: str
@@ -154,6 +154,15 @@ class EvalConfig:
         # The engine loads the folder's files itself; it has no hub or registry client.
         if self.engine is not None and not self.model.startswith("local:"):
             raise ValueError(f"engine scores a local folder only, got {self.model}")
+        # The engine's matmuls are BF16 on a GPU, so a run recorded otherwise would mislabel it.
+        if self.engine is not None and self.dtype != "bfloat16":
+            raise ValueError(f"engine scores in bfloat16, not {self.dtype}")
+        if (
+            self.engine is not None
+            and self.device is not None
+            and not self.device.startswith("cuda")
+        ):
+            raise ValueError(f"engine runs on cuda, not {self.device}")
         if self.engine_keep is not None and self.engine is None:
             raise ValueError("engine_keep keeps the engine's files: give engine too")
 
@@ -164,9 +173,10 @@ def evaluate(config: EvalConfig) -> Results:
 
     Raises:
         `KeyError`: if a task or suite name isn't in its registry.
-        `ValueError`: if a task runs code and `config.run_code` isn't set, two different tasks, or two different suites, to run share a name, a task and a suite share a name, a task is named `suites`, a perplexity task's window is above the model's `max_length`, or a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`].
+        `ValueError`: if a task runs code and `config.run_code` isn't set, two different tasks, or two different suites, to run share a name, a task and a suite share a name, a task is named `suites`, a perplexity task's window is above the model's `max_length`, a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`], a generative task is run on `config.engine`, or the local folder changed while the engine loaded it.
+        `RuntimeError`: if the engine exits or fails on a request (see [`~eval.stoop.StoopEngine`]).
         `TypeError`: if a generative task is run on a Flock model, which can't generate.
-        `FileExistsError`: if `config.out` exists and isn't an empty directory.
+        `FileExistsError`: if `config.out` exists and isn't an empty directory, or `config.engine_keep` exists.
         `FileNotFoundError`, `OSError`: if `FLOCK_EVAL_HUB` is set and a dataset a task reads isn't staged there, or can't be read there (see `hub.check_staged`).
     """
     tasks, held = _plan(config.tasks, config.suites)
@@ -178,6 +188,10 @@ def evaluate(config: EvalConfig) -> Results:
         raise ValueError(
             f"{runs_code} run the model's programs; pass run_code (`--run-code`) to allow it"
         )
+    # The engine scores loglikelihood only; generation would run on PyTorch under its label.
+    generative = [task.name for task in tasks if isinstance(task, GenerativeTask)]
+    if config.engine is not None and generative:
+        raise ValueError(f"{generative} generate, which the engine doesn't; run them without it")
     if config.shard is not None:
         index, count = config.shard
         tasks = shard_tasks(tasks, count, config.seconds)[index - 1]
@@ -197,9 +211,15 @@ def evaluate(config: EvalConfig) -> Results:
         add_bos=config.add_bos,
     )
     if config.engine is not None:
-        # The folder `from_pretrained` checked against its digest, so both hold the same weights.
-        folder = Path(ModelRef.parse(config.model).repo)
-        model.engine = StoopEngine(config.engine, folder, config.batch_tokens, config.engine_keep)
+        # The folder's real path, so a link moved since `from_pretrained` checked it is not
+        # followed, and its digest again once the engine has read it, so both hold the same weights.
+        folder = Path(ModelRef.parse(config.model).repo).resolve()
+        model.engine = StoopEngine(
+            config.engine, folder, config.batch_tokens, model.device, config.engine_keep
+        )
+        if folder_digest(folder) != model.digest:
+            model.engine.close()
+            raise ValueError(f"{folder} changed while the engine loaded it")
     try:
         return _score_and_write(config, model, tasks, held)
     finally:

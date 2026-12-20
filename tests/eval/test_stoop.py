@@ -9,7 +9,7 @@ import torch
 
 from flock.eval.model import ScoringModel
 from flock.eval.requests import Request
-from flock.eval.run import EvalConfig
+from flock.eval.run import EvalConfig, evaluate
 from flock.eval.stoop import StoopEngine
 
 if TYPE_CHECKING:
@@ -35,7 +35,7 @@ def engine(
     folder = tmp_path / "export"
     lm.save_pretrained(folder)
     tokenizer.save_pretrained(folder)
-    engine = StoopEngine(binary, folder, batch_tokens=256, keep=tmp_path / "kept")
+    engine = StoopEngine(binary, folder, 256, torch.device("cpu"), keep=tmp_path / "kept")
     yield engine
     engine.close()
 
@@ -69,7 +69,7 @@ def test_the_engine_answers_as_the_pytorch_path(
     assert got.rank.tolist() == want.rank.tolist()
     for name in ("logprob", "entropy", "top1_logprob", "logprob_std"):
         torch.testing.assert_close(getattr(got, name), getattr(want, name), atol=1e-4, rtol=0)
-    assert on_engine.attention == "stoop-eval"
+    assert on_engine.attention == f"stoop-eval@{engine.digest[:12]}"
     assert on_engine.sdpa_backend is None
 
 
@@ -120,7 +120,7 @@ def test_an_engine_that_exits_at_once_raises(tmp_path: Path) -> None:
     binary.chmod(0o755)
 
     with pytest.raises(RuntimeError, match="before it was ready"):
-        StoopEngine(binary, tmp_path, batch_tokens=256)
+        StoopEngine(binary, tmp_path, 256, torch.device("cpu"))
 
 
 def test_the_engine_scores_local_folders_only(tmp_path: Path) -> None:
@@ -128,3 +128,48 @@ def test_the_engine_scores_local_folders_only(tmp_path: Path) -> None:
         EvalConfig(model="org/model@main", tasks=("arc_easy",), engine=tmp_path / "stoop-eval")
     with pytest.raises(ValueError, match="give engine too"):
         EvalConfig(model="org/model@main", tasks=("arc_easy",), engine_keep=tmp_path)
+
+
+def test_a_kept_folder_is_new_and_private(
+    tmp_path: Path, binary: Path, engine: StoopEngine
+) -> None:
+    assert (tmp_path / "kept").stat().st_mode & 0o777 == 0o700
+    with pytest.raises(FileExistsError):
+        StoopEngine(binary, tmp_path / "export", 256, torch.device("cpu"), keep=tmp_path / "kept")
+
+
+def test_a_result_file_of_another_size_raises(tmp_path: Path) -> None:
+    # An engine that answers ok with one score whatever it was asked.
+    script = tmp_path / "short.py"
+    script.write_text(
+        "import sys\n"
+        "import numpy as np\n"
+        "from safetensors.numpy import save_file\n"
+        "print('ready', flush=True)\n"
+        "for line in sys.stdin:\n"
+        "    out = {'logprob': np.zeros(1, np.float32), 'is_greedy': np.zeros(1, np.int32)}\n"
+        "    save_file(out, line.split('\\t')[1].strip(), {'format': 'stoop-eval-results/1'})\n"
+        "    print('ok\\t0', flush=True)\n"
+    )
+    binary = tmp_path / "stoop-eval"
+    binary.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
+    binary.chmod(0o755)
+    engine = StoopEngine(binary, tmp_path, 256, torch.device("cpu"))
+    try:
+        assert engine.score([[1, 2]], [1], torch.device("cpu"), tokens=False)[0].shape == (1,)
+        with pytest.raises(RuntimeError, match="logprob isn't 2 values"):
+            engine.score([[1, 2], [3, 4]], [1, 1], torch.device("cpu"), tokens=False)
+    finally:
+        engine.close()
+
+
+def test_an_engine_run_is_bf16_on_cuda_and_never_generates(tmp_path: Path) -> None:
+    binary = tmp_path / "stoop-eval"
+    model = "local:/m@" + "0" * 64
+    with pytest.raises(ValueError, match="bfloat16"):
+        EvalConfig(model=model, tasks=("arc_easy",), engine=binary, dtype="float32")
+    with pytest.raises(ValueError, match="on cuda"):
+        EvalConfig(model=model, tasks=("arc_easy",), engine=binary, device="cpu")
+    # Refused before the model loads, so the folder need not exist.
+    with pytest.raises(ValueError, match="generate"):
+        evaluate(EvalConfig(model=model, tasks=("gsm8k",), engine=binary, out=tmp_path / "out"))

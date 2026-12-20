@@ -146,7 +146,7 @@ def main() -> None:
 @click.option(
     "--engine-keep",
     type=click.Path(path_type=Path),
-    help="With --engine, keep the engine's request and result files in this folder.",
+    help="With --engine, keep the engine's request and result files in this new folder.",
 )
 def run(
     model: str,

@@ -422,7 +422,7 @@ class ScoringModel:
         add_bos (`bool`, *optional*, defaults to `False`):
             Start every non-empty context with the tokenizer's beginning-of-sequence (BOS) token, as OLMES does for the models it configures with `add_bos_token`, all of them Gemma. A model trained to always see BOS, such as Gemma, scores poorly without it.
         engine (`StoopEngine`, *optional*):
-            Score loglikelihood windows on this engine, which holds the same weights, instead of `model`. Tokenizing, cutting windows and every metric stay here; `attention` then reads `"stoop-eval"`, so a comparison refuses to mix its runs with PyTorch's. Generation still runs on `model`.
+            Score loglikelihood windows on this engine, which holds the same weights, instead of `model`. Tokenizing, cutting windows and every metric stay here; `attention` then names the engine's build, so a comparison refuses to mix its runs with PyTorch's or another build's.
 
     Raises:
         `ValueError`: if `batch_tokens` or `max_length` is less than 1, `max_length` isn't given and the text config has no `max_position_embeddings`, or `add_bos` is set and the tokenizer has no BOS token.
@@ -563,9 +563,9 @@ class ScoringModel:
 
     @property
     def attention(self) -> str:
-        """The attention implementation (`sdpa`, `eager`, ...), which changes BF16 scores, or `"stoop-eval"` when an engine scores."""
+        """The attention implementation (`sdpa`, `eager`, ...), which changes BF16 scores, or `stoop-eval@` and the start of its executable's sha256 when an engine scores."""
         if self.engine is not None:
-            return "stoop-eval"
+            return f"stoop-eval@{self.engine.digest[:12]}"
         # transformers has no public accessor for it, only this private config attribute.
         return self.model.config._attn_implementation
 

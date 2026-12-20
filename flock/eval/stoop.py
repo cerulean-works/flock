@@ -1,5 +1,7 @@
 """Scoring on stoop-eval, a forward-only engine on stoop's kernels, in place of PyTorch: [`~eval.model.ScoringModel`] still tokenizes, cuts windows and computes every metric, and the engine only returns each window's log-probabilities."""
 
+import hashlib
+import os
 import subprocess
 import tempfile
 from collections.abc import Sequence
@@ -7,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from safetensors import safe_open
 from safetensors.numpy import load_file, save_file
 
 from flock.eval.requests import TokenValues
@@ -28,28 +31,55 @@ class StoopEngine:
             The exported model: `config.json` of a Llama model and one `model.safetensors`.
         batch_tokens (`int`):
             The most tokens in one forward pass.
+        device (`torch.device`):
+            The device scores are returned on; a CUDA device with an index is the one GPU the engine sees.
         keep (`Path`, *optional*):
-            A folder to keep every request and result file in, numbered in order. A temporary folder, removed by [`close`], if not given.
+            A new folder to keep every request and result file in, numbered in order, readable by its owner only, since a private task's token ids are its text. A temporary folder, removed by [`close`], if not given.
 
     Raises:
+        `FileExistsError`: if `keep` exists, so two runs never share one.
         `RuntimeError`: if the engine exits before it says it is ready, as it does for a model it can't run.
     """
 
     def __init__(
-        self, binary: Path, folder: Path, batch_tokens: int, keep: Path | None = None
+        self,
+        binary: Path,
+        folder: Path,
+        batch_tokens: int,
+        device: torch.device,
+        keep: Path | None = None,
     ) -> None:
+        # The binary's digest names the build that scores, as `flock_commit` names flock's code.
+        self.digest = hashlib.sha256(binary.read_bytes()).hexdigest()
         self._temporary = None
         if keep is None:
             self._temporary = tempfile.TemporaryDirectory(prefix="stoop-eval-")
             keep = Path(self._temporary.name)
+        else:
+            keep.parent.mkdir(parents=True, exist_ok=True)
+            keep.mkdir(mode=0o700)
         self.folder = keep
-        self.folder.mkdir(parents=True, exist_ok=True)
         self.calls = 0
+        # `cuda:1` is the second visible GPU, so the engine sees that one alone.
+        env = dict(os.environ)
+        if device.type == "cuda" and device.index is not None:
+            visible = env.get("CUDA_VISIBLE_DEVICES")
+            env["CUDA_VISIBLE_DEVICES"] = (
+                visible.split(",")[device.index] if visible else str(device.index)
+            )
         self.process = subprocess.Popen(
-            [str(binary), "serve", "--model", str(folder), "--batch-tokens", str(batch_tokens)],
+            [
+                str(binary.resolve()),
+                "serve",
+                "--model",
+                str(folder),
+                "--batch-tokens",
+                str(batch_tokens),
+            ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
+            env=env,
         )
         assert self.process.stdout is not None  # Opened as a pipe above.
         ready = self.process.stdout.readline().strip()
@@ -90,13 +120,32 @@ class StoopEngine:
             metadata={"format": REQUESTS_FORMAT, "values": "true" if tokens else "false"},
         )
         assert self.process.stdin is not None and self.process.stdout is not None
-        self.process.stdin.write(f"{requests}\t{results}\n")
-        self.process.stdin.flush()
-        status, _, detail = self.process.stdout.readline().strip().partition("\t")
+        try:
+            self.process.stdin.write(f"{requests}\t{results}\n")
+            self.process.stdin.flush()
+            reply = self.process.stdout.readline()
+        except BrokenPipeError:
+            reply = ""
+        status, _, detail = reply.strip().partition("\t")
         if status != "ok":
-            raise RuntimeError(f"stoop-eval failed on {requests}: {detail or 'it exited'}")
+            code = self.process.poll()
+            reason = detail or ("it exited" if code is None else f"it exited with {code}")
+            raise RuntimeError(f"stoop-eval failed on {requests}: {reason}")
 
+        # A result file of another layout or size would be read as scores without an error.
+        with safe_open(str(results), "np") as file:
+            layout = (file.metadata() or {}).get("format")
         scored = load_file(str(results))
+        if layout != RESULTS_FORMAT:
+            raise RuntimeError(f"{results} is {layout!r}, not {RESULTS_FORMAT}")
+        expected = {"logprob": (len(windows), np.float32), "is_greedy": (len(windows), np.int32)}
+        if tokens:
+            for name in ("token_logprob", "entropy", "top1_logprob", "logprob_std"):
+                expected[name] = (sum(continuation), np.float32)
+            expected["rank"] = (sum(continuation), np.int64)
+        for name, (count, dtype) in expected.items():
+            if name not in scored or scored[name].shape != (count,) or scored[name].dtype != dtype:
+                raise RuntimeError(f"{results}: {name} isn't {count} values of {dtype.__name__}")
         logprob = torch.from_numpy(scored["logprob"]).to(device)
         is_greedy = torch.from_numpy(scored["is_greedy"]).to(device).bool()
         values = None
@@ -122,9 +171,18 @@ class StoopEngine:
         return logprob, is_greedy, values
 
     def close(self) -> None:
-        """Ends the engine's process and removes the temporary folder."""
-        if self.process.stdin is not None:
-            self.process.stdin.close()
-        self.process.wait()
-        if self._temporary is not None:
-            self._temporary.cleanup()
+        """Ends the engine's process, killed if it hasn't exited a minute after its input closed, and removes the temporary folder."""
+        try:
+            if self.process.stdin is not None:
+                try:
+                    self.process.stdin.close()
+                except BrokenPipeError:
+                    pass  # It has already exited.
+            try:
+                self.process.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        finally:
+            if self._temporary is not None:
+                self._temporary.cleanup()
