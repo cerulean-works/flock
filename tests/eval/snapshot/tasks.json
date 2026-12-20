@@ -874,6 +874,33 @@
       "micro": false,
       "scored": true
     },
+    "generated": {
+      "members": [
+        "generated_add_en",
+        "generated_add_zh_hant",
+        "generated_subtract_en",
+        "generated_subtract_zh_hant",
+        "generated_multiply_en",
+        "generated_multiply_zh_hant",
+        "generated_divide_en",
+        "generated_divide_zh_hant",
+        "generated_expression_en",
+        "generated_expression_zh_hant",
+        "generated_linear_en",
+        "generated_linear_zh_hant",
+        "generated_word_en",
+        "generated_word_zh_hant",
+        "generated_py_arithmetic_en",
+        "generated_py_arithmetic_zh_hant",
+        "generated_py_list_en",
+        "generated_py_list_zh_hant",
+        "generated_py_string_en",
+        "generated_py_string_zh_hant"
+      ],
+      "metric": "bpb",
+      "micro": false,
+      "scored": true
+    },
     "genqa": {
       "members": [
         "drop_gen",
@@ -11602,6 +11629,666 @@
       "primary_metric": "perplexity",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
+    },
+    "generated_add_en": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "add_en"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='en')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_add_zh_hant": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "add_zh_hant"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='zh_hant')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_divide_en": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "divide_en"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='en')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_divide_zh_hant": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "divide_zh_hant"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='zh_hant')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_expression_en": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "expression_en"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='en')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_expression_zh_hant": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "expression_zh_hant"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='zh_hant')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_linear_en": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "linear_en"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='en')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_linear_zh_hant": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "linear_zh_hant"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='zh_hant')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_multiply_en": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "multiply_en"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='en')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_multiply_zh_hant": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "multiply_zh_hant"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='zh_hant')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_py_arithmetic_en": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "py_arithmetic_en"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='en')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_py_arithmetic_zh_hant": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "py_arithmetic_zh_hant"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='zh_hant')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_py_list_en": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "py_list_en"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='en')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_py_list_zh_hant": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "py_list_zh_hant"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='zh_hant')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_py_string_en": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "py_string_en"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='en')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_py_string_zh_hant": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "py_string_zh_hant"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='zh_hant')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_subtract_en": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "subtract_en"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='en')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_subtract_zh_hant": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "subtract_zh_hant"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='zh_hant')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_word_en": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "word_en"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='en')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
+    },
+    "generated_word_zh_hant": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/flock-eval-generated",
+        "revision": "eb683c1e00c949f71186cef599e3af41c2b0bf64",
+        "row_index": false,
+        "split": "test",
+        "subset": "word_zh_hant"
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": {
+        "ids": [],
+        "num_shots": 5,
+        "rows": [],
+        "split": "train"
+      },
+      "keep": null,
+      "metrics": [
+        "bpb",
+        "acc_greedy"
+      ],
+      "primary_metric": "bpb",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.generated.generated_doc(language='zh_hant')",
+      "type": "flock.eval.tasks.base.GoldOnlyTask",
+      "unconditional_context": null
     },
     "gsm8k": {
       "dataset": {

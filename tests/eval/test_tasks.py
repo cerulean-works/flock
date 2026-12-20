@@ -348,6 +348,7 @@ def test_tasks_reading_one_repo_agree_on_whether_it_is_private() -> None:
         "cerulean-works/cmmlu",
         "cerulean-works/deepmind-math-sample100",
         "cerulean-works/fineweb-2-zh-dev",
+        "cerulean-works/flock-eval-generated",
         "cerulean-works/lbpp-decoded",
         "cerulean-works/tc-edu-exams",
         "cerulean-works/tw-mock-exams",
