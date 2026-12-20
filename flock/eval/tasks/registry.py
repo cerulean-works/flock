@@ -7,6 +7,7 @@ from flock.eval.tasks.decide import DECIDE
 from flock.eval.tasks.drcd import DRCD_BPB
 from flock.eval.tasks.fineweb import FINEWEB
 from flock.eval.tasks.fineweb_edu import FINEWEB_EDU
+from flock.eval.tasks.generated import GENERATED
 from flock.eval.tasks.genqa import GENQA
 from flock.eval.tasks.gsm8k import GSM8K, GSM8K_BPB
 from flock.eval.tasks.heldout import HELDOUT
@@ -38,6 +39,7 @@ SUITES: dict[str, Suite] = by_name(
         *TW_TEXT.suites,
         *TW_TEXT_V1.suites,
         GENQA,
+        GENERATED,
         MINERVA_MATH_GENERATION,
         *HELDOUT.suites,
         *DECIDE.suites,
@@ -59,6 +61,7 @@ TASKS: dict[str, Task] = by_name(
         GSM8K_BPB,
         GSM8K,
         *GENQA.tasks,
+        *GENERATED.tasks,
         *MINERVA_MATH_GENERATION.tasks,
         *HELDOUT.tasks,
         BELEBELE_ZHO_HANT,
