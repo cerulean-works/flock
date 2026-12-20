@@ -116,6 +116,19 @@ class Plan(BaseModel):
         return found
 
 
+def _flags(path: str, rows: int) -> np.ndarray:
+    """One flag per row of a source, set on the row ordinals the `.npy` file at `path` lists."""
+    ordinals = np.load(path)
+    flags = np.zeros(rows, bool)
+    if len(ordinals) == 0:  # `np.save(path, np.array([]))` writes FP64, which cannot index
+        return flags
+    # Indexing would wrap a negative ordinal to a row at the end, where a search matched none.
+    if ordinals.dtype.kind not in "iu" or ordinals.min() < 0 or ordinals.max() >= rows:
+        raise ValueError(f"{path} lists ordinals outside the {rows:,} rows of its source")
+    flags[ordinals] = True
+    return flags
+
+
 def _counts(
     files: list[Path], excluded: np.ndarray, column: str, context: int
 ) -> Iterator[tuple[int, np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
@@ -126,9 +139,11 @@ def _counts(
         rows = table["row"].to_numpy()
         if not np.array_equal(rows, np.arange(first, first + len(rows))):
             raise ValueError(f"{path} does not continue the ordinals at row {first}")
+        if first + len(rows) > len(excluded):
+            raise ValueError(f"{path} counts rows past the {len(excluded):,} the source holds")
         tokens = table[column].to_numpy().astype(np.int64)
         first += len(rows)
-        yield index, rows, tokens, np.minimum(tokens + 2, context) - 1, ~np.isin(rows, excluded)
+        yield index, rows, tokens, np.minimum(tokens + 2, context) - 1, ~excluded[rows]
 
 
 def plan(config: CompareConfig) -> Plan:
@@ -137,7 +152,7 @@ def plan(config: CompareConfig) -> Plan:
     For each source one seeded uniform number per row orders the rows; every arm takes the shortest prefix of that order holding its targets. Arms that share a source therefore share rows (the smaller draw is inside the larger), as 343's arms took prefixes of one stream per source. An arm with a `keep` rule on a source skips the rows the rule drops in that same order, so it holds every row an arm with the same targets and no rule draws, but the dropped ones; the rule is resolved into a label mask under `plan/masks/`. A trained target counts BOS and EOS and the context cut: a row of `n` tokens trains `min(n + 2, context) - 1`.
 
     Raises:
-        `ValueError`: If the workdir holds a plan of another config, a source cannot supply an arm's unique targets from the rows its rule keeps, or a drawable row of a leave-one-out source holds a value the config does not list.
+        `ValueError`: If the workdir holds a plan of another config, an exclusion or label mask lists ordinals outside its source, a source cannot supply an arm's unique targets from the rows its rule keeps, or a drawable row of a leave-one-out source holds a value the config does not list.
     """
     workdir = Path(config.workdir)
     if (workdir / "plan.json").exists():
@@ -163,7 +178,12 @@ def plan(config: CompareConfig) -> Plan:
         dataset = lance.dataset(source.uri, version=source.version)
         versions[source_name] = dataset.version
         files = sorted((Path(source.counts) / "fragments").glob("*.parquet"))
-        excluded = np.load(source.exclude) if source.exclude is not None else np.empty(0, np.int64)
+        # One flag per row of the source, for the exclusion and each keep rule below: a file's rows
+        # are looked up, where a search re-sorted a 69M-row mask for every file, a minute each.
+        count = dataset.count_rows()
+        excluded = (
+            np.zeros(count, bool) if source.exclude is None else _flags(source.exclude, count)
+        )
 
         # An arm with a keep rule on this source draws only the rows that rule keeps. Each rule is
         # resolved once into the ordinals it drops (a mix label mask); arms without one drop none.
@@ -175,7 +195,7 @@ def plan(config: CompareConfig) -> Plan:
             every = LabelRule(column=loo.column, values=loo.values)
             rules.add(every)
             left_out = {(f"{loo.prefix}{v}", size) for v in loo.values for size in config.sizes}
-        dropped: dict[LabelRule | None, np.ndarray] = {None: np.empty(0, np.int64)}
+        dropped: dict[LabelRule | None, np.ndarray] = {None: np.zeros(count, bool)}
         for rule in rules:
             # The config refuses a keep rule on a source without a label table.
             assert source.labels is not None
@@ -185,17 +205,17 @@ def plan(config: CompareConfig) -> Plan:
             mask = LabelMask.resolve(
                 source.uri, dataset.version, source.labels, rule, str(mask_path)
             )
-            dropped[rule] = np.load(mask.exclude)
+            dropped[rule] = _flags(mask.exclude, count)
         # Leaving each listed value out covers the source only if no drawable row holds another.
-        if every is not None and len(stray := np.setdiff1d(dropped[every], excluded)):
+        if every is not None and (stray := np.count_nonzero(dropped[every] & ~excluded)):
             raise ValueError(
-                f"{len(stray):,} drawable rows of {source_name} hold a {every.column} "
+                f"{stray:,} drawable rows of {source_name} hold a {every.column} "
                 f"outside leave_one_out's values"
             )
         # A left-out value no drawable row holds would make its arm the base under another name.
         # Other keep rules may keep every row: their arms differ from the base in other ways.
         for key in left_out & set(rule_of):
-            if not len(np.setdiff1d(dropped[rule_of[key]], excluded)):
+            if not np.any(dropped[rule_of[key]] & ~excluded):
                 raise ValueError(f"{key[0]} drops no drawable row of {source_name}")
 
         # Unique targets the largest arm under each rule needs, and what the rule leaves drawable.
@@ -209,7 +229,7 @@ def plan(config: CompareConfig) -> Plan:
         ):
             supply[source_name] += int(targets[kept].sum())
             for rule in held:
-                held[rule] += int(targets[kept & ~np.isin(rows, dropped[rule])].sum())
+                held[rule] += int(targets[kept & ~dropped[rule][rows]].sum())
             counted += len(rows)
         # A missing counts file at the end would leave its rows out of every draw unseen.
         if counted != dataset.count_rows():
@@ -239,8 +259,7 @@ def plan(config: CompareConfig) -> Plan:
                 parts.append((draws[keep], rows[keep], tokens[keep], targets[keep]))
             draws, rows, tokens, targets = (np.concatenate(column) for column in zip(*parts))
             enough = all(
-                targets[~np.isin(rows, dropped[rule])].sum() >= need
-                for rule, need in largest.items()
+                targets[~dropped[rule][rows]].sum() >= need for rule, need in largest.items()
             )
             if p == 1.0 or enough:
                 break
@@ -251,7 +270,7 @@ def plan(config: CompareConfig) -> Plan:
         for rule in largest:
             # A rule's dropped rows are skipped in the one order, so its arms still hold every
             # row that an arm with the same targets and no rule draws, but the dropped ones.
-            allowed = ~np.isin(rows, dropped[rule])
+            allowed = ~dropped[rule][rows]
             rule_rows, rule_tokens = rows[allowed], tokens[allowed]
             reached = np.cumsum(targets[allowed])
             for (arm_name, size_name), need in wanted.items():

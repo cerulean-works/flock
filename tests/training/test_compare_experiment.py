@@ -251,6 +251,26 @@ def test_plan_refuses_short_supply_and_a_workdir_planned_from_another_config(
     with pytest.raises(ValueError, match=r"counts \d+ rows, .* holds 397"):
         plan(partial)
 
+    # A counts file past the source's last row: refused before any row is drawn.
+    extra = make_config(tmp_path / "extra")
+    fragments = Path(extra.sources["en"].counts) / "fragments"
+    last = pq.read_table(fragments / "000001.parquet")
+    past = pa.table({"row": np.arange(397, 400), "llama": last["llama"][:3]})
+    pq.write_table(past, fragments / "000002.parquet")
+    with pytest.raises(ValueError, match="counts rows past the 397"):
+        plan(extra)
+
+    # An exclusion naming no row of the source: a lookup would wrap -1 to the last row.
+    for name, ordinals in [("negative", [-1, 4]), ("past", [4, 120]), ("float", [4.0])]:
+        wrong = make_config(tmp_path / name)
+        np.save(tmp_path / name / "data" / "zh-exclude.npy", np.array(ordinals))
+        with pytest.raises(ValueError, match="ordinals outside the 120 rows"):
+            plan(wrong)
+    # An empty one, saved as FP64 by default, excludes nothing.
+    empty = make_config(tmp_path / "empty")
+    np.save(tmp_path / "empty" / "data" / "zh-exclude.npy", np.array([]))
+    assert plan(empty).supply["zh"] == 100 * 31 + 20 * 4095
+
     strict = make_config(tmp_path / "strict")
     strict = strict.model_copy(update={"bench": strict.bench.model_copy(update={"min_read": 0.99})})
     with pytest.raises(ValueError, match="reads"):
@@ -401,6 +421,40 @@ def test_leave_one_out_keeps_the_base_filter_on_another_source(tmp_path: Path) -
     )
     with pytest.raises(ValueError, match="drops no drawable row"):
         plan(extra)
+
+
+def planned_rows_digest(tmp_path: Path) -> str:
+    """Plan arms with an exclusion, a keep rule and left-out writers; digest every picked row."""
+    data = tmp_path / "pinned"
+    data.mkdir()
+    syn = write_source(data, "syn", [1] * 600)
+    syn["labels"] = write_labels(syn, {"writer": ["a", "b"] * 300})
+    tag = write_source(data, "tag", [1] * 1800)
+    tag["labels"] = write_labels(tag, {"kind": ["x", "y", "z"] * 600})
+    sources = make_config(tmp_path).sources | {"syn": syn, "tag": tag}
+    shares = {"en": 0.3, "zh": 0.1, "syn": 0.3, "tag": 0.3}
+    loo = {"base": "base", "source": "syn", "column": "writer", "values": ["a", "b"]}
+    only_x = {"column": "kind", "values": ["x"]}
+    config = make_config(
+        tmp_path,
+        sources=sources,
+        arms={"base": {"shares": shares, "keep": {"tag": only_x}}},
+        leave_one_out=loo,
+    )
+    planned = plan(config)
+    digest = hashlib.sha256()
+    for arm in planned.arms:
+        for source in sorted(arm.cells):
+            picked = np.load(Path(config.workdir) / arm.cells[source].picked)
+            digest.update(f"{arm.arm} {source} ".encode() + picked.astype(np.int64).tobytes())
+    return digest.hexdigest()
+
+
+def test_plan_draws_the_rows_it_drew_before_masks_were_looked_up(tmp_path: Path) -> None:
+    # Computed with the planner that searched each mask with `np.isin`.
+    assert planned_rows_digest(tmp_path) == (
+        "0b0b5f8e1015074e7cb399a928a21c260a8905cad8d86a975f73ae53e5257f5c"
+    )
 
 
 def test_leave_one_out_refuses_values_that_miss_a_row_and_arms_it_cannot_name(
