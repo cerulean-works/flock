@@ -63,7 +63,14 @@ Only pickle gives back the exact objects `datasets` produced (nested lists, `Non
 
 **Where the store sits.** `Dataset.load` and `ScoringModel.tokenize` are the only callers. Every other path (few-shot picking, request building, encoding, scoring, the stoop engine's windows) reads what they return, so none of them knows the store exists.
 
-**Measured.** See below; filled from the timing runs.
+**Measured.** One H200 with 12 CPUs, `flock eval run --suite decide` in BF16 with 16,384 batch tokens. In one job per model, one warm-up of each path, then three pairs alternating the code before this stage (no store) with a warm store; medians:
+
+| Model | Before (s) | Warm store (s) | Speedup |
+|---|---|---|---|
+| 200M | 1,128.6 | 646.0 | 1.75x |
+| 400M | 1,533.7 | 1,052.6 | 1.46x |
+
+On the 200M model the hit cuts `load` from 423 s to 13 s and `encode` from 101 s to 35 s, while `score` stays at 564 s. A run of this branch with the store off takes 1,127 s, so the tensor padding saves no measurable time at this scale. Every `results.json` value and every prediction was equal between the two paths on `decide` and `report_no_generation`, for both models and for OLMo 2 1B, which has another tokenizer.
 
 ## 5. Known gaps
 
