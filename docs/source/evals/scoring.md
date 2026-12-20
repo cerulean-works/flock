@@ -56,6 +56,24 @@ So compare runs only when they used the same:
 
 `results.json` records all of them: `limit` with each task, and the rest in its provenance. See [Results files](results#provenance).
 
+## The request store
+
+Before a run scores anything, it reads each task's rows and tokenizes every request. Neither depends on the model, only on the suite and the tokenizer, so a run keeps both in a local store and the next run of the same suite with the same tokenizer reads them from there. Scores don't change: a stored entry holds the same rows and the same token ids the run would have made, so the batches are the same too.
+
+The store is the folder `$FLOCK_EVAL_STORE`, or `~/.cache/flock/eval-store` if that is unset. It holds two kinds of entry:
+- `rows/`: a dataset split's rows, stored only when the task pins the dataset to a commit hash. A split read at a branch name can change, so it is read again every time.
+- `token_ids/`: the ids of one task's texts, keyed by the texts themselves and by everything the tokenizer's output depends on: its whole definition, its class, `split_special_tokens`, and the versions of `transformers`, `tokenizers` and `sentencepiece`. Change any of them and the entry misses, so it is never read stale. A tokenizer with no fast version has no definition to hash and is never stored.
+
+Each entry is written to a temporary file and renamed into place, so a run that crashes or two runs that write the same entry never leave half an entry to read. Entries are readable only by you, since they hold the tasks' text, private sets' included. The folder must be yours and writable only by you: rows are stored as pickles, and a pickle someone else wrote could run their code, so a run stops with a `PermissionError` otherwise.
+
+| `FLOCK_EVAL_STORE` | Store |
+|---|---|
+| unset or empty | `~/.cache/flock/eval-store` |
+| a path | that folder, made if it doesn't exist |
+| `off` | none: every run reads and tokenizes everything |
+
+Nothing is ever removed from the store. To clear it, delete the folder: `rm -r ~/.cache/flock/eval-store`. Each task's results show how long it took to load, build its requests, tokenize and score, in `stages` (see [Results files](results)).
+
 ## Metrics on the device
 
 Scores stay on the GPU while a task runs. The metrics are tensor operations over every doc's choices at once, and nothing is copied to the host until the task's means are computed. [Metrics](metrics) defines each one.
