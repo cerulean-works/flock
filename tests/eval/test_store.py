@@ -127,11 +127,12 @@ def test_changed_texts_or_another_tokenizer_never_read_stored_ids(
     split.split_special_tokens = False
     expected = tokenizer(["a <|endoftext|> b"], add_special_tokens=False)["input_ids"]
     assert scorer.tokenize(["a <|endoftext|> b"]) == expected
+    assert len(entries(folder, "token_ids")) == 4
 
     # Another tokenizer altogether.
     scorer.tokenizer = SentencePieceTokenizer(train(tmp_path / "tokenizer.model"))
     scorer.tokenize(["a <|endoftext|> b"])
-    assert len(entries(folder, "token_ids")) == 4
+    assert len(entries(folder, "token_ids")) == 5
 
 
 def test_a_tokenizer_with_no_definition_to_key_by_is_never_stored(
