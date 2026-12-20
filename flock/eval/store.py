@@ -28,16 +28,18 @@ def root() -> Path | None:
 
     Raises:
         `PermissionError`: if one of those folders belongs to another user or others can write to it: rows are stored as pickles, and a pickle someone else wrote could run their code.
-        `NotADirectoryError`: if one of them is a file or a broken link. The Trainer skips a validation that raises `FileExistsError`, which `mkdir` would.
+        `NotADirectoryError`: if one of them, or a folder above them, is a file or a broken link. The Trainer skips a validation that raises `FileExistsError`, which `mkdir` would.
     """
     value = os.environ.get(ROOT)
     if not value:
         return None
     folder = Path(value).absolute()
     for path in (folder, folder / "rows", folder / "token_ids"):
-        if os.path.lexists(path) and not path.is_dir():
-            raise NotADirectoryError(f"{path} isn't a folder; set {ROOT} to another folder")
-        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # `mkdir` raises `FileExistsError` for a file or a broken link, at the path or above it.
+        try:
+            path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        except FileExistsError as error:
+            raise NotADirectoryError(f"{path} isn't a folder; set {ROOT} to another") from error
         status = path.stat()
         if status.st_uid != os.getuid() or status.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
             raise PermissionError(

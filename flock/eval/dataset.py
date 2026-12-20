@@ -5,9 +5,10 @@ import importlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from flock.eval import store
+if TYPE_CHECKING:
+    from flock.eval import store
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,8 +46,9 @@ class Dataset:
             `ValueError`: if `row_index` is set and the rows already have an `"index"` column.
             `FileNotFoundError`, `OSError`, `ValueError`, `KeyError`: if `$FLOCK_EVAL_HUB` is set and the pin isn't staged there, can't be read there, isn't a commit or doesn't hold the split (see `hub.staged_rows`).
         """
-        # Imported here so reading a results file, which names its datasets, doesn't need it.
-        from flock.eval import hub
+        # Imported here so reading a results file, which names its datasets, needs neither: the
+        # Flock app's image holds only the files that reads results.
+        from flock.eval import hub, store
 
         root, folder = hub.root(), store.root()
         rows = []
@@ -77,10 +79,10 @@ class Dataset:
 
     def _read(self, root: Path | None, part: str) -> store.Rows:
         """The rows of one split, from the staged copy under `root` if given, else from the Hugging Face Hub, and whether they may be stored: only if they are surely the pinned commit's and can't change. A job on a node with no network sets `root`, so a missing copy fails instead of falling back to the network."""
-        # Imported here so reading a results file needs neither.
+        # Imported here, as in `load`.
         import datasets
 
-        from flock.eval import hub
+        from flock.eval import hub, store
 
         # A staged copy can be replaced under the same path, so it is read again every time.
         if root:

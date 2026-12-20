@@ -373,7 +373,7 @@ def test_the_store_is_used_only_when_asked_for_and_refuses_a_folder_others_could
     # Trainer skips its validation.
     (tmp_path / "file").write_text("")
     (tmp_path / "broken").symlink_to(tmp_path / "purged")
-    for path in ("file", "broken"):
+    for path in ("file", "broken", "broken/store"):
         monkeypatch.setenv("FLOCK_EVAL_STORE", str(tmp_path / path))
         with pytest.raises(NotADirectoryError):
             store.root()
