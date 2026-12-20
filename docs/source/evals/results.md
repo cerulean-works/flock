@@ -70,7 +70,7 @@ A generative task's hash also covers its decoding settings and sample count, eve
 
 A context too long for the model loses tokens from the left, and the continuation is kept whole (see [How scoring works](scoring)). `truncation` says how often that happened in the task: how many requests were cut, how many docs had at least one cut request, and the most tokens cut from one request. Metrics on cut contexts can differ from metrics on whole ones, so check `docs` before comparing a task across models: a different `max_length` or tokenizer cuts different requests. `max_tokens_cut` counts the model's own tokens. All three are 0 when nothing was cut.
 
-`seconds` is the wall time of scoring the task, and `stages` splits where the whole of its time went, in wall seconds: `load` reads its dataset, `requests` builds its prompts (a perplexity task has none), `encode` tokenizes them, and `score` equals `seconds`. Reading and tokenizing are fast on a second run with the same tokenizer, which finds both in the [request store](scoring#the-request-store). Files written before schema version 13 have no `stages`.
+`seconds` is the wall time of scoring the task, and `stages` splits where the whole of its time went, in wall seconds: `load` reads its dataset, `requests` builds its prompts (a perplexity task has none), `encode` tokenizes them, and `score` equals `seconds`. With the [request store](scoring#the-request-store) on, reading and tokenizing are fast on a second run with the same tokenizer. Files written before schema version 13 have no `stages`.
 
 ## Provenance
 

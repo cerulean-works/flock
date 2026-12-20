@@ -10,7 +10,8 @@ import datasets
 import numpy as np
 import pytest
 
-from flock.eval import store
+from flock.eval import dataset as dataset_module
+from flock.eval import hub, store
 from flock.eval.model import ScoringModel
 from flock.eval.run import score_task
 from flock.eval.tasks import Dataset
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A store of the test's own, in place of the `off` every other test runs with."""
+    """A store of the test's own: every other test runs with none."""
     folder = tmp_path / "store"
     monkeypatch.setenv("FLOCK_EVAL_STORE", str(folder))
     return folder
@@ -121,6 +122,11 @@ def test_changed_texts_or_another_tokenizer_never_read_stored_ids(
     assert expected != tokenizer(["a <|endoftext|> b"], add_special_tokens=False)["input_ids"]
     assert scorer.tokenize(["a <|endoftext|> b"]) == expected
 
+    # The setting changed in place on the same tokenizer is read again at each call too.
+    split.split_special_tokens = False
+    expected = tokenizer(["a <|endoftext|> b"], add_special_tokens=False)["input_ids"]
+    assert scorer.tokenize(["a <|endoftext|> b"]) == expected
+
     # Another tokenizer altogether.
     scorer.tokenizer = SentencePieceTokenizer(train(tmp_path / "tokenizer.model"))
     scorer.tokenize(["a <|endoftext|> b"])
@@ -133,7 +139,7 @@ def test_a_tokenizer_with_no_definition_to_key_by_is_never_stored(
     # A tokenizer written in Python has no hash: its code could change its ids unseen.
     monkeypatch.setattr(ScoringModel, "tokenizer_hash", property(lambda self: None))
     assert scorer.tokenize(TEXTS) == scorer.tokenizer(TEXTS, add_special_tokens=False)["input_ids"]
-    assert not (folder / "token_ids").exists()
+    assert entries(folder, "token_ids") == []
 
 
 def test_rows_are_read_once_per_pinned_split_and_every_load_gets_its_own(
@@ -173,6 +179,33 @@ def test_rows_are_read_once_per_pinned_split_and_every_load_gets_its_own(
     assert reads[2:] == [("main", "test"), ("main", "test")]
     assert len(entries(folder, "rows")) == 2
 
+    # Another version of the code that decodes the rows reads them again.
+    monkeypatch.setattr(dataset_module, "version", lambda name: f"{name} next")
+    real_load(dataclasses.replace(dataset, split="test"))
+    assert reads[4:] == [("0" * 40, "test")]
+    assert len(entries(folder, "rows")) == 3
+
+
+def test_a_staged_copy_is_read_again_every_time(
+    real_load: Callable[..., list[dict[str, Any]]],
+    folder: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A copy can be pulled again under the same path with other rows, so none is stored.
+    reads = []
+
+    def staged_rows(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        reads.append(args)
+        return [{"q": "staged"}]
+
+    monkeypatch.setenv("FLOCK_EVAL_HUB", str(tmp_path / "staged"))
+    monkeypatch.setattr(hub, "staged_rows", staged_rows)
+    dataset = Dataset("cerulean/toy", "0" * 40, None, "test")
+    assert real_load(dataset) == real_load(dataset) == [{"q": "staged"}]
+    assert len(reads) == 2
+    assert entries(folder, "rows") == []
+
 
 def test_every_entry_and_folder_is_owner_only(scorer: ScoringModel, folder: Path) -> None:
     scorer.tokenize(TEXTS)
@@ -209,16 +242,13 @@ def test_a_half_written_entry_is_never_read(
     assert len(entries(folder, "token_ids")) == 1
 
 
-def test_the_store_is_off_or_refuses_a_folder_someone_else_could_write(
+def test_the_store_is_used_only_when_asked_for_and_refuses_a_folder_others_could_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("FLOCK_EVAL_STORE", "off")
+    monkeypatch.delenv("FLOCK_EVAL_STORE", raising=False)
     assert store.root() is None
-
-    # Unset, it lives in the user's cache.
-    monkeypatch.delenv("FLOCK_EVAL_STORE")
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    assert store.root() == tmp_path / "home" / ".cache" / "flock" / "eval-store"
+    monkeypatch.setenv("FLOCK_EVAL_STORE", "")
+    assert store.root() is None
 
     # Stored rows are pickles, which run code when read: only the user may have written them.
     shared = tmp_path / "shared"
@@ -226,4 +256,11 @@ def test_the_store_is_off_or_refuses_a_folder_someone_else_could_write(
     os.chmod(shared, 0o775)
     monkeypatch.setenv("FLOCK_EVAL_STORE", str(shared))
     with pytest.raises(PermissionError, match="writable only by you"):
+        store.root()
+
+    # An entry folder made shared before the store was is refused too, though the store isn't.
+    os.chmod(shared, 0o700)
+    (shared / "rows").mkdir()
+    os.chmod(shared / "rows", 0o775)
+    with pytest.raises(PermissionError, match="rows must be yours"):
         store.root()

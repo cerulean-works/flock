@@ -36,6 +36,10 @@ from flock.eval.tokenizer import SentencePieceTokenizer, Tokenizer
 FLOCK = "flock:"
 LOCAL = "local:"
 
+# Part of the request store's key for its ids, read once on import: the file can change on disk
+# while a run goes on, and the key must name the code that run imported.
+SENTENCEPIECE_SOURCE = inspect.getsource(SentencePieceTokenizer)
+
 logger = logging.getLogger(__name__)
 
 
@@ -465,7 +469,7 @@ class ScoringModel:
         self.add_bos = add_bos
         self.flock_ref = flock_ref
         # The tokenizer `tokenize` last keyed the store for, and that key.
-        self._store_key: tuple[Tokenizer, str | None] | None = None
+        self._store_key: tuple[Tokenizer, list[str] | None] | None = None
 
     @classmethod
     def from_pretrained(
@@ -1065,26 +1069,28 @@ class ScoringModel:
         folder = store.root()
         if folder is None:
             return tokenize(texts)
-        # What the ids depend on besides the texts, worked out once per tokenizer: its whole
-        # definition, the code that runs it, and the one setting that code reads at call time.
+        # The tokenizer's whole definition and the code that runs it, worked out once per
+        # tokenizer, since hashing the definition takes a while.
         if self._store_key is None or self._store_key[0] is not self.tokenizer:
-            key = None
+            definition = None
             if self.tokenizer_hash is not None:
                 kind = type(self.tokenizer)
-                key = [
+                definition = [
                     f"{kind.__module__}.{kind.__qualname__}",
                     self.tokenizer_hash,
                     *(version(name) for name in ("transformers", "tokenizers", "sentencepiece")),
-                    getattr(self.tokenizer, "split_special_tokens", None),
                 ]
                 # Its code is ours, so no package version follows a change to it.
                 if isinstance(self.tokenizer, SentencePieceTokenizer):
-                    key.append(inspect.getsource(SentencePieceTokenizer))
-            self._store_key = (self.tokenizer, json.dumps(key) if key else None)
+                    definition.append(SENTENCEPIECE_SOURCE)
+            self._store_key = (self.tokenizer, definition)
+        definition = self._store_key[1]
         # A tokenizer written in Python has no definition to key its ids by, so none are kept.
-        if self._store_key[1] is None:
+        if definition is None:
             return tokenize(texts)
-        return store.token_ids(folder, self._store_key[1], texts, tokenize)
+        # Read at each call, as the tokenizer reads it.
+        key = [*definition, getattr(self.tokenizer, "split_special_tokens", None)]
+        return store.token_ids(folder, json.dumps(key), texts, tokenize)
 
     def _prefix_token(self) -> int:
         """The token an empty context, or one with no ids, becomes, and a rolling text's first window starts from: BOS if the tokenizer has one, else EOS, as lm-evaluation-harness's `prefix_token_id`. It isn't padding: the first scored token needs one real token to be predicted from."""

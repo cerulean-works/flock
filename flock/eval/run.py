@@ -14,7 +14,7 @@ from typing import get_args
 
 import torch
 
-from flock.eval import hub
+from flock.eval import hub, store
 from flock.eval.defaults import DEFAULT_BATCH_TOKENS, Dtype
 from flock.eval.metrics import (
     best_choice,
@@ -156,6 +156,7 @@ def evaluate(config: EvalConfig) -> Results:
         `TypeError`: if a generative task is run on a Flock model, which can't generate.
         `FileExistsError`: if `config.out` exists and isn't an empty directory.
         `FileNotFoundError`, `OSError`: if `FLOCK_EVAL_HUB` is set and a dataset a task reads isn't staged there, or can't be read there (see `hub.check_staged`).
+        `PermissionError`: if `FLOCK_EVAL_STORE` names a folder that isn't only yours (see [`~eval.store.root`]).
     """
     tasks, held = _plan(config.tasks, config.suites)
     _check_out(config.out)
@@ -176,6 +177,8 @@ def evaluate(config: EvalConfig) -> Results:
     # no GPU time and no tasks scored for nothing.
     if root := hub.root():
         hub.check_staged(root, pins(tasks))
+    # So is the request store's folder.
+    store.root()
 
     model = ScoringModel.from_pretrained(
         config.model,

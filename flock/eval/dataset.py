@@ -3,6 +3,7 @@
 import functools
 import re
 from dataclasses import dataclass
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -49,11 +50,13 @@ class Dataset:
         rows = []
         for part in (split or self.split).split("+"):
             read = functools.partial(self._read, root, part)
-            # Only a commit pins rows that can't change, so only those are kept in the store.
-            # Where they are read from is part of the pin: a staged copy is checked against the
-            # repo, but a copy kept apart never stands in for the other.
-            if folder is not None and re.fullmatch(r"[0-9a-f]{40}", self.revision):
-                pin = [self.repo, self.revision, self.subset, part, str(root) if root else None]
+            # Only rows that can't change are kept: those of a commit, read from Hugging Face
+            # by these versions of the code that decodes them. A staged copy can be replaced
+            # under the same path, and is read again every time.
+            pinned = re.fullmatch(r"[0-9a-f]{40}", self.revision)
+            if folder is not None and root is None and pinned:
+                readers = [version(name) for name in ("datasets", "pyarrow")]
+                pin = [self.repo, self.revision, self.subset, part, *readers]
                 part_rows = store.rows(folder, pin, read)
             else:
                 part_rows = read()

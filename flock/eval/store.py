@@ -21,23 +21,22 @@ VERSION = 1
 
 def root() -> Path | None:
     """
-    The store's folder: `$FLOCK_EVAL_STORE` made absolute, `~/.cache/flock/eval-store` if it is unset or empty, or `None` if it is `off`. The folder is made owner-only if it doesn't exist.
+    The store's folder, `$FLOCK_EVAL_STORE` made absolute, or `None` if it is unset or empty: the store is used only when asked for. The folder and its two kinds of entry folder are made owner-only if they don't exist.
 
     Raises:
-        `PermissionError`: if the folder belongs to another user or others can write to it: rows are stored as pickles, and a pickle someone else wrote could run their code.
+        `PermissionError`: if one of those folders belongs to another user or others can write to it: rows are stored as pickles, and a pickle someone else wrote could run their code.
     """
     value = os.environ.get(ROOT)
-    if value == "off":
+    if not value:
         return None
-    folder = Path(value).absolute() if value else Path.home() / ".cache" / "flock" / "eval-store"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-
-    status = folder.stat()
-    if status.st_uid != os.getuid() or status.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-        raise PermissionError(
-            f"{folder} must be yours and writable only by you; set {ROOT} to another folder, "
-            f"or to off"
-        )
+    folder = Path(value).absolute()
+    for path in (folder, folder / "rows", folder / "token_ids"):
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        status = path.stat()
+        if status.st_uid != os.getuid() or status.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            raise PermissionError(
+                f"{path} must be yours and writable only by you; set {ROOT} to another folder"
+            )
     return folder
 
 
@@ -51,7 +50,7 @@ def rows(
         folder (`Path`):
             The store, from [`root`].
         pin (`list`):
-            What names the rows exactly: the repo, a commit hash, the subset, the split and where they are read from. A pin whose rows can change, such as a branch name, must not be stored.
+            What names the rows exactly: the repo, a commit hash, the subset, the split and the versions of the code that reads them. A pin whose rows can change, such as a branch name or a copy that can be replaced, must not be stored.
         read (`Callable`):
             Reads the rows.
     """
@@ -60,6 +59,9 @@ def rows(
 
     if path.is_file():
         with path.open("rb") as file:
+            # A file left from before its folder was made owner-only may be someone else's.
+            if os.fstat(file.fileno()).st_uid != os.getuid():
+                raise PermissionError(f"{path} isn't yours; delete it")
             return pickle.load(file)
     loaded = read()
     _write(path, lambda file: pickle.dump(loaded, file, protocol=5))
@@ -102,7 +104,6 @@ def token_ids(
 
 def _write(path: Path, write: Callable[[Any], None]) -> None:
     """Writes an entry owner-only, first to a temporary file beside `path` and then renamed onto it, so a reader sees the whole entry or none: never one half written by a crash or by another run writing the same key."""
-    path.parent.mkdir(mode=0o700, exist_ok=True)
     # `mkstemp` makes the file mode 600.
     descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
