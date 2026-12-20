@@ -1,10 +1,12 @@
-"""Generated exact-answer tasks (`flock/eval/scripts/generate_tasks.py`): arithmetic, algebra, word problems and the output of short Python programs, in English and Traditional Chinese, scored on the answer's bits per byte and on whether greedy decoding writes it. Candidates being screened for a decide extension: no scored suite reads them."""
+"""Generated exact-answer tasks (`flock/eval/scripts/generate_tasks.py`): arithmetic, algebra, word problems and the output of short Python programs, in English and Traditional Chinese, scored on the answer's bits per byte and, as a separate task, on whether greedy decoding writes exactly the answer. Candidates being screened for a decide extension."""
 
 import functools
 from typing import Any
 
+from flock.eval.requests import Sampling
 from flock.eval.scripts.generate_tasks import FAMILIES, LANGUAGES
 from flock.eval.tasks.base import Choice, Dataset, Fewshot, GoldOnlyTask, MCDoc
+from flock.eval.tasks.generative import GenerativeTask, Grade
 from flock.eval.tasks.suite import Suite
 
 # OLMES's `Question: ... Answer:` frame (`oe_eval/tasks/oe_eval_tasks/gsm8k.py`), and the same
@@ -22,7 +24,13 @@ def generated_doc(row: dict[str, Any], language: str) -> MCDoc:
     )
 
 
-# One task per family and language, shown the 5 rows of its `train` split.
+def generated_grade(continuation: str, references: tuple[str, ...]) -> Grade:
+    """Right only if the continuation, up to the line end where decoding stops, is the answer itself."""
+    answer = continuation.strip()
+    return Grade(answer, float(answer == references[0].strip()))
+
+
+# One BPB task per family and language, shown the 5 rows of its `train` split.
 GENERATED_TASKS = tuple(
     GoldOnlyTask(
         name=f"generated_{family}_{language}",
@@ -35,10 +43,27 @@ GENERATED_TASKS = tuple(
         ),
         to_doc=functools.partial(generated_doc, language=language),
         fewshot=Fewshot(split="train", num_shots=5),
-        metrics=("bpb", "acc_greedy"),
+        metrics=("bpb",),
     )
     for family in FAMILIES
     for language in LANGUAGES
 )
 
+# The same docs and examples, decoded greedily up to the line end and graded by exact match: the
+# gold-only task's greedy check passes an answer greedy decoding only begins, such as ` 12` of
+# ` 123`, so exact match needs the model to stop. Every answer is one short line.
+GENERATED_EXACT_TASKS = tuple(
+    GenerativeTask(
+        name=f"generated_exact_{task.name.removeprefix('generated_')}",
+        dataset=task.dataset,
+        to_doc=task.to_doc,
+        fewshot=task.fewshot,
+        sampling=Sampling(max_new_tokens=32, stops=("\n",)),
+        samples=1,
+        grade=generated_grade,
+    )
+    for task in GENERATED_TASKS
+)
+
 GENERATED = Suite("generated", GENERATED_TASKS, metric="bpb")
+GENERATED_EXACT = Suite("generated:exact", GENERATED_EXACT_TASKS)

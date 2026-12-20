@@ -11,6 +11,7 @@ from flock.eval.run import EvalConfig, evaluate, score_prepared, score_suites
 from flock.eval.tasks import SUITES, TASKS, GenerativeTask, Suite
 from flock.eval.tasks.bbh import BBH_TASKS, bbh_doc, bbh_grade
 from flock.eval.tasks.deepmind_math import deepmind_math_doc, deepmind_math_grade, equal_by_sympy
+from flock.eval.tasks.generated import GENERATED_EXACT_TASKS, generated_doc, generated_grade
 from flock.eval.tasks.generative import time_limit
 from flock.eval.tasks.lbpp import lbpp_doc
 from flock.eval.tasks.mmlu_pro import MMLU_PRO_TASKS, mmlu_pro_doc
@@ -246,3 +247,18 @@ def test_a_run_scores_a_task_that_runs_code_only_when_asked() -> None:
         for task in TASKS.values()
         if isinstance(task, GenerativeTask) and task.name != "lbpp"
     )
+
+
+def test_a_generated_answer_is_right_only_when_decoding_writes_it_and_stops() -> None:
+    doc = generated_doc({"id": "0", "question": "What is 5 + 7?", "answer": "12"}, "en")
+    reference = doc.choices[0].continuation
+    assert (doc.choices[0].context, reference) == ("Question: What is 5 + 7?\nAnswer:", " 12")
+    assert generated_grade(" 12", (reference,)).score == 1
+    # Greedy that only begins with the answer is wrong: the gold-only check would pass it.
+    assert generated_grade(" 123", (reference,)).score == 0
+    assert generated_grade(" 1", (reference,)).score == 0
+    zh = generated_doc({"id": "0", "question": "5 加 7 等於多少？", "answer": "12"}, "zh_hant")
+    assert generated_grade("12", (zh.choices[0].continuation,)).score == 1
+    task = GENERATED_EXACT_TASKS[0]
+    assert task.name == "generated_exact_add_en"
+    assert (task.sampling.temperature, task.sampling.stops, task.samples) == (0.0, ("\n",), 1)
