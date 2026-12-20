@@ -10,7 +10,7 @@ import stat
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -47,9 +47,14 @@ def root() -> Path | None:
     return folder
 
 
-def rows(
-    folder: Path, pin: list[Any], read: Callable[[], tuple[list[dict[str, Any]], bool]]
-) -> list[dict[str, Any]]:
+class Rows(NamedTuple):
+    """A dataset split's rows as read, and whether they may be stored: not if they could be another commit's or could be replaced."""
+
+    rows: list[dict[str, Any]]
+    storable: bool
+
+
+def rows(folder: Path, pin: list[Any], read: Callable[[], Rows]) -> list[dict[str, Any]]:
     """
     The rows a pinned dataset split holds: stored ones if this pin was read before, otherwise `read()`'s, which are then stored if `read` says they may be.
 
@@ -59,17 +64,17 @@ def rows(
         pin (`list`):
             What names the rows exactly: the repo, a commit hash, the subset, the split and the versions of the code that reads them. A pin whose rows can change, such as a branch name, must not be stored.
         read (`Callable`):
-            Reads the rows, and says whether they may be stored: not if they could be another commit's or could be replaced.
+            Reads the rows.
     """
     key = hashlib.sha256(json.dumps([VERSION, "rows", pin]).encode()).hexdigest()
     path = folder / "rows" / f"{key}.pickle"
 
     if path.is_file():
         return _read(path, pickle.load)
-    loaded, keep = read()
-    if keep:
-        _write(path, lambda file: pickle.dump(loaded, file, protocol=5))
-    return loaded
+    loaded = read()
+    if loaded.storable:
+        _write(path, lambda file: pickle.dump(loaded.rows, file, protocol=5))
+    return loaded.rows
 
 
 def token_ids(

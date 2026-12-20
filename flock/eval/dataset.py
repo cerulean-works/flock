@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from flock.eval import store
+
 
 @dataclass(frozen=True, slots=True)
 class Dataset:
@@ -43,8 +45,8 @@ class Dataset:
             `ValueError`: if `row_index` is set and the rows already have an `"index"` column.
             `FileNotFoundError`, `OSError`, `ValueError`, `KeyError`: if `$FLOCK_EVAL_HUB` is set and the pin isn't staged there, can't be read there, isn't a commit or doesn't hold the split (see `hub.staged_rows`).
         """
-        # Imported here so reading a results file, which names its datasets, needs neither.
-        from flock.eval import hub, store
+        # Imported here so reading a results file, which names its datasets, doesn't need it.
+        from flock.eval import hub
 
         root, folder = hub.root(), store.root()
         rows = []
@@ -62,7 +64,7 @@ class Dataset:
                 pin = [self.repo, self.revision, self.subset, part, *readers]
                 part_rows = store.rows(folder, pin, read)
             else:
-                part_rows, _ = read()
+                part_rows = read().rows
             # Every row has the same columns, so the first one shows them all.
             if self.row_index and part_rows and "index" in part_rows[0]:
                 where = f"{self.repo} {self.subset or ''} {part}".replace("  ", " ")
@@ -73,9 +75,9 @@ class Dataset:
                 rows.append(row)
         return rows
 
-    def _read(self, root: Path | None, part: str) -> tuple[list[dict[str, Any]], bool]:
+    def _read(self, root: Path | None, part: str) -> store.Rows:
         """The rows of one split, from the staged copy under `root` if given, else from the Hugging Face Hub, and whether they may be stored: only if they are surely the pinned commit's and can't change. A job on a node with no network sets `root`, so a missing copy fails instead of falling back to the network."""
-        # Imported here, as in `load`.
+        # Imported here so reading a results file needs neither.
         import datasets
 
         from flock.eval import hub
@@ -83,7 +85,7 @@ class Dataset:
         # A staged copy can be replaced under the same path, so it is read again every time.
         if root:
             staged = hub.staged_rows(root, self.repo, self.revision, self.subset, part)
-            return list(staged), False
+            return store.Rows(list(staged), storable=False)
 
         rows = datasets.load_dataset(self.repo, self.subset, revision=self.revision, split=part)
         # Offline, or when the Hub can't be reached, `datasets` falls back to the newest cached
@@ -97,4 +99,4 @@ class Dataset:
             and path.parent.parent.parent.name == (self.subset or "default")
             for path in files
         )
-        return list(rows), exact
+        return store.Rows(list(rows), storable=exact)

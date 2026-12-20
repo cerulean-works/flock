@@ -278,7 +278,11 @@ def test_every_entry_and_folder_is_owner_only(
 ) -> None:
     assert store.root() == folder
     store.token_ids(folder, "tokenizer", ["a"], lambda texts: [[1]])
-    store.rows(folder, ["cerulean/toy", "0" * 40, None, "test"], lambda: ([{"q": "a"}], True))
+    store.rows(
+        folder,
+        ["cerulean/toy", "0" * 40, None, "test"],
+        lambda: store.Rows([{"q": "a"}], storable=True),
+    )
 
     for path in [folder, *folder.iterdir()]:
         assert stat.S_IMODE(path.stat().st_mode) == 0o700
@@ -291,7 +295,9 @@ def test_every_entry_and_folder_is_owner_only(
     someone = os.getuid() + 1
     monkeypatch.setattr(os, "getuid", lambda: someone)
     with pytest.raises(PermissionError, match="writable only by you"):
-        store.rows(folder, ["cerulean/toy", "0" * 40, None, "test"], lambda: ([], True))
+        store.rows(
+            folder, ["cerulean/toy", "0" * 40, None, "test"], lambda: store.Rows([], storable=True)
+        )
     with pytest.raises(PermissionError, match="writable only by you"):
         store.token_ids(folder, "tokenizer", ["a"], lambda texts: [[1]])
 
