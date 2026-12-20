@@ -274,9 +274,10 @@ def test_a_staged_copy_is_read_again_every_time(
 
 
 def test_every_entry_and_folder_is_owner_only(
-    scorer: ScoringModel, folder: Path, monkeypatch: pytest.MonkeyPatch
+    folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    scorer.tokenize(TEXTS)
+    assert store.root() == folder
+    store.token_ids(folder, "tokenizer", ["a"], lambda texts: [[1]])
     store.rows(folder, ["cerulean/toy", "0" * 40, None, "test"], lambda: ([{"q": "a"}], True))
 
     for path in [folder, *folder.iterdir()]:
@@ -292,7 +293,7 @@ def test_every_entry_and_folder_is_owner_only(
     with pytest.raises(PermissionError, match="isn't yours"):
         store.rows(folder, ["cerulean/toy", "0" * 40, None, "test"], lambda: ([], True))
     with pytest.raises(PermissionError, match="isn't yours"):
-        scorer.tokenize(TEXTS)
+        store.token_ids(folder, "tokenizer", ["a"], lambda texts: [[1]])
 
 
 def test_a_half_written_entry_is_never_read(
