@@ -81,6 +81,9 @@ def offline_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Dataset, "load", toy.load)
     # A developer's own staging root must not send `real_load` tests to staged copies.
     monkeypatch.delenv("FLOCK_EVAL_HUB", raising=False)
+    # Nor may a test read a developer's stored rows or token ids, or write its own there. A test
+    # of the store gives it a folder of its own.
+    monkeypatch.setenv("FLOCK_EVAL_STORE", "off")
     # Perplexity tasks keep the last split they loaded. Cleared so a test that patches
     # `Dataset.load` again never reads another test's rows.
     _docs_by_domain.cache_clear()

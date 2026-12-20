@@ -1,6 +1,9 @@
 """A task's dataset: a Hugging Face repo pinned to a commit."""
 
+import functools
+import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 
@@ -39,23 +42,23 @@ class Dataset:
             `ValueError`: if `row_index` is set and the rows already have an `"index"` column.
             `FileNotFoundError`, `OSError`, `ValueError`, `KeyError`: if `$FLOCK_EVAL_HUB` is set and the pin isn't staged there, can't be read there, isn't a commit or doesn't hold the split (see `hub.staged_rows`).
         """
-        # A job on a node with no network reads a staged copy; the variable makes that a
-        # requirement, so a missing copy fails instead of falling back to the network.
         # Imported here so reading a results file, which names its datasets, needs neither.
-        import datasets
+        from flock.eval import hub, store
 
-        from flock.eval import hub
-
-        root = hub.root()
+        root, folder = hub.root(), store.root()
         rows = []
         for part in (split or self.split).split("+"):
-            if root:
-                part_rows = hub.staged_rows(root, self.repo, self.revision, self.subset, part)
+            read = functools.partial(self._read, root, part)
+            # Only a commit pins rows that can't change, so only those are kept in the store.
+            # Where they are read from is part of the pin: a staged copy is checked against the
+            # repo, but a copy kept apart never stands in for the other.
+            if folder is not None and re.fullmatch(r"[0-9a-f]{40}", self.revision):
+                pin = [self.repo, self.revision, self.subset, part, str(root) if root else None]
+                part_rows = store.rows(folder, pin, read)
             else:
-                part_rows = datasets.load_dataset(
-                    self.repo, self.subset, revision=self.revision, split=part
-                )
-            if self.row_index and "index" in part_rows.column_names:
+                part_rows = read()
+            # Every row has the same columns, so the first one shows them all.
+            if self.row_index and part_rows and "index" in part_rows[0]:
                 where = f"{self.repo} {self.subset or ''} {part}".replace("  ", " ")
                 raise ValueError(f"{where}: the rows already have an index column")
             for row in part_rows:
@@ -63,3 +66,17 @@ class Dataset:
                     row["index"] = len(rows)
                 rows.append(row)
         return rows
+
+    def _read(self, root: Path | None, part: str) -> list[dict[str, Any]]:
+        """The rows of one split, from the staged copy under `root` if given, else from the Hugging Face Hub. A job on a node with no network sets `root`, so a missing copy fails instead of falling back to the network."""
+        # Imported here, as in `load`.
+        import datasets
+
+        from flock.eval import hub
+
+        if root:
+            return list(hub.staged_rows(root, self.repo, self.revision, self.subset, part))
+
+        return list(
+            datasets.load_dataset(self.repo, self.subset, revision=self.revision, split=part)
+        )
