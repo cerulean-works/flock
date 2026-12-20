@@ -28,17 +28,21 @@ def root() -> Path | None:
 
     Raises:
         `PermissionError`: if one of those folders belongs to another user or others can write to it: rows are stored as pickles, and a pickle someone else wrote could run their code.
+        `NotADirectoryError`: if one of them is a file or a broken link. The Trainer skips a validation that raises `FileExistsError`, which `mkdir` would.
     """
     value = os.environ.get(ROOT)
     if not value:
         return None
     folder = Path(value).absolute()
     for path in (folder, folder / "rows", folder / "token_ids"):
+        if os.path.lexists(path) and not path.is_dir():
+            raise NotADirectoryError(f"{path} isn't a folder; set {ROOT} to another folder")
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
         status = path.stat()
         if status.st_uid != os.getuid() or status.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
             raise PermissionError(
-                f"{path} must be yours and writable only by you; set {ROOT} to another folder"
+                f"{path} must be yours and writable only by you; delete it or set {ROOT} to "
+                "another folder"
             )
     return folder
 
@@ -111,11 +115,12 @@ def _read[T](path: Path, load: Callable[[Any], T]) -> T:
     Reads an entry with `load`.
 
     Raises:
-        `PermissionError`: if the entry is someone else's. A file left from before its folder was made owner-only may be: a pickle they wrote could run their code, and ids they wrote would be scored as the task's.
+        `PermissionError`: if the entry is someone else's or others can write to it. A file left from before its folder was made owner-only, or rewritten while it was shared, may be: a pickle they wrote could run their code, and ids they wrote would be scored as the task's.
     """
     with path.open("rb") as file:
-        if os.fstat(file.fileno()).st_uid != os.getuid():
-            raise PermissionError(f"{path} isn't yours; delete it")
+        status = os.fstat(file.fileno())
+        if status.st_uid != os.getuid() or status.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            raise PermissionError(f"{path} must be yours and writable only by you; delete it")
         return load(file)
 
 

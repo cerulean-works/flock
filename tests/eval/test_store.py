@@ -290,9 +290,16 @@ def test_every_entry_and_folder_is_owner_only(
     # be scored as the task's.
     someone = os.getuid() + 1
     monkeypatch.setattr(os, "getuid", lambda: someone)
-    with pytest.raises(PermissionError, match="isn't yours"):
+    with pytest.raises(PermissionError, match="writable only by you"):
         store.rows(folder, ["cerulean/toy", "0" * 40, None, "test"], lambda: ([], True))
-    with pytest.raises(PermissionError, match="isn't yours"):
+    with pytest.raises(PermissionError, match="writable only by you"):
+        store.token_ids(folder, "tokenizer", ["a"], lambda texts: [[1]])
+
+    # Nor one others could have rewritten in place while the store was shared.
+    monkeypatch.setattr(os, "getuid", lambda: someone - 1)
+    (entry,) = entries(folder, "token_ids")
+    entry.chmod(0o620)
+    with pytest.raises(PermissionError, match="writable only by you"):
         store.token_ids(folder, "tokenizer", ["a"], lambda texts: [[1]])
 
 
@@ -355,3 +362,12 @@ def test_the_store_is_used_only_when_asked_for_and_refuses_a_folder_others_could
     os.chmod(shared / "rows", 0o775)
     with pytest.raises(PermissionError, match="rows must be yours"):
         store.root()
+
+    # A file or a broken link isn't a folder, and must not raise `FileExistsError`, on which the
+    # Trainer skips its validation.
+    (tmp_path / "file").write_text("")
+    (tmp_path / "broken").symlink_to(tmp_path / "purged")
+    for path in ("file", "broken"):
+        monkeypatch.setenv("FLOCK_EVAL_STORE", str(tmp_path / path))
+        with pytest.raises(NotADirectoryError):
+            store.root()

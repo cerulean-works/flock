@@ -73,4 +73,5 @@ Only pickle gives back the exact objects `datasets` produced (nested lists, `Non
 - The tokenizer's definition is hashed once per tokenizer object. A tokenizer changed in place after its first call (`add_tokens`) keeps the old key; nothing in `flock.eval` changes one.
 - A damaged entry fails every run that reads it until the folder is deleted.
 - The Trainer first reads the store at its first validation, so a store folder it refuses, or can't create, stops training there, not at start.
+- On a model with a SentencePiece tokenizer, `evaluate` prepares every multiple-choice task once to check resegmentation before scoring, and that pass's times aren't kept. With the store on, the pass fills it, so the stage times of a first run read like a warm run's. Wall time is unaffected.
 - `datasets` reuses its own Arrow cache across reader upgrades, so rows stored after an upgrade may have been decoded by the older reader. A run without the store reads the same cached rows until that cache is cleared.
