@@ -8,6 +8,7 @@
 import functools
 import json
 import shlex
+import signal
 import sys
 import unicodedata
 from collections.abc import Callable, Iterable
@@ -203,6 +204,10 @@ def run(
     except ValueError as error:
         raise click.UsageError(str(error)) from None
 
+    # A Slurm cancel or time limit sends SIGTERM, which would skip the engine's cleanup and leave
+    # its request files, a task's token ids, on the node unless it becomes an exit.
+    if engine is not None:
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     click.echo(format_results(evaluate(config), verbose=verbose))
 
 
