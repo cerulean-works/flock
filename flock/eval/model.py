@@ -1,6 +1,7 @@
 """Batched loglikelihood scoring with a causal language model, kept on the model's device."""
 
 import hashlib
+import importlib
 import inspect
 import itertools
 import json
@@ -10,7 +11,6 @@ import re
 from collections.abc import Generator, Iterator, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
-from importlib.metadata import version
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar, Literal, NamedTuple
@@ -1081,7 +1081,12 @@ class ScoringModel:
                 definition = [
                     f"{kind.__module__}.{kind.__qualname__}",
                     self.tokenizer_hash,
-                    *(version(name) for name in ("transformers", "tokenizers", "sentencepiece")),
+                    # The versions imported, which are what tokenizes: the installed ones can
+                    # change under a running process.
+                    *(
+                        importlib.import_module(name).__version__
+                        for name in ("transformers", "tokenizers", "sentencepiece")
+                    ),
                 ]
                 # Its code is ours, so no package version follows a change to it.
                 if kind is SentencePieceTokenizer:

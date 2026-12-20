@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, Never
 
 import datasets
 import numpy as np
+import pandas
 import pytest
 
-from flock.eval import dataset as dataset_module
 from flock.eval import hub, store
 from flock.eval.model import ScoringModel
 from flock.eval.run import score_task
@@ -152,9 +152,11 @@ def test_a_tokenizer_with_no_definition_to_key_by_is_never_stored(
     assert entries(folder, "token_ids") == []
 
 
-def cached(rows: list[dict[str, Any]], cache: Path, commit: str) -> datasets.Dataset:
-    """`rows` as `datasets.load_dataset` returns them: read from its cache, in a folder named for the commit they are from."""
-    path = cache / str(len(list(cache.glob("*")))) / commit
+def cached(
+    rows: list[dict[str, Any]], cache: Path, commit: str, configuration: str = "default"
+) -> datasets.Dataset:
+    """`rows` as `datasets.load_dataset` returns them: read from its cache, in folders named for the configuration and the commit they are from."""
+    path = cache / str(len(list(cache.glob("*")))) / configuration / "0.0.0" / commit
     datasets.Dataset.from_list(rows).save_to_disk(path)
     return datasets.Dataset.load_from_disk(path)
 
@@ -198,7 +200,7 @@ def test_rows_are_read_once_per_pinned_split_and_every_load_gets_its_own(
     assert len(entries(folder, "rows")) == 2
 
     # Another version of the code that decodes the rows reads them again.
-    monkeypatch.setattr(dataset_module, "version", lambda name: f"{name} next")
+    monkeypatch.setattr(pandas, "__version__", "next")
     real_load(dataclasses.replace(dataset, split="test"))
     assert reads[4:] == [("0" * 40, "test")]
     assert len(entries(folder, "rows")) == 3
@@ -223,6 +225,15 @@ def test_rows_of_another_commit_are_never_stored_as_the_pinned_ones(
     assert len(reads) == 2
     assert entries(folder, "rows") == []
 
+    # With no subset, another configuration cached at the pinned commit could be answered too.
+    monkeypatch.setattr(
+        datasets,
+        "load_dataset",
+        lambda *args, **kwargs: cached([{"q": "b"}], tmp_path / "cache", "0" * 40, "other"),
+    )
+    assert real_load(dataset) == [{"q": "b"}]
+    assert entries(folder, "rows") == []
+
     # Rows held only in memory don't say where they came from either.
     monkeypatch.setattr(
         datasets, "load_dataset", lambda *args, **kwargs: datasets.Dataset.from_list([{"q": "a"}])
@@ -244,12 +255,22 @@ def test_a_staged_copy_is_read_again_every_time(
         reads.append(args)
         return [{"q": "staged"}]
 
+    # Even when the store already holds the pin's rows from Hugging Face: a staged run reads
+    # the staged copy, and fails if it is missing.
+    monkeypatch.setattr(
+        datasets,
+        "load_dataset",
+        lambda *args, **kwargs: cached([{"q": "hub"}], tmp_path / "cache", "0" * 40),
+    )
+    dataset = Dataset("cerulean/toy", "0" * 40, None, "test")
+    assert real_load(dataset) == [{"q": "hub"}]
+    assert len(entries(folder, "rows")) == 1
+
     monkeypatch.setenv("FLOCK_EVAL_HUB", str(tmp_path / "staged"))
     monkeypatch.setattr(hub, "staged_rows", staged_rows)
-    dataset = Dataset("cerulean/toy", "0" * 40, None, "test")
     assert real_load(dataset) == real_load(dataset) == [{"q": "staged"}]
     assert len(reads) == 2
-    assert entries(folder, "rows") == []
+    assert len(entries(folder, "rows")) == 1
 
 
 def test_every_entry_and_folder_is_owner_only(

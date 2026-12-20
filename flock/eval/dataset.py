@@ -1,9 +1,9 @@
 """A task's dataset: a Hugging Face repo pinned to a commit."""
 
 import functools
+import importlib
 import re
 from dataclasses import dataclass
-from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -50,10 +50,15 @@ class Dataset:
         rows = []
         for part in (split or self.split).split("+"):
             read = functools.partial(self._read, root, part)
-            # Only rows that can't change are kept: those of a commit, decoded by these
-            # versions of the code that reads them (pandas parses CSV files).
-            if folder is not None and re.fullmatch(r"[0-9a-f]{40}", self.revision):
-                readers = [version(name) for name in ("datasets", "pyarrow", "pandas")]
+            # Only rows that can't change are kept: those of a commit, decoded by the versions
+            # of the code that reads them imported here (pandas parses CSV files). A staged copy
+            # can be replaced under the same path, so it is read again every time.
+            pinned = re.fullmatch(r"[0-9a-f]{40}", self.revision)
+            if folder is not None and root is None and pinned:
+                readers = [
+                    importlib.import_module(name).__version__
+                    for name in ("datasets", "pyarrow", "pandas")
+                ]
                 pin = [self.repo, self.revision, self.subset, part, *readers]
                 part_rows = store.rows(folder, pin, read)
             else:
@@ -82,8 +87,14 @@ class Dataset:
 
         rows = datasets.load_dataset(self.repo, self.subset, revision=self.revision, split=part)
         # Offline, or when the Hub can't be reached, `datasets` falls back to the newest cached
-        # copy of the repo, whatever its commit, with only a warning. Each commit is cached in a
-        # folder named for it, which shows where the rows came from.
+        # copy of the repo, whatever its commit, and with no subset whatever its configuration,
+        # with only a warning. It caches under `<configuration>/<version>/<commit>/`, which
+        # shows where the rows came from. With no subset, only the configuration `default` is
+        # sure to be the one asked for.
         files = [Path(file["filename"]) for file in rows.cache_files]
-        exact = bool(files) and all(path.parent.name == self.revision for path in files)
+        exact = bool(files) and all(
+            path.parent.name == self.revision
+            and path.parent.parent.parent.name == (self.subset or "default")
+            for path in files
+        )
         return list(rows), exact
