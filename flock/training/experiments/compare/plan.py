@@ -202,8 +202,8 @@ def plan(config: CompareConfig) -> Plan:
         if first.start is not None:
             raise ValueError(f"{start.config} continues another comparison itself")
         # The model's config and the optimizer's settings must be the save's, or no run loads it.
-        loaded = ("context", "betas", "weight_decay", "muon_weight_decay", "muon_momentum")
-        loaded += ("tokenizer",)
+        loaded = ("context", "tokenizer", "betas", "weight_decay")
+        loaded += ("muon_weight_decay", "muon_momentum")
         if differ := [f for f in loaded if getattr(first.bench, f) != getattr(bench, f)]:
             raise ValueError(f"the bench's {differ} differ from {start.config}'s")
         first_plan = Plan.load(first)
