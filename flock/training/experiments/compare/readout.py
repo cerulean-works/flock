@@ -187,33 +187,35 @@ def readout(config: CompareConfig) -> list[dict]:
                         "verdict": verdict(difference, own_floor),
                     }
                 against[m] = entry
-        rows.append(
-            {
-                "comparison": config.name,
-                "arm": arm_name,
-                "size": size_name,
-                "seeds": list(size.seeds),
-                "config_sha256": config.digest,
-                "pipeline": "streamed",
-                "recipe": {
-                    s: {"rows": c.rows, "passes": c.passes, "picked_sha256": c.picked_sha256}
-                    for s, c in arm.cells.items()
-                },
-                "shares": arm.shares,
-                "drawn_targets": arm.targets,
-                "read": arm.read,
-                "size_targets": size.targets,
-                "train_flock": train_commits,
-                "score_flock": [instrument["flock_commit"]],
-                "instrument": instrument,
-                "scores": scores,
-                "base": base,
-                "against_base": against,
-                "floors_source": size.floors,
-                "h200h_planned": len(size.seeds) * size.h200_hours_per_run,
-                "provenance": {run: provenance[run] for run in per_seed},
-            }
-        )
+        row = {
+            "comparison": config.name,
+            "arm": arm_name,
+            "size": size_name,
+            "seeds": list(size.seeds),
+            "config_sha256": config.digest,
+            "pipeline": "streamed",
+            "recipe": {
+                s: {"rows": c.rows, "passes": c.passes, "picked_sha256": c.picked_sha256}
+                for s, c in arm.cells.items()
+            },
+            "shares": arm.shares,
+            "drawn_targets": arm.targets,
+            "read": arm.read,
+            "size_targets": size.targets,
+            "train_flock": train_commits,
+            "score_flock": [instrument["flock_commit"]],
+            "instrument": instrument,
+            "scores": scores,
+            "base": base,
+            "against_base": against,
+            "floors_source": size.floors,
+            "h200h_planned": len(size.seeds) * size.h200_hours_per_run,
+            "provenance": {run: provenance[run] for run in per_seed},
+        }
+        # A continued arm's data is its start's and its own: the row names the saves it began at.
+        if config.start is not None:
+            row["start"] = [s.model_dump() for s in plan.saves if s.size == size_name]
+        rows.append(row)
     table.parent.mkdir(parents=True, exist_ok=True)
     with open(table, "a+") as handle:
         # Another readout may have appended since the table was read: recheck under the lock.

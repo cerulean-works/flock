@@ -14,14 +14,19 @@ import pyarrow.parquet as pq
 import pytest
 import torch
 from pydantic import ValidationError
-from transformers import LlamaForCausalLM
+from transformers import LlamaForCausalLM, TokenizersBackend
 
 from flock.eval.model import folder_digest
 from flock.hub.models.files import write_model
+from flock.training.core.lr_scheduler import LRSchedulerConfig, LRScheduleSegment
 from flock.training.core.models import LLAMA32_1B_CONFIG, Llama32
-from flock.training.experiments.compare import CompareConfig, plan, train
+from flock.training.core.models.olmo2 import Olmo2, Olmo2Config
+from flock.training.core.optimizers import AdamWConfig
+from flock.training.core.trainer import TrainerConfig
+from flock.training.experiments.compare import CompareConfig, Plan, plan, train
 from flock.training.experiments.compare.build import build
 from flock.training.experiments.compare.jobs import submit, watch
+from flock.training.experiments.compare.plan import save_digest
 from flock.training.experiments.compare.readout import (
     INSTRUMENT,
     fit,
@@ -30,6 +35,7 @@ from flock.training.experiments.compare.readout import (
     score_of,
 )
 from flock.training.experiments.mix import MixManifest
+from tests.training.test_mix_experiment import letters_mix
 
 
 def write_source(root: Path, name: str, tokens: list[int], drop: tuple[int, ...] = ()) -> dict:
@@ -700,6 +706,7 @@ def test_readout_judges_each_arm_against_the_base_once(tmp_path: Path) -> None:
     assert "with_larger_sd" not in more["tw_text"]
     assert more["fineweb_en"]["verdict"] == "no floor measured"
     assert rows["base"]["against_base"] is None
+    assert "start" not in rows["base"]  # trained from initialization
     assert rows["rep"]["scores"]["tw_text:ly"]["mean"] == 1.0  # each source's suite is kept
     assert rows["rep"]["provenance"][config.run_name("rep", "tiny", 0)]["trained_tokens"] == 1600
     # An accuracy suite ranks the other way: it is refused, not read as bits per byte.
@@ -888,3 +895,162 @@ def test_export_gives_hugging_face_llama_the_trained_logits(
         theirs = exported(input_ids=ids).logits
     assert torch.allclose(ours, theirs, atol=1e-5)
     assert train.export(checkpoint, tmp_path / "run", "x@y") == export  # kept, not rewritten
+
+
+def first_stage(tmp_path: Path) -> Path:
+    """A planned comparison of eight updates whose seeds kept saves at update 2, in its peak, and 7, in its decay; returns its config file."""
+    toy = make_config(tmp_path)
+    sizes = {"tiny": toy.sizes["tiny"].model_dump() | {"updates": 8, "tokens_per_update": 200}}
+    sizes["tiny"] |= {"keep": [2, 7]}
+    workdir = tmp_path / "first"
+    workdir.mkdir()
+    first = make_config(
+        tmp_path,
+        name="first",
+        workdir=str(workdir),
+        sizes=sizes,
+        bench=toy.bench.model_dump() | {"save_steps": 1},
+    )
+    plan(first)
+    for seed in (0, 1, 2):
+        for update in (2, 7):
+            save = workdir / "runs" / f"first.base-tiny-s{seed}" / "early" / f"checkpoint-{update}"
+            (save / "training_state").mkdir(parents=True)
+            (save / "model.safetensors").write_bytes(f"weights {seed} {update}".encode())
+            (save / "training_state" / "optimizer_state_dict.safetensors").write_bytes(b"state")
+    path = tmp_path / "first.json"
+    path.write_text(first.model_dump_json())
+    return path
+
+
+def second_stage(tmp_path: Path, first: Path, name: str, **changes: object) -> CompareConfig:
+    """A comparison continuing `first`'s `base` arm from its saves at update 2, in `<name>/`."""
+    start = {"config": str(first), "arm": "base", "saves": {"tiny": {"size": "tiny", "update": 2}}}
+    (tmp_path / name).mkdir()
+    return make_config(tmp_path, **({"workdir": str(tmp_path / name), "start": start} | changes))
+
+
+def test_a_second_stage_draws_fresh_rows_and_pins_the_save_each_seed_starts_from(
+    tmp_path: Path,
+) -> None:
+    first = first_stage(tmp_path)
+    second = second_stage(tmp_path, first, "second")
+    planned = plan(second)
+
+    earlier = CompareConfig.load(first)
+    drawn = Plan.load(earlier).arm("base", "tiny")
+    for arm in planned.arms:
+        for source, cell in arm.cells.items():
+            before = np.load(Path(earlier.workdir) / drawn.cells[source].picked)
+            assert not set(np.load(Path(second.workdir) / cell.picked)) & set(before)
+    # Fresh rows only: the earlier base arm's draws leave the sources' supply.
+    assert planned.supply["en"] == plan(make_config(tmp_path / "alone")).supply["en"] - (
+        drawn.cells["en"].targets
+    )
+
+    saves = {(save.size, save.seed): save for save in planned.saves}
+    assert set(saves) == {("tiny", 0), ("tiny", 1), ("tiny", 2)}
+    for seed in (0, 1, 2):
+        save = Path(saves["tiny", seed].path)
+        assert save == Path(earlier.workdir) / "runs" / f"first.base-tiny-s{seed}" / "early" / (
+            "checkpoint-2"
+        )
+        assert saves["tiny", seed].sha256 == save_digest(save)
+    assert save_digest(Path(saves["tiny", 0].path)) != save_digest(Path(saves["tiny", 1].path))
+
+    # A start must name a kept save taken at the peak learning rate, of the same shape and seeds.
+    start, size = second.model_dump()["start"], second.model_dump()["sizes"]["tiny"]
+    refused = [
+        ("outside its peak", start | {"saves": {"tiny": {"size": "tiny", "update": 7}}}, size),
+        ("no save of update 3", start | {"saves": {"tiny": {"size": "tiny", "update": 3}}}, size),
+        ("planned no arm", start | {"arm": "missing"}, size),
+        (r"trained no seed \[3\]", start, size | {"seeds": [0, 1, 3]}),
+        ("not of tiny's shape", start, size | {"model": size["model"] | {"num_hidden_layers": 3}}),
+    ]
+    for number, (match, start_fields, size_fields) in enumerate(refused):
+        config = second_stage(
+            tmp_path, first, f"refused-{number}", start=start_fields, sizes={"tiny": size_fields}
+        )
+        with pytest.raises(ValueError, match=match):
+            plan(config)
+    shutil.rmtree(Path(saves["tiny", 1].path))
+    with pytest.raises(ValueError, match="is not kept yet"):
+        plan(second_stage(tmp_path, first, "unkept"))
+
+    # Each row names the saves its arm began at, so it is never read as a run from scratch.
+    same = {"tw_text": [1.3, 1.3, 1.3], "fineweb_en": [0.8, 0.8, 0.8]}
+    fake_scores(second, {"base": same, "more": same, "rep": same})
+    for row in readout(second):
+        assert row["start"] == [save.model_dump() for save in planned.saves]
+
+
+def test_config_of_a_second_stage_names_each_size_once_and_only_decays(tmp_path: Path) -> None:
+    first = first_stage(tmp_path)
+    second = second_stage(tmp_path, first, "second")
+    # The bench's warm-up and decay do not shape a continued run, so they need no whole update.
+    assert second_stage(tmp_path, first, "short", bench={"warmup": 0.01}).start is not None
+    with pytest.raises(ValidationError, match="schedule phase empty"):
+        make_config(tmp_path, bench={"warmup": 0.01})
+    with pytest.raises(ValidationError, match="name each size once"):
+        start = second.model_dump()["start"] | {"saves": {"other": {"size": "tiny", "update": 2}}}
+        second_stage(tmp_path, first, "unnamed", start=start)
+    assert second.digest != make_config(tmp_path, sizes=second.model_dump()["sizes"]).digest
+
+
+def test_a_continued_run_loads_the_saved_weights_and_moments_and_keeps_its_own_schedule(
+    config: Olmo2Config,
+    tokenizer: TokenizersBackend,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    mix = letters_mix(tmp_path)
+
+    def trainer(name: str, end_ratio: float, betas: tuple[float, float]) -> train.CompareTrainer:
+        return train.CompareTrainer(
+            keep=(),
+            config=TrainerConfig(
+                run_name=name,
+                input_column="text",
+                batch_size=2,
+                pack_sequences=False,
+                optimizer_config=AdamWConfig(lr=0.01, betas=betas),
+                lr_scheduler_config=LRSchedulerConfig(
+                    schedule=[LRScheduleSegment(start=0, end=1, start_ratio=1, end_ratio=end_ratio)]
+                ),
+                dataloader_num_workers=0,
+                wandb_project="offline-test",
+                wandb_mode="disabled",
+                output_dir=str(tmp_path / name / "checkpoints"),
+                save_steps=10,
+            ),
+            model=Olmo2(config),
+            tokenizer=tokenizer,
+            mix=mix,
+        )
+
+    first = trainer("first", end_ratio=0.5, betas=(0.9, 0.95))
+    first.train()
+    save = tmp_path / "first" / "checkpoints" / "checkpoint-10"
+    trained = {name: value.clone() for name, value in first.model.state_dict().items()}
+    moments = first.optimizer.state_dict()["state"]
+
+    second = trainer("second", end_ratio=0.0, betas=(0.9, 0.95))
+    assert not torch.equal(second.model.state_dict()["lm_head.weight"], trained["lm_head.weight"])
+    second.start_from(save, save_digest(save))
+    for name, value in second.model.state_dict().items():
+        assert torch.equal(value, trained[name])
+    loaded = second.optimizer.state_dict()["state"]
+    assert loaded.keys() == moments.keys()
+    for index, state in moments.items():
+        assert all(torch.equal(value, loaded[index][key]) for key, value in state.items())
+    # Its own rate and counters: the first run ended at half the peak, this one starts at it.
+    assert first.optimizer.param_groups[0]["lr"] == pytest.approx(0.005, rel=0.2)
+    assert second.optimizer.param_groups[0]["lr"] == 0.01
+    second.train()
+    assert int(second.state.step.item()) == 10
+
+    with pytest.raises(ValueError, match="optimizer settings differ"):
+        trainer("third", end_ratio=0.0, betas=(0.8, 0.95)).start_from(save, save_digest(save))
+    with pytest.raises(ValueError, match="changed since it was planned"):
+        trainer("fourth", end_ratio=0.0, betas=(0.9, 0.95)).start_from(save, "0" * 64)

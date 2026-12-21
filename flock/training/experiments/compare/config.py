@@ -209,6 +209,34 @@ class SampleConfig(_Frozen):
     prefix: Name = "s"
 
 
+class StartSave(_Frozen):
+    """The earlier size and kept update one size of a second stage starts from.
+
+    Args:
+        size (`str`): The earlier comparison's size whose runs are continued, seed by seed.
+        update (`int`): One of that size's `keep` updates, before its decay, where the learning rate is at its peak.
+    """
+
+    size: Name
+    update: int = Field(gt=0)
+
+
+class StartConfig(_Frozen):
+    """The earlier comparison a second stage continues, such as an anneal after a base.
+
+    Each run starts from the kept save of `arm`'s run of the same seed, with its weights and optimizer state, decays the learning rate linearly from the size's peak to zero over its own updates, and draws no row the earlier comparison drew.
+
+    Args:
+        config (`str`): The earlier comparison's config file; its plan, in its workdir, pins what it drew.
+        arm (`str`): The earlier arm whose runs are continued.
+        saves (`dict[str, StartSave]`): For each size of this comparison, the earlier size and kept update its runs start from.
+    """
+
+    config: str
+    arm: Name
+    saves: dict[Name, StartSave] = Field(min_length=1)
+
+
 class CompareConfig(_Frozen):
     """A data comparison: sources, arms, sizes and the bench they share, with where it runs and what it may spend.
 
@@ -228,6 +256,7 @@ class CompareConfig(_Frozen):
         score (`str`): Command that scores the listed runs' exports, formatted with `workdir` and `runs`.
         results (`str`): The results table (JSON lines) the read-out appends to.
         wandb_project (`str`, *optional*, defaults to `"proxy-recipe"`): Tracker project of the runs.
+        start (`StartConfig`, *optional*): The earlier comparison every run continues from a kept save; `None` trains from initialization with the bench's warm-up, hold and decay.
     """
 
     name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -251,6 +280,7 @@ class CompareConfig(_Frozen):
     score: str
     results: str
     wandb_project: str = "proxy-recipe"
+    start: StartConfig | None = None
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -279,6 +309,8 @@ class CompareConfig(_Frozen):
         ]
         if len(set(runs)) != len(runs):
             raise ValueError("two runs would share a name; rename an arm or a size")
+        if self.start is not None and set(self.start.saves) != set(self.sizes):
+            raise ValueError("start's saves must name each size once")
         for size_name, size in self.sizes.items():
             # The Trainer saves only every `save_steps` updates, and the final save is the export.
             if any(
@@ -291,7 +323,10 @@ class CompareConfig(_Frozen):
             # One spelling per meaning, so one choice has one digest.
             if list(size.keep) != sorted(set(size.keep)):
                 raise ValueError(f"{size_name} keeps {size.keep}: list each update once, in order")
-            # The schedule rounds fractions down to whole updates; each phase needs one.
+            # A continued run only decays. Otherwise the schedule rounds fractions down to whole
+            # updates, and each phase needs one.
+            if self.start is not None:
+                continue
             ends = [0, int(self.bench.warmup * size.updates)]
             ends += [int((1 - self.bench.decay) * size.updates), size.updates]
             if any(later <= earlier for earlier, later in pairwise(ends)):
@@ -314,8 +349,9 @@ class CompareConfig(_Frozen):
         operational = {"budget_h200h", "submit", "score", "results"}
         decided = self.model_dump(mode="json", exclude=operational)
         # Fields left unset hash as before they existed, so earlier plans still hold.
-        if decided["leave_one_out"] is None:
-            del decided["leave_one_out"]
+        for field in ("leave_one_out", "start"):
+            if decided[field] is None:
+                del decided[field]
         for source in decided["sources"].values():
             if source["labels"] is None:
                 del source["labels"]
