@@ -383,6 +383,8 @@ class Store:
         self.instance: Instance | None = None
         self._contracts: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
+        # Kept samples are written one at a time, in the order they were taken (D246).
+        self._keeping = asyncio.Lock()
         # Wakes this replica's background work early: a run finished, or runs were deleted.
         self._work_wanted = asyncio.Event()
         self._worker: asyncio.Task | None = None
@@ -2554,7 +2556,8 @@ class Store:
         self, rows: Sequence[tuple[int, str, str, str, int, int, bytes]]
     ) -> None:
         try:
-            await self.keep_samples(rows)
+            async with self._keeping:
+                await self.keep_samples(rows)
         except Exception:
             log.exception("keeping %d sampled series failed", len(rows))
 

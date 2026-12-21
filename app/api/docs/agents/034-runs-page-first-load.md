@@ -112,7 +112,7 @@ The slow load is the cold one: PostgreSQL reading a page's series from disk, bec
 The local disk is much faster than the VM's, so the seconds understate the gain there; the MB read is what a cold load waits for.
 
 - `series_samples` keeps what D245 keeps in memory: one row per finished run, stream, kind (`c` curve, `m` mapping, `p` the run's series), series and point cap, with the run's line count when sampled. A row whose line count isn't the run's is skipped and rewritten. Rows go with their run (`ON DELETE CASCADE`).
-- A build looks in memory, then in `series_samples`, then reads the series. What it samples for finished runs it puts in both; the rows are written after the response.
+- A build looks in memory, then in `series_samples`, then reads the series. What it samples for finished runs it puts in both; the rows are written after the response, one write at a time per replica and in the order they were sampled, so an older page's rows don't land after a newer page's.
 - Which series a finished run has (D244) is kept too, as kind `p`. Counting them from `series_chunks` read a table page per series, as a run's chunks are spread across the table by live writes and compaction: 104 MB for the page above.
 - The cap a budget gives (`points`, `system_points`) rounds down to a ladder of steps about 19% apart, from 32, unless it reaches `max_points`. Without it a page gaining one run would change the cap, and with it every key. Curves get up to 19% fewer points than before: lab7's page, 243 → 215.
 
