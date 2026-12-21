@@ -977,9 +977,10 @@ def test_a_second_stage_draws_fresh_rows_and_pins_the_save_each_seed_starts_from
     bench = second.bench.model_dump() | {"betas": (0.9, 0.95)}
     with pytest.raises(ValueError, match=r"bench's \['betas'\] differ"):
         plan(second_stage(tmp_path, first, "betas", bench=bench))
-    # The start's draws are ordinals of the version it read, so another version is refused.
+    # The start's draws are ordinals of the version it read, so another version is refused,
+    # however its path is spelled.
     sources = second.model_dump()["sources"] | {"en": second.sources["en"].model_dump()}
-    sources["en"]["version"] = 1
+    sources["en"] |= {"version": 1, "uri": sources["en"]["uri"].replace("/data/", "/data/./") + "/"}
     with pytest.raises(ValueError, match=r"en is version 1, the start drew \[2\]"):
         plan(second_stage(tmp_path, first, "version", sources=sources))
     # A start that continues another comparison itself is refused.

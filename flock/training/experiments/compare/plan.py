@@ -189,7 +189,11 @@ def plan(config: CompareConfig) -> Plan:
         return Plan.load(config)
     bench, arms = config.bench, config.all_arms
 
-    # A second stage reads fresh rows: the earlier arm's draws, by source URI and version.
+    # A second stage reads fresh rows: the earlier arm's draws, by source URI and version. A
+    # local path is compared resolved, so `data/en` and `./data/en/` are one dataset.
+    def where(uri: str) -> str:
+        return uri.rstrip("/") if "://" in uri else str(Path(uri).resolve())
+
     drawn_before: dict[tuple[str, int], list[Path]] = {}
     saves = []
     if (start := config.start) is not None:
@@ -206,7 +210,7 @@ def plan(config: CompareConfig) -> Plan:
         for earlier in first_plan.arms:
             if earlier.arm == start.arm:
                 for name, cell in earlier.cells.items():
-                    key = (first.sources[name].uri, first_plan.versions[name])
+                    key = (where(first.sources[name].uri), first_plan.versions[name])
                     drawn_before.setdefault(key, []).append(Path(first.workdir) / cell.picked)
         if not drawn_before:
             raise ValueError(f"{start.config} planned no arm {start.arm}")
@@ -264,9 +268,10 @@ def plan(config: CompareConfig) -> Plan:
         )
         # The earlier draws are ordinals of one version: another version of the same dataset
         # may hold other rows at them.
-        if other := [v for uri, v in drawn_before if uri == source.uri and v != dataset.version]:
+        at = where(source.uri)
+        if other := [v for uri, v in drawn_before if uri == at and v != dataset.version]:
             raise ValueError(f"{source_name} is version {dataset.version}, the start drew {other}")
-        for picked in drawn_before.get((source.uri, dataset.version), []):
+        for picked in drawn_before.get((at, dataset.version), []):
             excluded |= _flags(str(picked), count)
 
         # An arm with a keep rule on this source draws only the rows that rule keeps. Each rule is
