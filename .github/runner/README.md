@@ -47,6 +47,8 @@ Change `-n` in the workflow and `RUNNER_CPUS` and `RUNNER_MEMORY` together. Befo
 
 The VM needs Docker with the Compose plugin, 16 CPUs and 64 GB of memory for two runners, and outbound HTTPS. GitHub never connects to it, so it needs no open port.
 
+Keep Docker's data (`data-root` in `/etc/docker/daemon.json`, `/var/lib/docker` by default) on a disk of its own, not the system disk. Each job's PostgreSQL writes there, and on a test VM whose system disk also held it, two runners at once each spent about 22 seconds with every process waiting on the disk, against about 1 second with Docker's data on a second disk. A run took 207 to 220 seconds instead of 193.
+
 Put the settings in `.github/runner/.env` in a checkout on the VM, readable only by the user who deploys:
 
 ```dotenv
