@@ -118,7 +118,7 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
             LRScheduleSegment(start=1 - bench.decay, end=1.0, start_ratio=1, end_ratio=0),
         ]
     else:
-        # A continued run is the decay alone, from the peak its start held.
+        # A continued run is the decay alone, from the size's peak rate.
         schedule = [LRScheduleSegment(start=0.0, end=1.0, start_ratio=1, end_ratio=0)]
     run = config.run_name(arm, size, seed)
     output = workdir / "runs" / run

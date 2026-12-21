@@ -194,6 +194,14 @@ def plan(config: CompareConfig) -> Plan:
     saves = []
     if (start := config.start) is not None:
         first = CompareConfig.load(start.config)
+        # A start's own start would need its decay-only window and its earlier draws too.
+        if first.start is not None:
+            raise ValueError(f"{start.config} continues another comparison itself")
+        # The model's config and the optimizer's settings must be the save's, or no run loads it.
+        loaded = ("context", "betas", "weight_decay", "muon_weight_decay", "muon_momentum")
+        loaded += ("tokenizer",)
+        if differ := [f for f in loaded if getattr(first.bench, f) != getattr(bench, f)]:
+            raise ValueError(f"the bench's {differ} differ from {start.config}'s")
         first_plan = Plan.load(first)
         for earlier in first_plan.arms:
             if earlier.arm == start.arm:
@@ -254,6 +262,10 @@ def plan(config: CompareConfig) -> Plan:
         excluded = (
             np.zeros(count, bool) if source.exclude is None else _flags(source.exclude, count)
         )
+        # The earlier draws are ordinals of one version: another version of the same dataset
+        # may hold other rows at them.
+        if other := [v for uri, v in drawn_before if uri == source.uri and v != dataset.version]:
+            raise ValueError(f"{source_name} is version {dataset.version}, the start drew {other}")
         for picked in drawn_before.get((source.uri, dataset.version), []):
             excluded |= _flags(str(picked), count)
 

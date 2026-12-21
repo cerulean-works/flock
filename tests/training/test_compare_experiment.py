@@ -973,6 +973,21 @@ def test_a_second_stage_draws_fresh_rows_and_pins_the_save_each_seed_starts_from
         )
         with pytest.raises(ValueError, match=match):
             plan(config)
+    # The save loads only into the model and optimizer it was saved from.
+    bench = second.bench.model_dump() | {"betas": (0.9, 0.95)}
+    with pytest.raises(ValueError, match=r"bench's \['betas'\] differ"):
+        plan(second_stage(tmp_path, first, "betas", bench=bench))
+    # The start's draws are ordinals of the version it read, so another version is refused.
+    sources = second.model_dump()["sources"] | {"en": second.sources["en"].model_dump()}
+    sources["en"]["version"] = 1
+    with pytest.raises(ValueError, match=r"en is version 1, the start drew \[2\]"):
+        plan(second_stage(tmp_path, first, "version", sources=sources))
+    # A start that continues another comparison itself is refused.
+    (tmp_path / "second.json").write_text(second.model_dump_json())
+    start = second.model_dump()["start"] | {"config": str(tmp_path / "second.json")}
+    with pytest.raises(ValueError, match="continues another comparison itself"):
+        plan(second_stage(tmp_path, first, "third", start=start))
+
     shutil.rmtree(Path(saves["tiny", 1].path))
     with pytest.raises(ValueError, match="is not kept yet"):
         plan(second_stage(tmp_path, first, "unkept"))
@@ -982,6 +997,9 @@ def test_a_second_stage_draws_fresh_rows_and_pins_the_save_each_seed_starts_from
     fake_scores(second, {"base": same, "more": same, "rep": same})
     for row in readout(second):
         assert row["start"] == [save.model_dump() for save in planned.saves]
+    # A mixing law over shares cannot read them: they are the last stage's alone.
+    with pytest.raises(ValueError, match="0 points"):
+        fit(Path(second.results), "tiny", 1600, "tw_text", minimum=1)
 
 
 def test_config_of_a_second_stage_names_each_size_once_and_only_decays(tmp_path: Path) -> None:
