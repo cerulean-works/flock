@@ -369,7 +369,7 @@ def test_leave_one_out_arms_drop_one_writer_refill_pro_rata_and_nest_with_the_ba
     assert other.digest != config.digest
     plain = make_config(tmp_path / "plain")
     dump = plain.model_dump(mode="json", exclude={"budget_h200h", "submit", "score", "results"})
-    del dump["leave_one_out"]
+    del dump["leave_one_out"], dump["start"]
     for source in dump["sources"].values():
         del source["labels"]
     for arm in dump["arms"].values():
@@ -1019,6 +1019,7 @@ def test_a_continued_run_loads_the_saved_weights_and_moments_and_keeps_its_own_s
                     schedule=[LRScheduleSegment(start=0, end=1, start_ratio=1, end_ratio=end_ratio)]
                 ),
                 dataloader_num_workers=0,
+                dataloader_prefetch_factor=None,
                 wandb_project="offline-test",
                 wandb_mode="disabled",
                 output_dir=str(tmp_path / name / "checkpoints"),
