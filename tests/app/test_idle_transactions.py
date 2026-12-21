@@ -11,14 +11,13 @@ import asyncpg
 import pytest
 
 from app.api.src.core.errors import NotFound
-from app.api.src.core.store import ImportedRun
+from app.api.src.core.store import ImportedRun, Store
 from app.api.src.db.timeouts import lift_idle_timeout
 from tests.app.conftest import HELD_TRANSACTIONS
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from app.api.src.core.store import Store
     from tests.app.conftest import Flocks, FlockServer
 
 IDLE = 1.0  # the databases' idle_in_transaction_session_timeout, in seconds
@@ -182,7 +181,14 @@ def test_the_file_sweep_leaves_an_import_s_files_alone(make_flock: Flocks) -> No
     assert server.call(store.db.fetch("SELECT * FROM run_pk_reservations")) == []
 
 
-def test_the_file_sweep_removes_files_of_an_import_that_died(make_flock: Flocks) -> None:
+def test_the_file_sweep_removes_files_of_an_import_that_died(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def wait(store: Store) -> None:
+        await asyncio.Event().wait()
+
+    # No background rounds: the server's first one sweeps too, and may get there first.
+    monkeypatch.setattr(Store, "_work_loop", wait)
     server = make_flock()
     store = server.store
     pk = server.call(
