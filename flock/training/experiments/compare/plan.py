@@ -81,6 +81,24 @@ class ArmPlan(BaseModel):
         return {s: c.targets * c.passes / self.targets for s, c in self.cells.items()}
 
 
+class Save(BaseModel):
+    """The kept save the runs of one size and seed start from, in a second stage.
+
+    Args:
+        size (`str`): Size of this comparison.
+        seed (`int`): Seed of the runs, the earlier run's own.
+        path (`str`): The earlier run's kept save.
+        sha256 (`str`): Its digest by [`save_digest`], checked again before a run loads it.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    size: str
+    seed: int
+    path: str
+    sha256: str
+
+
 class Plan(BaseModel):
     """Every arm at every size, bound to the config it was drawn from.
 
@@ -90,6 +108,7 @@ class Plan(BaseModel):
         versions (`dict[str, int]`): The numeric Lance version each drawn source resolved to; the build clones it.
         floors (`dict[str, dict[str, float]]`): Per size, each metric's pooled SD as its floors file held it when planned.
         arms (`list[ArmPlan]`): One entry per arm and size.
+        saves (`list[Save]`, *optional*): The kept saves a second stage starts from, one per size and seed; empty for a comparison that trains from initialization.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -99,6 +118,7 @@ class Plan(BaseModel):
     versions: dict[str, int]
     floors: dict[str, dict[str, float]]
     arms: list[ArmPlan]
+    saves: list[Save] = []
 
     @classmethod
     def load(cls, config: CompareConfig) -> Self:
@@ -114,6 +134,16 @@ class Plan(BaseModel):
     def arm(self, arm: str, size: str) -> ArmPlan:
         (found,) = [a for a in self.arms if (a.arm, a.size) == (arm, size)]
         return found
+
+
+def save_digest(save: Path) -> str:
+    """SHA-256 of a save's files, weights and training state, each by its path in the save."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in save.rglob("*") if p.is_file()):
+        with open(path, "rb") as handle:
+            file = hashlib.file_digest(handle, "sha256").hexdigest()
+        digest.update(f"{path.relative_to(save)}\t{file}\n".encode())
+    return digest.hexdigest()
 
 
 def _flags(path: str, rows: int) -> np.ndarray:
@@ -159,6 +189,58 @@ def plan(config: CompareConfig) -> Plan:
         return Plan.load(config)
     bench, arms = config.bench, config.all_arms
 
+    # A second stage reads fresh rows: the earlier arm's draws, by source URI and version. A
+    # local path is compared resolved, so `data/en` and `./data/en/` are one dataset.
+    def where(uri: str) -> str:
+        return uri.rstrip("/") if "://" in uri else str(Path(uri).resolve())
+
+    drawn_before: dict[tuple[str, int], list[Path]] = {}
+    saves = []
+    if (start := config.start) is not None:
+        first = CompareConfig.load(start.config)
+        # A start's own start would need its decay-only window and its earlier draws too.
+        if first.start is not None:
+            raise ValueError(f"{start.config} continues another comparison itself")
+        # The model's config and the optimizer's settings must be the save's, or no run loads it.
+        loaded = ("context", "tokenizer", "betas", "weight_decay")
+        loaded += ("muon_weight_decay", "muon_momentum")
+        if differ := [f for f in loaded if getattr(first.bench, f) != getattr(bench, f)]:
+            raise ValueError(f"the bench's {differ} differ from {start.config}'s")
+        first_plan = Plan.load(first)
+        for earlier in first_plan.arms:
+            if earlier.arm == start.arm:
+                for name, cell in earlier.cells.items():
+                    key = (where(first.sources[name].uri), first_plan.versions[name])
+                    drawn_before.setdefault(key, []).append(Path(first.workdir) / cell.picked)
+        if not drawn_before:
+            raise ValueError(f"{start.config} planned no arm {start.arm}")
+        for size_name, size in config.sizes.items():
+            save = start.saves[size_name]
+            if save.size not in first.sizes:
+                raise ValueError(f"{start.config} has no size {save.size}")
+            earlier_size = first.sizes[save.size]
+            if earlier_size.model != size.model:
+                raise ValueError(f"{size_name} is not of {save.size}'s shape")
+            if save.update not in earlier_size.keep:
+                raise ValueError(f"{save.size} keeps no save of update {save.update}")
+            # The learning rate holds at its peak from the warm-up's end to the decay's start.
+            peak = (
+                int(first.bench.warmup * earlier_size.updates),
+                int((1 - first.bench.decay) * earlier_size.updates),
+            )
+            if not peak[0] <= save.update <= peak[1]:
+                raise ValueError(f"update {save.update} of {save.size} is outside its peak {peak}")
+            if missing := sorted(set(size.seeds) - set(earlier_size.seeds)):
+                raise ValueError(f"{save.size} trained no seed {missing}")
+            for seed in size.seeds:
+                run = first.run_name(start.arm, save.size, seed)
+                path = Path(first.workdir) / "runs" / run / "early" / f"checkpoint-{save.update}"
+                if not path.is_dir():
+                    raise ValueError(f"{path} is not kept yet")
+                saves.append(
+                    Save(size=size_name, seed=seed, path=str(path), sha256=save_digest(path))
+                )
+
     # Unique targets each (arm, size) needs from each source.
     needs: dict[str, dict[tuple[str, str], int]] = {source: {} for source in config.sources}
     for size_name, size in config.sizes.items():
@@ -184,6 +266,13 @@ def plan(config: CompareConfig) -> Plan:
         excluded = (
             np.zeros(count, bool) if source.exclude is None else _flags(source.exclude, count)
         )
+        # The earlier draws are ordinals of one version: another version of the same dataset
+        # may hold other rows at them.
+        at = where(source.uri)
+        if other := [v for uri, v in drawn_before if uri == at and v != dataset.version]:
+            raise ValueError(f"{source_name} is version {dataset.version}, the start drew {other}")
+        for picked in drawn_before.get((at, dataset.version), []):
+            excluded |= _flags(str(picked), count)
 
         # An arm with a keep rule on this source draws only the rows that rule keeps. Each rule is
         # resolved once into the ordinals it drops (a mix label mask); arms without one drop none.
@@ -333,6 +422,7 @@ def plan(config: CompareConfig) -> Plan:
         versions=versions,
         floors=floors,
         arms=planned,
+        saves=saves,
     )
     staged = workdir / "plan.json.incomplete"
     staged.write_text(json.dumps(result.model_dump(mode="json"), indent=1) + "\n")
