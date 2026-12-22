@@ -59,7 +59,6 @@
 		variant="quiet"
 		size="icon-bar"
 		aria-label="Download"
-		{@attach hint('Download')}
 		onclick={download}
 		icon="download"
 	/>

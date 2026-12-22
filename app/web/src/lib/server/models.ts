@@ -11,7 +11,6 @@ import type {
 	ModelVersionDetail,
 	RunDetail
 } from '../types.ts';
-import { authConfig } from './auth.ts';
 import { relayAnswer } from './datasets.ts';
 import { readEvalResults } from './evals.ts';
 import { flock, flockAnswer, projectPath } from './flock.ts';
@@ -37,9 +36,7 @@ export async function loadModels(
 	url: URL,
 	viewer: Promise<Access>
 ): Promise<ModelsPath> {
-	const [{ s3 }, access] = await Promise.all([authConfig(), viewer]);
-	if (!s3) error(404, { message: 'This Flock server has no S3 storage', noS3: true });
-	if (access === 'public' && scope.project !== null) error(404, 'Not found');
+	if ((await viewer) === 'public' && scope.project !== null) error(404, 'Not found');
 	const query = scopeQuery(scope);
 	const at = (await flock(
 		`${modelsPath(scope.org)}?${new URLSearchParams({ folder: path, ...query })}`

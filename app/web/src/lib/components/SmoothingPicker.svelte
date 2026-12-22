@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { Label, Select } from '@cerulean-works/ui';
-	import Slider from '#lib/components/Slider.svelte';
+	import { Label, Select, Slider } from '@cerulean-works/ui';
 	import {
 		NO_SMOOTHING,
 		SMOOTHING_METHODS,
@@ -30,7 +29,7 @@
 	const shown = $derived(value ?? inherit ?? NO_SMOOTHING);
 	const method = $derived(SMOOTHING_METHODS[shown.type]);
 	const inheritLabel = $derived(
-		inherit ? `Workspace (${SMOOTHING_METHODS[inherit.type].label})` : ''
+		inherit ? `Default (${SMOOTHING_METHODS[inherit.type].label})` : ''
 	);
 
 	const format = (s: Smoothing) =>

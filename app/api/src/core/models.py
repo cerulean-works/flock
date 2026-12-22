@@ -27,6 +27,8 @@ import orjson
 
 from app.api.src.core.datasets import GLOBAL, TAG, Scope
 from app.api.src.core.errors import BadGateway, Conflict, Forbidden, Invalid, NotFound
+from app.api.src.core.key_provider import ProviderError
+from app.api.src.db.timeouts import lift_idle_timeout
 from app.api.src.s3_proxy.upstream import DELETE_BATCH, ListedObject, Upstream, UpstreamError
 
 if TYPE_CHECKING:
@@ -240,7 +242,7 @@ UPLOAD_COLUMNS = (
 
 
 class Models:
-    """The model registry's reads and writes. Every route needs S3 on (``S3.require``)."""
+    """The model registry's reads and writes."""
 
     PART_SIZE: ClassVar[int] = 64 * MIB  # what clients upload in (D101)
     MAX_PARTS: ClassVar[int] = 10_000  # S3's limit
@@ -265,8 +267,6 @@ class Models:
     # ------------------------------------------------------------------ lifecycle
 
     async def load(self) -> None:
-        if self.store.s3.upstream is None:
-            return
         self._spawn(self._startup())
         self._spawn(self._sweep_loop())
 
@@ -297,7 +297,7 @@ class Models:
             log.exception("writing missing model manifests failed")
 
     def _upstream(self) -> Upstream:
-        return self.store.s3.require()
+        return self.store.s3.upstream
 
     @staticmethod
     async def _call[T](call: Awaitable[T]) -> T:
@@ -312,7 +312,6 @@ class Models:
     async def bucket(self, org: Org, ensure: bool = False) -> Bucket:
         """The org's flock-models; with ``ensure``, created if it has none (D97)."""
         s3 = self.store.s3
-        s3.require()
         found = await s3.managed_bucket(org, "models")
         if found is None and ensure:
             try:
@@ -981,9 +980,14 @@ class Models:
         step: int | None,
         dedupe_key: str | None,
         scope: Scope = GLOBAL,
+        *,
+        direct: bool = False,
     ) -> tuple[bool, dict[str, Any]]:
         """Open an upload of a new version, creating the model if it's new (D100). Returns
-        ``(True, upload)``, or ``(False, version)`` when a live version has ``dedupe_key``."""
+        ``(True, upload)``, or ``(False, version)`` when a live version has ``dedupe_key``.
+
+        Its user's keys can write to it once this returns (D308). ``direct``: Flock writes it
+        itself, straight to the S3 server, so nothing waits for the S3 service."""
         check_name(name)
         declared = self._check_files(files)
         for tag in tags:
@@ -993,6 +997,8 @@ class Models:
         encoded = orjson.dumps(metadata)
         if len(encoded) > self.METADATA_BYTES:
             raise Invalid(f"metadata is at most {self.METADATA_BYTES // 1024} KiB of JSON.")
+        if not direct:
+            await self.store.s3.sync.check()
         await self.bucket(org, ensure=True)
         run_pk = await self._run_pk(org, run)
         async with self.store.db.pool.acquire() as conn, conn.transaction():
@@ -1055,7 +1061,17 @@ class Models:
                 step,
                 dedupe_key,
             )
-        return True, self._upload_info(org, model.name, Upload(*record))
+        upload = Upload(*record)
+        if not direct:
+            try:
+                await self.store.s3.sync.confirm(org.pk, "The upload was opened")
+            except BadGateway:
+                # The client doesn't learn its id: it opens another when it tries again.
+                await self.store.db.execute(
+                    "UPDATE model_uploads SET state = 'aborted' WHERE pk = $1", upload.pk
+                )
+                raise BadGateway("the S3 service can't be reached: try again in a moment") from None
+        return True, self._upload_info(org, model.name, upload)
 
     def _upload_info(self, org: Org, name: str, upload: Upload) -> dict[str, Any]:
         return {
@@ -1142,9 +1158,34 @@ class Models:
         user: User,
         hashes: dict[str, str],
         scope: Scope = GLOBAL,
+        *,
+        direct: bool = False,
     ) -> dict[str, Any]:
         """Make an open upload a version (D100): check its objects, their safetensors headers
-        and their ``x-amz-meta-sha256``, then number it. Committing again answers the same."""
+        and their ``x-amz-meta-sha256``, then number it. Committing again answers the same.
+
+        Its folder is closed to every key once this returns (D305). When the S3 service goes away
+        half way, this raises ``BadGateway`` though the version is there: committing again
+        answers it once the folder is closed. ``direct``: see ``open_upload``."""
+        sync = self.store.s3.sync
+        if not direct:
+            await sync.check()
+        info = await self._commit(org, name, ulid, user, hashes, scope)
+        if direct:
+            await sync.prompt(org.pk)
+        else:
+            await sync.confirm(org.pk, "The upload was committed")
+        return info
+
+    async def _commit(
+        self,
+        org: Org,
+        name: str,
+        ulid: str,
+        user: User,
+        hashes: dict[str, str],
+        scope: Scope,
+    ) -> dict[str, Any]:
         bucket = (await self.bucket(org)).upstream_name
         for path, sha in hashes.items():
             if not SHA256.fullmatch(sha):
@@ -1153,6 +1194,7 @@ class Models:
         gone = False  # the model was deleted while the upload was open
         answer: tuple[int, dict[str, Any]] | None = None
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             # Held until the version is in: commits of one upload wait for each other, and the
             # sweep doesn't expire it meanwhile.
             upload = await self._upload(conn, org, name, ulid, lock=True, scope=scope)
@@ -1503,6 +1545,7 @@ class Models:
             await conn.execute(
                 "UPDATE model_uploads SET state = 'aborted' WHERE pk = $1", upload.pk
             )
+        await self.store.s3.sync.prompt(org.pk)  # so nothing more lands in the folder
         try:
             await self._clean(bucket, self._folder(upload.prefix, ulid))
         except Exception:
@@ -1722,6 +1765,7 @@ class Models:
         bucket = await self._bucket_of(org.pk)
 
         async def clean() -> None:
+            await self.store.s3.sync.prompt(org.pk)
             for (ulid,) in ulids:
                 if bucket is not None:
                     with contextlib.suppress(Exception):
@@ -1775,6 +1819,7 @@ class Models:
         Returns whether this call did it (False if done, or another is doing it)."""
         trash = await self._ensure_trash()
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             record = await conn.fetchrow(
                 "SELECT m.org_pk, m.prefix, u.ulid FROM model_versions v "
                 "JOIN models m ON m.pk = v.model_pk JOIN model_uploads u ON u.pk = v.upload_pk "
@@ -1908,6 +1953,7 @@ class Models:
         bucket = (await self.bucket(org)).upstream_name
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             model_pk = await conn.fetchval(
                 "SELECT m.pk FROM model_versions v JOIN models m ON m.pk = v.model_pk "
                 "WHERE v.pk = $1 AND m.org_pk = $2 AND v.deleted_at IS NOT NULL",
@@ -1963,6 +2009,7 @@ class Models:
         bucket = (await self.bucket(org)).upstream_name
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             records = await self._lock_nowait(
                 conn,
                 f"SELECT {MODEL_COLUMNS} FROM models m "
@@ -2010,6 +2057,7 @@ class Models:
         """Remove a deleted version from the trash for good."""
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             records = await self._lock_nowait(
                 conn,
                 "SELECT v.trashed_at IS NOT NULL FROM model_versions v "
@@ -2030,6 +2078,7 @@ class Models:
         """Remove a deleted model, and every deleted version of it, for good."""
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             records = await self._lock_nowait(
                 conn,
                 "SELECT m.pk FROM models m "
@@ -2067,23 +2116,24 @@ class Models:
             "AND model_pk IN (SELECT pk FROM models WHERE project_pk = $1)",
             project_pk,
         )
-        if self.store.s3.upstream is not None:
-            bucket = await self._bucket_of(org_pk)
-            trash = await self._ensure_trash()
-            uploads = await self.store.db.fetch(
-                "SELECT m.prefix, u.ulid FROM model_uploads u JOIN models m ON m.pk = u.model_pk "
-                "WHERE m.project_pk = $1 ORDER BY u.pk",
-                project_pk,
-            )
-            for prefix, ulid in uploads:
-                if bucket is not None:
-                    await self._clean(bucket, self._folder(prefix, ulid))
-            for (pk,) in await self.store.db.fetch(
-                "SELECT v.pk FROM model_versions v JOIN models m ON m.pk = v.model_pk "
-                "WHERE m.project_pk = $1 AND v.deleted_at IS NOT NULL",
-                project_pk,
-            ):
-                await self._remove(trash, self._trash_prefix(org_pk, pk))
+        # Nothing may land in the project's folders any more once they're emptied.
+        await self.store.s3.sync.confirm(org_pk, "The project was deleted")
+        bucket = await self._bucket_of(org_pk)
+        trash = await self._ensure_trash()
+        uploads = await self.store.db.fetch(
+            "SELECT m.prefix, u.ulid FROM model_uploads u JOIN models m ON m.pk = u.model_pk "
+            "WHERE m.project_pk = $1 ORDER BY u.pk",
+            project_pk,
+        )
+        for prefix, ulid in uploads:
+            if bucket is not None:
+                await self._clean(bucket, self._folder(prefix, ulid))
+        for (pk,) in await self.store.db.fetch(
+            "SELECT v.pk FROM model_versions v JOIN models m ON m.pk = v.model_pk "
+            "WHERE m.project_pk = $1 AND v.deleted_at IS NOT NULL",
+            project_pk,
+        ):
+            await self._remove(trash, self._trash_prefix(org_pk, pk))
         await self.store.db.execute("DELETE FROM models WHERE project_pk = $1", project_pk)
 
     async def project_storage(self, project_pk: int) -> list[tuple[str, int]]:
@@ -2118,7 +2168,13 @@ class Models:
         return done
 
     async def _expire(self) -> int:
-        """Uploads with no activity for 7 days become ``expired``, and what landed goes."""
+        """Uploads with no activity for 7 days become ``expired``, and what landed goes. None
+        do while it can't be read when they were last written to (D305)."""
+        try:
+            await self._note_activity()
+        except ProviderError as e:
+            log.warning("idle uploads don't expire, as their activity can't be read: %s", e)
+            return 0
         expired = 0
         while True:
             async with self.store.db.pool.acquire() as conn, conn.transaction():
@@ -2133,8 +2189,9 @@ class Models:
                     return expired
                 pk, ulid, prefix, org_pk = record
                 await conn.execute("UPDATE model_uploads SET state = 'expired' WHERE pk = $1", pk)
-            # After the state commits, so the proxy stops taking writes first. A failure here
-            # leaves the folder to the stray pass.
+            # So that the proxy stops taking writes first. A failure here leaves the folder to
+            # the stray pass.
+            await self.store.s3.sync.prompt(org_pk)
             bucket = await self._bucket_of(org_pk)
             if bucket is not None:
                 try:
@@ -2142,6 +2199,24 @@ class Models:
                 except Exception:
                     log.exception("could not clean up the expired upload %s", ulid)
             expired += 1
+
+    async def _note_activity(self) -> None:
+        """Bring ``last_activity_at`` of the open uploads up to what the S3 service saw."""
+        records = await self.store.db.fetch(
+            "SELECT m.org_pk, array_agg(u.ulid) FROM model_uploads u "
+            "JOIN models m ON m.pk = u.model_pk WHERE u.state = 'open' GROUP BY m.org_pk"
+        )
+        for org_pk, ulids in records:
+            used = await self.store.s3.sync.upload_usage(org_pk, ulids)
+            if used:
+                await self.store.db.execute(
+                    "UPDATE model_uploads u SET last_activity_at = to_timestamp(used.at) "
+                    "FROM unnest($1::text[], $2::float8[]) AS used (ulid, at) "
+                    "WHERE u.ulid = used.ulid AND u.state = 'open' "
+                    "AND u.last_activity_at < to_timestamp(used.at)",
+                    list(used),
+                    list(used.values()),
+                )
 
     async def _sweep_strays(self) -> int:
         """Remove upload folders (and multipart uploads) of aborted and expired uploads, and
@@ -2257,6 +2332,7 @@ class Models:
         purged = 0
         while True:
             async with self.store.db.pool.acquire() as conn, conn.transaction():
+                await lift_idle_timeout(conn)
                 record = await conn.fetchrow(
                     "SELECT v.pk, m.org_pk FROM model_versions v "
                     "JOIN models m ON m.pk = v.model_pk WHERE v.trashed_at IS NOT NULL "
@@ -2274,6 +2350,7 @@ class Models:
         skipped: list[int] = []
         while True:
             async with self.store.db.pool.acquire() as conn, conn.transaction():
+                await lift_idle_timeout(conn)
                 record = await conn.fetchrow(
                     "SELECT pk, org_pk FROM models WHERE deleted_at IS NOT NULL "
                     "AND deleted_at < now() - make_interval(days => $1) AND pk <> ALL($2) "

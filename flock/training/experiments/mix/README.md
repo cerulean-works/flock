@@ -34,7 +34,7 @@ if __name__ == "__main__":
     main()
 ```
 
-`StreamTrainer` takes the same arguments as `Trainer`, with `mix=` in place of `dataset=`.
+`StreamTrainer` takes the same arguments as `Trainer`, with `mix=` in place of `dataset=`, and `balance_ranks=True` to even out the ranks' work (below).
 
 ## The clean recipe of December 2026
 
@@ -126,9 +126,18 @@ Each loader worker reads a whole block of `block_rows` rows from the hub before 
 - **Tail.** Every stream yields as many whole batches as the shortest one, so ranks take the same number of steps. The rows left over (under one batch and a few rows per stream) are not read; the count is logged.
 - **Resume.** As for `Trainer`, plus the same sources in the same order (tags resolve to the same versions), `dataloader_num_workers`, `block_rows` and `fragment_lanes`; a checkpoint that differs is refused. A checkpoint from before `fragment_lanes` existed split the streams otherwise and is refused: finish such a run on the code it started with. A resume rereads the block each stream stopped in and continues with the rows an uninterrupted run reads.
 
+## Balanced ranks
+
+Equal rows give ranks unequal tokens, and a synchronous update waits for its busiest rank. With `balance_ranks=True` (off by default, packed batches only) the ranks trade whole tokenized documents just before each update: they gather every document's length, split the documents longest first by model FLOPs, and send each to the rank that trains on it.
+
+- **What stays.** An update holds exactly the documents it held before, so its targets, its mean loss and gradient (up to rounding) and the checkpoint's cursor are unchanged, and a run may switch the option at a resume. The split is made one update ahead, on a thread, and nothing is stored.
+- **How the loss is weighted.** As before: the Trainer scales each rank's mean loss by its share of the update's valid targets, so the gradient is the mean over all targets whichever rank holds them.
+- **What changes in the logs.** `train/loss_window_max` is the largest mean loss of one rank's batch, and the batches are now composed otherwise.
+- **Several nodes.** The exchange is between hosts over Gloo (TCP), which picks its network interface by the hostname. Where that is not the one the nodes reach each other on, set `GLOO_SOCKET_IFNAME`. Only one node has been tried.
+
 ## What it relies on in the core
 
-`StreamTrainer` subclasses `Trainer`. It passes the core a stand-in dataset whose length is the rows the streams yield (the core plans its schedule from `len(dataset)` and uses the dataset only for that and its loader), overrides `_get_training_dataloader`, and adds four keys to the checkpoint's `config` through `state_dict` and `validate_state_dict`.
+`StreamTrainer` subclasses `Trainer`. It passes the core a stand-in dataset whose length is the rows the streams yield (the core plans its schedule from `len(dataset)` and uses the dataset only for that and its loader), overrides `_get_training_dataloader` and wraps `_inner_training_loop` (for balanced ranks), and adds four keys to the checkpoint's `config` through `state_dict` and `validate_state_dict`.
 
 
 ## Known limits

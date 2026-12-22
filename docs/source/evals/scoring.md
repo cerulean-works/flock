@@ -56,6 +56,25 @@ So compare runs only when they used the same:
 
 `results.json` records all of them: `limit` with each task, and the rest in its provenance. See [Results files](results#provenance).
 
+## The request store
+
+Before a run scores anything, it reads each task's rows and tokenizes every request. Neither depends on the model, only on the suite and the tokenizer. Set `FLOCK_EVAL_STORE` to a folder, and a run keeps both there: the next run of the same suite with the same tokenizer reads them from the folder instead. Scores don't change: a stored entry holds the same rows and the same token ids the run would have made, so the batches are the same too.
+
+```bash
+export FLOCK_EVAL_STORE=~/.cache/flock/eval-store
+flock eval run \
+  --model allenai/OLMo-2-0425-1B@a1847dff35000b4271fa70afc5db10fd29fedbdf \
+  --suite decide --out decide-1
+```
+
+Unset or empty, there is no store, and every run reads and tokenizes everything. The folder holds two kinds of entry:
+- `rows/`: a dataset split's rows, keyed by the repo, the commit, the subset, the split and the versions of `datasets`, `pyarrow` and `pandas` the run imported. Only rows read from Hugging Face at a commit hash, and found in the cache folder of that commit and subset (`default` when the task names none), are stored. Rows read at a branch name can change, rows `datasets` falls back to when the Hub can't be reached may be another commit's or another subset's, and a copy staged under `FLOCK_EVAL_HUB` can be pulled again under the same path, so all three are read again every time.
+- `token_ids/`: the ids of one task's texts, keyed by the texts themselves and by everything the tokenizer's output depends on: its whole definition, its class, `split_special_tokens`, and the versions of `transformers`, `tokenizers` and `sentencepiece`. Change any of them and the entry misses, so it is never read stale. A tokenizer with no fast version has no definition to hash, and a tokenizer class defined outside `transformers` and flock could change its ids with no change to the key, so neither is stored.
+
+Each entry is written to a temporary file and renamed into place, so a run that crashes or two runs that write the same entry never leave half an entry to read. Entries are readable only by you, since they hold the tasks' text, private sets' included. The folder and its two entry folders must be yours and writable only by you: rows are stored as pickles, and a pickle someone else wrote could run their code. Otherwise `flock eval run` stops with a `PermissionError` before the model loads. An entry that isn't yours, or that others can write to, is refused the same way when it is read: delete a store that was ever shared rather than only making it private again. A store path that is, or lies under, a file or a broken link stops the run with a `NotADirectoryError`. An entry that can't be written (a full disk) only logs a warning, and the run goes on without storing it. A folder that can't be created stops the run.
+
+Nothing is ever removed from the store. To clear it, delete the folder. Each task's results show how long it took to load, build its requests, tokenize and score, in `stages` (see [Results files](results)).
+
 ## Metrics on the device
 
 Scores stay on the GPU while a task runs. The metrics are tensor operations over every doc's choices at once, and nothing is copied to the host until the task's means are computed. [Metrics](metrics) defines each one.

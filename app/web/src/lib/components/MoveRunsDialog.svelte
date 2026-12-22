@@ -89,9 +89,6 @@
 			<Dialog.Title>
 				Move {ids.length === 1 ? nameOf(ids[0]) : runs(ids.length)}
 			</Dialog.Title>
-			<Dialog.Description>
-				To another project in {ws.meta.entity}.
-			</Dialog.Description>
 		</Dialog.Header>
 		<form method="POST" action="?/move" class="grid gap-4" use:enhance={mutation.enhance}>
 			{#each ids as id (id)}

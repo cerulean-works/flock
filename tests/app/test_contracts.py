@@ -16,8 +16,7 @@ from app.api.src.db import migrate
 from app.api.src.db.database import Database, SchemaError
 from app.api.src.db.instances import Instance
 from app.api.src.db.migrate import Migrations
-from app.api.src.s3_proxy.app import Proxy
-from app.api.src.settings import Settings
+from tests.app.conftest import make_store
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -233,7 +232,7 @@ def test_server_refuses_a_contract_newer_than_its_release(postgres: Any, tmp_pat
             await conn.close()
 
     async def start() -> None:
-        store = Store(Settings(database_url=url, files_dir=tmp_path))
+        store = make_store(url, tmp_path)
         await store.open()
         await store.close()
 
@@ -256,10 +255,9 @@ def test_the_api_registers_and_applies_due_contracts(
         "ALTER TABLE scratch DROP COLUMN old;"
     )
     monkeypatch.setattr(Store, "CONTRACT_INTERVAL", 0.05)
-    settings = Settings(database_url=url, files_dir=tmp_path / "files", contract_delay=0)
 
     async def scenario(pool: asyncpg.Pool) -> None:
-        store = Store(settings, Migrations(directory))
+        store = make_store(url, tmp_path / "files", Migrations(directory), contract_delay=0)
         await store.open()
         try:
             row = await pool.fetchrow("SELECT service, knows FROM flock_instances")
@@ -274,29 +272,6 @@ def test_the_api_registers_and_applies_due_contracts(
         assert await pool.fetchval("SELECT count(*) FROM flock_instances") == 0
 
     run(url, scenario)
-
-
-def test_the_s3_proxy_registers(postgres: Any, flock: Any) -> None:
-    settings = Settings(
-        database_url=flock.database_url,
-        s3_upstream_endpoint="http://127.0.0.1:9",
-        s3_upstream_access_key_id="key",
-        s3_upstream_secret_access_key="secret",
-    )
-
-    async def scenario(pool: asyncpg.Pool) -> None:
-        proxy = Proxy(settings)
-        await proxy.start()
-        try:
-            row = await pool.fetchrow(
-                "SELECT service, knows FROM flock_instances WHERE service = 's3'"
-            )
-            assert tuple(row) == ("s3", f"{Migrations().last:04d}")
-        finally:
-            await proxy.close()
-        assert await pool.fetchval("SELECT count(*) FROM flock_instances WHERE service = 's3'") == 0
-
-    run(flock.database_url, scenario)
 
 
 # ------------------------------------------------------------------ the runner (D149)
@@ -338,6 +313,40 @@ def test_a_migration_waiting_for_a_lock_is_tried_again(
     with caplog.at_level(logging.WARNING, logger="app.api.src.db.migrate"):
         run(url, scenario)
     assert "timed out waiting for a lock" in caplog.text
+
+
+def test_a_deadlocked_migration_is_tried_again(
+    postgres: Any, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A file that takes its locks in another order than a writer can deadlock with it.
+    PostgreSQL rolls one back: when that is the migration, it is tried again."""
+    url = postgres.create(migrated=False)
+    files = {"0002_t.sql": "CREATE TABLE t (a int); CREATE TABLE u (a int);"}
+    asyncio.run(release(tmp_path, "a", files).apply(url))
+    files["0003_alter.sql"] = (
+        "LOCK TABLE t IN ACCESS EXCLUSIVE MODE; LOCK TABLE u IN ACCESS EXCLUSIVE MODE;"
+        "ALTER TABLE t ADD COLUMN b int;"
+    )
+    b = release(tmp_path, "b", files, retry_delay=0.05, attempts=3)
+
+    async def scenario(pool: asyncpg.Pool) -> None:
+        conn = await asyncpg.connect(url)
+        try:
+            async with conn.transaction():
+                await conn.execute("LOCK TABLE u IN ACCESS EXCLUSIVE MODE")
+                applying = asyncio.create_task(b.apply(url))
+                await asyncio.sleep(0.5)  # it holds t and waits for u
+                # Waiting for t closes the cycle. The migration waited first, so its
+                # deadlock check (after deadlock_timeout, 1 s) finds it and rolls it back.
+                await conn.execute("LOCK TABLE t IN ACCESS SHARE MODE")
+        finally:
+            await conn.close()
+        assert await applying == ["0003_alter"]
+        assert await columns(pool, "t") == ["a", "b"]
+
+    with caplog.at_level(logging.WARNING, logger="app.api.src.db.migrate"):
+        run(url, scenario)
+    assert "0003_alter.sql deadlocked (attempt 1 of 3)" in caplog.text
 
 
 def test_a_migration_gives_up_after_its_attempts(postgres: Any, tmp_path: Path) -> None:

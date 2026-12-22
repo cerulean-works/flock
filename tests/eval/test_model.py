@@ -1068,3 +1068,52 @@ def test_target_values_are_the_same_in_any_chunks_of_positions(chunk_positions: 
     assert chunked is not None and whole is not None
     for name, value in whole.items():
         torch.testing.assert_close(chunked[name], value)
+
+
+def test_padding_at_once_builds_what_padding_row_by_row_built() -> None:
+    # The padding as it was first written, in Python lists row by row: the tensors built at
+    # once must be these, value for value, or the model would score other inputs.
+    def row_by_row(encoded: list[Encoded], max_length: int) -> list[Any]:
+        windows = [
+            (context + continuation)[-(max_length + 1) :] for context, continuation in encoded
+        ]
+        width = max(len(window) - 1 for window in windows)
+        keep = max(len(continuation) for _, continuation in encoded)
+        input_ids, attention_mask, position_ids, targets, scored = [], [], [], [], []
+        for window, (_, continuation) in zip(windows, encoded, strict=True):
+            length = len(window) - 1
+            padding = width - length
+            input_ids.append([0] * padding + window[:-1])
+            attention_mask.append([0] * padding + [1] * length)
+            position_ids.append([0] * padding + list(range(length)))
+            target_padding = keep - len(continuation)
+            targets.append([0] * target_padding + window[-len(continuation) :])
+            scored.append([False] * target_padding + [True] * len(continuation))
+        return [input_ids, attention_mask, position_ids, targets, scored, keep]
+
+    generator = torch.Generator().manual_seed(0)
+    for _ in range(200):
+        encoded: list[Encoded] = []
+        for _ in range(int(torch.randint(1, 6, (1,), generator=generator))):
+            context_length, continuation_length = torch.randint(0, 12, (2,), generator=generator)
+            context = torch.randint(1, 300, (int(context_length),), generator=generator)
+            continuation = torch.randint(
+                1, 300, (int(continuation_length) + 1,), generator=generator
+            )
+            encoded.append(model.Encoded(context.tolist(), continuation.tolist()))
+        # Short enough that some windows lose context tokens from the left, never so short that
+        # a continuation is cut, which `encode_requests` never asks for.
+        max_length = int(torch.randint(13, 24, (1,), generator=generator))
+
+        batch = model._pad_batch(encoded, max_length)
+        built = [
+            batch.input_ids,
+            batch.attention_mask,
+            batch.position_ids,
+            batch.targets,
+            batch.scored,
+        ]
+        expected = row_by_row(encoded, max_length)
+        for tensor, rows in zip(built, expected[:5], strict=True):
+            assert torch.equal(tensor, torch.tensor(rows))
+        assert batch.keep == expected[5]

@@ -60,8 +60,8 @@ export function leaderboardAction(ws: Workspace, rows: readonly number[]): RunAc
 }
 
 /**
- * What can be done to `rows` (page rows), in one order everywhere: Compare when they are two
- * runs, Edit for one run, then Tags, Add to group, Add to leaderboard, Move and Delete. `selection`: the rows are
+ * What can be done to `rows` (page rows), in one order everywhere (a row's menu and the run
+ * page's): Compare when they are two runs, Edit and Compare with… for one run, then Tags, Add to group, Add to leaderboard, Move and Delete. `selection`: the rows are
  * the selection, which the dialogs read.
  */
 export function runActions(
@@ -87,7 +87,16 @@ export function runActions(
 			)
 		});
 	}
-	if (one) out.push({ key: 'edit', label: 'Edit run…', icon: 'pencil', run: open('edit') });
+	if (one) {
+		out.push({ key: 'edit', label: 'Edit run…', icon: 'pencil', run: open('edit') });
+		// One run: Compare opens with it as A and B's list open.
+		out.push({
+			key: 'compare-with',
+			label: 'Compare with…',
+			icon: 'git-compare-arrows',
+			href: compareHref(ws.meta.entity, ws.meta.project, ws.page.runs[rows[0]].id)
+		});
+	}
 	out.push(
 		// Tags edit in a submenu beside the menu (TagsEditor), not a dialog.
 		{ key: 'tag', label: 'Tags', icon: 'tag' },

@@ -106,12 +106,13 @@ class Imports:
 
     async def sweep(self) -> None:
         """Mark imports whose replica stopped heartbeating interrupted (D81)."""
-        await self.store.db.execute(
-            "UPDATE org_imports SET state = 'interrupted', finished_at = now() "
-            "WHERE state = 'running' AND (heartbeat_at IS NULL "
-            "OR heartbeat_at < now() - make_interval(secs => $1))",
-            self.STALE_AFTER,
-        )
+        async with self.store.db.untimed() as conn:  # Flock doesn't start without it
+            await conn.execute(
+                "UPDATE org_imports SET state = 'interrupted', finished_at = now() "
+                "WHERE state = 'running' AND (heartbeat_at IS NULL "
+                "OR heartbeat_at < now() - make_interval(secs => $1))",
+                self.STALE_AFTER,
+            )
 
     async def close(self) -> None:
         """Stop this replica's running imports (on shutdown); they are left interrupted."""

@@ -676,6 +676,25 @@ def test_stream_trainer_trains_every_planned_step(
     assert int(trainer.state.step.item()) == 10
 
 
+def test_balancing_ranks_needs_packed_documents(
+    config: Olmo2Config,
+    tokenizer: TokenizersBackend,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    mix = letters_mix(tmp_path)
+    trainer = stream_trainer(mix, config, tokenizer, tmp_path, workers=0)
+    with pytest.raises(ValueError, match="pack_sequences"):
+        StreamTrainer(
+            config=trainer.config,
+            model=Olmo2(config),
+            tokenizer=tokenizer,
+            mix=mix,
+            balance_ranks=True,
+        )
+
+
 def test_a_manifest_without_masks_keeps_the_digest_it_had_before_masks() -> None:
     manifest = MixManifest.pin(
         (

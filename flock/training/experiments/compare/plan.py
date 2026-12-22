@@ -81,6 +81,24 @@ class ArmPlan(BaseModel):
         return {s: c.targets * c.passes / self.targets for s, c in self.cells.items()}
 
 
+class Save(BaseModel):
+    """The kept save the runs of one size and seed start from, in a second stage.
+
+    Args:
+        size (`str`): Size of this comparison.
+        seed (`int`): Seed of the runs, the earlier run's own.
+        path (`str`): The earlier run's kept save.
+        sha256 (`str`): Its digest by [`save_digest`], checked again before a run loads it.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    size: str
+    seed: int
+    path: str
+    sha256: str
+
+
 class Plan(BaseModel):
     """Every arm at every size, bound to the config it was drawn from.
 
@@ -90,6 +108,7 @@ class Plan(BaseModel):
         versions (`dict[str, int]`): The numeric Lance version each drawn source resolved to; the build clones it.
         floors (`dict[str, dict[str, float]]`): Per size, each metric's pooled SD as its floors file held it when planned.
         arms (`list[ArmPlan]`): One entry per arm and size.
+        saves (`list[Save]`, *optional*): The kept saves a second stage starts from, one per size and seed; empty for a comparison that trains from initialization.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -99,6 +118,7 @@ class Plan(BaseModel):
     versions: dict[str, int]
     floors: dict[str, dict[str, float]]
     arms: list[ArmPlan]
+    saves: list[Save] = []
 
     @classmethod
     def load(cls, config: CompareConfig) -> Self:
@@ -116,6 +136,29 @@ class Plan(BaseModel):
         return found
 
 
+def save_digest(save: Path) -> str:
+    """SHA-256 of a save's files, weights and training state, each by its path in the save."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in save.rglob("*") if p.is_file()):
+        with open(path, "rb") as handle:
+            file = hashlib.file_digest(handle, "sha256").hexdigest()
+        digest.update(f"{path.relative_to(save)}\t{file}\n".encode())
+    return digest.hexdigest()
+
+
+def _flags(path: str, rows: int) -> np.ndarray:
+    """One flag per row of a source, set on the row ordinals the `.npy` file at `path` lists."""
+    ordinals = np.load(path)
+    flags = np.zeros(rows, bool)
+    if len(ordinals) == 0:  # `np.save(path, np.array([]))` writes FP64, which cannot index
+        return flags
+    # Indexing would wrap a negative ordinal to a row at the end, where a search matched none.
+    if ordinals.dtype.kind not in "iu" or ordinals.min() < 0 or ordinals.max() >= rows:
+        raise ValueError(f"{path} lists ordinals outside the {rows:,} rows of its source")
+    flags[ordinals] = True
+    return flags
+
+
 def _counts(
     files: list[Path], excluded: np.ndarray, column: str, context: int
 ) -> Iterator[tuple[int, np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
@@ -126,9 +169,11 @@ def _counts(
         rows = table["row"].to_numpy()
         if not np.array_equal(rows, np.arange(first, first + len(rows))):
             raise ValueError(f"{path} does not continue the ordinals at row {first}")
+        if first + len(rows) > len(excluded):
+            raise ValueError(f"{path} counts rows past the {len(excluded):,} the source holds")
         tokens = table[column].to_numpy().astype(np.int64)
         first += len(rows)
-        yield index, rows, tokens, np.minimum(tokens + 2, context) - 1, ~np.isin(rows, excluded)
+        yield index, rows, tokens, np.minimum(tokens + 2, context) - 1, ~excluded[rows]
 
 
 def plan(config: CompareConfig) -> Plan:
@@ -137,12 +182,69 @@ def plan(config: CompareConfig) -> Plan:
     For each source one seeded uniform number per row orders the rows; every arm takes the shortest prefix of that order holding its targets. Arms that share a source therefore share rows (the smaller draw is inside the larger), as 343's arms took prefixes of one stream per source. An arm with a `keep` rule on a source skips the rows the rule drops in that same order, so it holds every row an arm with the same targets and no rule draws, but the dropped ones; the rule is resolved into a label mask under `plan/masks/`. A trained target counts BOS and EOS and the context cut: a row of `n` tokens trains `min(n + 2, context) - 1`.
 
     Raises:
-        `ValueError`: If the workdir holds a plan of another config, a source cannot supply an arm's unique targets from the rows its rule keeps, or a drawable row of a leave-one-out source holds a value the config does not list.
+        `ValueError`: If the workdir holds a plan of another config, an exclusion or label mask lists ordinals outside its source, a source cannot supply an arm's unique targets from the rows its rule keeps, or a drawable row of a leave-one-out source holds a value the config does not list.
     """
     workdir = Path(config.workdir)
     if (workdir / "plan.json").exists():
         return Plan.load(config)
     bench, arms = config.bench, config.all_arms
+
+    # A second stage reads fresh rows: the earlier arm's draws, by source URI and version. A
+    # local path is compared resolved, so `data/en` and `./data/en/` are one dataset.
+    def where(uri: str) -> str:
+        return uri.rstrip("/") if "://" in uri else str(Path(uri).resolve())
+
+    drawn_before: dict[tuple[str, int], list[Path]] = {}
+    saves = []
+    if (start := config.start) is not None:
+        first = CompareConfig.load(start.config)
+        # A start's own start would need its decay-only window and its earlier draws too.
+        if first.start is not None:
+            raise ValueError(f"{start.config} continues another comparison itself")
+        # The model's config must be the save's, or no run loads it, and an anneal's optimizer
+        # settings too.
+        loaded = ("context", "tokenizer")
+        if start.mode == "anneal":
+            loaded += ("betas", "weight_decay", "muon_weight_decay", "muon_momentum")
+        if differ := [f for f in loaded if getattr(first.bench, f) != getattr(bench, f)]:
+            raise ValueError(f"the bench's {differ} differ from {start.config}'s")
+        first_plan = Plan.load(first)
+        for earlier in first_plan.arms:
+            if earlier.arm == start.arm:
+                for name, cell in earlier.cells.items():
+                    key = (where(first.sources[name].uri), first_plan.versions[name])
+                    drawn_before.setdefault(key, []).append(Path(first.workdir) / cell.picked)
+        if not drawn_before:
+            raise ValueError(f"{start.config} planned no arm {start.arm}")
+        for size_name, size in config.sizes.items():
+            save = start.saves[size_name]
+            if save.size not in first.sizes:
+                raise ValueError(f"{start.config} has no size {save.size}")
+            earlier_size = first.sizes[save.size]
+            if earlier_size.model != size.model:
+                raise ValueError(f"{size_name} is not of {save.size}'s shape")
+            # A start from weights may take the final save, which retention keeps beside the export.
+            last = start.mode == "weights" and save.update == earlier_size.updates
+            if save.update not in earlier_size.keep and not last:
+                raise ValueError(f"{save.size} keeps no save of update {save.update}")
+            # The learning rate holds at its peak from the warm-up's end to the decay's start.
+            peak = (
+                int(first.bench.warmup * earlier_size.updates),
+                int((1 - first.bench.decay) * earlier_size.updates),
+            )
+            if start.mode == "anneal" and not peak[0] <= save.update <= peak[1]:
+                raise ValueError(f"update {save.update} of {save.size} is outside its peak {peak}")
+            if missing := sorted(set(size.seeds) - set(earlier_size.seeds)):
+                raise ValueError(f"{save.size} trained no seed {missing}")
+            for seed in size.seeds:
+                run = first.run_name(start.arm, save.size, seed)
+                kept = "checkpoints" if last else "early"
+                path = Path(first.workdir) / "runs" / run / kept / f"checkpoint-{save.update}"
+                if not path.is_dir():
+                    raise ValueError(f"{path} is not kept yet")
+                saves.append(
+                    Save(size=size_name, seed=seed, path=str(path), sha256=save_digest(path))
+                )
 
     # Unique targets each (arm, size) needs from each source.
     needs: dict[str, dict[tuple[str, str], int]] = {source: {} for source in config.sources}
@@ -163,7 +265,19 @@ def plan(config: CompareConfig) -> Plan:
         dataset = lance.dataset(source.uri, version=source.version)
         versions[source_name] = dataset.version
         files = sorted((Path(source.counts) / "fragments").glob("*.parquet"))
-        excluded = np.load(source.exclude) if source.exclude is not None else np.empty(0, np.int64)
+        # One flag per row of the source, for the exclusion and each keep rule below: a file's rows
+        # are looked up, where a search re-sorted a 69M-row mask for every file, a minute each.
+        count = dataset.count_rows()
+        excluded = (
+            np.zeros(count, bool) if source.exclude is None else _flags(source.exclude, count)
+        )
+        # The earlier draws are ordinals of one version: another version of the same dataset
+        # may hold other rows at them.
+        at = where(source.uri)
+        if other := [v for uri, v in drawn_before if uri == at and v != dataset.version]:
+            raise ValueError(f"{source_name} is version {dataset.version}, the start drew {other}")
+        for picked in drawn_before.get((at, dataset.version), []):
+            excluded |= _flags(str(picked), count)
 
         # An arm with a keep rule on this source draws only the rows that rule keeps. Each rule is
         # resolved once into the ordinals it drops (a mix label mask); arms without one drop none.
@@ -175,7 +289,7 @@ def plan(config: CompareConfig) -> Plan:
             every = LabelRule(column=loo.column, values=loo.values)
             rules.add(every)
             left_out = {(f"{loo.prefix}{v}", size) for v in loo.values for size in config.sizes}
-        dropped: dict[LabelRule | None, np.ndarray] = {None: np.empty(0, np.int64)}
+        dropped: dict[LabelRule | None, np.ndarray] = {None: np.zeros(count, bool)}
         for rule in rules:
             # The config refuses a keep rule on a source without a label table.
             assert source.labels is not None
@@ -185,17 +299,17 @@ def plan(config: CompareConfig) -> Plan:
             mask = LabelMask.resolve(
                 source.uri, dataset.version, source.labels, rule, str(mask_path)
             )
-            dropped[rule] = np.load(mask.exclude)
+            dropped[rule] = _flags(mask.exclude, count)
         # Leaving each listed value out covers the source only if no drawable row holds another.
-        if every is not None and len(stray := np.setdiff1d(dropped[every], excluded)):
+        if every is not None and (stray := np.count_nonzero(dropped[every] & ~excluded)):
             raise ValueError(
-                f"{len(stray):,} drawable rows of {source_name} hold a {every.column} "
+                f"{stray:,} drawable rows of {source_name} hold a {every.column} "
                 f"outside leave_one_out's values"
             )
         # A left-out value no drawable row holds would make its arm the base under another name.
         # Other keep rules may keep every row: their arms differ from the base in other ways.
         for key in left_out & set(rule_of):
-            if not len(np.setdiff1d(dropped[rule_of[key]], excluded)):
+            if not np.any(dropped[rule_of[key]] & ~excluded):
                 raise ValueError(f"{key[0]} drops no drawable row of {source_name}")
 
         # Unique targets the largest arm under each rule needs, and what the rule leaves drawable.
@@ -209,7 +323,7 @@ def plan(config: CompareConfig) -> Plan:
         ):
             supply[source_name] += int(targets[kept].sum())
             for rule in held:
-                held[rule] += int(targets[kept & ~np.isin(rows, dropped[rule])].sum())
+                held[rule] += int(targets[kept & ~dropped[rule][rows]].sum())
             counted += len(rows)
         # A missing counts file at the end would leave its rows out of every draw unseen.
         if counted != dataset.count_rows():
@@ -239,8 +353,7 @@ def plan(config: CompareConfig) -> Plan:
                 parts.append((draws[keep], rows[keep], tokens[keep], targets[keep]))
             draws, rows, tokens, targets = (np.concatenate(column) for column in zip(*parts))
             enough = all(
-                targets[~np.isin(rows, dropped[rule])].sum() >= need
-                for rule, need in largest.items()
+                targets[~dropped[rule][rows]].sum() >= need for rule, need in largest.items()
             )
             if p == 1.0 or enough:
                 break
@@ -251,7 +364,7 @@ def plan(config: CompareConfig) -> Plan:
         for rule in largest:
             # A rule's dropped rows are skipped in the one order, so its arms still hold every
             # row that an arm with the same targets and no rule draws, but the dropped ones.
-            allowed = ~np.isin(rows, dropped[rule])
+            allowed = ~dropped[rule][rows]
             rule_rows, rule_tokens = rows[allowed], tokens[allowed]
             reached = np.cumsum(targets[allowed])
             for (arm_name, size_name), need in wanted.items():
@@ -314,6 +427,7 @@ def plan(config: CompareConfig) -> Plan:
         versions=versions,
         floors=floors,
         arms=planned,
+        saves=saves,
     )
     staged = workdir / "plan.json.incomplete"
     staged.write_text(json.dumps(result.model_dump(mode="json"), indent=1) + "\n")

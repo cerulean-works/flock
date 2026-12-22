@@ -1,7 +1,14 @@
 """A task's dataset: a Hugging Face repo pinned to a commit."""
 
+import functools
+import importlib
+import re
 from dataclasses import dataclass
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from flock.eval import store
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,23 +46,29 @@ class Dataset:
             `ValueError`: if `row_index` is set and the rows already have an `"index"` column.
             `FileNotFoundError`, `OSError`, `ValueError`, `KeyError`: if `$FLOCK_EVAL_HUB` is set and the pin isn't staged there, can't be read there, isn't a commit or doesn't hold the split (see `hub.staged_rows`).
         """
-        # A job on a node with no network reads a staged copy; the variable makes that a
-        # requirement, so a missing copy fails instead of falling back to the network.
-        # Imported here so reading a results file, which names its datasets, needs neither.
-        import datasets
+        # Imported here so reading a results file, which names its datasets, needs neither: the
+        # Flock app's image holds only the files that reads results.
+        from flock.eval import hub, store
 
-        from flock.eval import hub
-
-        root = hub.root()
+        root, folder = hub.root(), store.root()
         rows = []
         for part in (split or self.split).split("+"):
-            if root:
-                part_rows = hub.staged_rows(root, self.repo, self.revision, self.subset, part)
+            read = functools.partial(self._read, root, part)
+            # Only rows that can't change are kept: those of a commit, decoded by the versions
+            # of the code that reads them imported here (pandas parses CSV files). A staged copy
+            # can be replaced under the same path, so it is read again every time.
+            pinned = re.fullmatch(r"[0-9a-f]{40}", self.revision)
+            if folder is not None and root is None and pinned:
+                readers = [
+                    importlib.import_module(name).__version__
+                    for name in ("datasets", "pyarrow", "pandas")
+                ]
+                pin = [self.repo, self.revision, self.subset, part, *readers]
+                part_rows = store.rows(folder, pin, read)
             else:
-                part_rows = datasets.load_dataset(
-                    self.repo, self.subset, revision=self.revision, split=part
-                )
-            if self.row_index and "index" in part_rows.column_names:
+                part_rows = read().rows
+            # Every row has the same columns, so the first one shows them all.
+            if self.row_index and part_rows and "index" in part_rows[0]:
                 where = f"{self.repo} {self.subset or ''} {part}".replace("  ", " ")
                 raise ValueError(f"{where}: the rows already have an index column")
             for row in part_rows:
@@ -63,3 +76,29 @@ class Dataset:
                     row["index"] = len(rows)
                 rows.append(row)
         return rows
+
+    def _read(self, root: Path | None, part: str) -> store.Rows:
+        """The rows of one split, from the staged copy under `root` if given, else from the Hugging Face Hub, and whether they may be stored: only if they are surely the pinned commit's and can't change. A job on a node with no network sets `root`, so a missing copy fails instead of falling back to the network."""
+        # Imported here, as in `load`.
+        import datasets
+
+        from flock.eval import hub, store
+
+        # A staged copy can be replaced under the same path, so it is read again every time.
+        if root:
+            staged = hub.staged_rows(root, self.repo, self.revision, self.subset, part)
+            return store.Rows(list(staged), storable=False)
+
+        rows = datasets.load_dataset(self.repo, self.subset, revision=self.revision, split=part)
+        # Offline, or when the Hub can't be reached, `datasets` falls back to the newest cached
+        # copy of the repo, whatever its commit, and with no subset whatever its configuration,
+        # with only a warning. It caches under `<configuration>/<version>/<commit>/`, which
+        # shows where the rows came from. With no subset, only the configuration `default` is
+        # sure to be the one asked for.
+        files = [Path(file["filename"]) for file in rows.cache_files]
+        exact = bool(files) and all(
+            path.parent.name == self.revision
+            and path.parent.parent.parent.name == (self.subset or "default")
+            for path in files
+        )
+        return store.Rows(list(rows), storable=exact)

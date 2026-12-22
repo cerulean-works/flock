@@ -190,8 +190,10 @@ def test_managed_bucket_is_created_adopted_and_kept(
     # Every member reads it, through the proxy too.
     assert "flock-models" in [b["Name"] for b in proxy_s3(flock).list_buckets()["Buckets"]]
 
-    # A server where an org already had a bucket called flock-models adopts it at startup.
+    # An org that had a bucket called flock-models from before they were managed: adopted at
+    # startup.
     plain = make_flock()
+    sql(plain, "DELETE FROM s3_buckets")
     prefix = s3_server.bucket_prefix()
     pk = plain.call(plain.store.org("flock")).pk
     old = f"{prefix}{pk:05d}-flock-models"
@@ -206,15 +208,13 @@ def test_managed_bucket_is_created_adopted_and_kept(
     )
     plain.stop()
     make_flock.servers.remove(plain)
-    restarted = S3Flock(
-        plain.database_url,
-        plain.files_dir,
+    restarted = make_flock.s3(
         s3_server,
+        database_url=plain.database_url,
         bucket_prefix=prefix,
         api_key=plain.api_key,
         token=plain.token,
     )
-    make_flock.servers.append(restarted)
 
     def managed() -> list:
         listed = restarted.client().get("/api/v1/orgs/flock/buckets").json()["buckets"]
@@ -309,39 +309,28 @@ def test_the_proxy_lets_writes_only_into_the_caller_s_open_upload(flock: S3Flock
     assert got["Body"].read() == files["config.json"]
     assert got["Metadata"]["sha256"] == sha(files["config.json"])
 
-    # Once committed, the folder is closed: the bus drops it from the proxy's cache.
-    with flock.proxy.notified("flock_model_uploads", upload["ulid"]):
-        assert pusher.commit("m", upload["ulid"], files).status == 200
+    # Once committed, the folder is closed: the proxy hears that its grant is gone.
+    assert pusher.commit("m", upload["ulid"], files).status == 200
+    flock.settle_s3()
     refused(s3.put_object, Bucket="flock-models", Key=prefix + "late.txt", Body=b"x")
     # An aborted upload is closed too.
     other = pusher.open("m", files).json()
     pusher.put(other, {"config.json": b"{}"})
-    with flock.proxy.notified("flock_model_uploads", other["ulid"]):
-        assert alice.api.delete(f"{MODELS}/m/uploads/{other['ulid']}").status == 204
+    assert alice.api.delete(f"{MODELS}/m/uploads/{other['ulid']}").status == 204
+    flock.settle_s3()
     refused(s3.put_object, Bucket="flock-models", Key=other["prefix"] + "x", Body=b"x")
 
 
-def test_writes_touch_the_upload_s_activity(
-    flock: S3Flock, pusher: Pusher, wait_for: Callable[..., Any]
-) -> None:
+def test_an_upload_written_to_isn_t_idle(flock: S3Flock, pusher: Pusher) -> None:
+    """The proxy knows when an upload was last written to (047, D305)."""
     upload = pusher.open("m", single()).json()
-    sql(
-        flock,
-        "UPDATE model_uploads SET last_activity_at = now() - interval '3 days' WHERE ulid = $1",
-        upload["ulid"],
-    )
     pusher.put(upload, {"config.json": b"{}"})
-
-    def touched() -> bool:
-        (row,) = sql(
-            flock,
-            "SELECT last_activity_at > now() - interval '1 minute' AS fresh FROM model_uploads "
-            "WHERE ulid = $1",
-            upload["ulid"],
-        )
-        return row["fresh"]
-
-    wait_for(touched)
+    flock.age_upload(upload["ulid"])
+    pusher.put(upload, {"config.json": b"{}"})
+    flock.proxy.flush()
+    assert flock.call(models(flock).sweep())["expired"] == 0
+    flock.age_upload(upload["ulid"])
+    assert flock.call(models(flock).sweep())["expired"] == 1
 
 
 # ---------------------------------------------------------------------- uploads (D100)
@@ -834,11 +823,7 @@ def test_sweep_expires_idle_uploads_and_removes_strays(
     busy = pusher.open("m", files).json()
     pusher.put(busy, files)
     kept = pusher.push("m")
-    sql(
-        flock,
-        "UPDATE model_uploads SET last_activity_at = now() - interval '8 days' WHERE ulid = $1",
-        idle["ulid"],
-    )
+    flock.age_upload(idle["ulid"])
     bucket = upstream_name(flock)
     client = flock.s3.client()
     # A folder with no upload row (as if the row's insert never committed), and an aborted
@@ -1525,7 +1510,11 @@ def test_project_and_global_trash_entries(flock: S3Flock, wait_for: Callable[...
     refused = ScopedPusher(flock, "pretrain").open("a", single())
     assert refused.status == 409 and refused.json()["taken"] is True
     applied = asyncio.run(Migrations().apply_contracts(flock.database_url, 0, force=True))
-    assert applied == ["0024_models_scope.contract"]
+    assert applied == [
+        "0024_models_scope.contract",
+        "0036_detach_timescale_curves.contract",
+        "0037_drop_timescale_curves.contract",
+    ]
     ScopedPusher(flock, "pretrain").push("a")
     assert api.delete(f"{MODELS}/a/-", project="pretrain").status == 200
     wait_for(lambda: all(e["moved"] for e in api.get(f"{MODELS}/-/trash").json()["entries"]))

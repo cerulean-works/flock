@@ -461,12 +461,13 @@ class HFImports:
 
     async def sweep(self) -> None:
         """Mark imports whose replica stopped heartbeating interrupted (D81)."""
-        await self.store.db.execute(
-            "UPDATE hf_imports SET state = 'interrupted', phase = NULL, finished_at = now() "
-            "WHERE state = 'running' AND (heartbeat_at IS NULL "
-            "OR heartbeat_at < now() - make_interval(secs => $1))",
-            self.STALE_AFTER,
-        )
+        async with self.store.db.untimed() as conn:  # Flock doesn't start without it
+            await conn.execute(
+                "UPDATE hf_imports SET state = 'interrupted', phase = NULL, finished_at = now() "
+                "WHERE state = 'running' AND (heartbeat_at IS NULL "
+                "OR heartbeat_at < now() - make_interval(secs => $1))",
+                self.STALE_AFTER,
+            )
 
     async def close(self) -> None:
         """Stop this replica's running imports (on shutdown); they're left interrupted."""
@@ -1023,6 +1024,7 @@ class HFImports:
             None,
             dedupe_key(repo, sha),
             job.scope,
+            direct=True,
         )
         if not opened:  # this commit was imported into the model before
             job.bytes_done = job.bytes_total
@@ -1052,7 +1054,7 @@ class HFImports:
                     group.create_task(send(path))
             job.phase = "committing"
             await self._save(job, force=True)
-            version = await models.commit(org, job.dest, ulid, user, hashes, job.scope)
+            version = await models.commit(org, job.dest, ulid, user, hashes, job.scope, direct=True)
         except BaseException:
             try:
                 await asyncio.shield(models.abort(org, job.dest, ulid, user, job.scope))
@@ -1063,7 +1065,7 @@ class HFImports:
 
     async def _put(self, job: HFImport, bucket: str, key: str, data: bytes) -> str:
         sha = hashlib.sha256(data).hexdigest()
-        await self.store.s3.require().put_object(bucket, key, data, None, {"sha256": sha})
+        await self.store.s3.upstream.put_object(bucket, key, data, None, {"sha256": sha})
         job.bytes_done += len(data)
         await self._save(job)
         return sha
@@ -1082,7 +1084,7 @@ class HFImports:
         """Write ``first`` then the response's bytes to ``key``, as one PUT or a multipart
         upload, with their sha256 as ``x-amz-meta-sha256``; returns it. Progress counts bytes
         as they arrive from the Hub."""
-        upstream = self.store.s3.require()
+        upstream = self.store.s3.upstream
         part_size = Models.PART_SIZE
         digest = hashlib.sha256()
         buffer = bytearray(first)
