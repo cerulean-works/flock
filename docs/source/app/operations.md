@@ -276,7 +276,7 @@ docker exec "$(docker ps -q -f label=com.docker.swarm.service.name=flock_postgre
 
 Without this, new proxies wait for the API for 5 minutes at most, and not at all within 15 minutes of the last time it confirmed the data. Then they serve what they have: keys revoked since the rollback work again and newer keys don't, until the API has caught up. If the new API fails to start, that lasts until you fix it.
 
-**On Compose,** stop everything before you go back, since the older release doesn't know the new services: run `docker compose down` (which keeps the volumes), check out the older release, and start it with `docker compose --profile s3 up -d --build`. Before you upgrade again, run `docker compose exec -T postgres psql -U flock -d flock_s3 -c 'UPDATE settings SET ready_at = NULL'`.
+**On Compose,** stop everything before you go back, since the older release doesn't know the new services: run `docker compose down` (which keeps the volumes), check out the older release, and start it with `docker compose --profile s3 up -d --build`. Leave out `--profile s3` if you used no S3 before. Before you upgrade again, run `docker compose exec -T postgres psql -U flock -d flock_s3 -c 'UPDATE settings SET ready_at = NULL'`.
 
 ### Updating an existing installation
 

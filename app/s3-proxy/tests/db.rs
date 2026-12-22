@@ -768,7 +768,10 @@ async fn a_silent_network_is_noticed() {
 async fn a_caller_is_checked_again_with_a_newer_tenant() {
     let server = server!();
     let env = Env::new(&server).await;
-    let (directory, _bus) = env.directory(Limits { reread: Duration::ZERO, ..Default::default() }, None).await;
+    // Nobody listens: the test says when something changed.
+    let limits = Limits { reread: Duration::ZERO, ..Default::default() };
+    let directory = Directory::new(db::pool(&env.url, 16).unwrap(), limits);
+    assert!(directory.check_ready().await.unwrap());
     let key = env.issue().await;
     env.sql("UPDATE keys SET created_at = now() - interval '1 hour'").await;
     type Change = fn(&mut Value);
@@ -780,7 +783,9 @@ async fn a_caller_is_checked_again_with_a_newer_tenant() {
     for (i, (expected, change)) in changes.into_iter().enumerate() {
         let version = 10 * i as i64 + 10;
         env.put(version, |_| {}).await;
-        until("in", async || code(&directory, &key).await == "ok").await;
+        directory.changed(&format!("tenant:{ORG}"));
+        assert_eq!(code(&directory, &key).await, "ok");
+        // From memory, so read before this request came.
         let mut caller = auth(&directory, &key).await.unwrap();
         env.put(version + 1, |s| {
             s["buckets"][0]["name"] = json!("new");
@@ -788,7 +793,6 @@ async fn a_caller_is_checked_again_with_a_newer_tenant() {
         })
         .await;
         // Not from the tenant it already has, but from the one with the bucket.
-        until("the notification", async || directory.counters.invalidations.load(SeqCst) > 0).await;
         directory.changed(&format!("tenant:{ORG}"));
         match directory.find(&mut caller, |t| t.bucket("new").cloned()).await {
             Ok(Some(_)) => assert_eq!(expected, "ok"),
