@@ -172,6 +172,7 @@
 			cell: name,
 			hideable: false
 		},
+		// Off at first: the icon says file or folder. The columns menu shows it again.
 		{ id: 'type', label: 'Type', sortable: false, value: (row) => typeLabel(row.key), from: 'md' },
 		{
 			id: 'size',
@@ -194,6 +195,8 @@
 			width: 112
 		}
 	];
+
+	let hidden = $state(['type']);
 
 	// Uploads, and refreshing the listing once they're done.
 	const queue = $derived(new UploadQueue(browserTransport(org, bucket), () => load()));
@@ -301,6 +304,7 @@
 		{@attach listKeys({ keymap })}
 		class="min-h-0 flex-1"
 		{columns}
+		bind:hidden
 		{rows}
 		key={(row) => row.key}
 		href={(row) => objectHref(org, bucket, row.key)}
