@@ -231,8 +231,21 @@ class RunImport(BaseModel):
             raise ValueError("need created_at <= heartbeat_at <= now")
         if self.gpu_type is not None and not self.gpu_count:
             raise ValueError("a gpu_type needs a gpu_count of at least 1")
-        if any(not isinstance(row.get("_step"), int) for row in self.history):
-            raise ValueError("every history row needs an integer _step")
+        steps = [row.get("_step") for row in self.history]
+        if any(type(step) is not int for step in steps) or steps != sorted(steps):
+            raise ValueError("every history row needs an integer _step, in step order")
+        text = [self.display_name or "", *self.tags, *self.config, *self.summary]
+        for row in self.history:
+            text += row
+        if any("\x00" in value for value in text):
+            raise ValueError("names, tags and keys cannot hold a NUL")
+        try:
+            # What the store writes with orjson: 64-bit integers and valid UTF-8 only.
+            orjson.dumps([self.config, self.summary, self.history])
+        except TypeError as error:
+            raise ValueError(f"a value cannot be stored: {error}") from error
+        self.display_name = self.display_name or None
+        self.tags = list(dict.fromkeys(self.tags))
         return self
 
 
@@ -496,13 +509,16 @@ async def import_run(
 ) -> Response:
     """Add a finished run with its own times, so its GPU hours are those it ran; 409 if the project already has a run of that id."""
     if await store.discarding(project.entity, project.name, body.name):
-        raise APIError(409, f"run {body.name} was deleted and its client is still sending")
+        # Not stored: the import is refused until the deleted run's client stops.
+        raise APIError(
+            409, f"run {body.name} was deleted and its client is still sending; retry later"
+        )
     # The GPUs go in as the metadata the SDK writes, for the same detection as a logged run.
     metadata = {"gpu": body.gpu_type, "gpu_count": body.gpu_count}
     # The summary the SDK keeps: each metric's last value, then what the body gives.
     summary: dict[str, Any] = {}
     for row in body.history:
-        summary |= row
+        summary |= {key: value for key, value in row.items() if value is not None}
     run = await store.import_run(
         project,
         ImportedRun(

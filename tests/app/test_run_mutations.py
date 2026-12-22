@@ -257,8 +257,12 @@ def test_import_adds_a_finished_run_with_its_own_times(flock: FlockServer, api: 
         "heartbeat_at": 1_766_003_600.0,
         "config": {"run_name": "w2-200m-s0"},
         "summary": {"train/loss": 2.5},
-        "tags": ["backfilled"],
-        "history": [{"_step": 1, "train/loss": 3.0}, {"_step": 2, "train/loss": 2.5}],
+        "display_name": "",
+        "tags": ["backfilled", "backfilled"],
+        "history": [
+            {"_step": 1, "train/loss": 3.0, "val/loss": 2.9},
+            {"_step": 2, "train/loss": 2.5, "val/loss": None},
+        ],
         "gpu_type": "H200",
         "gpu_count": 8,
     }
@@ -266,12 +270,14 @@ def test_import_adds_a_finished_run_with_its_own_times(flock: FlockServer, api: 
     assert resp.status == 201, resp.body
     run = resp.json()
     assert (run["state"], run["tags"], run["owner"]) == ("finished", ["backfilled"], alice.id)
+    assert run["display_name"] is None  # shown by its id, as a run with no name
     assert run["config"] == {"run_name": "w2-200m-s0"}
     assert (run["runtime"], run["gpu_hours"]) == (3600, 8)
     assert (run["gpu_type"], run["history_line_count"]) == ("H200", 2)
     assert "train/loss" in run["history_keys"]
 
-    assert run["summary"]["train/loss"] == 2.5
+    # Each metric's last value: a null in a later row is not a value.
+    assert (run["summary"]["train/loss"], run["summary"]["val/loss"]) == (2.5, 2.9)
 
     assert alice.api.post(f"{RUNS}/import", body).status == 409  # ids stay unique
     refused = [
@@ -280,6 +286,10 @@ def test_import_adds_a_finished_run_with_its_own_times(flock: FlockServer, api: 
         {"heartbeat_at": time.time() + 86_400},
         {"gpu_count": None},
         {"history": [{"train/loss": 3.0}]},
+        {"history": [{"_step": 2}, {"_step": 1}]},
+        {"history": [{"_step": True}]},
+        {"tags": ["a\x00b"]},
+        {"config": {"seed": 2**64}},
     ]
     for change in refused:
         assert alice.api.post(f"{RUNS}/import", body | {"name": "x"} | change).status == 422

@@ -84,7 +84,9 @@ A run that trained without the SDK, or whose tracker was off, can still be added
 curl -s --json '{"name": "nest1", "created_at": 1766000000, "heartbeat_at": 1766003600, "config": {"lr": 3e-4}, "history": [{"_step": 1, "train/loss": 3.0}], "gpu_type": "H200", "gpu_count": 8, "tags": ["backfilled"]}' -H "Authorization: Bearer $TOKEN" $FLOCK/api/v1/projects/flock/llm-pretrain/runs/import
 ```
 
-The response is the new run, owned by you. `state` defaults to `finished` and may be `failed` or `crashed`, never an active state. `config` takes bare values, and `history` takes the rows the run logged, each with its `_step`. The summary is each metric's last value, plus any `summary` you give. A run with a `gpu_type` needs a `gpu_count`; `gpu_count: 0` marks a run with no GPU. The times must be in order and not in the future. An id the project already has answers 409, so an import can be retried safely.
+The response is the new run, owned by you. `state` defaults to `finished` and may be `failed` or `crashed`, never an active state. `config` takes bare values, and `history` takes the rows the run logged, each with its `_step`, in step order. The summary is each metric's last value, plus any `summary` you give. A run with a `gpu_type` needs a `gpu_count`; `gpu_count: 0` marks a run with no GPU. The times must be in order and not in the future. An id the project already has answers 409, so an import can be retried safely. A run deleted while its client still sends also answers 409 until that client stops; the message says so.
+
+GPU hours stay billed when a run is deleted, so a run imported again after a delete counts twice. Fix a wrong import's tags, notes or name with a patch instead.
 
 ## Selecting runs
 
