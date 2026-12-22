@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { navigating } from '$app/state';
 
-	/** Navigations faster than this never show the bar, so quick clicks don't flash it. */
-	const DELAY = 120;
+	/** Navigations faster than this never show the bar (the Doherty threshold), so quick clicks
+	 * don't flash it. */
+	const DELAY = 400;
 	/** How often the bar creeps forward while a page loads. */
 	const TRICKLE = 250;
 

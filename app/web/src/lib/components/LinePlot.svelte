@@ -142,6 +142,17 @@
 
 	/** Whether this panel's curves are still on their way (#215, D241, D269). */
 	const curves = $derived(curvesState(ws, view.metrics));
+	// "Loading…" only once a read is slow (the Doherty threshold): a quick one shows the empty
+	// frame and then the curves, with nothing flashed in between.
+	let slow = $state(false);
+	$effect(() => {
+		if (curves !== 'loading') {
+			slow = false;
+			return;
+		}
+		const timer = setTimeout(() => (slow = true), 400);
+		return () => clearTimeout(timer);
+	});
 
 	/**
 	 * The range to read in more detail (D264): the drag-zoom, else the panel's set range on
@@ -698,16 +709,18 @@
 				class="pointer-events-none absolute inset-0 grid place-items-center text-body text-faint"
 			>
 				{#if curves === 'loading'}
-					<span class="flex items-center gap-1.5" role="status">
-						<!-- Spun only on screen: dozens of panels can wait below the fold, and each
+					{#if slow}
+						<span class="flex items-center gap-1.5" role="status">
+							<!-- Spun only on screen: dozens of panels can wait below the fold, and each
 						     spinning icon keeps the browser repainting for as long as the page is open. -->
-						{#if active && onScreen}<Icon
-								name="loader-circle"
-								size="sm"
-								class="animate-spin"
-							/>{/if}
-						Loading…
-					</span>
+							{#if active && onScreen}<Icon
+									name="loader-circle"
+									size="sm"
+									class="animate-spin"
+								/>{/if}
+							Loading…
+						</span>
+					{/if}
 				{:else if curves === 'failed'}
 					Couldn't load these curves
 				{:else}
