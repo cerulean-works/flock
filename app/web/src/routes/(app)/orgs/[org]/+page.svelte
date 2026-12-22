@@ -9,14 +9,14 @@
 		Icon,
 		Input,
 		Label,
-		Select,
-		hint
+		Select
 	} from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import AvatarField from '#lib/components/AvatarField.svelte';
 	import BillingForm from '#lib/components/BillingForm.svelte';
 	import BudgetWarnings from '#lib/components/BudgetWarnings.svelte';
 	import DeleteOrgDialog from '#lib/components/DeleteOrgDialog.svelte';
+	import FormRowMenu from '#lib/components/FormRowMenu.svelte';
 	import DeletedProjectsSpend from '#lib/components/DeletedProjectsSpend.svelte';
 	import MemberMenu from '#lib/components/MemberMenu.svelte';
 	import MetaItem from '#lib/components/MetaItem.svelte';
@@ -134,23 +134,6 @@
 					</p>
 				</div>
 			</section>
-
-			<section class="mt-12">
-				<h3 class={SETTINGS_SUBHEADING}>Delete organization</h3>
-				<p class="mt-2 text-muted-foreground">
-					Deletes its projects and their runs. Members keep their accounts.
-				</p>
-				<div class="mt-4">
-					<Button
-						variant="outline"
-						class="text-destructive hover:text-destructive"
-						onclick={() => (deleting = true)}
-						icon="trash"
-					>
-						Delete organization…
-					</Button>
-				</div>
-			</section>
 		</SettingsSection>
 	{/if}
 	{#if has('members')}
@@ -246,7 +229,7 @@
 						<ul class="mt-2 border-t border-divider">
 							{#each data.invites as invite (invite.id)}
 								<!-- A member row's columns: the mark, who, the role, the row's action. -->
-								<li class="flex min-h-14 items-center gap-3 border-b border-divider py-2">
+								<li class="group/row flex min-h-14 items-center gap-3 border-b border-divider py-2">
 									<span
 										class="grid size-7 flex-none place-items-center rounded-full border border-dashed border-border text-muted-foreground"
 										aria-hidden="true"><Icon name="mail" size="sm" /></span
@@ -266,23 +249,16 @@
 										</MetaRow>
 									</div>
 									<Chip label={ROLES[invite.role]} />
-									<form
-										method="POST"
-										action="?/revoke"
-										class="flex w-8 flex-none justify-end"
-										use:enhance={revoking.enhance}
-									>
-										<input type="hidden" name="invite" value={invite.id} />
-										<Button
-											type="submit"
-											variant="ghost"
-											size="icon-sm"
-											class="text-muted-foreground hover:text-destructive"
-											aria-label="Withdraw invite for {invite.email}"
-											{@attach hint('Withdraw invite')}
-											icon="trash"
+									<span class="flex w-8 flex-none justify-end">
+										<FormRowMenu
+											name="the invite for {invite.email}"
+											action="?/revoke"
+											fields={[['invite', invite.id]]}
+											label="Withdraw invite"
+											icon="x"
+											submit={revoking.enhance}
 										/>
-									</form>
+									</span>
 								</li>
 							{/each}
 						</ul>
@@ -362,6 +338,25 @@
 				/>
 			</section>
 		</SettingsSection>
+	{/if}
+	{#if has('general')}
+		<!-- Last on the page, under a rule: apart from everything done here every day. -->
+		<section class="mt-16 border-t border-divider pt-8">
+			<h3 class={SETTINGS_SUBHEADING}>Delete organization</h3>
+			<p class="mt-2 text-muted-foreground">
+				Deletes its projects and their runs. Members keep their accounts.
+			</p>
+			<div class="mt-4">
+				<Button
+					variant="outline"
+					class="text-destructive hover:text-destructive"
+					onclick={() => (deleting = true)}
+					icon="trash"
+				>
+					Delete organization…
+				</Button>
+			</div>
+		</section>
 	{/if}
 </SettingsPage>
 

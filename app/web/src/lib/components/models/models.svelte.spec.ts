@@ -444,7 +444,7 @@ describe('ModelView', () => {
 				.getByRole('menuitem')
 				.all()
 				.map((i) => i.element().textContent!.trim())
-		).toEqual(['View', 'Make primary', 'Add tag…', 'Delete…']);
+		).toEqual(['View', 'Make primary', 'Add tag…', 'Remove tag checkpoint-12000…', 'Delete…']);
 		expect(menu.getByRole('menuitem', { name: 'View' }).element().getAttribute('href')).toBe(
 			'/models/acme/olmo2-1b?tab=versions&version=14'
 		);

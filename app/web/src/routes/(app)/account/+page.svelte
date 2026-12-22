@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button, Chip, Segmented, hint, type SegmentedOption } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
+	import FormRowMenu from '#lib/components/FormRowMenu.svelte';
 	import KeysSection from '#lib/components/KeysSection.svelte';
 	import ProfileSettings from '#lib/components/ProfileSettings.svelte';
 	import SettingsPage from '#lib/components/SettingsPage.svelte';
@@ -116,7 +117,7 @@
 				<tbody>
 					{#each data.cliSessions as session (session.id)}
 						{@const name = session.name || 'Unnamed machine'}
-						<tr class="h-11 border-b border-divider">
+						<tr class="group/row h-11 border-b border-divider">
 							<td class="truncate pr-2">{name}</td>
 							<td class="hidden px-2 text-muted-foreground sm:table-cell">
 								{dateTime(session.created_at)}
@@ -127,18 +128,14 @@
 									: relativeTime(session.last_used_at, data.now)}
 							</td>
 							<td class="text-right">
-								<form method="POST" action="?/revokeCli" use:enhance={revocation.enhance}>
-									<input type="hidden" name="id" value={session.id} />
-									<Button
-										type="submit"
-										variant="ghost"
-										size="icon-sm"
-										class="text-muted-foreground hover:text-destructive"
-										aria-label="Revoke the sign-in of {name}"
-										{@attach hint('Sign this machine out')}
-										icon="trash"
-									/>
-								</form>
+								<FormRowMenu
+									name="the sign-in of {name}"
+									action="?/revokeCli"
+									fields={[['id', session.id]]}
+									label="Sign this machine out"
+									icon="log-out"
+									submit={revocation.enhance}
+								/>
 							</td>
 						</tr>
 					{:else}

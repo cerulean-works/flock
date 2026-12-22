@@ -49,7 +49,8 @@ describe('the keys tabs', () => {
 		await expect.element(tab('S3')).toHaveAttribute('aria-selected', 'false');
 		await expect.element(page.getByText('cluster')).toBeVisible();
 		await expect.element(page.getByText('laptop')).toBeVisible();
-		await expect.element(page.getByRole('button', { name: 'Delete key laptop' })).toBeVisible();
+		await page.getByRole('button', { name: 'Actions for key laptop' }).click();
+		await expect.element(page.getByRole('menuitem', { name: 'Delete key' })).toBeVisible();
 		await expect.element(page.getByRole('button', { name: 'Create wandb key' })).toBeVisible();
 		await expect.element(page.getByText('notebook')).not.toBeVisible();
 	});

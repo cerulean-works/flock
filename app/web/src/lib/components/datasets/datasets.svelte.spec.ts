@@ -514,9 +514,11 @@ describe('DatasetView', () => {
 		expect(
 			screen.getByRole('link', { name: 'View version 4' }).element().getAttribute('href')
 		).toBe('/datasets/acme/eval/mmlu?version=4&tab=versions');
-		// A tag's × takes no room until the tag is hovered.
-		await screen.getByText('v1.0', { exact: true }).hover();
-		await expect.element(screen.getByRole('button', { name: 'Remove v1.0' })).toBeVisible();
+		// A tag has no × of its own: removing it sits in its version's menu.
+		await expect.element(screen.getByText('v1.0', { exact: true })).toBeVisible();
+		await expect
+			.element(screen.getByRole('button', { name: 'Remove v1.0' }))
+			.not.toBeInTheDocument();
 		const current = document.querySelector('[role="row"][aria-current="true"]');
 		expect(current?.textContent).toContain('v1.0');
 		// The commit message reads as text; other properties keep their keys.
@@ -525,6 +527,9 @@ describe('DatasetView', () => {
 		// Adding a tag sits in the row's menu, and removing one warns first.
 		await screen.getByRole('button', { name: 'Actions for Version 5' }).click();
 		await expect.element(screen.getByRole('menuitem', { name: 'Add tag…' })).toBeVisible();
+		await userEvent.keyboard('{Escape}');
+		await screen.getByRole('button', { name: 'Actions for Version 3' }).click();
+		await expect.element(screen.getByRole('menuitem', { name: 'Remove tag v1.0…' })).toBeVisible();
 	});
 
 	it('warns before removing a tag', async () => {
