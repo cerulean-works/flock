@@ -936,6 +936,36 @@
       "micro": false,
       "scored": true
     },
+    "en_topics:v0": {
+      "members": [
+        "en_topics_v0__art_and_design",
+        "en_topics_v0__crime_and_law",
+        "en_topics_v0__education_and_jobs",
+        "en_topics_v0__entertainment",
+        "en_topics_v0__fashion_and_beauty",
+        "en_topics_v0__finance_and_business",
+        "en_topics_v0__food_and_dining",
+        "en_topics_v0__games",
+        "en_topics_v0__hardware",
+        "en_topics_v0__health",
+        "en_topics_v0__history",
+        "en_topics_v0__home_and_hobbies",
+        "en_topics_v0__industrial",
+        "en_topics_v0__literature",
+        "en_topics_v0__politics",
+        "en_topics_v0__religion",
+        "en_topics_v0__science_and_technology",
+        "en_topics_v0__social_life",
+        "en_topics_v0__software",
+        "en_topics_v0__software_development",
+        "en_topics_v0__sports_and_fitness",
+        "en_topics_v0__transportation",
+        "en_topics_v0__travel"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
     "fineweb": {
       "about": "Held-out web text in English, Traditional and Simplified Chinese, the mean bits per byte of its members, to rank models across tokenizers.",
       "flat": false,
@@ -2669,6 +2699,25 @@
       "flat": false,
       "members": [
         "tw_text_v1_zhwiki"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "tw_topics:dry-2026-12": {
+      "members": [
+        "tw_topics_dry-2026-12__crime_and_law",
+        "tw_topics_dry-2026-12__education_and_jobs",
+        "tw_topics_dry-2026-12__entertainment",
+        "tw_topics_dry-2026-12__finance_and_business",
+        "tw_topics_dry-2026-12__food_and_dining",
+        "tw_topics_dry-2026-12__health",
+        "tw_topics_dry-2026-12__industrial",
+        "tw_topics_dry-2026-12__politics",
+        "tw_topics_dry-2026-12__science_and_technology",
+        "tw_topics_dry-2026-12__software",
+        "tw_topics_dry-2026-12__transportation",
+        "tw_topics_dry-2026-12__travel"
       ],
       "metric": "bits_per_byte",
       "micro": false,
@@ -12018,6 +12067,328 @@
       "to_doc": "flock.eval.tasks.genqa.drop_doc",
       "type": "flock.eval.tasks.generative.GenerativeTask",
       "unconditional_context": null
+    },
+    "en_topics_v0__art_and_design": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "art_and_design",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__crime_and_law": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "crime_and_law",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__education_and_jobs": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "education_and_jobs",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__entertainment": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "entertainment",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__fashion_and_beauty": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "fashion_and_beauty",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__finance_and_business": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "finance_and_business",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__food_and_dining": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "food_and_dining",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__games": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "games",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__hardware": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "hardware",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__health": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "health",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__history": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "history",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__home_and_hobbies": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "home_and_hobbies",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__industrial": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "industrial",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__literature": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "literature",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__politics": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "politics",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__religion": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "religion",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__science_and_technology": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "science_and_technology",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__social_life": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "social_life",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__software": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "software",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__software_development": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "software_development",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__sports_and_fitness": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "sports_and_fitness",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__transportation": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "transportation",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "en_topics_v0__travel": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/en-topics",
+        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "row_index": false,
+        "split": "test",
+        "subset": "v0"
+      },
+      "domain": "travel",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
     },
     "fineweb_edu": {
       "about": "Web text: FineWeb-Edu's held-out dev documents, in English, by perplexity of whole documents in long windows, the number a training run logs.",
@@ -26762,6 +27133,174 @@
         "subset": "zhwiki"
       },
       "domain": "zhwiki",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_dry-2026-12__crime_and_law": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "row_index": false,
+        "split": "test",
+        "subset": "dry-2026-12"
+      },
+      "domain": "crime_and_law",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_dry-2026-12__education_and_jobs": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "row_index": false,
+        "split": "test",
+        "subset": "dry-2026-12"
+      },
+      "domain": "education_and_jobs",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_dry-2026-12__entertainment": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "row_index": false,
+        "split": "test",
+        "subset": "dry-2026-12"
+      },
+      "domain": "entertainment",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_dry-2026-12__finance_and_business": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "row_index": false,
+        "split": "test",
+        "subset": "dry-2026-12"
+      },
+      "domain": "finance_and_business",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_dry-2026-12__food_and_dining": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "row_index": false,
+        "split": "test",
+        "subset": "dry-2026-12"
+      },
+      "domain": "food_and_dining",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_dry-2026-12__health": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "row_index": false,
+        "split": "test",
+        "subset": "dry-2026-12"
+      },
+      "domain": "health",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_dry-2026-12__industrial": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "row_index": false,
+        "split": "test",
+        "subset": "dry-2026-12"
+      },
+      "domain": "industrial",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_dry-2026-12__politics": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "row_index": false,
+        "split": "test",
+        "subset": "dry-2026-12"
+      },
+      "domain": "politics",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_dry-2026-12__science_and_technology": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "row_index": false,
+        "split": "test",
+        "subset": "dry-2026-12"
+      },
+      "domain": "science_and_technology",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_dry-2026-12__software": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "row_index": false,
+        "split": "test",
+        "subset": "dry-2026-12"
+      },
+      "domain": "software",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_dry-2026-12__transportation": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "row_index": false,
+        "split": "test",
+        "subset": "dry-2026-12"
+      },
+      "domain": "transportation",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_dry-2026-12__travel": {
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "row_index": false,
+        "split": "test",
+        "subset": "dry-2026-12"
+      },
+      "domain": "travel",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048

@@ -16,6 +16,7 @@ from flock.eval.tasks.report import REPORT, REPORT_NO_GENERATION
 from flock.eval.tasks.suite import Suite, Task, by_name
 from flock.eval.tasks.tc_edu import TC_EDU_ALL, TC_EDU_MANYSHOT_TASKS
 from flock.eval.tasks.tmmluplus import TMMLUPLUS_ALL
+from flock.eval.tasks.topics import EN_TOPICS, TW_TOPICS_DRY
 from flock.eval.tasks.tw_mock_exams import TW_MOCK_EXAMS_ALL
 from flock.eval.tasks.tw_text import TW_TEXT, TW_TEXT_V1
 from flock.eval.tasks.zh_cn import CEVAL_ALL, CMMLU_ALL, ZH_CN, ZH_CN_BPB
@@ -37,6 +38,8 @@ SUITES: dict[str, Suite] = by_name(
         *FINEWEB.suites,
         *TW_TEXT.suites,
         *TW_TEXT_V1.suites,
+        TW_TOPICS_DRY,
+        EN_TOPICS,
         GENQA,
         MINERVA_MATH_GENERATION,
         *HELDOUT.suites,
@@ -69,5 +72,7 @@ TASKS: dict[str, Task] = by_name(
         *FINEWEB.tasks,
         *TW_TEXT.tasks,
         *TW_TEXT_V1.tasks,
+        *TW_TOPICS_DRY.tasks,
+        *EN_TOPICS.tasks,
     )
 )

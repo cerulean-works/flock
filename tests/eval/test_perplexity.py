@@ -19,6 +19,7 @@ from flock.eval.run import EvalConfig, evaluate, score_suites, score_task
 from flock.eval.tasks import SUITES, TASKS, Dataset, PerplexityTask, Suite, TextDoc
 from flock.eval.tasks.paloma import PALOMA
 from flock.eval.tasks.suite import source_suite
+from flock.eval.tasks.topics import EN_TOPICS, TOPICS, TW_TOPICS_DRY, TW_TOPICS_DRY_TOPICS
 from flock.eval.tasks.tw_text import SOURCES_V1, TW_TEXT, TW_TEXT_V1
 
 from .toy import DOMAIN_ROWS, PROVENANCE, TASK, TEXT_ROWS, TEXT_TASK
@@ -469,6 +470,36 @@ def test_tw_text_v1_counts_each_domain_once_in_its_source_and_each_source_once()
     assert TW_TEXT_V1.score(metrics) == pytest.approx(sum(expected) / 11)
     judicial = SUITES["tw_text_v1:judicial"]
     assert judicial.score(metrics) == pytest.approx((1.0 + 2.0 * 8) / 9)
+
+
+def test_topic_suites_score_one_private_task_per_topic_and_share_no_name() -> None:
+    assert SUITES["tw_topics:dry-2026-12"] == TW_TOPICS_DRY
+    assert SUITES["en_topics:v0"] == EN_TOPICS
+    # English holds every topic; Traditional Chinese the ones that reach its target, in order.
+    assert [task.domain for task in EN_TOPICS.tasks] == list(TOPICS)
+    assert [task.domain for task in TW_TOPICS_DRY.tasks] == list(TW_TOPICS_DRY_TOPICS)
+    assert [topic for topic in TOPICS if topic in TW_TOPICS_DRY_TOPICS] == list(
+        TW_TOPICS_DRY_TOPICS
+    )
+    assert len(TOPICS) == 23
+    assert len(TW_TOPICS_DRY_TOPICS) == 12
+    assert TASKS["en_topics_v0__software"].dataset.repo == "cerulean-works/en-topics"
+    assert TASKS["tw_topics_dry-2026-12__health"].dataset.subset == "dry-2026-12"
+    for suite in (TW_TOPICS_DRY, EN_TOPICS):
+        assert suite.metric == "bits_per_byte"
+        for task in suite.tasks:
+            assert TASKS[task.name] is task
+            assert isinstance(task, PerplexityTask)
+            assert (task.window, task.dataset.split, task.dataset.private) == (2048, "test", True)
+    # Neither set is in a named suite, so no headline moves with it.
+    topic_names = {task.name for task in (*TW_TOPICS_DRY.tasks, *EN_TOPICS.tasks)}
+    for name, suite in SUITES.items():
+        if name not in ("tw_topics:dry-2026-12", "en_topics:v0"):
+            assert not {task.name for task in suite.tasks} & topic_names
+
+    # Every topic counts once in its language's mean.
+    metrics = {task.name: {"bits_per_byte": float(i)} for i, task in enumerate(EN_TOPICS.tasks)}
+    assert EN_TOPICS.score(metrics) == pytest.approx(sum(range(23)) / 23)
 
 
 def test_fineweb_edu_is_the_labs_task_in_no_suite() -> None:
