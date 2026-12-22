@@ -53,5 +53,5 @@
 
 {@render children()}
 
-<Toaster position="bottom-right" />
+<Toaster />
 <HintLayer />

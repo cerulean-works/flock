@@ -135,7 +135,7 @@
 >
 <div class="flex h-full">
 	<Sidebar {...sidebar} />
-	<div id="content" class="relative flex min-w-0 flex-1 flex-col outline-none" tabindex="-1">
+	<div id="content" class="flex min-w-0 flex-1 flex-col outline-none" tabindex="-1">
 		<header
 			class="flex h-11 flex-none items-center gap-2 border-b border-divider bg-sidebar px-3 md:hidden"
 		>
@@ -145,13 +145,7 @@
 				<span class="text-large font-semibold">Flock</span>
 			</a>
 		</header>
-		{#if !bar.open}
-			<!-- Hidden, its toggle sits at the page header's left, so it stays by the header. -->
-			<div class="absolute top-2 left-2 z-10 max-md:hidden"><SidebarToggle /></div>
-		{/if}
-		<div class={['flex min-h-0 flex-1 flex-col', !bar.open && 'sidebar-hidden']}>
-			{@render children()}
-		</div>
+		{@render children()}
 	</div>
 </div>
 

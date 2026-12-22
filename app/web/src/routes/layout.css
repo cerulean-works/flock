@@ -51,11 +51,3 @@
 		@apply h-full overflow-hidden;
 	}
 }
-
-/* With the sidebar hidden its toggle sits at the left of the page header's row (the app layout):
-   the row's first step starts after it. */
-@media (min-width: 768px) {
-	.sidebar-hidden [data-slot='page-header'] > div > div:first-child {
-		padding-left: 2.75rem;
-	}
-}
