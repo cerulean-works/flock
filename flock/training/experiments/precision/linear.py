@@ -3,6 +3,7 @@ from typing import Any, Literal
 import torch
 from pydantic import BaseModel, ConfigDict, Field
 from torch import Tensor, nn
+from torch.nn import functional as F
 
 from flock.training.core.models import Llama32
 from flock.training.experiments.precision.formats import fp8_tiles, mxfp8, nvfp4
@@ -80,8 +81,6 @@ class _QuantizedMatmul(torch.autograd.Function):
             x_values = x_values * x_scale.repeat_interleave(128, 1)
             w_values = w_values * w_scale.repeat_interleave(128, 1)
         else:
-            if inputs.shape[0] % 16:
-                raise ValueError(f"nvfp4_recipe blocks tokens by 16, not {inputs.shape[0]} tokens")
             w_values, w_decode = nvfp4(w, square=True)
             if quantized_forward:
                 x_values, x_decode = nvfp4(inputs)
@@ -117,8 +116,13 @@ class _QuantizedMatmul(torch.autograd.Function):
             grad_x = _matmul(g_values, w_values) * (g_decode * ctx.w_decode)
             # Wgrad: both operands blocked along the tokens, each block of 16 tokens rotated by the
             # same random Hadamard matrix, which cancels in the product (rotation @ rotation.T = I).
-            g_rotated = (grad_out.T.float().unflatten(-1, (-1, 16)) @ ctx.rotation).flatten(-2)
-            x_rotated = (x_values.T.float().unflatten(-1, (-1, 16)) @ ctx.rotation).flatten(-2)
+            # Packed batches hold any number of tokens: zero tokens fill the last block, as a
+            # kernel pads it, and add nothing to the product.
+            pad = (0, -grad_out.shape[0] % 16)
+            g_tokens = F.pad(grad_out.T.float(), pad).unflatten(-1, (-1, 16))
+            x_tokens = F.pad(x_values.T.float(), pad).unflatten(-1, (-1, 16))
+            g_rotated = (g_tokens @ ctx.rotation).flatten(-2)
+            x_rotated = (x_tokens @ ctx.rotation).flatten(-2)
             g_values, g_decode = nvfp4(g_rotated, stochastic=True)
             x_values, x_decode = nvfp4(x_rotated)
             grad_w = _matmul(g_values, x_values.T) * (g_decode * x_decode)

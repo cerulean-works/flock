@@ -244,8 +244,12 @@ def test_the_nvfp4_recipe_gradients_are_unbiased_around_its_quantized_operands()
     # And close to the exact gradient, as a working rotation must be.
     assert (mean_w - grad.T @ x).norm() < 0.2 * (grad.T @ x).norm()
 
-    with pytest.raises(ValueError, match="blocks tokens by 16"):
-        _QuantizedMatmul.apply(x[:10], w, "nvfp4_recipe", True, rotation)
+    # Packed batches hold any number of tokens: zero tokens fill the last block of 16.
+    xs, ws = x[:10].clone().requires_grad_(), w.clone().requires_grad_()
+    _QuantizedMatmul.apply(xs, ws, "nvfp4_recipe", True, rotation).backward(grad[:10])
+    assert ws.grad is not None and xs.grad is not None
+    exact = grad[:10].T @ x[:10]
+    assert (ws.grad - exact).norm() < 0.3 * exact.norm()
 
 
 def saturated(x: torch.Tensor) -> torch.Tensor:
