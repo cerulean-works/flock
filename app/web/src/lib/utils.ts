@@ -264,20 +264,26 @@ export function formatAxisStep(step: number): string {
 	return step >= 1e4 ? si(step, 3) : group(String(Math.round(step)));
 }
 
-/** An amount in an org's currency: cents only on small amounts (`$0`, `$2.50`, `$1,440`). */
 /** The unit costs are in while the NCHC credit dashboard stands in for the budget. */
 export const CREDITS = 'credits';
 
-export function money(v: number, currency: string): string {
+/**
+ * An amount in an org's currency: cents only on small amounts (`$0`, `$2.50`, `$1,440`).
+ * `compact` shortens ten thousand and up for a tile's figure (`NT$6.8M`, `$12K`).
+ */
+export function money(v: number, currency: string, { compact = false } = {}): string {
+	const short = compact && Math.abs(v) >= 1e4;
 	// NCHC credits (CREDITS), whole for reading, as the wallet shows them.
-	if (currency === CREDITS) return `${Math.round(v).toLocaleString('en-US')} NTD credits`;
-	const digits = Math.abs(v) >= 100 || Number.isInteger(v) ? 0 : 2;
+	if (currency === CREDITS)
+		return `${short ? si(v, 2) : Math.round(v).toLocaleString('en-US')} NTD credits`;
+	const digits = short || Math.abs(v) >= 100 || Number.isInteger(v) ? 0 : 2;
 	try {
 		return new Intl.NumberFormat('en-US', {
 			style: 'currency',
 			currency,
-			minimumFractionDigits: digits,
-			maximumFractionDigits: digits
+			...(short
+				? { notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 }
+				: { minimumFractionDigits: digits, maximumFractionDigits: digits })
 		}).format(v);
 	} catch {
 		return `${currency} ${v.toFixed(digits)}`; // not an ISO currency code

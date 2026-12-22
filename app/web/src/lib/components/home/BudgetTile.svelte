@@ -6,7 +6,8 @@
 
 	let { budget }: { budget: Budget } = $props();
 
-	const fmt = $derived((v: number) => money(v, budget.currency));
+	// Short, so the figure and its "of … left" fit the tile at 1280.
+	const fmt = $derived((v: number) => money(v, budget.currency, { compact: true }));
 	const used = $derived(budget.budget ? budget.spent / budget.budget : 0);
 	const over = $derived(budget.remaining != null && budget.remaining < 0);
 </script>
