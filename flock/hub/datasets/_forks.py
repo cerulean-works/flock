@@ -25,14 +25,15 @@ def null() -> dict[str, Any]:
 
 
 class _Session:
-    """An org's dataset routes, with your default org asked for once."""
+    """An org's dataset routes, as one user for as long as a job is waited for."""
 
     def __init__(self, org: str | None) -> None:
-        self.org = DatasetsApi().default_org(org)
+        self.api = DatasetsApi()
+        self.org = self.api.default_org(org)
 
     def call(self, method: str, route: str, body: Any = None) -> Any:
         try:
-            return call(method, route, org=self.org, body=body, ok=(200, 201, 202))
+            return call(method, route, org=self.org, body=body, ok=(200, 201, 202), api=self.api)
         except DatasetError as error:
             if not (isinstance(error.body, dict) and error.body.get("command")):
                 raise

@@ -142,13 +142,17 @@ def call(
     body: Any = None,
     params: dict[str, Any] | None = None,
     ok: int | Collection[int] = 200,
+    api: DatasetsApi | None = None,
 ) -> Any:
     """Calls `orgs/{org}/datasets/{route}` in a scope (D163): `project`, by name in `org` or
     your default org, or as `org/project`, or the org's global datasets without one."""
-    api = DatasetsApi()
+    api = api or DatasetsApi()
     if project is not None:
         org, project = split_project(project, org)
-    owner = segment(api.default_org(org))
+    try:
+        owner = segment(api.default_org(org))
+    except S3Error as error:
+        raise DatasetError(str(error), error.status, error.body) from None
     query = {**scope_params(project), **(params or {})}
     return api.call(method, f"orgs/{owner}/datasets/{route}", body, ok, query)
 
