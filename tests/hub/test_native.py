@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,6 +24,9 @@ from flock.cli.main import main
 
 SOURCE = Path(__file__).resolve().parents[2] / "flock/cli/native"
 HANDED_OVER = 97
+
+# One worker builds the front and runs these.
+pytestmark = pytest.mark.xdist_group("native")
 
 
 @pytest.fixture(scope="module")
@@ -44,6 +48,7 @@ class Flock:
 
     def __init__(self) -> None:
         self.answers: dict[str, Any] = {}
+        self.written: Any = None  # what a change is answered instead, as text
         self.requests: list[Any] = []
         flock = self
 
@@ -66,6 +71,8 @@ class Flock:
                     token = self.headers["Authorization"]
                     flock.requests.append((self.command, parts, query, parsed, token))
                 data = b"" if status == 204 else json.dumps(body).encode()
+                if self.command != "GET" and flock.written is not None:
+                    status, data = 200 if status == 204 else status, flock.written.encode()
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
@@ -95,8 +102,10 @@ def flock(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Flock]:
         patch.setenv("FLOCK_CONFIG_DIR", str(folder / "config"))
         patch.setenv("FLOCK_PYTHON", str(python))
         patch.setenv("TZ", "Asia/Taipei")
+        time.tzset()
         credentials.save(flock.host, "secret", {})
         yield flock
+    time.tzset()
     flock.server.shutdown()
 
 
@@ -282,10 +291,61 @@ def test_the_front_does_what_python_does(binary: str, flock: Flock, name: str) -
     def check(command: list[str], pages: list[Any], profile: dict[str, Any]) -> None:
         nonlocal handled
         flock.answers = {"me": (200, profile), "pages": pages}
-        handled += compare(binary, flock, command)
+        same = compare(binary, flock, command)
+        handled += same and (bool(flock.requests) or name in ("token", "whoami"))
 
     check()
-    assert handled > 20
+    assert handled > 10  # with a request sent, except for those that send none but `me`
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["s3", "credentials"],
+        ["s3", "buckets", "create", "a"],
+        ["s3", "buckets", "delete", "--yes", "a"],
+        ["datasets", "fork", "a", "b"],
+        ["datasets", "move", "a", "b"],
+        ["models", "primary", "acme/m@3"],
+        ["models", "tag", "acme/m", "v"],
+        ["models", "untag", "acme/m", "v"],
+        ["models", "move", "acme/m", "b"],
+    ],
+    ids=" ".join,
+)
+@pytest.mark.parametrize("answer", ["", "null", "{}", "[]", "<html>", '{"results": [{}]}'])
+def test_a_change_is_never_sent_twice(
+    binary: str, flock: Flock, command: list[str], answer: str
+) -> None:
+    """Whatever Flock answers to it, Python isn't asked to do it again."""
+    version = {"model": "acme/m", "number": 3, "org": "acme", "name": "m", "project": None}
+    flock.answers = {"me": (200, {"default_org": "acme"}), "pages": [(200, version)]}
+    flock.requests, flock.written = [], answer
+    try:
+        run = subprocess.run([binary, *command], capture_output=True, text=True, check=False)
+    finally:
+        flock.written = None
+    assert run.returncode in (0, 1) and "panicked" not in run.stderr
+    assert sum(method != "GET" for method, *_ in flock.requests) == 1
+
+
+@pytest.mark.parametrize("status", [200, 202, 204])
+def test_an_unexpected_status_is_a_failure(binary: str, flock: Flock, status: int) -> None:
+    for command, right in [("create", 201), ("delete", 204)]:
+        if status != right:
+            flock.answers = {"me": (200, {"default_org": "acme"}), "pages": [(status, {})]}
+            words = ["s3", "buckets", command, "a", *(["--yes"] if command == "delete" else [])]
+            assert compare(binary, flock, words)
+            assert subprocess.run([binary, *words], capture_output=True, check=False).returncode
+
+
+def test_a_reader_that_stops_early_ends_it_quietly(binary: str, flock: Flock) -> None:
+    flock.answers = {"me": (200, {"default_org": "acme"}), "pages": []}
+    read, write = os.pipe()
+    os.close(read)
+    with os.fdopen(write, "wb") as closed:
+        run = subprocess.run([binary, "token"], stdout=closed, stderr=subprocess.PIPE, check=False)
+    assert (run.returncode, run.stderr) == (1, b"")
 
 
 @given(refusals)
@@ -344,3 +404,37 @@ def test_util_linux_s_flock_isnt_taken_for_python_s(
     monkeypatch.setenv("PATH", str(tmp_path))
     run = subprocess.run([binary, "login"], cwd="/", capture_output=True, text=True, check=False)
     assert run.returncode == 1 and "needs Flock's Python package" in run.stderr
+
+
+@pytest.mark.skipif(not Path("/usr/bin/flock").exists(), reason="no flock that locks files")
+def test_arguments_for_the_flock_that_locks_files_go_to_it(binary: str, tmp_path: Path) -> None:
+    command = [binary, "-n", str(tmp_path / "lock"), "echo", "locked"]
+    run = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert (run.returncode, run.stdout) == (0, "locked\n")
+
+
+def test_a_venv_that_others_can_write_isnt_run(
+    binary: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for name in ("FLOCK_PYTHON", "VIRTUAL_ENV"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PATH", "/nowhere")
+    script = tmp_path / ".venv/bin/flock"
+    script.parent.mkdir(parents=True)
+    script.write_text("#!/bin/sh\n# flock.cli.main\necho $PATH\n")
+    (tmp_path / "work").mkdir()
+    command = [binary, "login"]
+    for mode, code, out in [(0o755, 0, f"{script.parent}:/nowhere\n"), (0o757, 1, "")]:
+        script.chmod(mode)
+        run = subprocess.run(
+            command, cwd=tmp_path / "work", capture_output=True, text=True, check=False
+        )
+        assert (run.returncode, run.stdout) == (code, out)
+
+
+def test_a_python_that_is_the_front_itself_is_refused(
+    binary: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FLOCK_PYTHON", binary)
+    run = subprocess.run([binary, "login"], capture_output=True, text=True, check=False, timeout=20)
+    assert run.returncode == 1 and "FLOCK_PYTHON" in run.stderr

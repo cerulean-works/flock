@@ -26,6 +26,8 @@ cargo install --locked --path flock/cli/native
 
 This puts `flock` in `~/.cargo/bin`. An activated environment comes before that folder on `PATH`, so `flock` is then Python's as before.
 
+Linux has another `flock`, which locks files. Arguments that are for that one (an option such as `-n`, a path with a `/`, or a number) go to `/usr/bin/flock`. A lock file named without a `/` doesn't, so write `./name.lock` or call `/usr/bin/flock`.
+
 | It answers | Python answers |
 |---|---|
 | `flock whoami`, `flock token` | `flock login`, `flock logout` |
@@ -37,10 +39,10 @@ Python also answers `--help`, `flock eval`, a mistake in the arguments, a missin
 
 | Variable | Meaning |
 |---|---|
-| `FLOCK_PYTHON` | The Python `flock` to hand commands to. Default: the active environment's, else that of the nearest `.venv` in this folder or above, else the first on `PATH`. |
+| `FLOCK_PYTHON` | The Python `flock` to hand commands to. Default: the active environment's, else that of the nearest `.venv` in this folder or above that only you or root can write, else the first on `PATH`. |
 | `FLOCK_NATIVE` | `0` hands every command to Python. |
 
-The Python command is the reference. A change to what one of these commands sends or prints is made in both, and `tests/cli/test_native.py` fails until they agree.
+The Python command is the reference. A change to what one of these commands sends or prints is made in both, and `tests/hub/test_native.py` fails until they agree.
 
 For account and storage commands, see [Credential resolution](credentials). Local evaluations need no Flock sign-in unless they log to the tracker.
 

@@ -19,6 +19,15 @@ const HTTPX_SETTINGS: &[&str] = &[
     "SSL_CERT_DIR",
 ];
 
+/// Whether System Settings on a Mac names a proxy, which Python uses too.
+fn mac_proxy() -> bool {
+    cfg!(target_os = "macos")
+        && std::process::Command::new("/usr/sbin/scutil").arg("--proxy").output().map_or(true, |found| {
+            let text = String::from_utf8_lossy(&found.stdout);
+            text.contains("HTTPEnable : 1") || text.contains("HTTPSEnable : 1")
+        })
+}
+
 pub struct Credentials {
     pub host: String,
     pub token: String,
@@ -96,7 +105,7 @@ pub struct Api {
 
 impl Api {
     pub fn new(host: Option<&str>) -> Option<Api> {
-        if HTTPX_SETTINGS.iter().any(|name| env(name).is_some()) {
+        if HTTPX_SETTINGS.iter().any(|name| env(name).is_some()) || mac_proxy() {
             return None;
         }
         let limit = Some(Duration::from_secs(30));
@@ -145,16 +154,17 @@ impl Api {
         Ok((answer.status().as_u16(), serde_json::from_str(&text).unwrap_or(Value::Null)))
     }
 
-    /// Sends a request that Flock should answer with a 2xx status, and returns the answer.
+    /// Sends a request that Flock should answer with one of the statuses `ok`, and returns the answer.
     pub fn call(
         &mut self,
         method: &str,
         route: &str,
         params: &[(&str, &str)],
         body: Option<&Value>,
+        ok: &[u16],
     ) -> Result<Value, Failure> {
         let (status, answer) = self.send(method, route, params, body)?;
-        if (200..300).contains(&status) {
+        if ok.contains(&status) {
             return Ok(answer);
         }
         let host = &self.credentials.host;
@@ -174,7 +184,7 @@ impl Api {
         if let Some(org) = given {
             return Ok(org.to_string());
         }
-        match &self.call("GET", "me", &[], None)?["default_org"] {
+        match &self.call("GET", "me", &[], None, &[200])?["default_org"] {
             Value::String(org) => Ok(org.clone()),
             Value::Null => Err(Failure::Refused("You don't belong to any organization.".to_string(), Value::Null)),
             _ => Err(Failure::Strange),

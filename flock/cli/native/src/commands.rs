@@ -1,6 +1,7 @@
 //! What each command asks Flock and prints: the same text as the Python command of the same name.
 
 use std::ffi::CString;
+use std::io::Write;
 
 use serde_json::{Value, json};
 
@@ -8,6 +9,16 @@ use crate::api::{Api, Failure, resolve};
 use crate::args::Args;
 use crate::json::{dumps, text};
 use crate::names::{self, Kind, Ref, segment, split_project};
+
+/// Prints a line. When nobody reads it any more, as in `flock ... | head -1`, the command stops with
+/// exit code 1, as Python's does.
+macro_rules! say {
+    ($($part:tt)*) => {
+        if writeln!(std::io::stdout(), $($part)*).is_err() {
+            std::process::exit(1);
+        }
+    };
+}
 
 /// How a command ended.
 pub enum End {
@@ -38,7 +49,7 @@ const PYTHON: Stop = Stop::End(End::Python);
 pub fn run(args: &Args) -> End {
     if args.path == ["token"] {
         let Some(found) = resolve(args.value("--host")) else { return End::Python };
-        println!("{}", found.token);
+        say!("{}", found.token);
         return End::Done;
     }
     let Some(mut api) = Api::new(args.value("--host")) else { return End::Python };
@@ -153,7 +164,7 @@ fn whoami(api: &mut Api, args: &Args) -> Ended {
         let profile = me.as_object_mut().ok_or(Failure::Strange)?;
         profile.insert("host".to_string(), json!(host));
         profile.insert("source".to_string(), json!(api.credentials.source));
-        println!("{}", dumps(&me, true));
+        say!("{}", dumps(&me, true));
         return Ok(());
     }
     let mut out = format!("{} <{}>\n  Server: {host}\n", shown(&me, "name")?, shown(&me, "email")?);
@@ -168,7 +179,7 @@ fn whoami(api: &mut Api, args: &Args) -> Ended {
         let (title, name, role) = (shown(org, "display_name")?, shown(org, "name")?, shown(org, "role")?);
         out.push_str(&format!("{title} ({name}), {role}{default}\n"));
     }
-    println!("{out}  From:   {}", api.credentials.from);
+    say!("{out}  From:   {}", api.credentials.from);
     Ok(())
 }
 
@@ -200,12 +211,12 @@ fn s3_credentials(api: &mut Api, args: &Args) -> Ended {
     if let Some(ttl) = args.value("--ttl") {
         body["ttl"] = json!(duration(ttl).ok_or(PYTHON)?);
     }
-    let key = api.call("POST", "s3/credentials", &[], Some(&body))?;
+    let key = api.call("POST", "s3/credentials", &[], Some(&body), &[200])?;
     let (id, secret) = (string(&key, "access_key_id")?, string(&key, "secret_access_key")?);
     let (endpoint, region) = (string(&key, "endpoint")?, string(&key, "region")?);
     let expires = number(&key, "expires_at")?;
     match format {
-        "json" => println!("{}", dumps(&key, true)),
+        "json" => say!("{}", dumps(&key, true)),
         "process" => {
             let answer = json!({
                 "Version": 1,
@@ -213,11 +224,11 @@ fn s3_credentials(api: &mut Api, args: &Args) -> Ended {
                 "SecretAccessKey": secret,
                 "Expiration": date(expires, "%Y-%m-%dT%H:%M:%SZ", true),
             });
-            println!("{}", dumps(&answer, false));
+            say!("{}", dumps(&answer, false));
         }
         _ => {
             let until = date(expires, "%Y-%m-%d %H:%M:%S %Z", false);
-            println!("# Flock S3 key for {}, valid until {until}", string(&key, "org")?);
+            say!("# Flock S3 key for {}, valid until {until}", string(&key, "org")?);
             for (name, value) in [
                 ("AWS_ACCESS_KEY_ID", id),
                 ("AWS_SECRET_ACCESS_KEY", secret),
@@ -226,7 +237,7 @@ fn s3_credentials(api: &mut Api, args: &Args) -> Ended {
                 ("AWS_REGION", region),
                 ("AWS_DEFAULT_REGION", region),
             ] {
-                println!("export {name}={}", quote(value));
+                say!("export {name}={}", quote(value));
             }
         }
     }
@@ -244,14 +255,14 @@ fn quote(word: &str) -> String {
 
 fn list_buckets(api: &mut Api, args: &Args) -> Ended {
     let org = api.org(args.value("--org"))?;
-    let answer = api.call("GET", &format!("orgs/{}/buckets", segment(&org).ok_or(PYTHON)?), &[], None)?;
+    let answer = api.call("GET", &format!("orgs/{}/buckets", segment(&org).ok_or(PYTHON)?), &[], None, &[200])?;
     let buckets = items(&answer, "buckets")?;
     if args.flag("--json") {
-        println!("{}", dumps(&answer["buckets"], true));
+        say!("{}", dumps(&answer["buckets"], true));
         return Ok(());
     }
     if buckets.is_empty() {
-        println!("No buckets yet. Create one with: flock s3 buckets create NAME");
+        say!("No buckets yet. Create one with: flock s3 buckets create NAME");
         return Ok(());
     }
     let mut out = String::new();
@@ -266,7 +277,7 @@ fn list_buckets(api: &mut Api, args: &Args) -> Ended {
             out.push_str(&format!(" by {}\n", shown(&bucket["created_by"], "email")?));
         }
     }
-    print!("{out}");
+    say!("{}", out.strip_suffix('\n').unwrap_or(&out));
     Ok(())
 }
 
@@ -283,14 +294,14 @@ fn change_buckets(api: &mut Api, args: &Args) -> Ended {
             let org = api.org(args.value("--org"))?;
             let route = format!("orgs/{}/buckets", segment(&org).ok_or(Failure::Strange)?);
             if create {
-                api.call("POST", &route, &[], Some(&json!({"name": name})))
+                api.call("POST", &route, &[], Some(&json!({"name": name})), &[201])
             } else {
-                api.call("DELETE", &format!("{route}/{escaped}"), &[], None)
+                api.call("DELETE", &format!("{route}/{escaped}"), &[], None, &[204])
             }
         };
         match change() {
-            Ok(_) if create => println!("✓ Created {name}: s3://{name}"),
-            Ok(_) => println!("✓ Deleted {name}; it's being emptied and removed in the background."),
+            Ok(_) if create => say!("✓ Created {name}: s3://{name}"),
+            Ok(_) => say!("✓ Deleted {name}; it's being emptied and removed in the background."),
             Err(Failure::Refused(message, _)) => {
                 return Err(Stop::End(End::Error(format!("Couldn't {verb} {name}: {message}"))));
             }
@@ -316,10 +327,10 @@ fn scope(api: &mut Api, args: &Args) -> Result<(String, Option<String>), Stop> {
 
 /// Every page of a folder joined into the first, under each of `keys`.
 fn pages(api: &mut Api, route: &str, params: &[(&str, &str)], keys: &[&str]) -> Result<Value, Failure> {
-    let mut found = api.call("GET", route, params, None)?;
+    let mut found = api.call("GET", route, params, None, &[200])?;
     while found.get("kind").is_none_or(|kind| kind == "folder") && found.get("cursor").is_some_and(|c| !c.is_null()) {
         let cursor = shown(&found, "cursor")?;
-        let mut page = api.call("GET", route, &[params, &[("cursor", &cursor)]].concat(), None)?;
+        let mut page = api.call("GET", route, &[params, &[("cursor", &cursor)]].concat(), None, &[200])?;
         for key in keys {
             let more = items(&page, key)?.clone();
             found[key].as_array_mut().ok_or(Failure::Strange)?.extend(more);
@@ -337,7 +348,7 @@ fn list_datasets(api: &mut Api, args: &Args) -> Ended {
     params.extend(project.as_deref().map(|project| ("project", project)));
     let found = pages(api, &route, &params, &["datasets", "folders"])?;
     if field(&found, "kind")? == "dataset" {
-        println!("{} is a dataset, at version {}.", shown(&found, "path")?, shown(&found, "version")?);
+        say!("{} is a dataset, at version {}.", shown(&found, "path")?, shown(&found, "version")?);
         return Ok(());
     }
     let mut out = String::new();
@@ -355,7 +366,7 @@ fn list_datasets(api: &mut Api, args: &Args) -> Ended {
         };
         out = format!("{place} has no datasets yet. Import one with: flock datasets import REPO DEST\n");
     }
-    print!("{out}");
+    say!("{}", out.strip_suffix('\n').unwrap_or(&out));
     Ok(())
 }
 
@@ -376,9 +387,11 @@ fn fork_dataset(api: &mut Api, args: &Args) -> Ended {
     let route = format!("orgs/{}/datasets/fork", segment(&org).ok_or(PYTHON)?);
     let version = args.value("--version");
     let body = json!({"path": from.trim_matches('/'), "to": to.trim_matches('/'), "version": version});
-    let made = api.call("POST", &route, &[], Some(&body)).map_err(|failure| with_command(failure, "Run instead: "))?;
+    let made = api
+        .call("POST", &route, &[], Some(&body), &[200, 201, 202])
+        .map_err(|failure| with_command(failure, "Run instead: "))?;
     let version = shown(field(&made, "source")?, "version")?;
-    println!("✓ Forked {from} at version {version} to {}", shown(&made, "path")?);
+    say!("✓ Forked {from} at version {version} to {}", shown(&made, "path")?);
     Ok(())
 }
 
@@ -405,12 +418,12 @@ fn move_datasets(api: &mut Api, args: &Args) -> Ended {
     let org = api.org(org.as_deref())?;
     let route = format!("orgs/{}/datasets/move", segment(&org).ok_or(PYTHON)?);
     let params: Vec<_> = project.as_deref().map(|project| ("project", project)).into_iter().collect();
-    let answer = api.call("POST", &route, &params, Some(&body)).map_err(|failure| with_command(failure, ""))?;
+    let answer = api.call("POST", &route, &params, Some(&body), &[200]).map_err(|failure| with_command(failure, ""))?;
     let mut failed = false;
     for result in items(&answer, "results")? {
         let path = shown(result, "path")?;
         if truthy(&result["moved"]) {
-            println!("✓ Moved {path} to {}", shown(result, "to")?);
+            say!("✓ Moved {path} to {}", shown(result, "to")?);
         } else {
             failed = true;
             eprintln!("✗ {path}: {}", shown(result, "error")?);
@@ -456,7 +469,8 @@ impl Model {
         }
         let mut query: Vec<_> = self.project.as_deref().map(|project| ("project", project)).into_iter().collect();
         query.extend(params);
-        Ok(api.call(method, &route, &query, body)?)
+        let ok = if method == "DELETE" { 204 } else { 200 };
+        Ok(api.call(method, &route, &query, body, &[ok])?)
     }
 
     fn resolve(&self, api: &mut Api, version: Option<&str>) -> Result<Value, Stop> {
@@ -490,7 +504,7 @@ fn list_models(api: &mut Api, args: &Args) -> Ended {
         Some(project) => format!("{project}:"),
     };
     if field(&found, "kind")? == "model" {
-        println!("{place}{} is a model. Its versions: flock models versions REF", shown(&found, "name")?);
+        say!("{place}{} is a model. Its versions: flock models versions REF", shown(&found, "name")?);
         return Ok(());
     }
     let mut out = String::new();
@@ -512,7 +526,7 @@ fn list_models(api: &mut Api, args: &Args) -> Ended {
     if out.is_empty() {
         out.push_str("No models yet. Push one with: flock models push DIR ORG/PATH\n");
     }
-    print!("{out}");
+    say!("{}", out.strip_suffix('\n').unwrap_or(&out));
     Ok(())
 }
 
@@ -547,7 +561,7 @@ fn model_versions(api: &mut Api, args: &Args) -> Ended {
     if out.is_empty() {
         out = format!("{} has no versions.\n", model.label());
     }
-    print!("{out}");
+    say!("{}", out.strip_suffix('\n').unwrap_or(&out));
     Ok(())
 }
 
@@ -560,7 +574,7 @@ fn set_primary(api: &mut Api, args: &Args) -> Ended {
     let body = json!({"version": field(&found, "number")?});
     let version = model.call(api, "PUT", "primary", &[], Some(&body))?;
     let name = model_of(&version)?;
-    println!("✓ {name}@{} is the primary version of {name}.", shown(&version, "number")?);
+    say!("✓ {name}@{} is the primary version of {name}.", shown(&version, "number")?);
     Ok(())
 }
 
@@ -571,7 +585,7 @@ fn tag_model(api: &mut Api, args: &Args) -> Ended {
     let body = json!({"version": field(&found, "number")?, "move": args.flag("--move")});
     model.call(api, "PUT", &format!("tags/{tag}"), &[], Some(&body))?;
     let version = model.resolve(api, Some(&shown(&found, "number")?))?;
-    println!("✓ Tagged {}@{} {}.", model_of(&version)?, shown(&version, "number")?, args.rest[1]);
+    say!("✓ Tagged {}@{} {}.", model_of(&version)?, shown(&version, "number")?, args.rest[1]);
     Ok(())
 }
 
@@ -579,7 +593,7 @@ fn untag_model(api: &mut Api, args: &Args) -> Ended {
     let tag = segment(&args.rest[1]).ok_or(PYTHON)?;
     let model = Model::find(api, args, Kind::Model)?;
     model.call(api, "DELETE", &format!("tags/{tag}"), &[], None)?;
-    println!("✓ Removed the tag {} from {}.", args.rest[1], model.label());
+    say!("✓ Removed the tag {} from {}.", args.rest[1], model.label());
     Ok(())
 }
 
@@ -596,6 +610,6 @@ fn move_model(api: &mut Api, args: &Args) -> Ended {
         body["project"] = json!(split_project(project, Some(&model.org)).ok_or(PYTHON)?.1);
     }
     let moved = model.call(api, "PATCH", "", &[], Some(&body))?;
-    println!("✓ Moved {} to {}.", model.label(), shown(&moved, "model")?);
+    say!("✓ Moved {} to {}.", model.label(), shown(&moved, "model")?);
     Ok(())
 }
