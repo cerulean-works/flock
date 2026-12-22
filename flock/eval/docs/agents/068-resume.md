@@ -65,7 +65,7 @@ Every check passes before a file is touched. Then the predictions and per-token 
 - A task longer than the job's time limit never finishes, however often it is resumed.
 - The tokenizer's path is part of the provenance, so a local model folder, or a SentencePiece tokenizer, that moved between the two attempts is refused though its digest is the same. Merging shards has the same limit.
 - `FLOCK_COMMIT` is trusted as given, and the `sentencepiece` version isn't in the provenance: a change to either the code under one label or that package between two attempts isn't seen. Merging shards has the same limits.
-- Two processes using one folder at once, one of them with `resume`, are not kept apart: there is no lock.
+- Two processes using one folder at once are not kept apart: there is no lock. A plain run notices another only once that one has written predictions, so two started together can both score and replace each other's `partial.json`.
 - Only a file's contents are flushed, not its folder's entry: after a node crash a filesystem may lose the predictions of a task `partial.json` names, and the resume is refused.
 - A non-finite metric, such as a diverged model's infinite perplexity, reads back from `partial.json` as NaN. Both are written as null, so the file is the same.
 - A task's predictions are checked to exist, not read again.
