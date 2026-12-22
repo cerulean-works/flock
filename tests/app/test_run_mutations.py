@@ -10,7 +10,7 @@ from tests.app.utils import history_rows, system_samples
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from tests.app.conftest import Client, EventStream, Flocks
+    from tests.app.conftest import Client, EventStream, Flocks, FlockServer
 
 
 RUNS = "/api/v1/projects/flock/p/runs"
@@ -242,3 +242,36 @@ def test_move_runs(make_flock: Flocks, events: Callable[..., EventStream]) -> No
 
     server.stop()
     check(make_flock(reuse=server).client())
+
+
+# ---------------------------------------------------------------------- imports
+
+
+def test_import_adds_a_finished_run_with_its_own_times(flock: FlockServer, api: Client) -> None:
+    alice = flock.add_user("alice@lab.test")
+    api.create_run("p", "r1")
+    body = {
+        "name": "nest1",
+        "created_at": 1_766_000_000.0,
+        "heartbeat_at": 1_766_003_600.0,
+        "config": {"run_name": "w2-200m-s0"},
+        "summary": {"train/loss": 2.5},
+        "tags": ["backfilled"],
+        "history": [{"_step": 1, "train/loss": 3.0}, {"_step": 2, "train/loss": 2.5}],
+        "gpu_type": "H200",
+        "gpu_count": 8,
+    }
+    resp = alice.api.post(f"{RUNS}/import", body)
+    assert resp.status == 201, resp.body
+    run = resp.json()
+    assert (run["state"], run["tags"], run["owner"]) == ("finished", ["backfilled"], alice.id)
+    assert run["config"] == {"run_name": "w2-200m-s0"}
+    assert (run["runtime"], run["gpu_hours"]) == (3600, 8)
+    assert (run["gpu_type"], run["history_line_count"]) == ("H200", 2)
+    assert "train/loss" in run["history_keys"]
+
+    assert alice.api.post(f"{RUNS}/import", body).status == 409  # ids stay unique
+    assert alice.api.post(f"{RUNS}/import", body | {"name": "x", "state": "running"}).status == 422
+    assert api.post("/api/v1/orgs", {"name": "lab"}).status == 201
+    outsider = flock.add_user("o@x.io", org="lab")
+    assert outsider.api.post(f"{RUNS}/import", body | {"name": "y"}).status == 404

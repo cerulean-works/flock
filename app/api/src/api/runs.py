@@ -41,7 +41,7 @@ from app.api.src.core.accounts import User
 from app.api.src.core.errors import NotFound
 from app.api.src.core.evals import PairFiles, token_texts
 from app.api.src.core.history import History
-from app.api.src.core.store import RUN_COLUMNS, Project, Run, Store
+from app.api.src.core.store import RUN_COLUMNS, ImportedRun, Project, Run, Store
 from flock.eval.diff import check_instrument, diff
 from flock.eval.items import CELLS, RANKED, Item, items
 from flock.eval.results import WrittenResults, tokens_name
@@ -201,6 +201,26 @@ class RunUpdate(Selection):
     set: RunFields = Field(default_factory=RunFields, description="attributes to set")
     add_tags: list[str] = Field(default_factory=list)
     remove_tags: list[str] = Field(default_factory=list)
+
+
+class RunImport(BaseModel):
+    """A finished run logged without the SDK, as ``POST .../runs/import`` takes it.
+
+    Times are epoch seconds: the run's GPU hours are its ``heartbeat_at`` minus ``created_at``, times ``gpu_count``. ``history`` is its logged rows and ``config`` its bare values."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Name
+    display_name: str | None = None
+    state: Literal["finished", "failed", "crashed", "killed"] = "finished"
+    created_at: float = Field(ge=0)
+    heartbeat_at: float = Field(ge=0)
+    config: dict[str, Any] = Field(default_factory=dict)
+    summary: dict[str, Any] = Field(default_factory=dict)
+    tags: list[str] = Field(default_factory=list)
+    history: list[dict[str, Any]] = Field(default_factory=list)
+    gpu_type: GpuType | None = None
+    gpu_count: int = Field(0, ge=0, le=1024)
 
 
 class RunDelete(Selection):
@@ -455,6 +475,38 @@ async def delete_run(
     check_owner(store, user, run.project, [run])
     await store.delete_runs(run.project, [run], force)
     return Response(status_code=204)
+
+
+@router.post("/projects/{entity}/{project}/runs/import", status_code=201)
+async def import_run(
+    project: MemberProjectDep, body: RunImport, store: StoreDep, user: UserDep
+) -> Response:
+    """Add a finished run with its own times, so its GPU hours are those it ran; 409 if the project already has a run of that id."""
+    # The GPUs go in as the metadata the SDK writes, for the same detection as a logged run.
+    metadata = (
+        {"gpu": body.gpu_type, "gpu_count": body.gpu_count}
+        if body.gpu_type or body.gpu_count
+        else None
+    )
+    run = await store.import_run(
+        project,
+        ImportedRun(
+            name=body.name,
+            display_name=body.display_name,
+            state=body.state,
+            created_at=body.created_at,
+            heartbeat_at=body.heartbeat_at,
+            config={key: {"value": value} for key, value in body.config.items()},
+            summary=body.summary,
+            tags=body.tags,
+            owner=user.pk,
+            history=[orjson.dumps(row).decode() for row in body.history],
+            files={store.METADATA_FILE: orjson.dumps(metadata)} if metadata else {},
+        ),
+    )
+    if run is None:
+        raise APIError(409, f"run {body.name} already exists")
+    return await get_run(run, store, user)
 
 
 def changed(runs: list[str], dry_run: bool = False) -> Response:

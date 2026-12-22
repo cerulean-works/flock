@@ -76,6 +76,16 @@ curl -s --json '{"filter": {"config.lr": {"$lt": 1e-3}}, "set": {"group": "low-l
 
 Edits and the SDK change the same attributes, and the last write wins. If a running client later sends tags or notes, they replace your edit.
 
+## Importing runs
+
+A run that trained without the SDK, or whose tracker was off, can still be added to a project, with the times it ran so its GPU hours are right. Members post the finished run:
+
+```bash
+curl -s --json '{"name": "nest1", "created_at": 1766000000, "heartbeat_at": 1766003600, "config": {"lr": 3e-4}, "history": [{"_step": 1, "train/loss": 3.0}], "gpu_type": "H200", "gpu_count": 8, "tags": ["backfilled"]}' -H "Authorization: Bearer $TOKEN" $FLOCK/api/v1/projects/flock/llm-pretrain/runs/import
+```
+
+The response is the new run, owned by you. `state` defaults to `finished` and may be `failed`, `crashed` or `killed`, never an active state. `config` takes bare values and `history` the rows the run logged. An id the project already has answers 409, so an import can be retried safely.
+
 ## Selecting runs
 
 The bulk endpoints (`runs/update`, `runs/delete` and `runs/move`) take a selection in their body:
