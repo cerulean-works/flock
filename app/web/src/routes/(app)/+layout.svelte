@@ -22,24 +22,16 @@
 	import { shellSources } from '#lib/palette/shell.svelte.ts';
 	import { warm } from '#lib/palette/warm.svelte.ts';
 	import { recent, visitIcon } from '#lib/recent.svelte.ts';
-	import { SIDEBAR_W, saveWidth } from '#lib/widths.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
 
 	// Wide windows show the sidebar beside the page, hidden fully by `[` (Linear's); narrow ones a
-	// top bar that opens it as a drawer. Shown and width live in cookies, so the server draws the
-	// page as it was left.
-	const bar = setSidebar(new SidebarState());
-	// The cookies' values on arrival; the state owns them after.
-	untrack(() => {
-		bar.open = !data.shell.collapsed;
-		bar.resize(data.shell.sidebarW);
-	});
-	$effect(() => {
-		document.cookie = `flock_sidebar=${bar.open ? 'open' : 'collapsed'}; path=/; max-age=31536000; samesite=lax`;
-	});
-	$effect(() => saveWidth(SIDEBAR_W, bar.width));
+	// top bar that opens it as a drawer. ui keeps shown and width in its cookie, which the server
+	// reads, so the page is drawn as it was left.
+	const bar = setSidebar(
+		new SidebarState({ key: 'flock', kept: untrack(() => data.shell.sidebar) })
+	);
 
 	beforeNavigate(({ from, to, complete }) => {
 		if (

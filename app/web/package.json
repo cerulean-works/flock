@@ -18,7 +18,7 @@
 		"test": "npm run test:unit -- --run"
 	},
 	"devDependencies": {
-		"@cerulean-works/ui": "github:cerulean-works/ui#d525d3a0922519f42d3ab2eb0ca5b2bad27c93d7",
+		"@cerulean-works/ui": "github:cerulean-works/ui#9bc79cb93908270542272046043499e71b130234",
 		"@eslint/js": "^10.0.1",
 		"@internationalized/date": "^3.12.4",
 		"@lucide/svelte": "^1.88.0",
