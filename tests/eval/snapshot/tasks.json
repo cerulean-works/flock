@@ -1832,6 +1832,7 @@
       "scored": true
     },
     "report_no_generation": {
+      "flat": false,
       "members": [
         "report:en",
         "report:zh",
