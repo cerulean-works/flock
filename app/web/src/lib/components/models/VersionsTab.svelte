@@ -1,5 +1,12 @@
 <script lang="ts">
-	import { Button, Chip, DropdownMenu, hint } from '@cerulean-works/ui';
+	import {
+		Button,
+		Chip,
+		DataTable,
+		DropdownMenu,
+		hint,
+		type DataTableColumn
+	} from '@cerulean-works/ui';
 	import type { Scope } from '#lib/scope.ts';
 	import FootprintsIcon from '@lucide/svelte/icons/footprints';
 	import type { ResolvedPathname } from '$app/types';
@@ -7,7 +14,6 @@
 	import { modelApi, modelCall, runPathHref, sortTags } from '#lib/models.ts';
 	import type { ModelInfo, ModelVersion, ModelVersionsPage } from '#lib/types.ts';
 	import { bytes, dateTime, relativeTime } from '#lib/utils.ts';
-	import DataTable, { ROW_LINK, type Column } from '../DataTable.svelte';
 	import DeleteVersionDialog from './DeleteVersionDialog.svelte';
 	import MakePrimaryDialog from './MakePrimaryDialog.svelte';
 	import RemoveTagDialog from './RemoveTagDialog.svelte';
@@ -29,12 +35,19 @@
 
 	let { scope, info, shown, versionHref, onchange, now }: Props = $props();
 
-	const columns: Column[] = [
-		{ id: 'version', label: 'Version', size: 'fit' },
-		{ id: 'tags', label: 'Tags' },
-		{ id: 'run', label: 'Run', from: 'md' },
-		{ id: 'size', label: 'Size', align: 'end', from: 'sm' },
-		{ id: 'pushed', label: 'Updated', align: 'end' }
+	const columns: DataTableColumn<ModelVersion>[] = [
+		{ id: 'version', label: 'Version', value: (v) => v.number, cell: number, hideable: false },
+		{ id: 'tags', label: 'Tags', cell: tags },
+		{ id: 'run', label: 'Run', value: (v) => v.run, cell: run, from: 'md' },
+		{
+			id: 'size',
+			label: 'Size',
+			value: (v) => v.total_bytes,
+			format: (v) => bytes(v.total_bytes),
+			align: 'end',
+			from: 'sm'
+		},
+		{ id: 'pushed', label: 'Updated', value: (v) => v.created_at, cell: pushed, align: 'end' }
 	];
 	const name = $derived(info.name);
 
@@ -80,53 +93,55 @@
 	const deleting = new DialogSubject<ModelVersion>();
 </script>
 
-{#snippet cell(v: ModelVersion, id: string)}
-	{#if id === 'version'}
-		<span class="whitespace-nowrap">
-			<a
-				class={[ROW_LINK, 'tabular-nums', v.number === shown && 'font-medium']}
-				href={versionHref(String(v.number))}
-				aria-label="View version {v.number}">v{v.number}</a
-			>
-			{#if v.primary}<span class="ml-1.5 text-small text-muted-foreground">Primary</span>{/if}
-		</span>
-	{:else if id === 'tags'}
-		{#if v.tags.length}
-			<ul class="relative z-1 flex flex-wrap gap-1" aria-label="Tags of version {v.number}">
-				{#each sortTags(v.tags) as tag (tag)}
-					<li class="flex min-w-0">
-						<Chip label={tag} dot />
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	{:else if id === 'run'}
-		{@const runHref = v.run ? runPathHref(v.run) : null}
-		<span class="flex items-center gap-2.5 whitespace-nowrap text-muted-foreground">
-			{#if v.run}
-				{#if runHref}
-					<a class="relative z-1 text-link underline-offset-3 hover:underline" href={runHref}
-						>{v.run.split('/').at(-1)}</a
-					>
-				{:else}
-					{v.run}
-				{/if}
-			{/if}
-			{#if v.step !== null}
-				<span class="inline-flex items-center gap-1 tabular-nums">
-					<!-- Not in the library's icon set. -->
-					<FootprintsIcon size={14} strokeWidth={1.75} class="text-faint" aria-hidden="true" />
-					step {v.step.toLocaleString('en-US')}
-				</span>
-			{/if}
-		</span>
-	{:else if id === 'size'}
-		<span class="text-muted-foreground">{bytes(v.total_bytes)}</span>
-	{:else if id === 'pushed'}
-		<span class="whitespace-nowrap text-muted-foreground" {@attach hint(dateTime(v.created_at))}
-			>{v.created_by ? `${v.created_by.name}, ` : ''}{relativeTime(v.created_at, now)}</span
+<!-- The version the page shows is marked current, for screen readers, on its number. -->
+{#snippet number(v: ModelVersion)}
+	<span class="whitespace-nowrap">
+		<span
+			class={['tabular-nums', v.number === shown && 'font-medium']}
+			aria-current={v.number === shown ? 'true' : undefined}>v{v.number}</span
 		>
+		{#if v.primary}<span class="ml-1.5 text-small text-muted-foreground">Primary</span>{/if}
+	</span>
+{/snippet}
+
+{#snippet tags(v: ModelVersion)}
+	{#if v.tags.length}
+		<ul class="flex min-w-0 gap-1" aria-label="Tags of version {v.number}">
+			{#each sortTags(v.tags) as tag (tag)}
+				<li class="flex min-w-0">
+					<Chip label={tag} dot />
+				</li>
+			{/each}
+		</ul>
 	{/if}
+{/snippet}
+
+{#snippet run(v: ModelVersion)}
+	{@const runHref = v.run ? runPathHref(v.run) : null}
+	<span class="flex items-center gap-2.5 whitespace-nowrap text-muted-foreground">
+		{#if v.run}
+			{#if runHref}
+				<a class="text-link underline-offset-3 hover:underline" href={runHref}
+					>{v.run.split('/').at(-1)}</a
+				>
+			{:else}
+				{v.run}
+			{/if}
+		{/if}
+		{#if v.step !== null}
+			<span class="inline-flex items-center gap-1 tabular-nums">
+				<!-- Not in the library's icon set. -->
+				<FootprintsIcon size={14} strokeWidth={1.75} class="text-faint" aria-hidden="true" />
+				step {v.step.toLocaleString('en-US')}
+			</span>
+		{/if}
+	</span>
+{/snippet}
+
+{#snippet pushed(v: ModelVersion)}
+	<span class="whitespace-nowrap text-muted-foreground" {@attach hint(dateTime(v.created_at))}
+		>{v.created_by ? `${v.created_by.name}, ` : ''}{relativeTime(v.created_at, now)}</span
+	>
 {/snippet}
 
 {#snippet menu(v: ModelVersion)}
@@ -160,12 +175,14 @@
 {/snippet}
 
 {#snippet more()}
-	{#if failed}<p class="text-body text-destructive" role="alert">{failed}</p>{/if}
-	{#if cursor !== null}
-		<Button variant="quiet" size="bar" onclick={() => load(true)} pending={loading}
-			>Load more</Button
-		>
-	{/if}
+	<div class="flex items-center gap-3 px-3 pt-4">
+		{#if failed}<p class="text-body text-destructive" role="alert">{failed}</p>{/if}
+		{#if cursor !== null}
+			<Button variant="quiet" size="bar" onclick={() => load(true)} pending={loading}
+				>Load more</Button
+			>
+		{/if}
+	</div>
 {/snippet}
 
 {#if failed && !loaded}
@@ -175,14 +192,13 @@
 {:else if !versions.length}
 	<p class="px-5 pt-5 text-body text-muted-foreground">No versions yet.</p>
 {:else}
-	<!-- The list tables' look (Gate 2): 36px rows to the edges, the row opens its version. -->
+	<!-- Each row opens its version. -->
 	<DataTable
 		{columns}
 		rows={versions}
 		key={(v) => String(v.number)}
-		name={(v) => `Version ${v.number}`}
-		current={(v) => v.number === shown}
-		{cell}
+		href={(v) => versionHref(String(v.number))}
+		rowLabel={(v) => `Version ${v.number}`}
 		{menu}
 		footer={failed || cursor !== null ? more : undefined}
 		label="Versions"
