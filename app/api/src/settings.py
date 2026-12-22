@@ -171,9 +171,6 @@ class Settings:
         doc="memory each API replica keeps finished runs' sampled curves in, in MB, so the "
         "Runs page shown again needn't read their series (0: off)",
     )
-    s3_pool_size: int = field(
-        default=4, doc="maximum number of database connections of each S3 proxy worker"
-    )
     contract_delay: float = field(
         default=1800.0,
         doc="seconds every running server must know a contract migration before it is applied",

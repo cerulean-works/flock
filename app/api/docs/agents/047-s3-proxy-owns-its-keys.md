@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | in progress |
+| Status | implemented, pending review |
 | Date | 2026-12-22 |
 | Builds on | [009](009-s3-proxy.md) (D53 to D61: org buckets, keys, lifetimes, the proxy), [039](039-rust-s3-proxy.md) (D270: the Rust proxy), [046](046-runs-cells-and-invalidations.md) (D303: row triggers) |
 | Replaces | the proxy reading Flock's tables (D61), its `flock_instances` row (D147), and the Python proxy |
@@ -53,7 +53,7 @@ What the proxy asks Flock's database today, and what a generic proxy needs inste
 
 ### D304. The proxy has its own database
 
-A database `flock_s3` with its own role, on the PostgreSQL server Flock already runs. The role can't connect to Flock's database, and Flock doesn't connect to this one. The proxy applies its own migrations at startup, under an advisory lock, and only ones that the release before works with.
+A database `flock_s3` with its own role, on the PostgreSQL server Flock already runs. The role can't connect to Flock's database, and Flock doesn't connect to this one. The proxy applies its own migrations at startup, under an advisory lock, and only ones that the release before works with. So a proxy accepts a database that a later release migrated.
 
 ```
 tenants     id, version, key_max_ttl, deleted
@@ -91,6 +91,8 @@ This keeps today's behaviour, including that an upload's folder closes when it's
 `flock-s3-proxy admin` serves it on port 8091, and nothing else. It runs as the service `flock-s3-admin`, on the `internal` network with no Traefik route. Every call but `/healthz` needs `Authorization: Bearer $FLOCK_S3_ADMIN_TOKEN`. Edge nodes don't get the token.
 
 It is separate from the proxies because they aren't healthy until Flock has filled the database (section 5), and Swarm sends no traffic to a task that isn't healthy.
+
+The two start differently. A proxy listens at once and answers `503`, on `/healthz` and to S3 requests, for as long as its database isn't there, isn't migrated or isn't filled. If it exited instead, Swarm would count the failures and roll the update back before the API had made the database. The admin API gives up after 30 seconds and is started again. Both exit at once when a setting is missing or wrong.
 
 Bodies are JSON, and times are epoch seconds. Errors are `{"error": code, "message": text}`.
 
@@ -173,19 +175,27 @@ class KeyProvider(Protocol):
     async def put_tenant(self, state: TenantState) -> Applied: ...
     async def key_usage(self, access_key_ids: Sequence[str]) -> dict[str, float | None]: ...
     async def grant_usage(self, tenant: str, ids: Sequence[str]) -> dict[str, float | None]: ...
+
+    async def check(self) -> None: ...  # raises unless it can take changes now
+    async def prepare(self, secret: str) -> None: ...  # what existing keys' secrets derive from
+    async def adopt(self, keys: Sequence[ExistingKey]) -> int: ...  # how many were new
+    async def ready(self) -> None: ...  # everything has been sent
+    async def close(self) -> None: ...
 ```
 
 - **`KeyRequest`** holds the principal, read-only or not, the name and the lifetime.
 - **`Credential`** holds the endpoint, region, access key ID, secret, expiry, the bucket names it covers (none: all the org's), and a **session token, which is empty for our proxy**. R2 and AWS temporary keys need one.
+- **`check`** is what the calls that wait for the proxy ask first (D308).
+- **`prepare`, `adopt` and `ready`** are the first fill (section 5), which the API repeats at every start. A provider with no keys to take over does nothing in them.
 - **`limits`** drives the UI. The org's temporary and maximum key lifetimes stay settings on the org page, as they are today, and offer only what the provider supports.
 
 Presigned links are made by Flock from an issued key, as today. The browser key is kept in memory for its session and issued again after a restart, since a secret can't be read back.
 
 ### D310. The Python proxy is removed
 
-Prod runs the Rust proxy. `s3_proxy/{app,auth,drain}.py` serve only tests and a benchmark, and would need all of the above built twice. `sigv4.py`, `chunked.py`, `s3xml.py` and `upstream.py` stay where Flock's API uses them.
+Prod runs the Rust proxy. `s3_proxy/{app,auth,drain,chunked}.py` served only tests and a benchmark, and would need all of the above built twice. Of the rest, what Flock's API uses stays: `upstream.py`, signing and presigning in `sigv4.py`, and reading answers in `s3xml.py`. Tests of what went are now the crate's own.
 
-The S3 tests then always run against the Rust binary: `FLOCK_TEST_S3_PROXY` if set, else a local `cargo build`, else a Docker build cached by the source's hash.
+The S3 tests then always run against the Rust binary: `FLOCK_TEST_S3_PROXY` if set, else a local `cargo build`, else a Docker build. What they build is kept in `~/.cache/flock-tests`, by the hash of its sources. Each test flock has a proxy database, an admin API and a proxy of its own.
 
 ### D311. Flock needs S3
 
@@ -216,15 +226,17 @@ One release, one deploy.
 
 **What the deploy does:**
 1. The new API migrates Flock's database (outbox and triggers) and creates the role and the database `flock_s3`.
-2. `flock-s3-admin` starts and migrates that database. It exits and restarts until step 1 is done.
+2. `flock-s3-admin` starts and migrates that database. It exits and restarts until step 1 is done. The proxies wait.
 3. The API sends the HMAC secret, every org and every key, then `ready`.
 4. The new proxies answer `503` on `/healthz` until `ready`. Swarm starts them next to the old ones and stops those only once the new ones are healthy, so the old proxies serve until the data is complete. If it never completes, the update rolls back.
 
-**While both run**, either kind of proxy accepts every key: `s3_keys` has a row for each, made by either release, and the triggers send each to the new database. Secrets are derived the same way.
+**While both run**, either kind of proxy accepts every key: `s3_keys` has a row for each, made by either release, and the triggers send each to the new database. Secrets are derived the same way. A key issued by the old API takes about 10 ms to reach the new proxies, up to 50 ms under load. Used there sooner, it gets `InvalidAccessKeyId`, which clients don't retry. That can only happen in the seconds between the first new proxy and the last old API.
 
 **Rolling back** is a redeploy of the release before. It reads Flock's tables, which stay complete. Only `last_used_at` is behind. So the triggers on `s3_invalidate` stay for now, and a later release drops them.
 
-There is no period in which old and new decisions are compared on prod. Instead, a test runs the release before and this one on one dataset and compares their answers to the same requests.
+**Rolling out again** needs a step first: `UPDATE settings SET ready_at = NULL` in `flock_s3`. That database is as old as the rollback but still marked complete, so new proxies would serve from it until the API has caught up: keys revoked meanwhile would work, and newer ones wouldn't.
+
+There is no period in which old and new decisions are compared on prod. Instead, a test (`tests/s3/test_old_proxy.py`) runs the release before and this one on one dataset and compares their answers to the same requests. The one difference is meant: a folder under `-projects/` has to be the project's exact number. `-projects/05/x` and a trailing line break used to pass for project 5, and are refused now.
 
 ---
 
@@ -261,4 +273,5 @@ There is no period in which old and new decisions are compared on prod. Instead,
 - Buckets are recorded in both databases. The 10-minute sync repairs differences, but they can exist in between.
 - PostgreSQL is still shared, so its restart affects both, softened by the 15 minutes.
 - The admin API runs as one replica. A second needs no design change.
+- `ready` is never withdrawn, so a proxy can't tell that its database is old (see rolling out again, section 5).
 - The last-used time of keys is read from the proxy when they're listed, so it's missing while the admin API is down.

@@ -16,8 +16,6 @@ from app.api.src.db import migrate
 from app.api.src.db.database import Database, SchemaError
 from app.api.src.db.instances import Instance
 from app.api.src.db.migrate import Migrations
-from app.api.src.s3_proxy.app import Proxy
-from app.api.src.settings import Settings
 from tests.app.conftest import make_store
 
 if TYPE_CHECKING:
@@ -274,29 +272,6 @@ def test_the_api_registers_and_applies_due_contracts(
         assert await pool.fetchval("SELECT count(*) FROM flock_instances") == 0
 
     run(url, scenario)
-
-
-def test_the_s3_proxy_registers(postgres: Any, flock: Any) -> None:
-    settings = Settings(
-        database_url=flock.database_url,
-        s3_upstream_endpoint="http://127.0.0.1:9",
-        s3_upstream_access_key_id="key",
-        s3_upstream_secret_access_key="secret",
-    )
-
-    async def scenario(pool: asyncpg.Pool) -> None:
-        proxy = Proxy(settings)
-        await proxy.start()
-        try:
-            row = await pool.fetchrow(
-                "SELECT service, knows FROM flock_instances WHERE service = 's3'"
-            )
-            assert tuple(row) == ("s3", f"{Migrations().last:04d}")
-        finally:
-            await proxy.close()
-        assert await pool.fetchval("SELECT count(*) FROM flock_instances WHERE service = 's3'") == 0
-
-    run(flock.database_url, scenario)
 
 
 # ------------------------------------------------------------------ the runner (D149)

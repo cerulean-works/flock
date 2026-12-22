@@ -22,7 +22,7 @@ For development dependencies, use the workspace setup in the [repository README]
 | `src/api/` | HTTP handlers and wandb protocol endpoints |
 | `src/core/` | PostgreSQL-backed run storage, accounts, queries, curves, live events and budgets |
 | `src/db/` | Database connections, migration runner and ordered SQL migrations |
-| `src/s3_proxy/` | S3 signature checks and streaming proxy |
+| `src/s3_proxy/` | Signed requests to the S3 server, and presigned URLs (the proxy is `../s3-proxy`) |
 | `src/settings.py` | Environment configuration and defaults |
 | `scripts/` | Demo seeding and file migration utilities |
 

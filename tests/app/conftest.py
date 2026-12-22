@@ -2,31 +2,25 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import contextlib
-import dataclasses
 import gzip
 import http.client
 import itertools
 import json
 import os
-import secrets
 import shutil
-import signal
 import socket
 import subprocess
 import sys
-import tempfile
 import textwrap
 import threading
 import time
-from collections.abc import Coroutine, Generator, Iterator
+from collections.abc import Coroutine, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import asyncpg
-import httpx
 import numpy as np
 import orjson
 import pytest
@@ -36,9 +30,9 @@ import uvloop
 from app.api.app import create_app
 from app.api.src.core.store import Store
 from app.api.src.db.migrate import Migrations
-from app.api.src.s3_proxy.app import create_app as create_proxy_app
 from app.api.src.settings import Settings
 from tests.app.fake_s3_admin import TOKEN, URL, FakeS3Admin
+from tests.app.s3_proxy import ADMIN_TOKEN, AdminServer, ProxyServer, execute, reserve_port
 from tests.conftest import S3Server, shared_s3_server
 
 if TYPE_CHECKING:
@@ -389,6 +383,7 @@ class Postgres:
     def __init__(self, admin_url: str) -> None:
         self.admin_url = admin_url
         self.template = f"flock_template_{os.getpid()}"
+        self.s3_template: str | None = None  # the S3 proxy's, once something needs it
         self._counter = itertools.count()
         self.created: list[str] = []
 
@@ -462,12 +457,14 @@ class Postgres:
         )
         self.created.append(self.template)
         asyncio.run(Migrations().apply(self.url(self.template)))
+        self._freeze(self.template)
+
+    def _freeze(self, template: str) -> None:
         # Timescale's launcher still visits every database that takes connections, and
         # CREATE DATABASE fails while anything is connected to its template.
         self._admin(
-            f"ALTER DATABASE {self.template} WITH ALLOW_CONNECTIONS false",
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-            f"WHERE datname = '{self.template}'",
+            f"ALTER DATABASE {template} WITH ALLOW_CONNECTIONS false",
+            f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{template}'",
         )
 
     def create(self, migrated: bool = True, **settings: str) -> str:
@@ -479,6 +476,24 @@ class Postgres:
             f"CREATE DATABASE {name} TEMPLATE {template}",
             *(f"ALTER DATABASE {name} SET {key} = '{value}'" for key, value in settings.items()),
         )
+        self.created.append(name)
+        return self.url(name)
+
+    def create_s3(self) -> str:
+        """A new database for the S3 proxy, with its migrations applied; returns its URL."""
+        if self.s3_template is None:
+            template = f"flock_s3_template_{os.getpid()}"
+            self._admin(
+                f"DROP DATABASE IF EXISTS {template}",
+                f"CREATE DATABASE {template} TEMPLATE template0",
+            )
+            self.created.append(template)
+            with AdminServer(self.url(template)):  # healthy once it has migrated
+                pass
+            self._freeze(template)
+            self.s3_template = template
+        name = f"flock_s3_test_{os.getpid()}_{next(self._counter)}"
+        self._admin(f"CREATE DATABASE {name} TEMPLATE {self.s3_template}")
         self.created.append(name)
         return self.url(name)
 
@@ -705,177 +720,68 @@ class Replicas:
         return SpreadClient([replica.client(api_key, token) for replica in self.replicas])
 
 
-def _listen() -> socket.socket:
-    sock = socket.socket()
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    sock.bind(("127.0.0.1", 0))
-    return sock
-
-
-class ProxyServer:
-    """The S3 proxy served by uvicorn on ``sock`` in a background thread."""
-
-    def __init__(self, settings: Settings, sock: socket.socket | None = None) -> None:
-        sock = sock or _listen()
-        self.port = sock.getsockname()[1]
-        self.url = f"http://127.0.0.1:{self.port}"
-        self.app = create_proxy_app(settings)
-        config = uvicorn.Config(
-            self.app,
-            log_level="warning",
-            access_log=False,
-            http="httptools",
-            lifespan="on",
-        )
-        self._server = uvicorn.Server(config)
-        self.loop = uvloop.new_event_loop()
-        self._thread = threading.Thread(
-            target=lambda: self.loop.run_until_complete(self._server.serve(sockets=[sock])),
-            daemon=True,
-        )
-        self._thread.start()
-        deadline = time.monotonic() + 30
-        while not self._server.started:
-            if time.monotonic() > deadline or not self._thread.is_alive():
-                raise RuntimeError("S3 proxy failed to start")
-            time.sleep(0.01)
-
-    def flush(self) -> None:
-        """Wait for the proxy's pending last-used writes on its own event loop."""
-        asyncio.run_coroutine_threadsafe(self.app.state.proxy._directory.close(), self.loop).result(
-            timeout=30
-        )
-
-    def notified(self, channel: str, payload: str) -> contextlib.AbstractContextManager[None]:
-        """Wait, on leaving the block, until the proxy has handled a ``payload`` notification
-        on ``channel`` sent inside it."""
-        from tests.conftest import watch_notification
-
-        return watch_notification(self.app.state.proxy.bus, self.loop, channel, payload)
-
-    def stop(self) -> None:
-        self._server.should_exit = True
-        self._thread.join(timeout=30)
-
-
-class RustProxyServer:
-    """The Rust S3 proxy (``app/s3-proxy``), the binary ``FLOCK_TEST_S3_PROXY`` names, run on
-    the flock's database in place of ``ProxyServer``. Its test hooks (``FLOCK_S3_TEST_HOOKS``)
-    say which notifications it has handled and wait for its background writes."""
-
-    def __init__(
-        self,
-        binary: str,
-        settings: Settings,
-        sock: socket.socket,
-        environ: dict[str, str] | None = None,
-    ) -> None:
-        self.port = sock.getsockname()[1]
-        sock.close()  # the binary binds the port itself
-        self.url = f"http://127.0.0.1:{self.port}"
-        self.database_url = settings.database_url
-        self._dir = Path(tempfile.mkdtemp(prefix="flock-s3-proxy-"))
-        self.drain_marker = str(self._dir / "draining")
-        values = {
-            "FLOCK_DATABASE_URL": settings.database_url,
-            "FLOCK_LISTEN_DATABASE_URL": settings.listen_database_url,
-            "FLOCK_WEB_URL": settings.web_url,
-            "FLOCK_S3_UPSTREAM_ENDPOINT": settings.s3_upstream_endpoint,
-            "FLOCK_S3_UPSTREAM_REGION": settings.s3_upstream_region,
-            "FLOCK_S3_UPSTREAM_ACCESS_KEY_ID": settings.s3_upstream_access_key_id,
-            "FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY": settings.s3_upstream_secret_access_key,
-            "FLOCK_S3_PUBLIC_URL": settings.s3_public_url,
-            "FLOCK_S3_POOL_SIZE": str(settings.s3_pool_size),
-            "FLOCK_S3_HOST": "127.0.0.1",
-            "FLOCK_S3_PORT": str(self.port),
-            "FLOCK_S3_WORKERS": "2",
-            "FLOCK_S3_TEST_HOOKS": "1",
-            "FLOCK_DRAIN_MARKER": self.drain_marker,
-        }
-        env = {k: v for k, v in os.environ.items() if not k.startswith("FLOCK_")}
-        env.update({k: v for k, v in values.items() if v})
-        env.update(environ or {})
-        self.process = subprocess.Popen([binary], env=env)
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                if httpx.get(f"{self.url}/healthz", timeout=1).status_code == 200:
-                    break
-            except httpx.HTTPError:
-                pass
-            if time.monotonic() > deadline or self.process.poll() is not None:
-                self.stop()
-                raise RuntimeError("the Rust S3 proxy failed to start")
-            time.sleep(0.02)
-
-    def _log(self) -> list[list[str]]:
-        return httpx.get(f"{self.url}/_flock/notifications", timeout=5).json()
-
-    @contextlib.contextmanager
-    def notified(self, channel: str, payload: str) -> Generator[None]:
-        """Wait, on leaving the block, until the proxy has handled a ``payload`` notification
-        on ``channel`` sent inside it (after a marker of ours, as ``watch_notification``)."""
-        marker = f"marker-{secrets.token_hex(8)}"
-
-        async def notify() -> None:
-            conn = await asyncpg.connect(self.database_url)
-            try:
-                await conn.execute("SELECT pg_notify($1, $2)", channel, marker)
-            finally:
-                await conn.close()
-
-        def seen(after: int, value: str) -> int | None:
-            deadline = time.monotonic() + 10
-            while time.monotonic() < deadline:
-                for i, (c, p) in enumerate(self._log()):
-                    if i >= after and (c, p) == (channel, value):
-                        return i
-                time.sleep(0.01)
-            return None
-
-        asyncio.run(notify())
-        start = seen(0, marker)
-        assert start is not None, f"received no {channel} notification for {marker}"
-        yield
-        assert seen(start + 1, payload) is not None, f"received no {channel} for {payload}"
-
-    def flush(self) -> None:
-        """Wait for the proxy's pending last-used writes."""
-        assert httpx.get(f"{self.url}/_flock/flush", timeout=30).status_code == 200
-
-    def stop(self) -> None:
-        if self.process.poll() is None:
-            self.process.send_signal(signal.SIGINT)
-            try:
-                self.process.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait()
-        shutil.rmtree(self._dir, ignore_errors=True)
-
-
 class S3Flock(FlockServer):
-    """A flock with the S3 proxy in front of ``s3``, on the flock's database."""
+    """A flock whose S3 is the real thing (047, D310): the admin API and a proxy in front of
+    ``s3``, on a proxy database of their own (``s3_database_url``)."""
 
     def __init__(
         self,
         database_url: str,
         files_dir: Path,
         s3: S3Server,
+        s3_database_url: str,
         bucket_prefix: str | None = None,
         **settings: Any,
     ) -> None:
-        sock = _listen()
+        self.s3_database_url = s3_database_url
+        self.proxies: list[ProxyServer] = []
+        sock = reserve_port()
         settings.setdefault("s3_public_url", f"http://127.0.0.1:{sock.getsockname()[1]}")
-        super().__init__(database_url, files_dir, s3=s3, bucket_prefix=bucket_prefix, **settings)
-        # The flock has applied the migrations the proxy reads.
-        proxy_settings = dataclasses.replace(self.store.settings, s3_pool_size=8)
-        rust = os.environ.get("FLOCK_TEST_S3_PROXY")
-        self.proxy: ProxyServer | RustProxyServer = (
-            RustProxyServer(rust, proxy_settings, sock)
-            if rust
-            else ProxyServer(proxy_settings, sock)
-        )
+        self.admin_api = AdminServer(s3_database_url)
+        settings |= {"s3_admin_url": self.admin_api.url, "s3_admin_token": ADMIN_TOKEN}
+        try:
+            super().__init__(
+                database_url, files_dir, s3=s3, bucket_prefix=bucket_prefix, **settings
+            )
+            # Then the proxy is ready at once, rather than at its next look.
+            self.call(asyncio.wait_for(self.store.s3.sync.filled.wait(), 30))
+            self.add_proxy(sock)
+        except BaseException:
+            sock.close()
+            self.admin_api.stop()
+            raise
+
+    @property
+    def proxy(self) -> ProxyServer:
+        return self.proxies[0]
+
+    def add_proxy(
+        self, sock: socket.socket | None = None, database_url: str | None = None, **kwargs: Any
+    ) -> ProxyServer:
+        """Another proxy, as on another node."""
+        url = database_url or self.s3_database_url
+        proxy = ProxyServer(url, self.store.settings, sock, **kwargs)
+        self.proxies.append(proxy)
+        return proxy
+
+    def settle_s3(self) -> None:
+        """Return once the proxies have heard of every change made so far."""
+        deadline = time.monotonic() + 10
+        while self.call(self.store.db.fetchval("SELECT EXISTS (SELECT FROM s3_outbox)")):
+            assert time.monotonic() < deadline, "the outbox isn't delivered"
+            time.sleep(0.005)
+        for proxy in self.proxies:
+            proxy.catch_up()
+
+    def age_upload(self, ulid: str) -> None:
+        """Make a model upload's last activity 8 days old, for Flock and for the proxies."""
+        for proxy in self.proxies:
+            proxy.flush()
+        ago = "now() - interval '8 days'"
+        model_uploads = f"UPDATE model_uploads SET last_activity_at = {ago} WHERE ulid = $1"
+        grants = f"UPDATE grants SET last_used_at = {ago} WHERE id = 'upload:' || $1"
+        asyncio.run(execute(self.database_url, model_uploads, ulid))
+        asyncio.run(execute(self.s3_database_url, grants, ulid))
 
     def credentials(self, client: Client | None = None, **body: Any) -> dict:
         """An ephemeral S3 key of ``client``'s user (the super admin by default)."""
@@ -884,8 +790,10 @@ class S3Flock(FlockServer):
         return got.json()
 
     def stop(self) -> None:
-        self.proxy.stop()
+        for proxy in self.proxies:
+            proxy.stop()
         super().stop()
+        self.admin_api.stop()
 
 
 @dataclass
@@ -952,20 +860,24 @@ class Flocks:
         s3: S3Server,
         reuse: S3Flock | None = None,
         database_url: str | None = None,
+        s3_database_url: str | None = None,
         **settings: Any,
     ) -> S3Flock:
         """A flock with the S3 proxy over ``s3`` (see ``S3Flock``), fresh (on a fresh database, or
-        ``database_url``) or restarted like ``reuse`` (with its bucket prefix)."""
+        ``database_url``) or restarted like ``reuse`` (with its bucket prefix, and what its proxy
+        knows)."""
         if reuse is not None:
             settings.setdefault("api_key", reuse.api_key)
             settings.setdefault("token", reuse.token)
             settings.setdefault("bucket_prefix", reuse.bucket_prefix)
-            settings.setdefault("s3_admin", reuse.s3_admin)
-            server = S3Flock(reuse.database_url, reuse.files_dir, s3, **settings)
+            server = S3Flock(
+                reuse.database_url, reuse.files_dir, s3, reuse.s3_database_url, **settings
+            )
         else:
             files_dir = self.base / f"flock-files-{len(self.servers)}"
             url = database_url or self.postgres.create()
-            server = S3Flock(url, files_dir, s3, **settings)
+            s3_url = s3_database_url or self.postgres.create_s3()
+            server = S3Flock(url, files_dir, s3, s3_url, **settings)
         self.servers.append(server)
         return server
 

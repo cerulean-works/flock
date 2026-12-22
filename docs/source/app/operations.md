@@ -263,7 +263,16 @@ docker service inspect flock_flock-s3-edge --format '{{.UpdateStatus.State}}: {{
 
 After a rollback the old proxies go on serving from Flock's database, which stays complete. Read the logs of `api` and `flock-s3-admin`, fix the cause, and deploy again.
 
-**To go back to the release before,** deploy its `compose.swarm.yaml` together with its images, for example by reverting the change on `main`. Setting `FLOCK_VERSION` alone isn't enough: the older proxy needs `FLOCK_DATABASE_URL`, which the new stack file doesn't give it. Keys made in the meantime keep working. Only the times that keys were last used are behind. You can leave the two new settings and the database in place. Upgrading again brings it up to date.
+**To go back to the release before,** deploy its `compose.swarm.yaml` together with its images, for example by reverting the change on `main`. Setting `FLOCK_VERSION` alone isn't enough: the older proxy needs `FLOCK_DATABASE_URL`, which the new stack file doesn't give it. Keys made in the meantime keep working. Only the times that keys were last used are behind. You can leave the two new settings and the database in place.
+
+**Before you upgrade again,** mark the proxy's database as out of date. Otherwise the new proxies serve what it held at the rollback until the API has caught up, including keys revoked since:
+
+```bash
+docker exec $(docker ps -qf name=flock_postgres) \
+  psql -U flock -d flock_s3 -c 'UPDATE settings SET ready_at = NULL'
+```
+
+Then they wait for the API to fill it, as in the first upgrade.
 
 ### Updating an existing installation
 

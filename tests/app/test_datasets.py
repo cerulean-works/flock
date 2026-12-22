@@ -207,15 +207,13 @@ def test_startup_creates_missing_buckets_and_adopts_existing_ones(
     plain.stop()
     make_flock.servers.remove(plain)
 
-    flock = S3Flock(
-        plain.database_url,
-        plain.files_dir,
+    flock = make_flock.s3(
         s3_server,
+        database_url=plain.database_url,
         bucket_prefix=prefix,
         api_key=plain.api_key,
         token=plain.token,
     )
-    make_flock.servers.append(flock)
     api = flock.client()
 
     def managed(org: str) -> list:
