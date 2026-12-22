@@ -755,7 +755,7 @@
 						/>
 					{/if}
 					<!-- The runs' pages, in the bar with the other controls: never over the rows. -->
-					{#if tableShown && ws.page.total > ws.meta.pageSize}
+					{#if ws.page.total > ws.meta.pageSize}
 						<Pager
 							page={ws.page.query.page}
 							size={ws.meta.pageSize}
