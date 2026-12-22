@@ -80,13 +80,11 @@ def load() -> dict[str, Any] | None:
     """
     try:
         saved = json.loads(credentials_path().read_text())
-        if not isinstance(saved, dict) or not saved.get("host") or not saved.get("token"):
-            return None
+        saved["host"] = normalize_host(saved["host"])
         saved["token"] = clean_token(saved["token"])
-    except OSError, ValueError:
+    except OSError, ValueError, KeyError, TypeError, AttributeError:
         return None
-    saved["host"] = normalize_host(saved["host"])
-    return saved
+    return saved if saved["host"] else None
 
 
 def save(host: str, token: str, user: dict[str, Any], **extra: Any) -> Path:
@@ -146,7 +144,8 @@ def resolve(host: str | None = None, token: str | None = None) -> Credentials | 
     Picks the first that exists:
 
     1. explicit arguments: `token`, sent to `host`;
-    2. the `FLOCK_TOKEN` environment variable (a CLI token: `flock token`), sent to `host`;
+    2. the `FLOCK_TOKEN` environment variable (a CLI token: `flock token`), unless it's empty,
+       sent to `host`;
     3. the sign-in `flock login` saved, unless it's for another server than `host`.
 
     Whitespace around a token, such as the newline a secret's file ends with, is dropped.
@@ -166,7 +165,7 @@ def resolve(host: str | None = None, token: str | None = None) -> Credentials | 
     """
     wanted = host or os.environ.get("FLOCK_HOST")
     wanted = normalize_host(wanted) if wanted else None
-    if token:
+    if token is not None:
         return Credentials(wanted or DEFAULT_HOST, clean_token(token), "argument")
     if env := os.environ.get("FLOCK_TOKEN"):
         return Credentials(wanted or DEFAULT_HOST, clean_token(env), "env")

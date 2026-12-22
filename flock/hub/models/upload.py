@@ -531,6 +531,11 @@ def _send_and_commit(
     # The registry takes each file's hash from the client, so a file that changed after it was
     # hashed would make a version whose bytes no download accepts.
     changed = journal.changed_file()
+    if changed is not None and journal.staged:  # what's left of the model is kept
+        raise ModelError(
+            f"{changed} in {journal.source} changed while it was being uploaded, so no version "
+            f"was made. The files are kept until: flock models uploads abort {journal.ulid}"
+        )
     if changed is not None:
         registry.model_call("DELETE", journal.ref, journal.upload_route, ok=204)
         journal.cleanup()
