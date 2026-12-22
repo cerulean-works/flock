@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import TYPE_CHECKING
 
 from app.api.src.api.dashboard import Snapshot
@@ -270,8 +271,32 @@ def test_import_adds_a_finished_run_with_its_own_times(flock: FlockServer, api: 
     assert (run["gpu_type"], run["history_line_count"]) == ("H200", 2)
     assert "train/loss" in run["history_keys"]
 
+    assert run["summary"]["train/loss"] == 2.5
+
     assert alice.api.post(f"{RUNS}/import", body).status == 409  # ids stay unique
-    assert alice.api.post(f"{RUNS}/import", body | {"name": "x", "state": "running"}).status == 422
+    refused = [
+        {"state": "running"},
+        {"heartbeat_at": body["created_at"] - 1},
+        {"heartbeat_at": time.time() + 86_400},
+        {"gpu_count": None},
+        {"history": [{"train/loss": 3.0}]},
+    ]
+    for change in refused:
+        assert alice.api.post(f"{RUNS}/import", body | {"name": "x"} | change).status == 422
     assert api.post("/api/v1/orgs", {"name": "lab"}).status == 201
     outsider = flock.add_user("o@x.io", org="lab")
     assert outsider.api.post(f"{RUNS}/import", body | {"name": "y"}).status == 404
+
+
+def test_import_keeps_what_a_logged_run_keeps(api: Client) -> None:
+    api.create_run("p", "r1")
+    row = '{"_step": 1, "train/loss": NaN}'  # what the SDK writes for a diverged loss
+    body = (
+        '{"name": "cpu", "created_at": 1766000000, "heartbeat_at": 1766000060,'
+        f' "gpu_count": 0, "history": [{row}]}}'
+    )
+    resp = api.post(f"{RUNS}/import", body.encode())
+    assert resp.status == 201, resp.body
+    run = resp.json()
+    assert (run["gpu_count"], run["gpu_hours"]) == (0, 0)  # no GPU, not unknown ones
+    assert "train/loss" in run["history_keys"]  # kept, not turned into a null
