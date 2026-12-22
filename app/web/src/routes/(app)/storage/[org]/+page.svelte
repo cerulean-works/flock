@@ -1,5 +1,12 @@
 <script lang="ts">
-	import { DropdownMenu, Icon, hint } from '@cerulean-works/ui';
+	import {
+		DataTable,
+		DropdownMenu,
+		EmptyState,
+		Icon,
+		hint,
+		type DataTableColumn
+	} from '@cerulean-works/ui';
 	import BucketHistory from '#lib/components/storage/BucketHistory.svelte';
 	import ConnectDialog from '#lib/components/storage/ConnectDialog.svelte';
 	import CreateBucket from '#lib/components/storage/CreateBucket.svelte';
@@ -9,7 +16,6 @@
 	import { objectHref } from '#lib/storage.ts';
 	import { dateTime, relativeTime } from '#lib/utils.ts';
 	import ListPage from '#lib/components/ListPage.svelte';
-	import DataTable, { type Column, ROW_LINK } from '#lib/components/DataTable.svelte';
 	import type { Bucket } from '#lib/types.ts';
 	import type { PageProps } from './$types';
 
@@ -19,10 +25,23 @@
 	const live = $derived(data.buckets.filter((b) => b.deleted_at === undefined));
 
 	// Narrower windows drop who made a bucket, then when.
-	const COLUMNS: Column[] = [
-		{ id: 'name', label: 'Name' },
-		{ id: 'by', label: 'Created by', from: 'md' },
-		{ id: 'created', label: 'Created', align: 'end', from: 'sm' }
+	const columns: DataTableColumn<Bucket>[] = [
+		{ id: 'name', label: 'Name', value: (b) => b.name, cell: name, hideable: false },
+		{
+			id: 'by',
+			label: 'Created by',
+			value: (b) => (b.managed ? 'Flock' : (b.created_by?.name ?? 'A removed user')),
+			cell: by,
+			from: 'md'
+		},
+		{
+			id: 'created',
+			label: 'Created',
+			value: (b) => b.created_at,
+			cell: created,
+			align: 'end',
+			from: 'sm'
+		}
 	];
 
 	let history = $state<string | null>(null);
@@ -44,14 +63,16 @@
 {/snippet}
 
 <ListPage title="Storage" org={false} {actions}>
+	<!-- Each live bucket's row opens it; one being deleted has nothing to open. -->
 	<DataTable
-		columns={COLUMNS}
+		{columns}
 		rows={data.buckets}
 		key={(b) => `${b.name}:${b.deleted_at ?? ''}`}
-		name={(b) => b.name}
+		href={(b) => (b.deleted_at === undefined ? objectHref(params.org, b.name) : undefined)}
+		rowLabel={(b) => b.name}
 		label="Buckets"
 		dense
-		empty={none}
+		{empty}
 		{menu}
 		hasMenu={(b) => b.deleted_at === undefined}
 	>
@@ -59,58 +80,60 @@
 				name="hard-drive"
 				class={bucket.deleted_at === undefined ? undefined : 'text-faint'}
 			/>{/snippet}
-		{#snippet cell(bucket, column)}
-			{@const gone = bucket.deleted_at !== undefined}
-			{#if column === 'name'}
-				{#if gone}
-					<span
-						class="flex items-center gap-2 text-faint"
-						{@attach hint(
-							'This bucket is being emptied and removed. Its name can be used again once that’s done.'
-						)}
-					>
-						<span class="truncate font-mono text-body">{bucket.name}</span>
-						<span class="flex-none text-small">being deleted</span>
-					</span>
-				{:else}
-					<span class="flex min-w-0 items-center gap-2">
-						<a
-							class={['truncate font-mono text-body hover:text-link', ROW_LINK]}
-							href={objectHref(params.org, bucket.name)}
-						>
-							{bucket.name}
-						</a>
-						{#if bucket.managed}
-							<span
-								class="text-small text-muted-foreground"
-								{@attach hint(
-									bucket.managed === 'models'
-										? 'Flock created this bucket for the Models tab'
-										: 'Flock created this bucket for the Datasets tab'
-								)}
-							>
-								managed
-							</span>
-						{/if}
-					</span>
-				{/if}
-			{:else if column === 'created'}
-				<span
-					class={['block truncate', gone ? 'text-faint' : 'text-muted-foreground']}
-					{@attach hint(dateTime(bucket.created_at))}
-				>
-					{relativeTime(bucket.created_at, data.now)}
-				</span>
-			{:else}
-				<span class={['block truncate', gone ? 'text-faint' : 'text-muted-foreground']}>
-					{bucket.managed ? 'Flock' : (bucket.created_by?.name ?? 'A removed user')}
-				</span>
-			{/if}
-		{/snippet}
 	</DataTable>
 </ListPage>
 
-{#snippet none()}No buckets yet. Create one to start uploading.{/snippet}
+{#snippet name(bucket: Bucket)}
+	{#if bucket.deleted_at !== undefined}
+		<span
+			class="flex min-w-0 items-center gap-2 text-faint"
+			{@attach hint(
+				'This bucket is being emptied and removed. Its name can be used again once that’s done.'
+			)}
+		>
+			<span class="truncate font-mono text-body">{bucket.name}</span>
+			<span class="flex-none text-small">being deleted</span>
+		</span>
+	{:else}
+		<span class="flex min-w-0 items-center gap-2">
+			<span class="truncate font-mono text-body group-hover/row:text-link">{bucket.name}</span>
+			{#if bucket.managed}
+				<span
+					class="text-small text-muted-foreground"
+					{@attach hint(
+						bucket.managed === 'models'
+							? 'Flock created this bucket for the Models tab'
+							: 'Flock created this bucket for the Datasets tab'
+					)}
+				>
+					managed
+				</span>
+			{/if}
+		</span>
+	{/if}
+{/snippet}
+
+{#snippet by(bucket: Bucket)}
+	<span
+		class={['truncate', bucket.deleted_at === undefined ? 'text-muted-foreground' : 'text-faint']}
+	>
+		{bucket.managed ? 'Flock' : (bucket.created_by?.name ?? 'A removed user')}
+	</span>
+{/snippet}
+
+{#snippet created(bucket: Bucket)}
+	<span
+		class={['truncate', bucket.deleted_at === undefined ? 'text-muted-foreground' : 'text-faint']}
+		{@attach hint(dateTime(bucket.created_at))}
+	>
+		{relativeTime(bucket.created_at, data.now)}
+	</span>
+{/snippet}
+
+{#snippet empty()}<EmptyState
+		compact
+		title="No buckets yet. Create one to start uploading."
+	/>{/snippet}
 
 {#snippet menu(bucket: Bucket)}
 	{#if bucket.managed === 'datasets'}
