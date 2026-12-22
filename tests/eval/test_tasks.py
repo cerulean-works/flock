@@ -342,17 +342,20 @@ def test_tasks_reading_one_repo_agree_on_whether_it_is_private() -> None:
         private = private_by_repo.setdefault(task.dataset.repo, task.dataset.private)
         assert task.dataset.private == private, task.name
     # The repos that answer an anonymous read with 401 on the Hugging Face Hub (2026-11-21; the
-    # held-out copies 2026-12-03; the 會考 papers 2026-12-06).
+    # held-out copies 2026-12-03; the 會考 papers 2026-12-06). The topic sets are crawled text,
+    # staged under `$FLOCK_EVAL_HUB` before any copy is written to a hub.
     assert {repo for repo, private in private_by_repo.items() if private} == {
         "cerulean-works/cap-exams",
         "cerulean-works/cmmlu",
         "cerulean-works/deepmind-math-sample100",
+        "cerulean-works/en-topics",
         "cerulean-works/fineweb-2-zh-dev",
         "cerulean-works/lbpp-decoded",
         "cerulean-works/tc-edu-exams",
         "cerulean-works/tw-mock-exams",
         "cerulean-works/tw-text-v0",
         "cerulean-works/tw-text-v1",
+        "cerulean-works/tw-topics",
     }
 
 
