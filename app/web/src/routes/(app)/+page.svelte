@@ -58,6 +58,21 @@
 		};
 	});
 
+	// The org's credits, kept on screen while the poll reads them again: undefined until the
+	// first answer, null when Canopy didn't give one.
+	let credits = $state<Awaited<NonNullable<typeof data.credits>> | undefined>(undefined);
+	$effect(() => {
+		const read = data.org ? data.credits : null;
+		if (!read) return;
+		let live = true;
+		void read.then((got) => {
+			if (live) credits = got;
+		});
+		return () => {
+			live = false;
+		};
+	});
+
 	// The server's time, then the page's own, so `3m ago` moves between polls.
 	let tick = $state(0);
 	$effect(() => {
@@ -259,11 +274,7 @@
 					<!-- Right of the runs (2x2): Budget and Cluster a cell each, then the first pin (or the
 				     live runs) as a 2x1 strip; more pins follow as strips. -->
 					{#if data.credits}
-						{#await data.credits}
-							<CreditsTile credits={null} />
-						{:then credits}
-							<CreditsTile {credits} down={!credits} />
-						{/await}
+						<CreditsTile credits={credits ?? null} down={credits === null} />
 					{:else if data.budget}
 						<BudgetTile budget={data.budget} />
 					{/if}
