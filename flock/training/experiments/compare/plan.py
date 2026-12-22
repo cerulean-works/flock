@@ -201,9 +201,11 @@ def plan(config: CompareConfig) -> Plan:
         # A start's own start would need its decay-only window and its earlier draws too.
         if first.start is not None:
             raise ValueError(f"{start.config} continues another comparison itself")
-        # The model's config and the optimizer's settings must be the save's, or no run loads it.
-        loaded = ("context", "tokenizer", "betas", "weight_decay")
-        loaded += ("muon_weight_decay", "muon_momentum")
+        # The model's config must be the save's, or no run loads it, and an anneal's optimizer
+        # settings too.
+        loaded = ("context", "tokenizer")
+        if start.mode == "anneal":
+            loaded += ("betas", "weight_decay", "muon_weight_decay", "muon_momentum")
         if differ := [f for f in loaded if getattr(first.bench, f) != getattr(bench, f)]:
             raise ValueError(f"the bench's {differ} differ from {start.config}'s")
         first_plan = Plan.load(first)
@@ -221,20 +223,23 @@ def plan(config: CompareConfig) -> Plan:
             earlier_size = first.sizes[save.size]
             if earlier_size.model != size.model:
                 raise ValueError(f"{size_name} is not of {save.size}'s shape")
-            if save.update not in earlier_size.keep:
+            # A start from weights may take the final save, which retention keeps beside the export.
+            last = start.mode == "weights" and save.update == earlier_size.updates
+            if save.update not in earlier_size.keep and not last:
                 raise ValueError(f"{save.size} keeps no save of update {save.update}")
             # The learning rate holds at its peak from the warm-up's end to the decay's start.
             peak = (
                 int(first.bench.warmup * earlier_size.updates),
                 int((1 - first.bench.decay) * earlier_size.updates),
             )
-            if not peak[0] <= save.update <= peak[1]:
+            if start.mode == "anneal" and not peak[0] <= save.update <= peak[1]:
                 raise ValueError(f"update {save.update} of {save.size} is outside its peak {peak}")
             if missing := sorted(set(size.seeds) - set(earlier_size.seeds)):
                 raise ValueError(f"{save.size} trained no seed {missing}")
             for seed in size.seeds:
                 run = first.run_name(start.arm, save.size, seed)
-                path = Path(first.workdir) / "runs" / run / "early" / f"checkpoint-{save.update}"
+                kept = "checkpoints" if last else "early"
+                path = Path(first.workdir) / "runs" / run / kept / f"checkpoint-{save.update}"
                 if not path.is_dir():
                     raise ValueError(f"{path} is not kept yet")
                 saves.append(
