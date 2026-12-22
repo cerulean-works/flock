@@ -14,7 +14,7 @@ from typing import Any
 import torch
 
 from flock.eval import hub
-from flock.eval.dataset import Dataset
+from flock.eval.dataset import PACKAGE, Dataset
 from flock.eval.metrics import MULTIPLE_CHOICE_METRICS, ChoiceScores
 from flock.eval.requests import Request, Scores
 from flock.eval.results import Truncation
@@ -449,7 +449,9 @@ class MultipleChoiceTask:
 
     @property
     def reads(self) -> set[hub.Pair]:
-        """The `(subset, split)` pairs of `dataset` that `load` reads: the scored split, and the few-shot split unless the examples are written out."""
+        """The `(subset, split)` pairs of `dataset` that `load` reads: the scored split, and the few-shot split unless the examples are written out. None for a table in the package, which ships with the code and is never staged."""
+        if self.dataset.repo == PACKAGE:
+            return set()
         splits = [self.dataset.split]
         if self.fewshot is not None and self.fewshot.split is not None:
             splits.append(self.fewshot.split)
@@ -613,13 +615,22 @@ class MultipleChoiceTask:
         # picks rows. What they produce is still covered: every request and gold index below
         # comes from the docs they make, keep and draw.
         # What a prediction row copies changes no request, and leaving it out keeps the hashes. A
-        # generative task's `grade` grades, as a metric does, and no metric's code is hashed;
-        # `runs_code` only says how it grades.
+        # generative task's `grade` grades, and a behaviour task's `measure` reads, as a metric
+        # does, and no metric's code is hashed; `runs_code` only says how it grades.
+        skipped = (
+            "to_doc",
+            "keep",
+            "row_fields",
+            "grade",
+            "runs_code",
+            "expand",
+            "sample",
+            "measure",
+        )
         fields = {
             field.name: getattr(self, field.name)
             for field in dataclasses.fields(self)
-            if field.name
-            not in ("to_doc", "keep", "row_fields", "grade", "runs_code", "expand", "sample")
+            if field.name not in skipped
         }
         # Who may read the rows changes no request, and leaving it out keeps the hashes of tasks
         # defined before the field existed.

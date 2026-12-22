@@ -13,6 +13,7 @@ from flock.eval.tasks import (
     CHINESE_ANSWER_PREFIX,
     CHINESE_QUESTION_PREFIX,
     SIMPLIFIED_QUESTION_PREFIX,
+    BehaviourTask,
     Choice,
     Dataset,
     Fewshot,
@@ -25,6 +26,7 @@ from flock.eval.tasks import (
     cloze,
 )
 from flock.eval.tasks.arc import arc_doc
+from flock.eval.tasks.behaviour import grid_doc, paraphrase_agreement
 from flock.eval.tasks.genqa import squad_f1
 from flock.eval.tasks.lbpp import lbpp_grade
 
@@ -172,6 +174,14 @@ def two_asks(row: dict[str, Any]) -> list[dict[str, Any]]:
     return [row, again]
 
 
+def asked_twice_doc(row: dict[str, Any]) -> MCDoc:
+    """A toy row as a behaviour doc: its question, then asked again, each row with every choice, as a fact is under its paraphrases."""
+    choices = [" " + text for text in row["choices"]["text"]]
+    asked = [f"Question: {row['question']}\nAnswer:", f"Asked again: {row['question']}\nAnswer:"]
+    gold = row["choices"]["label"].index(row["answerKey"])
+    return grid_doc(row["id"], [(context, choices) for context in asked], gold)
+
+
 TASK = MultipleChoiceTask(
     name="toy",
     dataset=Dataset("cerulean/toy", "0" * 40, None, "test"),
@@ -265,6 +275,14 @@ PROMPT_PATHS = (
     ),
     # Each row made two, then 3 of the 4 drawn by OLMES's `Random(1234)`, as CoQA's turns are.
     dataclasses.replace(TASK, name="toy:expand_sample", expand=two_asks, sample=3),
+    # Each doc a grid of two contexts by its choices, read by a measure, as behaviour tests are.
+    BehaviourTask(
+        name="toy:behaviour",
+        dataset=TASK.dataset,
+        to_doc=asked_twice_doc,
+        contexts=2,
+        measure=paraphrase_agreement,
+    ),
     TEXT_TASK,
     # One domain of a source with two, as each Paloma source with domains is scored.
     dataclasses.replace(

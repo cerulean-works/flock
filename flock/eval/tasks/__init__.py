@@ -16,6 +16,7 @@ from flock.eval.tasks.base import (
     Truncation,
     cloze,
 )
+from flock.eval.tasks.behaviour import BehaviourTask, Grid
 from flock.eval.tasks.generative import GenerativeTask, Grade
 from flock.eval.tasks.perplexity import PerplexityTask, TextDoc
 from flock.eval.tasks.registry import SUITES, TASKS
@@ -27,12 +28,14 @@ __all__ = [
     "SIMPLIFIED_QUESTION_PREFIX",
     "SUITES",
     "TASKS",
+    "BehaviourTask",
     "Choice",
     "Dataset",
     "Fewshot",
     "GenerativeTask",
     "GoldOnlyTask",
     "Grade",
+    "Grid",
     "MCDoc",
     "MCRequests",
     "MultipleChoiceTask",

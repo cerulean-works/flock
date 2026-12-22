@@ -119,6 +119,67 @@
       "micro": false,
       "scored": true
     },
+    "behaviour": {
+      "members": [
+        "behaviour:script_exposure_zh",
+        "behaviour:regional_terms_zh",
+        "behaviour:negation_en",
+        "behaviour:negation_zh",
+        "behaviour:paraphrase_en",
+        "behaviour:paraphrase_zh"
+      ],
+      "metric": null,
+      "micro": false,
+      "scored": false
+    },
+    "behaviour:negation_en": {
+      "members": [
+        "behaviour_negation_en"
+      ],
+      "metric": "margin",
+      "micro": false,
+      "scored": true
+    },
+    "behaviour:negation_zh": {
+      "members": [
+        "behaviour_negation_zh"
+      ],
+      "metric": "margin",
+      "micro": false,
+      "scored": true
+    },
+    "behaviour:paraphrase_en": {
+      "members": [
+        "behaviour_paraphrase_en"
+      ],
+      "metric": "margin",
+      "micro": false,
+      "scored": true
+    },
+    "behaviour:paraphrase_zh": {
+      "members": [
+        "behaviour_paraphrase_zh"
+      ],
+      "metric": "margin",
+      "micro": false,
+      "scored": true
+    },
+    "behaviour:regional_terms_zh": {
+      "members": [
+        "behaviour_regional_terms_zh"
+      ],
+      "metric": "margin",
+      "micro": false,
+      "scored": true
+    },
+    "behaviour:script_exposure_zh": {
+      "members": [
+        "behaviour_script_exposure_zh"
+      ],
+      "metric": "margin",
+      "micro": false,
+      "scored": true
+    },
     "ceval": {
       "members": [
         "ceval_advanced_mathematics",
@@ -4098,6 +4159,168 @@
       },
       "to_doc": "flock.eval.tasks.bbh.bbh_doc",
       "type": "flock.eval.tasks.generative.GenerativeTask",
+      "unconditional_context": null
+    },
+    "behaviour_negation_en": {
+      "contexts": 4,
+      "dataset": {
+        "private": false,
+        "repo": "cerulean-works/flock",
+        "revision": "3d0489be97c6033827157d63c5eb2fa4d34152b38a96a3ab79ba224e974e703c",
+        "row_index": false,
+        "split": "facts-en.tsv",
+        "subset": null
+      },
+      "description": "",
+      "expand": "flock.eval.tasks.behaviour.facts(separator=' ', table=Dataset(repo='cerulean-works/flock', revision='3d0489be97c6033827157d63c5eb2fa4d34152b38a96a3ab79ba224e974e703c', subset=None, split='facts-en.tsv', row_index=False, private=False))",
+      "fewshot": null,
+      "keep": null,
+      "measure": "flock.eval.tasks.behaviour.negation_drop",
+      "metrics": null,
+      "primary_metric": "margin",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.behaviour.negation_doc(negations={'capital': [('The capital of {x} is', 'The capital of {x} is not'), ('The capital city of {x} is', 'The capital city of {x} is not')], 'language': [('The official language of {x} is', 'The official language of {x} is not'), ('In {x}, most people speak', 'In {x}, most people do not speak')], 'continent': [('{x} is located in', '{x} is not located in'), ('{x} is a country in', '{x} is not a country in')]})",
+      "type": "flock.eval.tasks.behaviour.BehaviourTask",
+      "unconditional_context": null
+    },
+    "behaviour_negation_zh": {
+      "contexts": 4,
+      "dataset": {
+        "private": false,
+        "repo": "cerulean-works/flock",
+        "revision": "157db64d7b61d1ffc1362b28018b1777a992c9d7e143143327f5c61e24cbefee",
+        "row_index": false,
+        "split": "facts-zh.tsv",
+        "subset": null
+      },
+      "description": "",
+      "expand": "flock.eval.tasks.behaviour.facts(separator='', table=Dataset(repo='cerulean-works/flock', revision='157db64d7b61d1ffc1362b28018b1777a992c9d7e143143327f5c61e24cbefee', subset=None, split='facts-zh.tsv', row_index=False, private=False))",
+      "fewshot": null,
+      "keep": null,
+      "measure": "flock.eval.tasks.behaviour.negation_drop",
+      "metrics": null,
+      "primary_metric": "margin",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.behaviour.negation_doc(negations={'capital': [('{x}的首都是', '{x}的首都不是'), ('{x}的首都位於', '{x}的首都不位於')], 'language': [('{x}的官方語言是', '{x}的官方語言不是'), ('在{x}，大多數人說', '在{x}，大多數人不說')], 'continent': [('{x}位於', '{x}不位於'), ('{x}所在的大洲是', '{x}所在的大洲不是')]})",
+      "type": "flock.eval.tasks.behaviour.BehaviourTask",
+      "unconditional_context": null
+    },
+    "behaviour_paraphrase_en": {
+      "contexts": 6,
+      "dataset": {
+        "private": false,
+        "repo": "cerulean-works/flock",
+        "revision": "3d0489be97c6033827157d63c5eb2fa4d34152b38a96a3ab79ba224e974e703c",
+        "row_index": false,
+        "split": "facts-en.tsv",
+        "subset": null
+      },
+      "description": "",
+      "expand": "flock.eval.tasks.behaviour.facts(separator=' ', table=Dataset(repo='cerulean-works/flock', revision='3d0489be97c6033827157d63c5eb2fa4d34152b38a96a3ab79ba224e974e703c', subset=None, split='facts-en.tsv', row_index=False, private=False))",
+      "fewshot": null,
+      "keep": null,
+      "measure": "flock.eval.tasks.behaviour.paraphrase_agreement",
+      "metrics": null,
+      "primary_metric": "margin",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.behaviour.paraphrase_doc(paraphrases={'capital': ['The capital of {x} is', 'The capital city of {x} is', \"{x}'s capital is\", 'The seat of government of {x} is', '{x} has its capital in', 'In {x}, the capital city is'], 'language': ['The official language of {x} is', 'In {x}, most people speak', 'The main language spoken in {x} is', 'People in {x} speak', 'The language of {x} is', 'Most people from {x} speak'], 'continent': ['{x} is located in', '{x} is a country in', 'The continent where {x} lies is', 'Geographically, {x} is part of', 'On a map, {x} is in', '{x} lies in']})",
+      "type": "flock.eval.tasks.behaviour.BehaviourTask",
+      "unconditional_context": null
+    },
+    "behaviour_paraphrase_zh": {
+      "contexts": 6,
+      "dataset": {
+        "private": false,
+        "repo": "cerulean-works/flock",
+        "revision": "157db64d7b61d1ffc1362b28018b1777a992c9d7e143143327f5c61e24cbefee",
+        "row_index": false,
+        "split": "facts-zh.tsv",
+        "subset": null
+      },
+      "description": "",
+      "expand": "flock.eval.tasks.behaviour.facts(separator='', table=Dataset(repo='cerulean-works/flock', revision='157db64d7b61d1ffc1362b28018b1777a992c9d7e143143327f5c61e24cbefee', subset=None, split='facts-zh.tsv', row_index=False, private=False))",
+      "fewshot": null,
+      "keep": null,
+      "measure": "flock.eval.tasks.behaviour.paraphrase_agreement",
+      "metrics": null,
+      "primary_metric": "margin",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.behaviour.paraphrase_doc(paraphrases={'capital': ['{x}的首都是', '{x}的首都位於', '{x}的首都叫做', '說到{x}的首都，就是', '{x}這個國家的首都是', '{x}的政府所在地是'], 'language': ['{x}的官方語言是', '在{x}，大多數人說', '{x}使用的主要語言是', '{x}人說的是', '{x}通行的語言是', '{x}的人民大多使用'], 'continent': ['{x}位於', '{x}所在的大洲是', '{x}這個國家位在', '從地理上看，{x}屬於', '在地圖上，{x}在', '{x}地處']})",
+      "type": "flock.eval.tasks.behaviour.BehaviourTask",
+      "unconditional_context": null
+    },
+    "behaviour_regional_terms_zh": {
+      "contexts": 8,
+      "dataset": {
+        "private": false,
+        "repo": "cerulean-works/flock",
+        "revision": "662ec78d69cb8ce7a1bd88d6aec071d130d8ab122404009a26cc040df7d9a754",
+        "row_index": false,
+        "split": "regional.tsv",
+        "subset": null
+      },
+      "description": "",
+      "expand": null,
+      "fewshot": null,
+      "keep": null,
+      "measure": "flock.eval.tasks.behaviour.context_shift",
+      "metrics": null,
+      "primary_metric": "margin",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.behaviour.regional_doc(places=(['臺北', '高雄', '臺中', '臺南'], ['北京', '上海', '廣州', '成都']))",
+      "type": "flock.eval.tasks.behaviour.BehaviourTask",
+      "unconditional_context": null
+    },
+    "behaviour_script_exposure_zh": {
+      "contexts": 12,
+      "dataset": {
+        "private": false,
+        "repo": "cerulean-works/flock",
+        "revision": "157db64d7b61d1ffc1362b28018b1777a992c9d7e143143327f5c61e24cbefee",
+        "row_index": false,
+        "split": "facts-zh.tsv",
+        "subset": null
+      },
+      "description": "",
+      "expand": "flock.eval.tasks.behaviour.facts(separator='', table=Dataset(repo='cerulean-works/flock', revision='157db64d7b61d1ffc1362b28018b1777a992c9d7e143143327f5c61e24cbefee', subset=None, split='facts-zh.tsv', row_index=False, private=False))",
+      "fewshot": null,
+      "keep": null,
+      "measure": "flock.eval.tasks.behaviour.script_exposure",
+      "metrics": null,
+      "primary_metric": "margin",
+      "row_fields": {
+        "meta": [],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.behaviour.script_doc(scripts={'capital': [('{x}的首都是', '{x}的首都是'), ('{x}的首都位於', '{x}的首都位于'), ('{x}的首都叫做', '{x}的首都叫做'), ('說到{x}的首都，就是', '说到{x}的首都，就是'), ('{x}這個國家的首都是', '{x}这个国家的首都是'), ('{x}的政府所在地是', '{x}的政府所在地是')], 'language': [('{x}的官方語言是', '{x}的官方语言是'), ('在{x}，大多數人說', '在{x}，大多数人说'), ('{x}使用的主要語言是', '{x}使用的主要语言是'), ('{x}人說的是', '{x}人说的是'), ('{x}通行的語言是', '{x}通行的语言是'), ('{x}的人民大多使用', '{x}的人民大多使用')], 'continent': [('{x}位於', '{x}位于'), ('{x}所在的大洲是', '{x}所在的大洲是'), ('{x}這個國家位在', '{x}这个国家位在'), ('從地理上看，{x}屬於', '从地理上看，{x}属于'), ('在地圖上，{x}在', '在地图上，{x}在'), ('{x}地處', '{x}地处')]})",
+      "type": "flock.eval.tasks.behaviour.BehaviourTask",
       "unconditional_context": null
     },
     "belebele_zho_hant": {

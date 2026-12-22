@@ -2,6 +2,7 @@
 
 from flock.eval.tasks.arc import ARC_EASY
 from flock.eval.tasks.base_easy import BASE_EASY
+from flock.eval.tasks.behaviour import BEHAVIOUR
 from flock.eval.tasks.belebele import BELEBELE_ZHO_HANT
 from flock.eval.tasks.decide import DECIDE
 from flock.eval.tasks.drcd import DRCD_BPB
@@ -43,6 +44,7 @@ SUITES: dict[str, Suite] = by_name(
         *DECIDE.suites,
         *REPORT.suites,
         REPORT_NO_GENERATION,
+        *BEHAVIOUR.suites,
     )
 )
 
@@ -69,5 +71,6 @@ TASKS: dict[str, Task] = by_name(
         *FINEWEB.tasks,
         *TW_TEXT.tasks,
         *TW_TEXT_V1.tasks,
+        *BEHAVIOUR.tasks,
     )
 )
