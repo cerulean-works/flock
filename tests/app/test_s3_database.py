@@ -61,7 +61,12 @@ def new_name(postgres: Postgres) -> Iterator[Callable[[], str]]:
     for name in reversed(names):
         there = fetchval(postgres.admin_url, "SELECT 1 FROM pg_roles WHERE rolname = $1", name)
         if there:
-            execute(postgres.admin_url, f"DROP OWNED BY {name}", f"DROP ROLE {name}")
+            execute(
+                postgres.admin_url,
+                f"REASSIGN OWNED BY {name} TO CURRENT_USER",  # a flock's database, which goes later
+                f"DROP OWNED BY {name}",
+                f"DROP ROLE {name}",
+            )
 
 
 def url_as(postgres: Postgres, role: str, password: str, database: str) -> str:
@@ -106,15 +111,28 @@ def test_replicas_make_it_at_once(postgres: Postgres, new_name: Callable[[], str
 def test_a_user_without_the_right_to_is_told(
     postgres: Postgres, new_name: Callable[[], str], caplog: pytest.LogCaptureFixture
 ) -> None:
-    owner, name = new_name(), new_name()
-    execute(postgres.admin_url, f"CREATE ROLE {owner} LOGIN PASSWORD 'pw'")
-    flock = url_as(postgres, owner, "pw", postgres.create(migrated=False).rpartition("/")[2])
+    owner, name, other = new_name(), new_name(), new_name()
+    execute(
+        postgres.admin_url,
+        f"CREATE ROLE {owner} LOGIN PASSWORD 'pw'",
+        f"CREATE ROLE {other} LOGIN PASSWORD 'pw'",
+    )
+    database = postgres.create(migrated=False).rpartition("/")[2]
+    flock = url_as(postgres, owner, "pw", database)
     assert asyncio.run(ensure_s3_database(flock, "secret-pw", name)) is False
     assert "CREATEROLE and CREATEDB" in caplog.text and "secret-pw" not in caplog.text
     # The lock is free again, and with the rights it works, for a user that's no superuser.
     execute(postgres.admin_url, f"ALTER ROLE {owner} CREATEROLE CREATEDB")
-    assert asyncio.run(ensure_s3_database(flock, "secret-pw", name))
+    # But for keeping it out of Flock's database, which takes its owner.
+    assert asyncio.run(ensure_s3_database(flock, "secret-pw", name)) is False
+    assert "can still connect to Flock's database" in caplog.text
     assert fetchval(url_as(postgres, name, "secret-pw", name), "SELECT 1") == 1
+    execute(postgres.admin_url, f"ALTER DATABASE {database} OWNER TO {owner}")
+    assert asyncio.run(ensure_s3_database(flock, "secret-pw", name))
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):
+        execute(url_as(postgres, name, "secret-pw", database), "SELECT 1")
+    # Others who could connect still can.
+    assert fetchval(url_as(postgres, other, "pw", database), "SELECT 1") == 1
 
 
 def test_an_unreachable_server_is_logged(caplog: pytest.LogCaptureFixture) -> None:

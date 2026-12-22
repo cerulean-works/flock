@@ -6,6 +6,7 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import math
 import secrets
 import threading
 import time
@@ -80,12 +81,11 @@ class FakeS3Admin:
             if key is None or key["revoked"]:
                 return False
             tenant = self.tenants.get(key["tenant"])
-            return (
-                (key["expires_at"] is None or key["expires_at"] > time.time())
-                and tenant is not None
-                and not tenant.deleted
-                and key["principal"] in tenant.principals
-            )
+            if tenant is None or tenant.deleted or key["principal"] not in tenant.principals:
+                return False
+            longest = math.inf if tenant.key_max_ttl is None else tenant.key_max_ttl
+            ends = math.inf if key["expires_at"] is None else key["expires_at"]
+            return min(ends, key["created_at"] + longest) > time.time()
 
     def snapshot(self) -> dict[str, Any]:
         """Everything it holds but the versions, to compare."""
@@ -124,12 +124,16 @@ class FakeS3Admin:
             self.calls.append((name, body))
             return httpx.Response(status, json=answer)
 
+    @staticmethod
+    def _lives(key: dict[str, Any]) -> bool:
+        return key["expires_at"] is None or key["expires_at"] > time.time()
+
     def _status(self, _: None) -> tuple[int, Any]:
-        live = [k for k in self.keys.values() if not k["revoked"]]
+        live = [k for k in self.keys.values() if not k["revoked"] and self._lives(k)]
         return 200, {
             "ready": self.ready,
             "has_key_secret": self.secret is not None,
-            "tenants": len(self.tenants),
+            "tenants": sum(not t.deleted for t in self.tenants.values()),
             "keys": len(live),
         }
 
@@ -173,9 +177,10 @@ class FakeS3Admin:
         if "keys" in body:
             listed = set(body["keys"])
             for akid, key in self.keys.items():
-                old_enough = key["revoked"] or key["created_at"] < time.time() - GRACE
-                if key["tenant"] == body["tenant"] and akid not in listed and old_enough:
-                    changed["keys"] += not key["revoked"]
+                old_enough = key["created_at"] < time.time() - GRACE
+                works = not key["revoked"] and self._lives(key)
+                if key["tenant"] == body["tenant"] and akid not in listed and old_enough and works:
+                    changed["keys"] += 1
                     key["revoked"] = True
         return 200, {"applied": True, "changed": {k: n for k, n in changed.items() if n}}
 
@@ -184,7 +189,7 @@ class FakeS3Admin:
         if tenant is None or tenant.deleted:
             raise Refusal(404, "unknown_tenant")
         if self.secret is None:
-            raise Refusal(503, "no_key_secret")
+            raise Refusal(409, "no_key_secret")
         now, ends = time.time(), body["expires_at"]
         longest = tenant.key_max_ttl
         if longest is not None and (ends is None or ends > now + longest + SKEW):
@@ -220,8 +225,8 @@ class FakeS3Admin:
     @staticmethod
     def _check_ids(ids: Any) -> None:
         for akid in ids:
-            if not (len(akid) == 20 and akid.startswith("FLK") and set(akid) <= set(ALPHABET)):
-                raise Refusal(422, "invalid", f"{akid} isn't an access key id of this proxy")
+            if not 1 <= len(akid) <= 1024:
+                raise Refusal(422, "invalid", "an access key id has 1 to 1,024 characters")
 
     def _key_usage(self, body: dict) -> tuple[int, Any]:
         return 200, {"usage": {akid: self.key_used.get(akid) for akid in body["access_key_ids"]}}

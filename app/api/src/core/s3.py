@@ -278,7 +278,15 @@ class S3:
             with contextlib.suppress(Exception):
                 await asyncio.shield(
                     asyncio.wait_for(
-                        self.provider.revoke([made.access_key_id]), self.sync.REVOKE_WAIT
+                        asyncio.gather(
+                            self.provider.revoke([made.access_key_id]),
+                            # Issuing it let the user in, who may have left the org meanwhile.
+                            self.store.db.execute(
+                                "SELECT s3_outbox_orgs(ARRAY[$1::bigint])", org.pk
+                            ),
+                            return_exceptions=True,
+                        ),
+                        self.sync.REVOKE_WAIT,
                     )
                 )
             raise
@@ -929,9 +937,10 @@ class S3:
                 if record is not None:
                     ends = await self.expires_at(Key(*record))
                     if ends is None or ends - time.time() > max(self.BROWSER_KEY_MARGIN, lifetime):
-                        self._browser_keys.move_to_end(name)
+                        if name in self._browser_keys:  # others may have pushed it out meanwhile
+                            self._browser_keys.move_to_end(name)
                         return held, ends
-                del self._browser_keys[name]  # revoked, or about to end
+                self._browser_keys.pop(name, None)  # revoked, or about to end
             key, made = await self.issue_ephemeral(user, org, self.BROWSER_KEY, session=session)
             self._browser_keys[name] = made
             while len(self._browser_keys) > self.BROWSER_KEYS:

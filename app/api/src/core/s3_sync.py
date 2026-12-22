@@ -460,6 +460,13 @@ class S3Sync:
         for (org_pk,) in orgs:
             await self._put(org_pk)
         keys = await self._adopt_all()
+        # What the outbox holds by now goes first: after a rollback, the revocations of its time.
+        waiting = await self.store.db.fetchval("SELECT max(pk) FROM s3_outbox")
+        while await self.store.db.fetchval(
+            "SELECT EXISTS (SELECT FROM s3_outbox WHERE pk <= $1 AND attempts = 0)", waiting
+        ):
+            if not await self.deliver():  # another delivery has them
+                await asyncio.sleep(0.1)
         await self._ask(self.provider.ready())
         self.filled.set()
         log.info("the S3 service has all %d orgs (%d keys were new to it)", len(orgs), keys)
@@ -489,19 +496,24 @@ class S3Sync:
 
     async def compare(self) -> None:
         """Send every org again, with the list of its keys, and every key. That repairs any
-        difference, which is logged: the outbox should have left none."""
+        difference, which is logged: the outbox should have left none. Then it confirms the
+        data, which proxies that start want to be recent."""
+        complete = True
         for (org_pk,) in await self.store.db.fetch("SELECT pk FROM orgs ORDER BY pk"):
             try:
                 await self._settle_org(org_pk)
                 applied, pending = await self._put(org_pk, keys=True)
             except Refused as e:
                 log.error("the S3 service refused the state of org %d: %s", org_pk, e)
+                complete = False
                 continue
             changed = {kind: n for kind, n in applied.changed.items() if n}
             if changed and not pending:  # else a change just made may be all it is
                 log.warning("the S3 service had drifted for org %d: %s", org_pk, changed)
         if added := await self._adopt_all(pending=False):
             log.warning("the S3 service was missing %d keys", added)
+        if complete:
+            await self._ask(self.provider.ready())
 
     async def _claim_compare(self) -> bool:
         """Whether this replica compares now: one does, every ``FULL_EVERY``."""

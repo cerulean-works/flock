@@ -37,17 +37,16 @@ BEGIN
 END
 $$;
 
--- For statements, with the rows they changed in `changed`. An org's principals include super
--- admins only while they have a key in it, so theirs change the org too. A key that went with
--- its user no longer says which kind they were.
+-- For statements, with the rows they changed in `changed`. The key of someone who isn't a member
+-- changes the org too: its principals include super admins only while they have a key in it, and
+-- issuing a key makes its user a principal, even one who was removed a moment before.
 CREATE FUNCTION s3_outbox_keys() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     INSERT INTO s3_outbox (org_pk, access_key_id) SELECT org_pk, access_key_id FROM changed;
     IF FOUND THEN
         PERFORM pg_notify('s3_outbox', '');
         PERFORM s3_outbox_orgs(ARRAY(
-            SELECT DISTINCT c.org_pk FROM changed c LEFT JOIN users u ON u.pk = c.user_pk
-            WHERE u.is_superadmin IS NOT FALSE AND NOT EXISTS (
+            SELECT DISTINCT c.org_pk FROM changed c WHERE NOT EXISTS (
                 SELECT FROM memberships m WHERE m.user_pk = c.user_pk AND m.org_pk = c.org_pk
             )
         ));

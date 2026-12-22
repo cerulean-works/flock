@@ -42,7 +42,7 @@ async def ensure_s3_database(dsn: str, password: str, name: str = NAME) -> bool:
     try:
         # Freed with the connection.
         await conn.execute("SELECT pg_advisory_lock($1)", LOCK)
-        await _ensure(conn, password, name)
+        return await _ensure(conn, password, name)
     except asyncpg.InsufficientPrivilegeError as e:
         log.error(
             "Flock's PostgreSQL user can't set up the role and database %s that the S3 service "
@@ -57,10 +57,9 @@ async def ensure_s3_database(dsn: str, password: str, name: str = NAME) -> bool:
         return False
     finally:
         await conn.close(timeout=5)
-    return True
 
 
-async def _ensure(conn: asyncpg.Connection, password: str, name: str) -> None:
+async def _ensure(conn: asyncpg.Connection, password: str, name: str) -> bool:
     role = await conn.fetchval("SELECT quote_ident($1)", name)
     there = await conn.fetchval("SELECT true FROM pg_roles WHERE rolname = $1", name)
     database = await conn.fetchval("SELECT true FROM pg_database WHERE datname = $1", name)
@@ -86,15 +85,16 @@ async def _ensure(conn: asyncpg.Connection, password: str, name: str) -> None:
         # template0: nothing can be connected to it, which would fail the copy.
         await conn.execute(f"CREATE DATABASE {role} OWNER {role} TEMPLATE template0")
         log.info("created the PostgreSQL database %s", name)
-    await _keep_out(conn, name, role)
+    return await _keep_out(conn, name, role)
 
 
-async def _keep_out(conn: asyncpg.Connection, name: str, role: str) -> None:
+async def _keep_out(conn: asyncpg.Connection, name: str, role: str) -> bool:
     """Take CONNECT on this database from ``name`` (``role``, quoted). By default everyone has
-    it, through PUBLIC, so it's taken from PUBLIC and given to the others who could connect."""
+    it, through PUBLIC, so it's taken from PUBLIC and given to the others who could connect.
+    Only the database's owner can do that; returns whether it's done."""
     can_connect = "SELECT has_database_privilege($1, current_database(), 'CONNECT')"
     if not await conn.fetchval(can_connect, name):
-        return
+        return True
     database = await conn.fetchval("SELECT quote_ident(current_database())")
     async with conn.transaction():
         others = await conn.fetch(
@@ -107,4 +107,11 @@ async def _keep_out(conn: asyncpg.Connection, name: str, role: str) -> None:
         await conn.execute(f"GRANT CONNECT ON DATABASE {database} TO {keep}")
         await conn.execute(f"REVOKE CONNECT ON DATABASE {database} FROM PUBLIC, {role}")
     if await conn.fetchval(can_connect, name):
-        log.warning("the PostgreSQL role %s can still connect to Flock's database", name)
+        log.warning(
+            "the PostgreSQL role %s can still connect to Flock's database, which Flock's user "
+            "doesn't own: as its owner, revoke CONNECT on it from PUBLIC and grant it to the "
+            "roles that need it",
+            name,
+        )
+        return False
+    return True

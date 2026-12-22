@@ -4,11 +4,13 @@ its copy, outages, replicas, and the calls that wait for it. The service here is
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
+import asyncpg
 import httpx
 import pytest
 
@@ -342,19 +344,20 @@ def test_keys_the_release_before_issues_are_adopted(
 def test_a_refused_key_does_not_hold_up_the_others(
     flock: FlockServer, admin: FakeS3Admin, alice: User, wait_for: Callable[..., Any]
 ) -> None:
-    good = new_key(alice.api)
+    good, odd = new_key(alice.api), "x" * 2000
     execute(
         flock,
         "WITH gone AS (DELETE FROM s3_keys WHERE access_key_id = $1) "
         "INSERT INTO s3_keys (access_key_id, user_pk, org_pk, name, read_only, created_at) "
-        "SELECT 'not-a-key', $2, pk, 'odd', false, now() FROM orgs",
+        "SELECT $3, $2, pk, 'odd', false, now() FROM orgs",
         good,
         alice.id,
+        odd,
     )
     wait_for(lambda: not admin.works(good))
     # Tried again later, and later still.
     left = "SELECT array_agg(access_key_id) FROM s3_outbox WHERE attempts > 0"
-    wait_for(lambda: fetchval(flock, left) == ["not-a-key"])
+    wait_for(lambda: fetchval(flock, left) == [odd])
     assert fetchval(flock, "SELECT due_at > now() FROM s3_outbox WHERE attempts > 0")
     later = new_key(alice.api)
     assert admin.works(later)
@@ -417,6 +420,34 @@ def test_flock_starts_without_the_service_and_fills_it_later(
     assert order[0] == "PUT /v1/key-secret"
     assert order.index("PUT /v1/tenant") < order.index("POST /v1/keys/import")
     assert order.index("POST /v1/keys/import") < order.index("POST /v1/ready")
+
+
+def test_revocations_that_waited_arrive_before_the_fill_is_confirmed(
+    make_flock: Flocks, wait_for: Callable[..., Any]
+) -> None:
+    """After a rollback, the service still has keys that were revoked during it (047, section 5)."""
+    first = make_flock()
+    alice = first.add_user("alice@lab.test")
+    kept, revoked = new_key(alice.api), new_key(alice.api)
+    first.stop()
+    admin = first.s3_admin
+    admin.calls.clear()
+
+    async def revoke() -> None:  # as the release before does, which knows no outbox
+        conn = await asyncpg.connect(first.database_url)
+        await conn.execute("DELETE FROM s3_keys WHERE access_key_id = $1", revoked)
+        await conn.close()
+
+    asyncio.run(revoke())
+    works = []
+    admin.before = lambda name, _: (
+        works.append((admin.works(kept), admin.works(revoked)))
+        if name == "POST /v1/ready"
+        else None
+    )
+    make_flock(reuse=first, s3_admin=admin)
+    wait_for(lambda: works)
+    assert works[0] == (True, False)
 
 
 def test_the_first_fill_sends_keys_in_batches(
@@ -724,6 +755,42 @@ def test_a_key_that_is_not_recorded_is_revoked(
     assert key["revoked"] and not admin.works(akid)
 
 
+@pytest.mark.parametrize("how", ["removed", "demoted", "removed, and signed out"])
+def test_a_key_issued_while_its_user_leaves_does_not_let_them_back_in(
+    flock: FlockServer,
+    admin: FakeS3Admin,
+    alice: User,
+    settled: Callable[..., None],
+    how: str,
+) -> None:
+    org = flock.call(flock.store.org("flock"))
+    member = "DELETE FROM memberships WHERE user_pk = $1"
+    if how == "demoted":
+        execute(flock, "UPDATE users SET is_superadmin = true WHERE pk = $1", alice.id)
+        execute(flock, member, alice.id)
+    user = flock.call(flock.store.accounts.user(alice.id))
+    key = new_key(alice.api, org="flock")
+    settled(flock)
+    assert admin.works(key)
+    gate = Gate(admin, "POST /v1/keys")
+    session = 10**6 if how == "removed, and signed out" else None  # one that's gone
+    with ThreadPoolExecutor(1) as other:
+        late = other.submit(
+            flock.call, flock.store.s3.issue_ephemeral(user, org, "late", session=session)
+        )
+        gate.wait()
+        if how == "demoted":
+            execute(flock, "UPDATE users SET is_superadmin = false WHERE pk = $1", alice.id)
+        else:
+            execute(flock, member, alice.id)
+        settled(flock)
+        assert not admin.works(key)
+        gate.open.set()
+        assert (late.exception(20) is None) == (session is None)
+    settled(flock)
+    assert not any(admin.works(akid) for akid in admin.keys)
+
+
 def test_the_browser_key_is_only_in_memory(
     make_flock: Flocks, settled: Callable[..., None]
 ) -> None:
@@ -769,6 +836,27 @@ def test_browser_keys_in_memory_are_bounded(
         body = {"method": "get", "key": "a"}
         assert web(flock, user).post(f"{BUCKETS}/data/presign", body).status == 200
     assert len(flock.store.s3._browser_keys) == 2
+
+
+@pytest.mark.parametrize("still_good", [True, False])
+def test_a_browser_key_pushed_out_while_it_is_checked(
+    flock: FlockServer, alice: User, monkeypatch: pytest.MonkeyPatch, still_good: bool
+) -> None:
+    s3 = flock.store.s3
+    user = flock.call(flock.store.accounts.user(alice.id))
+    org = flock.call(flock.store.org("flock"))
+    web(flock, alice)
+    session = fetchval(flock, "SELECT max(pk) FROM sessions WHERE user_pk = $1", alice.id)
+    first, _ = flock.call(s3.browser_key(user, org, 60, session))
+    expires_at = s3.expires_at
+
+    async def meanwhile(key: Any) -> float | None:
+        s3._browser_keys.clear()
+        return await expires_at(key) if still_good else 0
+
+    monkeypatch.setattr(s3, "expires_at", meanwhile)
+    again, _ = flock.call(s3.browser_key(user, org, 60, session))
+    assert (again.access_key_id == first.access_key_id) == still_good
 
 
 # ---------------------------------------------------------------------- usage
@@ -851,6 +939,7 @@ def test_the_comparison_repairs_and_reports_what_differs(
     before = admin.snapshot()
     sync = flock.store.s3.sync
     flock.call(sync.compare())
+    assert admin.calls[-1][0] == "POST /v1/ready"  # which confirms the data
     assert warnings() == [] and admin.snapshot() == before
 
     held = admin.tenants[tenant(flock)]
