@@ -163,6 +163,8 @@ def test_quantize_model_swaps_every_linear_layer_but_the_head(
     values, scale = quantize(weight, E2M1)
     assert torch.equal(down.values.float(), values)
     assert torch.equal(down.scale, scale)
+    # Scored with CUDA's FP32-sum BF16 multiply, which takes no weight that needs a gradient.
+    assert not down.values.requires_grad and not down.scale.requires_grad
 
 
 def test_quantize_model_refuses_an_input_size_off_the_mma_operand(

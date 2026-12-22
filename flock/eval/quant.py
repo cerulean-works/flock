@@ -94,8 +94,10 @@ class QuantizedLinear(nn.Module):
 
     def __init__(self, weight: Quantized, activations: bool) -> None:
         super().__init__()
-        self.register_buffer("values", weight.values.to(torch.bfloat16))
-        self.register_buffer("scale", weight.scale.float())
+        # Detached: values quantized from a trained weight would otherwise carry its gradient and
+        # send scoring down the slow FP32 multiply below.
+        self.register_buffer("values", weight.values.detach().to(torch.bfloat16))
+        self.register_buffer("scale", weight.scale.detach().float())
         self.activations = activations
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:  # ty: ignore[invalid-mutable-override]
