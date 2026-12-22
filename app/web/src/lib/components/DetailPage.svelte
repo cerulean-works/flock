@@ -99,23 +99,26 @@
 		actions={headerActions}
 		toolbar={tabs ? bar : undefined}
 	/>
-	<DetailSplit pane={properties} {summary}>
-		{#if fill}
-			<main class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-				{@render children()}
-			</main>
-		{:else}
-			<!-- It scrolls itself, as every page's main does (the pagers scroll it back to the top). -->
-			<main
-				class={[
-					'@container relative min-h-0 min-w-0 flex-1 overflow-y-auto',
-					!flush && 'px-5 pt-5'
-				]}
-			>
-				<!-- The bottom room is inside, not the scroll's padding: that would hold a floating
+	<!-- Anew per tab: the phone's Details row folds when the tab changes. -->
+	{#key tab}
+		<DetailSplit pane={properties} {summary}>
+			{#if fill}
+				<main class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+					{@render children()}
+				</main>
+			{:else}
+				<!-- It scrolls itself, as every page's main does (the pagers scroll it back to the top). -->
+				<main
+					class={[
+						'@container relative min-h-0 min-w-0 flex-1 overflow-y-auto',
+						!flush && 'px-5 pt-5'
+					]}
+				>
+					<!-- The bottom room is inside, not the scroll's padding: that would hold a floating
 				     pager that far off the scroll's foot. -->
-				<div class="pb-16">{@render children()}</div>
-			</main>
-		{/if}
-	</DetailSplit>
+					<div class="pb-16">{@render children()}</div>
+				</main>
+			{/if}
+		</DetailSplit>
+	{/key}
 </div>
