@@ -167,9 +167,9 @@
 </DataTable>
 
 {#if pages.hasPrev || pages.hasNext || pages.rows.length > FEED_SIZES[0]}
-	<!-- Pinned at the scroll's foot, at the runs table pager's place (16px in, 14px up: the list
-	     page's 40px bottom room is the scroll's padding, which sticky keeps clear of). -->
-	<div class="sticky bottom-[-1.625rem] z-5 mt-3 ml-4 w-fit">
+	<!-- Over the table's foot, on the page's left edge: the table runs on under it (its last rows
+	     scroll clear), so no band crops it. ListPage's <main> is the box it sits in. -->
+	<div class="absolute bottom-3.5 left-5 z-5 w-fit">
 		<InlinePager
 			label="Run pages"
 			from={pages.from}

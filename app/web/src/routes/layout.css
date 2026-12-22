@@ -51,3 +51,34 @@
 		@apply h-full overflow-hidden;
 	}
 }
+
+/*
+ * One edge each side for a page (Harry, 2026-12-22): the header's trail, the view tabs under it
+ * and the first cell of every row start on the same line, 20px into the page. ui's header text sits
+ * there; its toolbar tabs and table cells fall short of it, so they are brought to it here.
+ */
+[data-slot='page-header'] [data-slot='tabs-list'] {
+	margin-left: 0.375rem;
+}
+[data-slot='data-table'] [role='row'] > :first-child {
+	padding-left: 1.25rem;
+}
+/* The right edge too: a row's last cell, and the header's last control, whose own inset of
+   about 8px is pulled into the 20px margin so its text or icon ends on the line. */
+[data-slot='data-table'] [role='row'] > :last-child {
+	padding-right: 1.25rem;
+}
+/* A ⋯ column ends the row: its button's icon, not its box, meets the line. */
+[data-slot='data-table'] [role='row'] > :last-child.justify-center {
+	justify-content: flex-end;
+	padding-right: 1rem;
+}
+[data-slot='page-header'] > div:first-child > div > .ml-auto {
+	margin-right: -0.5rem;
+}
+
+/* A table that fills its page runs to the window's foot; its last rows scroll clear of the
+   pager floating over them (Harry, 2026-12-22: overlap, never a band that crops the table). */
+[data-slot='data-table'].flex-1 {
+	padding-bottom: 4rem;
+}

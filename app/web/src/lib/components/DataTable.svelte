@@ -114,8 +114,8 @@
 				[
 					'0px',
 					...columns.filter((c) => RANK[c.from ?? 'base'] <= RANK[at]).map(track),
-					// A little more room on the right, matching the header's buttons above.
-					'0.5rem'
+					// With the 20px gap before it, the last column ends on the header's right edge.
+					'0px'
 				].join(' ')
 			])
 		)
@@ -317,7 +317,7 @@
 						touch screens.
 					-->
 					<span
-						class="absolute inset-y-0 right-0 z-1 flex items-center pr-6 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:bg-none pointer-coarse:pr-0.5 pointer-coarse:pl-0 pointer-coarse:opacity-100"
+						class="absolute inset-y-0 right-0 z-1 flex items-center pr-4 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:bg-none pointer-coarse:pr-0.5 pointer-coarse:pl-0 pointer-coarse:opacity-100"
 						role="cell"
 					>
 						<RowMenu name={name(row)}>{@render menu(row)}</RowMenu>
@@ -327,7 +327,7 @@
 		{:else}
 			{#if empty}
 				<div class={[ROW, 'border-b border-divider py-6 text-muted-foreground']} role="row">
-					<span class="col-span-full pr-7 pl-5" role="cell">{@render empty()}</span>
+					<span class="col-span-full pr-5 pl-5" role="cell">{@render empty()}</span>
 				</div>
 			{/if}
 		{/each}
@@ -349,5 +349,5 @@
 	</DropdownMenu.Root>
 {/if}
 {#if footer}
-	<div class="flex items-center gap-3 pt-4 pr-7 pl-5">{@render footer()}</div>
+	<div class="flex items-center gap-3 pt-4 pr-5 pl-5">{@render footer()}</div>
 {/if}

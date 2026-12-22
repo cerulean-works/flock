@@ -668,7 +668,7 @@
 
 	// Static class strings, shared by every row (hundreds of cells re-render while scrolling).
 	const NAME_CELL =
-		'name-cell sticky left-0 z-2 flex w-(--name-w) flex-none items-center gap-2.5 pr-3 pl-4 shadow-[inset_-1px_0_0_var(--divider)]';
+		'name-cell sticky left-0 z-2 flex w-(--name-w) flex-none items-center gap-2.5 pr-3 pl-5 shadow-[inset_-1px_0_0_var(--divider)]';
 	const CELL = 'cell flex flex-none items-center overflow-hidden px-3 whitespace-nowrap';
 	const PINNED_BG = 'bg-[color-mix(in_srgb,var(--selection)_55%,var(--background))]';
 
