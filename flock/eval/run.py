@@ -705,7 +705,9 @@ def score_prepared(
         }
         names, values = list(per_doc), torch.stack(list(per_doc.values())).mean(dim=1)
     # One host copy for every metric. It also waits for the GPU, so `seconds` times the scoring.
-    metrics = dict(zip(names, values.tolist(), strict=True))
+    metrics = {
+        name: value for name, value in zip(names, values.tolist(), strict=True) if name in reported
+    }
     seconds = time.perf_counter() - start
     truncation = requests.truncation(request_scores)
 

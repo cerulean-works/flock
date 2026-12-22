@@ -208,6 +208,12 @@ def test_a_task_reports_each_docs_reading_averaged_with_its_standard_error(
     assert result.num_docs == 3 and result.primary_metric == "margin"
 
 
+def test_a_task_reports_only_the_metrics_it_names(scorer: ScoringModel) -> None:
+    task = dataclasses.replace(NEGATION_EN, metrics=("margin", "margin_stderr"))
+
+    assert list(score_task(scorer, task, limit=3).metrics) == ["margin", "margin_stderr"]
+
+
 def test_a_reading_does_not_depend_on_the_batch(
     lm: Any, tokenizer: Any, scorer: ScoringModel
 ) -> None:
@@ -260,7 +266,8 @@ def test_rows_of_two_widths_or_a_gold_past_a_row_fail_before_scoring() -> None:
     # Rows of 3 and 5 candidates make 8 choices, which split into 2 rows of 4 that mix contexts.
     ragged = grid_doc("ragged", [("a", ["x", "y", "z"]), ("b", ["x", "y", "z", "w", "v"])], 0)
     past = grid_doc("past", [("a", ["x", "y"]), ("b", ["x", "y"])], 3)
-    for doc, message in ((ragged, "rows of one context"), (past, "gold 3 is past a row")):
-        task = dataclasses.replace(NEGATION_EN, to_doc=lambda row, doc=doc: doc, contexts=2)
+    cases = [(ragged, 2, "rows of one context"), (past, 2, "gold 3 is past a row")]
+    for doc, contexts, message in cases:
+        task = dataclasses.replace(NEGATION_EN, to_doc=lambda row, doc=doc: doc, contexts=contexts)
         with pytest.raises(ValueError, match=message):
             task.load(limit=1)
