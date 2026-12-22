@@ -121,7 +121,7 @@
 				</span>
 				<Spark curve={c.curve} dot live={isLive(run)} class="mt-3 mr-1 min-h-12 flex-1">
 					{#snippet end()}
-						<span class="block text-large font-semibold tabular-nums"
+						<span class="block text-large font-medium tabular-nums"
 							>{formatNumber(r.last ?? NaN)}</span
 						>
 						{#if r.delta != null && r.delta !== 0}

@@ -530,7 +530,7 @@
 				<span
 					class={[
 						'truncate rounded-[5px] px-1.5 py-0.5',
-						diff ? 'bg-selection font-semibold text-foreground' : 'text-foreground'
+						diff ? 'bg-selection font-medium text-foreground' : 'text-foreground'
 					]}
 					data-cell-hint
 					aria-description={setting(r, key)}>{setting(r, key)}</span
@@ -556,7 +556,7 @@
 				<span
 					class={[
 						'truncate rounded-[5px] px-1.5 py-0.5',
-						diff ? 'bg-selection font-semibold text-foreground' : 'text-faint'
+						diff ? 'bg-selection font-medium text-foreground' : 'text-faint'
 					]}
 					data-cell-hint
 					aria-description={setting(r, key)}>{setting(r, key)}</span

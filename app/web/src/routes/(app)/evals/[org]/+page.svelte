@@ -418,7 +418,7 @@
 			{#each data.groups as group (group.board?.name)}
 				{@const its = group.board!}
 				<section class="grid gap-6">
-					<h2 class="flex items-baseline gap-2 text-[15px] font-medium">
+					<h2 class="flex items-baseline gap-2 text-body font-medium">
 						<a class="hover:underline" href={evalsHref(org, its.name)}>{its.name}</a>
 						<span class="text-small font-normal text-muted-foreground">
 							{its.suite}, ordered by {group.ordered_by ?? 'mean rank'}
@@ -428,7 +428,7 @@
 				</section>
 			{/each}
 			<section class="grid gap-6">
-				<h2 class="flex items-baseline gap-2 text-[15px] font-medium">
+				<h2 class="flex items-baseline gap-2 text-body font-medium">
 					All runs
 					<span class="text-small font-normal text-muted-foreground">ordered by mean rank</span>
 				</h2>

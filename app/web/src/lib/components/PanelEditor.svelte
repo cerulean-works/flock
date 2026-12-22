@@ -278,12 +278,7 @@
 							class="grid gap-6 [&>section+section]:border-t [&>section+section]:border-divider [&>section+section]:pt-6"
 						>
 							<section class="grid gap-5" aria-labelledby="panel-data">
-								<h3
-									id="panel-data"
-									class="text-small font-semibold tracking-wide text-muted-foreground uppercase"
-								>
-									Data
-								</h3>
+								<h3 id="panel-data" class="text-small font-medium text-muted-foreground">Data</h3>
 								<div class="grid gap-2">
 									<Label
 										for="panel-add-metric"
@@ -377,7 +372,7 @@
 							<section class="grid gap-5" aria-labelledby="panel-smoothing-heading">
 								<h3
 									id="panel-smoothing-heading"
-									class="text-small font-semibold tracking-wide text-muted-foreground uppercase"
+									class="text-small font-medium text-muted-foreground"
 								>
 									Smoothing
 								</h3>
@@ -400,7 +395,7 @@
 								<section class="grid gap-5" aria-labelledby="panel-forecast-heading">
 									<h3
 										id="panel-forecast-heading"
-										class="text-small font-semibold tracking-wide text-muted-foreground uppercase"
+										class="text-small font-medium text-muted-foreground"
 									>
 										Forecast
 									</h3>
@@ -447,10 +442,7 @@
 							{/if}
 
 							<section class="grid gap-5" aria-labelledby="panel-display">
-								<h3
-									id="panel-display"
-									class="text-small font-semibold tracking-wide text-muted-foreground uppercase"
-								>
+								<h3 id="panel-display" class="text-small font-medium text-muted-foreground">
 									Display
 								</h3>
 								<div class="grid gap-2">
