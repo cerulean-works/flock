@@ -65,6 +65,7 @@
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import { MediaQuery } from 'svelte/reactivity';
 	import ViewSettings, { type DisplaySetting } from './ViewSettings.svelte';
+	import { PAGER_PILL } from './InlinePager.svelte';
 	import DeleteRunsDialog from './DeleteRunsDialog.svelte';
 	import EditRunDialog from './EditRunDialog.svelte';
 	import EvalsTable from './EvalsTable.svelte';
@@ -675,7 +676,8 @@
 		{#snippet toolbar()}
 			<Tabs.Root value={view} onValueChange={(v) => setView(v as ProjectView)}>
 				<!-- No counts, so the toggle keeps its width from page to page. -->
-				<Tabs.List aria-label="View">
+				<!-- 6px in, so "Table" starts on the trail's edge above it. -->
+				<Tabs.List aria-label="View" class="ml-1.5">
 					<Tabs.Trigger value="table" {@attach hint('Table  T')}>Table</Tabs.Trigger>
 					<!-- Clicked again while on, it flips the table and charts between side by side and
 					     stacked; its icon shows which. -->
@@ -771,18 +773,6 @@
 							data-sveltekit-replacestate
 							{@attach hint('Evals: runs by suite, ranked')}
 							icon="clipboard-check"
-						/>
-					{/if}
-					<!-- The runs' pages, in the bar with the other controls: never over the rows. -->
-					{#if ws.page.total > ws.meta.pageSize}
-						<Pager
-							page={ws.page.query.page}
-							size={ws.meta.pageSize}
-							total={ws.page.total}
-							label="Runs"
-							href={(p) => pageHref({ page: p })}
-							sizes={PAGE_SIZES}
-							onsize={resize}
 						/>
 					{/if}
 					<ViewSettings
@@ -897,6 +887,21 @@
 		{:else if ws.page.total === 0}
 			{@render empty()}
 		{:else}
+			<!-- The runs' pages float over the table's foot, its last rows scrolling clear (Harry,
+			     2026-12-22: overlap, never a band that crops the table). -->
+			{#if ws.page.total > ws.meta.pageSize}
+				<div class={['absolute bottom-3.5 left-5 z-5 w-fit', PAGER_PILL]}>
+					<Pager
+						page={ws.page.query.page}
+						size={ws.meta.pageSize}
+						total={ws.page.total}
+						label="Runs"
+						href={(p) => pageHref({ page: p })}
+						sizes={PAGE_SIZES}
+						onsize={resize}
+					/>
+				</div>
+			{/if}
 			<!-- On the name column's edge, above the table and the charts beside it. The Evals table
 			     sizes its own run column. -->
 			{#if !evalsShown && !phone.current}

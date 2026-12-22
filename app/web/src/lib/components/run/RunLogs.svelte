@@ -733,11 +733,9 @@
 								tabindex="-1"
 								class={[
 									'w-[8ch] flex-none pr-[2ch] text-right tabular-nums select-none hover:text-foreground hover:underline',
-									selected === l.line
-										? 'text-foreground'
-										: l.stderr
-											? 'text-ansi-red/60'
-											: 'text-faint/70'
+									// Muted on stderr too: Python's logging and progress bars print there, so a
+									// red number would mark most lines; an error's own row is tinted instead.
+									selected === l.line ? 'text-foreground' : 'text-faint/70'
 								]}
 								{@attach hint(
 									l.stderr ? 'Link to this line (printed to stderr)' : 'Link to this line'

@@ -68,7 +68,9 @@
 			? undefined
 			: page.status === 404
 				? 'It may have moved, or it isn’t yours to see.'
-				: `Error ${page.status}.`}
+				: page.status === 403
+					? 'An admin can give you access.'
+					: `Error ${page.status}.`}
 		children={page.status === 502 ? start : undefined}
 	>
 		{#snippet actions()}

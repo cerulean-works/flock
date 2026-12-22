@@ -621,8 +621,9 @@
 					{/each}
 				</ul>
 			{:else}
-				<!-- The bar's A and B pickers are the way in; A's opens on arrival. -->
-				<EmptyState title="Pick two runs to compare" />
+				<!-- The bar's A and B pickers are the way in; A's opens on arrival, and the line waits
+				     until it closes, so the list never covers half a sentence. -->
+				{#if !pickingA}<EmptyState title="Pick two runs to compare" />{/if}
 			{/if}
 		</main>
 	{:else}
@@ -636,7 +637,7 @@
 					</p>
 				{:else if !data.b}
 					<!-- Only A so far: B's list may be closed without a pick. -->
-					<EmptyState title="Pick a run to compare" />
+					{#if !pickingB}<EmptyState title="Pick a run to compare" />{/if}
 				{:else}
 					<!-- A pair with no task in common has nothing to list: the reasons below say why. -->
 					{#if tasks.length}

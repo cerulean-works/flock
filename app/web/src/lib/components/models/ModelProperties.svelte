@@ -27,9 +27,12 @@
 	{#if version.created_by}<Property label="Pushed by">{version.created_by.name}</Property>{/if}
 	{#if version.tags.length}
 		<Property label={version.tags.length === 1 ? 'Tag' : 'Tags'}>
-			<ul class="flex flex-wrap gap-1" aria-label="Tags">
+			<!-- A long tag ends in an ellipsis inside the pane; its hint has it whole. -->
+			<ul class="flex max-w-full min-w-0 flex-wrap gap-1" aria-label="Tags">
 				{#each sortTags(version.tags) as tag (tag)}
-					<li class="flex min-w-0"><Chip label={tag} dot /></li>
+					<li class="flex max-w-full min-w-0" {@attach hint(tag)}>
+						<Chip label={tag} dot class="max-w-full min-w-0" />
+					</li>
 				{/each}
 			</ul>
 		</Property>

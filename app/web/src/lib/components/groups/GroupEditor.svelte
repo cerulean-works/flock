@@ -621,7 +621,7 @@
 				</Button>
 			</div>
 		</div>
-		<div class="flex h-9 items-center gap-1 border-b border-divider px-3">
+		<div class="flex h-9 items-center gap-1 border-b border-divider pr-3 pl-4.5">
 			<!-- Tabs at the left and the icons at the right, as on the group's own page. -->
 			{#if tabs}
 				{@render tabs()}
