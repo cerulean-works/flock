@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page as screen, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../routes/layout.css';
-import { goto, resetApp } from '#lib/testing/app.svelte.ts';
+import { goto, preloadData, resetApp } from '#lib/testing/app.svelte.ts';
 import PaletteHarness from '#lib/testing/PaletteHarness.svelte';
-import { pageRunViews } from './context.svelte.ts';
+import { pageRunViews, preloadPlace } from './context.svelte.ts';
 
 vi.mock('$app/navigation', () => import('#lib/testing/app.svelte.ts'));
 vi.mock('$app/state', () => import('#lib/testing/app.svelte.ts'));
@@ -199,5 +199,15 @@ describe("the palette with the app's rows", () => {
 		await expect.element(screen.getByRole('option', { name: /^bert/ })).toBeVisible();
 		await userEvent.keyboard('{Control>}a{/Control}zebra');
 		await expect.element(screen.getByRole('option', { name: /^bert/ })).not.toBeInTheDocument();
+	});
+});
+
+describe('preloadPlace', () => {
+	it("reads Flock's own pages ahead and leaves other sites alone", () => {
+		preloadPlace('/acme/bert');
+		preloadPlace('https://canopy.cerulean.works/slurm');
+		preloadPlace('//elsewhere.test/x');
+		expect(preloadData).toHaveBeenCalledTimes(1);
+		expect(preloadData).toHaveBeenCalledWith('/acme/bert');
 	});
 });

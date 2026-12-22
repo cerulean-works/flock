@@ -26,7 +26,7 @@
 	import { groupsHref } from '#lib/groups.ts';
 	import { SHORTCUTS, hintWithKeys, places, shortcut } from '#lib/keys/registry.ts';
 	import { modelsHref } from '#lib/models.ts';
-	import { homeField } from '#lib/palette/context.svelte.ts';
+	import { homeField, preloadPlace } from '#lib/palette/context.svelte.ts';
 	import { shellSources } from '#lib/palette/shell.svelte.ts';
 	import { warm } from '#lib/palette/warm.svelte.ts';
 	import { recent, visitKind } from '#lib/recent.svelte.ts';
@@ -81,7 +81,9 @@
 	);
 	// Its Go to rows come from the shell's sources, not the controller: Datasets, Models and
 	// Storage open in place, which a library place can't say.
-	const palette = setPalette(new PaletteController({ navigate: (href) => keymap.navigate(href) }));
+	const palette = setPalette(
+		new PaletteController({ navigate: (href) => keymap.navigate(href), preload: preloadPlace })
+	);
 	let sheet = $state(false);
 	const org = $derived(outside ? null : data.shell.org);
 	$effect(() =>

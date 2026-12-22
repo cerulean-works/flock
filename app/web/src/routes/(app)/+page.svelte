@@ -18,7 +18,7 @@
 	import { pins } from '#lib/home/pins.svelte.ts';
 	import { greeting } from '#lib/home/greeting.ts';
 	import { homeStatus } from '#lib/home/status.ts';
-	import { homeField } from '#lib/palette/context.svelte.ts';
+	import { homeField, preloadPlace } from '#lib/palette/context.svelte.ts';
 	import { runsSource } from '#lib/palette/runs.svelte.ts';
 	import { shellSources } from '#lib/palette/shell.svelte.ts';
 	import { liveFirst, type HomeRun } from '#lib/home/runs.ts';
@@ -38,6 +38,7 @@
 	const palette = new PaletteController({
 		variant: 'inline',
 		navigate: (href) => keymap.navigate(href),
+		preload: preloadPlace,
 		// Escape with nothing left to undo lets go of the field.
 		onclose: () => field()?.blur()
 	});
