@@ -57,7 +57,14 @@ def _client(pid: int, host: str, token: str) -> httpx.Client:
     process has another `pid`, so it never writes to its parent's connection."""
     import httpx
 
-    return httpx.Client(base_url=host, headers={"Authorization": f"Bearer {token}"}, timeout=30)
+    return httpx.Client(
+        base_url=host,
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=30,
+        # Idle connections go well before the server drops them (uvicorn: 5 s), so a call never
+        # goes out on one that is closing.
+        limits=httpx.Limits(keepalive_expiry=2),
+    )
 
 
 class _Api:
@@ -75,7 +82,7 @@ class _Api:
         return self
 
     def __exit__(self, *_: object) -> None:
-        """The client stays open for the next call: httpx drops a connection idle for 5 s."""
+        """The client stays open for the next call: it drops a connection idle for 2 s."""
 
     def call(
         self,
