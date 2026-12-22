@@ -889,7 +889,7 @@ describe('DeletedDatasets', () => {
 			'/api/datasets/acme/trash/1': () => new Response(null, { status: 204 })
 		});
 		render(DeletedDatasets, { org: 'acme', entries: [entry(1, 'eval/mmlu', 13)], now });
-		await screen.getByRole('button', { name: 'Delete now' }).click();
+		await screen.getByRole('button', { name: 'Delete for good…' }).click();
 		const confirm = screen.getByRole('button', { name: 'Delete for good' });
 		await expect.element(confirm).toBeDisabled();
 		await screen.getByLabelText('Type eval/mmlu to confirm').fill('eval/mmlu');

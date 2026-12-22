@@ -910,7 +910,7 @@ describe('DeletedModels', () => {
 			[`${API}/-/trash/versions/9`]: () => new Response(null, { status: 204 })
 		});
 		render(DeletedModels, { org: 'acme', entries: [deletedVersion], now: NOW });
-		await screen.getByRole('button', { name: 'Delete now' }).click();
+		await screen.getByRole('button', { name: 'Delete for good…' }).click();
 		const confirm = screen.getByRole('button', { name: 'Delete for good' });
 		await expect.element(confirm).toBeDisabled();
 		await screen.getByLabelText('Type acme/olmo2-1b@7 to confirm').fill('acme/olmo2-1b@7');
