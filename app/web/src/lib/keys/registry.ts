@@ -23,7 +23,8 @@ export function places(org: string | null, s3: boolean): Place[] {
 	if (!org) return [account];
 	return [
 		{ id: 'home', label: 'Home', href: resolve('/(app)'), key: 'G H', icon: 'house' },
-		{ id: 'runs', label: 'Runs', href: entityHref(org), key: 'G R', icon: 'activity' },
+		// Exact: a project's pages sit under the org's address but are the project's, not Runs'.
+		{ id: 'runs', label: 'Runs', href: entityHref(org), key: 'G R', icon: 'activity', exact: true },
 		{ id: 'evals', label: 'Evals', href: evalsHref(org), key: 'G E', icon: 'flask-conical' },
 		...(s3
 			? ([
