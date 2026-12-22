@@ -84,6 +84,18 @@ def test_merged_shards_are_the_run_on_one_device_value_for_value(
         assert merged_bytes == (tmp_path / "serial" / "predictions" / name).read_bytes(), name
 
 
+def test_plain_runs_of_a_suites_tasks_merge_into_the_suite(tmp_path: Path) -> None:
+    evaluate(EvalConfig(model="tiny@0", suites=("toys",), out=tmp_path / "whole"))
+    names = [task.name for task in TASKS]
+    evaluate(EvalConfig(model="tiny@0", tasks=(names[3],), out=tmp_path / "long"))
+    rest = tuple(name for name in names if name != names[3])
+    evaluate(EvalConfig(model="tiny@0", tasks=rest, out=tmp_path / "rest"))
+
+    merge_shards([tmp_path / "rest", tmp_path / "long"], tmp_path / "merged", suites=("toys",))
+
+    assert comparable(tmp_path / "merged") == comparable(tmp_path / "whole")
+
+
 def test_suite_members_land_on_different_shards() -> None:
     first, second = shard_tasks(TASKS, 2, SECONDS)
 

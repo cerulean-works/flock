@@ -26,10 +26,13 @@ from flock.eval.metrics import (
 from flock.eval.model import Encoded, FlockCausalLM, ScoringModel
 from flock.eval.provenance import Provenance
 from flock.eval.results import (
+    PARTIAL,
     Results,
     Sample,
     SuiteResult,
     TaskResult,
+    WrittenResults,
+    predictions_name,
     read_results,
     scale,
     tokens_name,
@@ -95,9 +98,11 @@ class EvalConfig:
             Score only shard `i` of `n`, given as `(i, n)` with `i` from 1: the tasks [`shard_tasks`] puts there. Its results hold those tasks and no suite; [`merge_shards`] joins the shards' folders into the run's results.
         seconds (`dict[str, float]`, *optional*):
             With `shard`, each task's scoring seconds as a run measured them (`TaskResult.seconds`), which balance the shards. Every shard of a run must get the same.
+        resume (`bool`, *optional*, defaults to `False`):
+            Finish the run a killed process left in `out`: keep the tasks its `partial.json` holds and score the rest. The tasks, suites, settings, flock commit, GPU type and library versions must be the same. A new or empty `out` starts a run as usual, so a job that may be restarted can always set it. Only one process may use `out` at a time.
 
     Raises:
-        `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, `dtype` is not `"bfloat16"` or `"float32"`, `shard` is not `(i, n)` with `1 <= i <= n`, `seconds` is given without `shard` or holds a value that isn't a number of at least 0, or a shard would log to the tracker, before any model loads.
+        `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, `dtype` is not `"bfloat16"` or `"float32"`, `shard` is not `(i, n)` with `1 <= i <= n`, `seconds` is given without `shard` or holds a value that isn't a number of at least 0, `resume` is set without `out`, or a shard would log to the tracker, before any model loads.
     """
 
     model: str
@@ -115,6 +120,7 @@ class EvalConfig:
     run_code: bool = dataclasses.field(default=False, kw_only=True)
     shard: tuple[int, int] | None = dataclasses.field(default=None, kw_only=True)
     seconds: dict[str, float] = dataclasses.field(default_factory=dict, kw_only=True)
+    resume: bool = dataclasses.field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         if not self.tasks and not self.suites:
@@ -141,6 +147,8 @@ class EvalConfig:
             raise ValueError(
                 f"seconds must be numbers of at least 0; check {wrong or 'the values'}"
             )
+        if self.resume and self.out is None:
+            raise ValueError("resume needs out, the folder of the run to finish")
         # A shard's results are part of a run: the tracker would show them as a whole one.
         if self.shard is not None and self.wandb_project is not None:
             raise ValueError("a shard isn't logged: merge the shards, then flock eval log")
@@ -150,16 +158,25 @@ def evaluate(config: EvalConfig) -> Results:
     """
     Loads the model, collects the provenance, scores every task and suite and writes the results, then logs them to the tracker if `wandb_project` is set. With `shard`, scores only that shard's tasks and no suite.
 
+    With `out`, each finished task is kept in `out/partial.json` until `results.json` is written, so a run that is killed loses only the task it was scoring: `resume` finishes it. The results of a resumed run are those of an uninterrupted one but for its clock and its provenance's `created_at`, the first start, and `command`, the last one.
+
     Raises:
         `KeyError`: if a task or suite name isn't in its registry.
-        `ValueError`: if a task runs code and `config.run_code` isn't set, two different tasks, or two different suites, to run share a name, a task and a suite share a name, a task is named `suites`, a perplexity task's window is above the model's `max_length`, or a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`].
+        `ValueError`: if a task runs code and `config.run_code` isn't set, two different tasks, or two different suites, to run share a name, a task and a suite share a name, a task is named `suites`, a perplexity task's window is above the model's `max_length`, a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`], or the run to resume isn't this one: its tasks, limit, task hashes, files or provenance differ, or its flock commit doesn't name its code.
         `TypeError`: if a generative task is run on a Flock model, which can't generate.
-        `FileExistsError`: if `config.out` exists and isn't an empty directory.
+        `FileExistsError`: if `config.out` exists and isn't an empty directory, unless `config.resume` is set and it holds an unfinished run.
         `FileNotFoundError`, `OSError`: if `FLOCK_EVAL_HUB` is set and a dataset a task reads isn't staged there, or can't be read there (see `hub.check_staged`).
         `PermissionError`: if `FLOCK_EVAL_STORE` names a folder that isn't only yours (see [`~eval.store.root`]).
     """
     tasks, held = _plan(config.tasks, config.suites)
-    _check_out(config.out)
+    # The run to finish. Its `partial.json` is removed only once `results.json` is whole, so a
+    # folder with both was killed while writing the last one.
+    earlier = None
+    if config.resume and config.out is not None and (config.out / PARTIAL).exists():
+        partial = config.out / PARTIAL
+        earlier = WrittenResults.read(str(partial), lambda _: partial.read_text())
+    else:
+        _check_out(config.out)
 
     # Running model-written programs is never implied by a suite's name, so it fails here.
     runs_code = [task.name for task in tasks if isinstance(task, GenerativeTask) and task.runs_code]
@@ -179,6 +196,8 @@ def evaluate(config: EvalConfig) -> Results:
         hub.check_staged(root, pins(tasks))
     # So is the request store's folder.
     store.root()
+    if earlier is not None:
+        _check_finished(earlier, tasks, config)
 
     model = ScoringModel.from_pretrained(
         config.model,
@@ -225,8 +244,27 @@ def evaluate(config: EvalConfig) -> Results:
         attention=model.attention,
         sdpa_backend=model.sdpa_backend,
     )
-    task_results = [
-        score_task(
+    task_results = []
+    if earlier is not None and config.out is not None:
+        if differs := _provenance_differs(earlier.provenance, provenance):
+            changes = [
+                f"{name} {getattr(earlier.provenance, name)!r}, now {getattr(provenance, name)!r}"
+                for name in differs
+            ]
+            raise ValueError(f"can't resume {config.out}: it ran with {'; '.join(changes)}")
+        provenance = dataclasses.replace(provenance, created_at=earlier.provenance.created_at)
+        task_results = list(earlier.tasks)
+        # What the killed process was writing: files of a task it hadn't finished, or the results.
+        (config.out / "results.json").unlink(missing_ok=True)
+        for task in tasks[len(task_results) :]:
+            (config.out / predictions_name(task.name)).unlink(missing_ok=True)
+            (config.out / tokens_name(task.name)).unlink(missing_ok=True)
+
+    # Written before the first task too, so a run killed while scoring it can be resumed.
+    if config.out is not None:
+        Results(provenance, task_results).write_partial(config.out)
+    for task in tasks[len(task_results) :]:
+        result = score_task(
             model,
             task,
             config.limit,
@@ -234,13 +272,15 @@ def evaluate(config: EvalConfig) -> Results:
             config.tokens,
             run_code=config.run_code,
         )
-        for task in tasks
-    ]
+        task_results.append(result)
+        if config.out is not None:
+            Results(provenance, task_results).write_partial(config.out)
 
     results = Results(provenance, task_results, score_suites(held, task_results))
 
     if config.out is not None:
         results.write(config.out)
+        (config.out / PARTIAL).unlink()
     if config.wandb_project is not None:
         # Imported here so importing this module, as training loops do for `prepare_task` and
         # `score_prepared`, doesn't import wandb.
@@ -383,13 +423,7 @@ def merge_shards(
     # Shards of one run are one instrument on one commit; only when and how each started differ.
     first = shards[0].provenance
     for folder, shard in zip(folders, shards, strict=True):
-        differs = [
-            field.name
-            for field in dataclasses.fields(first)
-            if field.name not in ("created_at", "command")
-            and getattr(shard.provenance, field.name) != getattr(first, field.name)
-        ]
-        if differs:
+        if differs := _provenance_differs(first, shard.provenance):
             raise ValueError(f"{folder} and {folders[0]} differ in provenance {differs}")
     scored: dict[str, TaskResult] = {}
     for folder, shard in zip(folders, shards, strict=True):
@@ -436,8 +470,68 @@ def _check_names(kind: str, names: tuple[str, ...], registry: Mapping[str, objec
         raise KeyError(f"unknown {kind} {unknown}; known: {sorted(registry)}")
 
 
+def _provenance_differs(a: Provenance, b: Provenance) -> list[str]:
+    """The fields in which two parts of one run can't differ and do: all but when and how each was started."""
+    return [
+        field.name
+        for field in dataclasses.fields(a)
+        if field.name not in ("created_at", "command")
+        and getattr(a, field.name) != getattr(b, field.name)
+    ]
+
+
+def _check_finished(earlier: WrittenResults, tasks: Sequence[Task], config: EvalConfig) -> None:
+    """Raises `ValueError` unless the tasks in `earlier`, a killed run's `partial.json`, are the first of `tasks` and scored what this run would score. Its provenance is compared once the model has loaded."""
+    assert config.out is not None  # `earlier` was read there.
+    # Two runs of changed or unnamed code can share these labels.
+    commit = earlier.provenance.flock_commit
+    if commit == "unknown" or commit.endswith("-dirty"):
+        raise ValueError(
+            f"can't resume {config.out}: its flock commit is {commit!r}, which doesn't name the "
+            "code that ran; run it again in a new directory"
+        )
+    finished = [result.task for result in earlier.tasks]
+    planned = [task.name for task in tasks]
+    if finished != planned[: len(finished)]:
+        raise ValueError(
+            f"can't resume {config.out}: it finished {finished}, but this run starts with "
+            f"{planned[: len(finished)]}"
+        )
+
+    for task, result in zip(tasks, earlier.tasks, strict=False):
+        if result.limit != config.limit:
+            raise ValueError(
+                f"can't resume {config.out}: {task.name} was scored with limit {result.limit}, "
+                f"now {config.limit}"
+            )
+        # Every task writes predictions; only one that scores choices writes per-token values.
+        tokens = config.tokens and not isinstance(task, PerplexityTask | GenerativeTask)
+        for name, expected in (
+            (predictions_name(task.name), True),
+            (tokens_name(task.name), tokens),
+        ):
+            if (config.out / name).exists() != expected:
+                state = "is missing" if expected else "is there, and this run writes none"
+                raise ValueError(f"can't resume {config.out}: {name} {state}")
+        # The rows may have changed under one pin, as a staged copy can.
+        if isinstance(task, PerplexityTask):
+            task_hash = task.task_hash(task.load(config.limit))
+        else:
+            task_hash = task.requests(*task.load(config.limit)).hash
+        if result.task_hash != task_hash:
+            raise ValueError(
+                f"can't resume {config.out}: {task.name} has task hash {result.task_hash}, "
+                f"now {task_hash}"
+            )
+
+
 def _check_out(out: Path | None) -> None:
     """Raises `FileExistsError` if `out` exists and isn't an empty directory."""
+    if out is not None and (out / PARTIAL).exists():
+        raise FileExistsError(
+            f"{out} holds an unfinished run: finish it with `resume` (`--resume`), pass a new out "
+            "directory or delete this one."
+        )
     # Old predictions next to a new results.json would mix two runs.
     if out is not None and out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise FileExistsError(f"{out} is not an empty directory: {_ONE_RUN}")
