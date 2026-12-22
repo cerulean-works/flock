@@ -1,7 +1,7 @@
 <script lang="ts" module>
 	/** A floating pager's pill, under a list that loads in place (Home's feed, a dataset's rows). */
 	export const PAGER_PILL =
-		'flex h-10 items-center gap-1 rounded-xl bg-popover py-1 pr-1 pl-3.5 text-body tabular-nums shadow-popover';
+		'flex h-10 items-center gap-1 rounded-xl bg-popover py-1 pr-1 pl-3.5 text-body tabular-nums shadow-popover dark:ring-1 dark:ring-border [&_[data-slot=pager]>span:first-child]:text-left';
 </script>
 
 <script lang="ts">
