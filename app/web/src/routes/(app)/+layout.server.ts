@@ -1,15 +1,8 @@
+import { sidebarCookie } from '@cerulean-works/ui';
 import { redirect } from '@sveltejs/kit';
 import { flock, flockAnswer } from '#lib/server/flock.ts';
 import type { Access, OrgEntry, OrgInfo, ProjectInfo, UserInfo } from '#lib/types.ts';
-import {
-	ASSISTANT_W,
-	NAME_W,
-	readWidth,
-	SIDEBAR_W,
-	STACKED_COOKIE,
-	TABLE_H,
-	TABLE_W
-} from '#lib/widths.ts';
+import { ASSISTANT_W, NAME_W, readWidth, STACKED_COOKIE, TABLE_H, TABLE_W } from '#lib/widths.ts';
 import { workspacePreferences } from '#lib/server/snapshot.ts';
 import type { LayoutServerLoad } from './$types';
 
@@ -112,11 +105,15 @@ export const load: LayoutServerLoad = async ({ params, cookies, locals }) => {
 				(a, b) => a.display_name.localeCompare(b.display_name) || a.name.localeCompare(b.name)
 			),
 			projects,
-			/** Kept in a cookie, so the first paint already has the sidebar open or closed. */
-			collapsed: cookies.get('flock_sidebar') === 'collapsed',
-			/** Dragged widths, in cookies for the same reason: the sidebar's, the name column's and
-			 * the group editor's assistant's. */
-			sidebarW: readWidth(SIDEBAR_W, cookies.get(SIDEBAR_W.cookie)),
+			/** ui's sidebar cookie (shown and width), so the first paint already has it as left. */
+			// Before ui kept it, Flock's own two cookies did: read once, until ui writes its own.
+			sidebar:
+				cookies.get(sidebarCookie('flock')) ??
+				(cookies.get('flock_sidebar') || cookies.get('flock_sidebar_w')
+					? `${cookies.get('flock_sidebar') === 'collapsed' ? 0 : 1}.${Number(cookies.get('flock_sidebar_w')) || ''}`
+					: null),
+			/** Dragged widths, in cookies for the same reason: the name column's and the group
+			 * editor's assistant's. */
 			nameW: readWidth(NAME_W, cookies.get(NAME_W.cookie)),
 			tableW: readWidth(TABLE_W, cookies.get(TABLE_W.cookie)),
 			/** Visualize stacked, the table above the charts, and that table's height. */

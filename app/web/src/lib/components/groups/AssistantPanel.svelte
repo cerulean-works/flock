@@ -111,7 +111,7 @@
 		oncommit={(px) => saveWidth(ASSISTANT_W, px)}
 	/>
 	<div
-		class="grid min-h-0 flex-1 content-start gap-2.5 overflow-y-auto p-3 text-body"
+		class="grid min-h-0 flex-1 content-start gap-2.5 overflow-y-auto px-5 py-3 text-body"
 		bind:this={thread}
 	>
 		{#each entries as entry, i (i)}
@@ -125,12 +125,7 @@
 				<div class="px-1 text-small text-destructive">{entry.text}</div>
 			{:else}
 				{@const a = entry.action}
-				<div
-					class={[
-						'grid gap-2 rounded-lg border border-divider bg-background p-2.5',
-						entry.undone && 'opacity-60'
-					]}
-				>
+				<div class={['grid gap-2 px-1 py-1.5', entry.undone && 'opacity-60']}>
 					<div class="flex items-center gap-2 font-medium">
 						<span class={['size-1.5 rounded-full', DOTS[a.type]]}></span>
 						{TITLES[a.type]}
@@ -244,7 +239,7 @@
 			</div>
 		{/if}
 	</div>
-	<form class="flex-none border-t border-divider p-3" onsubmit={send}>
+	<form class="flex-none border-t border-divider px-5 py-3" onsubmit={send}>
 		<label
 			class="flex items-center gap-2 rounded-lg border border-input bg-background py-1 pr-1 pl-3 has-focus-visible:focus-ring"
 		>

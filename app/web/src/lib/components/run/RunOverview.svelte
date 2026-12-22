@@ -139,9 +139,9 @@
 						</BarSearch>
 					</div>
 				{/if}
-				<!-- Keys take what the longest needs, up to two fifths; values the rest. -->
+				<!-- Keys take what the longest needs, up to a little over half; values the rest. -->
 				<dl
-					class="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 pt-1 pb-1 font-mono text-small leading-6"
+					class="grid grid-cols-[fit-content(55%)_minmax(0,1fr)] gap-x-3 pt-1 pb-1 font-mono text-small leading-6"
 				>
 					{#each rows as [key, value] (key)}
 						{@const shown = formatValue(value)}
@@ -149,7 +149,10 @@
 						<div
 							class="group/prop col-span-2 -mx-2 grid grid-cols-subgrid rounded-sm px-2 hover:bg-muted"
 						>
-							<dt class="truncate text-muted-foreground" {@attach hint(key)}>{key}</dt>
+							<!-- Cut at the start: keys share their prefixes, so the end is what tells them apart. -->
+							<dt class="truncate text-left text-muted-foreground" dir="rtl" {@attach hint(key)}>
+								<span dir="ltr">{key}</span>
+							</dt>
 							<dd class="relative flex min-w-0 items-center justify-end">
 								<span
 									class={['truncate tabular-nums', shown === '–' && 'text-faint']}
@@ -165,9 +168,7 @@
 							</dd>
 						</div>
 					{:else}
-						<p class="col-span-2 py-1 font-sans text-body text-muted-foreground">
-							No matching keys
-						</p>
+						<p class="col-span-2 py-1 font-sans text-body text-muted-foreground">No keys match.</p>
 					{/each}
 				</dl>
 			</details>
@@ -252,8 +253,9 @@
 	{/if}
 	{#if run.program}
 		<Property label="Command" mono class="group/prop">
-			<span class="flex min-w-0 items-start gap-1">
-				<span class="min-w-0 break-all">{run.program}</span>
+			<span class="flex min-w-0 items-center gap-1">
+				<!-- One line, as every other property; the whole command is in the hint and the copy. -->
+				<span class="min-w-0 truncate" {@attach hint(run.program)}>{run.program}</span>
 				{@render copy(run.program, 'Copy the command')}
 			</span>
 		</Property>

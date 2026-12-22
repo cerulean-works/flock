@@ -1,5 +1,13 @@
 <script lang="ts">
-	import { Button, Dialog, FormError, Input, Label, Textarea } from '@cerulean-works/ui';
+	import {
+		Button,
+		CopyButton,
+		Dialog,
+		FormError,
+		Input,
+		Label,
+		Textarea
+	} from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { Mutation, refusal } from '#lib/data/mutation.svelte.ts';
@@ -63,8 +71,10 @@
 	<Dialog.Content class="sm:max-w-lg">
 		{#if run}
 			<Dialog.Header>
-				<Dialog.Title>Edit run</Dialog.Title>
-				<Dialog.Description class="font-mono text-small">{run.id}</Dialog.Description>
+				<div class="flex items-center gap-1">
+					<Dialog.Title>Edit run</Dialog.Title>
+					<CopyButton text={run.id} label="Copy run ID" size="icon-xs" />
+				</div>
 			</Dialog.Header>
 			<form method="POST" action="?/edit" class="grid gap-4" use:enhance={mutation.enhance}>
 				<input type="hidden" name="run" value={run.id} />

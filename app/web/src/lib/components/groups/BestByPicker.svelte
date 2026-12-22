@@ -94,7 +94,7 @@
 							{metricLabel(k)}
 						</DropdownMenu.RadioItem>
 					{:else}
-						<p class="px-1.5 py-1 text-small text-muted-foreground">No matching columns</p>
+						<p class="px-1.5 py-1 text-small text-muted-foreground">No columns match.</p>
 					{/each}
 				</DropdownMenu.RadioGroup>
 			</div>

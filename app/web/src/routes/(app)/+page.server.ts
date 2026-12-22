@@ -1,4 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { FEED } from '#lib/data/feed.svelte.ts';
 import { refreshUser } from '#lib/server/auth.ts';
 import { change, flock, refused } from '#lib/server/flock.ts';
 import { runsOf } from '#lib/home/runs.ts';
@@ -21,7 +22,9 @@ const RUN_KINDS = 'run_started,run_finished,run_failed,run_crashed';
  * feed (`?feed=mine`, `?project=`, `?month=`) go on to the org's Runs, which took them over.
  * Without an org there is nothing to show but how to get one.
  */
-export const load: PageServerLoad = async ({ parent, url }) => {
+export const load: PageServerLoad = async ({ parent, url, depends }) => {
+	// Home's poll (pollFeed) reloads this: new runs show, ended ones stop being live.
+	depends(FEED);
 	const { shell } = await parent();
 	if (!shell.org) return { org: null };
 	if (['feed', 'project', 'month'].some((k) => url.searchParams.has(k))) {
@@ -50,7 +53,8 @@ export const load: PageServerLoad = async ({ parent, url }) => {
 		// Everyone's, for the team's tile: what teammates have going and just finished.
 		feed({ kinds: RUN_KINDS, limit: '100' }),
 		walleted ? null : read<Budget>(`/api/v1/orgs/${encodeURIComponent(org)}/budget`),
-		// Canopy's Slurm glance, when Flock is told where Canopy is.
+		// Canopy's Slurm glance, when Flock is told where Canopy is; read at most once a minute, so
+		// the poll reruns this load without asking Canopy again (credits are cached the same way).
 		clusterGlance()
 	]);
 	return {

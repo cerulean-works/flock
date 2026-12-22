@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Button, hint } from '@cerulean-works/ui';
 	import PageSizeMenu from './PageSizeMenu.svelte';
-	import { PAGER_PILL } from './Pager.svelte';
+	import { PAGER_PILL } from './InlinePager.svelte';
 	import PagerRange from './PagerRange.svelte';
 
 	/**
@@ -53,7 +53,7 @@
 
 <div class="sticky bottom-3.5 z-5 w-fit">
 	<nav class={PAGER_PILL} aria-label={label}>
-		<PagerRange from={first} to={last} most={total} />
+		<PagerRange from={first} to={last} />
 		<span class="mr-1 text-muted-foreground">of {total.toLocaleString('en-US')}</span>
 		<Button
 			variant="ghost"

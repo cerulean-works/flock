@@ -30,7 +30,7 @@
 	let newType = $state('');
 	let newRate = $state<number | null>(null);
 	const saving = new Mutation({
-		success: () => 'Budget saved',
+		success: () => (credits ? 'GPU rates saved' : 'Budget saved'),
 		done: () => {
 			newType = '';
 			newRate = null;

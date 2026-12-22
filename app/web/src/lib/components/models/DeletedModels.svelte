@@ -86,7 +86,7 @@
 										class="text-muted-foreground hover:text-destructive"
 										onclick={() => purging.show(entry)}
 									>
-										Delete now
+										Delete for good…
 									</Button>
 								</div>
 							{/if}

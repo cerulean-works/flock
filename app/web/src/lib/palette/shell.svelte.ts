@@ -3,14 +3,20 @@
  * Storage opening in place), the pages opened lately, the org's projects, the project's groups,
  * the run views, its dataset and model folders and buckets, pins and the theme.
  */
-import type { CommandItem, IconName, Keymap, Level, PaletteController } from '@cerulean-works/ui';
+import {
+	pathOf,
+	type CommandItem,
+	type Keymap,
+	type Level,
+	type PaletteController,
+	type Visit
+} from '@cerulean-works/ui';
 import { page } from '$app/state';
 import { groupHref, groupsHref, type GroupList } from '#lib/groups.ts';
 import { mainMetric, pins } from '#lib/home/pins.svelte.ts';
 import { pinnedAt, pinnedFirst, setPinned } from '#lib/project-pins.svelte.ts';
-import { pathOf, recent, type Visit } from '#lib/recent.svelte.ts';
-import { setTheme } from '#lib/theme.svelte.ts';
-import type { Theme } from '#lib/theme.ts';
+import { recent } from '#lib/recent.svelte.ts';
+import { appearance } from '#lib/appearance.svelte.ts';
 import type { ProjectInfo, RunDetail } from '#lib/types.ts';
 import { projectHref } from '#lib/workspace/url.ts';
 import { ORDER, pageRunViews } from './context.svelte.ts';
@@ -27,32 +33,15 @@ import {
 	runLevel,
 	storageLevel
 } from './levels.ts';
+import { searchSummary } from './summary.ts';
 import { orgData, warm } from './warm.svelte.ts';
-
-const VISIT_ICONS: Record<Visit['kind'], IconName> = {
-	run: 'activity',
-	project: 'folder',
-	group: 'layers',
-	dataset: 'database',
-	model: 'box',
-	storage: 'hard-drive'
-};
-
-const THEMES: { theme: Theme; label: string; icon: IconName }[] = [
-	{ theme: 'light', label: 'Light theme', icon: 'sun' },
-	{ theme: 'dark', label: 'Dark theme', icon: 'moon' },
-	{ theme: 'system', label: 'System theme', icon: 'monitor' }
-];
-
-/** The sections `/` narrows the palette to: what can be done here, not places to go. */
-const ACTIONS = ['Selected', 'This page', 'Appearance'];
 
 /** A recent page that opens in place too: a project (its groups and runs), a run (its tabs). */
 function visitLevel(v: Visit): (() => Level) | undefined {
 	const [, o, p, kind, id] = pathOf(v.href).split('/').map(decodeURIComponent);
-	if (!o || !p) return undefined;
-	if (v.kind === 'project' && !kind) return () => projectLevel(o, p);
-	if (v.kind === 'run' && kind === 'runs' && id) return () => runLevel(o, p, id, v.label);
+	if (!o || !p || ['datasets', 'models', 'storage'].includes(o)) return undefined;
+	if (!kind) return () => projectLevel(o, p);
+	if (kind === 'runs' && id) return () => runLevel(o, p, id, v.label);
 	return undefined;
 }
 
@@ -65,15 +54,6 @@ const folderOf = (path: string) =>
  * takes them away. Call it from an effect: it reads the org's lists once the palette shows.
  */
 export function shellSources(palette: PaletteController, keymap: Keymap): () => void {
-	const appearance = (): CommandItem[] =>
-		THEMES.map(({ theme, label, icon }) => ({
-			id: theme,
-			label,
-			group: 'Appearance',
-			keywords: ['theme'],
-			icon,
-			run: () => setTheme(theme)
-		}));
 	const shell = () => page.data.shell;
 	const org = (): string | null => {
 		const s = shell();
@@ -121,30 +101,14 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 					level: inside(p.id)
 				}))
 		}),
-		// Recent pages rank above an equal match elsewhere.
-		palette.source({
-			id: 'recent',
-			order: ORDER.recent,
-			boost: 1.25,
-			items: () =>
-				recent.all
-					.filter(
-						(v, i, all) =>
-							pathOf(v.href) !== page.url.pathname &&
-							all.findIndex((w) => pathOf(w.href) === pathOf(v.href)) === i
-					)
-					.slice(0, 5)
-					.map((v) => ({
-						id: pathOf(v.href),
-						label: v.label,
-						group: 'Recent',
-						href: v.href,
-						detail: v.detail,
-						keywords: v.detail ? [v.detail] : [],
-						icon: VISIT_ICONS[v.kind],
-						level: visitLevel(v)
-					}))
-		}),
+		// Recent pages rank above an equal match elsewhere; the page itself is left out.
+		palette.source(
+			recent.source({
+				current: () => page.url.pathname,
+				order: ORDER.recent,
+				extend: (v) => ({ level: visitLevel(v) })
+			})
+		),
 		palette.source({
 			id: 'page',
 			order: ORDER.page,
@@ -213,7 +177,7 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 					id: p.name,
 					label: p.name,
 					group: 'Projects',
-					keywords: p.description ? [p.description] : [],
+					keywords: p.description ? [searchSummary(p.description)].filter(Boolean) : [],
 					href: projectHref(o, p.name),
 					// The sidebar's starred folder is not in the library's icon set: the star alone.
 					icon: pinnedAt(p) != null ? 'star' : 'folder',
@@ -282,28 +246,11 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 				];
 			}
 		}),
-		palette.source({ id: 'appearance', order: ORDER.appearance, items: appearance })
+		// One Appearance row opening the three choices; typing `dark` finds the choice itself.
+		palette.source({ ...appearance.source(), order: ORDER.appearance })
 	];
-
-	// `/` first, in the palette's empty field: only what can be done here. The palette has no
-	// hook for a key of the app's, so the window hears it first.
-	const onkeydown = (e: KeyboardEvent) => {
-		if (e.key !== '/' || !palette.visible || palette.query || palette.level) return;
-		const field = e.target instanceof HTMLInputElement && e.target.role === 'combobox';
-		if (!field) return;
-		e.preventDefault();
-		// Home's field, just focused, lists its first section only: there the app's own actions.
-		const rows = palette.peeking
-			? appearance()
-			: palette.sections
-					.filter((s) => ACTIONS.includes(s.name))
-					.flatMap((s) => s.rows.map((r) => r.item));
-		palette.show({ id: 'actions', label: 'Actions', items: () => rows });
-	};
-	window.addEventListener('keydown', onkeydown, true);
 
 	return () => {
 		for (const stop of stops) stop();
-		window.removeEventListener('keydown', onkeydown, true);
 	};
 }

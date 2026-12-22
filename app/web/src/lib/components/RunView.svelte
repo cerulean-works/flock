@@ -11,7 +11,16 @@
 </script>
 
 <script lang="ts">
-	import { Button, Chip, EmptyState, Icon, PageHeader, Tabs, hint } from '@cerulean-works/ui';
+	import {
+		Button,
+		Chip,
+		EmptyState,
+		Icon,
+		PageHeader,
+		Pager,
+		Tabs,
+		hint
+	} from '@cerulean-works/ui';
 	import { untrack, type ComponentProps, type Snippet } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -38,8 +47,8 @@
 		type RunFilter
 	} from '#lib/workspace/filters.ts';
 	import { columnLabel } from '#lib/workspace/columns.ts';
-	import { applyRunQuery, runHref } from '#lib/workspace/url.ts';
-	import { pagePalette } from '#lib/palette/context.svelte.ts';
+	import { applyRunQuery, PAGE_SIZES, rememberSize, runHref } from '#lib/workspace/url.ts';
+	import { ORDER, pageKeymap, pagePalette } from '#lib/palette/context.svelte.ts';
 	import {
 		compareSource,
 		pickSource,
@@ -56,11 +65,11 @@
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import { MediaQuery } from 'svelte/reactivity';
 	import ViewSettings, { type DisplaySetting } from './ViewSettings.svelte';
+	import { PAGER_PILL } from './InlinePager.svelte';
 	import DeleteRunsDialog from './DeleteRunsDialog.svelte';
 	import EditRunDialog from './EditRunDialog.svelte';
 	import EvalsTable from './EvalsTable.svelte';
 	import MoveRunsDialog from './MoveRunsDialog.svelte';
-	import Pager from './Pager.svelte';
 	import ResizeHandle from './ResizeHandle.svelte';
 	import RunFilters from './RunFilters.svelte';
 	import RunSearch from './RunSearch.svelte';
@@ -293,6 +302,19 @@
 		return ws.href(params);
 	}
 
+	/** A page of runs: the same query at another page or size. */
+	function pageHref(changes: { page: number; size?: number }): ResolvedPathname {
+		const params = new URLSearchParams(page.url.search);
+		applyRunQuery(params, { ...ws.page.query, ...changes });
+		return ws.href(params);
+	}
+	/** A new page size keeps the first run shown on screen; every project opens at it from now on. */
+	function resize(size: number) {
+		const first = (ws.page.query.page - 1) * ws.meta.pageSize;
+		rememberSize(size);
+		void goto(pageHref({ size, page: Math.floor(first / size) + 1 }), { reset: false });
+	}
+
 	const viewHref = (v: ProjectView) => hrefWith({ view: v === plainView ? null : v });
 	/** A panel full screen, over the charts: from the table, over the charts alone. */
 	const panelHref = (p: number) => {
@@ -394,6 +416,13 @@
 
 	// What this page offers the palette (Cmd+K): its views, its filter and its runs.
 	const palette = pagePalette();
+	const keymap = pageKeymap();
+	/** The ticked runs' dialogs that have keys, in the `?` sheet's words. */
+	const RUN_KEYS = {
+		edit: { label: 'Edit the run', keys: 'E' },
+		move: { label: 'Move the runs to a project', keys: 'M' },
+		delete: { label: 'Delete the runs', keys: '⌘ ⌫' }
+	};
 	$effect(() =>
 		palette.source(
 			viewSource([
@@ -469,9 +498,36 @@
 			leaderboard: ((board) =>
 				board ? { pinned: board.label.startsWith('Remove'), run: () => board.run?.() } : null)(
 				leaderboardAction(ws, rows)
+			),
+			actions: runActions(ws, rows, true).flatMap((a) =>
+				a.run && a.key in RUN_KEYS
+					? [
+							{
+								id: a.key,
+								label: a.label,
+								icon: a.icon,
+								shortcut: `run-${a.key}`,
+								run: a.run,
+								danger: a.destructive
+							}
+						]
+					: []
 			)
 		});
 	});
+	// The same, as keys on the runs ticked: E edits one, M moves, ⌘⌫ deletes.
+	$effect(() =>
+		keymap.register({
+			shortcuts: Object.entries(RUN_KEYS).map(([kind, { label, keys }]) => ({
+				id: `run-${kind}`,
+				label,
+				keys,
+				group: 'Runs',
+				when: () => (kind === 'edit' ? ws.selected.size === 1 : ws.selected.size > 0),
+				run: () => ws.openDialog(kind as keyof typeof RUN_KEYS)
+			}))
+		})
+	);
 	// The page's runs, to tick in the palette (Tag runs…, Add runs to group…): the table's selection.
 	$effect(() =>
 		palette.source(
@@ -497,7 +553,7 @@
 	$effect(() => {
 		const { entity, project } = ws.meta;
 		return palette.source(
-			runsSource(
+			runsSource(() =>
 				ws.page.runs.map((r, i) => ({
 					label: ws.nameOf(i),
 					href: runHref(entity, project, r.id),
@@ -561,6 +617,25 @@
 
 	const tableShown = $derived(view !== 'charts');
 	const chartsShown = $derived(view !== 'table');
+	// Add panel in ⌘K too, wherever its + shows.
+	$effect(() => {
+		// As the bar's +: not on a project with no runs to plot.
+		if (!chartsShown || !(ws.page.total > 0 || narrowed)) return;
+		return palette.source({
+			id: 'add-panel',
+			order: ORDER.page,
+			items: () => [
+				{
+					id: 'add-panel',
+					label: 'Add panel…',
+					group: 'This page',
+					keywords: ['chart', 'plot', 'new'],
+					icon: 'plus',
+					run: () => ws.newPanel()
+				}
+			]
+		});
+	});
 	/** Where the charts start: past the names, or past the table beside them. */
 	/** A phone: Visualize always stacks, and Charts takes the whole width, without the names. */
 	const phone = new MediaQuery('(max-width: 639px)');
@@ -767,11 +842,7 @@
 		</div>
 	{/if}
 
-	<main
-		class="relative min-h-0 flex-1"
-		bind:clientHeight={mainH}
-		style:--pager-bottom={below ? 'calc(100% - var(--table-h) + 0.875rem)' : null}
-	>
+	<main class="relative min-h-0 flex-1" bind:clientHeight={mainH}>
 		{#if evalsShown}
 			<EvalsTable bind:this={evalsTable} view={evalsView} />
 		{:else}
@@ -803,7 +874,7 @@
 		{#if ws.page.total === 0 && narrowed}
 			<EmptyState
 				class="empty absolute inset-0 z-4 overflow-y-auto bg-background"
-				title="No matching runs"
+				title="No runs match"
 				description={noMatch}
 			>
 				{#snippet actions()}
@@ -815,7 +886,21 @@
 		{:else if ws.page.total === 0}
 			{@render empty()}
 		{:else}
-			<Pager />
+			<!-- The runs' pages float over the table's foot, its last rows scrolling clear (Harry,
+			     2026-12-22: overlap, never a band that crops the table). -->
+			{#if ws.page.total > ws.meta.pageSize}
+				<div class={['absolute bottom-3.5 left-5 z-5 w-fit', PAGER_PILL]}>
+					<Pager
+						page={ws.page.query.page}
+						size={ws.meta.pageSize}
+						total={ws.page.total}
+						label="Runs"
+						href={(p) => pageHref({ page: p })}
+						sizes={PAGE_SIZES}
+						onsize={resize}
+					/>
+				</div>
+			{/if}
 			<!-- On the name column's edge, above the table and the charts beside it. The Evals table
 			     sizes its own run column. -->
 			{#if !evalsShown && !phone.current}

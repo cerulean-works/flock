@@ -6,14 +6,15 @@
 		setKeymap,
 		setPalette
 	} from '@cerulean-works/ui';
-	import { untrack } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { places } from '#lib/keys/registry.ts';
 	import { shellSources } from '#lib/palette/shell.svelte.ts';
 
 	// For specs: ⌘K's palette with the app's rows, set up as the app layout does, open from the
-	// start. A spec mounts it once with its org, so the places are read once.
-	let { org }: { org: string } = $props();
+	// start. A spec mounts it once with its org, so the places are read once; `children` is a
+	// page that adds its own rows.
+	let { org, children }: { org: string; children?: Snippet } = $props();
 
 	const keymap = setKeymap(
 		new Keymap({
@@ -27,4 +28,5 @@
 	palette.show();
 </script>
 
+{@render children?.()}
 <CommandPalette />

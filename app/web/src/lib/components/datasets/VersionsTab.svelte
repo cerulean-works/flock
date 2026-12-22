@@ -113,11 +113,7 @@
 					<ul class="flex flex-wrap gap-1" aria-label="Tags of version {v.version}">
 						{#each v.tags as tag (tag)}
 							<li class="flex min-w-0">
-								<Chip
-									label={tag}
-									dot
-									onremove={readonly ? undefined : () => removing.show({ tag, version: v.version })}
-								/>
+								<Chip label={tag} dot />
 							</li>
 						{/each}
 					</ul>
@@ -149,6 +145,12 @@
 	>
 		Add tag…
 	</DropdownMenu.Item>
+	<!-- Removing a tag breaks code that loads by it: here, not as an x on every chip. -->
+	{#each v.tags as tag (tag)}
+		<DropdownMenu.Item onSelect={() => removing.show({ tag, version: v.version })} icon="tag">
+			Remove tag {tag}…
+		</DropdownMenu.Item>
+	{/each}
 {/snippet}
 
 {#snippet more()}

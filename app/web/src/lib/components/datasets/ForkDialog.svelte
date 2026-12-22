@@ -93,7 +93,7 @@
 		<Dialog.Header>
 			<Dialog.Title class="break-all">Fork {path}</Dialog.Title>
 			<Dialog.Description>
-				The fork starts with this version’s rows and can be edited without changing {path}.
+				Edits to the fork leave {path} as it is.
 			</Dialog.Description>
 		</Dialog.Header>
 		<form

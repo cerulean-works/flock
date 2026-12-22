@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { Button, Tabs, hint } from '@cerulean-works/ui';
-	import { enhance } from '$app/forms';
+	import { Tabs, hint } from '@cerulean-works/ui';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import FormRowMenu from '#lib/components/FormRowMenu.svelte';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
@@ -60,43 +60,33 @@
 		s3.orgs.find((o) => o.name === name)?.display_name ?? name ?? 'a deleted organization';
 </script>
 
-{#snippet revoke(ids: number[], label: string)}
-	<form method="POST" action="?/deleteS3Keys" use:enhance={s3Revocation.enhance}>
-		{#each ids as id (id)}<input type="hidden" name="id" value={id} />{/each}
-		<Button
-			type="submit"
-			variant="ghost"
-			size="icon-sm"
-			class="text-muted-foreground hover:text-destructive"
-			aria-label={label}
-			{@attach hint('Revoke this key')}
-			icon="trash"
-		/>
-	</form>
+{#snippet revoke(ids: number[], name: string)}
+	<FormRowMenu
+		{name}
+		action="?/deleteS3Keys"
+		fields={ids.map((id) => ['id', id])}
+		label={ids.length === 1 ? 'Revoke key' : 'Revoke keys'}
+		submit={s3Revocation.enhance}
+	/>
 {/snippet}
 
 {#snippet wandbKeys()}
 	{#if keys.length}
 		<ul class="mt-4 divide-y divide-divider border-t border-divider">
 			{#each keys as key (key.id)}
-				<li class="flex h-12 items-center gap-4">
+				<li class="group/row flex h-12 items-center gap-4">
 					<span class="min-w-0 flex-1 truncate font-medium">{key.name}</span>
 					<span class="font-mono text-small text-muted-foreground">{key.prefix}…</span>
 					<span class="w-24 text-muted-foreground" {@attach hint(dateTime(key.created_at))}>
 						{relativeTime(key.created_at, now)}
 					</span>
-					<form method="POST" action="?/deleteKey" use:enhance={removal.enhance}>
-						<input type="hidden" name="id" value={key.id} />
-						<Button
-							type="submit"
-							variant="ghost"
-							size="icon-sm"
-							class="text-muted-foreground hover:text-destructive"
-							aria-label="Delete key {key.name}"
-							{@attach hint('Delete this key')}
-							icon="trash"
-						/>
-					</form>
+					<FormRowMenu
+						name="key {key.name}"
+						action="?/deleteKey"
+						fields={[['id', key.id]]}
+						label="Delete key"
+						submit={removal.enhance}
+					/>
 				</li>
 			{/each}
 		</ul>
@@ -108,9 +98,10 @@
 
 <section>
 	<Tabs.Root value={tab} onValueChange={(v) => setTab(v as KeysTab)} class="mt-4 gap-4">
-		<Tabs.List aria-label="Keys">
+		<!-- Pulled back by the trigger's 2px, so "wandb" starts on the section's edge. -->
+		<Tabs.List aria-label="Keys" class="-ml-0.5">
 			{#each TABS as t (t.value)}
-				<Tabs.Trigger value={t.value} class="px-3">{t.label}</Tabs.Trigger>
+				<Tabs.Trigger value={t.value}>{t.label}</Tabs.Trigger>
 			{/each}
 		</Tabs.List>
 		<Tabs.Content value="wandb">
@@ -124,7 +115,7 @@
 			{#if s3.keys.length}
 				<ul class="mt-4 border-t border-divider">
 					{#each groups.longLived as key (key.id)}
-						<li class="flex min-h-12 items-center gap-4 border-b border-divider py-2">
+						<li class="group/row flex min-h-12 items-center gap-4 border-b border-divider py-2">
 							<div class="min-w-0 flex-1">
 								<p class="truncate font-medium">{key.name}</p>
 								<MetaRow class="mt-0.5">
@@ -142,12 +133,12 @@
 									? 'Not used yet'
 									: `Used ${relativeTime(key.last_used_at, now)}`}
 							</span>
-							{@render revoke([key.id], `Revoke S3 key ${key.name}`)}
+							{@render revoke([key.id], `S3 key ${key.name}`)}
 						</li>
 					{/each}
 					{#each groups.ephemeral as group (group.id)}
 						{@const used = Math.max(...group.keys.map((k) => k.last_used_at ?? -Infinity))}
-						<li class="flex min-h-12 items-center gap-4 border-b border-divider py-2">
+						<li class="group/row flex min-h-12 items-center gap-4 border-b border-divider py-2">
 							<div class="min-w-0 flex-1">
 								<p class="truncate">
 									{count(group.keys.length, 'ephemeral key')} from
@@ -169,7 +160,7 @@
 							</span>
 							{@render revoke(
 								group.keys.map((k) => k.id),
-								`Revoke the ephemeral keys from ${group.source}`
+								`the ephemeral keys from ${group.source}`
 							)}
 						</li>
 					{/each}
