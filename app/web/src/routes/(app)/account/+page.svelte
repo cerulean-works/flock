@@ -102,10 +102,7 @@
 	</SettingsSection>
 	<SettingsSection id="sign-ins" title={label('sign-ins')}>
 		<section>
-			<p class="text-muted-foreground">
-				Machines signed in with <code class="font-mono text-small">flock login</code>.
-			</p>
-			<table class="mt-4 w-full table-fixed border-collapse text-body">
+			<table class="w-full table-fixed border-collapse text-body">
 				<thead>
 					<tr class="h-9 border-b border-divider text-left text-small text-muted-foreground">
 						<th class="pr-2 font-normal">Machine</th>
@@ -152,16 +149,7 @@
 	</SettingsSection>
 	<SettingsSection id="appearance" title={label('appearance')}>
 		<section>
-			<p class="text-muted-foreground">
-				System follows your computer’s light or dark setting. It’s saved in this browser.
-			</p>
-			<Segmented
-				bind:value={theme}
-				options={appearances}
-				label="Appearance"
-				class="mt-4"
-				onchange={setTheme}
-			/>
+			<Segmented bind:value={theme} options={appearances} label="Appearance" onchange={setTheme} />
 		</section>
 	</SettingsSection>
 </SettingsPage>

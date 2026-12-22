@@ -125,12 +125,7 @@
 				<div class="px-1 text-small text-destructive">{entry.text}</div>
 			{:else}
 				{@const a = entry.action}
-				<div
-					class={[
-						'grid gap-2 rounded-lg border border-divider bg-background p-2.5',
-						entry.undone && 'opacity-60'
-					]}
-				>
+				<div class={['grid gap-2 px-1 py-1.5', entry.undone && 'opacity-60']}>
 					<div class="flex items-center gap-2 font-medium">
 						<span class={['size-1.5 rounded-full', DOTS[a.type]]}></span>
 						{TITLES[a.type]}

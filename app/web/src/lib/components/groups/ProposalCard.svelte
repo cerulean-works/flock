@@ -78,10 +78,7 @@
 	style:--hue={color}
 	aria-label={name}
 >
-	<!-- The group's color, as the sidebar will show it. -->
-	<span class="absolute inset-y-0 left-0 w-[3px]" style:background={color} aria-hidden="true"
-	></span>
-	<div class="grid gap-3 py-3.5 pr-3.5 pl-5">
+	<div class="grid gap-3 p-3.5">
 		<header class="flex items-start gap-2.5">
 			<span
 				class="mt-[5px] size-3 flex-none rounded-[3px]"
