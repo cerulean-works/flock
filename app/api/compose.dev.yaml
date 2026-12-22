@@ -66,8 +66,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      # Not required: FLOCK_S3_STORE_REPLICAS=0 leaves it out.
       flock-s3-store:
         condition: service_healthy
+        required: false
     # One replica by default. Replicas keep no state (012), so more can run against the same
     # database, given a files volume they all mount or the s3 files backend.
     restart: unless-stopped
@@ -133,9 +135,7 @@ services:
       FLOCK_S3_UPSTREAM_REGION: ${FLOCK_S3_UPSTREAM_REGION:-}
       FLOCK_S3_UPSTREAM_ACCESS_KEY_ID: ${FLOCK_S3_UPSTREAM_ACCESS_KEY_ID:-flock}
       FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY: ${FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY:-flock-local-only}
-      FLOCK_S3_BUCKET_PREFIX: ${FLOCK_S3_BUCKET_PREFIX:-}
       FLOCK_S3_PUBLIC_URL: ${FLOCK_S3_PUBLIC_URL:-http://localhost:8090}
-      FLOCK_S3_TRASH_BUCKET: ${FLOCK_S3_TRASH_BUCKET:-}
       FLOCK_WEB_URL: ${FLOCK_WEB_URL:-http://localhost:5173}
       FLOCK_S3_POOL_SIZE: ${FLOCK_S3_POOL_SIZE:-}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}

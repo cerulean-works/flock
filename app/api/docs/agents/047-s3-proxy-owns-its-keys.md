@@ -92,7 +92,7 @@ This keeps today's behaviour, including that an upload's folder closes when it's
 
 It is separate from the proxies because they aren't healthy until Flock has filled the database (section 5), and Swarm sends no traffic to a task that isn't healthy.
 
-The two start differently. A proxy listens at once and answers `503`, on `/healthz` and to S3 requests, for as long as its database isn't there, isn't migrated or isn't filled. If it exited instead, Swarm would count the failures and roll the update back before the API had made the database. The admin API gives up after 30 seconds and is started again. Both exit at once when a setting is missing or wrong.
+Both listen at once and answer `503` for as long as their database isn't there or isn't migrated, and a proxy also until it is filled. If they exited instead, Swarm would roll the update back before the API had made the database. Both exit at once when a setting is missing or wrong.
 
 Bodies are JSON, and times are epoch seconds. Errors are `{"error": code, "message": text}`.
 
@@ -102,7 +102,7 @@ Bodies are JSON, and times are epoch seconds. Errors are `{"error": code, "messa
 | `GET /v1/status` | `{ready, has_key_secret, tenants, keys}` |
 | `PUT /v1/key-secret` `{secret}` | sets the HMAC secret; repeating it is fine, a different one is `409 secret_differs` |
 | `PUT /v1/tenant` | replaces a tenant (below); answers `{applied, changed}` |
-| `POST /v1/ready` | the first fill is complete: proxies may serve |
+| `POST /v1/ready` | the data is complete as of now: after the first fill, and after every full comparison |
 | `POST /v1/keys` `{tenant, principal, name, read_only, expires_at}` | issues a key: `201 {access_key_id, secret_access_key, created_at, expires_at}`. Adds the principal if it's missing. `404 unknown_tenant`, `422 expiry_too_long` |
 | `POST /v1/keys/import` `{keys: [{access_key_id, tenant, principal, name, read_only, created_at, expires_at}]}` | adds keys that exist already; known and revoked ones are left alone. `{added}` |
 | `POST /v1/keys/revoke` `{access_key_ids}` | `{revoked}`; unknown ones are recorded as revoked too |
@@ -226,17 +226,17 @@ One release, one deploy.
 
 **What the deploy does:**
 1. The new API migrates Flock's database (outbox and triggers) and creates the role and the database `flock_s3`.
-2. `flock-s3-admin` starts and migrates that database. It exits and restarts until step 1 is done. The proxies wait.
+2. `flock-s3-admin` waits for that database and migrates it. The proxies wait too.
 3. The API sends the HMAC secret, every org and every key, then `ready`.
 4. The new proxies answer `503` on `/healthz` until `ready`. Swarm starts them next to the old ones and stops those only once the new ones are healthy, so the old proxies serve until the data is complete. If it never completes, the update rolls back.
 
-**While both run**, either kind of proxy accepts every key: `s3_keys` has a row for each, made by either release, and the triggers send each to the new database. Secrets are derived the same way. A key issued by the old API takes about 10 ms to reach the new proxies, up to 50 ms under load. Used there sooner, it gets `InvalidAccessKeyId`, which clients don't retry. That can only happen in the seconds between the first new proxy and the last old API.
+**While both run**, either kind of proxy accepts every key: `s3_keys` has a row for each, made by either release, and the triggers send each to the new database. Secrets are derived the same way. A key issued by the old API takes about 10 ms to reach the new proxies, longer under load. So for 15 minutes after it starts, a proxy looks an unknown key up twice more, over 200 ms, before it refuses it.
 
 **Rolling back** is a redeploy of the release before. It reads Flock's tables, which stay complete. Only `last_used_at` is behind. So the triggers on `s3_invalidate` stay for now, and a later release drops them.
 
-**Rolling out again** needs a step first: `UPDATE settings SET ready_at = NULL` in `flock_s3`. That database is as old as the rollback but still marked complete, so new proxies would serve from it until the API has caught up: keys revoked meanwhile would work, and newer ones wouldn't.
+**Rolling out again** needs no step of its own. The proxy's database is then as old as the rollback, but the outbox has collected what changed since. Flock confirms the data (`ready_at`) after a fill, which delivers what waited first, and after each comparison. A proxy that starts with data unconfirmed for 15 minutes waits for that, for 5 minutes at most. After that it serves what there is, so that S3 can start without Flock's API. A rollout within 15 minutes of the last confirmation doesn't wait: revocations made in between arrive when the API has started.
 
-There is no period in which old and new decisions are compared on prod. Instead, a test (`tests/s3/test_old_proxy.py`) runs the release before and this one on one dataset and compares their answers to the same requests. The one difference is meant: a folder under `-projects/` has to be the project's exact number. `-projects/05/x` and a trailing line break used to pass for project 5, and are refused now.
+There is no period in which old and new decisions are compared on prod. Instead, a test (`tests/s3/test_old_proxy.py`) runs the release before and this one on one dataset and compares their answers to the same requests. Two differences are meant. A folder under `-projects/` has to be the project's exact number. `-projects/05/x` and a trailing line break used to pass for project 5, and are refused now. And object keys with a `.` or `..` between slashes get a `400`. They never worked: the proxy checked and signed one path, and its HTTP client resolved the dots and asked the storage for another, which refused the signature.
 
 ---
 

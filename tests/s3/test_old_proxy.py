@@ -436,6 +436,10 @@ def dataset(make_module_flock: Flocks, s3_server: S3Server) -> Iterator[Dataset]
 # ---------------------------------------------------------------------- the requests
 
 
+def dotted(key: str) -> bool:
+    return not {".", ".."}.isdisjoint(key.split("/"))
+
+
 def bucket_requests(data: Dataset) -> Iterator[Request]:
     yield Request("ListBuckets", "GET", "/")
     yield Request("ListBuckets with a parameter", "GET", "/", "max-buckets=1")
@@ -523,7 +527,7 @@ def object_requests(data: Dataset, bucket: str, key: str) -> Iterator[Request]:
 def test_both_proxies_answer_alike(dataset: Dataset, caller: str) -> None:
     requests = list(bucket_requests(dataset))
     for bucket, key in dataset.targets:
-        if (bucket, key) not in dataset.differs_knowingly:
+        if (bucket, key) not in dataset.differs_knowingly and not dotted(key):
             requests += object_requests(dataset, bucket, key)
     found, statuses = dataset.differences(caller, requests)
     print(f"{caller}: {len(requests)} requests, answered {dict(statuses)}")
@@ -531,8 +535,23 @@ def test_both_proxies_answer_alike(dataset: Dataset, caller: str) -> None:
     assert (200 in statuses) == (caller in ACCEPTED)
 
 
+def test_keys_with_dots_are_refused_now(dataset: Dataset) -> None:
+    """The old proxy asked the storage for the path with its dots resolved, which moto takes and a
+    storage that checks signatures refuses."""
+    creds = dataset.keys["a member"]
+    keys = [(bucket, key) for bucket, key in dataset.targets if dotted(key)]
+    assert keys
+    before = {name: dataset.content(name) for name in dataset.objects}
+    for bucket, key in keys:
+        for request in object_requests(dataset, bucket, key):
+            if request.name == "CopyObject to it" or request.path == f"/{bucket}/{key}":
+                answer = dataset.ask(dataset.env.proxy_url, creds, request, "none")
+                assert answer.status == 400, (request, answer)
+    assert {name: dataset.content(name) for name in dataset.objects} == before
+
+
 def test_odd_spellings_of_a_project_are_refused_now(dataset: Dataset) -> None:
-    """The one difference meant: a grant is for a folder, not for the number it spells."""
+    """The other difference meant: a grant is for a folder, not for the number it spells."""
     creds = dataset.keys["a member"]
     for bucket, key in sorted(dataset.differs_knowingly):
         put = Request("PutObject", "PUT", f"/{bucket}/{key}", body=BODY)

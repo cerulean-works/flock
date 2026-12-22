@@ -245,12 +245,14 @@ FLOCK_S3_DB_PASSWORD=replace-with-64-hex-digits
 FLOCK_S3_ADMIN_TOKEN=replace-with-64-different-hex-digits
 ```
 
-The stack needs its new `compose.swarm.yaml` along with the new images. The API's PostgreSQL user must be able to create roles and databases, which the bundled PostgreSQL's user can. If you use another server and it can't, create the role `flock_s3` and a database `flock_s3` that it owns yourself.
+The stack needs its new `compose.swarm.yaml` along with the new images. The API's PostgreSQL user must be able to create roles and databases, which the bundled PostgreSQL's user can. If you use another server and it can't, create the role `flock_s3`, with the password in `FLOCK_S3_DB_PASSWORD`, and a database `flock_s3` that it owns yourself.
+
+The role is also kept out of Flock's database. For that, the API takes `CONNECT` on it from `PUBLIC` and gives it to every role that can log in now. A role you create later, such as one for monitoring, needs `GRANT CONNECT ON DATABASE flock TO …`. If the API's user doesn't own Flock's database, it logs a warning, and you do the same as the owner.
 
 **What the deploy does:**
 
 1. The new API applies Flock's migrations, and creates the role and the database.
-2. `flock-s3-admin` starts once the database exists. It may restart a few times until then.
+2. `flock-s3-admin` waits for the database, then migrates it. If Dokploy deploys the new stack file before the new images exist, this service restarts with the old image until they do.
 3. The API sends it every organization and every key. It logs `the S3 service has all … orgs` when it's done.
 4. The new proxies answer 503 on `/healthz` until then. Swarm starts them next to the old ones, and stops an old one only once a new one is healthy, so S3 keeps working throughout. They have 30 minutes. If the data isn't complete by then, Swarm rolls them back.
 
@@ -263,16 +265,9 @@ docker service inspect flock_flock-s3-edge --format '{{.UpdateStatus.State}}: {{
 
 After a rollback the old proxies go on serving from Flock's database, which stays complete. Read the logs of `api` and `flock-s3-admin`, fix the cause, and deploy again.
 
-**To go back to the release before,** deploy its `compose.swarm.yaml` together with its images, for example by reverting the change on `main`. Setting `FLOCK_VERSION` alone isn't enough: the older proxy needs `FLOCK_DATABASE_URL`, which the new stack file doesn't give it. Keys made in the meantime keep working. Only the times that keys were last used are behind. You can leave the two new settings and the database in place.
+**To go back to the release before,** deploy its `compose.swarm.yaml` together with its images, for example by reverting the change on `main`. Setting `FLOCK_VERSION` alone isn't enough: the older proxy needs `FLOCK_DATABASE_URL`, which the new stack file doesn't give it. Keys made in the meantime keep working. Only the times that keys were last used are behind. You can leave the two new settings and the database in place, and `flock-s3-admin` too if your deploy doesn't remove it.
 
-**Before you upgrade again,** mark the proxy's database as out of date. Otherwise the new proxies serve what it held at the rollback until the API has caught up, including keys revoked since:
-
-```bash
-docker exec $(docker ps -qf name=flock_postgres) \
-  psql -U flock -d flock_s3 -c 'UPDATE settings SET ready_at = NULL'
-```
-
-Then they wait for the API to fill it, as in the first upgrade.
+**Upgrading again later** works like the first time. The new proxies wait up to 5 minutes for the API to bring their database up to date, unless the API confirmed it less than 15 minutes ago. So start at least 15 minutes after the rollback. Otherwise keys revoked since then work again for a moment.
 
 ### Updating an existing installation
 
@@ -405,7 +400,7 @@ Flock has no Helm chart. A deployment needs:
 - **A Deployment of replicas** with `FLOCK_MIGRATE_ON_STARTUP=false`, and a Service in front of them. Any number of replicas works.
 - **A migration Job** (or init container) per release that runs `python -m app.api.src.db.migrate` with the same settings, before the new replicas start.
 - **A contract Job** that runs `python -m app.api.src.db.migrate --contract` after the old replicas are gone, such as a CronJob every few minutes. It applies only the [contracts](#expand-and-contract-migrations) that are due.
-- **The S3 proxy**, from the image `flock-s3`, twice: a Deployment of proxies behind your S3 domain, and one replica with the argument `admin` behind an internal Service on port 8091. Set `FLOCK_S3_DATABASE_URL` for both. The proxy's `GET /healthz` answers 503 until the API has filled its database, so use it for readiness, not liveness.
+- **The S3 proxy**, from the image `flock-s3`, twice: a Deployment of proxies behind your S3 domain, and one replica with the argument `admin` behind an internal Service on port 8091. Set `FLOCK_S3_DATABASE_URL` for both, and the same `FLOCK_S3_ADMIN_TOKEN` for the admin one and the API. The API also needs `FLOCK_S3_ADMIN_URL`, the address of that Service, and `FLOCK_S3_DB_PASSWORD`, the password in `FLOCK_S3_DATABASE_URL`. The proxy's `GET /healthz` answers 503 until the API has filled its database, so use it for readiness, not liveness.
 - **Probes:** a liveness probe on `GET /healthz` and a readiness probe on `GET /readyz`.
 - **Run files** on a `ReadWriteMany` volume mounted at `/data/files` by every replica, or the `s3` files backend.
 - **`terminationGracePeriodSeconds`** of 30, so in-flight writes finish when a replica stops.

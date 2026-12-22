@@ -38,9 +38,7 @@ x-s3-environment: &s3-environment
   FLOCK_S3_UPSTREAM_REGION: ${FLOCK_S3_UPSTREAM_REGION:-}
   FLOCK_S3_UPSTREAM_ACCESS_KEY_ID: ${FLOCK_S3_UPSTREAM_ACCESS_KEY_ID:-}
   FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY: ${FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY:-}
-  FLOCK_S3_BUCKET_PREFIX: ${FLOCK_S3_BUCKET_PREFIX:-}
   FLOCK_S3_PUBLIC_URL: ${FLOCK_S3_PUBLIC_URL:-}
-  FLOCK_S3_TRASH_BUCKET: ${FLOCK_S3_TRASH_BUCKET:-}
   FLOCK_WEB_URL: ${FLOCK_WEB_URL:-http://localhost:3000}
   FLOCK_S3_POOL_SIZE: ${FLOCK_S3_POOL_SIZE:-}
   FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
@@ -174,8 +172,8 @@ services:
   # Only on the stack's own network, with no route. Its name is Flock's own, since the API is on
   # Traefik's shared network too. It's ready as soon as it has its database, whether or not that is
   # filled: Swarm's DNS only knows a service with a healthy task, so waiting for the fill would keep
-  # the API from ever reaching it. On the first deploy it restarts until the API has made the
-  # database.
+  # the API from ever reaching it. On the first deploy it waits for the API to migrate and make the
+  # database, hence a start period longer than the API's.
   flock-s3-admin:
     image: ${FLOCK_IMAGE_PREFIX:-ghcr.io/cerulean-works}/flock-s3:${FLOCK_VERSION:-main}
     command: ["admin"]
@@ -189,7 +187,7 @@ services:
       test: ["CMD", "/usr/local/bin/flock-s3-proxy", "healthcheck", "--admin"]
       interval: 5s
       timeout: 3s
-      start_period: 60s
+      start_period: 20m
     deploy:
       <<: *start-first
 
