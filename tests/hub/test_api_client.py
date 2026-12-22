@@ -31,10 +31,10 @@ class Server(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 3  # the server drops a connection idle for this long
-    server: Server
 
     def setup(self) -> None:
         super().setup()
+        assert isinstance(self.server, Server)
         self.server.opened += 1
 
     def do_GET(self) -> None:
