@@ -1,10 +1,10 @@
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from flock.training.core.attention import AttentionFunction
+from flock.training.core.attention import AttentionFunction, GroupedAttentionWithRoPE
 from flock.training.core.models import Llama32
 
 
@@ -107,7 +107,9 @@ class Probe:
         if earlier:
             found.append(Reading("update_ratio", "model", (moved.sqrt() / total.sqrt())[None]))
 
-        attentions = [layer.self_attn for layer in model.model.layers]
+        attentions = [
+            cast(GroupedAttentionWithRoPE, layer.self_attn) for layer in model.model.layers
+        ]
         kernels = [attention.attention_fn for attention in attentions]
 
         def capturing(index: int) -> AttentionFunction:

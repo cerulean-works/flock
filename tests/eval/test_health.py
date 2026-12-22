@@ -1,7 +1,10 @@
+from typing import cast
+
 import torch
 import torch.nn.functional as F
 
 from flock.eval.health import Probe, attention_monitors
+from flock.training.core.attention import GroupedAttentionWithRoPE
 from flock.training.core.models import Llama32, Llama32Config
 
 
@@ -101,7 +104,8 @@ def test_the_probe_only_reads_and_puts_the_kernels_back() -> None:
     alone = [step() for _ in range(3)]
     model.load_state_dict(state)
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-2)
-    kernels = [layer.self_attn.attention_fn for layer in model.model.layers]
+    attentions = [cast(GroupedAttentionWithRoPE, layer.self_attn) for layer in model.model.layers]
+    kernels = [attention.attention_fn for attention in attentions]
     probe = Probe(ids[:2, :16])
     calls, watched = [], []
     for _ in range(3):
@@ -110,7 +114,7 @@ def test_the_probe_only_reads_and_puts_the_kernels_back() -> None:
 
     # The monitors only read: the same updates give the same losses, and the kernels are back.
     assert watched == alone
-    assert [layer.self_attn.attention_fn for layer in model.model.layers] == kernels
+    assert [attention.attention_fn for attention in attentions] == kernels
     first = {(r.monitor, r.module) for r in calls[0]}
     second = {(r.monitor, r.module) for r in calls[1]}
     assert {monitor for monitor, _ in second} == {
