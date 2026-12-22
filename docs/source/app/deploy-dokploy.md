@@ -8,7 +8,7 @@ With Compose, a redeploy stops the old API before the new one is healthy, and Tr
 
 - A server running [Dokploy](https://docs.dokploy.com), with shell access as a user who can run `docker`. Dokploy runs Docker in Swarm mode and comes with Traefik.
 - Three domains whose DNS points at the server: the dashboard (`flock.example.com`), the API (`api.flock.example.com`) and the S3 proxy (`s3.flock.example.com`). Training machines and browsers must reach all three.
-- An S3 server for the proxy to front, such as Ceph RGW, and its administrative access key. The stack always runs the S3 proxy.
+- An S3 server for the proxy to front, such as Ceph RGW, and its administrative access key. Flock needs S3 storage, and the stack doesn't include an S3 server.
 - Admin access to the Flock repository on GitHub, to set a variable and a secret.
 
 The API, the dashboard and PostgreSQL run on the manager node, the server Dokploy runs on, because their volumes live there. Other nodes only run the S3 proxy, if you [give it nodes of its own](#s3-edge-nodes).
@@ -80,6 +80,10 @@ FLOCK_S3_PUBLIC_URL=https://s3.flock.example.com
 
 POSTGRES_PASSWORD=replace-with-a-long-random-password
 
+# Between Flock and its S3 proxy. Each from: openssl rand -hex 32
+FLOCK_S3_DB_PASSWORD=replace-with-64-hex-digits
+FLOCK_S3_ADMIN_TOKEN=replace-with-64-different-hex-digits
+
 # The S3 server the proxy fronts.
 FLOCK_S3_UPSTREAM_ENDPOINT=https://ceph.example.com
 FLOCK_S3_UPSTREAM_ACCESS_KEY_ID=replace-with-upstream-access-key
@@ -92,6 +96,8 @@ FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY=replace-with-upstream-secret
 |---|---|---|
 | `FLOCK_POSTGRES_VOLUME` | required | Name of the PostgreSQL volume. |
 | `FLOCK_FILES_VOLUME` | required | Name of the run files volume. |
+| `FLOCK_S3_DB_PASSWORD` | required | Password of the S3 proxy's own database, which Flock creates. It becomes part of a URL, so use only letters and digits. |
+| `FLOCK_S3_ADMIN_TOKEN` | required | Secret between the API and the S3 proxy's private admin API. Edge nodes don't get it. |
 | `FLOCK_VERSION` | `main` | Image tag to run. Set a commit SHA to hold a release while `main` moves on. |
 | `FLOCK_IMAGE_PREFIX` | `ghcr.io/cerulean-works` | Registry and owner the images are pulled from. Change it if you publish from a fork. |
 
@@ -107,13 +113,15 @@ Under the service's **Domains** tab, add one domain per service. Dokploy adds th
 | `api` | `api.flock.example.com` | `8080` | on, with the `letsencrypt` certificate |
 | `flock-s3` | `s3.flock.example.com` | `8090` | on, with the `letsencrypt` certificate |
 
+Don't add a domain for `flock-s3-admin`. It's private, and only the API calls it.
+
 With HTTPS on, Dokploy also redirects plain HTTP on that domain to HTTPS. If a domain sits behind a proxy that ends TLS and reaches the server over plain HTTP, such as Cloudflare with its Flexible mode, turn HTTPS off for it instead, so the request isn't redirected back and forth.
 
 The stack file keeps one routing label of its own, `traefik.swarm.lbswarm=true`, which Dokploy doesn't set. It makes Traefik send requests to Swarm's own load balancer, which switches to a new task only once it's healthy and drops an old one before stopping it. Without it, Traefik keeps sending requests to a stopping task for up to 15 seconds after a deploy.
 
 ## 5. Deploy and check it
 
-Click **Deploy**. The first deploy pulls the images and starts PostgreSQL, the API, the S3 proxy and the dashboard. The S3 proxy restarts a few times until the API has applied the database migrations, which is expected.
+Click **Deploy**. The first deploy pulls the images and starts PostgreSQL, the API, the S3 proxy, its admin API and the dashboard. The admin API (`flock-s3-admin`) may restart a few times until the API has created its database, which is expected. The S3 proxy becomes healthy once the API has filled it.
 
 Check each service on the server. Dokploy names the stack after the service's **App Name**, shown in its **General** tab, such as `flock-stack-abc123`:
 
@@ -138,7 +146,7 @@ Open the dashboard, [create the first account](deploy#create-the-first-account),
 
 From now on, every merge to `main` publishes new images and redeploys the stack. Each deploy resolves `main` to the image it points at, so Swarm sees a moved tag as a change and updates only the services whose image changed. A rollback returns to the image that ran before.
 
-If the service takes its Compose file from GitHub, Dokploy also deploys on the push itself, before the images are built. The application tags still point to the previous release during that deploy. A database service whose image tag changed may wait for the new tag to be published. The workflow deploys again once the images are available.
+If the service takes its Compose file from GitHub, Dokploy also deploys on the push itself, before the images are built. The application tags still point to the previous release during that deploy. If that release can't run with the new stack file, its new tasks never become healthy, and the old ones keep serving. A database service whose image tag changed may wait for the new tag to be published. The workflow deploys again once the images are available.
 
 ## 7. Test a redeploy
 
@@ -162,7 +170,7 @@ Every byte read or written through S3 passes through the proxy twice: once betwe
 - Each node labelled `flock-s3=true` runs two tasks: a Traefik (`flock-s3-edge-traefik`) on the node's port 443, and the proxy (`flock-s3-edge`) behind it. Without such a node, neither runs anything, so they cost nothing on a one-node stack.
 - Each Traefik only sends requests to the proxy on its own node, and gets its own certificate from Let's Encrypt. Traffic doesn't pass through Dokploy's Traefik or the manager node.
 - A DNS load balancer in front of the nodes sends each client to a healthy one.
-- Only PostgreSQL traffic, which is small, crosses between the nodes.
+- Only the proxy's traffic to its own PostgreSQL database, which is small, crosses between the nodes. An edge node holds that database's password and the S3 server's key, but not Flock's database password or the admin API's token.
 
 ### What you need
 
@@ -374,6 +382,9 @@ The old and new release share the database for a minute or more while the new on
 | The browser warns about the certificate | The domain has HTTPS on, but Traefik has no `letsencrypt` resolver, or Let's Encrypt couldn't reach the domain on port 80 to issue the certificate. |
 | A service stays at `0/1` with `No such image` or `denied` | The server can't pull from GHCR. Add the registry in Dokploy ([step 2](#2-publish-the-images)), and check that the workflow published the images. |
 | A deploy fails with `volume ... not found` | The volume names don't exist. Create them ([step 3](#3-create-the-volumes)) or fix the names. |
+| A deploy fails with `required variable FLOCK_S3_DB_PASSWORD is missing a value`, or `FLOCK_S3_ADMIN_TOKEN` | Set both ([step 4](#4-set-the-environment)). Nothing was changed. |
+| The S3 proxies stay on the previous release after a deploy | Their update rolled back, because the API didn't fill their database in time. See [The S3 proxy's own database](operations#s3-database-upgrade). |
+| `flock-s3-admin` keeps restarting | It can't reach its database. If its log says the password is wrong, check that `FLOCK_S3_DB_PASSWORD` has only letters and digits. |
 | The API task keeps restarting during a deploy | The new release fails its health check, and Swarm rolls back to the old one, which keeps serving. Read the failed task's logs with `docker service logs`, as in [step 5](#5-deploy-and-check-it). |
 | The workflow fails at **Deploy to Dokploy** with `Dokploy answered 301` | Dokploy's branch check failed. Check that the service's branch is `main`. |
 | The workflow fails at **Deploy to Dokploy** with `Dokploy answered 400` | **Autodeploy** is off for the service. |
