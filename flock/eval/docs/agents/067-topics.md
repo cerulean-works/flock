@@ -32,7 +32,7 @@ Every topic holds about the same bytes, so topics weigh alike in the mean and th
 
 ### 067.D4. Private and staged
 
-Both datasets are crawled web text and are marked `private` (outside the task hash). The `dry-2026-12` revision is a staged copy under `$FLOCK_EVAL_HUB` only, at the SHA-1 of its rows; it exists to measure signal before a frozen month is written to the hub. Without a staged copy its tasks cannot load.
+Both datasets are crawled web text and are marked `private` (outside the task hash). The `dry-2026-12` revision is a staged copy under `$FLOCK_EVAL_HUB` only, at the SHA-1 of its rows; it exists to measure signal before a frozen month is written to the hub. Without a staged copy its tasks cannot load, and `hub_mirror.py` and `flock eval hub pull` cannot read either pin, since neither revision is a commit on the Hugging Face Hub. These tasks therefore merge only once both sets are written privately to a hub and pinned at that commit.
 
 ---
 
@@ -48,5 +48,6 @@ Both datasets are crawled web text and are marked `private` (outside the task ha
 
 - **Revisions.** `cerulean-works/tw-topics` `dry-2026-12` at `89377214766b6f064fa95dd17fa183e3e14a46c3` (12 topics), `cerulean-works/en-topics` `v0` at `423e26c5756ca886589158b6a1c219c5c6a592d1` (23 topics), each the SHA-1 of its staged rows.
 - **Short Traditional Chinese topics.** Nine hold too little text (Art & Design, Fashion & Beauty, Games, Hardware, History, Home & Hobbies, Literature, Religion, Software Development), and two are held back by one site above half of the topic (Social Life, Sports & Fitness).
+- **Topic labels.** The listed slugs equal the distinct `subdomain` values of each staged split: 12 in `dry-2026-12` (4,449 rows) and 23 in `v0` (23,747 rows), so no row is dropped and no topic is empty.
 - **Locks.** The snapshot adds 35 tasks and 2 suites and changes no existing entry.
 - **Tests.** Both suites are registered, one private `test`-split task per topic in the list's order, no task is in another suite, and each topic counts once in its suite's mean. No test reads either dataset.
