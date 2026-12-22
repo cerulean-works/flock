@@ -303,7 +303,6 @@
 
 	/** A page of runs: the same query at another page or size. */
 	function pageHref(changes: { page: number; size?: number }): ResolvedPathname {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- built for a link, never rendered
 		const params = new URLSearchParams(page.url.search);
 		applyRunQuery(params, { ...ws.page.query, ...changes });
 		return ws.href(params);
