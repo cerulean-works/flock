@@ -121,7 +121,7 @@ The stack file keeps one routing label of its own, `traefik.swarm.lbswarm=true`,
 
 ## 5. Deploy and check it
 
-Click **Deploy**. The first deploy pulls the images and starts PostgreSQL, the API, the S3 proxy, its admin API and the dashboard. The admin API (`flock-s3-admin`) may restart a few times until the API has created its database, which is expected. The S3 proxy becomes healthy once the API has filled it.
+Click **Deploy**. The first deploy pulls the images and starts PostgreSQL, the API, the S3 proxy, its admin API and the dashboard. The admin API (`flock-s3-admin`) stays unhealthy until the API has created its database, which is expected. The S3 proxy becomes healthy once the API has filled it.
 
 Check each service on the server. Dokploy names the stack after the service's **App Name**, shown in its **General** tab, such as `flock-stack-abc123`:
 
@@ -384,7 +384,7 @@ The old and new release share the database for a minute or more while the new on
 | A deploy fails with `volume ... not found` | The volume names don't exist. Create them ([step 3](#3-create-the-volumes)) or fix the names. |
 | A deploy fails with `required variable FLOCK_S3_DB_PASSWORD is missing a value`, or `FLOCK_S3_ADMIN_TOKEN` | Set both ([step 4](#4-set-the-environment)). Nothing was changed. |
 | The S3 proxies stay on the previous release after a deploy | Their update rolled back, because the API didn't fill their database in time. See [The S3 proxy's own database](operations#s3-database-upgrade). |
-| `flock-s3-admin` keeps restarting | It can't reach its database. If its log says the password is wrong, check that `FLOCK_S3_DB_PASSWORD` has only letters and digits. |
+| `flock-s3-admin` never becomes healthy | It can't reach its database, and its log says why. If the log says the password is wrong, check that `FLOCK_S3_DB_PASSWORD` has only letters and digits. |
 | The API task keeps restarting during a deploy | The new release fails its health check, and Swarm rolls back to the old one, which keeps serving. Read the failed task's logs with `docker service logs`, as in [step 5](#5-deploy-and-check-it). |
 | The workflow fails at **Deploy to Dokploy** with `Dokploy answered 301` | Dokploy's branch check failed. Check that the service's branch is `main`. |
 | The workflow fails at **Deploy to Dokploy** with `Dokploy answered 400` | **Autodeploy** is off for the service. |

@@ -57,10 +57,10 @@ The proxy:
 | `FLOCK_S3_HOST`, `FLOCK_S3_ADMIN_PORT` | `0.0.0.0`, 8091 | where it listens (or `--host`, `--port`) |
 | `FLOCK_LOG_LEVEL` | `info` | |
 
-- **Starting.** The proxy listens at once, and answers 503 while it waits for its database, for as
+- **Starting.** Both listen at once, and answer 503 while they wait for their database, for as
   long as that takes: until it can be reached, its role and the database exist, and it's migrated.
-  It logs the reason at once, then every 30 seconds. `admin` gives up after 30 seconds and exits
-  with an error, to be started again. So do both at once if a setting is missing or wrong. Whichever
+  They log the reason at once, then every 30 seconds. They exit with an error at once if a setting
+  is missing or wrong. Whichever
   comes first applies the migrations, and a database that a later release migrated is fine. The role
   in the URL has to own the database.
 - **Health.** `flock-s3-proxy healthcheck` exits 0 if the proxy's `/healthz` answers 200, and

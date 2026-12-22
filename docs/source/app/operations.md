@@ -267,7 +267,16 @@ After a rollback the old proxies go on serving from Flock's database, which stay
 
 **To go back to the release before,** deploy its `compose.swarm.yaml` together with its images, for example by reverting the change on `main`. Setting `FLOCK_VERSION` alone isn't enough: the older proxy needs `FLOCK_DATABASE_URL`, which the new stack file doesn't give it. Keys made in the meantime keep working. Only the times that keys were last used are behind. You can leave the two new settings and the database in place, and `flock-s3-admin` too if your deploy doesn't remove it.
 
-**Upgrading again later** works like the first time. The new proxies wait up to 5 minutes for the API to bring their database up to date, unless the API confirmed it less than 15 minutes ago. So start at least 15 minutes after the rollback. Otherwise keys revoked since then work again for a moment.
+**Before you upgrade again,** once the older release runs, mark the proxies' database as out of date. The proxies then wait for the API to fill it, as on the first deploy, and Swarm rolls them back if that doesn't happen:
+
+```bash
+docker exec "$(docker ps -q -f label=com.docker.swarm.service.name=flock_postgres)" \
+  psql -U flock -d flock_s3 -c 'UPDATE settings SET ready_at = NULL'
+```
+
+Without this, new proxies wait for the API for 5 minutes at most, and not at all within 15 minutes of the last time it confirmed the data. Then they serve what they have: keys revoked since the rollback work again and newer keys don't, until the API has caught up. If the new API fails to start, that lasts until you fix it.
+
+**On Compose,** stop everything before you go back, since the older release doesn't know the new services: run `docker compose down` (which keeps the volumes), check out the older release, and start it with `docker compose --profile s3 up -d --build`. Before you upgrade again, run `docker compose exec -T postgres psql -U flock -d flock_s3 -c 'UPDATE settings SET ready_at = NULL'`.
 
 ### Updating an existing installation
 
@@ -400,7 +409,7 @@ Flock has no Helm chart. A deployment needs:
 - **A Deployment of replicas** with `FLOCK_MIGRATE_ON_STARTUP=false`, and a Service in front of them. Any number of replicas works.
 - **A migration Job** (or init container) per release that runs `python -m app.api.src.db.migrate` with the same settings, before the new replicas start.
 - **A contract Job** that runs `python -m app.api.src.db.migrate --contract` after the old replicas are gone, such as a CronJob every few minutes. It applies only the [contracts](#expand-and-contract-migrations) that are due.
-- **The S3 proxy**, from the image `flock-s3`, twice: a Deployment of proxies behind your S3 domain, and one replica with the argument `admin` behind an internal Service on port 8091. Set `FLOCK_S3_DATABASE_URL` for both, and the same `FLOCK_S3_ADMIN_TOKEN` for the admin one and the API. The API also needs `FLOCK_S3_ADMIN_URL`, the address of that Service, and `FLOCK_S3_DB_PASSWORD`, the password in `FLOCK_S3_DATABASE_URL`. The proxy's `GET /healthz` answers 503 until the API has filled its database, so use it for readiness, not liveness.
+- **The S3 proxy**, from the image `flock-s3`, twice: a Deployment of proxies behind your S3 domain, and one replica with the argument `admin` behind an internal Service on port 8091. Set `FLOCK_S3_DATABASE_URL` for both, and the same `FLOCK_S3_ADMIN_TOKEN` for the admin one and the API. The API also needs `FLOCK_S3_ADMIN_URL`, the address of that Service, and `FLOCK_S3_DB_PASSWORD`, the password in `FLOCK_S3_DATABASE_URL`. `GET /healthz` answers 503 on the proxy until the API has filled its database, and on the admin one until the API has created it. So use it for readiness, not liveness. The API's pods create that database, not the migration Job. On the first upgrade, raise `progressDeadlineSeconds` above its default of 10 minutes if your migrations may take longer. To go back and upgrade again, see [the S3 proxy's own database](#s3-database-upgrade).
 - **Probes:** a liveness probe on `GET /healthz` and a readiness probe on `GET /readyz`.
 - **Run files** on a `ReadWriteMany` volume mounted at `/data/files` by every replica, or the `s3` files backend.
 - **`terminationGracePeriodSeconds`** of 30, so in-flight writes finish when a replica stops.

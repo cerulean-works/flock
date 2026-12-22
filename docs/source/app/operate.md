@@ -73,7 +73,7 @@ Since the S3 proxy got a database of its own, Flock needs S3, and refuses to sta
 - **You already use S3.** Your `FLOCK_S3_UPSTREAM_*` settings and `FLOCK_S3_PUBLIC_URL` keep working, with your buckets and keys. Set `FLOCK_S3_DB_PASSWORD` and `FLOCK_S3_ADMIN_TOKEN` to values from `openssl rand -hex 32`, since their defaults are for local use only. Set `FLOCK_S3_STORE_REPLICAS=0` to leave out the included S3 server. The Compose profile `s3` is gone: a plain `docker compose up -d --build` starts everything.
 - **You ran Flock without S3.** The included S3 server starts, and keeps its objects in the volume `s3-data`. For more than a trial, set `FLOCK_S3_PUBLIC_URL` and route it to `flock-s3:8090`, and choose your own `FLOCK_S3_UPSTREAM_ACCESS_KEY_ID`, `FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY`, `FLOCK_S3_DB_PASSWORD` and `FLOCK_S3_ADMIN_TOKEN`.
 
-For a Swarm stack, see [The S3 proxy's own database](operations#s3-database-upgrade).
+For a Swarm stack, and to go back to the release before, see [The S3 proxy's own database](operations#s3-database-upgrade).
 
 ### Update old Compose routing
 
