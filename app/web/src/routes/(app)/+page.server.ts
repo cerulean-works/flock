@@ -53,7 +53,8 @@ export const load: PageServerLoad = async ({ parent, url, depends }) => {
 		// Everyone's, for the team's tile: what teammates have going and just finished.
 		feed({ kinds: RUN_KINDS, limit: '100' }),
 		walleted ? null : read<Budget>(`/api/v1/orgs/${encodeURIComponent(org)}/budget`),
-		// Canopy's Slurm glance, when Flock is told where Canopy is.
+		// Canopy's Slurm glance, when Flock is told where Canopy is; read at most once a minute, so
+		// the poll reruns this load without asking Canopy again (credits are cached the same way).
 		clusterGlance()
 	]);
 	return {

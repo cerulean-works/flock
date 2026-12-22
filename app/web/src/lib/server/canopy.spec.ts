@@ -164,6 +164,31 @@ describe('the cluster glance', () => {
 		const { clusterGlance } = await import('./slurm.ts');
 		expect(await clusterGlance()).toBeNull();
 	});
+
+	it("serves a minute-old glance as is, so Home's poll doesn't ask Canopy again", async () => {
+		env.FLOCK_CANOPY_URL = 'https://canopy.example';
+		const fetch = serve();
+		const { clusterGlance } = await import('./slurm.ts');
+		const [a, b] = await Promise.all([clusterGlance(), clusterGlance()]);
+		expect(b).toBe(a);
+		expect(await clusterGlance()).toBe(a);
+		expect(fetch).toHaveBeenCalledTimes(2);
+
+		vi.useFakeTimers({ now: Date.now() + 61_000, toFake: ['Date'] });
+		await clusterGlance();
+		vi.useRealTimers();
+		expect(fetch).toHaveBeenCalledTimes(4);
+	});
+
+	it('asks again after a failed read', async () => {
+		env.FLOCK_CANOPY_URL = 'https://canopy.example';
+		const fetch = vi.fn(async () => new Response(null, { status: 503 }));
+		vi.stubGlobal('fetch', fetch);
+		const { clusterGlance } = await import('./slurm.ts');
+		await clusterGlance();
+		await clusterGlance();
+		expect(fetch).toHaveBeenCalledTimes(4);
+	});
 });
 
 describe('the credits summary', () => {
