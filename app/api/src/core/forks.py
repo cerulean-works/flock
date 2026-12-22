@@ -156,8 +156,6 @@ class Forks:
             "OR heartbeat_at < now() - make_interval(secs => $1))",
             self.STALE_AFTER,
         )
-        if self.store.s3.upstream is None:
-            return
         records = await self.store.db.fetch(
             "SELECT pk, org_pk, dest FROM dataset_jobs WHERE kind = 'blend' AND NOT cleaned "
             "AND state IN ('interrupted', 'failed', 'cancelled')"

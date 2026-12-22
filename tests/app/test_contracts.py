@@ -18,6 +18,7 @@ from app.api.src.db.instances import Instance
 from app.api.src.db.migrate import Migrations
 from app.api.src.s3_proxy.app import Proxy
 from app.api.src.settings import Settings
+from tests.app.conftest import make_store
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -233,7 +234,7 @@ def test_server_refuses_a_contract_newer_than_its_release(postgres: Any, tmp_pat
             await conn.close()
 
     async def start() -> None:
-        store = Store(Settings(database_url=url, files_dir=tmp_path))
+        store = make_store(url, tmp_path)
         await store.open()
         await store.close()
 
@@ -256,10 +257,9 @@ def test_the_api_registers_and_applies_due_contracts(
         "ALTER TABLE scratch DROP COLUMN old;"
     )
     monkeypatch.setattr(Store, "CONTRACT_INTERVAL", 0.05)
-    settings = Settings(database_url=url, files_dir=tmp_path / "files", contract_delay=0)
 
     async def scenario(pool: asyncpg.Pool) -> None:
-        store = Store(settings, Migrations(directory))
+        store = make_store(url, tmp_path / "files", Migrations(directory), contract_delay=0)
         await store.open()
         try:
             row = await pool.fetchrow("SELECT service, knows FROM flock_instances")

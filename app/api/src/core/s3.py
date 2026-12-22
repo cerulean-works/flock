@@ -1,9 +1,9 @@
 """S3 access (D53-D57, D65, D69): org buckets, S3 keys, the key lifetimes orgs set, and the
 objects the dashboard's file browser lists, deletes and presigns URLs for.
 
-The S3 proxy (``app.api.src.s3_proxy``) serves the S3 API itself; this side keeps its tables.
-Buckets and keys are read from the database when asked for, never kept in memory: the proxy
-reads the same rows. The org's two lifetimes live on ``Org``.
+A provider issues the keys and enforces them (047, ``core/key_provider.py``). ``s3_keys`` is
+Flock's record of the ones it asked for, whose foreign keys end them with their session or user,
+and ``core/s3_sync.py`` tells the provider what changed. The org's two lifetimes live on ``Org``.
 """
 
 import asyncio
@@ -13,8 +13,10 @@ import math
 import re
 import time
 import uuid
+import weakref
+from collections import OrderedDict
 from collections.abc import Awaitable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import quote, urlsplit
@@ -22,10 +24,17 @@ from urllib.parse import quote, urlsplit
 import httpx
 import orjson
 
-from app.api.src import s3_credentials
 from app.api.src.core.errors import BadGateway, Conflict, Forbidden, Invalid, NotFound
+from app.api.src.core.key_provider import (
+    Credential,
+    ExpiryTooLong,
+    KeyProvider,
+    KeyRequest,
+    ProviderError,
+)
+from app.api.src.core.s3_sync import S3Sync, principal_id, tenant_id
 from app.api.src.s3_proxy import sigv4
-from app.api.src.s3_proxy.upstream import DELETE_BATCH, Upstream, UpstreamError, configured
+from app.api.src.s3_proxy.upstream import DELETE_BATCH, Upstream, UpstreamError
 
 if TYPE_CHECKING:
     import asyncpg
@@ -99,8 +108,7 @@ class LeaseLost(Exception):
 
 
 class S3:
-    """Buckets, keys and lifetimes. Without the ``FLOCK_S3_*`` settings, S3 is off: the routes
-    answer 404, and nothing here touches an S3 server."""
+    """Buckets, keys and lifetimes."""
 
     NAME_LIMIT: ClassVar[int] = 63  # S3's limit on bucket names
     PK_DIGITS: ClassVar[int] = 5
@@ -121,6 +129,7 @@ class S3:
     BROWSER_KEY: ClassVar[str] = "browser"
     # A browser key is reused while it has this long left (or the URL's lifetime, if longer).
     BROWSER_KEY_MARGIN: ClassVar[int] = 900
+    BROWSER_KEYS: ClassVar[int] = 10_000  # kept in memory, the least recently used going first
     URL_TTL: ClassVar[int] = 900  # uploads, downloads and previews
     LINK_TTL: ClassVar[int] = 3600  # "Copy presigned link"
     SINGLE_PUT_LIMIT: ClassVar[int] = 100 * MIB
@@ -137,12 +146,18 @@ class S3:
     MANAGED: ClassVar[dict[str, str]] = {"datasets": DATASETS, "models": MODELS}
     RESERVED_PREFIX: ClassVar[str] = "flock-"
 
-    def __init__(self, store: Store) -> None:
+    def __init__(self, store: Store, provider: KeyProvider) -> None:
         self.store = store
         self.settings = store.settings
-        self.enabled = configured(store.settings)
-        self.secret = ""
-        self.upstream: Upstream | None = None
+        self.provider = provider
+        self.sync = S3Sync(store, provider)
+        self._upstream: Upstream | None = None
+        # The browser key of each session and org. Only here, since its secret can't be read
+        # back: after a restart, or on another replica, a session gets another.
+        self._browser_keys: OrderedDict[tuple[int, int], Credential] = OrderedDict()
+        self._browser_locks: weakref.WeakValueDictionary[tuple[int, int], asyncio.Lock] = (
+            weakref.WeakValueDictionary()
+        )
         self._purge_wanted = asyncio.Event()
         self._tasks: list[asyncio.Task] = []
         self._notifying: set[asyncio.Task] = set()
@@ -150,22 +165,19 @@ class S3:
         store.bus.listen(self.PURGE_CHANNEL, lambda _: self._purge_wanted.set())
 
     async def load(self) -> None:
-        self.secret = await self.store.db.fetchval(
-            "SELECT value FROM meta WHERE key = 's3_key_secret'"
+        prefix = self.settings.s3_bucket_prefix
+        if prefix and not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", prefix):
+            raise RuntimeError(
+                "FLOCK_S3_BUCKET_PREFIX may only hold lowercase letters, digits, hyphens "
+                "and dots, starting with a letter or digit"
+            )
+        if self.name_limit < 3:
+            raise RuntimeError("FLOCK_S3_BUCKET_PREFIX leaves no room for bucket names")
+        self._upstream = Upstream(self.settings)
+        self.sync.start(
+            await self.store.db.fetchval("SELECT value FROM meta WHERE key = 's3_key_secret'")
         )
-        if self.enabled:
-            if not self.settings.s3_public_url:
-                raise RuntimeError("FLOCK_S3_PUBLIC_URL must be set when S3 is on")
-            prefix = self.settings.s3_bucket_prefix
-            if prefix and not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", prefix):
-                raise RuntimeError(
-                    "FLOCK_S3_BUCKET_PREFIX may only hold lowercase letters, digits, hyphens "
-                    "and dots, starting with a letter or digit"
-                )
-            if self.name_limit < 3:
-                raise RuntimeError("FLOCK_S3_BUCKET_PREFIX leaves no room for bucket names")
-            self.upstream = Upstream(self.settings)
-            self._tasks.append(asyncio.create_task(self._purge_loop()))
+        self._tasks.append(asyncio.create_task(self._purge_loop()))
         self._tasks.append(asyncio.create_task(self._sweep_loop()))
 
     async def close(self) -> None:
@@ -174,20 +186,19 @@ class S3:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         self._tasks.clear()
-        if self.upstream is not None:
-            await self.upstream.close()
-            self.upstream = None
+        await self.sync.close()
+        if self._upstream is not None:
+            await self._upstream.close()
+            self._upstream = None
 
-    def require(self) -> Upstream:
-        """The upstream server; raises ``NotFound`` when S3 is off."""
-        if self.upstream is None:
-            raise NotFound("S3 isn't enabled on this server")
-        return self.upstream
+    @property
+    def upstream(self) -> Upstream:
+        """The S3 server."""
+        assert self._upstream is not None, "the store is not open"
+        return self._upstream
 
-    def config(self) -> dict[str, str] | None:
-        """What clients need to reach the proxy (``auth/config``'s ``s3``), or None when off."""
-        if not self.enabled:
-            return None
+    def config(self) -> dict[str, str]:
+        """What clients need to reach S3 (``auth/config``'s ``s3``)."""
         return {"endpoint": self.settings.s3_public_url or "", "region": self.region}
 
     @property
@@ -205,6 +216,7 @@ class S3:
         for value in (ephemeral, maximum):
             if value is not None and value < self.MIN_TTL:
                 raise Invalid(f"key lifetimes must be at least {self.MIN_TTL} seconds")
+            self._check_supported(value)
         if maximum is not None and ephemeral > maximum:
             if "s3_ephemeral_ttl" in fields:
                 raise Invalid("the ephemeral key lifetime can't exceed the maximum key lifetime")
@@ -219,7 +231,14 @@ class S3:
 
     # ------------------------------------------------------------------ keys (D55, D57, D60)
 
-    async def _insert_key(
+    def _check_supported(self, ttl: float | None) -> None:
+        """Raises ``Invalid`` for a lifetime the provider's keys can't have. None is "no
+        maximum" for an org, which the provider's own then applies to."""
+        longest = self.provider.limits.max_ttl
+        if longest is not None and ttl is not None and ttl > longest:
+            raise Invalid(f"keys can live at most {longest:g} seconds on this server")
+
+    async def _issue(
         self,
         user: User,
         org: Org,
@@ -228,30 +247,46 @@ class S3:
         ttl: float | None,
         session: int | None = None,
         api_key: int | None = None,
-    ) -> tuple[Key, str]:
-        access_key_id = s3_credentials.new_access_key_id()
-        record = await self.store.db.fetchrow(
-            "INSERT INTO s3_keys (access_key_id, user_pk, org_pk, name, read_only, created_at, "
-            "expires_at, session_pk, api_key_pk) VALUES ($1, $2, $3, $4, $5, now(), "
-            "now() + make_interval(secs => $6), $7, $8) "
-            "RETURNING pk, extract(epoch FROM created_at)::float8, "
-            "extract(epoch FROM expires_at)::float8",
-            access_key_id,
-            user.pk,
-            org.pk,
-            name,
-            read_only,
-            ttl,
-            session,
-            api_key,
-        )
-        assert record is not None
-        pk, created_at, expires_at = record
+    ) -> tuple[Key, Credential]:
+        """A key from the provider, recorded in ``s3_keys``."""
+        request = KeyRequest(tenant_id(org.pk), principal_id(org.pk, user.pk), name, read_only, ttl)
+        try:
+            made = await self.sync.issue(org.pk, request)
+        except ExpiryTooLong as e:
+            raise Invalid(f"{org.name}'s keys can't live that long: {e}") from None
+        except ProviderError as e:
+            log.warning("no S3 key for %s: %s", org.name, e)
+            raise BadGateway("the S3 service can't issue keys now: try again in a moment") from None
+        try:
+            pk = await self.store.db.fetchval(
+                "INSERT INTO s3_keys (access_key_id, user_pk, org_pk, name, read_only, "
+                "created_at, expires_at, session_pk, api_key_pk) VALUES "
+                "($1, $2, $3, $4, $5, to_timestamp($6), to_timestamp($7), $8, $9) RETURNING pk",
+                made.access_key_id,
+                user.pk,
+                org.pk,
+                name,
+                read_only,
+                made.created_at,
+                made.expires_at,
+                session,
+                api_key,
+            )
+        except BaseException:
+            # Nothing would ever revoke a key with no row (the session it's for may have just
+            # ended, say). Failing that, the comparison every 10 minutes finds it.
+            with contextlib.suppress(Exception):
+                await asyncio.shield(
+                    asyncio.wait_for(
+                        self.provider.revoke([made.access_key_id]), self.sync.REVOKE_WAIT
+                    )
+                )
+            raise
         key = Key(
-            pk, access_key_id, user.pk, org.pk, name, read_only, created_at, expires_at,
-            session, api_key, None,
+            pk, made.access_key_id, user.pk, org.pk, name, read_only, made.created_at,
+            made.expires_at, session, api_key, None,
         )  # fmt: skip
-        return key, s3_credentials.secret_for(self.secret, access_key_id)
+        return key, made
 
     async def issue_ephemeral(
         self,
@@ -262,30 +297,29 @@ class S3:
         read_only: bool = False,
         session: int | None = None,
         api_key: int | None = None,
-    ) -> tuple[Key, str]:
+    ) -> tuple[Key, Credential]:
         """A key for the credential that asked (a session; a wandb key before D72), living ``ttl``
-        seconds or the org's ephemeral lifetime, whichever is shorter. Returns it and its
-        secret."""
-        self.require()
+        seconds or the org's ephemeral lifetime, whichever is shorter. Returns it and what
+        signs with it."""
         if ttl is not None and ttl <= 0:
             raise Invalid("ttl must be positive")
         lifetime = min(ttl, org.s3_ephemeral_ttl) if ttl is not None else org.s3_ephemeral_ttl
-        return await self._insert_key(
+        return await self._issue(
             user, org, f"{name} (ephemeral)", read_only, lifetime, session, api_key
         )
 
     async def create_key(
         self, user: User, org: Org, name: str, read_only: bool, ttl: float | None
-    ) -> tuple[Key, str]:
+    ) -> tuple[Key, Credential]:
         """A long-lived key living ``ttl`` seconds (None: forever), within the org's maximum.
-        Returns it and its secret, which is shown only now."""
-        self.require()
+        Returns it and its credential, whose secret is shown only now."""
         maximum = org.s3_key_max_ttl
         if ttl is not None and ttl <= 0:
             raise Invalid("ttl must be positive")
         if maximum is not None and (ttl is None or ttl > maximum):
             raise Invalid(f"{org.name}'s keys can live at most {maximum} seconds")
-        return await self._insert_key(user, org, name, read_only, ttl)
+        self._check_supported(math.inf if ttl is None else ttl)
+        return await self._issue(user, org, name, read_only, ttl)
 
     async def expires_at(self, key: Key) -> float | None:
         """When the proxy stops taking ``key``: its expiry, or sooner if the org's maximum
@@ -297,7 +331,8 @@ class S3:
         return min(ends) if ends else None
 
     async def keys(self, user: User) -> list[Key]:
-        """``user``'s keys that still work, oldest first."""
+        """``user``'s keys that still work, oldest first. When each was last used comes from the
+        provider, or from what the proxies before it noted, when it can't be asked."""
         records = await self.store.db.fetch(
             "SELECT k.pk, k.access_key_id, k.user_pk, k.org_pk, k.name, k.read_only, "
             "extract(epoch FROM k.created_at)::float8, extract(epoch FROM k.expires_at)::float8, "
@@ -310,14 +345,24 @@ class S3:
         )
         now = time.time()
         keys = [Key(*record) for record in records]
-        return [k for k in keys if (ends := await self.expires_at(k)) is None or ends > now]
+        live = [k for k in keys if (ends := await self.expires_at(k)) is None or ends > now]
+        usage = await self.sync.key_usage([k.access_key_id for k in live])
+        found = [(k, usage.get(k.access_key_id)) for k in live]
+        return [
+            k if at is None else replace(k, last_used_at=max(at, k.last_used_at or at))
+            for k, at in found
+        ]
 
     async def delete_key(self, user: User, pk: int) -> None:
+        """Revoke one of ``user``'s keys, waiting a little for the provider to hear of it."""
         deleted = await self.store.db.fetchval(
-            "DELETE FROM s3_keys WHERE pk = $1 AND user_pk = $2 RETURNING pk", pk, user.pk
+            "DELETE FROM s3_keys WHERE pk = $1 AND user_pk = $2 RETURNING access_key_id",
+            pk,
+            user.pk,
         )
         if deleted is None:
             raise NotFound(f"S3 key {pk} not found")
+        await self.sync.revoked(deleted)
 
     async def sweep(self) -> int:
         """Delete expired keys; returns how many."""
@@ -331,6 +376,7 @@ class S3:
             try:
                 if swept := await self.sweep():
                     log.info("deleted %d expired S3 keys", swept)
+                await self._forget_browser_keys()
             except Exception:
                 log.exception("sweeping expired S3 keys failed")
             await asyncio.sleep(self.SWEEP_INTERVAL)
@@ -398,15 +444,18 @@ class S3:
         )
 
     async def create_bucket(self, org: Org, name: str, user: User, detail: dict) -> Bucket:
-        """Create ``name`` in ``org``: its row and event, then the bucket upstream. If the S3
-        server refuses, neither stays. ``detail`` says how it was asked for (see events)."""
+        """Create ``name`` in ``org``: the bucket upstream, then its row and event. If the S3
+        server refuses, neither stays. ``detail`` says how it was asked for (see events).
+        Keys reach the bucket once this returns (D308)."""
         self.check_name(name)
-        return await self._create(org, name, user.pk, detail)
+        await self.sync.check()
+        bucket = await self._create(org, name, user.pk, detail)
+        await self.sync.confirm(org.pk, f"Bucket {name} was created")
+        return bucket
 
     async def _create(
         self, org: Org, name: str, user: int | None, detail: dict, managed: str | None = None
     ) -> Bucket:
-        upstream = self.require()
         self.check_name(name, reserved=True)
         upstream_name = self.upstream_name(org, name)
         lock = "hashtextextended('s3:' || $1::text, 0)"
@@ -416,7 +465,7 @@ class S3:
             await conn.execute(f"SELECT pg_advisory_lock({lock})", upstream_name)
             try:
                 return await self._create_locked(
-                    conn, upstream, org, name, upstream_name, user, detail, managed
+                    conn, org, name, upstream_name, user, detail, managed
                 )
             finally:
                 # A broken connection has lost the lock already, and the pool resets the rest.
@@ -426,7 +475,6 @@ class S3:
     async def _create_locked(
         self,
         conn: asyncpg.Connection,
-        upstream: Upstream,
         org: Org,
         name: str,
         upstream_name: str,
@@ -435,6 +483,7 @@ class S3:
         managed: str | None,
     ) -> Bucket:
         """``_create`` with the name's lock held: the bucket upstream first, then its row."""
+        upstream = self.upstream
         taken = await conn.fetchval(
             "SELECT deleted_at IS NOT NULL FROM s3_buckets "
             "WHERE upstream_name = $1 AND purged_at IS NULL",
@@ -491,7 +540,6 @@ class S3:
     async def delete_bucket(self, org: Org, name: str, user: User, detail: dict) -> None:
         """Delete ``name``: its name is free in the org at once, and the bucket is emptied and
         removed upstream in the background."""
-        self.require()
         async with self.store.db.pool.acquire() as conn, conn.transaction():
             pk, managed = await conn.fetchrow(
                 "SELECT pk, managed FROM s3_buckets "
@@ -517,13 +565,11 @@ class S3:
         )
         return Bucket(*record) if record is not None else None
 
-    async def ensure_managed(self, org: Org, kind: str = "datasets") -> Bucket | None:
+    async def ensure_managed(self, org: Org, kind: str = "datasets") -> Bucket:
         """The org's managed bucket of ``kind`` (``flock-datasets``, D85, or ``flock-models``,
         D97), created if it has none: by Flock, with no user, its event saying ``via: flock``. A
-        bucket of that name the org already has is marked managed instead. None when S3 is off.
-        Raises as ``create_bucket`` does."""
-        if self.upstream is None:
-            return None
+        bucket of that name the org already has is marked managed instead. The S3 service is
+        told, but not waited for if it's down. Raises as ``create_bucket`` does otherwise."""
         if (found := await self.managed_bucket(org, kind)) is not None:
             return found
         name = self.MANAGED[kind]
@@ -537,14 +583,17 @@ class S3:
             kind,
         )
         if adopted is not None:
+            await self.sync.prompt(org.pk)
             return Bucket(*adopted)
         try:
-            return await self._create(org, name, None, {"via": "flock"}, kind)
+            created = await self._create(org, name, None, {"via": "flock"}, kind)
         except Conflict:
             # Another replica (or the startup pass) made it meanwhile.
             if (found := await self.managed_bucket(org, kind)) is not None:
                 return found
             raise
+        await self.sync.prompt(org.pk)
+        return created
 
     async def ensure_every_managed(self, org: Org) -> None:
         """Both of the org's managed buckets (at its creation). A failure is logged and leaves
@@ -557,7 +606,7 @@ class S3:
 
     async def ensure_all_managed(self) -> None:
         """``ensure_managed`` for every org that lacks one of its buckets (at startup, in the
-        background: existing orgs, and S3 turned on later). Failures are logged and left for
+        background: orgs from before Flock made them). Failures are logged and left for
         the Datasets and Models tabs to retry."""
         for org in await self.store.orgs():
             await self.ensure_every_managed(org)
@@ -604,7 +653,7 @@ class S3:
         were; raises the first failure after trying them all. Each bucket is leased while it is
         purged (D296), so replicas purging at once take different ones, and a replica that
         dies mid-purge leaves the bucket to another once its lease runs out."""
-        upstream = self.require()
+        upstream = self.upstream
         failure: Exception | None = None
         purged = 0
         skipped: list[int] = []
@@ -759,7 +808,7 @@ class S3:
     ) -> dict[str, Any]:
         """One level of ``name`` under ``prefix``: its folders (common prefixes) and objects, and
         the cursor of the next page. A folder's own marker (``prefix`` itself) isn't listed."""
-        upstream = self.require()
+        upstream = self.upstream
         bucket = await self.bucket(org, name)
         listing = await self._call(
             upstream.list_objects(bucket.upstream_name, prefix, "/", cursor, limit)
@@ -782,7 +831,7 @@ class S3:
 
     async def head_object(self, org: Org, name: str, key: str) -> dict[str, Any]:
         """An object's details (D67), from a HEAD."""
-        upstream = self.require()
+        upstream = self.upstream
         self.check_key(key)
         bucket = await self.bucket(org, name)
         response = await self._call(upstream.head(bucket.upstream_name, key))
@@ -813,7 +862,7 @@ class S3:
 
     async def create_folder(self, org: Org, name: str, prefix: str) -> None:
         """The empty ``prefix`` object (ending in ``/``) that makes a folder show up."""
-        upstream = self.require()
+        upstream = self.upstream
         self.check_key(prefix, folder=True)
         bucket = await self.bucket(org, name)
         self._check_writable(bucket)
@@ -825,7 +874,7 @@ class S3:
         """Delete ``keys``, and every object under each of ``prefixes``; returns how many were
         asked to go. More than ``FOLDER_DELETE_LIMIT`` in all is refused before any is deleted,
         naming the CLI command that can do it."""
-        upstream = self.require()
+        upstream = self.upstream
         for key in keys:
             self.check_key(key)
         for prefix in prefixes:
@@ -861,57 +910,62 @@ class S3:
     # ------------------------------------------------------------------ presigned URLs (D69)
 
     async def browser_key(
-        self,
-        user: User,
-        org: Org,
-        lifetime: float,
-        session: int | None,
-        api_key: int | None,
-    ) -> tuple[Key, str, float | None]:
-        """The browser key of this session (or wandb key) and org: the newest one, if it has more
-        than ``BROWSER_KEY_MARGIN`` seconds (or ``lifetime``, if longer) still to live, else a new
-        one. Returns it, its secret and when the proxy stops taking it."""
-        now = time.time()
-        record = await self.store.db.fetchrow(
-            "SELECT pk, access_key_id, user_pk, org_pk, name, read_only, "
-            "extract(epoch FROM created_at)::float8, extract(epoch FROM expires_at)::float8, "
-            "session_pk, api_key_pk, extract(epoch FROM last_used_at)::float8 FROM s3_keys "
-            "WHERE user_pk = $1 AND org_pk = $2 AND session_pk IS NOT DISTINCT FROM $3 "
-            "AND api_key_pk IS NOT DISTINCT FROM $4 AND name = $5 AND NOT read_only "
-            "ORDER BY expires_at DESC NULLS FIRST LIMIT 1",
-            user.pk,
-            org.pk,
-            session,
-            api_key,
-            f"{self.BROWSER_KEY} (ephemeral)",
+        self, user: User, org: Org, lifetime: float, session: int
+    ) -> tuple[Credential, float | None]:
+        """The browser key of this session and org: the one it has, if it still works for more
+        than ``BROWSER_KEY_MARGIN`` seconds (or ``lifetime``, if longer), else a new one. Returns
+        it and when it stops working."""
+        name = (session, org.pk)
+        lock = self._browser_locks.setdefault(name, asyncio.Lock())
+        async with lock:  # a page asks for several URLs at once: one key for them all
+            if (held := self._browser_keys.get(name)) is not None:
+                record = await self.store.db.fetchrow(
+                    "SELECT k.pk, k.access_key_id, k.user_pk, k.org_pk, k.name, k.read_only, "
+                    "extract(epoch FROM k.created_at)::float8, "
+                    "extract(epoch FROM k.expires_at)::float8, k.session_pk, k.api_key_pk, NULL "
+                    "FROM s3_keys k WHERE k.access_key_id = $1",
+                    held.access_key_id,
+                )
+                if record is not None:
+                    ends = await self.expires_at(Key(*record))
+                    if ends is None or ends - time.time() > max(self.BROWSER_KEY_MARGIN, lifetime):
+                        self._browser_keys.move_to_end(name)
+                        return held, ends
+                del self._browser_keys[name]  # revoked, or about to end
+            key, made = await self.issue_ephemeral(user, org, self.BROWSER_KEY, session=session)
+            self._browser_keys[name] = made
+            while len(self._browser_keys) > self.BROWSER_KEYS:
+                self._browser_keys.popitem(last=False)
+            return made, await self.expires_at(key)
+
+    async def _forget_browser_keys(self) -> None:
+        """Drop the browser keys whose session has ended, or that expired: their rows are
+        gone."""
+        held = {made.access_key_id: name for name, made in self._browser_keys.items()}
+        rows = await self.store.db.fetch(
+            "SELECT access_key_id FROM s3_keys WHERE access_key_id = ANY($1)", list(held)
         )
-        if record is not None:
-            key = Key(*record)
-            ends = await self.expires_at(key)
-            if ends is None or ends - now > max(self.BROWSER_KEY_MARGIN, lifetime):
-                return key, s3_credentials.secret_for(self.secret, key.access_key_id), ends
-        key, secret = await self.issue_ephemeral(
-            user, org, self.BROWSER_KEY, session=session, api_key=api_key
-        )
-        return key, secret, await self.expires_at(key)
+        for akid in held.keys() - {akid for (akid,) in rows}:
+            made = self._browser_keys.get(held[akid])
+            if made is not None and made.access_key_id == akid:
+                del self._browser_keys[held[akid]]
 
     def _presigned(
         self,
-        key: Key,
-        secret: str,
+        key: Credential,
         method: str,
         bucket: str,
         object_key: str,
         params: list[tuple[str, str]],
         expires: int,
     ) -> str:
-        """A URL to the proxy (``FLOCK_S3_PUBLIC_URL``) for one request on an object."""
-        public = urlsplit(self.settings.s3_public_url or "")
+        """A URL to the S3 service for one request on an object."""
+        public = urlsplit(key.endpoint)
         path = f"{public.path.rstrip('/')}/{sigv4.uri_encode(bucket, slash=False)}/"
         path += sigv4.uri_encode(object_key)
         query = sigv4.presign(
-            method, public.netloc, path, params, key.access_key_id, secret, self.region,
-            time.time(), expires,
+            method, public.netloc, path, params, key.access_key_id,
+            key.secret_access_key, key.region, time.time(), expires,
         )  # fmt: skip
         return f"{public.scheme}://{public.netloc}{path}?{query}"
 
@@ -921,8 +975,7 @@ class S3:
         org: Org,
         name: str,
         body: dict[str, Any],
-        session: int | None,
-        api_key: int | None,
+        session: int,
     ) -> dict[str, Any]:
         """Presigned URLs to the proxy for the browser (D69), signed with the browser key.
 
@@ -930,7 +983,7 @@ class S3:
         ``put`` (``size``), ``multipart`` (creates an upload of ``size`` bytes), ``parts``
         (``upload_id`` and the ``parts`` to sign), ``complete`` or ``abort`` (``upload_id``).
         """
-        upstream = self.require()
+        upstream = self.upstream
         method, object_key = body["method"], body["key"]
         self.check_key(object_key)
         bucket = await self.bucket(org, name)
@@ -960,7 +1013,7 @@ class S3:
             raise Invalid(f"files over {self.SINGLE_PUT_LIMIT // MIB} MiB are uploaded in parts")
 
         wanted = self.LINK_TTL if method == "get" and body.get("link") else self.URL_TTL
-        key, secret, ends = await self.browser_key(user, org, wanted, session, api_key)
+        key, ends = await self.browser_key(user, org, wanted, session)
         now = time.time()
         # A URL can't outlive its key: with an ephemeral lifetime this short, it lives less.
         expires = int(min(wanted, ends - now)) if ends is not None else wanted
@@ -968,7 +1021,7 @@ class S3:
             raise Invalid("the browser's S3 key has too little time left: try again")
 
         def url(http: str, params: list[tuple[str, str]]) -> str:
-            return self._presigned(key, secret, http, name, object_key, params, expires)
+            return self._presigned(key, http, name, object_key, params, expires)
 
         out: dict[str, Any] = {"expires_at": now + expires}
         if method == "get":

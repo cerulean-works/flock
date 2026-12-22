@@ -12,11 +12,9 @@ from typing import Any
 import asyncpg
 import pytest
 
-from app.api.src.core.store import Store
 from app.api.src.db.migrate import Migrations, SchemaError
-from app.api.src.settings import Settings
 from tests.app import curves_037
-from tests.app.conftest import Flocks, FlockServer
+from tests.app.conftest import Flocks, FlockServer, make_store
 
 CONTRACTS = ["0036_detach_timescale_curves.contract", "0037_drop_timescale_curves.contract"]
 MIGRATIONS = Path(__file__).parents[2] / "app/api/src/db/migrations"
@@ -190,7 +188,7 @@ def test_active_storage_refuses_this_release_and_the_contract(
     start, and the contract won't run, until the switch ended it."""
     old, _ = from_037(make_flock, "active")
     url = old.database_url
-    store = Store(Settings(database_url=url, files_dir=tmp_path / "files"))
+    store = make_store(url, tmp_path / "files")
     with pytest.raises(SchemaError, match="curve storage is still active"):
         asyncio.run(store.open())
     with pytest.raises(asyncpg.RaiseError, match="curve storage is still active"):

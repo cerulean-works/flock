@@ -190,8 +190,10 @@ def test_managed_bucket_is_created_adopted_and_kept(
     # Every member reads it, through the proxy too.
     assert "flock-models" in [b["Name"] for b in proxy_s3(flock).list_buckets()["Buckets"]]
 
-    # A server where an org already had a bucket called flock-models adopts it at startup.
+    # An org that had a bucket called flock-models from before they were managed: adopted at
+    # startup.
     plain = make_flock()
+    sql(plain, "DELETE FROM s3_buckets")
     prefix = s3_server.bucket_prefix()
     pk = plain.call(plain.store.org("flock")).pk
     old = f"{prefix}{pk:05d}-flock-models"

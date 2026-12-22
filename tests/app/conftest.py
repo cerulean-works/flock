@@ -38,7 +38,8 @@ from app.api.src.core.store import Store
 from app.api.src.db.migrate import Migrations
 from app.api.src.s3_proxy.app import create_app as create_proxy_app
 from app.api.src.settings import Settings
-from tests.conftest import S3Server
+from tests.app.fake_s3_admin import TOKEN, URL, FakeS3Admin
+from tests.conftest import S3Server, shared_s3_server
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -485,8 +486,43 @@ class Postgres:
         self._admin(*(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)" for name in self.created))
 
 
+def s3_settings(s3: S3Server, bucket_prefix: str) -> dict[str, Any]:
+    """The settings every flock needs (047, D311), with its buckets on ``s3``."""
+    return {
+        "s3_upstream_endpoint": s3.endpoint,
+        "s3_upstream_region": s3.region,
+        "s3_upstream_access_key_id": s3.access_key_id,
+        "s3_upstream_secret_access_key": s3.secret_access_key,
+        "s3_bucket_prefix": bucket_prefix,
+        "s3_public_url": "http://flock-s3.test",
+        "s3_admin_url": URL,
+        "s3_admin_token": TOKEN,
+    }
+
+
+def make_store(
+    database_url: str,
+    files_dir: Path,
+    migrations: Migrations | None = None,
+    s3_admin: FakeS3Admin | None = None,
+    **settings: Any,
+) -> Store:
+    """A store with S3 set up, for tests that open one themselves."""
+    s3 = shared_s3_server()
+    found = Settings(
+        database_url=database_url,
+        files_dir=files_dir,
+        **{**s3_settings(s3, s3.bucket_prefix()), **settings},
+    )
+    return Store(found, migrations, (s3_admin or FakeS3Admin()).provider(found))
+
+
 class FlockServer:
-    """A flock served by uvicorn on an ephemeral port in a background thread."""
+    """A flock served by uvicorn on an ephemeral port in a background thread.
+
+    Its buckets are on ``s3`` (the test S3 server), named with a prefix of their own (see
+    ``S3Server.bucket_prefix``). ``s3_admin`` issues its keys, in place of the S3 proxy's admin
+    API, unless ``s3_admin_url`` is given: then that's a real one."""
 
     # The account a fresh database is bootstrapped with (see ``bootstrap``).
     ADMIN_EMAIL = "admin@flock.test"
@@ -498,15 +534,29 @@ class FlockServer:
         api_key: str | None = None,
         token: str | None = None,
         bootstrap: bool = True,
+        s3: S3Server | None = None,
+        bucket_prefix: str | None = None,
+        s3_admin: FakeS3Admin | None = None,
         **settings: Any,
     ) -> None:
+        self.s3 = s3 or shared_s3_server()
+        self.bucket_prefix = bucket_prefix if bucket_prefix is not None else self.s3.bucket_prefix()
+        self.s3_admin = s3_admin or FakeS3Admin()
         self.database_url = database_url
         self.files_dir = files_dir
         self.api_key = api_key  # the super admin's wandb key, for the wandb SDK
         self.token = token  # and CLI token, for the REST API
         settings.setdefault("gravatar", False)  # tests needing it use a fake Gravatar
         settings.setdefault("group_suggestions", True)  # off in production for now
-        self.store = Store(Settings(database_url=database_url, files_dir=files_dir, **settings))
+        real_admin = "s3_admin_url" in settings
+        configured = Settings(
+            database_url=database_url,
+            files_dir=files_dir,
+            **{**s3_settings(self.s3, self.bucket_prefix), **settings},
+        )
+        self.store = Store(
+            configured, key_provider=None if real_admin else self.s3_admin.provider(configured)
+        )
         sock = socket.socket()
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", 0))
@@ -805,8 +855,7 @@ class RustProxyServer:
 
 
 class S3Flock(FlockServer):
-    """A flock with S3 on: the proxy in front of ``s3`` (the test S3 server), on the flock's
-    database, its buckets named with a prefix of their own (see ``S3Server.bucket_prefix``)."""
+    """A flock with the S3 proxy in front of ``s3``, on the flock's database."""
 
     def __init__(
         self,
@@ -816,19 +865,9 @@ class S3Flock(FlockServer):
         bucket_prefix: str | None = None,
         **settings: Any,
     ) -> None:
-        self.s3 = s3
         sock = _listen()
-        proxy_url = f"http://127.0.0.1:{sock.getsockname()[1]}"
-        self.bucket_prefix = bucket_prefix if bucket_prefix is not None else s3.bucket_prefix()
-        configured: dict[str, Any] = {
-            "s3_upstream_endpoint": s3.endpoint,
-            "s3_upstream_region": s3.region,
-            "s3_upstream_access_key_id": s3.access_key_id,
-            "s3_upstream_secret_access_key": s3.secret_access_key,
-            "s3_bucket_prefix": self.bucket_prefix,
-            "s3_public_url": proxy_url,
-        }
-        super().__init__(database_url, files_dir, **{**configured, **settings})
+        settings.setdefault("s3_public_url", f"http://127.0.0.1:{sock.getsockname()[1]}")
+        super().__init__(database_url, files_dir, s3=s3, bucket_prefix=bucket_prefix, **settings)
         # The flock has applied the migrations the proxy reads.
         proxy_settings = dataclasses.replace(self.store.settings, s3_pool_size=8)
         rust = os.environ.get("FLOCK_TEST_S3_PROXY")
@@ -880,6 +919,8 @@ class Flocks:
         if reuse is not None:
             settings.setdefault("api_key", reuse.api_key)
             settings.setdefault("token", reuse.token)
+            settings.setdefault("bucket_prefix", reuse.bucket_prefix)
+            settings.setdefault("s3_admin", reuse.s3_admin)
             server = FlockServer(reuse.database_url, reuse.files_dir, **settings)
         else:
             files_dir = self.base / f"flock-files-{len(self.servers)}"
@@ -898,6 +939,8 @@ class Flocks:
         for i in range(1, count):
             settings.setdefault("api_key", first.api_key)
             settings.setdefault("token", first.token)
+            settings.setdefault("bucket_prefix", first.bucket_prefix)
+            settings.setdefault("s3_admin", first.s3_admin)
             name = f"{url}?application_name=flock-replica-{i}"
             replica = FlockServer(name, files_dir, **settings)
             self.servers.append(replica)
@@ -911,12 +954,13 @@ class Flocks:
         database_url: str | None = None,
         **settings: Any,
     ) -> S3Flock:
-        """A flock with S3 on over ``s3`` (see ``S3Flock``), fresh (on a fresh database, or
+        """A flock with the S3 proxy over ``s3`` (see ``S3Flock``), fresh (on a fresh database, or
         ``database_url``) or restarted like ``reuse`` (with its bucket prefix)."""
         if reuse is not None:
             settings.setdefault("api_key", reuse.api_key)
             settings.setdefault("token", reuse.token)
             settings.setdefault("bucket_prefix", reuse.bucket_prefix)
+            settings.setdefault("s3_admin", reuse.s3_admin)
             server = S3Flock(reuse.database_url, reuse.files_dir, s3, **settings)
         else:
             files_dir = self.base / f"flock-files-{len(self.servers)}"

@@ -7,7 +7,7 @@ The app documentation is part of the [unified Flock docs](../../docs/source/inde
 - [Run locally](../../docs/source/app/run-locally.md)
 - [Deploy with Compose](../../docs/source/app/deploy.md#deploy-with-compose)
 - [Log your first run](../../docs/source/app/log-runs.md#log-a-run)
-- [Enable organization S3 storage](../../docs/source/app/deploy.md#enable-s3)
+- [Configure organization S3 storage](../../docs/source/app/deploy.md#enable-s3)
 - [HTTP API reference](../../docs/source/app/api/index.md)
 - [Configuration](../../docs/source/app/configuration.md)
 - [Populate a demo installation](../../docs/source/app/run-locally.md#populate-a-demo-installation)
