@@ -1,5 +1,13 @@
 <script lang="ts">
-	import { DataTable, EmptyState, Icon, hint, type DataTableColumn } from '@cerulean-works/ui';
+	import {
+		DataTable,
+		EmptyState,
+		Icon,
+		hint,
+		listKeys,
+		type DataTableColumn
+	} from '@cerulean-works/ui';
+	import { pageKeymap } from '#lib/palette/context.svelte.ts';
 	import { onMount } from 'svelte';
 	import type { ResolvedPathname } from '$app/types';
 	import type { RunFile } from '#lib/types.ts';
@@ -42,6 +50,8 @@
 			from: 'sm'
 		}
 	];
+	// J, K, Enter, X and / on the table's rows; the ? sheet lists them while it shows.
+	const keymap = pageKeymap();
 </script>
 
 {#snippet name(f: RunFile)}
@@ -69,6 +79,7 @@
 		<EmptyState title="No files uploaded" />
 	{:else}
 		<DataTable
+			{@attach listKeys({ keymap })}
 			{columns}
 			rows={files}
 			key={(f) => f.name}

@@ -5,8 +5,10 @@
 		EmptyState,
 		StateMark,
 		hint,
+		listKeys,
 		type DataTableColumn
 	} from '@cerulean-works/ui';
+	import { pageKeymap } from '#lib/palette/context.svelte.ts';
 	import InlinePager from '#lib/components/InlinePager.svelte';
 	import { FEED_SIZES, FeedPages } from '#lib/data/feed-pages.svelte.ts';
 	import { FeedPager } from '#lib/data/feed.svelte.ts';
@@ -25,11 +27,13 @@
 		empty: string;
 		/** Only the viewer's runs: the phone's avatar would repeat their face. */
 		mine?: boolean;
+		/** Filters are in force: an empty list offers to clear them. */
+		onclear?: () => void;
 		/** A header cell's content (the Owner, Project and State filters). */
 		head?: Snippet<[DataTableColumn<FeedItem>]>;
 	}
 
-	let { first, query, now, empty: emptyText, mine = false, head }: Props = $props();
+	let { first, query, now, empty: emptyText, mine = false, onclear, head }: Props = $props();
 
 	// svelte-ignore state_referenced_locally
 	const pager = new FeedPager(first, query);
@@ -71,6 +75,8 @@
 			)
 		)
 	);
+	// J, K, Enter, X and / on the table's rows; the ? sheet lists them while it shows.
+	const keymap = pageKeymap();
 </script>
 
 {#snippet owner(item: FeedItem)}
@@ -146,13 +152,15 @@
 {/snippet}
 
 <DataTable
-	class="@container"
+	{@attach listKeys({ keymap })}
+	class="@container min-h-0 flex-1"
 	{columns}
 	rows={pages.shown}
 	key={(item) => item.id}
 	href={(item) => runHref(item.org, item.project, item.run!.id)}
 	rowLabel={(item) => item.run?.display_name ?? item.run?.id ?? item.id}
 	label="Latest runs"
+	{onclear}
 	{head}
 >
 	{#snippet empty()}<EmptyState compact title={emptyText} />{/snippet}

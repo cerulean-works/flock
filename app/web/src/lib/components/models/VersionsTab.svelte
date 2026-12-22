@@ -5,8 +5,10 @@
 		DataTable,
 		DropdownMenu,
 		hint,
+		listKeys,
 		type DataTableColumn
 	} from '@cerulean-works/ui';
+	import { pageKeymap } from '#lib/palette/context.svelte.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import FootprintsIcon from '@lucide/svelte/icons/footprints';
 	import type { ResolvedPathname } from '$app/types';
@@ -35,19 +37,35 @@
 
 	let { scope, info, shown, versionHref, onchange, now }: Props = $props();
 
+	// Paged by cursor: a header click would sort only the rows read so far.
 	const columns: DataTableColumn<ModelVersion>[] = [
-		{ id: 'version', label: 'Version', value: (v) => v.number, cell: number, hideable: false },
-		{ id: 'tags', label: 'Tags', cell: tags },
-		{ id: 'run', label: 'Run', value: (v) => v.run, cell: run, from: 'md' },
+		{
+			id: 'version',
+			label: 'Version',
+			sortable: false,
+			value: (v) => v.number,
+			cell: number,
+			hideable: false
+		},
+		{ id: 'tags', label: 'Tags', sortable: false, cell: tags },
+		{ id: 'run', label: 'Run', sortable: false, value: (v) => v.run, cell: run, from: 'md' },
 		{
 			id: 'size',
 			label: 'Size',
+			sortable: false,
 			value: (v) => v.total_bytes,
 			format: (v) => bytes(v.total_bytes),
 			align: 'end',
 			from: 'sm'
 		},
-		{ id: 'pushed', label: 'Updated', value: (v) => v.created_at, cell: pushed, align: 'end' }
+		{
+			id: 'pushed',
+			label: 'Updated',
+			sortable: false,
+			value: (v) => v.created_at,
+			cell: pushed,
+			align: 'end'
+		}
 	];
 	const name = $derived(info.name);
 
@@ -91,6 +109,8 @@
 	// The primary is kept from when the dialog opened: the page reads it again after the change.
 	const promoting = new DialogSubject<{ number: number; current: number | null }>();
 	const deleting = new DialogSubject<ModelVersion>();
+	// J, K, Enter, X and / on the table's rows; the ? sheet lists them while it shows.
+	const keymap = pageKeymap();
 </script>
 
 <!-- The version the page shows is marked current, for screen readers, on its number. -->
@@ -194,6 +214,7 @@
 {:else}
 	<!-- Each row opens its version. -->
 	<DataTable
+		{@attach listKeys({ keymap })}
 		{columns}
 		rows={versions}
 		key={(v) => String(v.number)}

@@ -109,6 +109,12 @@
 			})
 	);
 
+	const clearFilters = () =>
+		setParams({
+			...Object.fromEntries(Object.values(FILTERED).map((f) => [f.key, null])),
+			runs: null
+		});
+
 	let creating = $state(false);
 </script>
 
@@ -160,14 +166,7 @@
 {/snippet}
 
 {#snippet toolbar()}
-	<ViewBar
-		filters={chips}
-		onclear={() =>
-			setParams({
-				...Object.fromEntries(Object.values(FILTERED).map((f) => [f.key, null])),
-				runs: null
-			})}
-	/>
+	<ViewBar filters={chips} onclear={clearFilters} />
 {/snippet}
 
 <ListPage
@@ -240,6 +239,7 @@
 				mine={data.mine}
 				{head}
 				empty={filtering ? 'No runs match these filters.' : 'No runs yet.'}
+				onclear={filtering ? clearFilters : undefined}
 			/>
 		{/key}
 	{/if}

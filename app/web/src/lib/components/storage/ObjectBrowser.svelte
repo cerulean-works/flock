@@ -6,9 +6,11 @@
 		EmptyState,
 		Icon,
 		hint,
+		listKeys,
 		toast,
 		type DataTableColumn
 	} from '@cerulean-works/ui';
+	import { pageKeymap } from '#lib/palette/context.svelte.ts';
 	import { untrack } from 'svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
 	import ListPage from '#lib/components/ListPage.svelte';
@@ -160,12 +162,21 @@
 	}
 
 	// Set widths on the right, so going down the tree the size and date stay where they were.
+	// Paged by cursor: a header click would sort only the rows read so far.
 	const columns: DataTableColumn<Entry>[] = [
-		{ id: 'name', label: 'Name', value: (row) => shownName(row.key), cell: name, hideable: false },
-		{ id: 'type', label: 'Type', value: (row) => typeLabel(row.key), from: 'md' },
+		{
+			id: 'name',
+			label: 'Name',
+			sortable: false,
+			value: (row) => shownName(row.key),
+			cell: name,
+			hideable: false
+		},
+		{ id: 'type', label: 'Type', sortable: false, value: (row) => typeLabel(row.key), from: 'md' },
 		{
 			id: 'size',
 			label: 'Size',
+			sortable: false,
 			value: (row) => (row.kind === 'folder' ? undefined : row.size),
 			format: (row) => (row.kind === 'folder' ? '' : bytes(row.size)),
 			align: 'end',
@@ -175,6 +186,7 @@
 		{
 			id: 'modified',
 			label: 'Updated',
+			sortable: false,
 			value: (row) => (row.kind === 'folder' ? undefined : row.last_modified),
 			cell: modified,
 			align: 'end',
@@ -205,6 +217,8 @@
 	// The header leads with the org: Storage › bucket › folders, the last the title.
 	const header = $derived(headerTrail(crumbs, title));
 	let deleting = $state(false);
+	// J, K, Enter, X and / on the table's rows; the ? sheet lists them while it shows.
+	const keymap = pageKeymap();
 </script>
 
 {#snippet actions()}
@@ -284,6 +298,8 @@
 	{/if}
 
 	<DataTable
+		{@attach listKeys({ keymap })}
+		class="min-h-0 flex-1"
 		{columns}
 		{rows}
 		key={(row) => row.key}

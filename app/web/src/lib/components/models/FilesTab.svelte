@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { DataTable, Icon, hint, type DataTableColumn } from '@cerulean-works/ui';
+	import { DataTable, Icon, hint, listKeys, type DataTableColumn } from '@cerulean-works/ui';
+	import { pageKeymap } from '#lib/palette/context.svelte.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { folderHref } from '#lib/models.ts';
 	import type { ModelVersionDetail } from '#lib/types.ts';
@@ -13,6 +14,8 @@
 		{ id: 'sha256', label: 'sha256', value: (f) => f.sha256, cell: sha, from: 'lg' },
 		{ id: 'size', label: 'Size', value: (f) => f.size, format: (f) => bytes(f.size), align: 'end' }
 	];
+	// J, K, Enter, X and / on the table's rows; the ? sheet lists them while it shows.
+	const keymap = pageKeymap();
 </script>
 
 {#snippet sha(file: File)}
@@ -25,6 +28,7 @@
 
 <!-- Each row opens the file in Storage. -->
 <DataTable
+	{@attach listKeys({ keymap })}
 	{columns}
 	rows={version.files}
 	key={(f) => f.path}

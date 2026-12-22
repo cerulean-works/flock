@@ -5,8 +5,10 @@
 		EmptyState,
 		Icon,
 		hint,
+		listKeys,
 		type DataTableColumn
 	} from '@cerulean-works/ui';
+	import { pageKeymap } from '#lib/palette/context.svelte.ts';
 	import BucketHistory from '#lib/components/storage/BucketHistory.svelte';
 	import ConnectDialog from '#lib/components/storage/ConnectDialog.svelte';
 	import CreateBucket from '#lib/components/storage/CreateBucket.svelte';
@@ -46,6 +48,8 @@
 
 	let history = $state<string | null>(null);
 	let deleting = $state<string | null>(null);
+	// J, K, Enter, X and / on the table's rows; the ? sheet lists them while it shows.
+	const keymap = pageKeymap();
 </script>
 
 <svelte:head>
@@ -65,6 +69,8 @@
 <ListPage title="Storage" org={false} {actions}>
 	<!-- Each live bucket's row opens it; one being deleted has nothing to open. -->
 	<DataTable
+		{@attach listKeys({ keymap })}
+		class="min-h-0 flex-1"
 		{columns}
 		rows={data.buckets}
 		key={(b) => `${b.name}:${b.deleted_at ?? ''}`}
