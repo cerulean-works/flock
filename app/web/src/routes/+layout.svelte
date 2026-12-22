@@ -1,11 +1,11 @@
 <script lang="ts">
 	import './layout.css';
-	import { HintLayer, Toaster } from '@cerulean-works/ui';
+	import { HintLayer, NavigationProgress, Toaster } from '@cerulean-works/ui';
 	import { onMount } from 'svelte';
 	import { refreshAll } from '$app/navigation';
+	import { navigating } from '$app/state';
 	import touchIcon from '#lib/assets/apple-touch-icon.png';
 	import favicon from '#lib/assets/favicon.png';
-	import NavigationProgress from '#lib/components/NavigationProgress.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
@@ -49,7 +49,7 @@
 	<link rel="apple-touch-icon" href={touchIcon} />
 </svelte:head>
 
-<NavigationProgress />
+<NavigationProgress loading={navigating.to !== null} />
 
 {@render children()}
 
