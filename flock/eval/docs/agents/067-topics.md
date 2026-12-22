@@ -32,7 +32,7 @@ Every topic holds about the same bytes, so topics weigh alike in the mean and th
 
 ### 067.D4. Private and staged
 
-Both datasets are crawled web text and are marked `private` (outside the task hash). The `dry-2026-12` revision is a staged copy under `$FLOCK_EVAL_HUB` only, at the SHA-1 of its rows; it exists to measure signal before a frozen month is written to the hub. Without a staged copy its tasks cannot load, and `hub_mirror.py` and `flock eval hub pull` cannot read either pin, since neither revision is a commit on the Hugging Face Hub. These tasks therefore merge only once both sets are written privately to a hub and pinned at that commit.
+Both datasets are crawled web text and are marked `private` (outside the task hash). The `dry-2026-12` revision is a staged copy under `$FLOCK_EVAL_HUB` only, at the SHA-1 of its rows; it exists to measure signal before a frozen month is written to the hub. Without a staged copy its tasks cannot load, and `hub_mirror.py` and `flock eval hub pull` cannot read either pin, since neither revision is a commit on the Hugging Face Hub. These tasks therefore merge only once both sets are written privately to a hub. That copy takes a configuration of its own, and so a suite name of its own, so a pin never moves and numbers scored on the staged copy keep their meaning.
 
 ---
 
