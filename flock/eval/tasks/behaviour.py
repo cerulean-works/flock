@@ -38,7 +38,7 @@ class Grid:
 
     @property
     def shares(self) -> torch.Tensor:
-        """Each candidate's share of its row, its probability renormalized over the row's candidates (D148 calls such a value a share): `[docs, contexts, widest]`, 0 in padded cells."""
+        """Each candidate's share of its row, its probability renormalized over the row's candidates: `[docs, contexts, widest]`, 0 in padded cells."""
         return self.logprob.masked_fill(~self.valid, -math.inf).softmax(dim=-1)
 
 
@@ -103,24 +103,18 @@ class BehaviourTask(MultipleChoiceTask):
         """Each doc's `margin` and `pass_rate`, float32 `[docs]` each, read by `measure` from the docs' choice scores laid out as a [`Grid`]."""
         # A doc's choices are its rows in turn, so candidate j of row r is choice r * width + j.
         # Cells past a narrower doc's width read choice 0 and are masked out by `valid`.
-        widths = [len(doc.choices) // self.contexts for doc in docs]
-        widest = max(widths)
-        index, valid = [], []
-        for width in widths:
-            index.append(
-                [
-                    r * width + j if j < width else 0
-                    for r in range(self.contexts)
-                    for j in range(widest)
-                ]
-            )
-            valid.append([j < width for _ in range(self.contexts) for j in range(widest)])
         device = scores.logprob.device
-        shape = (len(docs), self.contexts, widest)
-        index = torch.tensor(index, dtype=torch.int64, device=device)
+        widest = max(len(doc.choices) // self.contexts for doc in docs)
+        widths = torch.tensor([len(doc.choices) // self.contexts for doc in docs], device=device)[
+            :, None, None
+        ]
+        rows = torch.arange(self.contexts, device=device)[None, :, None]
+        columns = torch.arange(widest, device=device)
+        valid = (columns < widths).expand(-1, self.contexts, -1)
+        index = (rows * widths + columns).masked_fill(~valid, 0)
         grid = Grid(
-            logprob=scores.logprob.gather(1, index).view(shape),
-            valid=torch.tensor(valid, dtype=torch.bool, device=device).view(shape),
+            logprob=scores.logprob.gather(1, index.flatten(1)).view(index.shape),
+            valid=valid,
             gold=scores.gold,
         )
 
@@ -170,31 +164,34 @@ def context_shift(grid: Grid) -> tuple[torch.Tensor, torch.Tensor]:
 
 def facts(row: dict[str, Any], *, table: Dataset, separator: str) -> list[dict[str, Any]]:
     """
-    A country's row of a facts table as one row a fact, for each relation it has one answer to (a column holding an empty string has none). Each gets the `relation`, its `candidates`, every answer the table holds for the relation, sorted, each after `separator`, and its `gold` among them; with the table's `<relation>_simplified` column, also `simplified`, the candidates in Simplified script.
+    A country's row of a facts table as one row a fact, for each relation (a column other than `country` and the `_simplified` ones) it has one answer to, which a column holding an empty string has not. Each gets the `relation`, its `candidates`, every answer the table holds for the relation, sorted, each after `separator`, and its `gold` among them; with the table's `<relation>_simplified` column, also `simplified`, the candidates in Simplified script.
     """
     rows = table.load()
     out = []
-    for relation in ("capital", "language", "continent"):
-        if not row[relation]:
+    # Every column but the country and the Simplified spellings is a relation.
+    for relation, answer in row.items():
+        if relation == "country" or relation.endswith("_simplified") or not answer:
             continue
-        objects = sorted({fact[relation] for fact in rows if fact[relation]})
+        objects = sorted({other[relation] for other in rows if other[relation]})
         fact = {
             **row,
             "relation": relation,
-            "candidates": [separator + answer for answer in objects],
-            "gold": objects.index(row[relation]),
+            "candidates": [separator + other for other in objects],
+            "gold": objects.index(answer),
         }
         if f"{relation}_simplified" in row:
-            spelled = {fact[relation]: fact[f"{relation}_simplified"] for fact in rows}
-            fact["simplified"] = [separator + spelled[answer] for answer in objects]
+            spelled = {other[relation]: other[f"{relation}_simplified"] for other in rows}
+            fact["simplified"] = [separator + spelled[other] for other in objects]
         out.append(fact)
     return out
 
 
 def grid_doc(id: str, rows: Sequence[tuple[str, Sequence[str]]], gold: int) -> MCDoc:
     """A doc whose choices are `rows` in turn, each a context and its candidates."""
-    choices = tuple(Choice(context, candidate) for context, row in rows for candidate in row)
-    return MCDoc(id=id, choices=choices, gold=gold)
+    choices = []
+    for context, candidates in rows:
+        choices.extend(Choice(context, candidate) for candidate in candidates)
+    return MCDoc(id=id, choices=tuple(choices), gold=gold)
 
 
 def paraphrase_doc(row: dict[str, Any], *, paraphrases: dict[str, list[str]]) -> MCDoc:
