@@ -76,19 +76,26 @@
 	padding-right: 1rem;
 }
 /* With a ⋯ column, a right-aligned time or number before it runs on under the ⋯ to the edge, and
-   gives way to the ⋯ while its row is hovered or focused, as Linear's row ends do. */
-[data-slot='data-table']
-	[role='row']
-	> .justify-end:nth-last-child(2):has(
-		+ :is(.justify-center, [role='columnheader']:not([data-column])):last-child
-	) {
-	margin-right: -2.25rem;
-	padding-right: 1.25rem;
-}
-[data-slot='data-table']
-	[role='row']:is(:hover, :focus-within):has(> :last-child [aria-label^='Actions for'])
-	> :nth-last-child(2).justify-end {
-	visibility: hidden;
+   gives way while ui shows the ⋯ (row hovered, the ⋯ focused by key or its menu open), as Linear's
+   row ends do. Faded, not hidden, so a screen reader still reads it. On touch the ⋯ always
+   shows, so the value keeps its own cell. */
+@media (pointer: fine) {
+	[data-slot='data-table']
+		[role='row']
+		> .justify-end:nth-last-child(2):has(
+			+ :is(.justify-center, [role='columnheader']:not([data-column])):last-child
+		) {
+		margin-right: -2.25rem;
+		padding-right: 1.25rem;
+	}
+	[data-slot='data-table']
+		[role='row']:is(
+			:hover:has(> :last-child [aria-label^='Actions for']),
+			:has(> :last-child [aria-label^='Actions for']:is(:focus-visible, [aria-expanded='true']))
+		)
+		> :nth-last-child(2).justify-end {
+		opacity: 0;
+	}
 }
 [data-slot='page-header']
 	> div:first-child
