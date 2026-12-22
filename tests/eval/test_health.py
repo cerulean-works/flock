@@ -163,3 +163,21 @@ def test_update_ratio_and_probe_loss_by_hand() -> None:
     assert torch.allclose(readings["probe_loss", "model"], loss[None], rtol=1e-3)
     log_z = logits.logsumexp(-1).mean()
     assert torch.allclose(readings["log_z", "model"], log_z[None], rtol=1e-3)
+
+
+def test_a_probe_inside_a_training_steps_autocast_leaves_every_gradient() -> None:
+    model = tiny_model()
+    ids = torch.randint(0, 97, (2, 16), generator=torch.Generator().manual_seed(4))
+    batch = {
+        "input_ids": ids,
+        "attention_mask": torch.ones_like(ids, dtype=torch.bool),
+        "position_ids": torch.arange(16).expand(2, -1),
+    }
+    probe = Probe(ids)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        probe.measure(model)
+        logits = model(batch)
+    loss = F.cross_entropy(logits[:, :-1].flatten(0, 1).float(), ids[:, 1:].flatten())
+    loss.backward()
+    # A cast the probe made without gradients must not stand in for a weight in the step.
+    assert all(p.grad is not None for p in model.parameters())

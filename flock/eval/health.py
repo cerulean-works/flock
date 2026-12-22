@@ -21,6 +21,8 @@ def attention_monitors(
 ) -> dict[str, Tensor]:
     """One layer's attention monitors on the probe, from its post-RoPE `[batch, heads, length, head_dim]` inputs, on their device.
 
+    The inputs are one unpadded, unpacked causal batch, as the probe's are: the FP32 reference is plain causal attention, so a padding or document mask in `metadata` would read as a backward error.
+
     The monitors are the logit scale (2609.34272, sec. 3.1), each query head's largest attention logit (Wortsman et al., 2309.14322) from FP32 attention, and the relative L2 error of `kernel`'s query and key gradients against FP32 attention's at the same inputs for a fixed output gradient (2609.34272's diagnosis). In a pilot of 138 small runs these warned of a failing run earlier than the other readings.
 
     Args:
@@ -62,7 +64,7 @@ def attention_monitors(
 class Probe:
     """Instability monitors of a training run's model, read on a fixed probe batch.
 
-    Each call reads every parameter's RMS and its update-to-weight ratio since the last call (with the whole model's), the attention monitors of every layer, and the probe's loss and mean log Z. It only reads: the model's weights, gradients and attention functions are as they were after the call. Every value stays on the device, so a caller makes one copy to the host per call.
+    Each call reads every parameter's RMS and its update-to-weight ratio since the last call (with the whole model's), the attention monitors of every layer, and the probe's loss and mean log Z. It only reads: after a call the model's weights, gradients and attention functions are as they were before it. Every value stays on the device, so a caller makes one copy to the host per call.
 
     Args:
         ids (`Tensor`): The probe batch, `[rows, length]` token ids on the model's device, never trained on.
@@ -96,6 +98,8 @@ class Probe:
         # The first call has no earlier weights to move from.
         earlier = bool(self.last)
         moved = total = torch.zeros((), device=self.ids.device)
+        # Kept as the next call's earlier weights only once this call has read everything.
+        weights: dict[str, Tensor] = {}
         for name, parameter in model.named_parameters():
             weight = parameter.detach().float()
             found.append(Reading("param_rms", name, weight.square().mean().sqrt()[None]))
@@ -103,7 +107,7 @@ class Probe:
                 change = torch.linalg.vector_norm(weight - self.last[name])
                 found.append(Reading("update_ratio", name, (change / weight.norm())[None]))
                 moved, total = moved + change.square(), total + weight.square().sum()
-            self.last[name] = weight.clone()
+            weights[name] = weight.clone()
         if earlier:
             found.append(Reading("update_ratio", "model", (moved.sqrt() / total.sqrt())[None]))
 
@@ -133,7 +137,9 @@ class Probe:
         try:
             for index, attention in enumerate(attentions):
                 attention.attention_fn = capturing(index)
-            with torch.autocast(self.ids.device.type, dtype=torch.bfloat16):
+            # No cast cache: inside a training step's autocast, cached casts made under no_grad
+            # would be reused by the step's forward and cut its weights' gradients.
+            with torch.autocast(self.ids.device.type, dtype=torch.bfloat16, cache_enabled=False):
                 # The decoder alone, uncompiled: the training model's compiled call is untouched.
                 hidden = model.model(self.ids, None, self.positions)
                 losses, log_z = [], []
@@ -147,4 +153,5 @@ class Probe:
                 attention.attention_fn = kernel
         found.append(Reading("probe_loss", "model", torch.stack(losses).mean()[None]))
         found.append(Reading("log_z", "model", torch.stack(log_z).mean()[None]))
+        self.last = weights
         return found
