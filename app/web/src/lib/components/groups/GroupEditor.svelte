@@ -4,9 +4,11 @@
 		Button,
 		Checkbox,
 		Chip,
+		SidebarToggle,
 		StateMark,
 		Tabs,
 		cellHints,
+		getSidebar,
 		hint,
 		toast
 	} from '@cerulean-works/ui';
@@ -539,6 +541,8 @@
 	const NAME_CELL =
 		'sticky left-0 z-2 flex flex-none items-center gap-2.5 pr-3 pl-4 shadow-[inset_-1px_0_0_var(--divider)]';
 	const CELL = 'flex min-w-0 items-center overflow-hidden px-3 whitespace-nowrap';
+	// The page header by hand: with the sidebar hidden, it draws the toggle too.
+	const bar = getSidebar();
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col">
@@ -546,6 +550,7 @@
 	     is the name, edited in place (D225). The trail itself is the library's Breadcrumbs. -->
 	<header class="flex-none">
 		<div class="flex h-11 items-center gap-2 px-5">
+			{#if !bar.shown}<span class="-ml-1.5 flex-none"><SidebarToggle /></span>{/if}
 			<Breadcrumbs
 				items={trailTo(name.trim() || 'New group', {
 					steps: [{ label: 'Groups', href: groupsHref(entity, project) }]

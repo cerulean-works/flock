@@ -4,7 +4,9 @@
 		CommandPalette,
 		EmptyState,
 		PaletteController,
+		SidebarToggle,
 		getKeymap,
+		getSidebar,
 		hint
 	} from '@cerulean-works/ui';
 	import { onMount } from 'svelte';
@@ -59,19 +61,33 @@
 	});
 
 	// The org's credits, kept on screen while the poll reads them again: undefined until the
-	// first answer, null when Canopy didn't give one.
+	// first answer, null when Canopy didn't give one (or the read failed).
 	let credits = $state<Awaited<NonNullable<typeof data.credits>> | undefined>(undefined);
+	/** The org `credits` is of: another org's figure never shows under this one. */
+	let creditsOrg: string | null = null;
 	$effect(() => {
 		const read = data.org ? data.credits : null;
+		if (data.shell.org !== creditsOrg) {
+			creditsOrg = data.shell.org;
+			credits = undefined;
+		}
 		if (!read) return;
 		let live = true;
-		void read.then((got) => {
-			if (live) credits = got;
-		});
+		read.then(
+			(got) => {
+				if (live) credits = got;
+			},
+			() => {
+				if (live) credits = null;
+			}
+		);
 		return () => {
 			live = false;
 		};
 	});
+
+	// Home has no page header: with the sidebar hidden, its toggle stands at the top left.
+	const bar = getSidebar();
 
 	// The server's time, then the page's own, so `3m ago` moves between polls.
 	let tick = $state(0);
@@ -234,7 +250,8 @@
 		/>
 	</main>
 {:else}
-	<div class="flex min-h-0 flex-1 flex-col">
+	<div class="relative flex min-h-0 flex-1 flex-col">
+		{#if !bar.shown}<span class="absolute top-2 left-3 z-30"><SidebarToggle /></span>{/if}
 		<main class="min-h-0 flex-1 overflow-y-auto px-4 md:px-6">
 			<!-- One block (Harry): the welcome, the field and the tiles, centred in the window a touch
 			     above the middle; taller than the window, it starts at the top and scrolls. -->

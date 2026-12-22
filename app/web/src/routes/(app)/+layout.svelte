@@ -6,7 +6,6 @@
 		PaletteController,
 		ShortcutSheet,
 		SidebarState,
-		SidebarToggle,
 		setKeymap,
 		setPalette,
 		setSidebar
@@ -143,7 +142,7 @@
 		<header
 			class="flex h-11 flex-none items-center gap-2 border-b border-divider bg-sidebar px-3 md:hidden"
 		>
-			<SidebarToggle />
+			<!-- The toggle is the page header's (or Home's own), drawn while the drawer is closed. -->
 			<a href={resolve('/(app)')} class="flex items-center gap-2 rounded-md">
 				<LogoMark class="size-4" />
 				<span class="text-large font-semibold">Flock</span>
