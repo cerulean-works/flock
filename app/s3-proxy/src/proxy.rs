@@ -813,6 +813,8 @@ impl Proxy {
         let Some(found) = found else {
             return Err(S3Error::new("NoSuchBucket", "The specified bucket does not exist", 404).into());
         };
+        // Finding the source may have read the tenant again, which may no longer allow the write.
+        self.guarded(call).await?;
         let mut headers = Self::forwarded(call)?;
         headers.retain(|(n, _)| n != "x-amz-copy-source");
         headers.push(("x-amz-copy-source".into(), uri_encode(&format!("/{}/{source_key}", found.upstream_name), true)));

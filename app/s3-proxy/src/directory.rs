@@ -217,7 +217,7 @@ pub struct Directory {
     heard_since: Mutex<Option<Instant>>,
     permits: Semaphore,
     /// Those of `permits` that requests with a wrong signature may take: anyone can send those.
-    unsigned: Semaphore,
+    unsigned: Arc<Semaphore>,
     /// While the database is unreachable: when to try it next.
     outage: Mutex<Option<Instant>>,
     next_flight: AtomicU64,
@@ -244,7 +244,7 @@ impl Directory {
         Arc::new(Self {
             pool,
             permits: Semaphore::new(limits.lookups),
-            unsigned: Semaphore::new((limits.lookups / 4).max(1)),
+            unsigned: Arc::new(Semaphore::new((limits.lookups / 4).max(1))),
             limits,
             key_secret: OnceLock::new(),
             ready: AtomicBool::new(false),
@@ -519,10 +519,16 @@ impl Directory {
     /// The refusal of a request whose signature is wrong: it says whether there is such a key, if
     /// that can be found out without holding up others.
     async fn unverified(self: &Arc<Self>, id: &str) -> S3Error {
-        if let Ok(_permit) = self.unsigned.try_acquire()
-            && let Ok(None) = self.get::<Key>(id, false).await
-        {
-            return missing();
+        if let Ok(permit) = self.unsigned.clone().try_acquire_owned() {
+            let (directory, id) = (self.clone(), id.to_owned());
+            // A task, as the lookup is: it outlives a client that hangs up, so the permit must too.
+            let found = tokio::spawn(async move {
+                let _permit = permit;
+                directory.get::<Key>(&id, false).await
+            });
+            if let Ok(Ok(None)) = found.await {
+                return missing();
+            }
         }
         S3Error::forbidden(
             "SignatureDoesNotMatch",

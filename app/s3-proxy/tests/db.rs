@@ -790,13 +790,7 @@ async fn a_caller_is_checked_again_with_a_newer_tenant() {
         // Not from the tenant it already has, but from the one with the bucket.
         until("the notification", async || directory.counters.invalidations.load(SeqCst) > 0).await;
         directory.changed(&format!("tenant:{ORG}"));
-        let mut found = directory.find(&mut caller, |t| t.bucket("new").cloned()).await;
-        if let Ok(None) = found {
-            // Read after the request came: only a later request may ask again.
-            let mut later = caller.clone();
-            found = directory.find(&mut later, |t| t.bucket("new").cloned()).await;
-        }
-        match found {
+        match directory.find(&mut caller, |t| t.bucket("new").cloned()).await {
             Ok(Some(_)) => assert_eq!(expected, "ok"),
             Err(Failure::S3(e)) => assert_eq!(e.code, expected),
             other => panic!("{expected}: {other:?}"),
@@ -827,6 +821,15 @@ async fn wrong_signatures_hold_up_nobody() {
         })
         .collect();
     until("the flood is refused", async || flood.iter().filter(|r| r.is_finished()).count() == 197).await;
+    assert_eq!(directory.counters.lookups.load(SeqCst) - before, 3);
+    // Hanging up makes no room for more.
+    for request in flood {
+        request.abort();
+        let _ = request.await;
+    }
+    for i in 201..=250 {
+        assert_eq!(code(&directory, &forged(i)).await, "SignatureDoesNotMatch");
+    }
     assert_eq!(directory.counters.lookups.load(SeqCst) - before, 3);
     let honest = tokio::spawn({
         let (directory, key) = (directory.clone(), key.clone());
