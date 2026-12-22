@@ -497,7 +497,7 @@
 	$effect(() => {
 		const { entity, project } = ws.meta;
 		return palette.source(
-			runsSource(
+			runsSource(() =>
 				ws.page.runs.map((r, i) => ({
 					label: ws.nameOf(i),
 					href: runHref(entity, project, r.id),

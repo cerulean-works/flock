@@ -27,6 +27,7 @@ import {
 	runLevel,
 	storageLevel
 } from './levels.ts';
+import { searchSummary } from './summary.ts';
 import { orgData, warm } from './warm.svelte.ts';
 
 const VISIT_ICONS: Record<Visit['kind'], IconName> = {
@@ -213,7 +214,7 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 					id: p.name,
 					label: p.name,
 					group: 'Projects',
-					keywords: p.description ? [p.description] : [],
+					keywords: p.description ? [searchSummary(p.description)].filter(Boolean) : [],
 					href: projectHref(o, p.name),
 					// The sidebar's starred folder is not in the library's icon set: the star alone.
 					icon: pinnedAt(p) != null ? 'star' : 'folder',

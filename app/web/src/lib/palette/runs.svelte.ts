@@ -69,9 +69,12 @@ export interface PaletteView {
 	layouts?: { label: string; set: () => void; on: boolean }[];
 }
 
-/** The runs on the page, to jump to, each with its project beside it. */
+/**
+ * The runs on the page, to jump to, each with its project beside it. `runs` is read when the
+ * palette lists its rows, so a live page's ticks don't register the source again.
+ */
 export function runsSource(
-	runs: { label: string; href: string; project: string }[]
+	runs: () => { label: string; href: string; project: string }[]
 ): PaletteSource {
 	return {
 		id: 'runs',
@@ -79,7 +82,7 @@ export function runsSource(
 		items: () => {
 			const shell = page.data.shell;
 			const org = shell?.access === 'public' ? null : (shell?.org ?? null);
-			return runs.map((r): CommandItem => {
+			return runs().map((r): CommandItem => {
 				const id = r.href.slice(r.href.lastIndexOf('/') + 1);
 				return org
 					? runItem(org, r.project, id, r.label, undefined, r.project)

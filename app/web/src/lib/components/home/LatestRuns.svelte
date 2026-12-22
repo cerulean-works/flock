@@ -55,7 +55,7 @@
 	const palette = pagePalette();
 	$effect(() =>
 		palette.source(
-			runsSource(
+			runsSource(() =>
 				pages.shown
 					.filter((item) => item.run)
 					.map((item) => ({

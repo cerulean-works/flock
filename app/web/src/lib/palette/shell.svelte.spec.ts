@@ -165,4 +165,39 @@ describe("the palette with the app's rows", () => {
 		pageRunViews.count--;
 		await expect.element(screen.getByRole('option', { name: /^Failed runs/ })).toBeVisible();
 	});
+	it("reads a project's groups once while its runs are searched", async () => {
+		render(PaletteHarness, { org: 'acme' });
+		await expect.element(screen.getByRole('combobox', { name: 'Search or jump to' })).toHaveFocus();
+		await userEvent.keyboard('bert');
+		await expect.element(screen.getByRole('option', { name: /^Home/ })).not.toBeInTheDocument();
+		await userEvent.keyboard('{Tab}');
+		await expect.element(screen.getByRole('option', { name: /lr-sweep-1/ })).toBeVisible();
+		await userEvent.keyboard('lr-sweep-2');
+		await expect
+			.element(screen.getByRole('option', { name: /lr-sweep-1/ }))
+			.not.toBeInTheDocument();
+
+		const reads = (path: string) =>
+			vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(path)).length;
+		// The runs are read again once typing pauses; the groups are not.
+		await expect.poll(() => reads('/bert/runs/query')).toBeGreaterThan(1);
+		expect(reads('/bert/groups')).toBe(1);
+	});
+
+	it("finds a project by its description's first sentence, not the rest", async () => {
+		resetApp('http://flock.test/acme', {
+			shell: {
+				access: 'member',
+				org: 'acme',
+				s3: false,
+				projects: [{ ...project('bert'), description: 'Imprint sweeps. ' + 'zebra '.repeat(2000) }]
+			}
+		});
+		render(PaletteHarness, { org: 'acme' });
+		await expect.element(screen.getByRole('combobox', { name: 'Search or jump to' })).toHaveFocus();
+		await userEvent.keyboard('imprint');
+		await expect.element(screen.getByRole('option', { name: /^bert/ })).toBeVisible();
+		await userEvent.keyboard('{Control>}a{/Control}zebra');
+		await expect.element(screen.getByRole('option', { name: /^bert/ })).not.toBeInTheDocument();
+	});
 });
