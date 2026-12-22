@@ -166,7 +166,7 @@
 						</div>
 					{:else}
 						<p class="col-span-2 py-1 font-sans text-body text-muted-foreground">
-							No matching keys
+							No keys match.
 						</p>
 					{/each}
 				</dl>

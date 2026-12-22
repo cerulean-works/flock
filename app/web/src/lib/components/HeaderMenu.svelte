@@ -127,7 +127,7 @@
 							{#each others.slice(0, SHOWN) as k (k)}
 								<DropdownMenu.Item onSelect={() => onpick(k)}>{metricLabel(k)}</DropdownMenu.Item>
 							{:else}
-								<p class="px-2 py-1.5 text-small text-muted-foreground">No matching columns</p>
+								<p class="px-2 py-1.5 text-small text-muted-foreground">No columns match.</p>
 							{/each}
 						</div>
 					</DropdownMenu.SubContent>

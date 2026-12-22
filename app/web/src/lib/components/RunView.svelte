@@ -837,7 +837,7 @@
 		{#if ws.page.total === 0 && narrowed}
 			<EmptyState
 				class="empty absolute inset-0 z-4 overflow-y-auto bg-background"
-				title="No matching runs"
+				title="No runs match"
 				description={noMatch}
 			>
 				{#snippet actions()}

@@ -109,7 +109,7 @@
 				</label>
 			{:else}
 				<p class="px-2 py-1.5 text-small text-muted-foreground">
-					{groups.length ? 'No matching groups' : 'No groups yet'}
+					{groups.length ? 'No groups match.' : 'No groups yet'}
 				</p>
 			{/each}
 		</div>
