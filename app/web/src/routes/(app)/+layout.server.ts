@@ -1,5 +1,4 @@
 import { redirect } from '@sveltejs/kit';
-import { authConfig } from '#lib/server/auth.ts';
 import { flock, flockAnswer } from '#lib/server/flock.ts';
 import type { Access, OrgEntry, OrgInfo, ProjectInfo, UserInfo } from '#lib/types.ts';
 import {
@@ -45,7 +44,7 @@ export const load: LayoutServerLoad = async ({ params, cookies, locals }) => {
 	const known = params.entity ?? params.org;
 	const signedIn = !!locals.token;
 	// `/orgs` for the organizations' pictures (`/me` names them only).
-	const [me, listed, listedOrgs, config, seen] = await Promise.all([
+	const [me, listed, listedOrgs, seen] = await Promise.all([
 		signedIn ? flock('/api/v1/me').then((res) => res.json() as Promise<UserInfo>) : null,
 		known ? listProjects(known) : null,
 		signedIn
@@ -53,7 +52,6 @@ export const load: LayoutServerLoad = async ({ params, cookies, locals }) => {
 					.then((res) => res.json() as Promise<{ orgs: OrgInfo[] }>)
 					.then(({ orgs }) => new Map(orgs.map((o) => [o.name, o])))
 			: new Map<string, OrgInfo>(),
-		authConfig(),
 		// Signed out, any org is someone else's.
 		known && !signedIn ? outsideView(known) : null
 	]);
@@ -110,8 +108,6 @@ export const load: LayoutServerLoad = async ({ params, cookies, locals }) => {
 			 * `public` from outside it, signed in or not, where only public things can be read.
 			 */
 			access,
-			/** Whether the server has S3 storage, for the sidebar's Storage item. */
-			s3: !!config.s3,
 			orgs: orgs.toSorted(
 				(a, b) => a.display_name.localeCompare(b.display_name) || a.name.localeCompare(b.name)
 			),

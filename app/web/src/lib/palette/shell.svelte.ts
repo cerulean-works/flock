@@ -84,13 +84,13 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 	/** The org's lists, once read (warm.svelte.ts), while they are this org's. */
 	const read = () => {
 		const o = org();
-		return o && shell()?.s3 && orgData.current?.org === o ? orgData.current : null;
+		return o && orgData.current?.org === o ? orgData.current : null;
 	};
 
 	// Read at idle once the app is up; again on showing, once they're old.
 	$effect(() => {
 		const o = org();
-		if (palette.visible && o && shell()?.s3) warm(o);
+		if (palette.visible && o) warm(o);
 	});
 
 	/** Datasets, Models and Storage open in place too (Tab), listing what's at their top. */

@@ -44,7 +44,7 @@ function answer(url: string, init?: RequestInit): unknown {
 beforeEach(async () => {
 	await screen.viewport(1280, 800);
 	resetApp('http://flock.test/acme', {
-		shell: { access: 'member', org: 'acme', s3: false, projects: [project('bert')] }
+		shell: { access: 'member', org: 'acme', projects: [project('bert')] }
 	});
 	vi.stubGlobal(
 		'fetch',
@@ -130,7 +130,7 @@ describe("the palette with the app's rows", () => {
 
 	it("offers a run's metrics to pin on its page, whose curves arrive as bytes", async () => {
 		resetApp('http://flock.test/acme/bert/runs/r1', {
-			shell: { access: 'member', org: 'acme', s3: false, projects: [project('bert')] },
+			shell: { access: 'member', org: 'acme', projects: [project('bert')] },
 			run: {
 				id: 'r1',
 				entity: 'acme',

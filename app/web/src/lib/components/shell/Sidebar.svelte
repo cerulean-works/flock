@@ -43,8 +43,6 @@
 		org: string | null;
 		orgs: OrgEntry[];
 		projects: ProjectInfo[];
-		/** Whether the server has S3 storage: the Datasets, Models and Storage items show only then. */
-		s3?: boolean;
 		/**
 		 * What the viewer may do in the org. From outside it (`public`), the sidebar shows the org
 		 * itself at the top, its public projects, and none of its members' pages (D116).
@@ -65,7 +63,6 @@
 		org,
 		orgs,
 		projects,
-		s3 = false,
 		access = 'member',
 		orgName = null,
 		orgAvatar = null,
@@ -345,7 +342,7 @@
 			</ul>
 		{/if}
 		<!-- A project's datasets and models are its org's members' only (D165). -->
-		{#if s3 && !outside}
+		{#if !outside}
 			<a
 				class={ITEM}
 				href={datasetsHref(scope)}
@@ -393,7 +390,6 @@
 			<SettingsNav
 				{org}
 				{orgs}
-				{s3}
 				superadmin={!!page.data.shell?.me?.is_superadmin}
 				item={ITEM}
 				onjump={drawer ? oncollapse : undefined}
@@ -440,32 +436,30 @@
 					>
 						<Icon name="flask-conical" /> Evals
 					</a>
-					{#if s3}
-						<a
-							class={ITEM}
-							href={datasetsHref(org)}
-							aria-current={route?.startsWith('/(app)/datasets/') ? 'page' : undefined}
-							{@attach hint(hintWithKeys(keymap, 'Go to Datasets', 'datasets'))}
-						>
-							<Icon name="database" /> Datasets
-						</a>
-						<a
-							class={ITEM}
-							href={modelsHref(org)}
-							aria-current={route?.startsWith('/(app)/models/') ? 'page' : undefined}
-							{@attach hint(hintWithKeys(keymap, 'Go to Models', 'models'))}
-						>
-							<Icon name="box" /> Models
-						</a>
-						<a
-							class={ITEM}
-							href={storageHref(org)}
-							aria-current={route?.startsWith('/(app)/storage/') ? 'page' : undefined}
-							{@attach hint(hintWithKeys(keymap, 'Go to Storage', 'storage'))}
-						>
-							<Icon name="hard-drive" /> Storage
-						</a>
-					{/if}
+					<a
+						class={ITEM}
+						href={datasetsHref(org)}
+						aria-current={route?.startsWith('/(app)/datasets/') ? 'page' : undefined}
+						{@attach hint(hintWithKeys(keymap, 'Go to Datasets', 'datasets'))}
+					>
+						<Icon name="database" /> Datasets
+					</a>
+					<a
+						class={ITEM}
+						href={modelsHref(org)}
+						aria-current={route?.startsWith('/(app)/models/') ? 'page' : undefined}
+						{@attach hint(hintWithKeys(keymap, 'Go to Models', 'models'))}
+					>
+						<Icon name="box" /> Models
+					</a>
+					<a
+						class={ITEM}
+						href={storageHref(org)}
+						aria-current={route?.startsWith('/(app)/storage/') ? 'page' : undefined}
+						{@attach hint(hintWithKeys(keymap, 'Go to Storage', 'storage'))}
+					>
+						<Icon name="hard-drive" /> Storage
+					</a>
 				{/if}
 			</div>
 

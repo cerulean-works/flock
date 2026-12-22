@@ -115,7 +115,7 @@ curl -s --json '{"name": "laptop"}' -H "Authorization: Bearer $TOKEN" $FLOCK/api
 
 [Credentials](api/index#credentials) lists which credential does what.
 
-When the server has [S3 storage](s3-behavior), the account page also lists your **S3 keys**, and makes long-lived ones for tools that can't renew a key themselves.
+The account page also lists your **S3 keys**, for [S3 storage](s3-behavior), and makes long-lived ones for tools that can't renew a key themselves.
 
 
 ## Avatars

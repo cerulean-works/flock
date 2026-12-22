@@ -19,21 +19,24 @@ from app.api.src.core.avatars import Avatars
 from app.api.src.core.budgets import Budgets
 from app.api.src.core.bus import Bus
 from app.api.src.core.datasets import Datasets, Scope
-from app.api.src.core.errors import Conflict, Discarded, Forbidden, Invalid, NotFound
+from app.api.src.core.errors import BadGateway, Conflict, Discarded, Forbidden, Invalid, NotFound
 from app.api.src.core.feed import Feed
 from app.api.src.core.files import file_store
 from app.api.src.core.forks import Forks
 from app.api.src.core.hf_imports import HFImports
 from app.api.src.core.history import History, SampledCache, Series, write_chunks
 from app.api.src.core.imports import Imports
+from app.api.src.core.key_provider import KeyProvider
 from app.api.src.core.live import Hub
 from app.api.src.core.metric_defs import parse_metric_defs
 from app.api.src.core.models import Models
 from app.api.src.core.names import ADJECTIVES, NOUNS
+from app.api.src.core.proxy_keys import ProxyKeys
 from app.api.src.core.s3 import S3
 from app.api.src.db.database import Database
 from app.api.src.db.instances import Instance
 from app.api.src.db.migrate import Migrations, SchemaError
+from app.api.src.db.s3_database import ensure_s3_database
 from app.api.src.settings import Settings
 from app.api.src.utils import encode_id, loads_lenient, parse_rows
 
@@ -363,7 +366,13 @@ class Store:
     # How often each API process applies the contract migrations that are due (D147).
     CONTRACT_INTERVAL: ClassVar[float] = 60.0
 
-    def __init__(self, settings: Settings, migrations: Migrations | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        migrations: Migrations | None = None,
+        key_provider: KeyProvider | None = None,
+    ) -> None:
+        """``key_provider``: who issues S3 keys, when it isn't Flock's own S3 proxy (D309)."""
         self.settings = settings
         self.files_dir = settings.files_dir
         self.files = file_store(settings)  # D82
@@ -403,7 +412,7 @@ class Store:
         self.avatars = Avatars(self)
         self.feed = Feed(self)
         self.imports = Imports(self)
-        self.s3 = S3(self)
+        self.s3 = S3(self, key_provider or ProxyKeys(settings))
         self.datasets = Datasets(self)
         self.forks = Forks(self)
         self.models = Models(self)
@@ -431,9 +440,16 @@ class Store:
     async def open(self) -> None:
         """Connect, check the schema is migrated and start listening (D83: nothing is loaded,
         so this takes the same time whatever the data)."""
+        if missing := self.settings.missing():
+            raise RuntimeError(f"Flock needs S3 storage (D311): set {', '.join(missing)}")
         await self.files.open()
         await self.db.open(migrate=self.settings.migrate_on_startup)
         try:
+            if self.settings.s3_db_password:
+                await ensure_s3_database(
+                    self.settings.listen_database_url or self.settings.database_url,
+                    self.settings.s3_db_password,
+                )
             self.instance = Instance(self.db.pool, "api", self.migrations)
             await self.instance.start()
             if await self.db.fetchval(
@@ -1633,6 +1649,9 @@ class Store:
             project = await self._insert_project(conn, org, name, description, creator=creator)
         if project is None:
             raise Conflict(f"project {entity}/{name} already exists")
+        # So that writing to its datasets works at once. One made by a run's first write isn't
+        # waited for: the outbox takes milliseconds.
+        await self.s3.sync.prompt(org.pk)
         return project
 
     async def ensure_project(
@@ -2400,6 +2419,9 @@ class Store:
             try:
                 await self.models.purge_project(org_pk, pk)
                 await self.datasets.purge_project(org_pk, pk)
+            except BadGateway as e:
+                log.warning("project %d is removed later: %s", pk, e)
+                failed.append(pk)
             except Exception:
                 log.exception("could not remove the datasets and models of project %d", pk)
                 failed.append(pk)

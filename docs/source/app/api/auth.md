@@ -52,7 +52,7 @@ Public. What a sign-in page should offer:
 {"signup_open": false, "google": true, "s3": {"endpoint": "https://flock-s3.cerulean.works", "region": "us-east-1"}}
 ```
 
-`signup_open` is `true` only while Flock has no accounts. `google` is `true` when Sign in with Google is configured. `s3` is where the [S3 proxy](../s3-behavior) is, or `null` when the server has no S3.
+`signup_open` is `true` only while Flock has no accounts. `google` is `true` when Sign in with Google is configured. `s3` is where the [S3 proxy](../s3-behavior) is. Releases before S3 was required answer `null` when they run without it.
 
 ### `POST /auth/signup`[[signup]]
 
