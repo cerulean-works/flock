@@ -75,7 +75,8 @@
 				]
 			: [
 					{
-						title: of,
+						// The section's heading names the suite: the column names what its rows are.
+						title: 'Model',
 						columns: board.columns.map((c) => ({ key: c.key, head: nameOf(c.key) }))
 					}
 				]
