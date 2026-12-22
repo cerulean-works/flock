@@ -187,9 +187,12 @@
 							{#each shown as { key, held } (key)}
 								{@const cell = row.cells[key]}
 								{@const scale = columns[key]?.scale ?? null}
+								<!-- The fill as a layer over the cell's own background, so a held column stays solid
+								     over the columns that scroll under it. -->
+								{@const fill = heatFill(cell?.heat ?? null)}
 								<td
 									class={['px-2 text-center', cell?.value == null && 'text-faint', held && HELD]}
-									style:background-color={heatFill(cell?.heat ?? null)}
+									style:background-image={fill ? `linear-gradient(${fill}, ${fill})` : undefined}
 								>
 									{formatScore(cell?.value, scale === 'accuracy' ? 'acc' : (scale ?? 'score'))}
 								</td>
