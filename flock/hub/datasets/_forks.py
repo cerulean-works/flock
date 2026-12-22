@@ -52,10 +52,12 @@ class _Session:
 
     def call(self, method: str, route: str, body: Any = None) -> Any:
         from flock.hub.s3 import S3Error
+        from flock.hub.s3.client import segment
 
+        assert self.org is not None
         try:
             return self.api.call(
-                method, f"orgs/{self.org}/datasets/{route}", body, ok=(200, 201, 202)
+                method, f"orgs/{segment(self.org)}/datasets/{route}", body, ok=(200, 201, 202)
             )
         except S3Error as error:
             message = str(error)

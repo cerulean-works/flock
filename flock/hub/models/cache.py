@@ -126,8 +126,10 @@ class _DownloadTransfer:
 
     def _download_file(self, file: ModelFile) -> None:
         target = self.folder / file.path
-        partial = target.with_name(target.name + PARTIAL)
+        # In a folder of their own, so a version may hold both `a` and `a.partial`.
+        partial = self.folder / PARTIAL / file.path
         target.parent.mkdir(parents=True, exist_ok=True)
+        partial.parent.mkdir(parents=True, exist_ok=True)
         offset = partial.stat().st_size if partial.exists() else 0
         if offset > file.size:
             partial.unlink()

@@ -134,6 +134,8 @@ def resolve(host: str | None = None, token: str | None = None) -> Credentials | 
     2. the `FLOCK_TOKEN` environment variable (a CLI token: `flock token`), sent to `host`;
     3. the sign-in `flock login` saved, unless it's for another server than `host`.
 
+    Whitespace around a token, such as the newline a secret's file ends with, is dropped.
+
     `host` defaults to `FLOCK_HOST`. In the first two cases, without either, it is
     [`DEFAULT_HOST`].
 
@@ -141,18 +143,28 @@ def resolve(host: str | None = None, token: str | None = None) -> Credentials | 
         host (`str`, *optional*):
             The Flock API to talk to.
         token (`str`, *optional*):
-            A token to use as is.
+            A token to use.
+
+    Raises:
+        `ValueError`: when the token holds a character no request can carry. It isn't in the
+            message.
     """
     wanted = host or os.environ.get("FLOCK_HOST")
     wanted = normalize_host(wanted) if wanted else None
-    if token:
-        return Credentials(wanted or DEFAULT_HOST, token, "argument")
-    if env := os.environ.get("FLOCK_TOKEN"):
-        return Credentials(wanted or DEFAULT_HOST, env, "env")
-    saved = load()
-    if saved is not None and wanted in (None, saved["host"]):
-        return Credentials(saved["host"], saved["token"], "file")
-    return None
+    if token := (token or "").strip():
+        found = Credentials(wanted or DEFAULT_HOST, token, "argument")
+    elif env := os.environ.get("FLOCK_TOKEN", "").strip():
+        found = Credentials(wanted or DEFAULT_HOST, env, "env")
+    else:
+        saved = load()
+        if saved is None or wanted not in (None, saved["host"]):
+            return None
+        found = Credentials(saved["host"], saved["token"], "file")
+    # An HTTP client's own error would print the header, and the token with it.
+    if not (found.token.isascii() and found.token.isprintable()):
+        where = {"env": "FLOCK_TOKEN", "file": str(credentials_path())}.get(found.source)
+        raise ValueError(f"{where or 'The token given'} doesn't hold a Flock token.")
+    return found
 
 
 def auth_headers(host: str | None = None, token: str | None = None) -> dict[str, str]:

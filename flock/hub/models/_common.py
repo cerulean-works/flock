@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from flock.hub._scope import scope_params, split_project, split_shorthand
-from flock.hub.s3.client import S3Credentials, S3Error, _Api
+from flock.hub.s3.client import S3Credentials, S3Error, _Api, segment
 
 PART_SIZE = 64 * 2**20
 """What files are uploaded in when the API doesn't say (D101), and the size of each ranged GET
@@ -159,7 +159,8 @@ class Ref:
     @property
     def path(self) -> str:
         """The model's route under `/api/v1/` (D163), with [`params`] beside it."""
-        return f"orgs/{self.org}/models/{self.name}/-"
+        name = "/".join(segment(part) for part in self.name.split("/"))
+        return f"orgs/{segment(self.org)}/models/{name}/-"
 
     @property
     def params(self) -> dict[str, str]:

@@ -105,20 +105,33 @@ def _flock_executable() -> str:
 
 def set_profile(text: str, header: str, body: list[str]) -> tuple[str, bool]:
     """`text` (an AWS config file) with the section `header` set to `body`'s lines, replacing
-    it if present. Returns the new text and whether a section was replaced."""
+    it if present, and any repeat of it, whose settings could win. Returns the new text and
+    whether a section was replaced."""
     lines = text.splitlines()
-    start = next((i for i, line in enumerate(lines) if line.strip() == header), None)
     section = [header, *body]
-    if start is None:
-        if lines and lines[-1].strip():
-            lines.append("")
-        return "\n".join([*lines, *section]) + "\n", False
-    end = start + 1
-    while end < len(lines) and not lines[end].lstrip().startswith("["):
-        end += 1
-    while end > start + 1 and not lines[end - 1].strip():  # keep the blank line before the next
-        end -= 1
-    return "\n".join([*lines[:start], *section, *lines[end:]]) + "\n", True
+    kept: list[str] = []
+    replaced = False
+    start = 0
+    while start < len(lines):
+        end = start + 1
+        while end < len(lines) and not lines[end].lstrip().startswith("["):
+            end += 1
+        if lines[start].strip() != header:
+            kept += lines[start:end]
+        else:
+            last = end
+            while last > start + 1 and not lines[last - 1].strip():
+                last -= 1
+            if not replaced:
+                kept += section
+            kept += lines[last:end]  # the blank lines before the next section
+            replaced = True
+        start = end
+    if not replaced:
+        if kept and kept[-1].strip():
+            kept.append("")
+        kept += section
+    return "\n".join(kept) + "\n", replaced
 
 
 @s3_group.command("configure")

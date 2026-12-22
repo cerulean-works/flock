@@ -5,6 +5,7 @@ from typing import Any
 
 from flock.hub._scope import split_project
 from flock.hub.models._common import ModelVersion, Ref, Registry, default_org, parse_ref
+from flock.hub.s3.client import segment
 
 
 def set_primary(ref: str, *, project: str | None = None, org: str | None = None) -> ModelVersion:
@@ -63,7 +64,7 @@ def tag(
     with Registry() as registry:
         version = registry.resolve(parsed)
         body = {"version": version.number, "move": move}
-        registry.model_call("PUT", parsed, f"tags/{tag}", body)
+        registry.model_call("PUT", parsed, f"tags/{segment(tag)}", body)
         return registry.resolve(replace(parsed, version=str(version.number)))
 
 
@@ -83,7 +84,7 @@ def untag(name: str, tag: str, *, project: str | None = None, org: str | None = 
     """
     parsed = parse_ref(name, version=False, project=project, org=org)
     with Registry() as registry:
-        registry.model_call("DELETE", parsed, f"tags/{tag}", ok=204)
+        registry.model_call("DELETE", parsed, f"tags/{segment(tag)}", ok=204)
 
 
 def versions(
@@ -156,7 +157,7 @@ def list_models(
     where = folder_ref(folder, project=project, org=org)
     params: dict[str, Any] = {"folder": where.name, **where.params}
     with Registry() as registry:
-        route = f"orgs/{where.org}/models"
+        route = f"orgs/{segment(where.org)}/models"
         found = registry.call("GET", route, params=params)
         while found.get("kind", "folder") == "folder" and found.get("cursor"):
             params["cursor"] = found["cursor"]
