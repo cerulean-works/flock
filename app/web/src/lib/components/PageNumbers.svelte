@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Button, hint } from '@cerulean-works/ui';
 	import PageSizeMenu from './PageSizeMenu.svelte';
-	import { PAGER_PILL } from './Pager.svelte';
+	import { PAGER_PILL } from './InlinePager.svelte';
 	import PagerRange from './PagerRange.svelte';
 
 	/**

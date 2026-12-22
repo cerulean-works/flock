@@ -11,7 +11,16 @@
 </script>
 
 <script lang="ts">
-	import { Button, Chip, EmptyState, Icon, PageHeader, Tabs, hint } from '@cerulean-works/ui';
+	import {
+		Button,
+		Chip,
+		EmptyState,
+		Icon,
+		PageHeader,
+		Pager,
+		Tabs,
+		hint
+	} from '@cerulean-works/ui';
 	import { untrack, type ComponentProps, type Snippet } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -38,7 +47,7 @@
 		type RunFilter
 	} from '#lib/workspace/filters.ts';
 	import { columnLabel } from '#lib/workspace/columns.ts';
-	import { applyRunQuery, runHref } from '#lib/workspace/url.ts';
+	import { applyRunQuery, PAGE_SIZES, rememberSize, runHref } from '#lib/workspace/url.ts';
 	import { pageKeymap, pagePalette } from '#lib/palette/context.svelte.ts';
 	import {
 		compareSource,
@@ -60,7 +69,6 @@
 	import EditRunDialog from './EditRunDialog.svelte';
 	import EvalsTable from './EvalsTable.svelte';
 	import MoveRunsDialog from './MoveRunsDialog.svelte';
-	import Pager from './Pager.svelte';
 	import ResizeHandle from './ResizeHandle.svelte';
 	import RunFilters from './RunFilters.svelte';
 	import RunSearch from './RunSearch.svelte';
@@ -291,6 +299,20 @@
 			else params.set(k, v);
 		}
 		return ws.href(params);
+	}
+
+	/** A page of runs: the same query at another page or size. */
+	function pageHref(changes: { page: number; size?: number }): ResolvedPathname {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- built for a link, never rendered
+		const params = new URLSearchParams(page.url.search);
+		applyRunQuery(params, { ...ws.page.query, ...changes });
+		return ws.href(params);
+	}
+	/** A new page size keeps the first run shown on screen; every project opens at it from now on. */
+	function resize(size: number) {
+		const first = (ws.page.query.page - 1) * ws.meta.pageSize;
+		rememberSize(size);
+		void goto(pageHref({ size, page: Math.floor(first / size) + 1 }), { reset: false });
 	}
 
 	const viewHref = (v: ProjectView) => hrefWith({ view: v === plainView ? null : v });
@@ -733,6 +755,18 @@
 							icon="clipboard-check"
 						/>
 					{/if}
+					<!-- The runs' pages, in the bar with the other controls: never over the rows. -->
+					{#if tableShown && ws.page.total > ws.meta.pageSize}
+						<Pager
+							page={ws.page.query.page}
+							size={ws.meta.pageSize}
+							total={ws.page.total}
+							label="Runs"
+							href={(p) => pageHref({ page: p })}
+							sizes={PAGE_SIZES}
+							onsize={resize}
+						/>
+					{/if}
 					<ViewSettings
 						columns={!tableShown
 							? null
@@ -801,11 +835,7 @@
 		</div>
 	{/if}
 
-	<main
-		class="relative min-h-0 flex-1"
-		bind:clientHeight={mainH}
-		style:--pager-bottom={below ? 'calc(100% - var(--table-h) + 0.875rem)' : null}
-	>
+	<main class="relative min-h-0 flex-1" bind:clientHeight={mainH}>
 		{#if evalsShown}
 			<EvalsTable bind:this={evalsTable} view={evalsView} />
 		{:else}
@@ -849,7 +879,6 @@
 		{:else if ws.page.total === 0}
 			{@render empty()}
 		{:else}
-			<Pager />
 			<!-- On the name column's edge, above the table and the charts beside it. The Evals table
 			     sizes its own run column. -->
 			{#if !evalsShown && !phone.current}

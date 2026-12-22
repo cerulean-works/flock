@@ -1,8 +1,13 @@
+<script lang="ts" module>
+	/** A floating pager's pill, under a list that loads in place (Home's feed, a dataset's rows). */
+	export const PAGER_PILL =
+		'flex h-10 items-center gap-1 rounded-xl bg-popover py-1 pr-1 pl-3.5 text-body tabular-nums shadow-popover';
+</script>
+
 <script lang="ts">
 	import { Button, hint } from '@cerulean-works/ui';
 	import PageSizeMenu from './PageSizeMenu.svelte';
 	import PagerRange from './PagerRange.svelte';
-	import { PAGER_PILL } from './Pager.svelte';
 
 	interface Props {
 		/** The rows shown, 1-based, and how many there are (`many` while more can load). */
