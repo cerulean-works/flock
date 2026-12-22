@@ -1,7 +1,7 @@
 //! What the proxy logs to diagnose it in production:
 //! - a line per request once its answer is sent, aborted or failed: WARN for 5xx and streams the
 //!   storage backend broke, INFO for other errors and slow requests, DEBUG for the rest unless
-//!   `FLOCK_S3_ACCESS_LOG` is on;
+//!   `FLOCK_S3_ACCESS_LOG` is on, and for /healthz;
 //! - every `FLOCK_S3_STATS_SECONDS` a line of counters and gauges (`stats_line`).
 //!
 //! Every line logged while handling a request carries its id, which answers return as
@@ -100,8 +100,7 @@ pub struct Trace {
 #[derive(Default)]
 pub struct Info {
     pub access_key: Option<String>,
-    pub org: Option<i64>,
-    pub user: Option<i64>,
+    pub principal: Option<String>,
     /// The storage backend's status, and how long it took to answer the headers.
     pub upstream: Option<(u16, f64)>,
     /// Why the request failed: the S3 error code and message, or the upstream error.
@@ -300,14 +299,13 @@ fn log(trace: &Trace, status: u16, outcome: &str, bytes: u64, failure: Option<St
                 upstream_status,
                 upstream_ms = format_args!("{:.1}", upstream_ms),
                 key = info.access_key.as_deref().unwrap_or(""),
-                org = info.org.unwrap_or(0),
-                user = info.user.unwrap_or(0),
+                principal = info.principal.as_deref().unwrap_or(""),
                 error,
                 "request"
             )
         };
     }
-    if status >= 500 || outcome == "failed" {
+    if (status >= 500 && !healthz) || outcome == "failed" {
         line!(warn);
     } else if (status >= 400 && !healthz) || slow || (policy.access_log && !healthz) {
         line!(info);
@@ -363,6 +361,10 @@ pub struct Gauges {
     pub listening: bool,
     pub cached: usize,
     pub invalidations: u64,
+    pub lookups: u64,
+    pub stale: u64,
+    pub refused_lookups: u64,
+    pub ready: bool,
     pub draining: bool,
 }
 
@@ -401,6 +403,10 @@ pub fn stats_line(last: Snapshot, gauges: Gauges) -> Snapshot {
                     listening = gauges.listening,
                     cached = gauges.cached,
                     invalidations = gauges.invalidations,
+                    lookups = gauges.lookups,
+                    stale = gauges.stale,
+                    refused_lookups = gauges.refused_lookups,
+                    ready = gauges.ready,
                     draining = gauges.draining,
                     "stats"
                 )
@@ -408,9 +414,14 @@ pub fn stats_line(last: Snapshot, gauges: Gauges) -> Snapshot {
         }
         if level == tracing::Level::WARN { emit!(warn) } else { emit!(info) }
     };
-    // Warn when files run short or the pool makes requests wait: both refuse requests next.
+    // Warn when files run short, or the database can't keep up or be reached: requests are, or
+    // soon will be, refused.
     let short = limit > 0 && fds as u64 * 10 >= limit * 8;
-    let warn = short || gauges.pool_waiting > 0 || now.accept_errors > last.accept_errors || !gauges.listening;
+    let warn = short
+        || gauges.pool_waiting > 0
+        || gauges.stale + gauges.refused_lookups > 0
+        || now.accept_errors > last.accept_errors
+        || !gauges.listening;
     line(if warn { tracing::Level::WARN } else { tracing::Level::INFO });
     now
 }

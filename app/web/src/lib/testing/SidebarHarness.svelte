@@ -12,7 +12,7 @@
 	setKeymap(
 		new Keymap({
 			navigate: () => {},
-			places: untrack(() => places(props.access === 'public' ? null : props.org, !!props.s3))
+			places: untrack(() => places(props.access === 'public' ? null : props.org))
 		})
 	);
 	setSidebar(new SidebarState());

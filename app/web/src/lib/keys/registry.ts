@@ -10,8 +10,8 @@ import { modelsHref } from '#lib/models.ts';
 import { storageHref } from '#lib/storage.ts';
 import { entityHref, orgHref } from '#lib/workspace/url.ts';
 
-/** The places of the org in view; Datasets, Models and Storage only on a server with storage. */
-export function places(org: string | null, s3: boolean): Place[] {
+/** The places of the org in view. */
+export function places(org: string | null): Place[] {
 	const account: Place = {
 		id: 'account',
 		label: 'Account and keys',
@@ -26,25 +26,15 @@ export function places(org: string | null, s3: boolean): Place[] {
 		// Exact: a project's pages sit under the org's address but are the project's, not Runs'.
 		{ id: 'runs', label: 'Runs', href: entityHref(org), key: 'G R', icon: 'activity', exact: true },
 		{ id: 'evals', label: 'Evals', href: evalsHref(org), key: 'G E', icon: 'flask-conical' },
-		...(s3
-			? ([
-					{
-						id: 'datasets',
-						label: 'Datasets',
-						href: datasetsHref(org),
-						key: 'G D',
-						icon: 'database'
-					},
-					{ id: 'models', label: 'Models', href: modelsHref(org), key: 'G M', icon: 'box' },
-					{
-						id: 'storage',
-						label: 'Storage',
-						href: storageHref(org),
-						key: 'G S',
-						icon: 'hard-drive'
-					}
-				] satisfies Place[])
-			: []),
+		{
+			id: 'datasets',
+			label: 'Datasets',
+			href: datasetsHref(org),
+			key: 'G D',
+			icon: 'database'
+		},
+		{ id: 'models', label: 'Models', href: modelsHref(org), key: 'G M', icon: 'box' },
+		{ id: 'storage', label: 'Storage', href: storageHref(org), key: 'G S', icon: 'hard-drive' },
 		// Settings on Linear's key, so S is Storage's beside D and M.
 		{
 			id: 'settings',

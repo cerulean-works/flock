@@ -49,7 +49,7 @@ describe('the settings sidebar, as the page’s table of contents', () => {
 	});
 
 	it('links each section to its anchor, and marks the one the page is at', async () => {
-		render(SettingsNav, { org: null, orgs: [], superadmin: false, s3: false, item: '' });
+		render(SettingsNav, { org: null, orgs: [], superadmin: false, item: '' });
 		expect(entry('Keys').element().getAttribute('href')).toBe('/account#keys');
 		await expect.element(entry('Profile')).toHaveAttribute('aria-current', 'page');
 		await expect.element(entry('Keys')).not.toHaveAttribute('aria-current');
@@ -57,7 +57,7 @@ describe('the settings sidebar, as the page’s table of contents', () => {
 
 	it('scrolls to a section on a click, sets the anchor and marks its entry', async () => {
 		const onjump = vi.fn();
-		render(SettingsNav, { org: null, orgs: [], superadmin: false, s3: false, item: '', onjump });
+		render(SettingsNav, { org: null, orgs: [], superadmin: false, item: '', onjump });
 		await entry('Keys').click();
 		await expect.element(entry('Keys')).toHaveAttribute('aria-current', 'page');
 		await expect.element(entry('Profile')).not.toHaveAttribute('aria-current');
@@ -69,7 +69,7 @@ describe('the settings sidebar, as the page’s table of contents', () => {
 	});
 
 	it('follows the reader’s own scrolling', async () => {
-		render(SettingsNav, { org: null, orgs: [], superadmin: false, s3: false, item: '' });
+		render(SettingsNav, { org: null, orgs: [], superadmin: false, item: '' });
 		main.dispatchEvent(new WheelEvent('wheel'));
 		main.scrollTop = document.getElementById('sign-ins')!.offsetTop - 20;
 		await expect.element(entry('Sign-ins')).toHaveAttribute('aria-current', 'page');

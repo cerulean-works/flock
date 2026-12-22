@@ -1,4 +1,4 @@
-import { error, fail } from '@sveltejs/kit';
+import { fail } from '@sveltejs/kit';
 import { authConfig } from '#lib/server/auth.ts';
 import { change, flock, refused } from '#lib/server/flock.ts';
 import { bucketNameError } from '#lib/s3.ts';
@@ -12,16 +12,10 @@ const bucketsPath = (org: string) => `/api/v1/orgs/${encodeURIComponent(org)}/bu
 export const load: PageServerLoad = async ({ params }) => {
 	const [{ s3 }, listed] = await Promise.all([
 		authConfig(),
-		flock(`${bucketsPath(params.org)}?deleting=true`)
-			.then((r) => r.json() as Promise<{ buckets: Bucket[]; name_limit: number }>)
-			.catch((e) => {
-				// Without S3 the route is 404 too: say why rather than "not found".
-				if (e?.status === 404) return null;
-				throw e;
-			})
+		flock(`${bucketsPath(params.org)}?deleting=true`).then(
+			(r) => r.json() as Promise<{ buckets: Bucket[]; name_limit: number }>
+		)
 	]);
-	if (!s3) error(404, { message: 'This Flock server has no S3 storage', noS3: true });
-	if (!listed) error(404, `Organization ${params.org} not found`);
 	return {
 		s3,
 		buckets: listed.buckets,

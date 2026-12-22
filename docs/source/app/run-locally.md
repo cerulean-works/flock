@@ -1,6 +1,6 @@
 # Run Flock locally
 
-Start an API, PostgreSQL and dashboard to develop Flock locally. To use the existing Cerulean service, [sign in](../cli/sign-in) instead.
+Start an API, PostgreSQL, S3 storage and dashboard to develop Flock locally. To use the existing Cerulean service, [sign in](../cli/sign-in) instead.
 
 Local development uses Docker Compose. For production, [deploy a Docker Swarm stack](deploy-dokploy) instead, so redeploys don't interrupt running experiments.
 
@@ -10,7 +10,7 @@ You need a repository checkout, Docker with Compose v2, Python 3.14, uv and pnpm
 
 ## Start and check the app
 
-1. Start the database and API:
+1. Start the database, S3 storage and API:
 
    ```bash
    docker compose -f app/api/compose.dev.yaml up -d --build
@@ -24,6 +24,12 @@ You need a repository checkout, Docker with Compose v2, Python 3.14, uv and pnpm
    ```
 
    Both should return `{"ok":true}`.
+
+   The S3 proxy starts after the API, at `http://localhost:8090`. It answers 503 for a few seconds, until the API has filled its database:
+
+   ```bash
+   curl --fail http://localhost:8090/healthz
+   ```
 
 3. In another terminal, start the dashboard:
 
@@ -42,7 +48,11 @@ You need a repository checkout, Docker with Compose v2, Python 3.14, uv and pnpm
 
    [Log a first run](log-runs#log-a-run) and check it in the local dashboard.
 
-Stop the dashboard with Ctrl-C. Stop the API and database from the repository root with `docker compose -f app/api/compose.dev.yaml down`. Without `--volumes`, Compose retains their named data volumes.
+Stop the dashboard with Ctrl-C. Stop the other services from the repository root with `docker compose -f app/api/compose.dev.yaml down`. Without `--volumes`, Compose retains their named data volumes.
+
+### Local S3 storage
+
+The Compose file runs a small S3 server, [RustFS](https://github.com/rustfs/rustfs), as `flock-s3-store`, and the S3 proxy in front of it. Datasets, models and buckets work with no setup. The server publishes no port, so everything goes through the proxy, and its login is a fixed one for local use. To use another S3 server instead, set `FLOCK_S3_UPSTREAM_ENDPOINT` and its keys (see [S3 settings](configuration#s3-settings)).
 
 For a team deployment with public URLs and a reverse proxy, use [Deploy with Compose](deploy#deploy-with-compose). See [Settings](configuration) for local overrides.
 
@@ -54,10 +64,10 @@ Use a separate demo deployment and database. These accounts share a known passwo
 
 ### Seed and inspect the demo
 
-1. Keep PostgreSQL running, but stop the API, dashboard and optional S3 proxy. The script must be the database's only writer:
+1. Keep PostgreSQL running, but stop the API, the dashboard and the S3 proxy. The script must be the database's only writer:
 
    ```bash
-   docker compose stop api ui flock-s3
+   docker compose stop api ui flock-s3 flock-s3-admin
    ```
 
 2. Run the seeder in a temporary API container using the deployment's database and files configuration:
@@ -70,7 +80,7 @@ Use a separate demo deployment and database. These accounts share a known passwo
 4. Start the app:
 
    ```bash
-   docker compose up -d api ui
+   docker compose up -d
    ```
 
 5. Sign in with the printed account. Open a project, compare its curves, and check organization budgets and recent activity.

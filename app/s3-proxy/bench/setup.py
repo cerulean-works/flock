@@ -1,5 +1,5 @@
-"""Set up a benchmark of the S3 proxies: a throwaway PostgreSQL with Flock's migrations, an org
-with one member, an S3 key and one bucket, mapped to a new upstream bucket ``flock-bench-…``.
+"""Set up a benchmark of the S3 proxy: a throwaway PostgreSQL, filled through the proxy's admin
+API with a key and one bucket, mapped to a new upstream bucket ``flock-bench-…``.
 
     uv run --no-sync python app/s3-proxy/bench/setup.py up      # prints the bench env as JSON
     uv run --no-sync python app/s3-proxy/bench/setup.py down    # empties and deletes the bucket
@@ -7,7 +7,6 @@ with one member, an S3 key and one bucket, mapped to a new upstream bucket ``flo
 Reads the upstream from FLOCK_S3_UPSTREAM_{ENDPOINT,ACCESS_KEY_ID,SECRET_ACCESS_KEY}.
 """
 
-import asyncio
 import json
 import os
 import secrets
@@ -17,16 +16,15 @@ import time
 from pathlib import Path
 from typing import Any
 
-import asyncpg
 import boto3
+import httpx
 from botocore.config import Config
-
-from app.api.src import s3_credentials
-from app.api.src.db.migrate import Migrations
 
 STATE = Path(os.environ.get("FLOCK_BENCH_STATE", "/tmp/flock-s3-bench.json"))
 CONTAINER = "flock-s3-bench-pg"
 PORT = 55610
+ADMIN_PORT = 18091
+PROXY = Path(__file__).resolve().parents[1] / "target/release/flock-s3-proxy"
 
 
 def upstream() -> Any:
@@ -40,42 +38,50 @@ def upstream() -> Any:
     )
 
 
-async def seed(url: str, upstream_name: str) -> dict:
-    await Migrations().apply(url)
-    conn = await asyncpg.connect(url)
+def seed(url: str, upstream_name: str) -> dict:
+    token = secrets.token_hex(16)
+    env = {
+        "FLOCK_S3_DATABASE_URL": url,
+        "FLOCK_S3_ADMIN_TOKEN": token,
+        "FLOCK_S3_ADMIN_PORT": str(ADMIN_PORT),
+        "FLOCK_S3_HOST": "127.0.0.1",
+    }
+    admin = subprocess.Popen([PROXY, "admin"], env=env)  # it waits for the database
     try:
-        org = await conn.fetchval(
-            "INSERT INTO orgs (name, display_name, created_at, updated_at) "
-            "VALUES ('bench', 'bench', now(), now()) "
-            "RETURNING pk"
+        client = httpx.Client(
+            base_url=f"http://127.0.0.1:{ADMIN_PORT}", headers={"authorization": f"Bearer {token}"}
         )
-        user = await conn.fetchval(
-            "INSERT INTO users (email, name, created_at) VALUES ('bench@bench.test', 'bench', "
-            "now()) RETURNING pk"
-        )
-        await conn.execute(
-            "INSERT INTO memberships (user_pk, org_pk, role, created_at) VALUES ($1, $2, 'member', now())",
-            user,
-            org,
-        )
-        await conn.execute(
-            "INSERT INTO s3_buckets (org_pk, name, upstream_name, created_at) "
-            "VALUES ($1, 'bench', $2, now())",
-            org,
-            upstream_name,
-        )
-        akid = s3_credentials.new_access_key_id()
-        await conn.execute(
-            "INSERT INTO s3_keys (access_key_id, user_pk, org_pk, name, read_only, created_at) "
-            "VALUES ($1, $2, $3, 'bench', false, now())",
-            akid,
-            user,
-            org,
-        )
-        server = await conn.fetchval("SELECT value FROM meta WHERE key = 's3_key_secret'")
-        return {"access_key_id": akid, "secret_access_key": s3_credentials.secret_for(server, akid)}
+        for _ in range(150):
+            try:
+                if client.get("/healthz").is_success:
+                    break
+            except httpx.HTTPError:
+                pass
+            time.sleep(0.2)
+        bucket = {"name": "bench", "upstream_name": upstream_name, "created_at": time.time()}
+        tenant = {
+            "tenant": "bench",
+            "version": 1,
+            "key_max_ttl": None,
+            "principals": ["bench"],
+            "buckets": [bucket],
+            "grants": [],
+        }
+        key = {
+            "tenant": "bench",
+            "principal": "bench",
+            "name": "bench",
+            "read_only": False,
+            "expires_at": None,
+        }
+        client.put("/v1/key-secret", json={"secret": secrets.token_hex(16)}).raise_for_status()
+        client.put("/v1/tenant", json=tenant).raise_for_status()
+        made = client.post("/v1/keys", json=key).raise_for_status().json()
+        client.post("/v1/ready").raise_for_status()
+        return {k: made[k] for k in ("access_key_id", "secret_access_key")}
     finally:
-        await conn.close()
+        admin.terminate()
+        admin.wait()
 
 
 def up() -> None:
@@ -87,18 +93,8 @@ def up() -> None:
         check=True, capture_output=True,
     )  # fmt: skip
     url = f"postgresql://postgres:bench@127.0.0.1:{PORT}/postgres"
-
-    async def ready() -> None:
-        await (await asyncpg.connect(url)).close()
-
-    for _ in range(150):
-        try:
-            asyncio.run(ready())
-            break
-        except OSError, asyncpg.PostgresError:
-            time.sleep(0.2)
     name = f"flock-bench-{secrets.token_hex(4)}"
-    key = asyncio.run(seed(url, name))  # before the bucket, so a failure leaves nothing upstream
+    key = seed(url, name)  # before the bucket, so a failure leaves nothing upstream
     upstream().create_bucket(Bucket=name)
     state = {"database_url": url, "upstream_bucket": name, "bucket": "bench", **key}
     STATE.write_text(json.dumps(state))

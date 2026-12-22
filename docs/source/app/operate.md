@@ -21,10 +21,8 @@ Have a [recoverable backup](#back-up-and-restore), the target checkout/release a
    docker compose logs --tail 100 api
    ```
 
-   If S3 is enabled, use `docker compose --profile s3 up -d --build` instead.
-
 4. Watch for migration/backfill completion, then check `/readyz`, dashboard sign-in and a known run's curves and files.
-5. Log a small new run and check that uploads and live updates still work. Check a storage read if S3 is enabled.
+5. Log a small new run and check that uploads and live updates still work. Check a storage read too.
 
 Migrations normally run at API startup. With `FLOCK_MIGRATE_ON_STARTUP=false`, run the migration job before starting new replicas:
 
@@ -68,13 +66,22 @@ retain `Cache-Control: private, no-store`, the edge redirects HTTP to HTTPS, and
 bucket refuses unsigned reads. A successful local build does not establish the configuration
 of an external proxy or storage account.
 
+### S3 storage is required
+
+Since the S3 proxy got a database of its own, Flock needs S3, and refuses to start without its settings. On Compose:
+
+- **You already use S3.** Your `FLOCK_S3_UPSTREAM_*` settings and `FLOCK_S3_PUBLIC_URL` keep working, with your buckets and keys. Set `FLOCK_S3_DB_PASSWORD` and `FLOCK_S3_ADMIN_TOKEN` to values from `openssl rand -hex 32`, since their defaults are for local use only. Set `FLOCK_S3_STORE_REPLICAS=0` to leave out the included S3 server. The Compose profile `s3` is gone: a plain `docker compose up -d --build` starts everything.
+- **You ran Flock without S3.** The included S3 server starts, and keeps its objects in the volume `s3-data`. For more than a trial, set `FLOCK_S3_PUBLIC_URL` and route it to `flock-s3:8090`, and choose your own `FLOCK_S3_UPSTREAM_ACCESS_KEY_ID`, `FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY`, `FLOCK_S3_DB_PASSWORD` and `FLOCK_S3_ADMIN_TOKEN`.
+
+For a Swarm stack, and to go back to the release before, see [The S3 proxy's own database](operations#s3-database-upgrade).
+
 ### Update old Compose routing
 
 - Replace a dashboard `FLOCK_API_URL=http://api:8080` override with `http://flock-api:8080`, then recreate `api` and `ui` so the network alias and consumer agree.
-- If the S3 service was named `s3`, change the domain target to `flock-s3:8090`, keep the public S3 URL, and redeploy with the profile enabled:
+- If the S3 service was named `s3`, change the domain target to `flock-s3:8090`, keep the public S3 URL, and redeploy:
 
   ```bash
-  docker compose --profile s3 up -d --build --remove-orphans
+  docker compose up -d --build --remove-orphans
   ```
 
 Review orphan removal before running it if your deployment uses extra Compose files. The proxy has no local data; upstream buckets remain in place.
@@ -87,14 +94,16 @@ Preserve the database and run files together so an installation can be recovered
 
 These commands target the bundled Compose services from `app`, using the default local run-files backend. Choose a protected backup directory outside the repository. A database dump contains account records and server signing secrets.
 
-For the S3 files backend or organization datasets, also take a consistent backup or snapshot of the upstream buckets using your storage system's backup procedure. A database dump does not contain their objects.
+For the S3 files backend or organization datasets, also take a consistent backup or snapshot of the upstream buckets using your storage system's backup procedure. A database dump does not contain their objects. With the included S3 server, they are in the volume `s3-data`.
+
+The S3 proxy's own database, `flock_s3`, needs no backup: the API fills it again when it starts.
 
 ### Take a consistent backup
 
 1. Pause training clients and other writers. Stop the app services so files and database records do not change during the backup:
 
    ```bash
-   docker compose stop api ui flock-s3
+   docker compose stop api ui flock-s3 flock-s3-admin
    ```
 
    Pause any clients writing directly to upstream organization buckets too.
@@ -117,17 +126,17 @@ For the S3 files backend or organization datasets, also take a consistent backup
    ```bash
    docker compose exec -T postgres pg_restore --list < /path/to/backup/flock.dump
    tar -tzf /path/to/backup/run-files.tar.gz
-   docker compose up -d api ui
+   docker compose up -d
    ```
 
-   Start `flock-s3` with `docker compose --profile s3 up -d flock-s3` if it was enabled. Resume clients only after readiness succeeds.
+   Resume clients only after readiness succeeds.
 
 ### Restore into an empty installation
 
 > [!CAUTION]
 > Restore into a fresh recovery environment first. The database restore below replaces matching objects in the target database. Keep the app stopped until both database and files have been restored.
 
-1. Use the same Flock release and deployment configuration, with empty database/files volumes. Start only PostgreSQL:
+1. Use the same Flock release and deployment configuration, with empty database/files volumes. If you restore into a PostgreSQL server that has a `flock_s3` database already, drop that database first, so the API fills a new one from the restored records. Start only PostgreSQL:
 
    ```bash
    docker compose up -d postgres
@@ -152,10 +161,10 @@ For the S3 files backend or organization datasets, also take a consistent backup
 4. Restore matching upstream storage when applicable, then start the app:
 
    ```bash
-   docker compose up -d api ui
+   docker compose up -d
    ```
 
-5. Check `/readyz`, sign in, and verify a known run's metrics and a downloaded file. Check a known dataset when restoring organization storage. Start the S3 proxy when its restored upstream is ready.
+5. Check `/readyz`, sign in, and verify a known run's metrics and a downloaded file. Check a known dataset when restoring organization storage.
 
 A successful dump alone is not proof of recovery. Rehearse this restore with the actual backup set before relying on it. [Deployment reference](operations#storage-and-backups) describes which data lives where.
 
@@ -190,7 +199,8 @@ Know your public API and dashboard URLs. For Compose logs, work from `app` on th
 | Sign-in fails or API replies are unexpected | Public API route, internal `FLOCK_API_URL=http://flock-api:8080`, and matching web origin. |
 | File uploads fail | `FLOCK_API_PUBLIC_URL`, public `/storage/...` route and reverse proxy upload size limits. |
 | Charts stop updating | Readiness, proxy stream buffering and idle timeouts. |
-| Storage is missing | S3 settings and the enabled Compose profile `s3`. |
+| The API stops with `Flock needs S3 storage` | The [S3 settings](configuration#s3-settings) it names. |
+| S3 clients get 503, or new keys can't be made | The `flock-s3` and `flock-s3-admin` services. See [The S3 proxy's state](operations#s3-state). |
 | Browser storage transfers fail | Browser access to `FLOCK_S3_PUBLIC_URL` and proxy CORS origin `FLOCK_WEB_URL`. |
 | Google login fails | Exact registered callback URL and the [Google failure reference](authentication#google-sign-in). |
 

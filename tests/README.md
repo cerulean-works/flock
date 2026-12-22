@@ -10,6 +10,10 @@ uv run --no-sync python -m pytest -q tests
 Docker must be running. Tests start isolated PostgreSQL containers and local Moto
 servers as needed; external services are not required.
 
+The S3 tests also run the S3 proxy. The first of them builds it, with `cargo` or else Docker, which
+takes about a minute, and keeps it in `~/.cache/flock-tests` until its sources change. Set
+`FLOCK_TEST_S3_PROXY` to use a binary you have.
+
 Pytest uses up to four workers by default. Use `-n 0` for serial debugging or
 `-n N` to choose a worker count. GPU and latency tests are excluded by default.
 Each test process caps its own threads (`OMP_NUM_THREADS` and `RAYON_NUM_THREADS` at

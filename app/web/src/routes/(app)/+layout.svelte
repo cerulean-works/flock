@@ -82,14 +82,14 @@
 		keymap.register({
 			// On a settings page the settings list stands in the sidebar for the places, which the
 			// palette and their keys still reach.
-			places: places(org, data.shell.s3).map((p) => (settings ? { ...p, nav: false } : p))
+			places: places(org).map((p) => (settings ? { ...p, nav: false } : p))
 		})
 	);
 	$effect(() => shellSources(palette, keymap));
 	// What ⌘K searches, read once the app is idle, so the first ⌘K has it.
 	$effect(() => {
 		const o = org;
-		if (!signedIn || !o || !data.shell.s3) return;
+		if (!signedIn || !o) return;
 		const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 1000));
 		const handle = idle(() => warm(o));
 		return () => (window.cancelIdleCallback ?? clearTimeout)(handle as number);
@@ -117,7 +117,6 @@
 		org: data.shell.org,
 		orgs: data.shell.orgs,
 		projects: data.shell.projects,
-		s3: data.shell.s3,
 		access: data.shell.access,
 		orgName: data.shell.orgName,
 		orgAvatar: data.shell.orgAvatar,
