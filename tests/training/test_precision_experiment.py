@@ -118,7 +118,7 @@ def reference_nvfp4(x: torch.Tensor, square: bool) -> tuple[torch.Tensor, float]
             block_decode = ref(nearest(float(ref(np.abs(block).max()) / ref(6) * encode), E4M3))
             block_encode = ref(1) / (block_decode * decode) if block_decode > 0 else ref(0)
             for (i, j), v in np.ndenumerate(block):
-                element = nearest(float(ref(v) * block_encode), E2M1)
+                element = nearest(float(ref(float(v)) * block_encode), E2M1)
                 out[top + i, left + j] = ref(element) * block_decode
     return torch.from_numpy(out), float(decode)
 
