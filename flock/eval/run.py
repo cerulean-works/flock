@@ -23,7 +23,7 @@ from flock.eval.metrics import (
     pass_at_k,
     ranking_scores,
 )
-from flock.eval.model import Encoded, FlockCausalLM, ModelRef, ScoringModel, folder_digest
+from flock.eval.model import Encoded, FlockCausalLM, ScoringModel
 from flock.eval.provenance import Provenance
 from flock.eval.results import (
     Results,
@@ -38,7 +38,6 @@ from flock.eval.results import (
     write_predictions,
     write_tokens,
 )
-from flock.eval.stoop import StoopEngine
 from flock.eval.tasks import (
     SUITES,
     TASKS,
@@ -173,7 +172,7 @@ def evaluate(config: EvalConfig) -> Results:
 
     Raises:
         `KeyError`: if a task or suite name isn't in its registry.
-        `ValueError`: if a task runs code and `config.run_code` isn't set, two different tasks, or two different suites, to run share a name, a task and a suite share a name, a task is named `suites`, a perplexity task's window is above the model's `max_length`, a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`], a generative task is run on `config.engine`, the engine's model isn't on a CUDA device, or the local folder changed while the engine loaded it.
+        `ValueError`: if a task runs code and `config.run_code` isn't set, two different tasks, or two different suites, to run share a name, a task and a suite share a name, a task is named `suites`, a perplexity task's window is above the model's `max_length`, a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`], a generative task is run on `config.engine`, the engine isn't given a CUDA device, or the local folder changed while the engine loaded it.
         `RuntimeError`: if the engine exits or fails on a request (see [`~eval.stoop.StoopEngine`]).
         `TypeError`: if a generative task is run on a Flock model, which can't generate.
         `FileExistsError`: if `config.out` exists and isn't an empty directory, or `config.engine_keep` exists.
@@ -209,21 +208,10 @@ def evaluate(config: EvalConfig) -> Results:
         dtype=getattr(torch, config.dtype),
         batch_tokens=config.batch_tokens,
         add_bos=config.add_bos,
+        engine=config.engine,
+        engine_keep=config.engine_keep,
     )
     try:
-        if config.engine is not None:
-            # A default device falls back to the CPU without CUDA, which would mislabel the run.
-            if model.device.type != "cuda":
-                raise ValueError(f"engine runs on cuda, not {model.device}")
-            # The folder's real path, so a link moved since `from_pretrained` checked it is not
-            # followed, and its digest again once the engine has read it, so both hold the same
-            # weights.
-            folder = Path(ModelRef.parse(config.model).repo).resolve()
-            model.engine = StoopEngine(
-                config.engine, folder, config.batch_tokens, model.device, config.engine_keep
-            )
-            if folder_digest(folder) != model.digest:
-                raise ValueError(f"{folder} changed while the engine loaded it")
         return _score_and_write(config, model, tasks, held)
     finally:
         if model.engine is not None:

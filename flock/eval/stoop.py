@@ -6,11 +6,13 @@ import subprocess
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import torch
 from safetensors import safe_open
 from safetensors.numpy import load_file, save_file
+from transformers import AutoConfig
 
 from flock.eval.requests import TokenValues
 
@@ -20,7 +22,7 @@ RESULTS_FORMAT = "stoop-eval-results/1"
 
 class StoopEngine:
     """
-    One `stoop-eval serve` process holding one exported model on the GPU, which scores request files one at a time.
+    One `stoop-eval serve` process holding one exported model on the GPU, which scores request files one at a time. It stands in for the PyTorch model of a [`~eval.model.ScoringModel`], which then loads no weights of its own: it has the `device`, `dtype` and `config` a scoring model reads, and its `config` names the engine's build as the attention, so a comparison refuses to mix its runs with PyTorch's or another build's.
 
     A request file holds token windows, each a context's last tokens and then its continuation, the window [`~eval.model.ScoringModel`] would put through PyTorch, and how many of each window's last tokens are scored. The engine writes a result file beside it: each window's summed log-probability, whether every scored token is the greedy one and, when asked, each scored token's values. Both are safetensors files with a `format` in their metadata.
 
@@ -51,6 +53,16 @@ class StoopEngine:
     ) -> None:
         # The binary's digest names the build that scores, as `flock_commit` names flock's code.
         self.digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+        self.device = device
+        # The engine's matmuls are BF16, whatever the export holds.
+        self.dtype = torch.bfloat16
+        # As a transformers model's text config gives the length, and in the attribute
+        # `ScoringModel.attention` reads.
+        text = AutoConfig.from_pretrained(folder).get_text_config(decoder=True)
+        self.config = SimpleNamespace(
+            max_position_embeddings=getattr(text, "max_position_embeddings", None),
+            _attn_implementation=f"stoop-eval@{self.digest[:12]}",
+        )
         self._temporary = None
         if keep is None:
             self._temporary = tempfile.TemporaryDirectory(prefix="stoop-eval-")
@@ -88,15 +100,11 @@ class StoopEngine:
             raise RuntimeError(f"stoop-eval exited before it was ready: {ready!r}")
 
     def score(
-        self,
-        windows: Sequence[list[int]],
-        continuation: Sequence[int],
-        device: torch.device,
-        tokens: bool,
+        self, windows: Sequence[list[int]], continuation: Sequence[int], tokens: bool
     ) -> tuple[torch.Tensor, torch.Tensor, TokenValues | None]:
-        """Each window's summed continuation log-probability (FP32) and whether its continuation is the greedy one, on `device`, in order, and with `tokens` each continuation's per-token values, as [`~eval.model.ScoringModel`]'s PyTorch path returns them. `windows[i]` ends with its `continuation[i]` scored tokens."""
+        """Each window's summed continuation log-probability (FP32) and whether its continuation is the greedy one, on the engine's `device`, in order, and with `tokens` each continuation's per-token values, as [`~eval.model.ScoringModel`]'s PyTorch path returns them. `windows[i]` ends with its `continuation[i]` scored tokens."""
         if not windows:
-            empty = torch.zeros(0, device=device)
+            empty = torch.zeros(0, device=self.device)
             values = None
             if tokens:
                 values = TokenValues(
@@ -146,8 +154,8 @@ class StoopEngine:
         for name, (count, dtype) in expected.items():
             if name not in scored or scored[name].shape != (count,) or scored[name].dtype != dtype:
                 raise RuntimeError(f"{results}: {name} isn't {count} values of {dtype.__name__}")
-        logprob = torch.from_numpy(scored["logprob"]).to(device)
-        is_greedy = torch.from_numpy(scored["is_greedy"]).to(device).bool()
+        logprob = torch.from_numpy(scored["logprob"]).to(self.device)
+        is_greedy = torch.from_numpy(scored["is_greedy"]).to(self.device).bool()
         values = None
         if tokens:
             # The scored tokens are each window's last ones, as the PyTorch path's buffer holds
@@ -159,11 +167,11 @@ class StoopEngine:
             values = TokenValues(
                 lengths=tuple(continuation),
                 token_ids=torch.tensor([t for ids in token_ids for t in ids], dtype=torch.int64),
-                logprob=torch.from_numpy(scored["token_logprob"]).to(device),
-                rank=torch.from_numpy(scored["rank"]).to(device),
-                entropy=torch.from_numpy(scored["entropy"]).to(device),
-                top1_logprob=torch.from_numpy(scored["top1_logprob"]).to(device),
-                logprob_std=torch.from_numpy(scored["logprob_std"]).to(device),
+                logprob=torch.from_numpy(scored["token_logprob"]).to(self.device),
+                rank=torch.from_numpy(scored["rank"]).to(self.device),
+                entropy=torch.from_numpy(scored["entropy"]).to(self.device),
+                top1_logprob=torch.from_numpy(scored["top1_logprob"]).to(self.device),
+                logprob_std=torch.from_numpy(scored["logprob_std"]).to(self.device),
             )
         if self._temporary is not None:
             requests.unlink()

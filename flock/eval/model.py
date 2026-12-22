@@ -405,8 +405,8 @@ class ScoringModel:
     Requests are tokenized as OLMES does, then scored longest first in left-padded batches of at most `batch_tokens` padded tokens. Inputs longer than `max_length` lose tokens from the left. On CUDA with `sdpa` attention, scoring is pinned to SDPA's memory-efficient kernel, so BF16 scores repeat run to run (see [`~eval.model.ScoringModel.sdpa_backend`]).
 
     Args:
-        model (`PreTrainedModel` or `FlockCausalLM`):
-            A causal LM, already on its device and in its dtype. Wrap a Flock model, such as `Olmo2`, in [`FlockCausalLM`].
+        model (`PreTrainedModel`, `FlockCausalLM` or `StoopEngine`):
+            A causal LM, already on its device and in its dtype. Wrap a Flock model, such as `Olmo2`, in [`FlockCausalLM`]. A [`~eval.stoop.StoopEngine`] scores loglikelihood windows on its own kernels and never generates; tokenizing, cutting windows and every metric stay here.
         tokenizer (`PreTrainedTokenizerBase` or `SentencePieceTokenizer`):
             The model's tokenizer.
         name (`str`):
@@ -421,8 +421,6 @@ class ScoringModel:
             The resolved Flock version the weights are, whose org, project and path [`~eval.run.evaluate`] records in the provenance. `None` for any other model.
         add_bos (`bool`, *optional*, defaults to `False`):
             Start every non-empty context with the tokenizer's beginning-of-sequence (BOS) token, as OLMES does for the models it configures with `add_bos_token`, all of them Gemma. A model trained to always see BOS, such as Gemma, scores poorly without it.
-        engine (`StoopEngine`, *optional*):
-            Score loglikelihood windows on this engine, which holds the same weights, instead of `model`. Tokenizing, cutting windows and every metric stay here; `attention` then names the engine's build, so a comparison refuses to mix its runs with PyTorch's or another build's.
 
     Raises:
         `ValueError`: if `batch_tokens` or `max_length` is less than 1, `max_length` isn't given and the text config has no `max_position_embeddings`, or `add_bos` is set and the tokenizer has no BOS token.
@@ -430,7 +428,7 @@ class ScoringModel:
 
     def __init__(
         self,
-        model: PreTrainedModel | FlockCausalLM,
+        model: PreTrainedModel | FlockCausalLM | StoopEngine,
         tokenizer: Tokenizer,
         *,
         name: str,
@@ -439,7 +437,6 @@ class ScoringModel:
         digest: str | None = None,
         add_bos: bool = False,
         flock_ref: ModelRef | None = None,
-        engine: StoopEngine | None = None,
     ) -> None:
         if batch_tokens < 1:
             raise ValueError(f"batch_tokens must be at least 1, got {batch_tokens}")
@@ -457,7 +454,7 @@ class ScoringModel:
         if add_bos and tokenizer.bos_token_id is None:
             raise ValueError(f"{name}: add_bos is set, but the tokenizer has no BOS token")
 
-        self.model = model
+        self._model = model
         self.tokenizer = tokenizer
         self.name = name
         self.max_length = max_length
@@ -465,7 +462,6 @@ class ScoringModel:
         self.digest = digest
         self.add_bos = add_bos
         self.flock_ref = flock_ref
-        self.engine = engine
 
     @classmethod
     def from_pretrained(
@@ -476,11 +472,13 @@ class ScoringModel:
         dtype: torch.dtype = torch.bfloat16,
         batch_tokens: int = DEFAULT_BATCH_TOKENS,
         add_bos: bool = False,
+        engine: Path | None = None,
+        engine_keep: Path | None = None,
     ) -> ScoringModel:
         """
         Loads `repo@revision` from the Hugging Face Hub, `flock:org/path@version` or `flock:project:path@version` from the Flock registry, or `local:folder@digest` from a folder in the Hugging Face format.
 
-        The revision is resolved to its commit hash, which becomes the model's `name`, so a branch or tag in `model_id` is recorded as the exact weights that were scored. A Flock version (a tag, `primary`, or none for the primary) is resolved to its number, so the model's `name` is `flock:org/path@number` or `flock:project:path@number`, and its `digest` is the version's. A Flock model is built with SDPA attention, whatever its saved config names. A local folder is loaded only if [`folder_digest`] matches the digest given, and its `name` is `local:digest`, with that `digest`.
+        The revision is resolved to its commit hash, which becomes the model's `name`, so a branch or tag in `model_id` is recorded as the exact weights that were scored. A Flock version (a tag, `primary`, or none for the primary) is resolved to its number, so the model's `name` is `flock:org/path@number` or `flock:project:path@number`, and its `digest` is the version's. A Flock model is built with SDPA attention, whatever its saved config names. A local folder is loaded only if [`folder_digest`] matches the digest given, and its `name` is `local:digest`, with that `digest`. With `engine`, a local folder's weights load into a [`~eval.stoop.StoopEngine`] only, never into PyTorch, and the digest is checked again once the engine has read them.
 
         A Hugging Face model's or local folder's tokenizer comes from [`load_tokenizer`]. A Flock model is loaded with [`~hub.models.load_from_hub`] and wrapped in [`FlockCausalLM`]. Its tokenizer is the Hugging Face one its config's `hf_repo` names, through `AutoTokenizer`.
 
@@ -495,9 +493,14 @@ class ScoringModel:
                 Passed to [`ScoringModel`].
             add_bos (`bool`, *optional*, defaults to `False`):
                 Passed to [`ScoringModel`].
+            engine (`Path`, *optional*):
+                A `stoop-eval` executable to score a local folder on, in BF16 on a CUDA device, in place of PyTorch.
+            engine_keep (`Path`, *optional*):
+                Passed to [`~eval.stoop.StoopEngine`] as `keep`.
 
         Raises:
-            `ValueError`: if `batch_tokens` is less than 1, before anything downloads, or `model_id` isn't `repo@revision`, `flock:org/path[@version]`, `flock:project:path[@version]` or `local:folder@digest`, a local folder's files don't match its digest, before or after loading, or a Hugging Face id names a local folder, or a Flock model's config has no `hf_repo` to load its tokenizer from or names a repo whose tokenizer `AutoTokenizer` would convert from a SentencePiece model, [`load_tokenizer`] refuses the repo, or `add_bos` is set and the tokenizer has no BOS token, before a Hugging Face model's weights load.
+            `ValueError`: if `batch_tokens` is less than 1, before anything downloads, or `model_id` isn't `repo@revision`, `flock:org/path[@version]`, `flock:project:path[@version]` or `local:folder@digest`, a local folder's files don't match its digest, before or after loading, or a Hugging Face id names a local folder, or a Flock model's config has no `hf_repo` to load its tokenizer from or names a repo whose tokenizer `AutoTokenizer` would convert from a SentencePiece model, [`load_tokenizer`] refuses the repo, or `add_bos` is set and the tokenizer has no BOS token, before a Hugging Face model's weights load, or `engine` is given for a model that isn't a local folder, in a dtype other than BF16 or on a device other than CUDA.
+            `RuntimeError`: if the engine exits before it is ready.
             [`~hub.models.ModelError`]: if the Flock registry has no such version, or refuses to load it.
         """
         # `__init__` checks it too, but only after the weights have loaded.
@@ -531,10 +534,34 @@ class ScoringModel:
                 flock_ref=ref,
             )
 
+        if engine is not None and ref.kind != "local":
+            raise ValueError(f"engine scores a local folder only, got {ref}")
+        # The engine's matmuls are BF16 on a GPU, so a run recorded otherwise would mislabel it.
+        if engine is not None and (dtype != torch.bfloat16 or torch.device(device).type != "cuda"):
+            raise ValueError(f"engine scores in BF16 on cuda, not {dtype} on {device}")
         tokenizer = load_tokenizer(ref)
         # `__init__` checks it too, but only after the weights have loaded.
         if add_bos and tokenizer.bos_token_id is None:
             raise ValueError(f"{ref}: add_bos is set, but the tokenizer has no BOS token")
+        if engine is not None:
+            # The folder's real path, so a link moved since the digest was checked is not
+            # followed, and its digest again once the engine has read it.
+            folder = Path(ref.repo).resolve()
+            stoop = StoopEngine(engine, folder, batch_tokens, torch.device(device), engine_keep)
+            try:
+                if folder_digest(folder) != ref.digest:
+                    raise ValueError(f"{folder} changed while the engine loaded it")
+                return cls(
+                    stoop,
+                    tokenizer,
+                    name=str(ref),
+                    batch_tokens=batch_tokens,
+                    digest=ref.digest,
+                    add_bos=add_bos,
+                )
+            except BaseException:
+                stoop.close()
+                raise
         model = AutoModelForCausalLM.from_pretrained(
             ref.repo, revision=ref.revision, dtype=dtype, device_map=device, trust_remote_code=False
         )
@@ -552,22 +579,37 @@ class ScoringModel:
         )
 
     @property
+    def model(self) -> PreTrainedModel | FlockCausalLM:
+        """The PyTorch model that scores.
+
+        Raises:
+            `TypeError`: if an engine scores, which holds the weights instead of PyTorch and never generates.
+        """
+        if isinstance(self._model, StoopEngine):
+            raise TypeError(f"{self.name}: scored on the engine, which never generates")
+        return self._model
+
+    @property
+    def engine(self) -> StoopEngine | None:
+        """The engine that scores in place of a PyTorch model, if one does."""
+        return self._model if isinstance(self._model, StoopEngine) else None
+
+    @property
     def device(self) -> torch.device:
         """The device the weights and every returned tensor live on."""
-        return self.model.device
+        return self._model.device
 
     @property
     def dtype(self) -> torch.dtype:
         """The weights' dtype."""
-        return self.model.dtype
+        return self._model.dtype
 
     @property
     def attention(self) -> str:
         """The attention implementation (`sdpa`, `eager`, ...), which changes BF16 scores, or `stoop-eval@` and the start of its executable's sha256 when an engine scores."""
-        if self.engine is not None:
-            return f"stoop-eval@{self.engine.digest[:12]}"
-        # transformers has no public accessor for it, only this private config attribute.
-        return self.model.config._attn_implementation
+        # transformers has no public accessor for it, only this private config attribute, which
+        # the engine's config also names.
+        return self._model.config._attn_implementation
 
     @property
     def checks_resegmentation(self) -> bool:
@@ -756,7 +798,7 @@ class ScoringModel:
             for (context, continuation), length in zip(encoded, input_lengths, strict=True):
                 windows.append([*context, *continuation][-(length + 1) :])
             lengths = [len(continuation) for _, continuation in encoded]
-            return self.engine.score(windows, lengths, self.device, tokens)
+            return self.engine.score(windows, lengths, tokens)
         # Longest first, as lm-evaluation-harness sorts (`_collate` in `_loglikelihood_tokens`),
         # so the first request of each batch sets its padded width.
         order = sorted(range(len(encoded)), key=lambda i: -input_lengths[i])
@@ -829,7 +871,7 @@ class ScoringModel:
                 One seed per context, required unless decoding is greedy.
 
         Raises:
-            `TypeError`: if the model is a [`FlockCausalLM`], which keeps no key-value cache.
+            `TypeError`: if the model is a [`FlockCausalLM`], which keeps no key-value cache, or a [`~eval.stoop.StoopEngine`].
             `ValueError`: if a context has no ids, or sampled decoding doesn't get one seed per context.
         """
         # Decoding without a cache reads the whole context again at every step, which on a
