@@ -58,7 +58,13 @@
 		};
 	});
 
-	const now = $derived(data.org ? data.now : 0);
+	// The server's time, then the page's own, so `3m ago` moves between polls.
+	let tick = $state(0);
+	$effect(() => {
+		const id = setInterval(() => (tick = Date.now() / 1000), 15_000);
+		return () => clearInterval(id);
+	});
+	const now = $derived(data.org ? Math.max(data.now, tick) : 0);
 
 	/** Runs the tile lists; it scrolls past what fits its 2x2 cells. */
 	const ROWS = 30;
