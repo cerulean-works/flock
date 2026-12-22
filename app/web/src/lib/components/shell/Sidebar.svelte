@@ -530,7 +530,11 @@
 								</div>
 							{/if}
 						</div>
-						{#if kept.includes(p.name)}{@render projectPages(org, p.name)}{/if}
+						<!-- The one in view from the first paint (the server's too); the kept ones once opened. -->
+						{#if p.name === project || kept.includes(p.name)}{@render projectPages(
+								org,
+								p.name
+							)}{/if}
 					</li>
 				{:else}
 					<li class="px-2 py-1 text-body text-muted-foreground">
