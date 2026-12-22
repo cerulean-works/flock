@@ -2,6 +2,7 @@
 	import {
 		Button,
 		Icon,
+		Picker,
 		Popover,
 		Sidebar as UiSidebar,
 		SidebarToggle,
@@ -13,7 +14,6 @@
 	import { untrack } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import PickerList from '#lib/components/PickerList.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import LogoMark from '#lib/components/LogoMark.svelte';
@@ -160,8 +160,6 @@
 	let showAll = $state(false);
 	// Finding a project: a picker anchored to the search icon, over the list, never pushing it.
 	let searching = $state(false);
-	let query = $state('');
-	let active = $state(0);
 	// Pinned projects lead, in pin order, and always show; the rest by latest activity.
 	const ordered = $derived(pinnedFirst(projects));
 
@@ -189,11 +187,6 @@
 		});
 	});
 	const pinnedCount = $derived(ordered.filter((p) => pinnedAt(p) != null).length);
-	const matches = $derived(
-		query.trim()
-			? ordered.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()))
-			: ordered
-	);
 	const shown = $derived(showAll ? ordered : ordered.slice(0, Math.max(SHOWN, pinnedCount)));
 
 	let creating = $state(false);
@@ -425,48 +418,32 @@
 				<h2 class="flex-1 text-small font-medium text-muted-foreground">
 					{outside ? 'Public projects' : 'Projects'}
 				</h2>
-				<Popover.Root
+				<Picker
 					bind:open={searching}
-					onOpenChange={(open) => {
-						if (!open) return;
-						query = '';
-						active = 0;
+					value={project ?? null}
+					items={ordered.map((p) => ({ value: p.name, label: p.name, icon: 'folder' as const }))}
+					label="Search projects"
+					placeholder="Search projects…"
+					empty="No projects match."
+					onchange={(name) => {
+						if (name) void goto(projectHref(org!, name));
 					}}
 				>
-					<Popover.Trigger
-						variant="ghost"
-						size="icon-xs"
-						icon="search"
-						class={cn(
-							'text-muted-foreground opacity-0 group-focus-within/section:opacity-100 group-hover/section:opacity-100 hover:bg-sidebar-accent',
-							searching && 'bg-sidebar-accent opacity-100'
-						)}
-						aria-label="Search projects"
-						{@attach hint('Search projects')}
-					/>
-					<Popover.Content align="start" class="w-64 gap-0 p-0">
-						<PickerList
-							options={matches}
-							key={(p) => p.name}
-							current={(p) => p.name === project}
-							noun="projects"
-							label="Search projects"
-							placeholder="Search projects…"
-							class="max-h-72"
-							bind:query
-							bind:active
-							onpick={(p) => {
-								searching = false;
-								void goto(projectHref(org!, p.name));
-							}}
-						>
-							{#snippet row(p: (typeof projects)[number])}
-								<Icon name="folder" class="flex-none text-muted-foreground" />
-								<span class="min-w-0 flex-1 truncate">{p.name}</span>
-							{/snippet}
-						</PickerList>
-					</Popover.Content>
-				</Popover.Root>
+					{#snippet trigger({ props })}
+						<Button
+							{...props}
+							variant="ghost"
+							size="icon-xs"
+							icon="search"
+							class={cn(
+								'text-muted-foreground opacity-0 group-focus-within/section:opacity-100 group-hover/section:opacity-100 hover:bg-sidebar-accent',
+								searching && 'bg-sidebar-accent opacity-100'
+							)}
+							aria-label="Search projects"
+							{@attach hint('Search projects')}
+						/>
+					{/snippet}
+				</Picker>
 				{#if !outside}
 					<Button
 						variant="ghost"
