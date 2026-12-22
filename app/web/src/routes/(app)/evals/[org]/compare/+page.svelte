@@ -1,13 +1,5 @@
 <script lang="ts">
-	import {
-		Button,
-		CopyButton,
-		DropdownMenu,
-		EmptyState,
-		Icon,
-		Tabs,
-		hint
-	} from '@cerulean-works/ui';
+	import { CopyButton, DropdownMenu, EmptyState, Icon, Tabs, hint } from '@cerulean-works/ui';
 	import { SCROLL_FADE, scrollFade } from '#lib/scroll-fade.ts';
 	import { onMount, tick, untrack } from 'svelte';
 	import { goto, replaceState } from '$app/navigation';
@@ -629,11 +621,8 @@
 					{/each}
 				</ul>
 			{:else}
-				<EmptyState title="Pick two runs to compare">
-					{#snippet actions()}
-						<Button variant="quiet" size="bar" onclick={() => (pickingA = true)}>Pick run A</Button>
-					{/snippet}
-				</EmptyState>
+				<!-- The bar's A and B pickers are the way in; A's opens on arrival. -->
+				<EmptyState title="Pick two runs to compare" />
 			{/if}
 		</main>
 	{:else}
@@ -647,13 +636,7 @@
 					</p>
 				{:else if !data.b}
 					<!-- Only A so far: B's list may be closed without a pick. -->
-					<EmptyState title="Pick a run to compare">
-						{#snippet actions()}
-							<Button variant="quiet" size="bar" onclick={() => (pickingB = true)}
-								>Pick run B</Button
-							>
-						{/snippet}
-					</EmptyState>
+					<EmptyState title="Pick a run to compare" />
 				{:else}
 					<!-- A pair with no task in common has nothing to list: the reasons below say why. -->
 					{#if tasks.length}
