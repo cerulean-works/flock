@@ -1,8 +1,7 @@
 import hashlib
 import json
-from itertools import pairwise
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
@@ -106,7 +105,7 @@ class BenchConfig(_Frozen):
         weight_decay (`float`, *optional*, defaults to `0.0`): AdamW's weight decay.
         muon_weight_decay (`float`, *optional*, defaults to `0.1`): Muon's weight decay.
         muon_momentum (`float`, *optional*, defaults to `0.95`): Muon's momentum.
-        warmup (`float`, *optional*, defaults to `0.01`): Fraction of the run warming up linearly.
+        warmup (`float`, *optional*, defaults to `0.01`): Fraction of the run warming up linearly; `1.0` with `decay` at `0` is a warm-up alone, ending at the peak.
         decay (`float`, *optional*, defaults to `0.2`): Final fraction of the run decaying linearly to zero.
         data_seed (`int`, *optional*, defaults to `0`): The reader's seed (fragment orders, block shuffles), the same for every run.
         draw_seed (`int`, *optional*, defaults to `0`): Seeds which rows arms draw.
@@ -126,8 +125,8 @@ class BenchConfig(_Frozen):
     weight_decay: float = 0.0
     muon_weight_decay: float = 0.1
     muon_momentum: float = 0.95
-    warmup: float = 0.01
-    decay: float = 0.2
+    warmup: float = Field(default=0.01, ge=0, le=1)
+    decay: float = Field(default=0.2, ge=0, le=1)
     data_seed: int = 0
     draw_seed: int = 0
     block_rows: int = 1 << 18
@@ -137,6 +136,13 @@ class BenchConfig(_Frozen):
     tokenizer: str = "meta-llama/Llama-3.2-1B@4e20de362430cd3b72f300e6b0f18e50e7166e08"
     save_steps: int = 3000
     min_read: float = Field(default=0.98, gt=0, le=1)
+
+    @property
+    def phases(self) -> list[tuple[float, float, float, float]]:
+        """The schedule from initialization as `(start, end, start ratio, end ratio)` in fractions of the run: a linear warm-up, a hold and a linear decay to zero (WSD), each left out when it has no width."""
+        phases = [(0.0, self.warmup, 0.0, 1.0), (self.warmup, 1 - self.decay, 1.0, 1.0)]
+        phases.append((1 - self.decay, 1.0, 1.0, 0.0))
+        return [phase for phase in phases if phase[1] > phase[0]]
 
 
 class ArmConfig(_Frozen):
@@ -214,7 +220,7 @@ class StartSave(_Frozen):
 
     Args:
         size (`str`): The earlier comparison's size whose runs are continued, seed by seed.
-        update (`int`): One of that size's `keep` updates, before its decay, where the learning rate is at its peak.
+        update (`int`): One of that size's `keep` updates; for an anneal, before its decay, where the learning rate is at its peak; for a start from weights, its last update too.
     """
 
     size: Name
@@ -222,19 +228,21 @@ class StartSave(_Frozen):
 
 
 class StartConfig(_Frozen):
-    """The earlier comparison a second stage continues, such as an anneal after a base.
+    """The earlier comparison a second stage continues, such as an anneal after a base, or a mix after a warm-up on other text.
 
-    Each run starts from the kept save of `arm`'s run of the same seed, with its weights and optimizer state, decays the learning rate linearly from the size's peak to zero over its own updates, and draws no row the earlier comparison drew.
+    Each run starts from the kept save of `arm`'s run of the same seed and draws no row the earlier comparison drew. An `anneal` takes the save's weights and optimizer state and decays the learning rate linearly from the size's peak to zero over its own updates. A start from `weights` takes the weights alone and trains with a fresh optimizer on the bench's own schedule, as a run from initialization would.
 
     Args:
         config (`str`): The earlier comparison's config file; its plan, in its workdir, pins what it drew.
         arm (`str`): The earlier arm whose runs are continued.
         saves (`dict[str, StartSave]`): For each size of this comparison, the earlier size and kept update its runs start from.
+        mode (`str`, *optional*, defaults to `"anneal"`): `"anneal"` or `"weights"`.
     """
 
     config: str
     arm: Name
     saves: dict[Name, StartSave] = Field(min_length=1)
+    mode: Literal["anneal", "weights"] = "anneal"
 
 
 class CompareConfig(_Frozen):
@@ -323,13 +331,15 @@ class CompareConfig(_Frozen):
             # One spelling per meaning, so one choice has one digest.
             if list(size.keep) != sorted(set(size.keep)):
                 raise ValueError(f"{size_name} keeps {size.keep}: list each update once, in order")
-            # A continued run only decays. Otherwise the schedule rounds fractions down to whole
-            # updates, and each phase needs one.
-            if self.start is not None:
+            # An anneal only decays. Otherwise the schedule rounds fractions down to whole updates,
+            # and each phase of some width needs one.
+            if self.start is not None and self.start.mode == "anneal":
                 continue
-            ends = [0, int(self.bench.warmup * size.updates)]
-            ends += [int((1 - self.bench.decay) * size.updates), size.updates]
-            if any(later <= earlier for earlier, later in pairwise(ends)):
+            bench = self.bench
+            if bench.warmup > 1 - bench.decay or any(
+                int(end * size.updates) <= int(start * size.updates)
+                for start, end, _, _ in bench.phases
+            ):
                 raise ValueError(
                     f"{size_name}'s {size.updates} updates leave a schedule phase empty"
                 )
@@ -352,6 +362,8 @@ class CompareConfig(_Frozen):
         for field in ("leave_one_out", "start"):
             if decided[field] is None:
                 del decided[field]
+        if self.start is not None and self.start.mode == "anneal":
+            del decided["start"]["mode"]
         for source in decided["sources"].values():
             if source["labels"] is None:
                 del source["labels"]

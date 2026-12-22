@@ -75,6 +75,18 @@ A comparison with `start` continues an earlier one: every run of size `200m-a10`
 - **Rows are fresh:** `plan` draws no row the earlier arm drew from the same source (a local path is compared resolved) and refuses another version of that source, whose rows sit at other ordinals, so a control on the base's mix reads more of that mix, not the same rows again.
 - **The saves are pinned:** `plan.json` records each size and seed's save with a digest of its files, `train` refuses a save that changed since, and each results row names its saves under `start`.
 
+### A start from weights: a warm-up on other text
+
+```json
+"start": {"config": "compare/warmup-dyck.json", "arm": "dyck", "mode": "weights", "saves": {"200m": {"size": "200m", "update": 509}}}
+```
+
+With `"mode": "weights"` a run takes only the save's weights and trains with a fresh optimizer on the bench's own warm-up, hold and decay, as a run from initialization would. This measures a warm-up stage, such as pre-pretraining on a formal language, before the mix: the earlier comparison is the warm-up, with `warmup` at `1.0` and `decay` at `0` so that its rate ramps to its size's `lr` and `muon_lr` and stops there.
+
+- **The save is any kept update or the last:** the final save (`checkpoints/checkpoint-<updates>`, which retention keeps beside the export) needs no `keep`, and no peak window applies.
+- **Only the model must match:** the context and tokenizer are the save's; the optimizer's settings are this comparison's own.
+- **A phase of no width is left out** of any schedule, so a bench of `warmup` `1.0` and `decay` `0` is a warm-up alone; a phase of some width still needs a whole update.
+
 Rows are drawn by one seeded number per row and source: every arm takes the shortest prefix of that order holding its targets, so arms that share a source share rows, and a smaller draw is inside a larger one.
 
 ## Results table
