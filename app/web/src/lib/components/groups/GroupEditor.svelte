@@ -746,7 +746,7 @@
 								/>
 								<a
 									class={[
-										'relative min-w-0 flex-1 truncate underline-offset-3 hover:text-link hover:underline',
+										'relative min-w-0 flex-1 truncate',
 										struck ? 'text-faint line-through' : 'text-foreground'
 									]}
 									href={runHref(entity, project, r.id)}

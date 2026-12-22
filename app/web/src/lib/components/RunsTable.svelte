@@ -771,7 +771,7 @@
 	{/if}
 	{#if !sorting || (filter && !filter.active)}
 		<span
-			class="absolute inset-y-0 left-0 z-1 flex items-center bg-background pr-1 pl-1.5 transition-colors duration-500 group-hover/h:bg-muted after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-3 after:bg-linear-to-r after:from-background after:to-transparent after:opacity-0 group-focus-within/h:after:opacity-100 group-hover/h:after:from-muted group-hover/h:after:opacity-100 pointer-coarse:after:opacity-100"
+			class="absolute inset-y-0 left-0 z-1 flex items-center bg-background pr-1 pl-1.5 transition-colors group-hover/h:bg-muted after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-3 after:bg-linear-to-r after:from-background after:to-transparent after:opacity-0 group-focus-within/h:after:opacity-100 group-hover/h:after:from-muted group-hover/h:after:opacity-100 pointer-coarse:after:opacity-100"
 		>
 			{#if !sorting}{@render sortMenu(col.key, labels[c], col)}{/if}
 			{#if filter && !filter.active}<ColumnFilter {...filter} />{/if}
@@ -856,7 +856,7 @@
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<div
 					class={[
-						'hcell group/h relative flex flex-none items-center px-3 transition-colors duration-500 select-none',
+						'hcell group/h relative flex flex-none items-center px-3 transition-colors select-none',
 						wide && c > 0 && groupOf[c]?.first && 'shadow-[inset_1px_0_0_var(--divider)]',
 						drag?.c === c ? 'opacity-40' : !drag && 'hover:bg-muted',
 						jumped === col.key && 'bg-selection/60'
@@ -1030,12 +1030,11 @@
 					{:else}
 						<a
 							class={[
-								'run-name min-w-0 flex-1 truncate underline-offset-3 hover:text-link hover:underline',
+								'run-name min-w-0 flex-1 truncate',
 								charting && !shown ? 'text-faint' : 'text-foreground'
 							]}
 							href={runHref(ws.meta.entity, ws.meta.project, run.id)}
 							data-sveltekit-preload-data="tap"
-							{@attach hint(ws.nameOf(r))}
 						>
 							{ws.nameOf(r)}
 						</a>
