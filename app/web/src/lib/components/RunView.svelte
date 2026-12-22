@@ -618,7 +618,8 @@
 	const chartsShown = $derived(view !== 'table');
 	// Add panel in ⌘K too, wherever its + shows.
 	$effect(() => {
-		if (!chartsShown) return;
+		// As the bar's +: not on a project with no runs to plot.
+		if (!chartsShown || !(ws.page.total > 0 || narrowed)) return;
 		return palette.source({
 			id: 'add-panel',
 			order: ORDER.page,

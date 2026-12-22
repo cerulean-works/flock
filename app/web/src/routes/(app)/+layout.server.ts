@@ -106,7 +106,12 @@ export const load: LayoutServerLoad = async ({ params, cookies, locals }) => {
 			),
 			projects,
 			/** ui's sidebar cookie (shown and width), so the first paint already has it as left. */
-			sidebar: cookies.get(sidebarCookie('flock')) ?? null,
+			// Before ui kept it, Flock's own two cookies did: read once, until ui writes its own.
+			sidebar:
+				cookies.get(sidebarCookie('flock')) ??
+				(cookies.get('flock_sidebar') || cookies.get('flock_sidebar_w')
+					? `${cookies.get('flock_sidebar') === 'collapsed' ? 0 : 1}.${Number(cookies.get('flock_sidebar_w')) || ''}`
+					: null),
 			/** Dragged widths, in cookies for the same reason: the name column's and the group
 			 * editor's assistant's. */
 			nameW: readWidth(NAME_W, cookies.get(NAME_W.cookie)),

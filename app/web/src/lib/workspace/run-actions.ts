@@ -91,7 +91,7 @@ export function runActions(
 		out.push({ key: 'edit', label: 'Edit run…', icon: 'pencil', run: open('edit') });
 		// One run: Compare opens with it as A and B's list open.
 		out.push({
-			key: 'compare',
+			key: 'compare-with',
 			label: 'Compare with…',
 			icon: 'git-compare-arrows',
 			href: compareHref(ws.meta.entity, ws.meta.project, ws.page.runs[rows[0]].id)
