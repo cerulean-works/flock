@@ -233,6 +233,8 @@ A `tw_text` or `tw_text_v1` source is a suite of its domains, scored as their un
 
 [[autodoc]] eval.tasks.Grid
 
+[[autodoc]] eval.tasks.Reading
+
 [[autodoc]] eval.tasks.Grade
 
 [[autodoc]] eval.requests.Sampling

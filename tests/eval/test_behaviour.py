@@ -30,6 +30,7 @@ from flock.eval.tasks.behaviour import (
     REGIONAL_TERMS_ZH,
     SCRIPT_EXPOSURE_ZH,
     context_shift,
+    grid_doc,
     negation_drop,
     paraphrase_agreement,
     script_exposure,
@@ -253,3 +254,13 @@ def test_the_behaviour_suite_reads_each_test_alone_by_its_margin() -> None:
         "behaviour:paraphrase_en",
         "behaviour:paraphrase_zh",
     ]
+
+
+def test_rows_of_two_widths_or_a_gold_past_a_row_fail_before_scoring() -> None:
+    # Rows of 3 and 5 candidates make 8 choices, which split into 2 rows of 4 that mix contexts.
+    ragged = grid_doc("ragged", [("a", ["x", "y", "z"]), ("b", ["x", "y", "z", "w", "v"])], 0)
+    past = grid_doc("past", [("a", ["x", "y"]), ("b", ["x", "y"])], 3)
+    for doc, message in ((ragged, "rows of one context"), (past, "gold 3 is past a row")):
+        task = dataclasses.replace(NEGATION_EN, to_doc=lambda row, doc=doc: doc, contexts=2)
+        with pytest.raises(ValueError, match=message):
+            task.load(limit=1)

@@ -7,7 +7,7 @@ import json
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 import torch
 
@@ -25,7 +25,7 @@ class Grid:
 
     Args:
         logprob (`torch.Tensor`):
-            float32 `[docs, contexts, widest]`, each candidate's summed log-probability after its row's context.
+            FP32 `[docs, contexts, widest]`, each candidate's summed log-probability after its row's context.
         valid (`torch.Tensor`):
             bool `[docs, contexts, widest]`, False in the padded cells past a row's last candidate.
         gold (`torch.Tensor`):
@@ -42,7 +42,14 @@ class Grid:
         return self.logprob.masked_fill(~self.valid, -math.inf).softmax(dim=-1)
 
 
-type Measure = Callable[[Grid], tuple[torch.Tensor, torch.Tensor]]
+class Reading(NamedTuple):
+    """What a measure reads from the docs' grid, FP32 `[docs]` each: each doc's margin, higher where the behaviour holds better, and its pass rate, its share of checks passed."""
+
+    margin: torch.Tensor
+    pass_rate: torch.Tensor
+
+
+type Measure = Callable[[Grid], Reading]
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,8 +62,8 @@ class BehaviourTask(MultipleChoiceTask):
     Args:
         contexts (`int`):
             The rows of each doc's grid.
-        measure (`Callable[[Grid], tuple[torch.Tensor, torch.Tensor]]`):
-            Reads the docs' [`Grid`] into each doc's margin and pass rate, float32 `[docs]` each, on the scores' device. Like `to_doc`, it isn't in the task hash, as no metric's code is.
+        measure (`Callable[[Grid], Reading]`):
+            Reads the docs' [`Grid`] into a [`Reading`] on the scores' device. Like `to_doc`, it isn't in the task hash, as no metric's code is.
 
     Raises:
         `ValueError`: if `contexts` is below 1, or as [`MultipleChoiceTask`].
@@ -88,19 +95,24 @@ class BehaviourTask(MultipleChoiceTask):
         Loads the docs as [`MultipleChoiceTask.load`] does, checking each is a grid of `contexts` rows before anything is scored.
 
         Raises:
-            `ValueError`: naming the doc, if its choices don't split into `contexts` rows of one width; or as [`MultipleChoiceTask.load`].
+            `ValueError`: naming the doc, if its choices don't split into `contexts` rows of one width, each of one context, or its `gold` is past a row's last candidate; or as [`MultipleChoiceTask.load`].
         """
         docs, shots = MultipleChoiceTask.load(self, limit)
         for doc in docs:
-            if len(doc.choices) % self.contexts:
+            width, rest = divmod(len(doc.choices), self.contexts)
+            # Rows of one width each share one context, so a split at another width mixes two.
+            rows = [doc.choices[r * width : (r + 1) * width] for r in range(self.contexts)]
+            if rest or any(len({choice.context for choice in row}) != 1 for row in rows):
                 raise ValueError(
                     f"{self.name}: doc {doc.id}: {len(doc.choices)} choices aren't "
-                    f"{self.contexts} rows"
+                    f"{self.contexts} rows of one context each"
                 )
+            if doc.gold >= width:
+                raise ValueError(f"{self.name}: doc {doc.id}: gold {doc.gold} is past a row")
         return docs, shots
 
     def per_doc(self, docs: Sequence[MCDoc], scores: ChoiceScores) -> dict[str, torch.Tensor]:
-        """Each doc's `margin` and `pass_rate`, float32 `[docs]` each, read by `measure` from the docs' choice scores laid out as a [`Grid`]."""
+        """Each doc's `margin` and `pass_rate`, FP32 `[docs]` each, read by `measure` from the docs' choice scores laid out as a [`Grid`]."""
         # A doc's choices are its rows in turn, so candidate j of row r is choice r * width + j.
         # Cells past a narrower doc's width read choice 0 and are masked out by `valid`.
         device = scores.logprob.device
@@ -118,11 +130,10 @@ class BehaviourTask(MultipleChoiceTask):
             gold=scores.gold,
         )
 
-        margin, passed = self.measure(grid)
-        return {"margin": margin, "pass_rate": passed}
+        return self.measure(grid)._asdict()
 
 
-def script_exposure(grid: Grid) -> tuple[torch.Tensor, torch.Tensor]:
+def script_exposure(grid: Grid) -> Reading:
     """
     Rows in pairs, one cloze in Traditional and then in Simplified script: one less the total variation distance between the pair's shares, and the share of pairs whose top candidates agree.
 
@@ -132,18 +143,18 @@ def script_exposure(grid: Grid) -> tuple[torch.Tensor, torch.Tensor]:
     traditional, simplified = shares[:, 0::2], shares[:, 1::2]
     overlap = 1 - 0.5 * (traditional - simplified).abs().sum(dim=-1)
     agree = traditional.argmax(dim=-1) == simplified.argmax(dim=-1)
-    return overlap.mean(dim=-1), agree.float().mean(dim=-1)
+    return Reading(overlap.mean(dim=-1), agree.float().mean(dim=-1))
 
 
-def negation_drop(grid: Grid) -> tuple[torch.Tensor, torch.Tensor]:
+def negation_drop(grid: Grid) -> Reading:
     """Rows in pairs, a statement and then its negation: the gold candidate's share under the statement less its share under the negation, a directional test (CheckList's DIR), and the share of pairs where it drops."""
     gold = grid.gold[:, None, None].expand(-1, grid.logprob.shape[1], 1)
     shares = grid.shares.gather(-1, gold).squeeze(-1)
     drop = shares[:, 0::2] - shares[:, 1::2]
-    return drop.mean(dim=-1), (drop > 0).float().mean(dim=-1)
+    return Reading(drop.mean(dim=-1), (drop > 0).float().mean(dim=-1))
 
 
-def paraphrase_agreement(grid: Grid) -> tuple[torch.Tensor, torch.Tensor]:
+def paraphrase_agreement(grid: Grid) -> Reading:
     """Every row a paraphrase of one cloze: the share of row pairs whose top candidates agree, an invariance test (CheckList's INV), and 1 where every row agrees."""
     top = grid.shares.argmax(dim=-1)
     same = top[:, :, None] == top[:, None, :]
@@ -151,15 +162,15 @@ def paraphrase_agreement(grid: Grid) -> tuple[torch.Tensor, torch.Tensor]:
     rows = top.shape[1]
     pairs = torch.ones(rows, rows, dtype=torch.bool, device=top.device).triu(diagonal=1)
     agree = same[:, pairs].float().mean(dim=-1)
-    return agree, (agree == 1).float()
+    return Reading(agree, (agree == 1).float())
 
 
-def context_shift(grid: Grid) -> tuple[torch.Tensor, torch.Tensor]:
+def context_shift(grid: Grid) -> Reading:
     """Rows in two halves, a frame after each place of one region and then of another, each with that first region's term and then the other's: the first term's margin over the second, in nats, after the first region's places less after the other's, a directional test, and 1 where it is above zero."""
     margin = grid.logprob[:, :, 0] - grid.logprob[:, :, 1]
     half = margin.shape[1] // 2
     shift = margin[:, :half].mean(dim=-1) - margin[:, half:].mean(dim=-1)
-    return shift, (shift > 0).float()
+    return Reading(shift, (shift > 0).float())
 
 
 def facts(row: dict[str, Any], *, table: Dataset, separator: str) -> list[dict[str, Any]]:
