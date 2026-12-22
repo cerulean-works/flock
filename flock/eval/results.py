@@ -164,7 +164,7 @@ class Results:
         Writes `results.json` into `out`, creating it if needed, and returns its path.
 
         Raises:
-            `FileExistsError`: if `out` already holds a `results.json`, so two runs never write one file.
+            `FileExistsError`: if `out` already holds a `results.json`.
         """
         path = out / "results.json"
         if path.exists():

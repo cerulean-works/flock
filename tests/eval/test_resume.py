@@ -137,7 +137,7 @@ def test_a_run_can_be_killed_and_resumed_twice(kill: Callable[..., None], tmp_pa
     assert files(tmp_path / "killed") == files(tmp_path / "whole")
 
 
-def test_a_run_killed_between_its_results_and_partial_json_is_resumed(
+def test_a_run_killed_between_its_results_and_partial_json_is_finished(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     evaluate(config(tmp_path / "whole"))
@@ -151,10 +151,29 @@ def test_a_run_killed_between_its_results_and_partial_json_is_resumed(
         patch.setattr(Results, "write", write_and_die)
         with pytest.raises(KeyboardInterrupt):
             evaluate(config(tmp_path / "killed"))
-    evaluate(config(tmp_path / "killed", resume=True))
+    with pytest.raises(FileExistsError, match="holds a finished run"):
+        evaluate(config(tmp_path / "killed", resume=True))
 
     assert comparable(tmp_path / "killed") == comparable(tmp_path / "whole")
-    assert files(tmp_path / "killed") == files(tmp_path / "whole")
+    assert files(tmp_path / "killed") == files(tmp_path / "whole")  # no partial.json
+
+
+def test_a_plain_rerun_never_touches_a_run_that_started_while_its_model_loaded(
+    monkeypatch: pytest.MonkeyPatch, scorer: ScoringModel, tmp_path: Path
+) -> None:
+    before = {}
+
+    def load(*args: Any, **kwargs: Any) -> ScoringModel:
+        if not before:
+            before["files"] = {}
+            evaluate(config(tmp_path))  # the other process, start to end
+            before["files"] = files(tmp_path)
+        return scorer
+
+    monkeypatch.setattr(ScoringModel, "from_pretrained", load)
+    with pytest.raises(FileExistsError, match="in use by another run"):
+        evaluate(config(tmp_path))
+    assert files(tmp_path) == before["files"]
 
 
 def test_results_json_is_never_half_a_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

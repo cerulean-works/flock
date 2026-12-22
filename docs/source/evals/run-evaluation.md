@@ -255,7 +255,7 @@ Each shard loads the model and prepares its own tasks, so eight shards finish in
 
 A shard's own `results.json` holds its tasks and no suite score, so read only the merged folder. `flock eval merge` refuses shards whose provenance differs in anything but the start time and command (another commit, model, dtype or GPU type), a task scored by two shards, and shards that leave out a task of the suites you name or hold one outside them. The merged provenance records the first folder's command, which names its `--shard`, and the earliest start. Log the merged folder with [`flock eval log`](commands#flock-eval-log); a shard is never logged.
 
-The folders can also come from runs without `--shard`. If one task is far longer than the others, give it a run of its own with `--task`, then merge its folder with the rest, naming every task and suite they cover.
+The folders can also come from runs without `--shard`. If one task is far longer than the others, give it a run of its own with `--task`, then merge its folder with the rest, naming every task and suite they cover. Score them all from one commit with no uncommitted changes: merging compares the recorded commit, not the code.
 
 ## Resume a killed run
 

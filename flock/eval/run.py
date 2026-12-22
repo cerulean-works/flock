@@ -171,23 +171,24 @@ def evaluate(config: EvalConfig) -> Results:
         `PermissionError`: if `FLOCK_EVAL_STORE` names a folder that isn't only yours (see [`~eval.store.root`]).
     """
     tasks, held = _plan(config.tasks, config.suites)
-    # The unfinished run in `out`. Its `partial.json` is removed only once `results.json` is
-    # there, so a folder with both was killed between the two.
+    # `results.json` is written whole after the last task, so a folder that has one is finished,
+    # even if the process died before it removed `partial.json`.
     earlier = None
-    if config.out is not None and (config.out / PARTIAL).exists():
-        partial = config.out / PARTIAL
-        earlier = WrittenResults.read(str(partial), lambda _: partial.read_text())
-        # One that stopped in its first task and wrote no predictions left nothing to keep.
-        if not config.resume and (earlier.tasks or (config.out / "predictions").exists()):
-            raise FileExistsError(
-                f"{config.out} holds an unfinished run: finish it with `resume` (`--resume`), "
-                "pass a new out directory or delete this one."
-            )
-    elif config.resume and config.out is not None and (config.out / "results.json").exists():
+    if config.resume and config.out is not None and (config.out / "results.json").exists():
+        (config.out / PARTIAL).unlink(missing_ok=True)
         raise FileExistsError(
             f"{config.out} holds a finished run, so there is nothing to resume. To put it on the "
             "tracker, use `flock eval log`."
         )
+    if config.out is not None and (config.out / PARTIAL).exists():
+        partial = config.out / PARTIAL
+        earlier = WrittenResults.read(str(partial), lambda _: partial.read_text())
+        # A run that stopped in its first task and wrote no predictions left nothing to keep.
+        if not config.resume and (earlier.tasks or _has_outputs(config.out)):
+            raise FileExistsError(
+                f"{config.out} holds an unfinished run: finish it with `resume` (`--resume`), "
+                "pass a new out directory or delete this one."
+            )
     else:
         _check_out(config.out)
 
@@ -257,8 +258,11 @@ def evaluate(config: EvalConfig) -> Results:
         attention=model.attention,
         sdpa_backend=model.sdpa_backend,
     )
+    # Another process may have started in `out` while this one loaded the model.
+    if config.out is not None and not config.resume and _has_outputs(config.out):
+        raise FileExistsError(f"{config.out} is in use by another run: {_ONE_RUN}")
     task_results = []
-    if earlier is not None and config.out is not None:
+    if earlier is not None and config.out is not None and config.resume:
         # A run with no finished task has nothing another instrument could mix with.
         differs = _provenance_differs(earlier.provenance, provenance) if earlier.tasks else []
         if differs:
@@ -270,9 +274,8 @@ def evaluate(config: EvalConfig) -> Results:
         if earlier.tasks:
             provenance = dataclasses.replace(provenance, created_at=earlier.provenance.created_at)
         task_results = list(earlier.tasks)
-        # What the killed process was writing: the results, or files of a task it hadn't finished,
-        # which this run may no longer plan, so they are found in the folder and not by name.
-        (config.out / "results.json").unlink(missing_ok=True)
+        # Files of a task the killed process hadn't finished. This run may no longer plan it, so
+        # they are found in the folder and not by name.
         kept = {predictions_name(result.task) for result in task_results}
         kept |= {tokens_name(result.task) for result in task_results}
         for pattern in ("*.jsonl", "*.tokens.parquet"):
@@ -481,6 +484,7 @@ def merge_shards(
                 with (folder / name).open("rb") as source:
                     mode = stat.S_IMODE(os.fstat(source.fileno()).st_mode)
                     copy = os.open(out / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+                    os.fchmod(copy, mode)  # The umask may have cut the mode it was created with.
                     with open(copy, "wb") as target:
                         shutil.copyfileobj(source, target)
     results.write(out)
@@ -494,6 +498,11 @@ def _check_names(kind: str, names: tuple[str, ...], registry: Mapping[str, objec
     unknown = [name for name in names if name not in registry]
     if unknown:
         raise KeyError(f"unknown {kind} {unknown}; known: {sorted(registry)}")
+
+
+def _has_outputs(out: Path) -> bool:
+    """Whether a run has written predictions or results in `out`."""
+    return (out / "predictions").exists() or (out / "results.json").exists()
 
 
 def _provenance_differs(a: Provenance, b: Provenance) -> list[str]:
