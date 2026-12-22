@@ -530,7 +530,8 @@
 			: [])
 	]);
 	// The table fills its pane: each column's width is its least, and they share what's left,
-	// so a few columns read as a table rather than a strip cut off mid-row.
+	// so a few columns read as a table rather than a strip cut off mid-row. Words take three
+	// shares to a number's one: a group's name is cut before a short figure gets room it can't use.
 	const tableW = $derived(NAME_W + columns.reduce((a, c) => a + c.w, 0));
 
 	const cellText = (r: RunRow, key: string) => {
@@ -700,7 +701,7 @@
 						{#each columns as c (c.key)}
 							<div
 								class={[CELL, c.num && 'group/h justify-end gap-1']}
-								style:flex="1 0 {c.w}px"
+								style:flex="{c.num ? 1 : 3} 0 {c.w}px"
 								{@attach hint(c.key.startsWith('$') ? undefined : c.key)}
 							>
 								<span class={['truncate', c.key === '$best' && !bestKey && 'text-faint']}
@@ -761,7 +762,7 @@
 								>
 							</div>
 							{#each columns as c (c.key)}
-								<div class={[CELL, c.num && 'justify-end']} style:flex="1 0 {c.w}px">
+								<div class={[CELL, c.num && 'justify-end']} style:flex="{c.num ? 1 : 3} 0 {c.w}px">
 									{#if c.key === 'state'}
 										<StateMark state={r.state} />
 									{:else}

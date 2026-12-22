@@ -111,7 +111,7 @@
 		oncommit={(px) => saveWidth(ASSISTANT_W, px)}
 	/>
 	<div
-		class="grid min-h-0 flex-1 content-start gap-2.5 overflow-y-auto p-3 text-body"
+		class="grid min-h-0 flex-1 content-start gap-2.5 overflow-y-auto px-5 py-3 text-body"
 		bind:this={thread}
 	>
 		{#each entries as entry, i (i)}
@@ -239,7 +239,7 @@
 			</div>
 		{/if}
 	</div>
-	<form class="flex-none border-t border-divider p-3" onsubmit={send}>
+	<form class="flex-none border-t border-divider px-5 py-3" onsubmit={send}>
 		<label
 			class="flex items-center gap-2 rounded-lg border border-input bg-background py-1 pr-1 pl-3 has-focus-visible:focus-ring"
 		>
