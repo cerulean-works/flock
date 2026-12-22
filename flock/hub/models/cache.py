@@ -130,6 +130,11 @@ class _DownloadTransfer:
         partial = self.folder / PARTIAL / file.path
         target.parent.mkdir(parents=True, exist_ok=True)
         partial.parent.mkdir(parents=True, exist_ok=True)
+        # Where an older client left it, unless that's a file of this version.
+        old = target.with_name(target.name + PARTIAL)
+        paths = {self.folder / known.path for known in self.version.files or ()}
+        if old.is_file() and old not in paths and not partial.exists():
+            os.replace(old, partial)
         offset = partial.stat().st_size if partial.exists() else 0
         if offset > file.size:
             partial.unlink()

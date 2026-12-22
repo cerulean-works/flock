@@ -4,6 +4,8 @@ from typing import TYPE_CHECKING, Any
 
 import click
 
+from flock.cli.credentials import clean_token
+
 if TYPE_CHECKING:
     import httpx
 
@@ -26,7 +28,7 @@ class Api:
         import httpx
 
         self.host = host
-        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        headers = {"Authorization": f"Bearer {clean_token(token)}"} if token else {}
         self.client = httpx.Client(
             base_url=host, headers=headers, timeout=30.0, transport=TRANSPORT
         )

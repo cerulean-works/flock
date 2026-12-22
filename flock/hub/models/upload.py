@@ -532,6 +532,8 @@ def _send_and_commit(
     # hashed would make a version whose bytes no download accepts.
     changed = journal.changed_file()
     if changed is not None:
+        registry.model_call("DELETE", journal.ref, journal.upload_route, ok=204)
+        journal.cleanup()
         raise ModelError(
             f"{changed} in {journal.source} changed while it was being uploaded, so no version "
             "was made. Push it again."

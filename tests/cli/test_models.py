@@ -625,9 +625,9 @@ def test_a_download_resumes_from_its_partial_file(
 
     monkeypatch.setattr(cache._DownloadTransfer, "_download_range", download_range)
     folder = cache_dir / "models" / "flock" / version.digest
-    (folder / ".partial").mkdir(parents=True)
+    folder.mkdir(parents=True)
     data = (source / "model.safetensors").read_bytes()
-    (folder / ".partial" / "model.safetensors").write_bytes(data[:MIB])
+    (folder / "model.safetensors.partial").write_bytes(data[:MIB])  # an older client's
     assert models.download("flock/m") == folder
     assert ("model.safetensors", MIB, len(data)) in ranges
     assert (folder / "model.safetensors").read_bytes() == data

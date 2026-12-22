@@ -438,7 +438,10 @@ def list_models_command(folder: str | None, project: str | None, org: str | None
             where = registry.folder_ref(folder, project=project, org=org)
         except ValueError as error:
             raise click.BadParameter(str(error)) from None
-        found = models.list_models(where.name, project=where.project, org=where.org)
+        if where.project is None:  # as `org` or `org/folder`
+            found = models.list_models(where.model.rstrip("/"))
+        else:
+            found = models.list_models(where.name, project=where.project, org=where.org)
     shown = f"{where.org}/" if where.project is None else f"{where.project}:"
     if found["kind"] == "model":
         click.echo(f"{shown}{found['name']} is a model. Its versions: flock models versions REF")

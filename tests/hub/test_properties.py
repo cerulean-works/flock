@@ -124,6 +124,20 @@ def test_a_tag_s_route_names_that_model_and_tag(hub: Hub, model: str, tag: str) 
     assert sent == ["", "api", "v1", "orgs", "acme", "models", model, "-", "tags", tag]
 
 
+@given(st.lists(st.sampled_from(["a", "acme", "b-1"]), max_size=3), st.none() | st.just("p"))
+def test_models_list_asks_for_the_folder_it_was_given(
+    hub: Hub, folders: list[str], project: str | None
+) -> None:
+    hub.answer = {"kind": "folder", "models": [], "folders": [], "cursor": None}
+    folder = "/".join(folders)
+    given_as = f"p:{folder}" if project else "/".join(["acme", *folders])
+    result = CliRunner().invoke(main, ["models", "list", given_as, "--org", "acme"])
+    assert result.exit_code == 0, result.exception
+    asked = hub.requests[-1].url
+    assert asked.path == "/api/v1/orgs/acme/models"
+    assert asked.params["folder"] == folder and asked.params.get("project") == project
+
+
 # ---------------------------------------------------------------------- pages
 
 
@@ -170,11 +184,33 @@ def test_no_error_or_output_holds_the_token(hub: Hub, before: str, after: str) -
         with pytest.MonkeyPatch.context() as patch:
             patch.setenv("FLOCK_TOKEN", env["FLOCK_TOKEN"])
             found = credentials.resolve()
-            assert found is not None and secret not in repr(found)
+            assert found is not None and found.source == "env" and secret not in repr(found)
     except UnicodeEncodeError:
         assume(False)  # a lone surrogate, which the environment can't hold either
     except ValueError as error:
         assert secret not in str(error)
+
+
+@given(st.text(st.sampled_from(" \n\t\r"), min_size=1))
+def test_a_blank_token_isnt_replaced_by_another_sign_in(blank: str) -> None:
+    with pytest.MonkeyPatch.context() as patch, tempfile.TemporaryDirectory() as config:
+        patch.setenv("FLOCK_CONFIG_DIR", config)
+        credentials.save("https://flock.test", "saved", {})
+        patch.setenv("FLOCK_TOKEN", blank)
+        with pytest.raises(ValueError, match="empty"):
+            credentials.resolve()
+
+
+@given(st.sampled_from(["", " ", "\n", "\x01", "é"]), st.sampled_from(["", " ", "\n"]))
+def test_a_damaged_sign_in_is_cleaned_or_counts_as_none(inside: str, after: str) -> None:
+    with pytest.MonkeyPatch.context() as patch, tempfile.TemporaryDirectory() as config:
+        patch.setenv("FLOCK_CONFIG_DIR", config)
+        credentials.save("https://flock.test", f"a{inside}b{after}", {})
+        saved = credentials.load()
+    if inside in ("", " "):
+        assert saved is not None and saved["token"] == f"a{inside}b"
+    else:
+        assert saved is None
 
 
 # ---------------------------------------------------------------------- settings and amounts

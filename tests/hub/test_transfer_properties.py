@@ -118,7 +118,7 @@ class Store:
         pass
 
     def model_call(
-        self, method: str, _ref: Ref, operation: str, body: Any = None, _ok: Any = 200
+        self, method: str, _ref: Ref, operation: str, body: Any = None, ok: Any = 200
     ) -> Any:
         def answer() -> Any:
             if operation.endswith("/commit"):
@@ -131,6 +131,9 @@ class Store:
                     found = {"model": "acme/m", "number": 1, "digest": "d", "prefix": FOLDER}
                     self.version = {**found, "files": files}
                 return self.version
+            if method == "DELETE":
+                self.declared = []
+                return None
             if method == "GET":
                 return {"state": "committed" if self.version else "open"}
             self.declared = body["files"]
@@ -212,7 +215,7 @@ def test_a_file_changed_during_an_upload_makes_no_version(
         try:
             version = upload.push(source, REF, options)
         except ModelError:
-            assert store.version is None
+            assert store.version is None and store.declared == [] and upload.journals() == []
             return
     assert isinstance(version, ModelVersion) and version.files is not None
     assert version.files == (ModelFile("a", len(data), hashlib.sha256(data).hexdigest()),)
