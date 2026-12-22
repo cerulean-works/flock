@@ -9,18 +9,21 @@ client.upload_file("model.pt", "checkpoints", "run-1/model.pt")
 ```
 
 The Flock credential comes from [`~cli.credentials.resolve`], so `flock login` or `FLOCK_TOKEN` is
-all a job needs. This module only needs httpx: boto3 and the rest are imported when asked for.
+all a job needs. httpx, boto3 and the rest are imported when first used, so importing this is quick.
 """
 
 import datetime as dt
+import functools
+import os
 import threading
 import time
 from collections.abc import Collection
-from typing import Any, Self
-
-import httpx
+from typing import TYPE_CHECKING, Any, Self
 
 from flock.cli import credentials as flock_credentials
+
+if TYPE_CHECKING:
+    import httpx
 
 RENEW_BEFORE = 300.0
 """Keys are renewed once fewer than this many seconds are left (or half their lifetime, for
@@ -48,6 +51,15 @@ def _missing(package: str, extra: str = "") -> ImportError:
     return ImportError(f"{package} isn't installed: pip install {extra or package}")
 
 
+@functools.lru_cache(maxsize=8)
+def _client(pid: int, host: str, token: str) -> httpx.Client:
+    """One client per process, server and token, so a command's calls share a connection. A forked
+    process has another `pid`, so it never writes to its parent's connection."""
+    import httpx
+
+    return httpx.Client(base_url=host, headers={"Authorization": f"Bearer {token}"}, timeout=30)
+
+
 class _Api:
     """The few Flock API calls this module makes, as the resolved user."""
 
@@ -57,13 +69,13 @@ class _Api:
             where = f" to {flock_credentials.normalize_host(host)}" if host else ""
             raise S3Error(f"Not logged in{where}: run flock login, or set FLOCK_TOKEN.")
         self.host = found.host
-        self.client = httpx.Client(base_url=found.host, headers=found.auth_headers(), timeout=30)
+        self.client = _client(os.getpid(), found.host, found.token)
 
     def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_: object) -> None:
-        self.client.close()
+        """The client stays open for the next call: httpx drops a connection idle for 5 s."""
 
     def call(
         self,
@@ -73,6 +85,8 @@ class _Api:
         ok: int | Collection[int] = 200,
         params: dict[str, Any] | None = None,
     ) -> Any:
+        import httpx
+
         try:
             response = self.client.request(method, f"/api/v1/{path}", json=body, params=params)
         except httpx.HTTPError as error:

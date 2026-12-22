@@ -9,7 +9,6 @@ import webbrowser
 from typing import Any
 
 import click
-import httpx
 
 from flock.cli import credentials
 from flock.cli.api import Api, error_of
@@ -141,6 +140,8 @@ def _wandb_key(host: str) -> str | None:
 def _key_works(host: str, key: str) -> bool:
     """Whether ``host`` takes ``key`` from the wandb SDK. It asks the wandb protocol, as the SDK
     does: wandb keys can't call the REST API."""
+    import httpx
+
     try:
         query = {"query": "query Viewer { viewer { id } }"}
         response = Api(host, key).client.post("/graphql", json=query)
