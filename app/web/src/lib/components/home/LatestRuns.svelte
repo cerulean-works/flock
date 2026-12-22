@@ -42,7 +42,7 @@
 	// type, GPUs and runtime, then the state, then the project. The Owner column stays even on
 	// one person's runs: its header is where the filter changes. The feed is newest first and
 	// pages from the server, so no column sorts (none has a `value`).
-	const columns: DataTableColumn<FeedItem>[] = [
+	const all: DataTableColumn<FeedItem>[] = [
 		{ id: 'owner', label: 'Owner', cell: owner, from: 'sm' },
 		{ id: 'run', label: 'Run', cell: run, hideable: false },
 		{ id: 'project', label: 'Project', cell: project, from: 'sm' },
@@ -56,6 +56,15 @@
 	];
 	// One row per run, its latest state.
 	const pages = new FeedPages(pager, (item) => !!item.run);
+	// Group, job type and tags show only once a run in view has one.
+	const filled: Record<string, (item: FeedItem) => unknown> = {
+		group: (item) => item.run!.group,
+		job: (item) => item.run!.job_type,
+		tags: (item) => item.run!.tags.length
+	};
+	const columns = $derived(
+		all.filter((c) => !filled[c.id] || pages.shown.some((item) => item.run && filled[c.id](item)))
+	);
 	// A page short of rows (merged events) loads more before it shows.
 	$effect(() => {
 		void pages.fill();
