@@ -25,7 +25,7 @@
 	import { compareHref, itemsViewOf, withItemsView } from '#lib/evals.ts';
 	import { leaderboardAction } from '#lib/workspace/run-actions.ts';
 	import { duration } from '#lib/utils.ts';
-	import { pane } from '#lib/components/pane.svelte.ts';
+	import { detailPane as pane } from '@cerulean-works/ui';
 	import { LIVE_STATES } from '#lib/types.ts';
 	import { entityHref, projectHref, runHref, withParam } from '#lib/workspace/url.ts';
 	import { Workspace, setWorkspace } from '#lib/workspace/workspace.svelte.ts';

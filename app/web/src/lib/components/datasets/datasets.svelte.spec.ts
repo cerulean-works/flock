@@ -248,14 +248,13 @@ describe('DatasetView', () => {
 		expect(screen.getByRole('link', { name: 'v5 available' }).element().getAttribute('href')).toBe(
 			'/datasets/acme/eval/mmlu?version=5'
 		);
-		// The version's numbers are in the properties pane, which ] hides.
-		await expect.element(screen.getByRole('complementary', { name: 'Properties' })).toBeVisible();
+		// The version's numbers are in the properties pane, which ] hides (shut to no width).
+		const pane = screen.getByRole('complementary', { name: 'Properties' });
+		await expect.element(pane).toHaveAttribute('data-open');
 		await userEvent.keyboard(']');
-		await expect
-			.element(screen.getByRole('complementary', { name: 'Properties' }))
-			.not.toBeInTheDocument();
+		await expect.element(pane).not.toHaveAttribute('data-open');
 		await userEvent.keyboard(']');
-		await expect.element(screen.getByRole('complementary', { name: 'Properties' })).toBeVisible();
+		await expect.element(pane).toHaveAttribute('data-open');
 		// The README is the default tab.
 		await expect.element(screen.getByRole('heading', { name: 'MMLU', exact: true })).toBeVisible();
 		await expect.element(screen.getByRole('tab', { name: 'Viewer' })).toBeVisible();
