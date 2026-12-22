@@ -67,7 +67,7 @@ Weights are read detached under `no_grad`; the update ratios compare FP32 copies
 
 The pilot's implementation was moved and cut, not rewritten: the operations of every kept reading are the same in the same order, so the numbers match it bit for bit where the kernel is deterministic (section 5). The residual-stream hooks went with the outlier readings, and the weight window with the QK spectrum.
 
-**Measured.** On a trained 60M model (6 layers, 8 x 2,048 probe tokens, one H200), with SDPA's math backend, all readings equal the pilot implementation's bit for bit on two calls; with flash attention 3 the forward readings are equal and the backward errors differ by at most 1e-8 (about 1e-6 relative), the size by which eight calls of the pilot's own code differ among themselves on the same weights: FA3's backward is not deterministic. The pilot measured a full call, with the QK spectrum, at 0.3 to 0.6 percent of training time every 100 updates at 150M and 1B shapes; this set is cheaper.
+**Measured.** On a trained 60M model (6 layers, 8 x 2,048 probe tokens, one H200), with SDPA's math backend, all readings equal the pilot implementation's bit for bit on two calls; with flash attention 3 the forward readings are equal and the backward errors differ by up to 4e-8 (1e-5 relative). FA3's backward is not deterministic: eight calls of the pilot's own code on the same weights spread over up to 6.5e-6 relative, and in a second check this code's values fell inside that spread for all 24 backward readings. The pilot measured a full call, with the QK spectrum, at 0.3 to 0.6 percent of training time every 100 updates at 150M and 1B shapes; this set is cheaper.
 
 ## 5. Known gaps
 
