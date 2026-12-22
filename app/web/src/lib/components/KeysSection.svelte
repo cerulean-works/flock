@@ -98,9 +98,10 @@
 
 <section>
 	<Tabs.Root value={tab} onValueChange={(v) => setTab(v as KeysTab)} class="mt-4 gap-4">
-		<Tabs.List aria-label="Keys">
+		<!-- Pulled back by the trigger's 2px, so "wandb" starts on the section's edge. -->
+		<Tabs.List aria-label="Keys" class="-ml-0.5">
 			{#each TABS as t (t.value)}
-				<Tabs.Trigger value={t.value} class="px-3">{t.label}</Tabs.Trigger>
+				<Tabs.Trigger value={t.value}>{t.label}</Tabs.Trigger>
 			{/each}
 		</Tabs.List>
 		<Tabs.Content value="wandb">

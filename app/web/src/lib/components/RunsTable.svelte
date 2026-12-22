@@ -821,11 +821,9 @@
 						onCheckedChange={() => ws.toggleSelectAll()}
 						aria-label={allSelected ? 'Deselect all runs' : 'Select all runs on this page'}
 					/>
-				{:else}
-					<!-- The checkbox's place stays, so names don't shift between the table and charts
-					     (or between members and outsiders). -->
-					<span class="size-4 flex-none"></span>
 				{/if}
+				<!-- Without checkboxes the eye starts the row, on the page's 20px edge (Harry,
+				     2026-12-22): one edge beats names holding still between views. -->
 				<RunEye
 					shown={allShown}
 					partial={someShown && !allShown}
@@ -999,8 +997,6 @@
 							onclick={(e: MouseEvent) => ws.clickSelected(r, e.shiftKey)}
 							aria-label="Select {ws.nameOf(r)}"
 						/>
-					{:else}
-						<span class="size-4 flex-none"></span>
 					{/if}
 					<RunEye
 						color={ws.colors[r]}

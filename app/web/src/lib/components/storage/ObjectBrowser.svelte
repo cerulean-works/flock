@@ -251,6 +251,18 @@
 </script>
 
 {#snippet actions()}
+	<!-- The picker first: the bar's last button ends on the page's right edge. -->
+	<input
+		bind:this={picker}
+		type="file"
+		multiple
+		hidden
+		onchange={(e) => {
+			const input = e.currentTarget;
+			if (input.files?.length) upload(pickedFiles(input.files));
+			input.value = '';
+		}}
+	/>
 	{#if !readOnly}
 		<Button
 			variant={creatingFolder ? 'quiet-on' : 'quiet'}
@@ -265,17 +277,6 @@
 			<span class="max-sm:sr-only">Upload</span>
 		</Button>
 	{/if}
-	<input
-		bind:this={picker}
-		type="file"
-		multiple
-		hidden
-		onchange={(e) => {
-			const input = e.currentTarget;
-			if (input.files?.length) upload(pickedFiles(input.files));
-			input.value = '';
-		}}
-	/>
 {/snippet}
 
 <!-- The folder's S3 URI to copy, and the search by name prefix: the bar's search, as on Runs. -->

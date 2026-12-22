@@ -417,7 +417,7 @@
 	<!-- The org's own page opens on its boards at a glance, each a row of short tables by domain,
 	     then every run the same way; the long table of all columns is a click away. -->
 	{#if overview}
-		<main class="grid min-h-0 flex-1 content-start gap-16 overflow-y-auto px-6 pt-6 pb-18">
+		<main class="grid min-h-0 flex-1 content-start gap-16 overflow-y-auto px-5 pt-6 pb-18">
 			{#each data.groups as group (group.board?.name)}
 				{@const its = group.board!}
 				<section class="grid gap-6">

@@ -676,8 +676,7 @@
 		{#snippet toolbar()}
 			<Tabs.Root value={view} onValueChange={(v) => setView(v as ProjectView)}>
 				<!-- No counts, so the toggle keeps its width from page to page. -->
-				<!-- 6px in, so "Table" starts on the trail's edge above it. -->
-				<Tabs.List aria-label="View" class="ml-1.5">
+				<Tabs.List aria-label="View">
 					<Tabs.Trigger value="table" {@attach hint('Table  T')}>Table</Tabs.Trigger>
 					<!-- Clicked again while on, it flips the table and charts between side by side and
 					     stacked; its icon shows which. -->

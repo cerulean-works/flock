@@ -253,7 +253,7 @@
 {:else}
 	<div class="relative flex min-h-0 flex-1 flex-col">
 		{#if !bar.shown}<span class="absolute top-2 left-3 z-30"><SidebarToggle /></span>{/if}
-		<main class="min-h-0 flex-1 overflow-y-auto px-4 md:px-6">
+		<main class="min-h-0 flex-1 overflow-y-auto px-4 md:px-5">
 			<!-- One block (Harry): the welcome, the field and the tiles, centred in the window a touch
 			     above the middle; taller than the window, it starts at the top and scrolls. -->
 			<div class="flex min-h-full flex-col justify-center pt-10 pb-[max(2.5rem,6vh)]">

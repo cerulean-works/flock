@@ -539,8 +539,9 @@
 	};
 
 	const NAME_CELL =
-		'sticky left-0 z-2 flex flex-none items-center gap-2.5 pr-3 pl-4 shadow-[inset_-1px_0_0_var(--divider)]';
-	const CELL = 'flex min-w-0 items-center overflow-hidden px-3 whitespace-nowrap';
+		'sticky left-0 z-2 flex flex-none items-center gap-2.5 pr-3 pl-5 shadow-[inset_-1px_0_0_var(--divider)]';
+	// The last column ends on the page's 20px edge, as every table's does.
+	const CELL = 'flex min-w-0 items-center overflow-hidden px-3 whitespace-nowrap last:pr-5';
 	// The page header by hand: with the sidebar hidden, it draws the toggle too.
 	const bar = getSidebar();
 </script>
@@ -776,7 +777,7 @@
 						</div>
 					{/each}
 					{#if shown.length > limit}
-						<div class="flex h-9 items-center pl-4" style:min-width="{tableW}px">
+						<div class="flex h-9 items-center pl-5" style:min-width="{tableW}px">
 							<Button
 								variant="link"
 								class="sticky left-4 text-small font-normal"
@@ -787,7 +788,7 @@
 						</div>
 					{/if}
 					{#if !shown.length}
-						<p class="px-4 py-6 text-muted-foreground">
+						<p class="px-5 py-6 text-muted-foreground">
 							{view === 'in'
 								? 'No run is in the group yet. Set filters, or tick runs in All runs.'
 								: 'No run matches the search.'}
