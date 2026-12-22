@@ -48,6 +48,8 @@
 <!-- A page that failed, inside the shell so the way on stays at hand (E4). -->
 <div class="flex min-h-0 flex-1 flex-col">
 	{#if page.error?.noS3}
+		<!-- A header like every page's, so the sidebar's toggle has its place here too. -->
+		<PageHeader title="Storage" />
 		<EmptyState tone="error" title="Storage isn’t set up on this server">
 			<p class="text-center text-body text-balance text-muted-foreground">
 				Datasets, Models and Storage keep their files in S3. Point Flock at a bucket store with

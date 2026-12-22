@@ -242,7 +242,8 @@
 {/snippet}
 
 {#if !data.org}
-	<main class="min-h-0 flex-1 overflow-y-auto">
+	<main class="relative min-h-0 flex-1 overflow-y-auto">
+		{#if !bar.shown}<span class="absolute top-2 left-3 z-30"><SidebarToggle /></span>{/if}
 		<EmptyState
 			class="pt-[12vh]"
 			title="No organization yet"
