@@ -336,7 +336,6 @@
 		label="Objects"
 		menu={rowMenu}
 		hasMenu={(row) => !readOnly || row.kind !== 'folder'}
-		dense
 		empty={failed || loading ? undefined : none}
 		footer={failed || rows.length || cursor ? more : undefined}
 	>

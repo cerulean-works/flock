@@ -77,7 +77,6 @@
 		href={(b) => (b.deleted_at === undefined ? objectHref(params.org, b.name) : undefined)}
 		rowLabel={(b) => b.name}
 		label="Buckets"
-		dense
 		{empty}
 		{menu}
 		hasMenu={(b) => b.deleted_at === undefined}
