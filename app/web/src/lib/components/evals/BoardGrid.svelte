@@ -117,18 +117,19 @@
 </script>
 
 <!-- Three tables abreast on a wide screen, fewer as it narrows. A tier's one table, or one with
-     an opened column, takes the row: its columns are as wide as a short table's (a longer name is cut, whole on hover), and it scrolls both
-     ways inside its own frame with the models and the header held in place. -->
-<!-- `--models` is the models' column of a short table (its share of the row less two 6rem
-     columns), so a wide table's models line up with those of the short ones around it. -->
+     an opened column, takes the row and scrolls both ways inside its own frame when its columns
+     don't fit, with the models and the header held in place. -->
+<!-- `--models` is the models' column of a short table: its share of the row less two 6rem columns. -->
 <div
 	class="@container grid items-start gap-x-12 gap-y-10 [--models:10rem] md:grid-cols-2 md:[--models:calc((100cqw-3rem)/2-12rem)] xl:grid-cols-3 xl:[--models:calc((100cqw-6rem)/3-12rem)]"
 >
 	{#each tables as { title, shown, wide } (title)}
-		<div class={['min-w-0', wide && 'col-span-full max-h-128 overflow-auto']}>
+		<!-- A wide table names its models in 13rem, so long names stay apart, and shares the rest
+		     of the row among its columns down to 4.5rem each; past that it scrolls. -->
+		<div class={['min-w-0', wide && 'col-span-full max-h-128 overflow-auto [--models:13rem]']}>
 			<table
-				class={['table-fixed border-collapse text-body tabular-nums', !wide && 'w-full']}
-				style:width={wide ? `calc(var(--models) + ${6 * shown.length}rem)` : null}
+				class="w-full table-fixed border-collapse text-body tabular-nums"
+				style:min-width={wide ? `calc(var(--models) + ${4.5 * shown.length}rem)` : null}
 			>
 				<thead class={[wide && 'sticky top-0 z-2 bg-background']}>
 					<tr class="text-muted-foreground">
