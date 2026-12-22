@@ -357,6 +357,10 @@ impl Proxy {
                 };
             }
         }
+        if !self.directory.ready() {
+            telemetry::note(|info| info.error = Some("the database isn't filled yet".into()));
+            return error("ServiceUnavailable", "Please try again.", 503, &path, head, None);
+        }
         let trimmed = path.strip_prefix('/').unwrap_or(&path);
         let (bucket_name, key) = trimmed.split_once('/').unwrap_or((trimmed, ""));
         match self.route(parts, raw_path, raw_query, &path, bucket_name, key, body).await {

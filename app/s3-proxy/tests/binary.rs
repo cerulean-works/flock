@@ -268,3 +268,148 @@ async fn both_processes() {
     assert_eq!(missing.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&missing.stderr).contains("FLOCK_S3_DATABASE_URL must be set"));
 }
+
+/// The server's URL as `user`, for the database `name`.
+fn url_as(server: &str, user: &str, password: &str, name: &str) -> String {
+    let mut url = reqwest::Url::parse(server).unwrap();
+    url.set_username(user).unwrap();
+    url.set_password(Some(password)).unwrap();
+    url.set_path(name);
+    url.to_string()
+}
+
+fn proxy_env(database: String, port: u16) -> Vec<(&'static str, String)> {
+    vec![
+        ("FLOCK_S3_DATABASE_URL", database),
+        ("FLOCK_S3_PORT", port.to_string()),
+        ("FLOCK_S3_UPSTREAM_ENDPOINT", "http://127.0.0.1:9".into()),
+        ("FLOCK_S3_UPSTREAM_ACCESS_KEY_ID", "global".into()),
+        ("FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY", "secret".into()),
+    ]
+}
+
+/// The status and body of a request without a signature; status 0 if nothing listens.
+async fn get(port: u16, path: &str) -> (u16, String) {
+    match reqwest::get(format!("http://127.0.0.1:{port}{path}")).await {
+        Ok(response) => (response.status().as_u16(), response.text().await.unwrap()),
+        Err(_) => (0, String::new()),
+    }
+}
+
+fn terminate(process: &mut Process) -> Duration {
+    let started = Instant::now();
+    // SAFETY: a signal to a child this test started and hasn't waited for.
+    assert_eq!(unsafe { libc::kill(process.0.id() as i32, libc::SIGTERM) }, 0);
+    assert!(process.0.wait().unwrap().success());
+    started.elapsed()
+}
+
+/// The proxy outlives every reason its database isn't there yet, and says which, now and then
+/// (047, section 5). Migrations of a later release don't bother it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_proxy_waits_for_its_database() {
+    let Some(server) = std::env::var("FLOCK_S3_TEST_DATABASE_URL").ok().filter(|url| !url.is_empty()) else {
+        eprintln!("SKIPPED: FLOCK_S3_TEST_DATABASE_URL isn't set, so nothing was tested");
+        return;
+    };
+    let name = format!("t{:016x}", rand::random::<u64>());
+    let sql = async |database: &str, sql: &str| {
+        let pool = db::pool(&url_as_owner(&server, database), 1).unwrap();
+        pool.get().await.unwrap().batch_execute(sql).await.unwrap();
+    };
+
+    // Nothing listens at the database's address.
+    let (port, nowhere) = (free_port(), free_port());
+    let mut env = proxy_env(format!("postgresql://u:hunter2@127.0.0.1:{nowhere}/x"), port);
+    env.push(("FLOCK_S3_DRAIN_SECONDS", "30".into()));
+    let mut proxy = start(&[], &env);
+    until("an answer", async || get(port, "/healthz").await.0 != 0).await;
+    assert_eq!(get(port, "/healthz").await.0, 503);
+    let (status, body) = get(port, "/bucket/key").await;
+    assert!(status == 503 && body.contains("<Code>ServiceUnavailable</Code>"), "{status} {body}");
+    // No client was sent here yet, so there's nothing to drain.
+    assert!(terminate(&mut proxy) < Duration::from_secs(5));
+
+    // No role, then another password, then no database, then no rights in it.
+    let port = free_port();
+    let log = std::env::temp_dir().join(format!("flock-s3-proxy-{name}.log"));
+    let mut command = Command::new(BINARY);
+    command.env_clear().env("FLOCK_S3_HOST", "127.0.0.1");
+    command.envs(proxy_env(url_as(&server, &name, "hunter2", &name), port));
+    let mut proxy = Process(command.stdout(std::fs::File::create(&log).unwrap()).spawn().unwrap());
+    let logged = || std::fs::read_to_string(&log).unwrap();
+    until("the reason in the log", async || logged().contains("the database isn't ready")).await;
+    sql("", &format!("CREATE ROLE {name} LOGIN PASSWORD 'other'")).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    sql("", &format!("ALTER ROLE {name} PASSWORD 'hunter2'")).await;
+    until("the next reason", async || logged().contains("does not exist")).await;
+    sql("", &format!("CREATE DATABASE {name}")).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(proxy.0.try_wait().unwrap().is_none());
+    assert_eq!(get(port, "/healthz").await.0, 503);
+
+    // Migrated by a later release, whose migrations this one doesn't know.
+    let pool = db::pool(&url_as_owner(&server, &name), 1).unwrap();
+    db::migrate(&pool).await.unwrap();
+    sql(
+        &name,
+        &format!(
+            "INSERT INTO migrations VALUES ('9999_later', now());
+             ALTER TABLE keys ADD COLUMN later text; ALTER TABLE tenants ADD COLUMN later text;
+             GRANT ALL ON ALL TABLES IN SCHEMA public TO {name}"
+        ),
+    )
+    .await;
+    until("the wait for Flock", async || logged().contains("waiting for Flock to fill the database")).await;
+    assert_eq!(get(port, "/healthz").await.0, 503);
+    sql(&name, "UPDATE settings SET key_secret = 's', ready_at = now()").await;
+    until("readiness", async || get(port, "/healthz").await.0 == 200).await;
+    assert_eq!(get(port, "/bucket/key").await.0, 403);
+
+    let logged = logged();
+    assert!(!logged.contains("hunter2"), "{logged}");
+    // Dozens of attempts, and a line for some.
+    assert!(logged.matches("the database isn't ready").count() <= 5, "{logged}");
+    terminate(&mut proxy);
+    let _ = std::fs::remove_file(&log);
+}
+
+fn url_as_owner(server: &str, database: &str) -> String {
+    let mut url = reqwest::Url::parse(server).unwrap();
+    if !database.is_empty() {
+        url.set_path(database);
+    }
+    url.to_string()
+}
+
+/// `admin` and proxies may all migrate a new database at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn everyone_may_migrate_at_once() {
+    let Some(server) = std::env::var("FLOCK_S3_TEST_DATABASE_URL").ok().filter(|url| !url.is_empty()) else {
+        eprintln!("SKIPPED: FLOCK_S3_TEST_DATABASE_URL isn't set, so nothing was tested");
+        return;
+    };
+    let name = format!("t{:016x}", rand::random::<u64>());
+    let url = url_as_owner(&server, &name);
+    let ports: Vec<u16> = (0..4).map(|_| free_port()).collect();
+    let _proxies: Vec<Process> = ports.iter().map(|port| start(&[], &proxy_env(url.clone(), *port))).collect();
+    let admin_port = free_port();
+    let admin = [
+        ("FLOCK_S3_DATABASE_URL", url.clone()),
+        ("FLOCK_S3_ADMIN_TOKEN", "token".into()),
+        ("FLOCK_S3_ADMIN_PORT", admin_port.to_string()),
+    ];
+    let _admin = start(&["admin"], &admin);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let owner = db::pool(&server, 1).unwrap();
+    owner.get().await.unwrap().batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
+    until("a healthy admin API", async || healthy(&["--admin"], "FLOCK_S3_ADMIN_PORT", admin_port)).await;
+    let pool = db::pool(&url, 1).unwrap();
+    let client = pool.get().await.unwrap();
+    client.batch_execute("UPDATE settings SET key_secret = 's', ready_at = now()").await.unwrap();
+    for port in ports {
+        until("readiness", async || healthy(&[], "FLOCK_S3_PORT", port)).await;
+    }
+    let row = client.query_one("SELECT count(*) FROM migrations", &[]).await.unwrap();
+    assert_eq!(row.get::<_, i64>(0), db::MIGRATIONS.len() as i64);
+}

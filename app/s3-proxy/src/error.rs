@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-/// A request refused with an S3 error (`SigV4Error` and `S3Error` in the Python proxy).
+/// A request refused with an S3 error.
 #[derive(Debug, Clone)]
 pub struct S3Error {
     pub code: Cow<'static, str>,
@@ -15,7 +15,7 @@ impl S3Error {
         Self { code: code.into(), message: message.into(), status }
     }
 
-    /// A 403, SigV4Error's default status.
+    /// A 403, which most refusals are.
     pub fn forbidden(code: impl Into<Cow<'static, str>>, message: impl Into<Cow<'static, str>>) -> Self {
         Self::new(code, message, 403)
     }

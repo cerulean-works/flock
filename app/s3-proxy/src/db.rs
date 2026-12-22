@@ -15,8 +15,10 @@ pub const MIGRATIONS: [(&str, &str); 1] = [("0001_init", include_str!("../migrat
 
 const LOCK: i64 = 0x0066_6C6F_636B_7333; // "flocks3"
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
-/// How long starting waits for a database that isn't there yet, before the process exits.
+/// How long `admin` waits for a database that isn't there yet, before it exits.
 const STARTUP: Duration = Duration::from_secs(30);
+/// Between the proxy's attempts to prepare the database, doubling from the first to the second.
+const RETRY: (Duration, Duration) = (Duration::from_millis(100), Duration::from_secs(2));
 
 /// Why the database gave no answer.
 #[derive(Debug, Clone)]
@@ -176,6 +178,42 @@ async fn applied(client: &Object) -> Result<Option<Vec<String>>, DbError> {
     Ok(Some(rows.iter().map(|row| row.get(0)).collect()))
 }
 
+/// Migrate, however long it takes until that works (047, section 5): the proxy must not exit for
+/// want of a database, since Swarm would roll the update back.
+pub async fn prepare(pool: &Pool) {
+    let mut trouble = Trouble::default();
+    let mut delay = RETRY.0;
+    while let Err(e) = migrate(pool).await {
+        if trouble.is_news(&e.to_string()) {
+            tracing::warn!("the database isn't ready, so requests get 503; still trying: {e}");
+        }
+        tokio::time::sleep(delay).await;
+        delay = (delay * 2).min(RETRY.1);
+    }
+}
+
+/// Decides when to log a failure that keeps coming back: at once, then every 30 seconds, or 5 if
+/// it became a different one.
+#[derive(Default)]
+pub struct Trouble(Option<(String, Instant)>);
+
+impl Trouble {
+    pub fn is_news(&mut self, what: &str) -> bool {
+        self.is_news_at(what, Instant::now())
+    }
+
+    fn is_news_at(&mut self, what: &str, now: Instant) -> bool {
+        let news = self.0.as_ref().is_none_or(|(last, at)| {
+            let quiet = if last == what { 30 } else { 5 };
+            now.saturating_duration_since(*at) >= Duration::from_secs(quiet)
+        });
+        if news {
+            self.0 = Some((what.to_owned(), now));
+        }
+        news
+    }
+}
+
 /// Migrate, waiting a while for a database that is down, or that Flock hasn't created yet.
 pub async fn start(pool: &Pool) -> anyhow::Result<()> {
     retry(STARTUP, || migrate(pool)).await.context("preparing the database")
@@ -225,6 +263,17 @@ mod tests {
             .collect();
         files.sort();
         assert_eq!(files, MIGRATIONS.map(|(name, _)| name));
+    }
+
+    #[test]
+    fn trouble_is_logged_now_and_then() {
+        let (mut trouble, start) = (Trouble::default(), Instant::now());
+        let mut news = |what: &str, seconds: u64| trouble.is_news_at(what, start + Duration::from_secs(seconds));
+        assert!(news("refused", 0));
+        assert!(!news("refused", 29));
+        assert!(news("refused", 30));
+        assert!(!news("no such database", 34));
+        assert!(news("no such database", 35));
     }
 
     #[tokio::test]

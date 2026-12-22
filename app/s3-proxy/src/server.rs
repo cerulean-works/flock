@@ -34,21 +34,12 @@ const CLEAN: Duration = Duration::from_secs(3600);
 
 pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let pool = db::pool(&settings.database_url, settings.pool_size)?;
-    if !prepared(&pool).await? {
-        return Ok(());
-    }
     // Lookups leave some connections to the other tasks.
     let mut limits = Limits::default();
     limits.lookups = limits.lookups.min(settings.pool_size.saturating_sub(1).max(1));
     let directory = Directory::new(pool.clone(), limits);
     let listen_url = settings.listen_database_url.clone().unwrap_or_else(|| settings.database_url.clone());
     let bus = Bus::new(listen_url, directory.clone(), settings.test_hooks);
-    // Serve as soon as the bus listens, or failed to.
-    let listening = bus.start().await;
-    if let Err(e) = directory.check_ready().await {
-        tracing::warn!("could not read whether the database is filled: {e}");
-    }
-    tokio::spawn(upkeep(directory.clone()));
     let proxy = Arc::new(Proxy {
         directory: directory.clone(),
         upstream: Upstream::new(&settings)?,
@@ -94,7 +85,10 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         })
     });
 
+    // Before the database is there: a task that exits before it's healthy rolls the update back
+    // (047, section 5), so this one answers 503 for as long as that takes.
     let listener = bind(&settings.host, settings.port).await?;
+    let database = tokio::spawn(use_database(pool, directory.clone(), bus));
     tracing::info!(
         version = crate::VERSION,
         pool = settings.pool_size,
@@ -104,8 +98,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         slow_seconds = settings.slow_seconds,
         fds = telemetry::open_fds(),
         fd_limit = STATS.fd_limit.load(Ordering::Relaxed),
-        ready = directory.ready(),
-        "serving on {}:{} with {} threads",
+        "listening on {}:{} with {} threads",
         settings.host,
         settings.port,
         settings.workers.map_or_else(|| "all".to_string(), |w| w.to_string()),
@@ -118,16 +111,19 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         }
     };
     let draining = || {
+        // Nothing was sent here before it was ready.
+        let drain = if directory.ready() { settings.drain_seconds } else { 0.0 };
         proxy.draining.store(true, Ordering::SeqCst);
         // Now, in case it's killed before the last connection closes.
         let directory = directory.clone();
         tokio::spawn(async move { directory.flush().await });
+        drain
     };
-    accept(listener, handler, settings.drain_seconds, draining).await?;
+    accept(listener, handler, draining).await?;
     if let Some(stats) = stats {
         stats.abort();
     }
-    listening.abort();
+    database.abort();
     // After a write in progress: it holds what it took until it is done.
     if let Err(e) = directory.flush().await {
         tracing::warn!("could not write when keys were last used: {e}");
@@ -135,8 +131,30 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// What the directory needs done now and then.
+/// Wait for the database, then listen for its changes and do what the directory needs now and
+/// then.
+async fn use_database(pool: Pool, directory: Arc<Directory>, bus: Arc<Bus>) {
+    db::prepare(&pool).await;
+    // Ready only once the bus listens, or failed to.
+    let _listening = AbortOnDrop(bus.start().await);
+    match directory.check_ready().await {
+        Ok(true) => tracing::info!("the database is filled; serving"),
+        Ok(false) => tracing::info!("waiting for Flock to fill the database"),
+        Err(e) => tracing::warn!("could not read whether the database is filled: {e}"),
+    }
+    upkeep(directory).await;
+}
+
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 async fn upkeep(directory: Arc<Directory>) {
+    let mut trouble = db::Trouble::default();
     let mut ready = tokio::time::interval(READY);
     let mut flush = tokio::time::interval(FLUSH);
     let mut sweep = tokio::time::interval(SWEEP);
@@ -149,7 +167,9 @@ async fn upkeep(directory: Arc<Directory>) {
             _ = ready.tick(), if !directory.ready() => match directory.check_ready().await {
                 Ok(true) => tracing::info!("the database is filled; serving"),
                 Ok(false) => {}
-                Err(e) => tracing::warn!("could not read whether the database is filled: {e}"),
+                Err(e) => if trouble.is_news(&e.to_string()) {
+                    tracing::warn!("could not read whether the database is filled: {e}");
+                },
             },
             _ = flush.tick() => if let Err(e) = directory.flush().await {
                 tracing::warn!("could not write when keys were last used; trying again in a minute: {e}");
@@ -182,7 +202,7 @@ pub async fn serve_admin(settings: AdminSettings) -> anyhow::Result<()> {
     let admin = Arc::new(Admin::new(pool, &settings.token));
     let listener = bind(&settings.host, settings.port).await?;
     tracing::info!(version = crate::VERSION, "admin API on {}:{}", settings.host, settings.port);
-    accept(listener, move |request| admin.clone().handle(request), 0.0, || {}).await?;
+    accept(listener, move |request| admin.clone().handle(request), || 0.0).await?;
     cleaning.abort();
     Ok(())
 }
@@ -202,14 +222,9 @@ async fn bind(host: &str, port: u16) -> anyhow::Result<TcpListener> {
     TcpListener::bind((host, port)).await.with_context(|| format!("binding {host}:{port}"))
 }
 
-/// Answer requests with `handler` until SIGTERM, for `drain_seconds` more after `draining` was
-/// called, and until every connection has closed.
-async fn accept<H, F, B>(
-    listener: TcpListener,
-    handler: H,
-    drain_seconds: f64,
-    draining: impl Fn(),
-) -> anyhow::Result<()>
+/// Answer requests with `handler` until SIGTERM, for the seconds more that `draining` then says,
+/// and until every connection has closed.
+async fn accept<H, F, B>(listener: TcpListener, handler: H, draining: impl Fn() -> f64) -> anyhow::Result<()>
 where
     H: Fn(http::Request<hyper::body::Incoming>) -> F + Clone + Send + 'static,
     F: Future<Output = http::Response<B>> + Send + 'static,
@@ -269,7 +284,7 @@ where
             _ = sigterm.recv(), if drained.is_none() => {
                 // Fail /healthz while still serving, so a load balancer polling it stops sending
                 // requests; only then stop taking connections (D272).
-                draining();
+                let drain_seconds = draining();
                 tracing::info!(
                     connections = STATS.connections_open.load(Ordering::Relaxed),
                     active = STATS.requests_active.load(Ordering::Relaxed),

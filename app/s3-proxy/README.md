@@ -57,11 +57,15 @@ The proxy:
 | `FLOCK_S3_HOST`, `FLOCK_S3_ADMIN_PORT` | `0.0.0.0`, 8091 | where it listens (or `--host`, `--port`) |
 | `FLOCK_LOG_LEVEL` | `info` | |
 
-- **Starting.** Both wait up to 30 seconds for the database to be there, then exit with an error, to
-  be started again. The role in the URL has to own the database.
+- **Starting.** The proxy listens at once, and answers 503 while it waits for its database, for as
+  long as that takes: until it can be reached, its role and the database exist, and it's migrated.
+  It logs the reason at once, then every 30 seconds. `admin` gives up after 30 seconds and exits
+  with an error, to be started again. So do both at once if a setting is missing or wrong. Whichever
+  comes first applies the migrations, and a database that a later release migrated is fine. The role
+  in the URL has to own the database.
 - **Health.** `flock-s3-proxy healthcheck` exits 0 if the proxy's `/healthz` answers 200, and
   `healthcheck --admin` checks the admin API's. The proxy's answers 503 until `POST /v1/ready`,
-  and is healthy from then on, even if the database goes away. The admin API's needs the database.
+  and so does every S3 request. It is healthy from then on, even if the database goes away. The admin API's needs the database.
 
 ## Without the database
 
@@ -116,12 +120,13 @@ FLOCK_S3_TEST_DATABASE_URL=postgresql://postgres:t@127.0.0.1:55600/postgres carg
 
 Without it those tests pass with a line that says `SKIPPED` (`--nocapture` shows it).
 
-Flock's own S3 tests run the binary `FLOCK_TEST_S3_PROXY` names:
+Flock's own S3 tests (`tests/s3`, and those in `tests/app` and `tests/cli` that write through the
+proxy) run this binary too: the one `FLOCK_TEST_S3_PROXY` names, else one they build with `cargo`,
+or with Docker if there's no Rust. They keep it in `~/.cache/flock-tests` until the sources change
+(D310).
 
-```sh
-FLOCK_TEST_S3_PROXY=$PWD/app/s3-proxy/target/release/flock-s3-proxy \
-  uv run pytest tests/s3 tests/app/test_models.py tests/app/test_s3_objects.py
-```
+`tests/s3/test_old_proxy.py` compares its answers with those of the proxy before 047. It runs only
+when `FLOCK_TEST_OLD_S3_PROXY` names that one, and says how to build it.
 
 With `FLOCK_TEST_S3_ENDPOINT`, `FLOCK_TEST_S3_ACCESS_KEY` and `FLOCK_TEST_S3_SECRET_KEY` too,
 they run against a real S3 server instead of moto.

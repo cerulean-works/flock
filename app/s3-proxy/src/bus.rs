@@ -9,6 +9,7 @@ use futures_util::stream::poll_fn;
 use tokio::sync::{Notify, mpsc};
 use tokio_postgres::{AsyncMessage, NoTls};
 
+use crate::db::Trouble;
 use crate::directory::{CHANNEL, Directory};
 
 /// Between attempts to connect, and between checks that an idle connection is alive (a dead
@@ -47,9 +48,12 @@ impl Bus {
     }
 
     async fn run(self: Arc<Self>, connected: Arc<Notify>) {
+        let mut trouble = Trouble::default();
         loop {
             if let Err(e) = self.listen_once(&connected).await {
-                tracing::error!("listening on {CHANNEL} failed; retrying: {e:#}");
+                if trouble.is_news(&format!("{e:#}")) {
+                    tracing::error!("listening on {CHANNEL} failed; retrying: {e:#}");
+                }
                 connected.notify_one();
             }
             self.directory.deaf();
