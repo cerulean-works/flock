@@ -2,8 +2,8 @@
 //! while still serving), stop taking connections and let open ones finish.
 
 use std::convert::Infallible;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use anyhow::Context;
@@ -179,15 +179,19 @@ async fn upkeep(directory: Arc<Directory>) {
     }
 }
 
-/// `flock-s3-proxy admin` (047, D306).
+/// `flock-s3-proxy admin` (047, D306). Like the proxy, it answers 503 for as long as its database
+/// isn't there.
 pub async fn serve_admin(settings: AdminSettings) -> anyhow::Result<()> {
     let pool = db::pool(&settings.database_url, 8)?;
-    if !prepared(&pool).await? {
-        return Ok(());
-    }
-    let cleaning = tokio::spawn({
-        let pool = pool.clone();
+    let admin = Arc::new(OnceLock::new());
+    let listener = bind(&settings.host, settings.port).await?;
+    tracing::info!(version = crate::VERSION, "admin API on {}:{}", settings.host, settings.port);
+    let database = tokio::spawn({
+        let admin = admin.clone();
         async move {
+            db::prepare(&pool).await;
+            let _ = admin.set(Arc::new(Admin::new(pool.clone(), &settings.token)));
+            tracing::info!("the database is ready");
             let mut tick = tokio::time::interval(CLEAN);
             loop {
                 tick.tick().await;
@@ -199,23 +203,18 @@ pub async fn serve_admin(settings: AdminSettings) -> anyhow::Result<()> {
             }
         }
     });
-    let admin = Arc::new(Admin::new(pool, &settings.token));
-    let listener = bind(&settings.host, settings.port).await?;
-    tracing::info!(version = crate::VERSION, "admin API on {}:{}", settings.host, settings.port);
-    accept(listener, move |request| admin.clone().handle(request), || 0.0).await?;
-    cleaning.abort();
+    let handler = move |request| {
+        let admin: Option<Arc<Admin>> = admin.get().cloned();
+        async move {
+            match admin {
+                Some(admin) => admin.handle(request).await,
+                None => admin::waiting(),
+            }
+        }
+    };
+    accept(listener, handler, || 0.0).await?;
+    database.abort();
     Ok(())
-}
-
-/// Whether the database is migrated; false if told to stop while waiting for it. (As a
-/// container's first process, it would otherwise ignore SIGTERM.)
-async fn prepared(pool: &Pool) -> anyhow::Result<bool> {
-    let (mut sigterm, mut sigint) = (signal(SignalKind::terminate())?, signal(SignalKind::interrupt())?);
-    tokio::select! {
-        done = db::start(pool) => done.map(|()| true),
-        _ = sigterm.recv() => Ok(false),
-        _ = sigint.recv() => Ok(false),
-    }
 }
 
 async fn bind(host: &str, port: u16) -> anyhow::Result<TcpListener> {

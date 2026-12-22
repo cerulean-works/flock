@@ -15,8 +15,6 @@ pub const MIGRATIONS: [(&str, &str); 1] = [("0001_init", include_str!("../migrat
 
 const LOCK: i64 = 0x0066_6C6F_636B_7333; // "flocks3"
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
-/// How long `admin` waits for a database that isn't there yet, before it exits.
-const STARTUP: Duration = Duration::from_secs(30);
 /// Between the proxy's attempts to prepare the database, doubling from the first to the second.
 const RETRY: (Duration, Duration) = (Duration::from_millis(100), Duration::from_secs(2));
 
@@ -178,8 +176,8 @@ async fn applied(client: &Object) -> Result<Option<Vec<String>>, DbError> {
     Ok(Some(rows.iter().map(|row| row.get(0)).collect()))
 }
 
-/// Migrate, however long it takes until that works (047, section 5): the proxy must not exit for
-/// want of a database, since Swarm would roll the update back.
+/// Migrate, however long it takes until that works (047, section 5): nothing may exit for want of
+/// a database, since Swarm would roll the update back.
 pub async fn prepare(pool: &Pool) {
     let mut trouble = Trouble::default();
     let mut delay = RETRY.0;
@@ -214,43 +212,6 @@ impl Trouble {
     }
 }
 
-/// Migrate, waiting a while for a database that is down, or that Flock hasn't created yet.
-pub async fn start(pool: &Pool) -> anyhow::Result<()> {
-    retry(STARTUP, || migrate(pool)).await.context("preparing the database")
-}
-
-async fn retry<F, Fut>(patience: Duration, attempt: F) -> Result<(), DbError>
-where
-    F: Fn() -> Fut,
-    Fut: Future<Output = Result<(), DbError>>,
-{
-    let started = Instant::now();
-    loop {
-        let e = match attempt().await {
-            Ok(()) => return Ok(()),
-            Err(e) => e,
-        };
-        let waits = match &e {
-            DbError::Unreachable(_) => true,
-            // Flock creates the role and the database when it starts.
-            DbError::Failed(_, Some(code)) => [
-                SqlState::INVALID_CATALOG_NAME,
-                SqlState::INVALID_PASSWORD,
-                SqlState::INVALID_AUTHORIZATION_SPECIFICATION,
-                SqlState::INSUFFICIENT_PRIVILEGE,
-                SqlState::LOCK_NOT_AVAILABLE,
-            ]
-            .contains(code),
-            DbError::Failed(..) => false,
-        };
-        if !waits || started.elapsed() >= patience {
-            return Err(e);
-        }
-        tracing::warn!("the database isn't ready; trying again: {e}");
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,18 +235,5 @@ mod tests {
         assert!(news("refused", 30));
         assert!(!news("no such database", 34));
         assert!(news("no such database", 35));
-    }
-
-    #[tokio::test]
-    async fn only_an_outage_or_a_missing_database_is_waited_for() {
-        let attempts = std::cell::Cell::new(0);
-        let fail = |code: Option<SqlState>| {
-            attempts.set(attempts.get() + 1);
-            async move { Err(DbError::Failed("no".into(), code)) }
-        };
-        assert!(retry(Duration::from_secs(9), || fail(Some(SqlState::SYNTAX_ERROR))).await.is_err());
-        assert_eq!(attempts.take(), 1);
-        assert!(retry(Duration::from_millis(1), || fail(Some(SqlState::INVALID_CATALOG_NAME))).await.is_err());
-        assert_eq!(attempts.take(), 2);
     }
 }

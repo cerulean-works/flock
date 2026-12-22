@@ -59,7 +59,7 @@ impl Env {
     async fn new(server: &str) -> Self {
         let url = database(server).await;
         let pool = db::pool(&url, 16).unwrap();
-        db::start(&pool).await.unwrap();
+        db::prepare(&pool).await;
         let env = Self { admin: Arc::new(Admin::new(pool.clone(), "token")), url, pool };
         env.ok("PUT", "/v1/key-secret", json!({"secret": "s"})).await;
         env.put(1, |_| {}).await;
@@ -234,7 +234,7 @@ async fn migrations_apply_once_however_many_start() {
     let url = database(&server).await;
     let starts = (0..12).map(|_| {
         let url = url.clone();
-        tokio::spawn(async move { db::start(&db::pool(&url, 2).unwrap()).await })
+        tokio::spawn(async move { db::migrate(&db::pool(&url, 2).unwrap()).await })
     });
     for start in starts.collect::<Vec<_>>() {
         start.await.unwrap().unwrap();
@@ -251,12 +251,12 @@ async fn starting_waits_for_flock_to_create_the_database() {
     let name = format!("t{:016x}", rand::random::<u64>());
     url.set_path(&name);
     let pool = db::pool(url.as_str(), 1).unwrap();
-    let start = tokio::spawn(async move { db::start(&pool).await });
+    let start = tokio::spawn(async move { db::prepare(&pool).await });
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!start.is_finished());
     let owner = db::pool(&server, 1).unwrap();
     owner.get().await.unwrap().batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
-    start.await.unwrap().unwrap();
+    start.await.unwrap();
 }
 
 // ---------------------------------------------------------------------- admin API
@@ -266,7 +266,7 @@ async fn setting_up() {
     let server = server!();
     let url = database(&server).await;
     let pool = db::pool(&url, 4).unwrap();
-    db::start(&pool).await.unwrap();
+    db::prepare(&pool).await;
     let env = Env { admin: Arc::new(Admin::new(pool.clone(), "token")), url, pool };
     let empty = json!({"ready": false, "has_key_secret": false, "tenants": 0, "keys": 0});
     assert_eq!(env.ok("GET", "/v1/status", json!(null)).await, empty);
@@ -287,7 +287,7 @@ async fn setting_up() {
     env.ok("POST", "/v1/ready", json!(null)).await;
     let at: Option<std::time::SystemTime> = env.one("SELECT ready_at FROM settings").await;
     env.ok("POST", "/v1/ready", json!(null)).await;
-    assert_eq!(at, env.one("SELECT ready_at FROM settings").await);
+    assert!(at < env.one("SELECT ready_at FROM settings").await, "each call confirms the data anew");
     assert!(directory.check_ready().await.unwrap());
     let full = json!({"ready": true, "has_key_secret": true, "tenants": 1, "keys": 0});
     assert_eq!(env.ok("GET", "/v1/status", json!(null)).await, full);
@@ -583,7 +583,7 @@ async fn a_notification_during_a_lookup() {
     let env = Env::new(&server).await;
     // A slow network gives the revocation time to overtake the answer.
     let wire = Wire::new(&env.url).await;
-    let limits = Limits { query: Duration::from_secs(20), ..Default::default() };
+    let limits = Limits { query: Duration::from_secs(20), young: Duration::ZERO, ..Default::default() };
     let directory = Directory::new(db::pool(&wire.url(&env.url), 4).unwrap(), limits);
     assert!(directory.check_ready().await.unwrap());
     let bus = Bus::new(env.url.clone(), directory.clone(), true); // not through the wire
@@ -629,7 +629,7 @@ async fn an_outage() {
         let confirmed = Instant::now();
         wire.set(mode);
         if mode == SILENT {
-            directory.deaf(); // as the bus would find out itself, in some seconds
+            directory.deaf(); // sooner than the bus finds out: a_silent_network_is_noticed
         }
         until("deaf", async || !directory.is_listening()).await;
         // Revoked behind the outage: it can't be known until the end of it.
@@ -684,7 +684,7 @@ async fn an_error_is_no_outage() {
 async fn reconnecting_checks_everything_again() {
     let server = server!();
     let env = Env::new(&server).await;
-    let (directory, bus) = env.directory(Limits::default(), None).await;
+    let (directory, bus) = env.directory(Limits { young: Duration::ZERO, ..Default::default() }, None).await;
     let key = env.issue().await;
     let missed = env.issue().await;
     assert_eq!(code(&directory, &key).await, "ok");
@@ -708,7 +708,9 @@ async fn reconnecting_checks_everything_again() {
 async fn a_new_bucket_works_at_once() {
     let server = server!();
     let env = Env::new(&server).await;
-    let (directory, _bus) = env.directory(Limits::default(), None).await;
+    let directory = Directory::new(db::pool(&env.url, 16).unwrap(), Limits::default());
+    assert!(directory.check_ready().await.unwrap());
+    let listening = Bus::new(env.url.clone(), directory.clone(), true).start().await;
     let key = env.issue().await;
     let has = async |bucket: &str| {
         let mut caller = auth(&directory, &key).await.unwrap();
@@ -734,11 +736,133 @@ async fn a_new_bucket_works_at_once() {
     assert!(directory.counters.lookups.load(SeqCst) - before <= 2);
 
     // Without notifications too, if up to a second later.
+    listening.abort();
+    let _ = listening.await;
     directory.deaf();
     assert!(!has("new").await);
+    let before = directory.counters.invalidations.load(SeqCst);
     env.put(1000, |s| s["buckets"][0]["name"] = json!("new")).await;
-    directory.deaf();
     assert!(has("new").await);
+    assert_eq!(directory.counters.invalidations.load(SeqCst), before);
+}
+
+/// Nothing closes the connection: the keepalive has to miss its answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_silent_network_is_noticed() {
+    let server = server!();
+    let env = Env::new(&server).await;
+    let wire = Wire::new(&env.url).await;
+    let (directory, _bus) = env.directory(Limits::default(), Some(&wire)).await;
+    wire.set(SILENT);
+    let started = Instant::now();
+    while directory.is_listening() {
+        assert!(started.elapsed() < Duration::from_secs(15), "never");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    wire.set(OPEN);
+    until("listening again", async || directory.is_listening()).await;
+}
+
+/// A tenant read again during a request may no longer let its caller in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_caller_is_checked_again_with_a_newer_tenant() {
+    let server = server!();
+    let env = Env::new(&server).await;
+    let (directory, _bus) = env.directory(Limits { reread: Duration::ZERO, ..Default::default() }, None).await;
+    let key = env.issue().await;
+    env.sql("UPDATE keys SET created_at = now() - interval '1 hour'").await;
+    type Change = fn(&mut Value);
+    let changes: [(&str, Change); 3] = [
+        ("AccessDenied", |s| s["principals"] = json!([])),
+        ("ExpiredToken", |s| s["key_max_ttl"] = json!(60)),
+        ("ok", |_| {}),
+    ];
+    for (i, (expected, change)) in changes.into_iter().enumerate() {
+        let version = 10 * i as i64 + 10;
+        env.put(version, |_| {}).await;
+        until("in", async || code(&directory, &key).await == "ok").await;
+        let mut caller = auth(&directory, &key).await.unwrap();
+        env.put(version + 1, |s| {
+            s["buckets"][0]["name"] = json!("new");
+            change(s);
+        })
+        .await;
+        // Not from the tenant it already has, but from the one with the bucket.
+        until("the notification", async || directory.counters.invalidations.load(SeqCst) > 0).await;
+        directory.changed(&format!("tenant:{ORG}"));
+        let mut found = directory.find(&mut caller, |t| t.bucket("new").cloned()).await;
+        if let Ok(None) = found {
+            // Read after the request came: only a later request may ask again.
+            let mut later = caller.clone();
+            found = directory.find(&mut later, |t| t.bucket("new").cloned()).await;
+        }
+        match found {
+            Ok(Some(_)) => assert_eq!(expected, "ok"),
+            Err(Failure::S3(e)) => assert_eq!(e.code, expected),
+            other => panic!("{expected}: {other:?}"),
+        }
+    }
+}
+
+/// Anyone can send ids of keys that don't exist: those lookups leave room for the others.
+#[tokio::test(flavor = "multi_thread")]
+async fn wrong_signatures_hold_up_nobody() {
+    let server = server!();
+    let env = Env::new(&server).await;
+    let (directory, _bus) = env.directory(Limits { query: Duration::from_secs(30), ..Default::default() }, None).await;
+    let key = env.issue().await;
+    let forged = |i: usize| (format!("FLK{i:017}"), "x".repeat(43));
+    assert_eq!(code(&directory, &forged(0)).await, "InvalidAccessKeyId");
+    assert_eq!(code(&directory, &(key.0.clone(), "x".repeat(43))).await, "SignatureDoesNotMatch");
+    directory.changed(&format!("key:{}", key.0));
+
+    let mut client = env.pool.get().await.unwrap();
+    let lock = client.transaction().await.unwrap();
+    lock.batch_execute("LOCK TABLE keys").await.unwrap();
+    let before = directory.counters.lookups.load(SeqCst);
+    let flood: Vec<_> = (1..=200)
+        .map(|i| {
+            let (directory, forged) = (directory.clone(), forged(i));
+            tokio::spawn(async move { code(&directory, &forged).await })
+        })
+        .collect();
+    until("the flood is refused", async || flood.iter().filter(|r| r.is_finished()).count() == 197).await;
+    assert_eq!(directory.counters.lookups.load(SeqCst) - before, 3);
+    let honest = tokio::spawn({
+        let (directory, key) = (directory.clone(), key.clone());
+        async move { code(&directory, &key).await }
+    });
+    until("its lookup", async || directory.counters.lookups.load(SeqCst) - before == 4).await;
+    lock.rollback().await.unwrap();
+    assert_eq!(honest.await.unwrap(), "ok");
+    assert_eq!(directory.counters.refused.load(SeqCst), 0);
+}
+
+/// A lookup from before the reconnect may have missed a change: nobody uses its answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reconnect_during_a_lookup() {
+    let server = server!();
+    let env = Env::new(&server).await;
+    let limits = Limits { query: Duration::from_secs(30), ..Default::default() };
+    let (directory, _bus) = env.directory(limits, None).await;
+    let key = env.issue().await;
+    let mut client = env.pool.get().await.unwrap();
+    let lock = client.transaction().await.unwrap();
+    lock.batch_execute("LOCK TABLE keys").await.unwrap();
+    let before = directory.counters.lookups.load(SeqCst);
+    let ask = || {
+        let (directory, key) = (directory.clone(), key.clone());
+        tokio::spawn(async move { code(&directory, &key).await })
+    };
+    let first = ask();
+    until("a lookup", async || directory.counters.lookups.load(SeqCst) - before == 1).await;
+    directory.deaf();
+    directory.listening();
+    let second = ask();
+    until("another", async || directory.counters.lookups.load(SeqCst) - before == 2).await;
+    lock.rollback().await.unwrap();
+    assert_eq!(first.await.unwrap(), "ok");
+    assert_eq!(second.await.unwrap(), "ok");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -770,4 +894,40 @@ async fn last_used_is_written_together() {
     directory.used_grants(ORG, vec!["g1".into()], now - 50.0);
     directory.flush().await.unwrap();
     assert_eq!(used().await, (at_key, at_grant));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn old_data_waits_for_flock_to_confirm_it_but_not_for_ever() {
+    let server = server!();
+    let env = Env::new(&server).await;
+    env.sql("UPDATE settings SET ready_at = now() - interval '1 hour'").await;
+    let patient = Directory::new(db::pool(&env.url, 4).unwrap(), Limits::default());
+    assert!(!patient.check_ready().await.unwrap());
+    env.ok("POST", "/v1/ready", json!(null)).await;
+    assert!(patient.check_ready().await.unwrap());
+
+    env.sql("UPDATE settings SET ready_at = now() - interval '1 hour'").await;
+    assert!(patient.check_ready().await.unwrap(), "ready is for good");
+    let limits = Limits { confirm_wait: Duration::from_millis(100), ..Default::default() };
+    let hasty = Directory::new(db::pool(&env.url, 4).unwrap(), limits);
+    assert!(!hasty.check_ready().await.unwrap());
+    until("served unconfirmed", async || hasty.check_ready().await.unwrap()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_young_proxy_looks_again_for_an_unknown_key() {
+    let server = server!();
+    let env = Env::new(&server).await;
+    let key = env.issue().await;
+    // As a key of the release before, on its way.
+    env.sql("CREATE TABLE later AS SELECT * FROM keys; DELETE FROM keys").await;
+    let arrive = async || {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        env.sql("INSERT INTO keys SELECT * FROM later").await;
+    };
+    let (young, _bus) = env.directory(Limits::default(), None).await;
+    assert_eq!(tokio::join!(code(&young, &key), arrive()).0, "ok");
+    env.sql("DELETE FROM keys").await;
+    let (old, _bus) = env.directory(Limits { young: Duration::ZERO, ..Default::default() }, None).await;
+    assert_eq!(tokio::join!(code(&old, &key), arrive()).0, "InvalidAccessKeyId");
 }

@@ -46,6 +46,13 @@ pub struct Limits {
     /// Lookups in flight at once, and how long a request waits to start one.
     pub lookups: usize,
     pub lookup_wait: Duration,
+    /// When a proxy starts and Flock last confirmed the data longer ago than `confirmed`, it waits
+    /// this long for Flock to do so again, then serves what there is.
+    pub confirmed: Duration,
+    pub confirm_wait: Duration,
+    /// How long after the start an unknown key is looked up again before it's refused: the
+    /// release before may still issue keys, which take a moment to arrive (047, section 5).
+    pub young: Duration,
 }
 
 impl Default for Limits {
@@ -60,6 +67,9 @@ impl Default for Limits {
             probe: Duration::from_secs(1),
             lookups: 12,
             lookup_wait: Duration::from_secs(3),
+            confirmed: Duration::from_secs(900),
+            confirm_wait: Duration::from_secs(300),
+            young: Duration::from_secs(900),
         }
     }
 }
@@ -93,6 +103,24 @@ pub struct Caller {
     pub tenant: Held<Tenant>,
     /// When its request arrived: a refusal is final once the tenant was read after that.
     since: Instant,
+    /// The same, as Unix time.
+    now: f64,
+}
+
+impl Caller {
+    /// Whether the key still counts, by the tenant as last read.
+    fn check(&self) -> Result<(), S3Error> {
+        let (key, tenant) = (&self.key, &self.tenant.value);
+        // Lowering the tenant's maximum lifetime applies to existing keys too (D56).
+        let too_old = tenant.key_max_ttl.is_some_and(|ttl| key.created_at + ttl as f64 <= self.now);
+        if too_old || key.expires_at.is_some_and(|at| at <= self.now) {
+            return Err(S3Error::new("ExpiredToken", "The provided token has expired", 400));
+        }
+        if !tenant.principals.contains(&key.principal) {
+            return Err(S3Error::forbidden("AccessDenied", "Access Denied"));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -138,6 +166,15 @@ impl<T> Table<T> {
         self.slots.lock().remove(id).is_some()
     }
 
+    /// The lookups in flight may be from before a change nobody heard of: who waits for one, or
+    /// comes now, starts another.
+    fn restart(&self) {
+        self.slots.lock().retain(|_, slot| {
+            slot.flight = None;
+            slot.held.is_some()
+        });
+    }
+
     fn sweep(&self, keep: impl Fn(&Held<T>) -> bool) {
         let mut slots = self.slots.lock();
         slots.retain(|_, slot| slot.flight.is_some() || slot.held.as_ref().is_some_and(&keep));
@@ -171,11 +208,16 @@ pub struct Directory {
     limits: Limits,
     key_secret: OnceLock<Vec<u8>>,
     ready: AtomicBool,
+    started: Instant,
+    /// Since when it has waited for Flock to confirm old data.
+    unconfirmed: Mutex<Option<Instant>>,
     keys: Table<Key>,
     tenants: Table<Tenant>,
     /// Since when every change has been heard of; None while not listening.
     heard_since: Mutex<Option<Instant>>,
-    permits: Arc<Semaphore>,
+    permits: Semaphore,
+    /// Those of `permits` that requests with a wrong signature may take: anyone can send those.
+    unsigned: Semaphore,
     /// While the database is unreachable: when to try it next.
     outage: Mutex<Option<Instant>>,
     next_flight: AtomicU64,
@@ -201,10 +243,13 @@ impl Directory {
     pub fn new(pool: Pool, limits: Limits) -> Arc<Self> {
         Arc::new(Self {
             pool,
-            permits: Arc::new(Semaphore::new(limits.lookups)),
+            permits: Semaphore::new(limits.lookups),
+            unsigned: Semaphore::new((limits.lookups / 4).max(1)),
             limits,
             key_secret: OnceLock::new(),
             ready: AtomicBool::new(false),
+            started: Instant::now(),
+            unconfirmed: Mutex::new(None),
             keys: Table::default(),
             tenants: Table::default(),
             heard_since: Mutex::new(None),
@@ -223,16 +268,35 @@ impl Directory {
         self.ready.load(Ordering::Acquire)
     }
 
-    /// Read whether the first fill is complete, and the secret of the keys with it.
+    /// Read whether Flock has filled the database, and the secret of the keys with it. Data that
+    /// Flock hasn't confirmed for a while may lack revocations (after a rollback, say), so that
+    /// waits for Flock too, but not for ever: S3 has to start without it.
     pub async fn check_ready(&self) -> Result<bool, DbError> {
-        let secret: Option<String> = db::within(self.limits.query, async {
+        if self.ready() {
+            return Ok(true);
+        }
+        let confirmed = self.limits.confirmed.as_secs_f64();
+        let found: Option<(String, bool)> = db::within(self.limits.query, async {
             let client = Lease::get(&self.pool).await?;
-            let row = client.query_opt("SELECT key_secret FROM settings WHERE ready_at IS NOT NULL", &[]).await?;
+            let row = client
+                .query_opt(
+                    "SELECT key_secret, ready_at >= now() - make_interval(secs => $1) FROM settings
+                     WHERE ready_at IS NOT NULL AND key_secret IS NOT NULL",
+                    &[&confirmed],
+                )
+                .await?;
             client.done();
-            Ok(row.and_then(|row| row.get(0)))
+            Ok(row.map(|row| (row.get(0), row.get(1))))
         })
         .await?;
-        if let Some(secret) = secret {
+        if let Some((secret, recent)) = found {
+            if !recent {
+                let since = *self.unconfirmed.lock().get_or_insert_with(Instant::now);
+                if since.elapsed() < self.limits.confirm_wait {
+                    return Ok(false);
+                }
+                tracing::warn!("Flock hasn't confirmed the data lately: serving it as it is");
+            }
             let _ = self.key_secret.set(secret.into_bytes());
             self.ready.store(true, Ordering::Release);
         }
@@ -245,6 +309,8 @@ impl Directory {
     pub fn listening(&self) {
         *self.heard_since.lock() = Some(Instant::now());
         *self.outage.lock() = None;
+        self.keys.restart();
+        self.tenants.restart();
     }
 
     pub fn deaf(&self) {
@@ -380,13 +446,16 @@ impl Directory {
     }
 
     async fn query<T: Entry>(&self, id: &str) -> Result<Option<Held<T>>, LookupError> {
+        let unreachable =
+            || Err(LookupError::Db(DbError::Unreachable("other lookups just found it unreachable".into())));
+        let was_out = self.outage.lock().is_some();
         let Ok(Ok(_permit)) = tokio::time::timeout(self.limits.lookup_wait, self.permits.acquire()).await else {
             // Those ahead of it may be waiting for a database that isn't there.
-            if self.outage.lock().is_some() {
-                return Err(LookupError::Db(DbError::Unreachable("too many lookups are waiting for it".into())));
-            }
-            return Err(LookupError::Busy);
+            return if self.outage.lock().is_some() { unreachable() } else { Err(LookupError::Busy) };
         };
+        if !was_out && self.outage.lock().is_some() {
+            return unreachable();
+        }
         self.counters.lookups.fetch_add(1, Ordering::Relaxed);
         let confirmed = Instant::now();
         let loaded = T::load(&self.pool, id, self.limits.query).await;
@@ -422,36 +491,62 @@ impl Directory {
         if !self.ready() {
             return Err(Failure::Unavailable("the database isn't filled yet".into()));
         }
-        let missing = || S3Error::forbidden("InvalidAccessKeyId", "The AWS Access Key Id you provided does not exist");
         if !is_key_id(id) {
             return Err(missing().into());
         }
-        let key = self.get::<Key>(id, false).await?.ok_or_else(missing)?.value;
         if !self.secret_for(id).is_some_and(|secret| signed.verify(&secret)) {
-            return Err(S3Error::forbidden(
-                "SignatureDoesNotMatch",
-                "The request signature we calculated does not match the signature you provided",
-            )
-            .into());
+            return Err(self.unverified(id).await.into());
         }
+        // From here on the key is known to have been issued.
+        let mut key = self.get::<Key>(id, false).await?;
+        for times in [1, 3] {
+            if key.is_some() || self.started.elapsed() >= self.limits.young {
+                break;
+            }
+            tokio::time::sleep(self.limits.grace * times).await;
+            key = self.get::<Key>(id, false).await?;
+        }
+        let key = key.ok_or_else(missing)?.value;
         let tenant = self.get::<Tenant>(&key.tenant, false).await?.ok_or_else(missing)?;
-        // Lowering the tenant's maximum lifetime applies to existing keys too (D56).
-        let too_old = tenant.value.key_max_ttl.is_some_and(|ttl| key.created_at + ttl as f64 <= now);
-        if key.expires_at.is_some_and(|at| at <= now) || too_old {
-            return Err(S3Error::new("ExpiredToken", "The provided token has expired", 400).into());
-        }
-        let mut caller = Caller { key, tenant, since };
+        let mut caller = Caller { key, tenant, since, now };
         let principal = caller.key.principal.clone();
-        if self.find(&mut caller, |t| t.principals.contains(&principal).then_some(())).await?.is_none() {
-            return Err(S3Error::forbidden("AccessDenied", "Access Denied").into());
-        }
+        self.search(&mut caller, |t| t.principals.contains(&principal).then_some(())).await?;
+        caller.check()?;
         self.used.lock().keys.insert(caller.key.id.clone(), now);
         Ok(caller)
     }
 
+    /// The refusal of a request whose signature is wrong: it says whether there is such a key, if
+    /// that can be found out without holding up others.
+    async fn unverified(self: &Arc<Self>, id: &str) -> S3Error {
+        if let Ok(_permit) = self.unsigned.try_acquire()
+            && let Ok(None) = self.get::<Key>(id, false).await
+        {
+            return missing();
+        }
+        S3Error::forbidden(
+            "SignatureDoesNotMatch",
+            "The request signature we calculated does not match the signature you provided",
+        )
+    }
+
     /// What `look` finds in the caller's tenant. Before saying it isn't there, the tenant is read
-    /// again if it was read before the request came, at most once every `reread`.
+    /// again if it was read before the request came, at most once every `reread`. Fails if the key
+    /// no longer counts by then.
     pub async fn find<R>(
+        self: &Arc<Self>,
+        caller: &mut Caller,
+        look: impl Fn(&Tenant) -> Option<R>,
+    ) -> Result<Option<R>, Failure> {
+        let before = caller.tenant.value.clone();
+        let found = self.search(caller, look).await?;
+        if !Arc::ptr_eq(&before, &caller.tenant.value) {
+            caller.check()?;
+        }
+        Ok(found)
+    }
+
+    async fn search<R>(
         self: &Arc<Self>,
         caller: &mut Caller,
         look: impl Fn(&Tenant) -> Option<R>,
@@ -475,9 +570,7 @@ impl Directory {
                 tokio::time::sleep(wait).await;
             }
             let id = caller.key.tenant.clone();
-            caller.tenant = self.get::<Tenant>(&id, recent).await?.ok_or_else(|| {
-                S3Error::forbidden("InvalidAccessKeyId", "The AWS Access Key Id you provided does not exist")
-            })?;
+            caller.tenant = self.get::<Tenant>(&id, recent).await?.ok_or_else(missing)?;
         }
     }
 
@@ -511,20 +604,22 @@ impl Directory {
         }
         let written = db::within(Duration::from_secs(10), async {
             let client = Lease::get(&self.pool).await?;
-            // Rows are locked in order, so that two proxies don't deadlock.
+            // Rows are locked in order, and grants before keys as `put_tenant` does, so that none
+            // of them deadlock: the count makes `k` wait for `g`.
             client
                 .execute(
-                    "WITH k AS MATERIALIZED (
-                         SELECT k.access_key_id, to_timestamp(u.at) AS at
-                         FROM unnest($1::text[], $2::float8[]) u (id, at) JOIN keys k ON k.access_key_id = u.id
-                         WHERE k.last_used_at IS NULL OR k.last_used_at < to_timestamp(u.at)
-                         ORDER BY k.access_key_id FOR NO KEY UPDATE OF k
-                     ), g AS MATERIALIZED (
+                    "WITH g AS MATERIALIZED (
                          SELECT g.tenant, g.id, to_timestamp(u.at) AS at
                          FROM unnest($3::text[], $4::text[], $5::float8[]) u (tenant, id, at)
                          JOIN grants g ON (g.tenant, g.id) = (u.tenant, u.id)
                          WHERE g.last_used_at IS NULL OR g.last_used_at < to_timestamp(u.at)
                          ORDER BY g.tenant, g.id FOR NO KEY UPDATE OF g
+                     ), k AS MATERIALIZED (
+                         SELECT k.access_key_id, to_timestamp(u.at) AS at
+                         FROM unnest($1::text[], $2::float8[]) u (id, at) JOIN keys k ON k.access_key_id = u.id
+                         WHERE (SELECT count(*) FROM g) >= 0
+                             AND (k.last_used_at IS NULL OR k.last_used_at < to_timestamp(u.at))
+                         ORDER BY k.access_key_id FOR NO KEY UPDATE OF k
                      ), written AS (
                          UPDATE keys SET last_used_at = k.at FROM k WHERE keys.access_key_id = k.access_key_id
                      )
@@ -555,6 +650,10 @@ pub fn secret_for(key_secret: &[u8], access_key_id: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(key_secret).expect("any key length");
     mac.update(access_key_id.as_bytes());
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+}
+
+fn missing() -> S3Error {
+    S3Error::forbidden("InvalidAccessKeyId", "The AWS Access Key Id you provided does not exist")
 }
 
 /// Whether `id` could be one of the proxy's keys.

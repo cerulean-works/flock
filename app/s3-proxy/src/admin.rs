@@ -516,10 +516,7 @@ impl Admin {
         };
         let ms = started.elapsed().as_millis();
         tracing::debug!(%method, path, status, ms, "admin request");
-        let mut response = Response::new(Full::new(Bytes::from(body.to_string())));
-        *response.status_mut() = StatusCode::from_u16(status).expect("a valid status");
-        response.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("application/json"));
-        response
+        response(status, &body)
     }
 
     async fn answer<B>(&self, request: Request<B>) -> Answer
@@ -631,7 +628,7 @@ impl Admin {
 
     async fn ready(&self) -> Answer {
         let set = change!(&self.pool, |tx| {
-            let sql = "UPDATE settings SET ready_at = coalesce(ready_at, now()) WHERE key_secret IS NOT NULL";
+            let sql = "UPDATE settings SET ready_at = now() WHERE key_secret IS NOT NULL";
             tx.execute(sql, &[]).await?
         })?;
         if set == 0 {
@@ -692,6 +689,18 @@ impl Admin {
         let rows = self.rows(sql, &[&body.tenant, &body.ids]).await?;
         Ok((200, usage(&body.ids, &rows)))
     }
+}
+
+fn response(status: u16, body: &Value) -> Response<Full<Bytes>> {
+    let mut response = Response::new(Full::new(Bytes::from(body.to_string())));
+    *response.status_mut() = StatusCode::from_u16(status).expect("a valid status");
+    response.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("application/json"));
+    response
+}
+
+/// The answer to everything until the database is there.
+pub fn waiting() -> Response<Full<Bytes>> {
+    response(503, &json!({ "error": "unavailable", "message": "the database isn't there yet" }))
 }
 
 async fn read<B>(body: B) -> Result<Bytes, Refusal>

@@ -430,6 +430,9 @@ impl Proxy {
             )
             .into());
         }
+        if dotted(key) {
+            return Err(dotted_key().into());
+        }
         let Some(bucket) = self.directory.find(&mut caller, |t| t.bucket(bucket_name).cloned()).await? else {
             return Err(S3Error::new("NoSuchBucket", "The specified bucket does not exist", 404).into());
         };
@@ -800,6 +803,9 @@ impl Proxy {
         if !version.is_empty() {
             return Err(S3Error::not_implemented("copying a version of an object is not supported").into());
         }
+        if dotted(source_key) {
+            return Err(dotted_key().into());
+        }
         let found = match source_key {
             "" => None,
             _ => self.directory.find(&mut call.caller, |t| t.bucket(source_bucket).cloned()).await?,
@@ -815,6 +821,16 @@ impl Proxy {
             self.send(call, "PUT", Some(&call.key), &call.params, headers, None, EMPTY_SHA256, &errors).await?;
         self.renamed(call, upstream, None).await
     }
+}
+
+/// Whether a part of `key` is `.` or `..`. URL parsers resolve those, so the storage could be asked
+/// for another object than the one that was checked.
+fn dotted(key: &str) -> bool {
+    key.split('/').any(|part| part == "." || part == "..")
+}
+
+fn dotted_key() -> S3Error {
+    S3Error::new("InvalidArgument", "Object keys with . or .. between slashes are not supported", 400)
 }
 
 fn base64_encode(data: &[u8]) -> String {

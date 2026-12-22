@@ -13,6 +13,7 @@ use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 const BINARY: &str = env!("CARGO_BIN_EXE_flock-s3-proxy");
@@ -86,6 +87,24 @@ impl Client {
         let part = |name: &str| key[name].as_str().unwrap().to_owned();
         let signer = Signer::new(part("access_key_id"), part("secret_access_key"), "us-east-1".into());
         Self { http: reqwest::Client::new(), host: format!("127.0.0.1:{port}"), signer }
+    }
+
+    /// The whole answer to a request for `path` with its dots, which HTTP clients resolve.
+    async fn send_as_is(&self, method: &str, path: &str) -> String {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+        let mut request = format!("{method} {path} HTTP/1.1\r\nconnection: close\r\n");
+        let headers = self.signer.sign(method, &self.host, path, &[], vec![], UNSIGNED_PAYLOAD, now);
+        if !headers.iter().any(|(name, _)| name == "host") {
+            request += &format!("host: {}\r\n", self.host);
+        }
+        for (name, value) in headers {
+            request += &format!("{name}: {value}\r\n");
+        }
+        let mut stream = tokio::net::TcpStream::connect(&self.host).await.unwrap();
+        stream.write_all(format!("{request}\r\n").as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).await.unwrap();
+        answer
     }
 
     /// The status, and the error's code and message ("" for none).
@@ -218,6 +237,21 @@ async fn both_processes() {
         assert_eq!(other.send(method, "/flock-datasets/-projects/6/x", query, copy).await, no, "{method} {query:?}");
         // By its alias, and with the slashes encoded.
         assert_eq!(other.send(method, "/1-datasets/-projects%2F6%2Fx", query, copy).await, no, "{method} {query:?}");
+    }
+    // Dots that a URL parser would resolve into another key, also as part of a copy.
+    let before = seen.lock().len();
+    for key in ["-projects/5/../6/x", "-projects/5/%2E%2E/6/x", "a/./b", "..", ".", "a/.."] {
+        for method in ["GET", "HEAD", "PUT", "DELETE"] {
+            let answer = other.send_as_is(method, &format!("/flock-datasets/{key}")).await;
+            assert!(answer.starts_with("HTTP/1.1 400"), "{method} {key}: {answer}");
+            assert!(method == "HEAD" || answer.contains("<Code>InvalidArgument</Code>"), "{method} {key}: {answer}");
+        }
+        let from = format!("/flock-datasets/{key}");
+        assert_eq!(other.send("PUT", "/flock-datasets/copy", &[], Some(&from)).await.0, 400, "{key}");
+    }
+    assert_eq!(seen.lock().len(), before);
+    for key in ["a/...", "a..b", ".a/b.", "-projects/5/%252E%252E/6/x"] {
+        assert_eq!(other.send("GET", &format!("/flock-datasets/{key}"), &[], None).await, ok, "{key}");
     }
     assert_eq!(client.send("DELETE", "/flock-datasets/-projects/6/x", &[], None).await, ok);
     assert_eq!(client.send("DELETE", "/flock-datasets/-projects/6/x", &upload, None).await, ok);
@@ -399,8 +433,14 @@ async fn everyone_may_migrate_at_once() {
         ("FLOCK_S3_ADMIN_TOKEN", "token".into()),
         ("FLOCK_S3_ADMIN_PORT", admin_port.to_string()),
     ];
+    let mut process = start(&["admin"], &admin);
+    // It waits too, and says so.
+    until("an answer", async || get(admin_port, "/healthz").await.0 != 0).await;
+    let (status, body) = get(admin_port, "/v1/status").await;
+    assert!(status == 503 && body.contains("unavailable"), "{status} {body}");
+    assert!(terminate(&mut process) < Duration::from_secs(5));
     let _admin = start(&["admin"], &admin);
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    until("an answer", async || get(admin_port, "/healthz").await.0 == 503).await;
     let owner = db::pool(&server, 1).unwrap();
     owner.get().await.unwrap().batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
     until("a healthy admin API", async || healthy(&["--admin"], "FLOCK_S3_ADMIN_PORT", admin_port)).await;
