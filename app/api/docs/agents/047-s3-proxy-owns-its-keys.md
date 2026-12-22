@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | proposed, not implemented |
+| Status | in progress |
 | Date | 2026-12-22 |
 | Builds on | [009](009-s3-proxy.md) (D53 to D61: org buckets, keys, lifetimes, the proxy), [039](039-rust-s3-proxy.md) (D270: the Rust proxy), [046](046-runs-cells-and-invalidations.md) (D303: row triggers) |
 | Replaces | the proxy reading Flock's tables (D61), its `flock_instances` row (D147), and the Python proxy |
@@ -17,6 +17,8 @@ The S3 proxy reads Flock's database for every key it doesn't have cached. So:
 After this change, **Flock decides who may access what, and the S3 side issues keys and enforces them.** The proxy keeps keys, buckets and permissions in a database of its own. Flock talks to it through a small contract that other systems can implement too.
 
 **Clients don't change.** A key is still an access key ID and a secret, signed with AWS Signature V4. Existing keys keep working.
+
+S3 also stops being optional: Flock refuses to start without it (D311).
 
 Not in scope: the R2 and AWS adapters (section 6 checks that they fit), run files in S3, and porting Flock's API to Rust.
 
@@ -39,7 +41,7 @@ What the proxy asks Flock's database today, and what a generic proxy needs inste
 
 | Today | Instead |
 | --- | --- |
-| `s3_keys`, `users`, `memberships`: whose key, and are they still in the org (any role may write) | `keys` and `principals` |
+| `s3_keys`, `users`, `memberships`: whose key, and are they still in the org (any role may write) | `keys`, and the tenant's `principals` |
 | `orgs.s3_key_max_ttl` | `tenants.key_max_ttl` |
 | `s3_buckets` | `buckets` |
 | `model_uploads`: `flock-models` takes writes only into an open upload's folder, by its user | a guard on the bucket, and a grant per open upload |
@@ -54,18 +56,20 @@ What the proxy asks Flock's database today, and what a generic proxy needs inste
 A database `flock_s3` with its own role, on the PostgreSQL server Flock already runs. The role can't connect to Flock's database, and Flock doesn't connect to this one. The proxy applies its own migrations at startup, under an advisory lock, and only ones that the release before works with.
 
 ```
-tenants     id, key_max_ttl
-principals  id, tenant, active
-keys        access_key_id, principal, name, read_only, labels, created_at, expires_at, last_used_at
-buckets     tenant, name, upstream_name, alias, guards, created_at
-grants      id, tenant, principal (null: everyone in the tenant), bucket, prefix, last_used_at
-settings    the secret that keys' secrets are derived from
+tenants     id, version, key_max_ttl, deleted
+principals  tenant, id
+buckets     tenant, name, upstream_name, alias, created_at, guards (json)
+grants      tenant, id, principal (null: everyone in the tenant), bucket, prefix, last_used_at
+keys        access_key_id, tenant, principal, name, read_only, created_at, expires_at, revoked_at, last_used_at
+settings    key_secret, ready_at
 ```
 
 - A **tenant** is an org, and a **principal** is a user in an org. The proxy treats their ids as opaque text (`org:1`, `org:1/user:7`).
-- **`labels`** say what a key came from, such as `session:123`, so signing out can revoke by label.
 - **`alias`** keeps `flock-datasets` reachable by its upstream name, which forks and blends rely on (D172).
-- **Secrets aren't stored.** As today (D55), a secret is an HMAC of the key's ID. The proxy copies the HMAC secret from Flock's `meta` once, so existing keys stay valid.
+- **Secrets aren't stored.** As today (D55), a secret is an HMAC of the key's ID. Flock hands its HMAC secret over once, so existing keys stay valid.
+- **A revoked key keeps its row** with `revoked_at` until it would have expired (at least a day), so a late import can't bring it back.
+
+Flock's API creates the role and the database at startup if they're missing (`FLOCK_S3_DB_PASSWORD`), since it already connects as the owner of the server.
 
 Not tables inside Flock's database: the edge nodes would keep its password, and the two would keep migrating together.
 
@@ -78,23 +82,48 @@ A **guard** marks a folder of a bucket (or all of it) as closed to writes. A **g
 | `flock-models` | everything; no deletes or copies, even with a grant | `{model}/u/{ulid}/` for the upload's user, from its start to its commit |
 | `flock-datasets` | `-projects/`; deletes allowed, so leftovers can be removed | `-projects/{pk}/` for the whole org, while the project lives |
 
-This keeps today's behaviour, including that an upload's folder closes when it's committed, but the proxy no longer knows what an upload or a project is. Committing removes the grant first and waits for the proxy to confirm, then checks the files.
+This keeps today's behaviour, including that an upload's folder closes when it's committed, but the proxy no longer knows what an upload or a project is. Committing waits for the proxy to confirm that the grant is gone before it answers.
 
 `grants.last_used_at` replaces the proxy's writes to `model_uploads.last_activity_at`. Flock reads it before it expires an idle upload.
 
-### D306. A private admin API
+### D306. A private admin API, in a service of its own
 
-The same binary serves it on a second port (8091), only when `FLOCK_S3_ADMIN_TOKEN` is set. That is the `flock-s3` service on the manager. The port has no Traefik route, and edge nodes don't get the token.
+`flock-s3-proxy admin` serves it on port 8091, and nothing else. It runs as the service `flock-s3-admin`, on the `internal` network with no Traefik route. Every call but `/healthz` needs `Authorization: Bearer $FLOCK_S3_ADMIN_TOKEN`. Edge nodes don't get the token.
+
+It is separate from the proxies because they aren't healthy until Flock has filled the database (section 5), and Swarm sends no traffic to a task that isn't healthy.
+
+Bodies are JSON, and times are epoch seconds. Errors are `{"error": code, "message": text}`.
 
 | Call | |
 | --- | --- |
-| `POST /v1/keys` | issue a key; the only answer that holds its secret |
-| `GET /v1/keys?principal=` | list keys, with `last_used_at` |
-| `DELETE /v1/keys/{id}`, `DELETE /v1/keys?label=` | revoke one key, or all with a label |
-| `PUT` / `DELETE /v1/tenants/…`, `/principals/…`, `/buckets/…`, `/grants/…` | set or remove one of them; repeating a call changes nothing |
-| `PUT /v1/tenants/{id}/state` | replace a tenant's principals, buckets and grants in one go |
+| `GET /healthz` | 200 once migrated and connected |
+| `GET /v1/status` | `{ready, has_key_secret, tenants, keys}` |
+| `PUT /v1/key-secret` `{secret}` | sets the HMAC secret; repeating it is fine, a different one is `409 secret_differs` |
+| `PUT /v1/tenant` | replaces a tenant (below); answers `{applied, changed}` |
+| `POST /v1/ready` | the first fill is complete: proxies may serve |
+| `POST /v1/keys` `{tenant, principal, name, read_only, expires_at}` | issues a key: `201 {access_key_id, secret_access_key, created_at, expires_at}`. Adds the principal if it's missing. `404 unknown_tenant`, `422 expiry_too_long` |
+| `POST /v1/keys/import` `{keys: [{access_key_id, tenant, principal, name, read_only, created_at, expires_at}]}` | adds keys that exist already; known and revoked ones are left alone. `{added}` |
+| `POST /v1/keys/revoke` `{access_key_ids}` | `{revoked}`; unknown ones are recorded as revoked too |
+| `POST /v1/keys/usage` `{access_key_ids}` | `{usage: {id: last_used_at or null}}` |
+| `POST /v1/grants/usage` `{tenant, ids}` | the same for grants |
 
-`PUT` calls carry a version from Flock, and the proxy ignores one older than what it has. So retries and reordering are harmless.
+`PUT /v1/tenant`:
+
+```json
+{
+  "tenant": "org:1", "version": 4711, "deleted": false, "key_max_ttl": 31536000,
+  "principals": ["org:1/user:7"],
+  "buckets": [{"name": "flock-models", "upstream_name": "00001-flock-models", "alias": null, "created_at": 1.0,
+               "guards": [{"prefix": "", "allow_delete": false, "message": "…"}]}],
+  "grants": [{"id": "upload:01J…", "principal": "org:1/user:7", "bucket": "flock-models", "prefix": "m/u/01J…/"}],
+  "keys": ["FLK…"]
+}
+```
+
+- A version at or below the stored one is ignored (`applied: false`). So retries and reordering are harmless.
+- `changed` counts what differed, by kind, for the log.
+- `keys` is optional: all the keys that should work. Others of the tenant are revoked, except those made in the last 10 minutes, whose row in Flock may not have been committed when Flock read its list.
+- A grant that stays keeps its `last_used_at`.
 
 ### D307. How the proxy answers a request
 
@@ -104,7 +133,7 @@ The same binary serves it on a second port (8091), only when `FLOCK_S3_ADMIN_TOK
 4. For a write: the key isn't read-only, and any guard has a matching grant.
 
 **Caching:**
-- **Changes arrive by `NOTIFY`**, naming the key or tenant that changed, so only that entry is dropped. Revocation is close to immediate on every proxy.
+- **Changes arrive by `NOTIFY flock_s3`**, with `key:<id>` or `tenant:<id>`, so only that entry is dropped. Revocation is close to immediate on every proxy.
 - **While the listening connection is up**, entries last 5 minutes. When it's down, they are checked again after 10 seconds, the lifetime they have today.
 - **While PostgreSQL can't be reached**, a key the proxy has already checked keeps working for up to 15 minutes since it was last confirmed. A key revoked during the outage can work that long too. Unknown keys get `503`, which S3 clients retry.
 - **A refusal is never cached.** Before refusing for a missing bucket or grant, the proxy reads the tenant again, at most once a second per tenant. So a new bucket, project or upload works at once.
@@ -116,11 +145,20 @@ The same binary serves it on a second port (8091), only when `FLOCK_S3_ADMIN_TOK
 
 A change in Flock and its effect on the proxy are in two databases, so one can't be in the other's transaction. Losing a revocation is the case that matters.
 
-- **Triggers write to an `s3_outbox` table** in the same transaction as the change: a session, API key, user, membership or org removed, an org's maximum changed, a project created or deleted, an upload opened or closed. Row triggers catch cascades too, so no code path can forget one.
-- **Flock's API delivers them at once** and retries until the proxy confirms. An admin API that is down delays a revocation, but can't lose it.
-- **Every 10 minutes Flock sends each tenant's full state** (`PUT …/state`). That repairs any difference, and a difference is logged as a bug.
+**Triggers write to `s3_outbox`** in the same transaction as the change. A row only says what to look at again: a key or an org.
 
-Issuing a key, revoking one in the UI, creating a bucket and opening an upload wait for the proxy's answer instead, so what the user sees is true. If the admin API is down, they fail with `502`.
+| Row | Written when |
+| --- | --- |
+| key | a row of `s3_keys` is inserted or deleted, by a cascade too (signing out, or deleting an API key or a user) |
+| org | its maximum key lifetime or deletion changes, or a membership, a super admin, a bucket, a project, a model or a model upload of it changes |
+
+`s3_keys` stays as Flock's own record of the keys it asked for: whose, from which session, under what name. The foreign keys that delete them are what turns "signed out" into "revoked".
+
+**Delivery.** Flock's API takes a version from a sequence, then reads the org's current state, sends it, and deletes the row once the proxy confirms. The version is taken before the read, so a higher version never holds older data, whichever replica sends it. Rows are sent as soon as they're committed (`NOTIFY`), and retried with backoff.
+
+**Every 10 minutes** each org's full state is sent, with its list of keys. That repairs any difference, and a difference is logged as a warning.
+
+**What waits for the proxy:** issuing a key, creating a bucket, opening an upload and committing one. They check first that the admin API answers, and fail with `502` before changing anything if it doesn't. Deleting a key in the UI removes the row, then waits up to 5 seconds for the revocation; after that the outbox carries on.
 
 ### D309. The contract
 
@@ -131,13 +169,14 @@ class KeyProvider(Protocol):
     limits: Limits  # longest key lifetime, buckets per key, can one key be revoked?
 
     async def issue(self, request: KeyRequest) -> list[Credential]: ...
-    async def keys(self, principal: str) -> list[KeyInfo]: ...
-    async def revoke(self, *, key: str | None = None, label: str | None = None) -> None: ...
-    async def sync(self, change: Change) -> None: ...
+    async def revoke(self, access_key_ids: Sequence[str]) -> None: ...
+    async def put_tenant(self, state: TenantState) -> Applied: ...
+    async def key_usage(self, access_key_ids: Sequence[str]) -> dict[str, float | None]: ...
+    async def grant_usage(self, tenant: str, ids: Sequence[str]) -> dict[str, float | None]: ...
 ```
 
-- **`KeyRequest`** holds the principal, the buckets and folders (default: all the tenant's), read-only or not, the lifetime and the labels.
-- **`Credential`** holds the endpoint, region, access key ID, secret, expiry, the bucket names it covers, and a **session token, which is empty for our proxy**. R2 and AWS temporary keys need one.
+- **`KeyRequest`** holds the principal, read-only or not, the name and the lifetime.
+- **`Credential`** holds the endpoint, region, access key ID, secret, expiry, the bucket names it covers (none: all the org's), and a **session token, which is empty for our proxy**. R2 and AWS temporary keys need one.
 - **`limits`** drives the UI. The org's temporary and maximum key lifetimes stay settings on the org page, as they are today, and offer only what the provider supports.
 
 Presigned links are made by Flock from an issued key, as today. The browser key is kept in memory for its session and issued again after a restart, since a secret can't be read back.
@@ -148,6 +187,12 @@ Prod runs the Rust proxy. `s3_proxy/{app,auth,drain}.py` serve only tests and a 
 
 The S3 tests then always run against the Rust binary: `FLOCK_TEST_S3_PROXY` if set, else a local `cargo build`, else a Docker build cached by the source's hash.
 
+### D311. Flock needs S3
+
+The API refuses to start without the S3 server's settings, the public URL and the admin API's, and says which are missing. The "S3 is off" paths go, from the API to the dashboard. The Compose files include a small S3 server and start the proxy by default, so `docker compose up` still works with no setup.
+
+Run files don't move: `FLOCK_FILES_BACKEND=local` stays the default until they have a bucket of their own.
+
 ---
 
 ## 4. When something is down
@@ -156,7 +201,7 @@ The S3 tests then always run against the Rust binary: `FLOCK_TEST_S3_PROXY` if s
 | --- | --- |
 | Flock's API | S3 works. No new keys; revocations wait in the outbox |
 | PostgreSQL | Keys seen before work for up to 15 minutes; others get `503` |
-| The `flock-s3` service on the manager | The edge proxies serve on. No new keys; revocations wait |
+| `flock-s3-admin` | S3 works. No new keys; revocations wait in the outbox |
 | One edge proxy | Its node's traffic moves to the others, as today |
 
 An edge node still holds the master key of the S3 server and the database login of `flock_s3`. Someone who takes one over can still reach every object. They can no longer reach Flock's accounts and runs.
@@ -165,15 +210,21 @@ An edge node still holds the master key of the S3 server and the database login 
 
 ## 5. Rolling out
 
-Each step is one PR and one deploy, and can be undone by a setting until step 5.
+One release, one deploy.
 
-1. **The proxy's database and admin API.** Nothing uses them yet. Needs, once, on prod: the `flock_s3` database and role, and two new secrets in Dokploy.
-2. **Flock fills it.** The outbox and the full sync, including every existing key. `s3_keys` stays the source of truth, and a new key is written to both before the client gets it.
-3. **Shadow mode.** `FLOCK_S3_AUTH=shadow`: the proxy still decides from Flock's database, also works out the answer from its own, and logs every difference. Runs for at least three days, and moves on only with no unexplained difference.
-4. **Switch.** `FLOCK_S3_AUTH=own`, on `flock-s3` first and then on the edge nodes. Setting it back undoes it, since both stay filled.
-5. **Clean up**, after a week without problems. The proxy issues the keys and Flock drops `s3_keys`. The proxy loses `FLOCK_DATABASE_URL`, its `flock_instances` row and the embedded migration number. The Python proxy goes (this can happen earlier). From here the image depends only on `app/s3-proxy`, so CI can build it only when that changes.
+**Before merging**, on prod: set `FLOCK_S3_DB_PASSWORD` and `FLOCK_S3_ADMIN_TOKEN` in Dokploy. The stack file requires both, so a deploy without them fails before it changes anything.
 
-Dropping `s3_keys` is a contract migration (D146), so it waits for the old proxies to go.
+**What the deploy does:**
+1. The new API migrates Flock's database (outbox and triggers) and creates the role and the database `flock_s3`.
+2. `flock-s3-admin` starts and migrates that database. It exits and restarts until step 1 is done.
+3. The API sends the HMAC secret, every org and every key, then `ready`.
+4. The new proxies answer `503` on `/healthz` until `ready`. Swarm starts them next to the old ones and stops those only once the new ones are healthy, so the old proxies serve until the data is complete. If it never completes, the update rolls back.
+
+**While both run**, either kind of proxy accepts every key: `s3_keys` has a row for each, made by either release, and the triggers send each to the new database. Secrets are derived the same way.
+
+**Rolling back** is a redeploy of the release before. It reads Flock's tables, which stay complete. Only `last_used_at` is behind. So the triggers on `s3_invalidate` stay for now, and a later release drops them.
+
+There is no period in which old and new decisions are compared on prod. Instead, a test runs the release before and this one on one dataset and compares their answers to the same requests.
 
 ---
 
@@ -196,15 +247,18 @@ Dropping `s3_keys` is a contract migration (D146), so it waits for the old proxi
 
 ## 7. Tests
 
-- The existing S3 suite, unchanged, in each `FLOCK_S3_AUTH` mode. It already covers keys, roles, uploads and projects.
+- The existing S3 suite, unchanged but for its setup. It covers keys, roles, uploads and projects.
+- The old and the new proxy answer the same requests alike: every kind of key (valid, expired, too old, read-only, revoked, of a former member, of a super admin), bucket, upload and project folder, crossed with every operation.
 - Revoking through each path (UI, sign-out, leaving an org, deleting a user or org) refuses the key on two proxies within a second.
 - With the admin API down, a revocation arrives once it's back. With PostgreSQL down, a known key works, an unknown one gets `503`, and after 15 minutes both do.
-- Changes delivered twice or out of order end in the same state.
+- State delivered twice or out of order ends the same.
 - 2,000 simultaneous requests with one uncached key cause one lookup, and 2,000 with different keys stay within the cap.
 - A bucket, project or upload works on the first request after it's created.
+- A proxy isn't healthy before `ready`.
 
 ## 8. Known gaps
 
 - Buckets are recorded in both databases. The 10-minute sync repairs differences, but they can exist in between.
 - PostgreSQL is still shared, so its restart affects both, softened by the 15 minutes.
-- The admin API runs in one place. A second replica of `flock-s3` would fix that and needs no design change.
+- The admin API runs as one replica. A second needs no design change.
+- The last-used time of keys is read from the proxy when they're listed, so it's missing while the admin API is down.
