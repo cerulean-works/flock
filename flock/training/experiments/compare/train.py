@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import shutil
+from collections.abc import Iterable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from safetensors.torch import load_file
 from transformers import LlamaConfig, LlamaForCausalLM
 
 from flock.training import TrainerConfig
+from flock.training.core.datasets.utils import Batch
 from flock.training.core.distributed import distributed_run
 from flock.training.core.lr_scheduler import LRSchedulerConfig, LRScheduleSegment
 from flock.training.core.models import LLAMA32_1B_CONFIG, Llama32
@@ -19,6 +21,7 @@ from flock.training.core.optimizers import AdamWConfig, MuonConfig
 from flock.training.experiments.compare.config import CompareConfig
 from flock.training.experiments.compare.plan import Plan, save_digest
 from flock.training.experiments.mix import MixManifest, MixStreamConfig, StreamTrainer, open_stream
+from flock.training.experiments.precision import QuantizedLinear, quantize_linears
 
 
 class CompareTrainer(StreamTrainer):
@@ -26,12 +29,39 @@ class CompareTrainer(StreamTrainer):
 
     Args:
         keep (`tuple[int, ...]`): Updates whose saves are linked to `early/checkpoint-<update>` beside the output directory.
+        quantized (`list[QuantizedLinear]`, *optional*): The model's low-precision layers.
+        bf16_from (`int`, *optional*): First update whose forward runs in BF16 in every one of `quantized`.
         **kwargs: As for `StreamTrainer`.
     """
 
-    def __init__(self, *, keep: tuple[int, ...], **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *,
+        keep: tuple[int, ...],
+        quantized: list[QuantizedLinear] | None = None,
+        bf16_from: int | None = None,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(**kwargs)
         self.keep = keep
+        self.quantized = quantized or []
+        self.bf16_from = bf16_from
+
+    def _inner_training_loop(self, dataloader: Iterable[Batch], start_step: int) -> None:
+        bf16_from = self.bf16_from
+        if bf16_from is None:
+            return super()._inner_training_loop(dataloader, start_step)
+
+        def batches() -> Iterator[Batch]:
+            # Switched as the update's batch is taken, so a run resumed past the switch trains in
+            # BF16 from its first update. The compiled model recompiles once, at the switch.
+            for update, batch in enumerate(dataloader, start=start_step + 1):
+                if update >= bf16_from:
+                    for module in self.quantized:
+                        module.quantized_forward = False
+                yield batch
+
+        return super()._inner_training_loop(batches(), start_step)
 
     def start_from(self, save: Path, sha256: str) -> None:
         """Load a kept save's weights and optimizer state before the first update, keeping this run's own schedule, counters and rows.
@@ -107,6 +137,11 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
             attn_implementation="flash_attention_3",
         )
     )
+    precision = config.all_arms[arm].precision
+    quantized = quantize_linears(model, precision) if precision is not None else []
+    bf16_from = None
+    if precision is not None and precision.bf16_after is not None:
+        bf16_from = int(precision.bf16_after * shape.updates) + 1
     tokenizer = model.get_hf_tokenizer()
     if tokenizer is None:
         raise ValueError(f"{bench.tokenizer} gave no tokenizer")
@@ -155,6 +190,8 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
             mix=mix,
             runtime=runtime,
             keep=shape.keep,
+            quantized=quantized,
+            bf16_from=bf16_from,
         )
         early = output / "early"
         if runtime.is_master:

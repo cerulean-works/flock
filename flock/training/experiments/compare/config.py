@@ -8,6 +8,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from flock.training.experiments.mix import LabelRule
+from flock.training.experiments.precision import PrecisionConfig
 
 type Share = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 # Names become path components and run names: one safe component, no `-` run-name ambiguity
@@ -147,12 +148,14 @@ class ArmConfig(_Frozen):
         passes (`dict[str, int]`, *optional*): Reads of each drawn row, by source (default one): a share of `s` at `p` passes draws `s / p` of the targets as unique rows.
         base (`str`, *optional*): Arm this one is judged against, in place of the comparison's `base`.
         keep (`dict[str, LabelRule]`, *optional*): By source, a rule on its label table: the arm draws only rows that pass it, so the source's share is filled from those rows alone.
+        precision (`PrecisionConfig`, *optional*): Low-precision GEMMs for the arm's decoder linears, emulated; `None` trains in BF16 as every other run. Arms with the same shares draw the same rows, so two arms that differ only here compare precisions.
     """
 
     shares: dict[str, Share]
     passes: dict[str, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)
     base: str | None = None
     keep: dict[str, LabelRule] = Field(default_factory=dict)
+    precision: PrecisionConfig | None = None
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -361,6 +364,8 @@ class CompareConfig(_Frozen):
         for arm in decided["arms"].values():
             if not arm["keep"]:
                 del arm["keep"]
+            if arm["precision"] is None:
+                del arm["precision"]
         return hashlib.sha256(json.dumps(decided, sort_keys=True).encode()).hexdigest()
 
     @property

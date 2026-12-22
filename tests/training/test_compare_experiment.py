@@ -373,7 +373,7 @@ def test_leave_one_out_arms_drop_one_writer_refill_pro_rata_and_nest_with_the_ba
     for source in dump["sources"].values():
         del source["labels"]
     for arm in dump["arms"].values():
-        del arm["keep"]
+        del arm["keep"], arm["precision"]
     for size in dump["sizes"].values():
         del size["keep"]
     assert plain.digest == hashlib.sha256(json.dumps(dump, sort_keys=True).encode()).hexdigest()
