@@ -99,7 +99,7 @@ class EvalConfig:
         seconds (`dict[str, float]`, *optional*):
             With `shard`, each task's scoring seconds as a run measured them (`TaskResult.seconds`), which balance the shards. Every shard of a run must get the same.
         resume (`bool`, *optional*, defaults to `False`):
-            Finish the run a killed process left in `out`: keep the tasks its `partial.json` holds and score the rest. The tasks, suites, settings, flock commit, GPU type and library versions must be the same. A new or empty `out` starts a run as usual, so a job that may be restarted can always set it. Only one process may use `out` at a time.
+            Finish the run a killed process left in `out`: keep the tasks its `partial.json` holds and score the rest. The tasks, suites, settings, flock commit, GPU type and library versions must be the same. A new or empty `out` starts a run as usual, so a job that may be restarted before it finishes can always set it. A finished run is refused. Only one process may use `out` at a time.
 
     Raises:
         `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, `dtype` is not `"bfloat16"` or `"float32"`, `shard` is not `(i, n)` with `1 <= i <= n`, `seconds` is given without `shard` or holds a value that isn't a number of at least 0, `resume` is set without `out`, or a shard would log to the tracker, before any model loads.
@@ -175,6 +175,11 @@ def evaluate(config: EvalConfig) -> Results:
     if config.resume and config.out is not None and (config.out / PARTIAL).exists():
         partial = config.out / PARTIAL
         earlier = WrittenResults.read(str(partial), lambda _: partial.read_text())
+    elif config.resume and config.out is not None and (config.out / "results.json").exists():
+        raise FileExistsError(
+            f"{config.out} holds a finished run, so there is nothing to resume. To put it on the "
+            "tracker, use `flock eval log`."
+        )
     else:
         _check_out(config.out)
 
@@ -254,11 +259,15 @@ def evaluate(config: EvalConfig) -> Results:
             raise ValueError(f"can't resume {config.out}: it ran with {'; '.join(changes)}")
         provenance = dataclasses.replace(provenance, created_at=earlier.provenance.created_at)
         task_results = list(earlier.tasks)
-        # What the killed process was writing: files of a task it hadn't finished, or the results.
+        # What the killed process was writing: the results, or files of a task it hadn't finished,
+        # which this run may no longer plan, so they are found in the folder and not by name.
         (config.out / "results.json").unlink(missing_ok=True)
-        for task in tasks[len(task_results) :]:
-            (config.out / predictions_name(task.name)).unlink(missing_ok=True)
-            (config.out / tokens_name(task.name)).unlink(missing_ok=True)
+        kept = {predictions_name(result.task) for result in task_results}
+        kept |= {tokens_name(result.task) for result in task_results}
+        for pattern in ("*.jsonl", "*.tokens.parquet"):
+            for path in (config.out / "predictions").glob(pattern):
+                if f"predictions/{path.name}" not in kept:
+                    path.unlink()
 
     # Written before the first task too, so a run killed while scoring it can be resumed.
     if config.out is not None:
@@ -449,14 +458,14 @@ def merge_shards(
     for folder, shard in zip(folders, shards, strict=True):
         if shard.schema_version != results.schema_version:
             raise ValueError(f"{folder} has schema {shard.schema_version}, not a shard's")
-    # Each task wrote its files in one shard, so no two names meet. `copy2` keeps a private
-    # task's owner-only mode.
-    for folder in folders:
-        source = folder / "predictions"
-        if source.is_dir():
-            (out / "predictions").mkdir(parents=True, exist_ok=True)
-            for path in sorted(source.iterdir()):
-                shutil.copy2(path, out / "predictions" / path.name)
+    # Only the files of the tasks a folder scored, each in one shard, so no two names meet.
+    # `copy2` keeps a private task's owner-only mode.
+    (out / "predictions").mkdir(parents=True, exist_ok=True)
+    for folder, shard in zip(folders, shards, strict=True):
+        for result in shard.tasks:
+            for name in (predictions_name(result.task), tokens_name(result.task)):
+                if (folder / name).exists():
+                    shutil.copy2(folder / name, out / name)
     results.write(out)
     return results
 
@@ -532,8 +541,11 @@ def _check_out(out: Path | None) -> None:
             f"{out} holds an unfinished run: finish it with `resume` (`--resume`), pass a new out "
             "directory or delete this one."
         )
-    # Old predictions next to a new results.json would mix two runs.
-    if out is not None and out.exists() and (not out.is_dir() or any(out.iterdir())):
+    if out is None or not out.exists():
+        return
+    # Old predictions next to a new results.json would mix two runs. A run killed while it first
+    # wrote `partial.json` leaves only its temporary file, which holds no task.
+    if not out.is_dir() or any(path.name != f"{PARTIAL}.tmp" for path in out.iterdir()):
         raise FileExistsError(f"{out} is not an empty directory: {_ONE_RUN}")
 
 

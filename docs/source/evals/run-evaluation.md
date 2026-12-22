@@ -268,7 +268,7 @@ uv run flock eval run \
   --resume
 ```
 
-The finished tasks are kept and the others are scored. The task that was being scored starts again from its first doc, so a task that needs more time than the job has never finishes this way. `--resume` on a new or empty folder starts a run as usual, so a job script that may be restarted can always pass it. Use one folder from one process at a time.
+The finished tasks are kept and the others are scored. The task that was being scored starts again from its first doc, so a task that needs more time than the job has never finishes this way. `--resume` on a new or empty folder starts a run as usual, so a job script can pass it from the first attempt. A finished run is refused: if only its upload with `--wandb-project` failed, log it with [`flock eval log`](commands#flock-eval-log). Use one folder from one process at a time.
 
 The run must be the same one. It stops, and leaves the folder as it was, if anything the scores depend on differs:
 - a provenance field other than the start time and command, such as the model, dtype, flock commit, GPU type or a library version

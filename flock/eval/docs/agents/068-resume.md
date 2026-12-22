@@ -38,7 +38,7 @@ The tasks in `partial.json` must be the first of this run's, in order, with the 
 
 ### 068.D4. A refusal changes nothing, and a resume deletes only unfinished work
 
-Every check passes before a file is touched. Then the predictions and per-token values of tasks not in `partial.json` are deleted, with a `results.json` that was being written. Without `resume`, a folder that isn't empty is refused as before, and an unfinished run is named as one. `resume` on a new or empty folder starts a run, so a job script can always pass it.
+Every check passes before a file is touched. Then the predictions and per-token values of every task not in `partial.json` are deleted, with a `results.json` that was being written. They are found in the folder, not from the plan: a resumed run may leave out the task the killed one was writing. Without `resume`, a folder that isn't empty is refused as before, and an unfinished run is named as one. `resume` on a new or empty folder starts a run, so a job script can pass it from the first attempt. A finished run is refused with a message that says so, since returning old results without scoring would hide a command that changed.
 
 ### 068.D5. The provenance keeps the first start and the last command
 
@@ -58,11 +58,12 @@ Every check passes before a file is touched. Then the predictions and per-token 
 
 **Tests.** A run of a multiple-choice, a sampled generative, a perplexity and a second multiple-choice task, with a suite, is killed at each task with that task's files half written. The resumed run's `results.json` equals the uninterrupted one's in all but the clock, the start and the command, and every other file is equal byte for byte. The same holds after two kills, after a kill inside the write of `results.json`, and for a shard resumed and merged.
 
-**Merging plain runs.** `merge_shards` never needed `--shard`: folders of plain runs that cover a suite's tasks join the same way. That is now tested and documented, for a task known in advance to be long.
+**Merging plain runs.** `merge_shards` never needed `--shard`: folders of plain runs that cover a suite's tasks join the same way. That is now tested and documented, for a task known in advance to be long. It copied every file in a folder's `predictions/`; it now copies those of the tasks the folder's results list, so a stray file can't replace another folder's rows.
 
 ## 5. Known gaps
 
 - A task longer than the job's time limit never finishes, however often it is resumed.
+- The tokenizer's path is part of the provenance, so a local model folder, or a SentencePiece tokenizer, that moved between the two attempts is refused though its digest is the same. Merging shards has the same limit.
 - Two processes resuming one folder at once are not kept apart: there is no lock.
 - A non-finite metric, such as a diverged model's infinite perplexity, reads back from `partial.json` as NaN. Both are written as null, so the file is the same.
 - A task's predictions are checked to exist, not read again.

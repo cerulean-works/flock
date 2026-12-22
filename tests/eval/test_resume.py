@@ -178,6 +178,35 @@ def test_a_non_finite_metric_stays_null_when_resumed(
     assert data["tasks"][0]["metrics"]["bpb"] is None
 
 
+def test_a_run_killed_while_first_writing_partial_json_starts_again(tmp_path: Path) -> None:
+    evaluate(config(tmp_path / "whole"))
+    (tmp_path / "killed").mkdir()
+    (tmp_path / "killed" / "partial.json.tmp").write_text('{"prov')
+
+    evaluate(config(tmp_path / "killed", resume=True))
+
+    assert comparable(tmp_path / "killed") == comparable(tmp_path / "whole")
+    assert files(tmp_path / "killed") == files(tmp_path / "whole")
+
+
+def test_a_task_left_out_when_resuming_leaves_no_files_and_merges_from_its_own_run(
+    kill: Callable[..., None], tmp_path: Path
+) -> None:
+    evaluate(config(tmp_path / "whole", suites=()))
+    kill(config(tmp_path / "rest", suites=()), 1)  # dies writing the second task
+    rest = (NAMES[0], *NAMES[2:])
+    evaluate(config(tmp_path / "rest", tasks=rest, suites=(), resume=True))
+    assert not (tmp_path / "rest" / "predictions" / f"{NAMES[1]}.jsonl").exists()
+
+    evaluate(config(tmp_path / "long", tasks=NAMES[1:2], suites=()))
+    # A stray file beside a folder's own never replaces the rows of the run that scored it.
+    (tmp_path / "rest" / "predictions" / f"{NAMES[1]}.jsonl").write_text("stray")
+    merge_shards([tmp_path / "long", tmp_path / "rest"], tmp_path / "merged", NAMES)
+
+    assert comparable(tmp_path / "merged") == comparable(tmp_path / "whole")
+    assert files(tmp_path / "merged") == files(tmp_path / "whole")
+
+
 def test_shards_are_resumed_alone_and_merge(kill: Callable[..., None], tmp_path: Path) -> None:
     evaluate(config(tmp_path / "whole"))
     evaluate(config(tmp_path / "1", shard=(1, 2)))
@@ -278,7 +307,7 @@ def test_only_resume_reuses_a_folder_and_never_a_finished_run(
         evaluate(config(tmp_path / "killed"))
 
     evaluate(config(tmp_path / "whole"))
-    with pytest.raises(FileExistsError, match="one directory holds one run"):
+    with pytest.raises(FileExistsError, match="holds a finished run"):
         evaluate(config(tmp_path / "whole", resume=True))
 
     with pytest.raises(ValueError, match="resume needs out"):
