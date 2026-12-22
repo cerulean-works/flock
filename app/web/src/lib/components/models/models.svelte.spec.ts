@@ -911,7 +911,7 @@ describe('DeletedModels', () => {
 		});
 		render(DeletedModels, { org: 'acme', entries: [deletedVersion], now: NOW });
 		await screen.getByRole('button', { name: 'Delete for good…' }).click();
-		const confirm = screen.getByRole('button', { name: 'Delete for good' });
+		const confirm = screen.getByRole('button', { name: 'Delete for good', exact: true });
 		await expect.element(confirm).toBeDisabled();
 		await screen.getByLabelText('Type acme/olmo2-1b@7 to confirm').fill('acme/olmo2-1b@7');
 		await confirm.click();
