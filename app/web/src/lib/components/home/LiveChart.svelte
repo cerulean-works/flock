@@ -121,6 +121,8 @@
 				</span>
 				<Spark curve={c.curve} dot live={isLive(run)} class="mt-3 mr-1 min-h-12 flex-1">
 					{#snippet end()}
+						<!-- The reading names its metric: a bare 2.023 says nothing (audit b.1 9). -->
+						<span class="block max-w-28 truncate text-micro text-muted-foreground">{c.metric}</span>
 						<span class="block text-large font-medium tabular-nums"
 							>{formatNumber(r.last ?? NaN)}</span
 						>
