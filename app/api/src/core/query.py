@@ -556,9 +556,9 @@ def select_columns(names: Sequence[str], patterns: Iterable[str]) -> list[str]:
     return out
 
 
-# ``values.COLUMNS`` of the keys $3 only.
-_CELL_COLUMNS = values.COLUMNS.replace(
-    "WHERE project_pk = $1", "WHERE project_pk = $1 AND key = ANY($3)"
+# ``values.COLUMNS`` of the keys $2 only.
+_KEY_COLUMNS = values.COLUMNS.replace(
+    "WHERE project_pk = $1", "WHERE project_pk = $1 AND key = ANY($2)"
 )
 
 
@@ -573,17 +573,23 @@ async def cells(
     out = {key: [None] * len(run_pks) for key in keys}
     if not run_pks or not keys:
         return out
+    # Two statements, not a join: PostgreSQL's generic plan for the join compared every value
+    # with every key, which took up to 30s for a page with all of a project's columns (D302).
     records = await conn.fetch(
-        "SELECT v.run_pk, v.key, v.num, v.txt, v.obj::text, coalesce(k.int_only, false) "
-        f"FROM run_values v LEFT JOIN ({_CELL_COLUMNS}) k ON k.key = v.key "
-        "WHERE v.run_pk = ANY($2) AND v.key = ANY($3)",
-        project_pk,
+        "SELECT run_pk, key, num, txt, obj::text FROM run_values "
+        "WHERE run_pk = ANY($1) AND key = ANY($2)",
         list(run_pks),
         list(keys),
     )
+    numeric = list({key for _, key, num, _, _ in records if num is not None})
+    int_only: dict[str, bool] = {}
+    if numeric:
+        int_only = dict(
+            await conn.fetch(f"SELECT key, int_only FROM ({_KEY_COLUMNS}) c", project_pk, numeric)
+        )
     index = {pk: i for i, pk in enumerate(run_pks)}
-    for run_pk, key, num, txt, obj, int_only in records:
-        out[key][index[run_pk]] = values.decode(num, txt, obj, int_only)
+    for run_pk, key, num, txt, obj in records:
+        out[key][index[run_pk]] = values.decode(num, txt, obj, int_only.get(key, False))
     return out
 
 
