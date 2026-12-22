@@ -8,7 +8,9 @@ from flock.hub.models._common import ModelVersion, Ref, Registry, default_org, p
 from flock.hub.s3.client import segment
 
 
-def set_primary(ref: str, *, project: str | None = None, org: str | None = None) -> ModelVersion:
+def set_primary(
+    ref: str | Ref, *, project: str | None = None, org: str | None = None
+) -> ModelVersion:
     """
     Makes a version primary: what loads when no version is given.
 
@@ -29,14 +31,19 @@ def set_primary(ref: str, *, project: str | None = None, org: str | None = None)
         [`~hub.models.ModelError`]: when the version doesn't exist or Flock refuses.
     """
     parsed = parse_ref(ref, project=project, org=org)
-    with Registry() as registry:
-        version = registry.resolve(parsed)
-        answer = registry.model_call("PUT", parsed, "primary", {"version": version.number})
+    registry = Registry()
+    version = registry.resolve(parsed)
+    answer = registry.model_call("PUT", parsed, "primary", {"version": version.number})
     return ModelVersion.from_api(answer)
 
 
 def tag(
-    ref: str, tag: str, *, move: bool = False, project: str | None = None, org: str | None = None
+    ref: str | Ref,
+    tag: str,
+    *,
+    move: bool = False,
+    project: str | None = None,
+    org: str | None = None,
 ) -> ModelVersion:
     """
     Tags a version.
@@ -61,14 +68,14 @@ def tag(
             `move` isn't set, or the name isn't allowed.
     """
     parsed = parse_ref(ref, project=project, org=org)
-    with Registry() as registry:
-        version = registry.resolve(parsed)
-        body = {"version": version.number, "move": move}
-        registry.model_call("PUT", parsed, f"tags/{segment(tag)}", body)
-        return registry.resolve(replace(parsed, version=str(version.number)))
+    registry = Registry()
+    version = registry.resolve(parsed)
+    body = {"version": version.number, "move": move}
+    registry.model_call("PUT", parsed, f"tags/{segment(tag)}", body)
+    return registry.resolve(replace(parsed, version=str(version.number)))
 
 
-def untag(name: str, tag: str, *, project: str | None = None, org: str | None = None) -> None:
+def untag(name: str | Ref, tag: str, *, project: str | None = None, org: str | None = None) -> None:
     """
     Removes a tag from a model. The version it was on stays.
 
@@ -83,12 +90,16 @@ def untag(name: str, tag: str, *, project: str | None = None, org: str | None = 
             The project's org. Defaults to your default org.
     """
     parsed = parse_ref(name, version=False, project=project, org=org)
-    with Registry() as registry:
-        registry.model_call("DELETE", parsed, f"tags/{segment(tag)}", ok=204)
+    registry = Registry()
+    registry.model_call("DELETE", parsed, f"tags/{segment(tag)}", ok=204)
 
 
 def versions(
-    name: str, *, checkpoints: bool = False, project: str | None = None, org: str | None = None
+    name: str | Ref,
+    *,
+    checkpoints: bool = False,
+    project: str | None = None,
+    org: str | None = None,
 ) -> list[ModelVersion]:
     """
     A model's versions, newest first. Their `files` are `None`: [`~hub.models.download`] or the version's
@@ -107,19 +118,23 @@ def versions(
     parsed = parse_ref(name, version=False, project=project, org=org)
     found: list[ModelVersion] = []
     params: dict[str, Any] = {"checkpoints": "true"} if checkpoints else {}
-    with Registry() as registry:
-        while True:
-            page = registry.model_call("GET", parsed, "versions", params=params)
-            found += [ModelVersion.from_api(v) for v in page["versions"]]
-            if page.get("cursor") is None:
-                return found
-            params["before"] = page["cursor"]
+    registry = Registry()
+    while True:
+        page = registry.model_call("GET", parsed, "versions", params=params)
+        found += [ModelVersion.from_api(v) for v in page["versions"]]
+        if page.get("cursor") is None:
+            return found
+        params["before"] = page["cursor"]
 
 
-def folder_ref(folder: str | None, *, project: str | None = None, org: str | None = None) -> Ref:
+def folder_ref(
+    folder: str | Ref | None, *, project: str | None = None, org: str | None = None
+) -> Ref:
     """A folder of models as a [`Ref`] whose `name` is the folder (`""` for a scope's root):
     `org` or `org/folder` for a global one, `project:folder`, or with `project` a folder inside
     it. Without `folder`, the root of `project`, or of `org`'s global models."""
+    if isinstance(folder, Ref):
+        return folder
     if folder:
         return Ref.parse(folder, project=project, org=org, default_org=default_org, folder=True)
     if project is not None:
@@ -128,7 +143,7 @@ def folder_ref(folder: str | None, *, project: str | None = None, org: str | Non
 
 
 def list_models(
-    folder: str | None = None, *, project: str | None = None, org: str | None = None
+    folder: str | Ref | None = None, *, project: str | None = None, org: str | None = None
 ) -> dict[str, Any]:
     """
     One level of a folder of models, as `GET /api/v1/orgs/{org}/models` lists it, with every
@@ -156,22 +171,22 @@ def list_models(
     """
     where = folder_ref(folder, project=project, org=org)
     params: dict[str, Any] = {"folder": where.name, **where.params}
-    with Registry() as registry:
-        route = f"orgs/{segment(where.org)}/models"
-        found = registry.call("GET", route, params=params)
-        while found.get("kind", "folder") == "folder" and found.get("cursor"):
-            params["cursor"] = found["cursor"]
-            page = registry.call("GET", route, params=params)
-            for key in ("models", "folders"):
-                found[key] = found.get(key, []) + page.get(key, [])
-            found["cursor"] = page.get("cursor")
+    registry = Registry()
+    route = f"orgs/{segment(where.org)}/models"
+    found = registry.call("GET", route, params=params)
+    while found.get("kind", "folder") == "folder" and found.get("cursor"):
+        params["cursor"] = found["cursor"]
+        page = registry.call("GET", route, params=params)
+        for key in ("models", "folders"):
+            found[key] = found.get(key, []) + page.get(key, [])
+        found["cursor"] = page.get("cursor")
     if "kind" not in found:  # a server before 022: the org's models, which have no folders
         found = {"kind": "folder", "folder": "", "project": None, "folders": [], **found}
     return found
 
 
 def move(
-    name: str,
+    name: str | Ref,
     to: str,
     *,
     to_project: str | None = None,
@@ -228,5 +243,5 @@ def move(
         body["project"] = None
     elif to_project is not None:
         body["project"] = split_project(to_project, parsed.org)[1]
-    with Registry() as registry:
-        return registry.model_call("PATCH", parsed, body=body)
+    registry = Registry()
+    return registry.model_call("PATCH", parsed, body=body)

@@ -73,8 +73,7 @@ def test_a_command_s_calls_share_one_connection(server: Server) -> None:
 
 
 def test_the_client_works_after_a_session_ends(server: Server) -> None:
-    with _Session(None) as session:
-        assert session.org == "acme"
+    assert _Session(None).org == "acme"
     assert _Api(None, None).default_org(None) == "acme"
 
 

@@ -20,7 +20,7 @@ from flock.cli import api, credentials
 from flock.cli.main import main
 from flock.hub import datasets, models, s3
 from flock.hub._scope import split_project
-from flock.hub.cli import _scoped, parse_duration, set_profile
+from flock.hub.cli import parse_duration, set_profile
 from flock.hub.datasets import DataFile, Manifest
 from flock.hub.datasets.cli import _amount
 from flock.hub.models._common import Ref
@@ -82,16 +82,6 @@ def test_a_ref_prints_as_text_that_parses_to_it(text: str) -> None:
     except ValueError:
         return
     assert Ref.parse(str(ref), default_org=lambda: "org") == ref
-
-
-@given(names, st.none() | pieces)
-def test_a_command_hands_on_the_ref_it_parsed(text: str, project: str | None) -> None:
-    try:
-        ref = Ref.parse(text, project=project, default_org=lambda: "org")
-    except ValueError:
-        return
-    again, scope = _scoped(ref)
-    assert Ref.parse(again, **scope) == ref
 
 
 @given(pieces, pieces)
