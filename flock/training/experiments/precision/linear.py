@@ -153,9 +153,14 @@ class QuantizedLinear(nn.Linear):
     def __init__(self, linear: nn.Linear, form: Format, rotation: Tensor) -> None:
         if linear.bias is not None:
             raise ValueError("QuantizedLinear replaces bias-free layers only")
-        inner, outer = {"mxfp8": (32, 1), "fp8_tiles": (128, 128), "nvfp4": (16, 1)}.get(
-            form, (16, 16)
-        )
+        # The weight's blocks: along the inputs (the GEMM's inner dimension), and along the outputs.
+        blocks = {
+            "mxfp8": (32, 1),
+            "fp8_tiles": (128, 128),
+            "nvfp4": (16, 1),
+            "nvfp4_recipe": (16, 16),
+        }
+        inner, outer = blocks[form]
         if linear.in_features % inner or linear.out_features % outer:
             raise ValueError(
                 f"{form} needs widths divisible by {inner} (in) and {outer} (out), "
