@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { Button, Chip, EmptyState, Icon } from '@cerulean-works/ui';
+	import { Button, Chip, EmptyState, Icon, type DataTableColumn } from '@cerulean-works/ui';
 	import CodeSample from '#lib/components/CodeSample.svelte';
 	import ColumnFilter, { type FilterValue } from '#lib/components/ColumnFilter.svelte';
 	import BudgetPanel from '#lib/components/home/BudgetPanel.svelte';
 	import CreditsPanel from '#lib/components/home/CreditsPanel.svelte';
-	import type { Column } from '#lib/components/DataTable.svelte';
 	import LatestRuns from '#lib/components/home/LatestRuns.svelte';
 	import PublicOrg from '#lib/components/home/PublicOrg.svelte';
 	import ListPage from '#lib/components/ListPage.svelte';
@@ -14,6 +13,7 @@
 	import { goto } from '$app/navigation';
 	import { pollFeed, RUN_STATES, type RunFilters } from '#lib/data/feed.svelte.ts';
 	import { wandbSnippet } from '#lib/snippets.ts';
+	import type { FeedItem } from '#lib/types.ts';
 	import { valuesChip } from '#lib/workspace/filters.ts';
 	import type { PageProps } from './$types';
 
@@ -121,7 +121,7 @@
 	{/if}
 {/snippet}
 
-{#snippet head(c: Column)}
+{#snippet head(c: DataTableColumn<FeedItem>)}
 	<!-- The slurm dashboard's header: the label, then a funnel that shows on hover and stays,
 	     filled, while the column filters the list. The list is newest first: Updated carries
 	     the arrow (it can't sort by other columns). -->
