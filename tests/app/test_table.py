@@ -149,6 +149,7 @@ def test_postgres_answers_like_the_column_table(postgres: Any) -> None:
     del rows[3]["only.in.row3"]  # a removed value leaves a count of 0 behind
     table = build(rows)
     url = postgres.create()
+    statements: list[str] = []
 
     async def check() -> None:
         conn = await asyncpg.connect(url)
@@ -197,6 +198,16 @@ def test_postgres_answers_like_the_column_table(postgres: Any) -> None:
                 assert cells[name] == [list(v) if isinstance(v, tuple) else v for v in expected], (
                     name
                 )
+
+            # The same under a cached generic plan, and without a join, whose generic plan
+            # compared every value with every key (D302).
+            await conn.execute("SET plan_cache_mode = force_generic_plan")
+            with conn.query_logger(lambda logged: statements.append(logged.query)):
+                assert await query.cells(conn, project, run_pks, list(columns)) == cells
+                await asyncio.sleep(0)  # asyncpg logs a query on the loop's next turn
+            assert len(statements) == 2
+            assert not any("JOIN" in statement.upper() for statement in statements)
+            await conn.execute("RESET plan_cache_mode")
 
             every = np.arange(table.n)
             for expr in [*FILTERS, *MORE_FILTERS]:
