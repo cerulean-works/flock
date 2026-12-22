@@ -364,7 +364,10 @@
 							icon={named?.name === b.name ? 'check' : undefined}
 						>
 							<span class="min-w-0 flex-1 truncate">{b.name}</span>
-							<span class="flex-none text-small text-muted-foreground">{b.key}</span>
+							<!-- Its column, unless the board is named for it (decide, not "decide decide"). -->
+							{#if b.key !== b.name}
+								<span class="flex-none text-small text-muted-foreground">{b.key}</span>
+							{/if}
 						</DropdownMenu.Item>
 					{/each}
 					<DropdownMenu.Separator />
@@ -421,7 +424,8 @@
 					<h2 class="flex items-baseline gap-2 text-body font-medium">
 						<a class="hover:underline" href={evalsHref(org, its.name)}>{its.name}</a>
 						<span class="text-small font-normal text-muted-foreground">
-							{its.suite}, ordered by {group.ordered_by ?? 'mean rank'}
+							{its.suite === its.name ? '' : `${its.suite}, `}ordered by {group.ordered_by ??
+								'mean rank'}
 						</span>
 					</h2>
 					<BoardGrid board={group} suite={its.suite} key={group.ordered_by} />
