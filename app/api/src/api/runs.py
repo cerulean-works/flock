@@ -522,7 +522,9 @@ async def import_run(
     )
     if run is None:
         raise APIError(409, f"run {body.name} already exists")
-    return await get_run(run, store, user)
+    created = await get_run(run, store, user)
+    created.status_code = 201
+    return created
 
 
 def changed(runs: list[str], dry_run: bool = False) -> Response:
