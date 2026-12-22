@@ -1,4 +1,4 @@
-# 066: every suite and task says in one sentence what it measures
+# 069: every suite and task says in one sentence what it measures
 
 | | |
 | --- | --- |
@@ -8,7 +8,7 @@
 | Keeps | every task, request, task hash, suite hash and score; the results schema; the workflow's inputs |
 | Result | an `about` on `Suite`, `MultipleChoiceTask` and `PerplexityTask`, set on every registered one; a logged eval run's notes open with what was scored; the `nest` workflow's log and job summary say what each eval scores and why it failed; a generated docs page lists every sentence |
 
-The decision numbers are provisional: `066.D1` to `066.D6` take the next free global numbers after every stage merged before it.
+The decision numbers are provisional: `069.D1` to `069.D6` take the next free global numbers after every stage merged before it.
 
 ## 1. Goal
 
@@ -20,7 +20,7 @@ Eval now runs by itself: a teammate meets it as an eval run's page in the tracke
 
 ## 2. Design decisions
 
-### 066.D1. The sentence is a field named `about`, beside the definition
+### 069.D1. The sentence is a field named `about`, beside the definition
 
 `Suite`, `MultipleChoiceTask` (and so `GoldOnlyTask` and `GenerativeTask`) and `PerplexityTask` take `about: str = ""`. `description` was the obvious name, but `MultipleChoiceTask.description` is already prompt text shown before the few-shot examples, and it is hashed. Renaming that field would change a public field and make old hashes need special care, so the new one gets a name that can't be mistaken for prompt text.
 
@@ -28,23 +28,23 @@ Tasks built in a loop (subjects, languages, domains, categories) build their sen
 
 The field defaults to empty so that a definition outside the registry, such as a test's toy task, needs none. A test fails for any registered task or suite whose `about` is empty, spans lines, or is over 160 characters.
 
-### 066.D2. `about` is outside every hash
+### 069.D2. `about` is outside every hash
 
 A sentence that tells a reader what a task is changes no request, so it must not split one instrument into two. `MultipleChoiceTask._hash` leaves it out with the other fields that change no request. `PerplexityTask.task_hash` deletes it before hashing, as it deletes `primary_metric`. A suite's hash is built from named fields (`score_suites`), so it never held it. Two tests check this: every registered task gives the same hash with its sentence reworded, and a whole toy run gives the same task and suite hashes with every sentence reworded. The task snapshot (012) pins `about` like any other field, so a changed sentence shows in review, but no hash moves.
 
-### 066.D3. What a sentence says, and what it never says
+### 069.D3. What a sentence says, and what it never says
 
 A task's sentence says what it measures, on what text and in which language. Where OLMo 3 defines the benchmark, it opens with OLMo 3's capability label from its Base Easy table (Table 45: "Science QA", "Commonsense QA", "Language Modeling", "Passage QA" and so on) and describes the text as the benchmark's paper does. Our own sets are described from their own docs. A suite's sentence says what it measures and what decision it serves: `decide` chooses between proxy runs, `report` says how good a large model is, `heldout` is never used for a decision.
 
 A sentence never states a number. A suite's task count is computed and printed beside its sentence everywhere, so it can't go stale. Digits appear only inside proper names (OLMo 3, GSM8K, FineWeb-2) and inside generated subject or domain names. A private set's sentence describes the kind of text, never an item.
 
-### 066.D4. A logged eval run's notes open with what was scored
+### 069.D4. A logged eval run's notes open with what was scored
 
 `flock.eval.tracking.run_notes` writes one sentence a teammate can read cold: the model at its revision, or a Flock checkpoint by its version and the step it was saved at, the suites the run asked for (those no other scored suite holds) with the task count, the dtype in prose (BF16) and the GPUs. Then each asked-for suite's `about` as the registry has it now. A run of tasks without a suite gives each task's sentence instead. Every run `log_to_tracker` logs gets these notes, a backfill with `flock eval log` included, and any notes the caller passes follow them. Ids stay in the config.
 
 The step and the GPUs aren't in a results file, so `log_to_tracker` and `log_results_file` take them as keyword arguments. `evaluate` passes one GPU when it scored on CUDA. The `nest` workflow passes its shard count and the step from the checkpoint's `flock.json`. Adding them to the results file would change its fields and so its schema, for two words of notes.
 
-### 066.D5. The workflow's worker says what it scores, and only its marked lines reach the public log
+### 069.D5. The workflow's worker says what it scores, and only its marked lines reach the public log
 
 The GitHub runner installs only Nest's client, not flock, and the task registry imports torch, so the runner can't read a sentence itself. The Nest worker can: it holds the whole package. It prints plain lines marked `flock-eval: ` (for the log) or `flock-eval-summary: ` (for the log and the job summary). They say which suite it scores, with its sentence and task count; that it stages the datasets and downloads the weights; each time a shard moves on, the task it is on and what that task measures; that every task was scored, or on a failure which tasks are left, which task the shard stopped on, and the reason by kind (the GPU ran out of memory, a signal, or an exit code); whether the scores matched the bank; and that the row was logged.
 
@@ -52,7 +52,7 @@ The GitHub runner installs only Nest's client, not flock, and the task registry 
 
 A log that can't be read leaves the call's state and the watcher's cycle alone: the next look reads it again.
 
-### 066.D6. The docs page is generated, never retyped
+### 069.D6. The docs page is generated, never retyped
 
 The docs page `docs/source/evals/suites-and-tasks.md`, "What each suite and task measures", lists every suite with its task count and every task, each with its sentence, in registry order. `uv run python -m tests.eval.snapshot`, the command a new task already needs, writes it with the snapshot, and a test fails when the page and the definitions differ. So the page, a run's notes and the workflow's log can't disagree.
 
