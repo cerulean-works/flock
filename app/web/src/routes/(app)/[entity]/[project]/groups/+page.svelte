@@ -567,19 +567,26 @@
 	</div>
 {/snippet}
 
+{#snippet liveMark()}
+	<LiveDot connection={live.connection} />
+{/snippet}
+
+{#snippet differences()}
+	<span class="flex-1"></span>
+	<div class="flex items-center gap-2">
+		<Switch id="differences-only" bind:checked={differencesOnly} />
+		<Label for="differences-only" class="font-normal">Differences only</Label>
+	</div>
+{/snippet}
+
 <div class="flex min-h-0 flex-1 flex-col">
-	<PageHeader title="Groups" breadcrumbs={trailTo('Groups')}>
-		{#snippet actions()}
-			<LiveDot connection={live.connection} />
-		{/snippet}
-		{#snippet toolbar()}
-			<span class="flex-1"></span>
-			<div class="flex items-center gap-2">
-				<Switch id="differences-only" bind:checked={differencesOnly} />
-				<Label for="differences-only" class="font-normal">Differences only</Label>
-			</div>
-		{/snippet}
-	</PageHeader>
+	<!-- Live and Differences only mean nothing until a column ranks the groups. -->
+	<PageHeader
+		title="Groups"
+		breadcrumbs={trailTo('Groups')}
+		actions={cmp.best_key ? liveMark : undefined}
+		toolbar={cmp.best_key ? differences : undefined}
+	/>
 
 	<main class="relative min-h-0 flex-1">
 		{#if !cmp.best_key}
