@@ -67,10 +67,11 @@
 		class={[
 			'h-5 overflow-hidden border-0 hover:text-foreground',
 			// Room only while it's wanted: on the header's hover or focus, open, or sorting,
-			// so a narrow column's name isn't cut for an icon nobody sees.
+			// so a narrow column's name isn't cut for an icon nobody sees. Hidden, it also gives
+			// back the header's 4px gap, so a right-aligned name ends on the column's edge.
 			dir
 				? 'w-5 text-foreground'
-				: 'w-0 text-faint opacity-0 group-focus-within/h:w-5 group-focus-within/h:opacity-100 group-hover/h:w-5 group-hover/h:opacity-100 focus-visible:w-5 focus-visible:opacity-100 data-[state=open]:w-5 data-[state=open]:opacity-100 pointer-coarse:w-5 pointer-coarse:opacity-100'
+				: '-ml-1 w-0 text-faint opacity-0 group-focus-within/h:ml-0 group-focus-within/h:w-5 group-focus-within/h:opacity-100 group-hover/h:ml-0 group-hover/h:w-5 group-hover/h:opacity-100 focus-visible:ml-0 focus-visible:w-5 focus-visible:opacity-100 data-[state=open]:ml-0 data-[state=open]:w-5 data-[state=open]:opacity-100 pointer-coarse:ml-0 pointer-coarse:w-5 pointer-coarse:opacity-100'
 		]}
 		aria-label={dir ? `${what}, ${dir === 'asc' ? 'ascending' : 'descending'}` : what}
 		{@attach hint(what)}
