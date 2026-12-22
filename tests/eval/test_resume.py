@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 from click.testing import CliRunner
 
-from flock.eval import cli, run
+from flock.eval import cli, results, run
 from flock.eval.model import ScoringModel
 from flock.eval.results import Results
 from flock.eval.run import EvalConfig, evaluate, merge_shards
@@ -120,7 +120,8 @@ def test_a_run_killed_at_any_task_and_resumed_is_the_uninterrupted_run(
     assert files(tmp_path / "killed") == files(tmp_path / "whole")
     provenance = json.loads((tmp_path / "killed" / "results.json").read_text())["provenance"]
     assert provenance["command"] == "second"
-    assert provenance["created_at"] == partial["provenance"]["created_at"]
+    if finished:
+        assert provenance["created_at"] == partial["provenance"]["created_at"]
 
 
 def test_a_run_can_be_killed_and_resumed_twice(kill: Callable[..., None], tmp_path: Path) -> None:
@@ -136,20 +137,54 @@ def test_a_run_can_be_killed_and_resumed_twice(kill: Callable[..., None], tmp_pa
     assert files(tmp_path / "killed") == files(tmp_path / "whole")
 
 
-def test_a_run_killed_while_writing_its_results_is_resumed(
+def test_a_run_killed_between_its_results_and_partial_json_is_resumed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     evaluate(config(tmp_path / "whole"))
+    write = Results.write
 
-    def write_half(results: Results, out: Path) -> Path:
-        (out / "results.json").write_text('{"provenance"')
+    def write_and_die(whole: Results, out: Path) -> Path:
+        write(whole, out)
         raise KeyboardInterrupt
 
     with monkeypatch.context() as patch:
-        patch.setattr(Results, "write", write_half)
+        patch.setattr(Results, "write", write_and_die)
         with pytest.raises(KeyboardInterrupt):
             evaluate(config(tmp_path / "killed"))
     evaluate(config(tmp_path / "killed", resume=True))
+
+    assert comparable(tmp_path / "killed") == comparable(tmp_path / "whole")
+    assert files(tmp_path / "killed") == files(tmp_path / "whole")
+
+
+def test_results_json_is_never_half_a_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def die(file: Any) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(results, "_to_disk", die)
+    with pytest.raises(KeyboardInterrupt):
+        Results(toy.PROVENANCE, []).write(tmp_path)
+
+    assert not (tmp_path / "results.json").exists()
+
+
+@pytest.mark.parametrize("resume", [True, False])
+def test_a_run_that_finished_nothing_starts_over_whatever_changed(
+    kill: Callable[..., None], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, resume: bool
+) -> None:
+    monkeypatch.setenv("FLOCK_COMMIT", "abc123-dirty")
+    kill(config(tmp_path / "killed"), 0)
+    if not resume:
+        with pytest.raises(FileExistsError, match="holds an unfinished run"):
+            evaluate(config(tmp_path / "killed"))
+        # Killed while scoring, before it wrote predictions: a plain rerun is a new run.
+        for path in (tmp_path / "killed" / "predictions").iterdir():
+            path.unlink()
+        (tmp_path / "killed" / "predictions").rmdir()
+    monkeypatch.setenv("FLOCK_COMMIT", "def456")
+
+    evaluate(config(tmp_path / "killed", resume=resume))
+    evaluate(config(tmp_path / "whole"))
 
     assert comparable(tmp_path / "killed") == comparable(tmp_path / "whole")
     assert files(tmp_path / "killed") == files(tmp_path / "whole")

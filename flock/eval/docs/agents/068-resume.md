@@ -24,7 +24,7 @@ The decision numbers are provisional: `068.D1` to `068.D5` take the next free gl
 
 After each task the run rewrites `out/partial.json`: the layout of `results.json`, with the tasks so far and no suites, so `WrittenResults.read` reads it. Rewriting `results.json` itself was rejected: callers take the file's existence as the end of a run (`flock.training.experiments.compare` does), so a killed run would pass as a complete one with fewer tasks. One file per task was rejected because each would repeat the provenance or need a second format.
 
-`partial.json` is written to a temporary file, flushed to disk and renamed, so a reader sees the old file or the new one. A task's predictions are flushed before the file names the task. It is first written before the first task, so a run killed there can be resumed, and removed only after `results.json` is on disk. A folder that holds both was killed while writing the last one, and is unfinished.
+`partial.json` is written to a temporary file, flushed to disk and renamed, so a reader sees the old file or the new one. A task's predictions are flushed before the file names the task. It is first written before the first task, so a run killed there can be resumed, and removed only after `results.json` is there. `results.json` is written the same way, so it is never half a file. A folder that holds both was killed between the two, and is unfinished.
 
 ### 068.D2. A resumed run must be the same instrument, by the rule shards merge under
 
@@ -34,11 +34,11 @@ No precedent. OLMES skips a task whose predictions and metrics files exist and c
 
 ### 068.D3. The finished tasks are a prefix of the plan, and each hash is computed again
 
-The tasks in `partial.json` must be the first of this run's, in order, with the same limit. One comparison then covers another suite, another order and another shard. A run that drops the tasks it never reached can still be resumed. Each finished task's rows are read and its requests built again, and the hash must match: a copy staged under `FLOCK_EVAL_HUB` can change under one pin. Its predictions must exist, and its per-token values exactly when this run writes them. All of this happens before the model loads; the provenance is compared after, since it describes the loaded model.
+The tasks in `partial.json` must be the first of this run's, in order, with the same limit. One comparison then covers another suite, another order and another shard. A run that drops the tasks it never reached can still be resumed. Each finished task's rows are read and its requests built again, and the hash must match: a copy staged under `FLOCK_EVAL_HUB` can change under one pin. Its predictions must exist, and its per-token values exactly when this run writes them. A run with no finished task has nothing to mix, so it starts over with no check. The plan isn't recorded, so a resume that forgets a suite finishes without it; the docs say so. All of this happens before the model loads; the provenance is compared after, since it describes the loaded model.
 
 ### 068.D4. A refusal changes nothing, and a resume deletes only unfinished work
 
-Every check passes before a file is touched. Then the predictions and per-token values of every task not in `partial.json` are deleted, with a `results.json` that was being written. They are found in the folder, not from the plan: a resumed run may leave out the task the killed one was writing. Without `resume`, a folder that isn't empty is refused as before, and an unfinished run is named as one. `resume` on a new or empty folder starts a run, so a job script can pass it from the first attempt. A finished run is refused with a message that says so, since returning old results without scoring would hide a command that changed.
+Every check passes before a file is touched. Then the predictions and per-token values of every task not in `partial.json` are deleted, with a `results.json` that was being written. They are found in the folder, not from the plan: a resumed run may leave out the task the killed one was writing. Without `resume`, a folder that isn't empty is refused as before, and an unfinished run is named as one. The exception is a run that stopped in its first task without predictions, which was never refused. `resume` on a new or empty folder starts a run, so a job script can pass it from the first attempt. A finished run is refused with a message that says so, since returning old results without scoring would hide a command that changed.
 
 ### 068.D5. The provenance keeps the first start and the last command
 
@@ -56,14 +56,15 @@ Every check passes before a file is touched. Then the predictions and per-token 
 
 ## 4. How it was actually built
 
-**Tests.** A run of a multiple-choice, a sampled generative, a perplexity and a second multiple-choice task, with a suite, is killed at each task with that task's files half written. The resumed run's `results.json` equals the uninterrupted one's in all but the clock, the start and the command, and every other file is equal byte for byte. The same holds after two kills, after a kill inside the write of `results.json`, and for a shard resumed and merged.
+**Tests.** A run of a multiple-choice, a sampled generative, a perplexity and a second multiple-choice task, with a suite, is killed at each task with that task's files half written. The resumed run's `results.json` equals the uninterrupted one's in all but the clock, the start and the command, and every other file is equal byte for byte. The same holds after two kills, after a kill between `results.json` and the removal of `partial.json`, and for a shard resumed and merged.
 
-**Merging plain runs.** `merge_shards` never needed `--shard`: folders of plain runs that cover a suite's tasks join the same way. That is now tested and documented, for a task known in advance to be long. It copied every file in a folder's `predictions/`; it now copies those of the tasks the folder's results list, so a stray file can't replace another folder's rows.
+**Merging plain runs.** `merge_shards` never needed `--shard`: folders of plain runs that cover a suite's tasks join the same way. That is now tested and documented, for a task known in advance to be long. It copied every file in a folder's `predictions/`; it now copies those of the tasks the folder's results list, so a stray file can't replace another folder's rows, and creates each copy with its source's mode, where a private task's copy was open to others until it was whole.
 
 ## 5. Known gaps
 
 - A task longer than the job's time limit never finishes, however often it is resumed.
 - The tokenizer's path is part of the provenance, so a local model folder, or a SentencePiece tokenizer, that moved between the two attempts is refused though its digest is the same. Merging shards has the same limit.
+- `FLOCK_COMMIT` is trusted as given, and the `sentencepiece` version isn't in the provenance: a change to either the code under one label or that package between two attempts isn't seen. Merging shards has the same limits.
 - Two processes resuming one folder at once are not kept apart: there is no lock.
 - A non-finite metric, such as a diverged model's infinite perplexity, reads back from `partial.json` as NaN. Both are written as null, so the file is the same.
 - A task's predictions are checked to exist, not read again.

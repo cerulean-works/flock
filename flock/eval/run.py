@@ -4,7 +4,9 @@ import dataclasses
 import hashlib
 import json
 import math
+import os
 import shutil
+import stat
 import statistics
 import time
 from collections.abc import Iterable, Mapping, Sequence
@@ -99,7 +101,7 @@ class EvalConfig:
         seconds (`dict[str, float]`, *optional*):
             With `shard`, each task's scoring seconds as a run measured them (`TaskResult.seconds`), which balance the shards. Every shard of a run must get the same.
         resume (`bool`, *optional*, defaults to `False`):
-            Finish the run a killed process left in `out`: keep the tasks its `partial.json` holds and score the rest. The tasks, suites, settings, flock commit, GPU type and library versions must be the same. A new or empty `out` starts a run as usual, so a job that may be restarted before it finishes can always set it. A finished run is refused. Only one process may use `out` at a time.
+            Finish the run a killed process left in `out`: keep the tasks its `partial.json` holds and score the rest. Those must be the first tasks of this run, with the same settings, flock commit, GPU type and library versions. The tasks still to score and the suites are this run's. A new or empty `out` starts a run as usual, so a job that may be restarted before it finishes can always set it. A finished run is refused. Only one process may use `out` at a time.
 
     Raises:
         `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, `dtype` is not `"bfloat16"` or `"float32"`, `shard` is not `(i, n)` with `1 <= i <= n`, `seconds` is given without `shard` or holds a value that isn't a number of at least 0, `resume` is set without `out`, or a shard would log to the tracker, before any model loads.
@@ -158,7 +160,7 @@ def evaluate(config: EvalConfig) -> Results:
     """
     Loads the model, collects the provenance, scores every task and suite and writes the results, then logs them to the tracker if `wandb_project` is set. With `shard`, scores only that shard's tasks and no suite.
 
-    With `out`, each finished task is kept in `out/partial.json` until `results.json` is written, so a run that is killed loses only the task it was scoring: `resume` finishes it. The results of a resumed run are those of an uninterrupted one but for its clock and its provenance's `created_at`, the first start, and `command`, the last one.
+    With `out`, each finished task is kept in `out/partial.json` until `results.json` is written, so a run that is killed loses only the task it was scoring: `resume` finishes it. The results of a resumed run are those of an uninterrupted one but for its clock and its provenance's `created_at`, the start of the process that finished its first task, and `command`, the last one.
 
     Raises:
         `KeyError`: if a task or suite name isn't in its registry.
@@ -169,12 +171,18 @@ def evaluate(config: EvalConfig) -> Results:
         `PermissionError`: if `FLOCK_EVAL_STORE` names a folder that isn't only yours (see [`~eval.store.root`]).
     """
     tasks, held = _plan(config.tasks, config.suites)
-    # The run to finish. Its `partial.json` is removed only once `results.json` is whole, so a
-    # folder with both was killed while writing the last one.
+    # The unfinished run in `out`. Its `partial.json` is removed only once `results.json` is
+    # there, so a folder with both was killed between the two.
     earlier = None
-    if config.resume and config.out is not None and (config.out / PARTIAL).exists():
+    if config.out is not None and (config.out / PARTIAL).exists():
         partial = config.out / PARTIAL
         earlier = WrittenResults.read(str(partial), lambda _: partial.read_text())
+        # One that stopped in its first task and wrote no predictions left nothing to keep.
+        if not config.resume and (earlier.tasks or (config.out / "predictions").exists()):
+            raise FileExistsError(
+                f"{config.out} holds an unfinished run: finish it with `resume` (`--resume`), "
+                "pass a new out directory or delete this one."
+            )
     elif config.resume and config.out is not None and (config.out / "results.json").exists():
         raise FileExistsError(
             f"{config.out} holds a finished run, so there is nothing to resume. To put it on the "
@@ -201,7 +209,7 @@ def evaluate(config: EvalConfig) -> Results:
         hub.check_staged(root, pins(tasks))
     # So is the request store's folder.
     store.root()
-    if earlier is not None:
+    if earlier is not None and earlier.tasks:
         _check_finished(earlier, tasks, config)
 
     model = ScoringModel.from_pretrained(
@@ -251,13 +259,16 @@ def evaluate(config: EvalConfig) -> Results:
     )
     task_results = []
     if earlier is not None and config.out is not None:
-        if differs := _provenance_differs(earlier.provenance, provenance):
+        # A run with no finished task has nothing another instrument could mix with.
+        differs = _provenance_differs(earlier.provenance, provenance) if earlier.tasks else []
+        if differs:
             changes = [
                 f"{name} {getattr(earlier.provenance, name)!r}, now {getattr(provenance, name)!r}"
                 for name in differs
             ]
             raise ValueError(f"can't resume {config.out}: it ran with {'; '.join(changes)}")
-        provenance = dataclasses.replace(provenance, created_at=earlier.provenance.created_at)
+        if earlier.tasks:
+            provenance = dataclasses.replace(provenance, created_at=earlier.provenance.created_at)
         task_results = list(earlier.tasks)
         # What the killed process was writing: the results, or files of a task it hadn't finished,
         # which this run may no longer plan, so they are found in the folder and not by name.
@@ -459,13 +470,19 @@ def merge_shards(
         if shard.schema_version != results.schema_version:
             raise ValueError(f"{folder} has schema {shard.schema_version}, not a shard's")
     # Only the files of the tasks a folder scored, each in one shard, so no two names meet.
-    # `copy2` keeps a private task's owner-only mode.
+    # Each copy is created with its source's mode, so a private task's rows are never open to
+    # others, not even while they are copied.
     (out / "predictions").mkdir(parents=True, exist_ok=True)
     for folder, shard in zip(folders, shards, strict=True):
         for result in shard.tasks:
             for name in (predictions_name(result.task), tokens_name(result.task)):
-                if (folder / name).exists():
-                    shutil.copy2(folder / name, out / name)
+                if not (folder / name).exists():
+                    continue
+                with (folder / name).open("rb") as source:
+                    mode = stat.S_IMODE(os.fstat(source.fileno()).st_mode)
+                    copy = os.open(out / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+                    with open(copy, "wb") as target:
+                        shutil.copyfileobj(source, target)
     results.write(out)
     return results
 
@@ -536,11 +553,6 @@ def _check_finished(earlier: WrittenResults, tasks: Sequence[Task], config: Eval
 
 def _check_out(out: Path | None) -> None:
     """Raises `FileExistsError` if `out` exists and isn't an empty directory."""
-    if out is not None and (out / PARTIAL).exists():
-        raise FileExistsError(
-            f"{out} holds an unfinished run: finish it with `resume` (`--resume`), pass a new out "
-            "directory or delete this one."
-        )
     if out is None or not out.exists():
         return
     # Old predictions next to a new results.json would mix two runs. A run killed while it first

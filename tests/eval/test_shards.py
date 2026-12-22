@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
+import shutil
+import stat
 from typing import TYPE_CHECKING
 
 import pytest
@@ -94,6 +97,25 @@ def test_plain_runs_of_a_suites_tasks_merge_into_the_suite(tmp_path: Path) -> No
     merge_shards([tmp_path / "rest", tmp_path / "long"], tmp_path / "merged", suites=("toys",))
 
     assert comparable(tmp_path / "merged") == comparable(tmp_path / "whole")
+
+
+def test_a_private_tasks_rows_are_never_open_to_others_while_merging(
+    two_shards: list[Path], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for folder in two_shards:
+        for path in (folder / "predictions").iterdir():
+            path.chmod(0o600)
+    modes = []
+    copy = shutil.copyfileobj
+
+    def record(source: Any, target: Any) -> None:
+        modes.append(stat.S_IMODE(os.fstat(target.fileno()).st_mode))
+        copy(source, target)
+
+    monkeypatch.setattr(shutil, "copyfileobj", record)
+    merge_shards(two_shards, tmp_path / "merged", suites=("toys",))
+
+    assert modes and set(modes) == {0o600}
 
 
 def test_suite_members_land_on_different_shards() -> None:

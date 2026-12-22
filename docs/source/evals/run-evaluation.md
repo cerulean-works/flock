@@ -272,11 +272,13 @@ The finished tasks are kept and the others are scored. The task that was being s
 
 The run must be the same one. It stops, and leaves the folder as it was, if anything the scores depend on differs:
 - a provenance field other than the start time and command, such as the model, dtype, flock commit, GPU type or a library version
-- the tasks, their order or `--limit`
+- the finished tasks, which must be the first tasks of the new command, in order, with the same `--limit`
 - a finished task's hash, which is computed again from its dataset
 - a finished task's files: missing predictions, or per-token values where the new command has `--no-tokens`
 
-A run whose flock commit is `unknown` or ends in `-dirty` can't be resumed, since the label doesn't say which code ran. Commit your changes before a long run.
+A run whose flock commit is `unknown` or ends in `-dirty` can't be resumed, since the label doesn't say which code ran. Commit your changes before a long run. If you set `FLOCK_COMMIT` yourself, that label is trusted: don't change the code between attempts.
+
+Only finished tasks are compared. The tasks still to score and the suites are those of the new command, so repeat every `--task` and `--suite` of the first one, or the run finishes without them. A run that had finished no task starts over, whatever changed.
 
 A shard resumes the same way, with its own `--shard` and `--out`.
 

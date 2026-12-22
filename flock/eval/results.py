@@ -166,27 +166,18 @@ class Results:
         Raises:
             `FileExistsError`: if `out` already holds a `results.json`, so two runs never write one file.
         """
-        # Serialized before the file is created, so a failure leaves no empty file to block a rerun.
-        text = self._to_json()
-        out.mkdir(parents=True, exist_ok=True)
         path = out / "results.json"
-        with path.open("x") as f:
-            f.write(text)
-            _to_disk(f)
+        if path.exists():
+            raise FileExistsError(f"{path} exists")
+        self._write_whole(path)
         return path
 
     def write_partial(self, out: Path) -> None:
         """Writes the tasks finished so far to `out/partial.json`, in the layout of `results.json`, replacing the file whole: a run killed at any time leaves the old one or the new one."""
-        text = self._to_json()
-        out.mkdir(parents=True, exist_ok=True)
-        temporary = out / f"{PARTIAL}.tmp"
-        with temporary.open("w") as f:
-            f.write(text)
-            _to_disk(f)
-        temporary.replace(out / PARTIAL)
+        self._write_whole(out / PARTIAL)
 
-    def _to_json(self) -> str:
-        """The text of a results file."""
+    def _write_whole(self, path: Path) -> None:
+        """Writes the results to a temporary file beside `path`, then renames it, so `path` never holds half a file."""
         # JSON has no Infinity or NaN (RFC 8259 sec. 6), so a non-finite metric, such as a
         # diverged checkpoint's perplexity, is written as null and stays non-finite in memory.
         data = self.to_dict()
@@ -198,7 +189,13 @@ class Results:
             if entry["score"] is not None and not math.isfinite(entry["score"]):
                 entry["score"] = None
 
-        return json.dumps(data, indent=2, allow_nan=False) + "\n"
+        text = json.dumps(data, indent=2, allow_nan=False) + "\n"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(f"{path.name}.tmp")
+        with temporary.open("w") as f:
+            f.write(text)
+            _to_disk(f)
+        temporary.replace(path)
 
 
 def _to_disk(file: IO[Any]) -> None:
