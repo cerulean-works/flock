@@ -1,11 +1,28 @@
 <script lang="ts">
-	import { Button, CopyButton, Icon, hint, toast } from '@cerulean-works/ui';
+	import {
+		Button,
+		CopyButton,
+		DataTable,
+		EmptyState,
+		Icon,
+		hint,
+		toast,
+		type DataTableColumn
+	} from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
-	import DataTable, { type Column, ROW_LINK } from '#lib/components/DataTable.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
 	import ListPage from '#lib/components/ListPage.svelte';
 	import { Selection } from '#lib/selection.svelte.ts';
-	import { PAGE, bucketCall, entries, nameOf, objectHref, s3Uri, typeLabel } from '#lib/storage.ts';
+	import {
+		PAGE,
+		bucketCall,
+		entries,
+		nameOf,
+		objectHref,
+		s3Uri,
+		typeLabel,
+		type Entry
+	} from '#lib/storage.ts';
 	import { DATASETS_BUCKET, PROJECTS, datasetsHref } from '#lib/datasets.ts';
 	import { headerTrail, type Crumb } from '#lib/storage.ts';
 	import type { Listing, Presigned, ProjectInfo } from '#lib/types.ts';
@@ -142,12 +159,28 @@
 		return count(keys.length, noun);
 	}
 
-	// Set widths, not the content's: going down the tree, the columns stay where they were.
-	const COLUMNS: Column[] = [
-		{ id: 'name', label: 'Name', width: 'minmax(0,1fr)' },
-		{ id: 'type', label: 'Type', from: 'md', width: '7rem' },
-		{ id: 'size', label: 'Size', align: 'end', from: 'sm', width: '6rem' },
-		{ id: 'modified', label: 'Updated', align: 'end', from: 'sm', width: '7rem' }
+	// Set widths on the right, so going down the tree the size and date stay where they were.
+	const columns: DataTableColumn<Entry>[] = [
+		{ id: 'name', label: 'Name', value: (row) => shownName(row.key), cell: name, hideable: false },
+		{ id: 'type', label: 'Type', value: (row) => typeLabel(row.key), from: 'md' },
+		{
+			id: 'size',
+			label: 'Size',
+			value: (row) => (row.kind === 'folder' ? undefined : row.size),
+			format: (row) => (row.kind === 'folder' ? '' : bytes(row.size)),
+			align: 'end',
+			from: 'sm',
+			width: 96
+		},
+		{
+			id: 'modified',
+			label: 'Updated',
+			value: (row) => (row.kind === 'folder' ? undefined : row.last_modified),
+			cell: modified,
+			align: 'end',
+			from: 'sm',
+			width: 112
+		}
 	];
 
 	// Uploads, and refreshing the listing once they're done.
@@ -251,11 +284,12 @@
 	{/if}
 
 	<DataTable
-		columns={COLUMNS}
+		{columns}
 		{rows}
 		key={(row) => row.key}
-		name={(row) => nameOf(row.key)}
-		{selection}
+		href={(row) => objectHref(org, bucket, row.key)}
+		rowLabel={(row) => nameOf(row.key)}
+		bind:selected={() => [...selection.selected], (keys) => (selection.selected = new Set(keys))}
 		label="Objects"
 		menu={rowMenu}
 		hasMenu={(row) => !readOnly || row.kind !== 'folder'}
@@ -266,43 +300,35 @@
 		{#snippet lead(row)}
 			{#if row.kind === 'folder'}<Icon name="folder" />{:else}<Icon name="file" />{/if}
 		{/snippet}
-		{#snippet cell(row, column)}
-			{#if column === 'name'}
-				{@const link = row.kind === 'folder' ? projectLink(row.key) : null}
-				<div class="flex min-w-0 items-center gap-3">
-					<span class="flex min-w-0 items-center gap-2">
-						<a
-							class={['truncate hover:text-link', ROW_LINK]}
-							href={objectHref(org, bucket, row.key)}
-							{@attach hint(row.key)}
-						>
-							{shownName(row.key)}
-						</a>
-					</span>
-					{#if link}
-						<a
-							class="relative z-1 min-w-0 truncate text-small text-muted-foreground underline-offset-3 hover:text-link hover:underline"
-							href={link.href}>{link.name} in {link.tab}</a
-						>
-					{/if}
-				</div>
-			{:else if column === 'size'}
-				<span class="text-muted-foreground">{row.kind === 'folder' ? '' : bytes(row.size)}</span>
-			{:else if column === 'type'}
-				<span class="block truncate text-muted-foreground">{typeLabel(row.key)}</span>
-			{:else if row.kind === 'folder'}
-				<!-- A folder has no size or date of its own. -->
-			{:else}
-				<span class="text-muted-foreground" {@attach hint(dateTime(row.last_modified))}>
-					{relativeTime(row.last_modified, now)}
-				</span>
-			{/if}
-		{/snippet}
 	</DataTable>
 </ListPage>
 
-<!-- A row's menu (its ⋯ or a right-click): the row's, or every row checked when it's one. -->
-{#snippet rowMenu(row: (typeof rows)[number])}
+{#snippet name(row: Entry)}
+	{@const link = row.kind === 'folder' ? projectLink(row.key) : null}
+	<span class="flex min-w-0 items-center gap-3">
+		<span class="truncate group-hover/row:text-link" {@attach hint(row.key)}>
+			{shownName(row.key)}
+		</span>
+		{#if link}
+			<a
+				class="min-w-0 truncate text-small text-muted-foreground underline-offset-3 hover:text-link hover:underline"
+				href={link.href}>{link.name} in {link.tab}</a
+			>
+		{/if}
+	</span>
+{/snippet}
+
+<!-- A folder has no size or date of its own. -->
+{#snippet modified(row: Entry)}
+	{#if row.kind !== 'folder'}
+		<span class="text-muted-foreground" {@attach hint(dateTime(row.last_modified))}>
+			{relativeTime(row.last_modified, now)}
+		</span>
+	{/if}
+{/snippet}
+
+<!-- A row's menu: the row's, or every row checked when it's one. -->
+{#snippet rowMenu(row: Entry)}
 	{@const on = selection.targetsFor(row.key)}
 	<RowMenuItems
 		many={many(on)}
@@ -317,29 +343,37 @@
 {/snippet}
 
 {#snippet none()}
-	{filter
-		? `Nothing here starts with “${filter}”.`
-		: readOnly
-			? 'This folder is empty.'
-			: 'This folder is empty. Drop files here, or upload them.'}
+	<EmptyState
+		compact
+		title={filter
+			? `Nothing here starts with “${filter}”.`
+			: readOnly
+				? 'This folder is empty.'
+				: 'This folder is empty. Drop files here, or upload them.'}
+	/>
 {/snippet}
 
 {#snippet more()}
-	{#if failed}
-		<p class="text-body text-destructive" role="alert">{failed}</p>
-	{/if}
-	<!-- Counted only while there's more to load. -->
-	{#if rows.length && cursor}
-		<span class="text-body text-muted-foreground tabular-nums">
-			{count(rows.length, 'entry', 'entries')} so far
-		</span>
-	{/if}
-	{#if cursor}
-		<Button variant="outline" size="sm" onclick={() => load(true)} pending={loading}>
-			Load more
-		</Button>
-	{/if}
+	<div class="flex items-center gap-3 px-3 pt-4">
+		{#if failed}
+			<p class="text-body text-destructive" role="alert">{failed}</p>
+		{/if}
+		<!-- Counted only while there's more to load. -->
+		{#if rows.length && cursor}
+			<span class="text-body text-muted-foreground tabular-nums">
+				{count(rows.length, 'entry', 'entries')} so far
+			</span>
+		{/if}
+		{#if cursor}
+			<Button variant="outline" size="sm" onclick={() => load(true)} pending={loading}>
+				Load more
+			</Button>
+		{/if}
+	</div>
 {/snippet}
+
+<!-- Escape clears the rows checked (D130), unless a dialog or menu takes it. -->
+<svelte:window onkeydown={selection.onkeydown} />
 
 <CreateFolderDialog
 	bind:open={creatingFolder}

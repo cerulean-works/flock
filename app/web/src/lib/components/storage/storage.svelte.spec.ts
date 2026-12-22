@@ -66,6 +66,8 @@ describe('ObjectBrowser', () => {
 				cursor: null
 			})
 		});
+		// The size column shows on wider tables.
+		await page.viewport(1280, 800);
 		render(ObjectBrowser, {
 			org: 'acme',
 			bucket: 'data',
@@ -75,7 +77,7 @@ describe('ObjectBrowser', () => {
 		});
 		const rows = () =>
 			[...document.querySelectorAll('[role=rowgroup] [role=row]')].map((r) =>
-				r.querySelector('[role=cell]:first-child a')!.textContent!.trim()
+				r.querySelector('a')!.getAttribute('aria-label')
 			);
 		expect(rows()).toEqual(['v1', 'a.txt', 'b.json', 'c.png']);
 		await expect.element(page.getByText('2.0 KB')).toBeInTheDocument();
@@ -84,7 +86,8 @@ describe('ObjectBrowser', () => {
 		expect(calls[0].url).toBe(
 			'/api/storage/acme/data/objects?prefix=runs%2F&limit=200&cursor=next'
 		);
-		await expect.element(page.getByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+		await expect.element(page.getByRole('button', { name: 'Load more' })).not.toBeInTheDocument(); // Back to the phone the later tests expect.
+		await page.viewport(414, 896);
 	});
 
 	it('filters by name prefix through the API', async () => {
