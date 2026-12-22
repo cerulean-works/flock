@@ -6,7 +6,7 @@
 
 	let { budget }: { budget: Budget } = $props();
 
-	// Short, so the figure and its "of … left" fit the tile at 1280.
+	// Short, so the figure and its "of …" fit the tile at 1280.
 	const fmt = $derived((v: number) => money(v, budget.currency, { compact: true }));
 	const used = $derived(budget.budget ? budget.spent / budget.budget : 0);
 	const over = $derived(budget.remaining != null && budget.remaining < 0);
@@ -15,11 +15,12 @@
 <!-- What's left of the month's budget, of how much, and a bar as long as the month spent:
      quiet while fine, amber from 80%, red over. -->
 {#if budget.budget && budget.remaining != null}
+	<!-- "left" in the title, not after the total, where it was cut at 1280. -->
 	<StatTile
-		title="Budget"
+		title={over ? 'Over budget' : 'Budget left'}
+		titled
 		value={fmt(Math.abs(budget.remaining))}
 		total={fmt(budget.budget)}
-		unit={over ? 'over' : 'left'}
 		meter={used}
 		tone={over ? 'failed' : used >= 0.8 ? 'warn' : 'default'}
 		href={orgHref(budget.org, 'budget')}

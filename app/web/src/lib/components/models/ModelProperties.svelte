@@ -26,7 +26,8 @@
 	<Property label="Pushed">{dateTime(version.created_at)}</Property>
 	{#if version.created_by}<Property label="Pushed by">{version.created_by.name}</Property>{/if}
 	{#if version.tags.length}
-		<Property label={version.tags.length === 1 ? 'Tag' : 'Tags'}>
+		<!-- py-2: a 24px chip keeps the row at the pane's 40px. -->
+		<Property label={version.tags.length === 1 ? 'Tag' : 'Tags'} class="py-2">
 			<!-- A long tag ends in an ellipsis inside the pane; its hint has it whole. -->
 			<ul class="flex max-w-full min-w-0 flex-wrap gap-1" aria-label="Tags">
 				{#each sortTags(version.tags) as tag (tag)}
