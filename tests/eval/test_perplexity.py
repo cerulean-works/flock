@@ -476,8 +476,17 @@ def test_topic_suites_score_one_private_task_per_topic_and_share_no_name() -> No
     assert SUITES["tw_topics:dry-2026-12"] == TW_TOPICS_DRY
     assert SUITES["en_topics:v0"] == EN_TOPICS
     # English holds every topic; Traditional Chinese the ones that reach its target, in order.
-    assert [task.domain for task in EN_TOPICS.tasks] == list(TOPICS)
-    assert [task.domain for task in TW_TOPICS_DRY.tasks] == list(TW_TOPICS_DRY_TOPICS)
+    domains = {}
+    for suite in (TW_TOPICS_DRY, EN_TOPICS):
+        assert suite.metric == "bits_per_byte"
+        domains[suite.name] = []
+        for task in suite.tasks:
+            assert TASKS[task.name] is task
+            assert isinstance(task, PerplexityTask)
+            assert (task.window, task.dataset.split, task.dataset.private) == (2048, "test", True)
+            domains[suite.name].append(task.domain)
+    assert domains["en_topics:v0"] == list(TOPICS)
+    assert domains["tw_topics:dry-2026-12"] == list(TW_TOPICS_DRY_TOPICS)
     assert [topic for topic in TOPICS if topic in TW_TOPICS_DRY_TOPICS] == list(
         TW_TOPICS_DRY_TOPICS
     )
@@ -485,12 +494,6 @@ def test_topic_suites_score_one_private_task_per_topic_and_share_no_name() -> No
     assert len(TW_TOPICS_DRY_TOPICS) == 12
     assert TASKS["en_topics_v0__software"].dataset.repo == "cerulean-works/en-topics"
     assert TASKS["tw_topics_dry-2026-12__health"].dataset.subset == "dry-2026-12"
-    for suite in (TW_TOPICS_DRY, EN_TOPICS):
-        assert suite.metric == "bits_per_byte"
-        for task in suite.tasks:
-            assert TASKS[task.name] is task
-            assert isinstance(task, PerplexityTask)
-            assert (task.window, task.dataset.split, task.dataset.private) == (2048, "test", True)
     # Neither set is in a named suite, so no headline moves with it.
     topic_names = {task.name for task in (*TW_TOPICS_DRY.tasks, *EN_TOPICS.tasks)}
     for name, suite in SUITES.items():
