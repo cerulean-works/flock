@@ -148,7 +148,7 @@ def test_config_refuses_runs_it_could_not_launch_or_tell_apart(tmp_path: Path) -
         make_config(tmp_path, sizes={"tiny": size.model_dump() | {"gpus": 9}})
     with pytest.raises(ValidationError, match="schedule phase empty"):
         make_config(tmp_path, bench={"warmup": 0.01})
-    with pytest.raises(ValidationError, match="schedule phase empty"):
+    with pytest.raises(ValidationError, match="warmup and decay overlap"):
         make_config(tmp_path, bench={"warmup": 0.5, "decay": 0.75})
     # A phase of no width is left out: a warm-up alone ends at the peak.
     alone = make_config(tmp_path, bench={"warmup": 1.0, "decay": 0.0}).bench
@@ -157,6 +157,12 @@ def test_config_refuses_runs_it_could_not_launch_or_tell_apart(tmp_path: Path) -
         (0.0, 0.5, 0.0, 1.0),
         (0.5, 1.0, 1.0, 0.0),
     ]
+    # Summing to 1 in floating point leaves no sliver of a hold and no overlap.
+    for warmup in (0.2, 0.3):
+        ten = {"tiny": size.model_dump() | {"updates": 10}}
+        schedule = {"warmup": warmup, "decay": 1 - warmup}
+        bench = make_config(tmp_path, sizes=ten, bench=schedule).bench
+        assert [phase[2:] for phase in bench.phases] == [(0.0, 1.0), (1.0, 0.0)]
     with pytest.raises(ValidationError, match="must set exactly"):
         make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": {"hidden_size": 8}}})
     with pytest.raises(ValidationError, match="even head width"):

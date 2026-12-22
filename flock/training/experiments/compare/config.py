@@ -140,8 +140,10 @@ class BenchConfig(_Frozen):
     @property
     def phases(self) -> list[tuple[float, float, float, float]]:
         """The schedule from initialization as `(start, end, start ratio, end ratio)` in fractions of the run: a linear warm-up, a hold and a linear decay to zero (WSD), each left out when it has no width."""
-        phases = [(0.0, self.warmup, 0.0, 1.0), (self.warmup, 1 - self.decay, 1.0, 1.0)]
-        phases.append((1 - self.decay, 1.0, 1.0, 0.0))
+        # Rounded so that a warm-up and a decay summing to 1 leave no sliver of a hold.
+        stable = round(1 - self.decay, 12)
+        phases = [(0.0, self.warmup, 0.0, 1.0), (self.warmup, stable, 1.0, 1.0)]
+        phases.append((stable, 1.0, 1.0, 0.0))
         return [phase for phase in phases if phase[1] > phase[0]]
 
 
@@ -336,7 +338,9 @@ class CompareConfig(_Frozen):
             if self.start is not None and self.start.mode == "anneal":
                 continue
             bench = self.bench
-            if bench.warmup > 1 - bench.decay or any(
+            if round(bench.warmup + bench.decay, 12) > 1:
+                raise ValueError(f"{size_name}'s bench warmup and decay overlap")
+            if any(
                 int(end * size.updates) <= int(start * size.updates)
                 for start, end, _, _ in bench.phases
             ):
