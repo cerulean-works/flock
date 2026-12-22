@@ -118,6 +118,17 @@ The `fineweb` suite scores held-out web text in three languages, all in windows 
 
 `tw_text` and `tw_text_v1` score Traditional Chinese text written in Taiwan and published from 2026-04-01 on, in Paloma's shape: one task per domain of each source, `tw_text_<source>__<domain>` or `tw_text_v1_<source>__<domain>`, or `tw_text_<source>` and `tw_text_v1_<source>` for a source with one domain, each over its domain's rows of the `test` split in windows of 2048 tokens with `bits_per_byte` as its primary metric. `tw_text` reads the frozen `v0` of the private dataset `cerulean-works/tw-text-v0` (24 domains), and `tw_text_v1` the frozen `v1` of `cerulean-works/tw-text-v1` (63 domains, drawn from each source's own metadata and sampled equally). They are two measurements and never read together. Both have the same 11 sources, `judicial`, `ly`, `gov_press`, `cna`, `pts`, `ltn`, `cnyes`, `twreporter`, `ptt`, `zhwiki` and `theses`, and `flock/eval/tasks/tw_text.py` lists their domains at each revision. `theses` is not held out in time: a thesis carries only its academic year (115, dated from 2026-08-01), so its text may predate the window. `judicial` covers 2026-04-01 to 2026-08-31 only. [Scoring Taiwan Traditional Chinese text](tw-text) describes both sets, how they differ and how to get access.
 
+### Behaviour tasks
+
+A behaviour task scores how consistently a model answers, not how well it answers: each doc is one fact or one word pair, its choices a grid of contexts by candidate answers, and the task reports a `margin` (its primary metric) and a `pass_rate`, each with its standard error over docs. Its lists are tab-separated files in `flock/eval/tasks/lists/`, pinned by their sha256, so the tasks read nothing from a hub. [Reading behaviour tests](behaviour) defines each test and how to read it.
+
+| Task | List | Docs | Test |
+|---|---|---|---|
+| `behaviour_script_exposure_zh` | `facts-zh.tsv` | 85 facts | the same cloze in Traditional and Simplified script |
+| `behaviour_regional_terms_zh` | `regional.tsv` | 40 word pairs | a Taiwan word against a Mainland one, after Taiwan and Mainland cities |
+| `behaviour_negation_en`, `behaviour_negation_zh` | `facts-en.tsv`, `facts-zh.tsv` | 85 facts | a statement against its negation |
+| `behaviour_paraphrase_en`, `behaviour_paraphrase_zh` | `facts-en.tsv`, `facts-zh.tsv` | 85 facts | six paraphrases of one cloze |
+
 ## Suites
 
 A suite's score is the unweighted mean of its members' scores, as OLMES's `macro` aggregate, or, for a suite marked `micro`, the mean over all its tasks' docs, as OLMES's `micro` aggregate, so a large task counts for more. A member task gives the suite's `metric`, or its own primary metric if the suite sets none. A member suite counts as one member, whatever its size, and gives its own score, so a suite that sets `metric` holds only suites that set the same one. A scored suite's members share one scale: all accuracies, or all one other metric such as `bpb` or perplexity `bits_per_byte`, since those don't average. `base_easy` has no score of its own: it groups suites whose scores don't average, so that one name runs them all.
@@ -187,6 +198,8 @@ A suite's score is the unweighted mean of its members' scores, as OLMES's `macro
 | `report:zh` | the three `report:zh:` domain suites above | each member suite's score | none |
 | `report:zh:drcd_bpb` | `drcd_bpb` | `bpb` | none |
 | `report` | `report:en`, `report:en:mathematics`, `report:zh`, `base_easy:code_bpb`, `paloma`, `tw_text`, `report:zh:drcd_bpb`, `genqa`, `ceval` | unscored | none |
+| `behaviour:<test>` | the one `behaviour_<test>` task | `margin` | none |
+| `behaviour` | the six `behaviour:<test>` suites | unscored | none |
 
 [Choose a tier](tiers) says when to run `decide` and `report` and how their scores read.
 
@@ -215,6 +228,10 @@ A `tw_text` or `tw_text_v1` source is a suite of its domains, scored as their un
 [[autodoc]] eval.tasks.GoldOnlyTask
 
 [[autodoc]] eval.tasks.GenerativeTask
+
+[[autodoc]] eval.tasks.BehaviourTask
+
+[[autodoc]] eval.tasks.Grid
 
 [[autodoc]] eval.tasks.Grade
 

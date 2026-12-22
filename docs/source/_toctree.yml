@@ -58,6 +58,8 @@ guide:
     title: Scoring held-out web text in three languages
   - local: evals/tw-text
     title: Scoring Taiwan Traditional Chinese text
+  - local: evals/behaviour
+    title: Reading behaviour tests
 - title: App
   sections:
   - title: Using Cerulean Flock
