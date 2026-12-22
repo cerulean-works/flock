@@ -1,6 +1,7 @@
 import asyncio
 import dataclasses
 import hashlib
+import itertools
 import json
 import math
 import mimetypes
@@ -231,8 +232,10 @@ class RunImport(BaseModel):
             raise ValueError("need created_at <= heartbeat_at <= now")
         if self.gpu_type is not None and not self.gpu_count:
             raise ValueError("a gpu_type needs a gpu_count of at least 1")
-        steps = [row.get("_step") for row in self.history]
-        if any(type(step) is not int for step in steps) or steps != sorted(steps):
+        steps: list[Any] = [row.get("_step") for row in self.history]
+        if any(type(step) is not int for step in steps) or any(
+            later < earlier for earlier, later in itertools.pairwise(steps)
+        ):
             raise ValueError("every history row needs an integer _step, in step order")
         # Keys at any depth become column and metric names.
         text, nested = [self.display_name or "", *self.tags], [self.config, self.summary]
