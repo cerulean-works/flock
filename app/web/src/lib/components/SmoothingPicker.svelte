@@ -29,7 +29,7 @@
 	const shown = $derived(value ?? inherit ?? NO_SMOOTHING);
 	const method = $derived(SMOOTHING_METHODS[shown.type]);
 	const inheritLabel = $derived(
-		inherit ? `Workspace (${SMOOTHING_METHODS[inherit.type].label})` : ''
+		inherit ? `Default (${SMOOTHING_METHODS[inherit.type].label})` : ''
 	);
 
 	const format = (s: Smoothing) =>

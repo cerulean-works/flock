@@ -349,7 +349,7 @@
 									<XAxisPicker
 										value={draft.xAxis}
 										stream={def.stream}
-										inherit="Workspace ({workspaceAxis})"
+										inherit="Default ({workspaceAxis})"
 										onchange={setAxis}
 									/>
 								</div>
@@ -373,7 +373,7 @@
 									'panel-outliers',
 									'Ignore outliers',
 									draft.ignoreOutliers,
-									`Workspace (${onOff(ws.ignoreOutliers)})`,
+									`Default (${onOff(ws.ignoreOutliers)})`,
 									(v) => set('ignoreOutliers', v)
 								)}
 							</section>
@@ -395,7 +395,7 @@
 									'panel-original',
 									'Show original lines',
 									draft.showOriginal,
-									`Workspace (${onOff(ws.showOriginal)})`,
+									`Default (${onOff(ws.showOriginal)})`,
 									(v) => set('showOriginal', v)
 								)}
 							</section>
@@ -412,7 +412,7 @@
 										'panel-forecast',
 										'Forecast',
 										draft.forecast,
-										`Workspace (${onOff(ws.forecast)})`,
+										`Default (${onOff(ws.forecast)})`,
 										(v) => set('forecast', v)
 									)}
 									<div class="grid gap-2">

@@ -240,7 +240,7 @@
 						: 'The assistant that proposes groups is off; an org admin can turn it on in settings.'}
 				</p>
 				{#snippet actions()}
-					<Button variant="primary" onclick={() => onmanual()}>Make a group by hand</Button>
+					<Button variant="primary" onclick={() => onmanual()}>New group</Button>
 				{/snippet}
 			</EmptyState>
 		{:else if !rows.length}
@@ -274,9 +274,7 @@
 								{#if isLatestError(i)}
 									<div class="flex flex-wrap items-center gap-2">
 										<Button variant="primary" size="sm" onclick={() => propose()}>Try again</Button>
-										<Button size="sm" variant="ghost" onclick={() => onmanual()}>
-											Make a group by hand
-										</Button>
+										<Button size="sm" variant="ghost" onclick={() => onmanual()}>New group</Button>
 									</div>
 								{/if}
 							</div>
@@ -370,7 +368,7 @@
 								{#if live && !a.proposals.length}
 									<div class="flex flex-wrap gap-2">
 										<Button variant="outline" size="sm" onclick={() => onmanual()}>
-											Make a group by hand
+											New group
 										</Button>
 									</div>
 								{/if}
