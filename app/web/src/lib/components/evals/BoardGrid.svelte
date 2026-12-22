@@ -8,6 +8,7 @@
 	 * suites under it, and its table then takes the row. A suite with no
 	 * `<suite>:<language>:<domain>` parts (a tier of bits per byte) is one table of its columns.
 	 */
+	import type { Attachment } from 'svelte/attachments';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { Icon, heatFill, hint } from '@cerulean-works/ui';
 	import { suiteLabel } from '#lib/eval-table.ts';
@@ -109,6 +110,28 @@
 		return [...ranked, ...board.rows.filter((row) => rankOf(row) === null)];
 	});
 
+	// A wide table's frame is as tall as its header and first ten rows, so no row shows cut, and
+	// it scrolls with no bar, settling on whole rows under the header: its right and bottom edges
+	// fade while more lies that way.
+	const frame: Attachment<HTMLElement> = (el) => {
+		const update = () => {
+			const next = el.querySelectorAll<HTMLElement>('tbody tr')[10];
+			el.style.maxHeight = next ? `${next.offsetTop}px` : '';
+			el.style.scrollPaddingTop = `${el.querySelector('thead')!.offsetHeight}px`;
+			el.toggleAttribute('data-right', el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+			el.toggleAttribute('data-below', el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+		};
+		update();
+		el.addEventListener('scroll', update, { passive: true });
+		const resized = new ResizeObserver(update);
+		resized.observe(el);
+		resized.observe(el.firstElementChild!);
+		return () => {
+			el.removeEventListener('scroll', update);
+			resized.disconnect();
+		};
+	};
+
 	// An opened column is held beside the models while its parts scroll under it, and the next
 	// opened column slides over it in turn. It reads as a layer above: its numbers at full
 	// strength, and a short fade of the page's own colour over what passes under.
@@ -127,7 +150,12 @@
 		<!-- Every score column is 6rem, as in the short tables. A wide table names its models in
 		     what its columns leave, never under 13rem; past that it scrolls. -->
 		<div
-			class={['min-w-0', wide && 'col-span-full max-h-128 overflow-auto']}
+			class={[
+				'min-w-0',
+				wide &&
+					'col-span-full snap-y snap-mandatory [scrollbar-width:none] overflow-auto data-below:mask-b-from-[calc(100%-2.5rem)] data-right:mask-r-from-[calc(100%-2.5rem)] [&::-webkit-scrollbar]:hidden'
+			]}
+			{@attach wide ? frame : undefined}
 			style:--models={wide ? `max(13rem, calc(100cqw - ${6 * shown.length}rem))` : undefined}
 		>
 			<table
@@ -189,7 +217,7 @@
 				</thead>
 				<tbody>
 					{#each rows as row (`${row.project}/${row.run}/${row.step}`)}
-						<tr class="h-10 border-t border-divider">
+						<tr class="h-10 snap-start border-t border-divider">
 							<td class={['pr-4', wide && 'sticky left-0 z-1 bg-background']} title={row.name}
 								><span class="block truncate">{modelName(row)}</span></td
 							>
