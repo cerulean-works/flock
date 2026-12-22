@@ -1,7 +1,16 @@
 <script lang="ts">
-	import { Button, Dialog, Icon, Input, Label, Select, Switch, hint } from '@cerulean-works/ui';
+	import {
+		Button,
+		Dialog,
+		Icon,
+		Input,
+		Label,
+		Select,
+		Slider,
+		Switch,
+		hint
+	} from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
-	import Slider from '#lib/components/Slider.svelte';
 	import { SYSTEM_X_AXES, axisChoiceLabel, resolveAxis, type AxisKind } from '#lib/chart/axes.ts';
 	import { CUSTOM_SECTION, LINE_WIDTH_MAX, LINE_WIDTH_MIN } from '#lib/workspace/layout.ts';
 	import {

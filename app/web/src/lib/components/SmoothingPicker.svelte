@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { Label, Select } from '@cerulean-works/ui';
-	import Slider from '#lib/components/Slider.svelte';
+	import { Label, Select, Slider } from '@cerulean-works/ui';
 	import {
 		NO_SMOOTHING,
 		SMOOTHING_METHODS,
