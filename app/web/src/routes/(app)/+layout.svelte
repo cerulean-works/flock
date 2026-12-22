@@ -82,7 +82,13 @@
 	// Its Go to rows come from the shell's sources, not the controller: Datasets, Models and
 	// Storage open in place, which a library place can't say.
 	const palette = setPalette(
-		new PaletteController({ navigate: (href) => keymap.navigate(href), preload: preloadPlace })
+		new PaletteController({
+			navigate: (href) => keymap.navigate(href),
+			preload: preloadPlace,
+			// About two screens of a section: the rest are a word away, and fewer rows keep each key
+			// inside a frame.
+			perSection: 20
+		})
 	);
 	let sheet = $state(false);
 	const org = $derived(outside ? null : data.shell.org);
