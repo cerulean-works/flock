@@ -15,7 +15,7 @@ from typing import get_args
 import torch
 
 from flock.eval import hub, store
-from flock.eval.defaults import DEFAULT_BATCH_TOKENS, Dtype
+from flock.eval.defaults import DEFAULT_BATCH_TOKENS, Dtype, Quant
 from flock.eval.metrics import (
     best_choice,
     bits_per_byte,
@@ -95,9 +95,11 @@ class EvalConfig:
             Score only shard `i` of `n`, given as `(i, n)` with `i` from 1: the tasks [`shard_tasks`] puts there. Its results hold those tasks and no suite; [`merge_shards`] joins the shards' folders into the run's results.
         seconds (`dict[str, float]`, *optional*):
             With `shard`, each task's scoring seconds as a run measured them (`TaskResult.seconds`), which balance the shards. Every shard of a run must get the same.
+        quant (`Quant`, *optional*):
+            Score the model with its linear layers in this 4-bit format, emulated (see [`~eval.quant.FORMATS`]). Every task and suite name gets `@<format>`, so the results are never compared with an unquantized run's.
 
     Raises:
-        `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, `dtype` is not `"bfloat16"` or `"float32"`, `shard` is not `(i, n)` with `1 <= i <= n`, `seconds` is given without `shard` or holds a value that isn't a number of at least 0, or a shard would log to the tracker, before any model loads.
+        `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, `dtype` is not `"bfloat16"` or `"float32"`, `shard` is not `(i, n)` with `1 <= i <= n`, `seconds` is given without `shard` or holds a value that isn't a number of at least 0, a shard would log to the tracker, or `quant` isn't a format, is given with `"float32"` or with `shard`, before any model loads.
     """
 
     model: str
@@ -115,6 +117,7 @@ class EvalConfig:
     run_code: bool = dataclasses.field(default=False, kw_only=True)
     shard: tuple[int, int] | None = dataclasses.field(default=None, kw_only=True)
     seconds: dict[str, float] = dataclasses.field(default_factory=dict, kw_only=True)
+    quant: Quant | None = dataclasses.field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not self.tasks and not self.suites:
@@ -144,6 +147,14 @@ class EvalConfig:
         # A shard's results are part of a run: the tracker would show them as a whole one.
         if self.shard is not None and self.wandb_project is not None:
             raise ValueError("a shard isn't logged: merge the shards, then flock eval log")
+        if self.quant is not None and self.quant not in get_args(Quant):
+            raise ValueError(f"quant must be one of {get_args(Quant)}, got {self.quant}")
+        # The 4-bit values are exact in BF16, and the format's own rounding is what is scored.
+        if self.quant is not None and self.dtype != "bfloat16":
+            raise ValueError("a quantized run loads its weights in bfloat16")
+        # `merge_shards` plans the run's names again, without the format.
+        if self.quant is not None and self.shard is not None:
+            raise ValueError("a quantized run isn't sharded")
 
 
 def evaluate(config: EvalConfig) -> Results:
@@ -158,7 +169,7 @@ def evaluate(config: EvalConfig) -> Results:
         `FileNotFoundError`, `OSError`: if `FLOCK_EVAL_HUB` is set and a dataset a task reads isn't staged there, or can't be read there (see `hub.check_staged`).
         `PermissionError`: if `FLOCK_EVAL_STORE` names a folder that isn't only yours (see [`~eval.store.root`]).
     """
-    tasks, held = _plan(config.tasks, config.suites)
+    tasks, held = _plan(config.tasks, config.suites, config.quant)
     _check_out(config.out)
 
     # Running model-written programs is never implied by a suite's name, so it fails here.
@@ -187,6 +198,11 @@ def evaluate(config: EvalConfig) -> Results:
         batch_tokens=config.batch_tokens,
         add_bos=config.add_bos,
     )
+    if config.quant is not None:
+        # Imported here: only a quantized run needs it.
+        from flock.eval.quant import FORMATS, quantize_model
+
+        quantize_model(model, FORMATS[config.quant])
     # Checked before scoring, so a model too short for a perplexity task, or one that can't
     # generate, fails in seconds rather than after every task before it.
     for task in tasks:
@@ -295,8 +311,10 @@ def score_suites(suites: Iterable[Suite], tasks: Iterable[TaskResult]) -> list[S
     return results
 
 
-def _plan(task_names: Iterable[str], suite_names: Iterable[str]) -> tuple[list[Task], list[Suite]]:
-    """The tasks a run of `task_names` and `suite_names` scores, in order, and the suites it scores, each after its members, checked against each other before any model loads."""
+def _plan(
+    task_names: Iterable[str], suite_names: Iterable[str], quant: str | None = None
+) -> tuple[list[Task], list[Suite]]:
+    """The tasks a run of `task_names` and `suite_names` scores, in order, and the suites it scores, each after its members, checked against each other before any model loads. With `quant`, each task and suite is named `<name>@<quant>`, which also changes every hash."""
     task_names, suite_names = tuple(task_names), tuple(suite_names)
     _check_names("tasks", task_names, TASKS)
     _check_names("suites", suite_names, SUITES)
@@ -305,6 +323,23 @@ def _plan(task_names: Iterable[str], suite_names: Iterable[str]) -> tuple[list[T
     # suite reached is scored, each after its members.
     suites = [SUITES[name] for name in suite_names]
     tasks = [TASKS[name] for name in task_names]
+    if quant is not None:
+        # One copy per definition, so a member that two suites share stays one task.
+        renamed: dict[int, Task | Suite] = {}
+
+        def tagged[T: Task | Suite](item: T) -> T:
+            if id(item) not in renamed:
+                if isinstance(item, Suite):
+                    members = tuple(tagged(member) for member in item.members)
+                    renamed[id(item)] = dataclasses.replace(
+                        item, name=f"{item.name}@{quant}", members=members
+                    )
+                else:
+                    renamed[id(item)] = dataclasses.replace(item, name=f"{item.name}@{quant}")
+            return renamed[id(item)]  # ty: ignore[invalid-return-type]
+
+        suites = [tagged(suite) for suite in suites]
+        tasks = [tagged(task) for task in tasks]
     for suite in suites:
         tasks.extend(suite.tasks)
     tasks = list(by_name(tasks).values())

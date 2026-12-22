@@ -18,7 +18,7 @@ import click
 
 from flock.eval import hub
 from flock.eval.compare import Comparison, compare
-from flock.eval.defaults import DEFAULT_BATCH_TOKENS, Dtype
+from flock.eval.defaults import DEFAULT_BATCH_TOKENS, Dtype, Quant
 from flock.eval.diff import ItemDiff, diff
 from flock.eval.items import CELLS, ONE_RUN, Item, items
 from flock.eval.results import Results, read_results
@@ -107,6 +107,11 @@ def main() -> None:
     help="Start every non-empty context with the tokenizer's BOS token, as OLMES does for Gemma.",
 )
 @click.option(
+    "--quant",
+    type=click.Choice(get_args(Quant)),
+    help="Score with the linear layers in this 4-bit format, emulated; names get @<format>.",
+)
+@click.option(
     "--run-code",
     is_flag=True,
     help=(
@@ -147,6 +152,7 @@ def run(
     batch_tokens: int,
     dtype: Dtype,
     add_bos: bool,
+    quant: Quant | None,
     run_code: bool,
     no_tokens: bool,
     device: str | None,
@@ -185,6 +191,7 @@ def run(
             command=shlex.join([Path(sys.argv[0]).name, *sys.argv[1:]]),
             shard=(int(index), int(count)) if shard is not None else None,
             seconds=seconds,
+            quant=quant,
         )
     except ValueError as error:
         raise click.UsageError(str(error)) from None
