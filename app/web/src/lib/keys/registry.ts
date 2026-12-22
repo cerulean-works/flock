@@ -16,7 +16,9 @@ export function places(org: string | null, s3: boolean): Place[] {
 		id: 'account',
 		label: 'Account and keys',
 		href: resolve('/(app)/account'),
-		icon: 'user'
+		icon: 'user',
+		// Reached from the switcher at the sidebar's foot, the palette and its key; not a row.
+		nav: false
 	};
 	if (!org) return [account];
 	return [
@@ -43,7 +45,14 @@ export function places(org: string | null, s3: boolean): Place[] {
 				] satisfies Place[])
 			: []),
 		// Settings on Linear's key, so S is Storage's beside D and M.
-		{ id: 'settings', label: 'Settings', href: orgHref(org), key: 'G ,', icon: 'settings' },
+		{
+			id: 'settings',
+			label: 'Settings',
+			href: orgHref(org),
+			key: 'G ,',
+			icon: 'settings',
+			nav: false
+		},
 		account
 	];
 }
