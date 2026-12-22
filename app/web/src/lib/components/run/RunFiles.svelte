@@ -1,11 +1,10 @@
 <script lang="ts">
-	import { EmptyState, Icon, hint } from '@cerulean-works/ui';
+	import { DataTable, EmptyState, Icon, hint, type DataTableColumn } from '@cerulean-works/ui';
 	import { onMount } from 'svelte';
 	import type { ResolvedPathname } from '$app/types';
 	import type { RunFile } from '#lib/types.ts';
 	import { bytes, dateTime, relativeTime } from '#lib/utils.ts';
 	import Skeleton from '#lib/components/Skeleton.svelte';
-	import DataTable, { ROW_LINK, type Column } from '#lib/components/DataTable.svelte';
 
 	interface Props {
 		/** `/api/projects/…/runs/{run}/files` */
@@ -31,36 +30,36 @@
 	const fileUrl = (name: string) =>
 		`${url}/${name.split('/').map(encodeURIComponent).join('/')}` as ResolvedPathname;
 
-	const columns: Column[] = [
-		{ id: 'name', label: 'Name' },
-		{ id: 'size', label: 'Size', align: 'end' },
-		{ id: 'updated', label: 'Updated', align: 'end', from: 'sm' }
+	const columns: DataTableColumn<RunFile>[] = [
+		{ id: 'name', label: 'Name', value: (f) => f.name, cell: name, hideable: false },
+		{ id: 'size', label: 'Size', value: (f) => f.size, format: (f) => bytes(f.size), align: 'end' },
+		{
+			id: 'updated',
+			label: 'Updated',
+			value: (f) => f.updated_at,
+			cell: updated,
+			align: 'end',
+			from: 'sm'
+		}
 	];
 </script>
 
-{#snippet cell(f: RunFile, id: string)}
-	{#if id === 'name'}
-		<!-- The link covers the row. Plain text and images open; anything else downloads. -->
-		<a
-			class={[ROW_LINK, 'block truncate font-mono text-small']}
-			href={fileUrl(f.name)}
-			target="_blank"
-			rel="noopener"
-			data-sveltekit-reload
-			{@attach hint(f.name)}>{f.name}</a
-		>
-	{:else if id === 'size'}
-		<span class="text-muted-foreground">{bytes(f.size)}</span>
-	{:else}
-		<span class="text-muted-foreground" {@attach hint(dateTime(f.updated_at))}
-			>{relativeTime(f.updated_at, now)}</span
-		>
-	{/if}
+{#snippet name(f: RunFile)}
+	<span class="truncate font-mono text-small" {@attach hint(f.name)}>{f.name}</span>
+{/snippet}
+
+{#snippet updated(f: RunFile)}
+	<span class="text-muted-foreground" {@attach hint(dateTime(f.updated_at))}
+		>{relativeTime(f.updated_at, now)}</span
+	>
 {/snippet}
 
 {#snippet lead()}<Icon name="file" />{/snippet}
 
-<!-- The list tables' look, as a model's files: full-bleed rows under a sticky header. -->
+<!--
+	Each row links to its file, opened in a new tab: plain text and images open there; anything
+	else downloads. A file of the API, not a page, so the router stays out.
+-->
 <div class="@container absolute inset-0 overflow-y-auto pb-16">
 	{#if failed}
 		<EmptyState tone="error" title="Couldn’t load the run’s files" />
@@ -69,6 +68,18 @@
 	{:else if !files.length}
 		<EmptyState title="No files uploaded" />
 	{:else}
-		<DataTable {columns} rows={files} key={(f) => f.name} {cell} {lead} dense label="Files" />
+		<DataTable
+			{columns}
+			rows={files}
+			key={(f) => f.name}
+			href={(f) => fileUrl(f.name)}
+			onrowclick={(f, e) => {
+				e.preventDefault();
+				window.open(fileUrl(f.name), '_blank', 'noopener');
+			}}
+			{lead}
+			dense
+			label="Files"
+		/>
 	{/if}
 </div>
