@@ -148,7 +148,15 @@ The S3 proxy's own database, `flock_s3`, needs no backup: the API fills it again
    docker compose exec -T postgres pg_restore -U flock -d flock --exit-on-error < /path/to/backup/flock.dump
    ```
 
-   A dump taken while the `timescaledb` extension was installed doesn't restore on this image. Restore it on `ghcr.io/cerulean-works/flock-postgres:18.7-ts2.32.1`, started with `shared_preload_libraries=timescaledb,pg_stat_statements`: run `CREATE EXTENSION IF NOT EXISTS timescaledb` and `SELECT timescaledb_pre_restore()` before `pg_restore`, and `SELECT timescaledb_post_restore()` after it. Then [drop the extension](operations#drop-timescaledb) and move to the stock image. See [TimescaleDB logical backup and restore](https://www.tigerdata.com/docs/deploy/self-hosted/backup-and-restore/logical-backup).
+   A dump taken while the `timescaledb` extension was installed doesn't restore on this image. Restore it on `ghcr.io/cerulean-works/flock-postgres:18.7-ts2.32.1`, started with `shared_preload_libraries=timescaledb,pg_stat_statements`, in a single session of `pg_restore` (without `--jobs`):
+
+   ```bash
+   docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U flock -d flock -c 'CREATE EXTENSION IF NOT EXISTS timescaledb' -c 'SELECT timescaledb_pre_restore()'
+   docker compose exec -T postgres pg_restore -U flock -d flock --exit-on-error < /path/to/backup/flock.dump
+   docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U flock -d flock -c 'SELECT timescaledb_post_restore()'
+   ```
+
+   If the dump is from before contracts `0036` and `0037`, [end TimescaleDB curve storage](operations#migrating-metric-curves) next. Then [drop the extension](operations#drop-timescaledb) and move to the stock image. See [TimescaleDB logical backup and restore](https://www.tigerdata.com/docs/deploy/self-hosted/backup-and-restore/logical-backup).
 
 3. Restore the files archive:
 

@@ -217,30 +217,39 @@ Both refuse to run while storage is `active`, and wait for a `switch` in progres
 
 Flock's stack now runs the stock `postgres:18.7-trixie` image. Earlier releases ran `flock-postgres`, which is the same image with TimescaleDB added, so the data directory stays as it is. The contracts above leave the `timescaledb` extension installed. **Drop it before you deploy the release with the stock image**, with Flock running:
 
-1. Check that contracts `0036` and `0037` have run, and that nothing else uses TimescaleDB. This must return no rows:
+1. Check that nothing uses TimescaleDB. Both contracts have to be listed, and the other two queries must return no rows:
 
    ```sql
+   SELECT version FROM schema_migrations WHERE version LIKE '003%.contract';
    SELECT hypertable_schema, hypertable_name FROM timescaledb_information.hypertables;
+   SELECT view_schema, view_name FROM timescaledb_information.continuous_aggregates;
    ```
 
-2. In Flock's database, drop the extension and end the other connections:
+2. Drop the extension, and end the other connections to Flock's database. On Swarm, with your stack's name in place of `flock_`:
 
-   ```sql
+   ```bash
+   docker exec -i "$(docker ps -q -f label=com.docker.swarm.service.name=flock_postgres)" \
+     psql -X -v ON_ERROR_STOP=1 -U flock -d flock <<'SQL'
+   SET lock_timeout = '5s';
    DROP EXTENSION timescaledb;
-   SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
-   WHERE datname = current_database() AND pid <> pg_backend_pid();
+   SELECT count(*) FILTER (WHERE pg_terminate_backend(pid)) AS ended FROM pg_stat_activity
+   WHERE datname = current_database() AND backend_type = 'client backend'
+     AND pid <> pg_backend_pid();
+   SQL
    ```
 
-   A connection that was open during the drop fails its next statement. Ending them all at once makes Flock reconnect, so a few requests fail in the same moment and clients retry them.
+   With Compose, start the command with `docker compose exec -T postgres psql` instead.
 
-3. List the extensions of every other database in the cluster, `postgres` and `template1` included, and drop `timescaledb` from any that has it:
+   A connection that was open during the drop fails its next statement. Ending them all at once makes Flock reconnect, so a few requests fail in the same moment and clients retry them. If the drop fails or can't get its locks within 5 seconds, nothing has changed and no connection is ended: run it again.
+
+3. List the extensions of every other database in the cluster, `postgres` and `template1` included. For each that has `timescaledb`, repeat steps 1 and 2 there, without the query on `schema_migrations`:
 
    ```sql
    SELECT extname FROM pg_extension;
    ```
 
-4. [Back up the database](operate#back-up-and-restore). Dumps taken before the drop still create the extension, so they restore only on an image that has it.
-5. Deploy this release. PostgreSQL restarts once on the new image, and requests fail for the few seconds that takes.
+4. Take a new dump of the database with `pg_dump --format=custom`, which needs no service stopped. Dumps taken before the drop still create the extension, so they restore only on an image that has it.
+5. Run `CHECKPOINT;` in `psql`, so PostgreSQL has little left to write when it stops, and then deploy this release. PostgreSQL restarts once on the new image, and requests fail for the few seconds that takes.
 
 If you deployed first, reads and writes work, but every change to the schema fails with `could not access file "timescaledb-2.32.1"`, migrations included. Steps 2 and 3 work on the stock image too.
 

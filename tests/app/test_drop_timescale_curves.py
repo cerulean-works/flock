@@ -32,7 +32,6 @@ FUNCTIONS = [
     "forget_rewound_zoom_axis",
     "install_metric_overviews",
     "pack_metric_block",
-    "metric_line_now",
 ]
 # What 044's switch (D289) does to an `active` database, with the release before this one:
 # it records `packed` and leaves the triggers to 0036.

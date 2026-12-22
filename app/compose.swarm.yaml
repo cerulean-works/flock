@@ -338,10 +338,10 @@ services:
         condition: any
 
   # One replica, stopped before a new one starts, since two PostgreSQL processes must never share
-  # a data directory. Pinned to the manager node so its volume never moves (D144). Its tag is
-  # fixed, so a redeploy leaves it running unless this spec changes.
+  # a data directory. Pinned to the manager node so its volume never moves (D144). Its image is
+  # pinned by digest, so a redeploy leaves it running unless this spec changes.
   postgres:
-    image: postgres:18.7-trixie
+    image: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     networks:
       - internal
     environment:
@@ -400,11 +400,15 @@ services:
         target: /dev/shm
         tmpfs:
           size: 1073741824
+    # Stopping writes a last checkpoint. Killed before it ends, PostgreSQL recovers on its next
+    # start, and answers its health check only after that.
+    stop_grace_period: 2m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U flock -d flock"]
       interval: 2s
       timeout: 3s
       retries: 30
+      start_period: 5m
     deploy:
       replicas: 1
       update_config:

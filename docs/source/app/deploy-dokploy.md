@@ -146,7 +146,7 @@ Open the dashboard, [create the first account](deploy#create-the-first-account),
 
 From now on, every merge to `main` publishes new images and redeploys the stack. Each deploy resolves `main` to the image it points at, so Swarm sees a moved tag as a change and updates only the services whose image changed. A rollback returns to the image that ran before.
 
-If the service takes its Compose file from GitHub, Dokploy also deploys on the push itself, before the images are built. The application tags still point to the previous release during that deploy. If that release can't run with the new stack file, its new tasks never become healthy, and the old ones keep serving. A database service whose image tag changed may wait for the new tag to be published. The workflow deploys again once the images are available.
+If the service takes its Compose file from GitHub, Dokploy also deploys on the push itself, before the images are built. The application tags still point to the previous release during that deploy. If that release can't run with the new stack file, its new tasks never become healthy, and the old ones keep serving. The workflow deploys again once the images are available.
 
 ## 7. Test a redeploy
 
