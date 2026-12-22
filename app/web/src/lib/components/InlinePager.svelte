@@ -1,7 +1,9 @@
 <script lang="ts" module>
-	/** A floating pager's pill, under a list that loads in place (Home's feed, a dataset's rows). */
+	/** A floating pager's pill, under a list that loads in place (Home's feed, a dataset's rows).
+	 * It drops the range's room for its widest form ("8,888–8,888"): in a pill against the
+	 * table's foot, a range that holds its room reads as a gap before "of N". */
 	export const PAGER_PILL =
-		'flex h-10 items-center gap-1 rounded-xl bg-popover py-1 pr-1 pl-3.5 text-body tabular-nums shadow-popover dark:ring-1 dark:ring-border [&_[data-slot=pager]>span:first-child]:text-left';
+		'flex h-10 items-center gap-1 rounded-xl bg-popover py-1 pr-1 pl-3.5 text-body tabular-nums shadow-popover dark:ring-1 dark:ring-border [&_[data-widest]]:hidden';
 </script>
 
 <script lang="ts">
