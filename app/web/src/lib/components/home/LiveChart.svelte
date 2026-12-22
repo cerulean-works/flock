@@ -22,11 +22,9 @@
 		hovered: string | null;
 		/** Told the runs shown now, so the Runs list can light their rows. */
 		onshow?: (keys: string[]) => void;
-		/** Its place in Home's arrival. */
-		index?: number;
 	}
 
-	let { runs, me, hovered, onshow, index }: Props = $props();
+	let { runs, me, hovered, onshow }: Props = $props();
 
 	/** Runs side by side, and seconds a pair shows before the next. */
 	const PER = 2;
@@ -95,9 +93,10 @@
 	kind="plot"
 	title={runs.every(isLive) ? 'Live runs' : 'Recent runs'}
 	bare
-	{index}
 	onpointerenter={() => (held = true)}
 	onpointerleave={() => (held = false)}
+	onfocusin={() => (held = true)}
+	onfocusout={() => (held = false)}
 >
 	<div class="grid min-h-0 flex-1 grid-cols-2 gap-5">
 		{#each pair as run (keyOf(run))}
@@ -108,7 +107,7 @@
 			<a
 				href="{runHref(run.org, run.project, run.id)}?tab=charts"
 				class="flex min-w-0 flex-col"
-				in:swapIn={{ duration: 300, delay: 150 }}
+				in:swapIn={{ duration: 180, delay: 0 }}
 				{@attach hint(
 					`${run.owner?.id === me ? 'You' : (run.owner?.name ?? '')} · ${run.project} · ${c.metric}`
 				)}
@@ -120,7 +119,7 @@
 					{/if}
 					<span class="min-w-0 truncate">{run.name}</span>
 				</span>
-				<Spark curve={c.curve} dot draw live={isLive(run)} class="mt-3 mr-1 min-h-12 flex-1">
+				<Spark curve={c.curve} dot live={isLive(run)} class="mt-3 mr-1 min-h-12 flex-1">
 					{#snippet end()}
 						<span class="block text-large font-semibold tabular-nums"
 							>{formatNumber(r.last ?? NaN)}</span

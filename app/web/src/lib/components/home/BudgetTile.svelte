@@ -4,8 +4,7 @@
 	import { money } from '#lib/utils.ts';
 	import { orgHref } from '#lib/workspace/url.ts';
 
-	/** `index`: its place in Home's arrival. */
-	let { budget, index }: { budget: Budget; index?: number } = $props();
+	let { budget }: { budget: Budget } = $props();
 
 	const fmt = $derived((v: number) => money(v, budget.currency));
 	const used = $derived(budget.budget ? budget.spent / budget.budget : 0);
@@ -16,7 +15,6 @@
      quiet while fine, amber from 80%, red over. -->
 {#if budget.budget && budget.remaining != null}
 	<StatTile
-		arrive={index}
 		title="Budget"
 		value={fmt(Math.abs(budget.remaining))}
 		total={fmt(budget.budget)}
@@ -27,7 +25,6 @@
 	/>
 {:else}
 	<StatTile
-		arrive={index}
 		title="Budget"
 		value={fmt(budget.spent)}
 		unit="spent this month"

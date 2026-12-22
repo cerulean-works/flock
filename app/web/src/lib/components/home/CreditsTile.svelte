@@ -6,11 +6,9 @@
 		credits: Credits | null;
 		/** Configured, but it didn't answer. */
 		down?: boolean;
-		/** Its place in Home's arrival. */
-		index?: number;
 	}
 
-	let { credits, down = false, index }: Props = $props();
+	let { credits, down = false }: Props = $props();
 
 	/** The share of the grant still left: the bar reads as the number above it. */
 	const left = $derived(
@@ -22,7 +20,6 @@
      (amber once a fifth is left, red once it's gone). Opens Canopy's Burn page. -->
 {#if credits}
 	<StatTile
-		arrive={index}
 		title="Credits"
 		value={fmt(credits.balance)}
 		unit="NTD"
@@ -31,5 +28,5 @@
 		href={credits.url}
 	/>
 {:else}
-	<StatTile arrive={index} title="Credits" value={null} failed={down && 'Credits not reachable'} />
+	<StatTile title="Credits" value={null} failed={down && 'Credits not reachable'} />
 {/if}

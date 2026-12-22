@@ -15,8 +15,6 @@
 		bare?: boolean;
 		/** The content scrolls inside the tile, faded at the edge while more is below. */
 		scroll?: boolean;
-		/** Its place in Home's arrival: on the first load it rises in this many beats after. */
-		index?: number;
 		children: Snippet;
 	}
 
@@ -27,7 +25,6 @@
 		meta,
 		bare = false,
 		scroll = false,
-		index,
 		children,
 		class: className,
 		...rest
@@ -50,13 +47,7 @@
 
 <!-- A filled block with no border (the settled blocks rule): a label, then what it holds. -->
 <section
-	class={[
-		'tile group/tile flex min-w-0 flex-col rounded-lg bg-card p-4',
-		index != null && '[[data-arriving]_&]:animate-arrive',
-		SPAN[kind],
-		className
-	]}
-	style:--arrive-i={index}
+	class={['tile group/tile flex min-w-0 flex-col rounded-lg bg-card p-4', SPAN[kind], className]}
 	aria-label={title}
 	{...rest}
 >
