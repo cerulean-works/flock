@@ -14,7 +14,7 @@ from typing import get_args
 
 import torch
 
-from flock.eval import hub
+from flock.eval import hub, store
 from flock.eval.defaults import DEFAULT_BATCH_TOKENS, Dtype
 from flock.eval.metrics import (
     best_choice,
@@ -156,6 +156,7 @@ def evaluate(config: EvalConfig) -> Results:
         `TypeError`: if a generative task is run on a Flock model, which can't generate.
         `FileExistsError`: if `config.out` exists and isn't an empty directory.
         `FileNotFoundError`, `OSError`: if `FLOCK_EVAL_HUB` is set and a dataset a task reads isn't staged there, or can't be read there (see `hub.check_staged`).
+        `PermissionError`: if `FLOCK_EVAL_STORE` names a folder that isn't only yours (see [`~eval.store.root`]).
     """
     tasks, held = _plan(config.tasks, config.suites)
     _check_out(config.out)
@@ -176,6 +177,8 @@ def evaluate(config: EvalConfig) -> Results:
     # no GPU time and no tasks scored for nothing.
     if root := hub.root():
         hub.check_staged(root, pins(tasks))
+    # So is the request store's folder.
+    store.root()
 
     model = ScoringModel.from_pretrained(
         config.model,
@@ -458,6 +461,8 @@ class PreparedMultipleChoice:
             The docs, their requests and the task hash.
         encoded (`tuple[Encoded, ...]`):
             Each request's token ids, in request order.
+        stages (`dict[str, float]`):
+            Wall seconds of each stage of preparing it, as [`TaskResult`]'s `stages`.
     """
 
     task: MultipleChoiceTask
@@ -466,6 +471,7 @@ class PreparedMultipleChoice:
     add_bos: bool
     requests: MCRequests
     encoded: tuple[Encoded, ...]
+    stages: dict[str, float]
 
 
 @dataclass(frozen=True, slots=True)
@@ -486,6 +492,8 @@ class PreparedPerplexity:
             The task hash over `docs`.
         token_ids (`tuple[list[int], ...]`):
             Each doc's token ids, in doc order.
+        stages (`dict[str, float]`):
+            Wall seconds of each stage of preparing it, as [`TaskResult`]'s `stages`.
     """
 
     task: PerplexityTask
@@ -494,6 +502,7 @@ class PreparedPerplexity:
     docs: tuple[TextDoc, ...]
     task_hash: str
     token_ids: tuple[list[int], ...]
+    stages: dict[str, float]
 
 
 @dataclass(frozen=True, slots=True)
@@ -516,6 +525,8 @@ class PreparedGenerative:
             Each doc's context, few-shot examples included, in doc order.
         contexts (`tuple[list[int], ...]`):
             Each doc's context token ids, in doc order.
+        stages (`dict[str, float]`):
+            Wall seconds of each stage of preparing it, as [`TaskResult`]'s `stages`.
     """
 
     task: GenerativeTask
@@ -525,6 +536,7 @@ class PreparedGenerative:
     requests: MCRequests
     prompts: tuple[str, ...]
     contexts: tuple[list[int], ...]
+    stages: dict[str, float]
 
 
 # What `prepare_task` returns for each kind of task.
@@ -580,19 +592,28 @@ def prepare_task(model: ScoringModel, task: Task, limit: int | None = None) -> P
     Raises:
         `ValueError`: if `limit` is less than 1, or a request's continuation changes its context's tokens on a [`~eval.tokenizer.SentencePieceTokenizer`].
     """
+    # Each stage's wall seconds, for `TaskResult.stages`: what a store of rows and token ids
+    # saves shows in `load` and `encode`.
+    start = time.perf_counter()
     if isinstance(task, PerplexityTask):
         docs = task.load(limit)
+        loaded = time.perf_counter()
+        token_ids = tuple(model.tokenize([doc.text for doc in docs]))
         return PreparedPerplexity(
             task=task,
             limit=limit,
             tokenizer=model.tokenizer,
             docs=tuple(docs),
             task_hash=task.task_hash(docs),
-            token_ids=tuple(model.tokenize([doc.text for doc in docs])),
+            token_ids=token_ids,
+            stages={"load": loaded - start, "encode": time.perf_counter() - loaded},
         )
 
     docs, shots = task.load(limit)
+    loaded = time.perf_counter()
     requests = task.requests(docs, shots)
+    built = time.perf_counter()
+    stages = {"load": loaded - start, "requests": built - loaded}
     if isinstance(task, GenerativeTask):
         # A doc's references aren't scored, so only its context is tokenized, once: the context
         # of its first request, as its choices are consecutive requests.
@@ -602,6 +623,7 @@ def prepare_task(model: ScoringModel, task: Task, limit: int | None = None) -> P
                 raise ValueError(f"{task.name}: doc {doc.id}: references with different contexts")
             prompts.append(requests.requests[first].context)
             first += len(doc.choices)
+        contexts = tuple(model.encode_contexts(prompts))
         return PreparedGenerative(
             task=task,
             limit=limit,
@@ -609,15 +631,18 @@ def prepare_task(model: ScoringModel, task: Task, limit: int | None = None) -> P
             add_bos=model.add_bos,
             requests=requests,
             prompts=tuple(prompts),
-            contexts=tuple(model.encode_contexts(prompts)),
+            contexts=contexts,
+            stages={**stages, "encode": time.perf_counter() - built},
         )
+    encoded = tuple(model.encode_requests(requests.requests))
     return PreparedMultipleChoice(
         task=task,
         limit=limit,
         tokenizer=model.tokenizer,
         add_bos=model.add_bos,
         requests=requests,
-        encoded=tuple(model.encode_requests(requests.requests)),
+        encoded=encoded,
+        stages={**stages, "encode": time.perf_counter() - built},
     )
 
 
@@ -721,6 +746,7 @@ def score_prepared(
         num_docs=len(requests.docs),
         limit=prepared.limit,
         seconds=seconds,
+        stages={**prepared.stages, "score": seconds},
         truncation=truncation,
     )
 
@@ -779,6 +805,7 @@ def _score_perplexity(
         num_docs=len(docs),
         limit=prepared.limit,
         seconds=seconds,
+        stages={**prepared.stages, "score": seconds},
         # Every token is predicted once, in windows that fit the model, so nothing is cut.
         truncation=Truncation(requests=0, docs=0, max_tokens_cut=0),
     )
@@ -842,6 +869,7 @@ def _score_generative(
         num_docs=len(requests.docs),
         limit=prepared.limit,
         seconds=seconds,
+        stages={**prepared.stages, "score": seconds},
         truncation=Truncation(
             requests=task.samples * sum(tokens > 0 for tokens in cut),
             docs=sum(tokens > 0 for tokens in cut),
