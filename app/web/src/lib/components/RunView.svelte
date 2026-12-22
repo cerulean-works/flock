@@ -48,7 +48,7 @@
 	} from '#lib/workspace/filters.ts';
 	import { columnLabel } from '#lib/workspace/columns.ts';
 	import { applyRunQuery, PAGE_SIZES, rememberSize, runHref } from '#lib/workspace/url.ts';
-	import { pageKeymap, pagePalette } from '#lib/palette/context.svelte.ts';
+	import { ORDER, pageKeymap, pagePalette } from '#lib/palette/context.svelte.ts';
 	import {
 		compareSource,
 		pickSource,
@@ -616,6 +616,24 @@
 
 	const tableShown = $derived(view !== 'charts');
 	const chartsShown = $derived(view !== 'table');
+	// Add panel in ⌘K too, wherever its + shows.
+	$effect(() => {
+		if (!chartsShown) return;
+		return palette.source({
+			id: 'add-panel',
+			order: ORDER.page,
+			items: () => [
+				{
+					id: 'add-panel',
+					label: 'Add panel…',
+					group: 'This page',
+					keywords: ['chart', 'plot', 'new'],
+					icon: 'plus',
+					run: () => ws.newPanel()
+				}
+			]
+		});
+	});
 	/** Where the charts start: past the names, or past the table beside them. */
 	/** A phone: Visualize always stacks, and Charts takes the whole width, without the names. */
 	const phone = new MediaQuery('(max-width: 639px)');

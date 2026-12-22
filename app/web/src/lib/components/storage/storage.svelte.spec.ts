@@ -6,6 +6,7 @@ import '../../../routes/layout.css';
 import type { Listing, ObjectDetails, ProjectInfo } from '#lib/types.ts';
 import DeleteObjectsDialog from './DeleteObjectsDialog.svelte';
 import ObjectBrowser from './ObjectBrowser.svelte';
+import ObjectBrowserPalette from '#lib/testing/ObjectBrowserPalette.svelte';
 import ObjectPreview from './ObjectPreview.svelte';
 import { crumbs } from '#lib/storage.ts';
 
@@ -105,6 +106,22 @@ describe('ObjectBrowser', () => {
 		await page.getByRole('button', { name: 'Columns' }).click();
 		await page.getByRole('menuitemcheckbox', { name: 'Type' }).click();
 		await expect.element(page.getByRole('columnheader', { name: 'Type' })).toBeVisible();
+	});
+
+	it('offers New folder and Upload in ⌘K', async () => {
+		serve({});
+		render(ObjectBrowserPalette, {
+			org: 'acme',
+			bucket: 'data',
+			prefix: 'runs/',
+			listing,
+			now: 1_790_000_100
+		});
+		await userEvent.keyboard('upload');
+		await expect.element(page.getByRole('option', { name: /^Upload files…/ })).toBeVisible();
+		await userEvent.fill(page.getByRole('combobox', { name: 'Search or jump to' }), 'new folder');
+		await page.getByRole('option', { name: /^New folder…/ }).click();
+		await expect.element(page.getByRole('textbox', { name: 'Name' })).toBeVisible();
 	});
 
 	it('filters by name prefix through the API', async () => {

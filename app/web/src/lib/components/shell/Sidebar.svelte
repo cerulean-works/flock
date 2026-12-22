@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ORDER, pagePalette } from '#lib/palette/context.svelte.ts';
 	import {
 		Button,
 		Icon,
@@ -194,6 +195,25 @@
 	const shown = $derived(showAll ? ordered : ordered.slice(0, Math.max(SHOWN, pinnedCount)));
 
 	let creating = $state(false);
+	// New project… in ⌘K too, where the + is (members only).
+	const palette = pagePalette();
+	$effect(() => {
+		if (!org || outside) return;
+		return palette.source({
+			id: 'new-project',
+			order: ORDER.page,
+			items: () => [
+				{
+					id: 'new-project',
+					label: 'New project…',
+					group: 'This page',
+					keywords: ['create', 'add'],
+					icon: 'plus',
+					run: () => (creating = true)
+				}
+			]
+		});
+	});
 
 	// Every row is 28px of 13px text, led by a 24px slot with its 16px icon centred, so icons and
 	// labels each start on one edge. Nested rows step in by one slot, under their parent's label.

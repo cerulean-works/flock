@@ -10,7 +10,7 @@
 		toast,
 		type DataTableColumn
 	} from '@cerulean-works/ui';
-	import { pageKeymap } from '#lib/palette/context.svelte.ts';
+	import { ORDER, pageKeymap, pagePalette } from '#lib/palette/context.svelte.ts';
 	import { untrack } from 'svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
 	import ListPage from '#lib/components/ListPage.svelte';
@@ -216,6 +216,32 @@
 	}
 
 	let creatingFolder = $state(false);
+	// The bar's two actions in ⌘K too, for those who may change the bucket.
+	const palette = pagePalette();
+	$effect(() => {
+		if (readOnly) return;
+		return palette.source({
+			id: 'objects',
+			order: ORDER.page,
+			items: () => [
+				{
+					id: 'new-folder',
+					label: 'New folder…',
+					group: 'This page',
+					keywords: ['create', 'add'],
+					icon: 'folder-plus',
+					run: () => (creatingFolder = true)
+				},
+				{
+					id: 'upload',
+					label: 'Upload files…',
+					group: 'This page',
+					icon: 'upload',
+					run: () => picker?.click()
+				}
+			]
+		});
+	});
 	let folderButton = $state<HTMLElement | null>(null);
 	// The header leads with the org: Storage › bucket › folders, the last the title.
 	const header = $derived(headerTrail(crumbs, title));
