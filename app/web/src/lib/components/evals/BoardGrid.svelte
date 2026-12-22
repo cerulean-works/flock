@@ -142,13 +142,14 @@
 <!-- Three tables abreast on a wide screen, fewer as it narrows. A tier's one table, or one with
      an opened column, takes the row and scrolls both ways inside its own frame when its columns
      don't fit, with the models and the header held in place. -->
-<!-- `--models` is the models' column of a short table: its share of the row less two 6rem columns. -->
+<!-- `--short-models` is the models' column of a short table: its share of the row less two 6rem
+     columns. A wide table's models' column never gets narrower, so its scores start where theirs do. -->
 <div
-	class="@container grid items-start gap-x-12 gap-y-10 [--models:10rem] md:grid-cols-2 md:[--models:calc((100cqw-3rem)/2-12rem)] xl:grid-cols-3 xl:[--models:calc((100cqw-6rem)/3-12rem)]"
+	class="@container grid items-start gap-x-12 gap-y-10 [--short-models:calc(100cqw-12rem)] md:grid-cols-2 md:[--short-models:calc((100cqw-3rem)/2-12rem)] xl:grid-cols-3 xl:[--short-models:calc((100cqw-6rem)/3-12rem)]"
 >
 	{#each tables as { title, shown, wide } (title)}
 		<!-- Every score column is 6rem, as in the short tables. A wide table names its models in
-		     what its columns leave, never under 13rem; past that it scrolls. -->
+		     what its columns leave, never under a short table's; past that it scrolls. -->
 		<div
 			class={[
 				'min-w-0',
@@ -156,7 +157,9 @@
 					'col-span-full snap-y snap-mandatory [scrollbar-width:none] overflow-auto data-below:mask-b-from-[calc(100%-2.5rem)] data-right:mask-r-from-[calc(100%-2.5rem)] [&::-webkit-scrollbar]:hidden'
 			]}
 			{@attach wide ? frame : undefined}
-			style:--models={wide ? `max(13rem, calc(100cqw - ${6 * shown.length}rem))` : undefined}
+			style:--models={wide
+				? `max(var(--short-models), calc(100cqw - ${6 * shown.length}rem))`
+				: undefined}
 		>
 			<table
 				class="w-full table-fixed border-collapse text-body tabular-nums"
