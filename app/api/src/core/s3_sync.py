@@ -460,7 +460,13 @@ class S3Sync:
         for (org_pk,) in orgs:
             await self._put(org_pk)
         keys = await self._adopt_all()
-        # What the outbox holds by now goes first: after a rollback, the revocations of its time.
+        await self._confirm_data()
+        self.filled.set()
+        log.info("the S3 service has all %d orgs (%d keys were new to it)", len(orgs), keys)
+
+    async def _confirm_data(self) -> None:
+        """Say that the provider has everything as of now, once it has what the outbox holds:
+        after a rollback or an outage, the revocations of its time."""
         waiting = await self.store.db.fetchval("SELECT max(pk) FROM s3_outbox")
         while await self.store.db.fetchval(
             "SELECT EXISTS (SELECT FROM s3_outbox WHERE pk <= $1 AND attempts = 0)", waiting
@@ -468,8 +474,6 @@ class S3Sync:
             if not await self.deliver():  # another delivery has them
                 await asyncio.sleep(0.1)
         await self._ask(self.provider.ready())
-        self.filled.set()
-        log.info("the S3 service has all %d orgs (%d keys were new to it)", len(orgs), keys)
 
     async def _adopt_all(self, pending: bool = True) -> int:
         """Send every live key, in batches; returns how many the provider didn't have. Without
@@ -502,7 +506,12 @@ class S3Sync:
         for (org_pk,) in await self.store.db.fetch("SELECT pk FROM orgs ORDER BY pk"):
             try:
                 await self._settle_org(org_pk)
-                applied, pending = await self._put(org_pk, keys=True)
+                for _ in range(3):  # a newer state, sent meanwhile, had no keys to compare
+                    applied, pending = await self._put(org_pk, keys=True)
+                    if applied.applied:
+                        break
+                else:
+                    complete = False
             except Refused as e:
                 log.error("the S3 service refused the state of org %d: %s", org_pk, e)
                 complete = False
@@ -513,7 +522,7 @@ class S3Sync:
         if added := await self._adopt_all(pending=False):
             log.warning("the S3 service was missing %d keys", added)
         if complete:
-            await self._ask(self.provider.ready())
+            await self._confirm_data()
 
     async def _claim_compare(self) -> bool:
         """Whether this replica compares now: one does, every ``FULL_EVERY``."""

@@ -422,8 +422,12 @@ def test_flock_starts_without_the_service_and_fills_it_later(
     assert order.index("POST /v1/keys/import") < order.index("POST /v1/ready")
 
 
+async def idle(_: S3Sync) -> None:
+    await asyncio.Event().wait()
+
+
 def test_revocations_that_waited_arrive_before_the_fill_is_confirmed(
-    make_flock: Flocks, wait_for: Callable[..., Any]
+    make_flock: Flocks, wait_for: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """After a rollback, the service still has keys that were revoked during it (047, section 5)."""
     first = make_flock()
@@ -439,6 +443,7 @@ def test_revocations_that_waited_arrive_before_the_fill_is_confirmed(
         await conn.close()
 
     asyncio.run(revoke())
+    monkeypatch.setattr(S3Sync, "_deliver_loop", idle)  # else it may be sooner than the fill
     works = []
     admin.before = lambda name, _: (
         works.append((admin.works(kept), admin.works(revoked)))
@@ -957,6 +962,48 @@ def test_the_comparison_repairs_and_reports_what_differs(
     assert "had drifted for org" in drifted
     assert "'principals': 2" in drifted and "'buckets': 1" in drifted and "'keys': 1" in drifted
     assert "missing 1 keys" in missing
+
+
+@pytest.mark.parametrize("trouble", ["refused", "overtaken once", "always overtaken"])
+def test_the_comparison_confirms_only_what_was_compared(
+    flock: FlockServer, admin: FakeS3Admin, settled: Callable[..., None], trouble: str
+) -> None:
+    settled(flock)
+    name, puts = tenant(flock), []
+
+    def before(call: str, body: Any) -> None:
+        if call != "PUT /v1/tenant" or "keys" not in body:
+            return
+        puts.append(body)
+        if trouble == "refused":
+            body["grants"] = [{"prefix": "no slash"}]
+        elif trouble == "always overtaken" or len(puts) == 1:
+            admin.tenants[name].version = body["version"]
+
+    admin.before = before
+    admin.calls.clear()
+    flock.call(flock.store.s3.sync.compare())
+    assert len(puts) == {"refused": 1, "overtaken once": 2, "always overtaken": 3}[trouble]
+    assert bool(admin.called("POST /v1/ready")) == (trouble == "overtaken once")
+
+
+def test_the_comparison_delivers_what_waits_before_it_confirms(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    flock = make_flock()
+    alice, admin = flock.add_user("alice@lab.test"), flock.s3_admin
+    key = new_key(alice.api)  # too young for the list of keys to end it
+    flock.stop()
+    monkeypatch.setattr(S3Sync, "_deliver_loop", idle)
+    flock = make_flock(reuse=flock, s3_admin=admin)
+    flock.call(asyncio.wait_for(flock.store.s3.sync.filled.wait(), 30))
+    execute(flock, "DELETE FROM s3_keys WHERE access_key_id = $1", key)
+    works = []
+    admin.before = lambda name, _: (
+        works.append(admin.works(key)) if name == "POST /v1/ready" else None
+    )
+    flock.call(flock.store.s3.sync.compare())
+    assert works == [False]
 
 
 def test_one_replica_compares(make_flock: Flocks) -> None:

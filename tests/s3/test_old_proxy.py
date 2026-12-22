@@ -544,9 +544,8 @@ def test_keys_with_dots_are_refused_now(dataset: Dataset) -> None:
     before = {name: dataset.content(name) for name in dataset.objects}
     for bucket, key in keys:
         for request in object_requests(dataset, bucket, key):
-            if request.name == "CopyObject to it" or request.path == f"/{bucket}/{key}":
-                answer = dataset.ask(dataset.env.proxy_url, creds, request, "none")
-                assert answer.status == 400, (request, answer)
+            answer = dataset.ask(dataset.env.proxy_url, creds, request, "none")
+            assert answer.status == 400, (request, answer)
     assert {name: dataset.content(name) for name in dataset.objects} == before
 
 
