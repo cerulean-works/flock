@@ -39,7 +39,7 @@ Python also answers `--help`, `flock eval`, a mistake in the arguments, a missin
 
 | Variable | Meaning |
 |---|---|
-| `FLOCK_PYTHON` | The Python `flock` to hand commands to. Default: the active environment's, else that of the nearest `.venv` in this folder or above that only you or root can write, else the first on `PATH`. |
+| `FLOCK_PYTHON` | The Python `flock` to hand commands to. Default: the active environment's, else the first on `PATH`. An absolute path. |
 | `FLOCK_NATIVE` | `0` hands every command to Python. |
 
 The Python command is the reference. A change to what one of these commands sends or prints is made in both, and `tests/hub/test_native.py` fails until they agree.

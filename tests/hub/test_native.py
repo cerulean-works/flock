@@ -413,23 +413,49 @@ def test_arguments_for_the_flock_that_locks_files_go_to_it(binary: str, tmp_path
     assert (run.returncode, run.stdout) == (0, "locked\n")
 
 
-def test_a_venv_that_others_can_write_isnt_run(
+def python_flock(folder: Path, says: str) -> Path:
+    script = folder / "bin/flock"
+    script.parent.mkdir(parents=True)
+    script.write_text(f"#!/bin/sh\n# flock.cli.main\necho {says}\n")
+    script.chmod(0o755)
+    return script
+
+
+def test_only_a_chosen_python_is_run(
     binary: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    for name in ("FLOCK_PYTHON", "VIRTUAL_ENV"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("PATH", "/nowhere")
-    script = tmp_path / ".venv/bin/flock"
-    script.parent.mkdir(parents=True)
-    script.write_text("#!/bin/sh\n# flock.cli.main\necho $PATH\n")
-    (tmp_path / "work").mkdir()
-    command = [binary, "login"]
-    for mode, code, out in [(0o755, 0, f"{script.parent}:/nowhere\n"), (0o757, 1, "")]:
-        script.chmod(mode)
-        run = subprocess.run(
-            command, cwd=tmp_path / "work", capture_output=True, text=True, check=False
+    """The folder it's run from may be shared, so no `flock` is run for being in it."""
+    planted = tmp_path / "work"
+    for folder in (planted, planted / ".venv", tmp_path / ".venv"):
+        python_flock(folder, "planted")
+    shutil.copy(planted / "bin/flock", planted / "flock")
+    chosen = python_flock(tmp_path / "chosen", "$PATH")
+
+    def run(**env: str) -> tuple[int, str]:
+        for name in ("FLOCK_PYTHON", "VIRTUAL_ENV"):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv("PATH", "/nowhere")
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        done = subprocess.run(
+            [binary, "login"], cwd=planted, capture_output=True, text=True, check=False, timeout=20
         )
-        assert (run.returncode, run.stdout) == (code, out)
+        return done.returncode, done.stdout
+
+    for env in (
+        {},
+        {"VIRTUAL_ENV": ""},
+        {"VIRTUAL_ENV": ".venv"},
+        {"FLOCK_PYTHON": "flock"},
+        {"FLOCK_PYTHON": "./flock"},
+        {"PATH": ""},
+        {"PATH": ":/nowhere:."},
+    ):
+        assert run(**env) == (1, ""), env
+    first = f"{chosen.parent}:"
+    assert run(FLOCK_PYTHON=str(chosen)) == (0, f"{first}/nowhere\n")
+    assert run(VIRTUAL_ENV=str(tmp_path / "chosen")) == (0, f"{first}/nowhere\n")
+    assert run(PATH=str(chosen.parent)) == (0, f"{first}{chosen.parent}\n")
 
 
 def test_a_python_that_is_the_front_itself_is_refused(

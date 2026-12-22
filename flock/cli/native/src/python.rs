@@ -2,7 +2,6 @@
 
 use std::ffi::OsString;
 use std::io::Read;
-use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,14 +17,17 @@ pub fn hand_over(given: &[OsString]) -> i32 {
         eprintln!("Error: couldn't run {LOCKING_FLOCK}: {error}");
         return 1;
     }
-    if let Some(set) = std::env::var_os("FLOCK_PYTHON").filter(|set| is_this_program(Path::new(set))) {
-        eprintln!("Error: FLOCK_PYTHON is {}, which isn't Python's flock.", Path::new(&set).display());
-        return 1;
+    if let Some(set) = std::env::var_os("FLOCK_PYTHON").filter(|set| !set.is_empty()) {
+        let set = Path::new(&set);
+        if !set.is_absolute() || is_this_program(set) {
+            eprintln!("Error: FLOCK_PYTHON is {}, which isn't the path of Python's flock.", set.display());
+            return 1;
+        }
     }
     let Some(python) = find() else {
         eprintln!(
-            "Error: this command needs Flock's Python package. Activate the environment it's installed in, or run it \
-             from a checkout after uv sync."
+            "Error: this command needs Flock's Python package. Activate the environment it's installed in, or set \
+             FLOCK_PYTHON to that environment's bin/flock."
         );
         return 1;
     };
@@ -53,30 +55,17 @@ fn is_this_program(place: &Path) -> bool {
     this.is_ok_and(|this| std::fs::canonicalize(place).is_ok_and(|place| place == this))
 }
 
-/// `FLOCK_PYTHON`, else the active environment's `flock`, else that of the nearest `.venv` here or
-/// above, else the first on `PATH`.
+/// `FLOCK_PYTHON`, else the active environment's `flock`, else the first on `PATH`. Each is a choice of
+/// the user's, and only an absolute path counts: nothing is run because of the folder it's run from,
+/// which may be shared.
 fn find() -> Option<PathBuf> {
     if let Some(set) = std::env::var_os("FLOCK_PYTHON").filter(|set| !set.is_empty()) {
         return Some(PathBuf::from(set));
     }
-    let mut places: Vec<PathBuf> = Vec::new();
-    places.extend(std::env::var_os("VIRTUAL_ENV").map(|folder| Path::new(&folder).join("bin/flock")));
-    if let Ok(here) = std::env::current_dir() {
-        // A folder above may be shared, such as /tmp, so another user's program isn't run.
-        let found = here.ancestors().map(|folder| folder.join(".venv/bin/flock"));
-        places.extend(found.filter(|place| is_ours(place)));
-    }
-    if let Some(path) = std::env::var_os("PATH") {
-        places.extend(std::env::split_paths(&path).map(|folder| folder.join("flock")));
-    }
-    places.into_iter().find(|place| is_python_flock(place))
-}
-
-/// Whether only this user or root can have written `place`.
-fn is_ours(place: &Path) -> bool {
-    // SAFETY: `geteuid` has no conditions and can't fail.
-    let me = unsafe { libc::geteuid() };
-    std::fs::metadata(place).is_ok_and(|file| (file.uid() == me || file.uid() == 0) && file.mode() & 0o002 == 0)
+    let active = std::env::var_os("VIRTUAL_ENV").map(|folder| Path::new(&folder).join("bin"));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut places = active.into_iter().chain(std::env::split_paths(&path)).map(|folder| folder.join("flock"));
+    places.find(|place| place.is_absolute() && is_python_flock(place))
 }
 
 /// Whether `place` is the script Python's packaging writes for `flock`, and not this program or
