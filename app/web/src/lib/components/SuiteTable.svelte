@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import { Button, Icon, hint } from '@cerulean-works/ui';
+	import { Button, Icon, heatFill, hint } from '@cerulean-works/ui';
 	import type { Scale } from '#lib/eval-table.ts';
 
 	/** A row as the table draws it: its cells by column, and its mean rank. */
@@ -249,9 +249,7 @@
 									'px-3 text-center whitespace-nowrap',
 									depth && (cell?.heat ?? null) === null && 'bg-card'
 								]}
-								style:background-color={cell?.heat == null || row.sub
-									? undefined
-									: `color-mix(in srgb, var(--primary) ${Math.round(4 + 32 * cell.heat)}%, var(--background))`}
+								style:background-color={row.sub ? undefined : heatFill(cell?.heat ?? null)}
 							>
 								{#if !cell || cell.value === null}
 									<span class="text-faint">–</span>

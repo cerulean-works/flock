@@ -9,7 +9,7 @@
 	 * `<suite>:<language>:<domain>` parts (a tier of bits per byte) is one table of its columns.
 	 */
 	import { SvelteSet } from 'svelte/reactivity';
-	import { Icon } from '@cerulean-works/ui';
+	import { Icon, heatFill } from '@cerulean-works/ui';
 	import { suiteLabel } from '#lib/eval-table.ts';
 	import { formatScore } from '#lib/evals.ts';
 	import { modelName, type Board } from '#lib/leaderboard.ts';
@@ -113,8 +113,6 @@
 	// strength, and a short fade of the page's own colour over what passes under.
 	const HELD =
 		'sticky left-(--models) z-1 bg-background font-medium text-foreground after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-8 after:bg-linear-to-r after:from-background after:to-transparent';
-	const shade = (heat: number) =>
-		`color-mix(in srgb, var(--primary) ${Math.round(4 + 32 * heat)}%, var(--background))`;
 </script>
 
 <!-- Three tables abreast on a wide screen, fewer as it narrows. A tier's one table, or one with
@@ -190,7 +188,7 @@
 								{@const scale = columns[key]?.scale ?? null}
 								<td
 									class={['px-2 text-center', cell?.value == null && 'text-faint', held && HELD]}
-									style:background-color={cell?.heat == null ? null : shade(cell.heat)}
+									style:background-color={heatFill(cell?.heat ?? null)}
 								>
 									{formatScore(cell?.value, scale === 'accuracy' ? 'acc' : (scale ?? 'score'))}
 								</td>
