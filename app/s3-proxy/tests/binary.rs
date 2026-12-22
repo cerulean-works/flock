@@ -1,0 +1,270 @@
+//! The binary as it's deployed: `admin` and the proxy as two processes, on a real PostgreSQL
+//! (`FLOCK_S3_TEST_DATABASE_URL`, as in `db.rs`) and in front of an S3 server that says yes.
+
+use std::convert::Infallible;
+use std::process::{Child, Command};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use flock_s3_proxy::db;
+use flock_s3_proxy::sigv4::{Signer, UNSIGNED_PAYLOAD};
+use http_body_util::Full;
+use hyper::service::service_fn;
+use hyper_util::rt::TokioIo;
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+
+const BINARY: &str = env!("CARGO_BIN_EXE_flock-s3-proxy");
+const ULID: &str = "01JD3KQ8000000000000000000";
+
+/// A process that ends with the test.
+struct Process(Child);
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+fn start(args: &[&str], env: &[(&str, String)]) -> Process {
+    let mut command = Command::new(BINARY);
+    command.args(args).env_clear().env("FLOCK_S3_HOST", "127.0.0.1").envs(env.iter().map(|(k, v)| (k, v)));
+    Process(command.spawn().unwrap())
+}
+
+fn healthy(args: &[&str], name: &str, port: u16) -> bool {
+    let mut command = Command::new(BINARY);
+    command.arg("healthcheck").args(args).env_clear().env(name, port.to_string());
+    command.status().unwrap().success()
+}
+
+async fn until(what: &str, mut check: impl AsyncFnMut() -> bool) {
+    let started = Instant::now();
+    while !check().await {
+        assert!(started.elapsed() < Duration::from_secs(20), "never: {what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+type Seen = Arc<Mutex<Vec<(String, String, Option<String>)>>>;
+
+/// An S3 server that answers everything with 200, and notes the method, path and copy source.
+async fn upstream() -> (String, Seen) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Seen::default();
+    let log = seen.clone();
+    tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let log = log.clone();
+            let service = service_fn(move |request: http::Request<hyper::body::Incoming>| {
+                let source = request.headers().get("x-amz-copy-source").map(|v| v.to_str().unwrap().to_owned());
+                log.lock().push((request.method().to_string(), request.uri().to_string(), source));
+                async { Ok::<_, Infallible>(http::Response::new(Full::new(bytes::Bytes::from("<Result/>")))) }
+            });
+            tokio::spawn(hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), service));
+        }
+    });
+    (url, seen)
+}
+
+struct Client {
+    http: reqwest::Client,
+    host: String,
+    signer: Signer,
+}
+
+impl Client {
+    fn new(port: u16, key: &Value) -> Self {
+        let part = |name: &str| key[name].as_str().unwrap().to_owned();
+        let signer = Signer::new(part("access_key_id"), part("secret_access_key"), "us-east-1".into());
+        Self { http: reqwest::Client::new(), host: format!("127.0.0.1:{port}"), signer }
+    }
+
+    /// The status, and the error's code and message ("" for none).
+    async fn send(&self, method: &str, path: &str, query: &[(&str, &str)], copy: Option<&str>) -> (u16, String) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+        let params: Vec<(String, String)> = query.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let headers = copy.map(|source| ("x-amz-copy-source".to_owned(), source.to_owned())).into_iter().collect();
+        let headers = self.signer.sign(method, &self.host, path, &params, headers, UNSIGNED_PAYLOAD, now);
+        let query: Vec<String> = query.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        let url = format!("http://{}{path}?{}", self.host, query.join("&"));
+        let mut request = self.http.request(method.parse().unwrap(), url).body("");
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        let response = request.header("content-length", "0").send().await.unwrap();
+        let status = response.status().as_u16();
+        let body = response.text().await.unwrap();
+        let part = |tag: &str| {
+            let rest = body.split_once(&format!("<{tag}>"))?.1;
+            Some(rest.split_once("</")?.0.replace("&#39;", "'").replace("&apos;", "'"))
+        };
+        let error = part("Code").map(|code| format!("{code}: {}", part("Message").unwrap_or_default()));
+        (status, error.unwrap_or_default())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn both_processes() {
+    let Some(server) = std::env::var("FLOCK_S3_TEST_DATABASE_URL").ok().filter(|url| !url.is_empty()) else {
+        eprintln!("SKIPPED: FLOCK_S3_TEST_DATABASE_URL isn't set, so nothing was tested");
+        return;
+    };
+    let name = format!("t{:016x}", rand::random::<u64>());
+    let mut url = reqwest::Url::parse(&server).unwrap();
+    url.set_path(&name);
+    let owner = db::pool(&server, 1).unwrap();
+    owner.get().await.unwrap().batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
+
+    let (upstream, seen) = upstream().await;
+    let (port, admin_port) = (free_port(), free_port());
+    let database = ("FLOCK_S3_DATABASE_URL", url.to_string());
+    let _admin = start(
+        &["admin"],
+        &[database.clone(), ("FLOCK_S3_ADMIN_TOKEN", "token".into()), ("FLOCK_S3_ADMIN_PORT", admin_port.to_string())],
+    );
+    let mut proxy = start(
+        &[],
+        &[
+            database,
+            ("FLOCK_S3_PORT", port.to_string()),
+            ("FLOCK_S3_UPSTREAM_ENDPOINT", upstream),
+            ("FLOCK_S3_UPSTREAM_ACCESS_KEY_ID", "global".into()),
+            ("FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY", "secret".into()),
+            ("FLOCK_S3_TEST_HOOKS", "true".into()),
+        ],
+    );
+    until("a healthy admin API", async || healthy(&["--admin"], "FLOCK_S3_ADMIN_PORT", admin_port)).await;
+    let http = reqwest::Client::new();
+    let admin = async |method: &str, path: &str, body: Value| -> Value {
+        let url = format!("http://127.0.0.1:{admin_port}/v1/{path}");
+        let request = http.request(method.parse().unwrap(), url).bearer_auth("token").body(body.to_string());
+        let response = request.send().await.unwrap();
+        assert!(response.status().is_success(), "{method} {path}: {}", response.status());
+        serde_json::from_str(&response.text().await.unwrap()).unwrap()
+    };
+    let state = |version: i64, project: i64, models: &str| {
+        json!({
+            "tenant": "org:1", "version": version, "deleted": false, "key_max_ttl": null, "principals": ["u7", "u8"],
+            "buckets": [
+                {"name": "flock-models", "upstream_name": "1-models", "alias": null, "created_at": 1,
+                 "guards": [{"prefix": "", "allow_delete": false, "message": "use push"}]},
+                {"name": "flock-datasets", "upstream_name": "1-datasets", "alias": "1-datasets", "created_at": 1,
+                 "guards": [{"prefix": "-projects/", "allow_delete": true, "message": "{folder}/ isn't a project"}]},
+            ],
+            "grants": [
+                {"id": "upload", "principal": "u7", "bucket": "flock-models", "prefix": models},
+                {"id": "project", "principal": null, "bucket": "flock-datasets", "prefix": format!("-projects/{project}/")},
+            ],
+        })
+    };
+    let folder = format!("m/u/{ULID}/");
+    admin("PUT", "key-secret", json!({"secret": "s"})).await;
+    admin("PUT", "tenant", state(1, 5, &folder)).await;
+    let request = |principal: &str| json!({"tenant": "org:1", "principal": principal, "name": "", "read_only": false, "expires_at": null});
+    let key = admin("POST", "keys", request("u7")).await;
+    let other = admin("POST", "keys", request("u8")).await;
+    let (client, other) = (Client::new(port, &key), Client::new(port, &other));
+
+    // Not before the first fill is complete.
+    let healthz = async || match http.get(format!("http://127.0.0.1:{port}/healthz")).send().await {
+        Ok(response) => response.status().as_u16(),
+        Err(_) => 0,
+    };
+    until("the proxy", async || healthz().await == 503).await;
+    assert!(!healthy(&[], "FLOCK_S3_PORT", port));
+    assert_eq!(client.send("GET", "/flock-models/x", &[], None).await.0, 503);
+    admin("POST", "ready", json!(null)).await;
+    until("readiness", async || healthy(&[], "FLOCK_S3_PORT", port)).await;
+
+    let ok = (200, String::new());
+    let refused = |message: &str| (403, format!("AccessDenied: {message}"));
+    let mine = format!("/flock-models/{folder}x");
+    let (upload, new) = ([("uploadId", "1")], [("uploads", "")]);
+    let part = [("partNumber", "1"), ("uploadId", "1")];
+
+    // Into an upload's folder: every upload call, by its user only, and nothing else.
+    for (method, query) in [("PUT", &[][..]), ("POST", &new), ("PUT", &part), ("POST", &upload), ("DELETE", &upload)] {
+        assert_eq!(client.send(method, &mine, query, None).await, ok, "{method} {query:?}");
+        assert_eq!(other.send(method, &mine, query, None).await, refused("use push"), "{method} {query:?}");
+        let outside = client.send(method, "/flock-models/m/x", query, None).await;
+        assert_eq!(outside, refused("use push"), "{method} {query:?}");
+    }
+    assert_eq!(client.send("DELETE", &mine, &[], None).await, refused("use push"));
+    assert_eq!(client.send("POST", "/flock-models", &[("delete", "")], None).await, refused("use push"));
+    assert_eq!(client.send("PUT", &mine, &[], Some("/flock-datasets/a")).await, refused("use push"));
+    assert_eq!(client.send("PUT", &mine, &part, Some("/flock-datasets/a")).await, refused("use push"));
+    assert_eq!(client.send("GET", "/flock-models/m/x", &[], None).await, ok);
+
+    // Projects: by anyone in the tenant, copies too. Deletes go through.
+    let no = refused("-projects/6/ isn't a project");
+    for (method, query, copy) in [
+        ("PUT", &[][..], None),
+        ("PUT", &part, None),
+        ("POST", &new, None),
+        ("POST", &upload, None),
+        ("PUT", &[], Some("/flock-models/m/x")),
+        ("PUT", &part, Some("/1-datasets/a")),
+    ] {
+        assert_eq!(other.send(method, "/flock-datasets/-projects/5/x", query, copy).await, ok, "{method} {query:?}");
+        assert_eq!(other.send(method, "/flock-datasets/-projects/6/x", query, copy).await, no, "{method} {query:?}");
+        // By its alias, and with the slashes encoded.
+        assert_eq!(other.send(method, "/1-datasets/-projects%2F6%2Fx", query, copy).await, no, "{method} {query:?}");
+    }
+    assert_eq!(client.send("DELETE", "/flock-datasets/-projects/6/x", &[], None).await, ok);
+    assert_eq!(client.send("DELETE", "/flock-datasets/-projects/6/x", &upload, None).await, ok);
+    assert_eq!(client.send("POST", "/flock-datasets", &[("delete", "")], None).await, ok);
+    assert_eq!(client.send("PUT", "/flock-datasets/-projectsx/6/x", &[], None).await, ok);
+
+    // Copies name the upstream's buckets, and only from the tenant's own.
+    seen.lock().clear();
+    assert_eq!(client.send("PUT", "/1-datasets/x", &[], Some("/flock-models/m/x")).await, ok);
+    let copied = ("PUT".to_owned(), "/1-datasets/x".to_owned(), Some("/1-models/m/x".to_owned()));
+    assert_eq!(*seen.lock(), [copied]);
+    let nothing = (404, "NoSuchBucket: The specified bucket does not exist".to_owned());
+    assert_eq!(client.send("PUT", "/flock-datasets/x", &[], Some("/2-models/m/x")).await, nothing);
+    assert_eq!(client.send("GET", "/2-models/x", &[], None).await, nothing);
+
+    // Changes apply to the next request.
+    admin("PUT", "tenant", state(2, 6, "m/u/01JD3KQ8000000000000000001/")).await;
+    assert_eq!(client.send("PUT", "/flock-datasets/-projects/6/x", &[], None).await, ok);
+    until("the folder closes", async || client.send("PUT", &mine, &[], None).await == refused("use push")).await;
+
+    // The hooks tests use.
+    let hook = async |name: &str| {
+        let response = http.get(format!("http://127.0.0.1:{port}/_flock/{name}")).send().await.unwrap();
+        response.text().await.unwrap()
+    };
+    assert!(hook("notifications").await.contains(r#"["flock_s3","tenant:org:1"]"#));
+    assert_eq!(hook("flush").await, "flushed");
+    let usage = admin("POST", "grants/usage", json!({"tenant": "org:1", "ids": ["upload", "project"]})).await;
+    assert!(usage["usage"]["upload"].is_f64() && usage["usage"]["project"].is_f64(), "{usage}");
+
+    // What was used since is written on the way out.
+    let ids = json!({"access_key_ids": [key["access_key_id"]]});
+    let before = admin("POST", "keys/usage", ids.clone()).await;
+    assert_eq!(client.send("GET", "/flock-models/x", &[], None).await, ok);
+    // SAFETY: a signal to a child this test started and hasn't waited for.
+    assert_eq!(unsafe { libc::kill(proxy.0.id() as i32, libc::SIGTERM) }, 0);
+    drop(client);
+    drop(other);
+    drop(http);
+    assert!(proxy.0.wait().unwrap().success());
+    let http = reqwest::Client::new();
+    let url = format!("http://127.0.0.1:{admin_port}/v1/keys/usage");
+    let after = http.post(url).bearer_auth("token").body(ids.to_string()).send().await.unwrap().text().await.unwrap();
+    assert_ne!(before, serde_json::from_str::<Value>(&after).unwrap());
+
+    // Without settings it says what is missing.
+    let missing: std::process::Output = Command::new(BINARY).env_clear().output().unwrap();
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("FLOCK_S3_DATABASE_URL must be set"));
+}

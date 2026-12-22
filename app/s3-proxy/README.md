@@ -1,45 +1,75 @@
-# flock-s3-proxy (Rust)
+# flock-s3-proxy
 
-A port of Flock's S3 proxy (`app/api/src/s3_proxy`, D61) to Rust: per-user keys in front of one
-upstream S3 server (NCHC's Ceph in production). It answers clients exactly as the Python proxy does
-and passes the same tests (see *Testing*). Only how it runs differs: one process with one
-database pool, one cache and one listening connection, serving on every thread, where the Python
-proxy runs one uvicorn worker per core, each with its own pool and cache.
+Flock's S3 proxy (D61, D270) and the private API Flock manages it through
+([047](../api/docs/agents/047-s3-proxy-owns-its-keys.md)), in one binary:
 
-| Module | Python counterpart |
+- **`flock-s3-proxy`** stands in front of one upstream S3 server (NCHC's Ceph in production).
+  Clients sign requests with a key of the proxy's. It checks the key and what it may do, and
+  sends the request on, signed with the one key of the upstream.
+- **`flock-s3-proxy admin`** issues and revokes keys, and takes each tenant's principals,
+  buckets, guards and grants. It isn't for clients: keep it on a private network.
+
+Both use a database of their own, and apply `migrations/` to it when they start. They know
+nothing of Flock's database, nor of its models or projects.
+
+| Module | |
 |---|---|
-| `sigv4.rs` | `sigv4.py`: checking SigV4 (header and presigned), signing upstream requests |
-| `directory.rs` | `auth.py`: keys, roles, buckets, live projects and open uploads from Postgres, cached 10 s |
-| `bus.rs` | `core/bus.py`: `LISTEN s3_invalidate, flock_model_uploads`, with reconnects |
-| `instance.rs` | `db/instances.py`: the `flock_instances` row contract migrations wait for (D147) |
-| `chunked.rs` | `chunked.py`: aws-chunked bodies with an unsigned checksum trailer |
-| `s3xml.rs` | `s3xml.py`: errors, ListBuckets, and renaming the upstream bucket in XML answers |
-| `upstream.rs` | `upstream.py` (`Upstream.send`) |
-| `proxy.rs` | `app.py`: routing, operations, CORS, the flock-models and flock-datasets write rules |
-| `server.rs` | uvicorn and `drain.py`: serving, and draining on SIGTERM |
-
-The release's highest migration number, which the proxy registers as the migrations it knows, is
-read from `app/api/src/db/migrations` at build time (`build.rs`).
+| `proxy.rs` | routing, operations, CORS |
+| `policy.rs` | tenants: buckets, and the guards and grants that decide on writes (D305) |
+| `directory.rs` | keys and tenants in memory: looking them up once, and doing without the database (D307) |
+| `bus.rs` | `LISTEN flock_s3`, with reconnects |
+| `admin.rs` | the admin API (D306) |
+| `db.rs` | connections, timeouts, migrations |
+| `sigv4.rs` | checking SigV4 (header and presigned), signing upstream requests |
+| `chunked.rs` | aws-chunked bodies with an unsigned checksum trailer |
+| `s3xml.rs` | errors, ListBuckets, and renaming the upstream bucket in XML answers |
+| `upstream.rs` | requests to the upstream |
+| `server.rs` | starting, accepting connections, draining on SIGTERM |
 
 ## Running
 
-The same `FLOCK_*` variables as the Python proxy: `FLOCK_DATABASE_URL`,
-`FLOCK_LISTEN_DATABASE_URL`, `FLOCK_WEB_URL`, `FLOCK_S3_UPSTREAM_{ENDPOINT,REGION,ACCESS_KEY_ID,
-SECRET_ACCESS_KEY}`, `FLOCK_S3_PUBLIC_URL`, `FLOCK_LOG_LEVEL`. Some mean something slightly
-different, or are new:
+The proxy:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `FLOCK_S3_WORKERS` | every core | threads serving requests (Python: uvicorn worker processes) |
-| `FLOCK_S3_POOL_SIZE` | 16 | database connections of the process (Python: 4 for each worker) |
+| `FLOCK_S3_DATABASE_URL` | required | the proxy's own database |
+| `FLOCK_S3_LISTEN_DATABASE_URL` | the same | for the listening connection, to bypass a pooler |
+| `FLOCK_S3_UPSTREAM_{ENDPOINT,ACCESS_KEY_ID,SECRET_ACCESS_KEY}` | required | the upstream S3 server |
+| `FLOCK_S3_UPSTREAM_REGION` | `us-east-1` | its region |
+| `FLOCK_S3_PUBLIC_URL` | the request's host | the proxy's address in answers that hold a link |
+| `FLOCK_WEB_URL` | none | the dashboard, whose pages may call the proxy from a browser |
 | `FLOCK_S3_HOST`, `FLOCK_S3_PORT` | `0.0.0.0`, 8090 | where it listens (or `--host`, `--port`) |
-| `FLOCK_S3_DRAIN_SECONDS` | 0 | on SIGTERM, how long `/healthz` fails while it keeps serving, before it stops taking connections (what `python -m app.api.src.s3_proxy.drain` does). `/healthz` also fails while `FLOCK_DRAIN_MARKER` exists |
+| `FLOCK_S3_WORKERS` | every core | threads serving requests (or `--workers`) |
+| `FLOCK_S3_POOL_SIZE` | 16 | database connections, besides the listening one. At most 12 look up keys |
+| `FLOCK_S3_DRAIN_SECONDS` | 0 | on SIGTERM, how long `/healthz` fails while it keeps serving, before it stops taking connections (or `--drain`). `/healthz` also fails while `FLOCK_DRAIN_MARKER` exists |
 | `FLOCK_S3_ACCESS_LOG` | off | a log line for every request; failed and slow ones are always logged |
 | `FLOCK_S3_STATS_SECONDS` | 30 | seconds between stats lines (0: none) |
 | `FLOCK_S3_SLOW_SECONDS` | 10 | a request whose answer takes this long to start is logged as slow |
-| `FLOCK_S3_TEST_HOOKS` | off | test-only endpoints (`/_flock/notifications`, `/_flock/flush`); never in production |
+| `FLOCK_S3_TEST_HOOKS` | off | test-only endpoints: `/_flock/notifications`, and `/_flock/flush`, which writes when keys and grants were last used. Never in production |
+| `FLOCK_LOG_LEVEL` | `info` | |
 
-`flock-s3-proxy healthcheck` exits 0 if `/healthz` answers 200, for the image's health check.
+`admin` needs no upstream:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FLOCK_S3_DATABASE_URL` | required | the same database |
+| `FLOCK_S3_ADMIN_TOKEN` | required | what callers present as `Authorization: Bearer …` |
+| `FLOCK_S3_HOST`, `FLOCK_S3_ADMIN_PORT` | `0.0.0.0`, 8091 | where it listens (or `--host`, `--port`) |
+| `FLOCK_LOG_LEVEL` | `info` | |
+
+- **Starting.** Both wait up to 30 seconds for the database to be there, then exit with an error, to
+  be started again. The role in the URL has to own the database.
+- **Health.** `flock-s3-proxy healthcheck` exits 0 if the proxy's `/healthz` answers 200, and
+  `healthcheck --admin` checks the admin API's. The proxy's answers 503 until `POST /v1/ready`,
+  and is healthy from then on, even if the database goes away. The admin API's needs the database.
+
+## Without the database
+
+A key and a tenant are used for 5 minutes before they're read again, and dropped as soon as a
+notification says they changed. Without the listening connection they're read again after 10
+seconds. If the database can't be reached then, they are used until 15 minutes after they were
+last read. What isn't in memory gets `503 ServiceUnavailable`, and `503 SlowDown` if too many
+lookups are waiting. Clients retry both.
 
 ## Logs
 
@@ -50,8 +80,9 @@ The proxy logs `key=value` lines (see D274 for what each holds):
   answers and streams the storage backend broke are WARN. Other errors and slow answers are
   INFO. The rest are DEBUG unless `FLOCK_S3_ACCESS_LOG` is on.
 - **`stats`**: counters for the last period, and gauges: connections, active requests, open
-  files against `fd_limit`, and the database pool. It's a WARN when something is about to
-  refuse requests.
+  files against `fd_limit`, and the database pool. `lookups` counts reads of keys and tenants,
+  `stale` requests that used one the database couldn't confirm, and `refused_lookups` those
+  told to slow down. It's a WARN when something refuses requests, or is about to.
 - **Startup**: the version (commit), the settings, and the open-file limit, which the proxy
   raises from the container's soft limit to its hard one.
 
@@ -65,21 +96,27 @@ docker service logs --since 10m flock-stack-joyfoh_flock-s3-edge 2>&1 | grep ' s
 
 ## Building
 
-This machine has no C toolchain headers, so build in Docker (the image does the same):
+The image: `docker build -f app/s3-proxy/Dockerfile -t flock-s3 .`, from the repository root. The
+binary, without Rust on the machine:
 
 ```sh
-docker build -f app/s3-proxy/Dockerfile -t flock-s3 .          # from the repository root
-# or, for a binary in app/s3-proxy/target/release:
 docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/cargo -v $HOME/.cargo-docker:/cargo \
-  -v $PWD/app:/app -w /app/s3-proxy rust:1-slim-bookworm cargo build --release
+  -v $PWD/app/s3-proxy:/src -w /src rust:1-slim-bookworm cargo build --release
 ```
-
-`cargo test --release` runs the unit tests (AWS's SigV4 example, the chunked decoder, XML).
 
 ## Testing
 
-`FLOCK_TEST_S3_PROXY=<path to flock-s3-proxy>` makes every test flock run the Rust binary in
-place of the in-process Python proxy, so the proxy tests run against it unchanged:
+`cargo test --release` runs the unit tests. With a PostgreSQL to make databases on, it also tests
+the directory, the admin API, the migrations and the binary:
+
+```sh
+docker run -d --name s3-test-pg -e POSTGRES_PASSWORD=t -p 127.0.0.1:55600:5432 postgres:18
+FLOCK_S3_TEST_DATABASE_URL=postgresql://postgres:t@127.0.0.1:55600/postgres cargo test --release
+```
+
+Without it those tests pass with a line that says `SKIPPED` (`--nocapture` shows it).
+
+Flock's own S3 tests run the binary `FLOCK_TEST_S3_PROXY` names:
 
 ```sh
 FLOCK_TEST_S3_PROXY=$PWD/app/s3-proxy/target/release/flock-s3-proxy \
@@ -91,13 +128,15 @@ they run against a real S3 server instead of moto.
 
 ## Benchmarking
 
-`bench/setup.py up` starts a throwaway PostgreSQL with Flock's migrations, seeds an org, a key and
-a bucket, and creates an upstream bucket `flock-bench-…` (from `FLOCK_S3_UPSTREAM_*`).
-`bench/run.py` then runs each proxy pinned to the same cores and drives it with
+`bench/setup.py up` starts a throwaway PostgreSQL, makes a key and a bucket through the admin API,
+and creates an upstream bucket `flock-bench-…` (from `FLOCK_S3_UPSTREAM_*`).
+`bench/run.py` then runs the proxy pinned to some cores and drives it with
 `flock-s3-bench` (this crate's load generator) from the others, recording throughput, latency,
 and the proxy's CPU time and memory. `bench/setup.py down` deletes the bucket and the database.
 
 ### Results (2026-12-03, NCHC, 16-core host)
+
+These compare it with the Python proxy it replaced, which is gone (D310).
 
 Each proxy was pinned to cores 0–3 (production's 4 workers), or to core 0 for "Rust, 1 thread",
 with the load generator on the other 12 cores. Each figure is the mean of 20-second windows

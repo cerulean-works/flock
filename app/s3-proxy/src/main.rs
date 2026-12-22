@@ -1,25 +1,46 @@
-//! `flock-s3-proxy [--host H] [--port P] [--workers N] [--drain SECONDS]`, configured by the
-//! same `FLOCK_*` variables as the Python proxy; `flock-s3-proxy healthcheck` checks /healthz.
+//! `flock-s3-proxy [admin] [--host H] [--port P]`, configured by `FLOCK_*` variables: the proxy, or
+//! its private admin API (047, D306). `flock-s3-proxy healthcheck [--admin]` checks /healthz.
+
+use std::process::ExitCode;
+
+use anyhow::Result;
+use flock_s3_proxy::config::{AdminSettings, Settings};
+use flock_s3_proxy::{server, telemetry};
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-fn main() -> std::process::ExitCode {
+fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("healthcheck") {
-        return flock_s3_proxy::server::healthcheck();
+    match args.first().map(String::as_str) {
+        Some("healthcheck") => server::healthcheck(&args[1..]),
+        Some("admin") => match AdminSettings::load(&args[1..]) {
+            Ok(settings) => {
+                let level = settings.log_level.clone();
+                run(&level, Some(2), server::serve_admin(settings))
+            }
+            Err(e) => refuse(e),
+        },
+        _ => match Settings::load(&args) {
+            Ok(settings) => {
+                let (level, workers) = (settings.log_level.clone(), settings.workers);
+                run(&level, workers, server::serve(settings))
+            }
+            Err(e) => refuse(e),
+        },
     }
+}
+
+fn refuse(e: anyhow::Error) -> ExitCode {
+    eprintln!("flock-s3-proxy: {e:#}");
+    ExitCode::from(2)
+}
+
+fn run(level: &str, workers: Option<usize>, serve: impl Future<Output = Result<()>>) -> ExitCode {
     // Before any thread starts, so every one sees the raised limit.
-    let fd_limit = flock_s3_proxy::telemetry::raise_fd_limit();
-    let settings = match flock_s3_proxy::config::Settings::load(&args) {
-        Ok(settings) => settings,
-        Err(e) => {
-            eprintln!("flock-s3-proxy: {e:#}");
-            return std::process::ExitCode::from(2);
-        }
-    };
+    let fd_limit = telemetry::raise_fd_limit();
     let filter = tracing_subscriber::EnvFilter::try_from_env("RUST_LOG").unwrap_or_else(|_| {
-        let level = match settings.log_level.as_str() {
+        let level = match level {
             "warning" => "warn",
             "critical" => "error",
             other => other,
@@ -38,15 +59,15 @@ fn main() -> std::process::ExitCode {
         None => tracing::warn!("could not read the open-file limit"),
     }
     let mut runtime = tokio::runtime::Builder::new_multi_thread();
-    if let Some(workers) = settings.workers {
+    if let Some(workers) = workers {
         runtime.worker_threads(workers.max(1));
     }
     let runtime = runtime.enable_all().thread_name("flock-s3").build().expect("a tokio runtime");
-    match runtime.block_on(flock_s3_proxy::server::serve(settings)) {
-        Ok(()) => std::process::ExitCode::SUCCESS,
+    match runtime.block_on(serve) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!("flock-s3-proxy failed: {e:#}");
-            std::process::ExitCode::FAILURE
+            ExitCode::FAILURE
         }
     }
 }
