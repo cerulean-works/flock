@@ -214,7 +214,7 @@
 						variant="ghost"
 						size="sm"
 						class="mx-1 mb-1 font-normal text-link"
-						onclick={() => load(at, true)}>Show more</Button
+						onclick={() => load(at, true)}>Load more</Button
 					>
 				{/if}
 				{#if pick === 'folder'}

@@ -364,7 +364,10 @@
 							icon={named?.name === b.name ? 'check' : undefined}
 						>
 							<span class="min-w-0 flex-1 truncate">{b.name}</span>
-							<span class="flex-none text-small text-muted-foreground">{b.key}</span>
+							<!-- Its column, unless the board is named for it (decide, not "decide decide"). -->
+							{#if b.key !== b.name}
+								<span class="flex-none text-small text-muted-foreground">{b.key}</span>
+							{/if}
 						</DropdownMenu.Item>
 					{/each}
 					<DropdownMenu.Separator />
@@ -414,21 +417,22 @@
 	<!-- The org's own page opens on its boards at a glance, each a row of short tables by domain,
 	     then every run the same way; the long table of all columns is a click away. -->
 	{#if overview}
-		<main class="grid min-h-0 flex-1 content-start gap-16 overflow-y-auto px-6 pt-6 pb-18">
+		<main class="grid min-h-0 flex-1 content-start gap-16 overflow-y-auto px-5 pt-6 pb-18">
 			{#each data.groups as group (group.board?.name)}
 				{@const its = group.board!}
 				<section class="grid gap-6">
-					<h2 class="flex items-baseline gap-2 text-[15px] font-medium">
+					<h2 class="flex items-baseline gap-2 text-body font-medium">
 						<a class="hover:underline" href={evalsHref(org, its.name)}>{its.name}</a>
 						<span class="text-small font-normal text-muted-foreground">
-							{its.suite}, ordered by {group.ordered_by ?? 'mean rank'}
+							{its.suite === its.name ? '' : `${its.suite}, `}ordered by {group.ordered_by ??
+								'mean rank'}
 						</span>
 					</h2>
 					<BoardGrid board={group} suite={its.suite} key={group.ordered_by} />
 				</section>
 			{/each}
 			<section class="grid gap-6">
-				<h2 class="flex items-baseline gap-2 text-[15px] font-medium">
+				<h2 class="flex items-baseline gap-2 text-body font-medium">
 					All runs
 					<span class="text-small font-normal text-muted-foreground">ordered by mean rank</span>
 				</h2>

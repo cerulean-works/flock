@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { FormError, Input, Label, Select, Switch } from '@cerulean-works/ui';
+	import { AutoSave, FormError, Input, Label, SavedTick, Select, Switch } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { AssistantTier, OrgInfo } from '#lib/types.ts';
-	import SavedTick, { AutoSave } from '../SavedTick.svelte';
 
 	/**
 	 * Admins only: the run groups assistant (D224) for the org, the model that proposes groups
@@ -50,7 +49,7 @@
 	action="?/assistant"
 	class="mt-4 grid gap-4"
 	bind:this={form}
-	use:enhance={saving.only(() => changed, mutation.enhance)}
+	use:enhance={(input) => (changed ? mutation.enhance(input) : input.cancel())}
 >
 	<input type="hidden" name="enabled" value={on ? 'on' : ''} />
 	<input type="hidden" name="tier" value={tier} />

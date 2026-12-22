@@ -50,7 +50,7 @@ def comparable(folder: Path) -> dict[str, Any]:
     data = json.loads((folder / "results.json").read_text())
     del data["provenance"]["created_at"], data["provenance"]["command"]
     for task in data["tasks"]:
-        del task["seconds"], task["docs_per_second"]
+        del task["seconds"], task["stages"], task["docs_per_second"]
     return data
 
 

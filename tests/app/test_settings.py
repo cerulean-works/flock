@@ -1,3 +1,4 @@
+import asyncio
 import dataclasses
 import json
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from app.api.src.core.store import Store
 from app.api.src.settings import Settings
 
 
@@ -28,6 +30,36 @@ def test_settings_read_canonical_urls_and_explicit_overrides() -> None:
     assert settings.cors_origins == ["https://one.example.com", "https://two.example.com"]
 
 
+REQUIRED = {
+    "FLOCK_S3_UPSTREAM_ENDPOINT": "http://s3.test",
+    "FLOCK_S3_UPSTREAM_ACCESS_KEY_ID": "key",
+    "FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY": "secret",
+    "FLOCK_S3_PUBLIC_URL": "http://proxy.test",
+    "FLOCK_S3_ADMIN_URL": "http://admin.test",
+    "FLOCK_S3_ADMIN_TOKEN": "token",
+}
+
+
+def test_flock_does_not_start_without_s3(tmp_path: Path) -> None:
+    """The error names every setting that's missing (047, D311), before anything else happens:
+    there's no database at this URL."""
+
+    def start(**environ: str) -> str:
+        environ["FLOCK_DATABASE_URL"] = "postgresql://flock@127.0.0.1:1/flock"
+        settings = dataclasses.replace(Settings.load(environ=environ), files_dir=tmp_path)
+        with pytest.raises(Exception) as failed:
+            asyncio.run(Store(settings).open())
+        return str(failed.value)
+
+    assert all(name in start() for name in REQUIRED)
+    for name in REQUIRED:
+        others = {k: v for k, v in REQUIRED.items() if k != name}
+        said = start(**others)
+        assert said == f"Flock needs S3 storage (D311): set {name}"
+        assert start(**others, **{name: ""}) == said  # as Compose passes unset ones
+    assert "D311" not in start(**REQUIRED)
+
+
 @pytest.mark.parametrize("compose", ["app/compose.yaml", "app/api/compose.dev.yaml"])
 @pytest.mark.parametrize("configured", [False, True])
 def test_compose_configuration(compose: str, configured: bool) -> None:
@@ -47,8 +79,6 @@ def test_compose_configuration(compose: str, configured: bool) -> None:
             FLOCK_VERSION="test-release",
             FLOCK_POOL_SIZE="8",
             FLOCK_GRAVATAR="false",
-            FLOCK_TIMESCALE_MERGE_REFRESH="true",
-            FLOCK_TIMESCALE_ROLLUPS="true",
             POSTGRES_PASSWORD="test-database-password",
         )
     result = subprocess.run(
@@ -78,12 +108,10 @@ def test_compose_configuration(compose: str, configured: bool) -> None:
     assert set(api_env) == {
         f"FLOCK_{field.name.upper()}"
         for field in dataclasses.fields(Settings)
-        if field.name not in ("files_dir", "s3_pool_size")
+        if field.name != "files_dir"
     }
     assert settings.pool_size == (8 if configured else Settings.pool_size)
     assert settings.gravatar is (not configured)
-    assert settings.timescale_merge_refresh is configured
-    assert settings.timescale_rollups is configured
     password = "test-database-password" if configured else "flock"
     assert services["postgres"]["environment"]["POSTGRES_PASSWORD"] == password
     assert settings.database_url == f"postgresql://flock:{password}@postgres:5432/flock"
@@ -122,41 +150,43 @@ def test_compose_configuration(compose: str, configured: bool) -> None:
 
 @pytest.mark.parametrize("compose", ["app/compose.yaml", "app/api/compose.dev.yaml"])
 def test_compose_s3_proxy_service(compose: str) -> None:
-    """The S3 proxy is a service of its own under the ``s3`` profile, reading the S3 settings
-    and the API's database."""
+    """The proxy, its admin API and a small S3 server run by default (047, D311), so Flock
+    starts with no settings. The proxy and the admin API use a database of their own (D304),
+    and only the API and the admin API have the admin token."""
     if not shutil.which("docker"):
         pytest.skip("Docker Compose is needed to validate deployment configuration")
     root = Path(__file__).resolve().parents[2]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("FLOCK_", "POSTGRES_"))}
-    env["FLOCK_S3_UPSTREAM_ENDPOINT"] = "https://ceph.example.com"
     command = ["docker", "compose", "--env-file", os.devnull, "-f", str(root / compose)]
+    done = subprocess.run(
+        [*command, "config", "--format", "json"],
+        env=env, capture_output=True, text=True, check=True, timeout=30,
+    )  # fmt: skip
+    services = json.loads(done.stdout)["services"]
+    api = Settings.load(environ=services["api"]["environment"])
+    assert api.missing() == []
 
-    def services(*args: str) -> dict:
-        config = [*command, *args, "config", "--format", "json"]
-        done = subprocess.run(
-            config, env=env, capture_output=True, text=True, check=True, timeout=30
+    proxy, admin = services["flock-s3"], services["flock-s3-admin"]
+    # The Rust proxy's image (D270).
+    for service in (proxy, admin):
+        assert service["image"] == "flock-s3:latest"
+        assert service["build"]["context"] == str(root)
+        assert service["build"]["dockerfile"] == "app/s3-proxy/Dockerfile"
+        assert service["environment"]["FLOCK_S3_DATABASE_URL"] == (
+            f"postgresql://flock_s3:{api.s3_db_password}@postgres:5432/flock_s3"
         )
-        return json.loads(done.stdout)["services"]
-
-    assert "flock-s3" not in services()
-    profiled = services("--profile", "s3")
-    assert "s3" not in profiled
-    proxy = profiled["flock-s3"]
-    # The Rust proxy's image (D270), built from the repository so it knows the migrations.
-    assert proxy["image"] == "flock-s3:latest"
-    assert proxy["build"]["context"] == str(root)
-    assert proxy["build"]["dockerfile"] == "app/s3-proxy/Dockerfile"
+        assert "FLOCK_DATABASE_URL" not in service["environment"]
     assert proxy["command"] == ["--workers", "4"]
     assert proxy["healthcheck"]["test"] == ["CMD", "/usr/local/bin/flock-s3-proxy", "healthcheck"]
-    s3_settings = {
-        f"FLOCK_{field.name.upper()}"
-        for field in dataclasses.fields(Settings)
-        if field.name.startswith("s3_")
-    }
-    assert s3_settings <= set(proxy["environment"])
-    settings = Settings.load(environ=proxy["environment"])
-    assert settings.s3_upstream_endpoint == "https://ceph.example.com"
-    assert settings.database_url == profiled["api"]["environment"]["FLOCK_DATABASE_URL"]
+    assert "FLOCK_S3_ADMIN_TOKEN" not in proxy["environment"]
+    fronted = Settings.load(environ=proxy["environment"])
+    assert fronted.s3_upstream_endpoint == api.s3_upstream_endpoint
+    assert fronted.s3_upstream_secret_access_key == api.s3_upstream_secret_access_key
+
+    assert admin["command"] == ["admin"]
+    assert "ports" not in admin
+    assert admin["environment"]["FLOCK_S3_ADMIN_TOKEN"] == api.s3_admin_token
+    assert api.s3_admin_url == "http://flock-s3-admin:8091"
 
 
 def test_swarm_s3_proxies_run_the_rust_image() -> None:
@@ -168,6 +198,7 @@ def test_swarm_s3_proxies_run_the_rust_image() -> None:
     root = Path(__file__).resolve().parents[2]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("FLOCK_", "POSTGRES_"))}
     env |= {"FLOCK_POSTGRES_VOLUME": "postgres-data", "FLOCK_FILES_VOLUME": "files"}
+    env |= {"FLOCK_S3_DB_PASSWORD": "pw", "FLOCK_S3_ADMIN_TOKEN": "token"}
     config = [
         "docker",
         "compose",

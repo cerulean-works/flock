@@ -1,6 +1,6 @@
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any, cast
 
 import torch
@@ -10,10 +10,12 @@ from torch.utils.data import DataLoader
 from transformers import TokenizersBackend
 
 from flock.training.core.datasets.collators import LanceBatchCollator
+from flock.training.core.datasets.utils import Batch
 from flock.training.core.distributed import DistributedRuntime
 from flock.training.core.models.base import BaseModel
 from flock.training.core.trainer import Trainer, TrainerConfig
 from flock.training.core.trainer_state import TrainerCheckpoint
+from flock.training.experiments.mix.balance import BalancedBatches
 from flock.training.experiments.mix.streaming import MixStream
 
 
@@ -29,6 +31,12 @@ class StreamTrainer(Trainer):
         mix (`MixStream`): The opened streamed mix, from [`open_stream`].
         runtime ([`training.core.distributed.DistributedRuntime`], *optional*): Distributed
             runtime; detected from the environment if `None`.
+        balance_ranks (`bool`, *optional*, defaults to `False`): Trade documents between ranks before
+            each update so that all ranks do about the same work. An update keeps its
+            documents, so this may change between a save and its resume. Needs `pack_sequences`.
+
+    Raises:
+        `ValueError`: If `balance_ranks` is set without `pack_sequences`, or as `Trainer` does.
     """
 
     def __init__(
@@ -39,7 +47,11 @@ class StreamTrainer(Trainer):
         tokenizer: TokenizersBackend,
         mix: MixStream,
         runtime: DistributedRuntime | None = None,
+        balance_ranks: bool = False,
     ) -> None:
+        if balance_ranks and not config.pack_sequences:
+            raise ValueError("balance_ranks trades packed documents; set pack_sequences=True")
+        self.balance_ranks = balance_ranks
         runtime = runtime if runtime is not None else DistributedRuntime.from_env()
         self.mix = mix
         steps = mix.steps(config.batch_size, runtime.world_size, config.dataloader_num_workers)
@@ -83,6 +95,17 @@ class StreamTrainer(Trainer):
         # Rank zero only: other ranks have no run.
         if self.run is not None:
             self.run.config.update({"mix_manifest": self.mix.manifest}, allow_val_change=True)
+
+    def _inner_training_loop(self, dataloader: Iterable[Batch], start_step: int) -> None:
+        """Train as `Trainer` does, on batches balanced between ranks if `balance_ranks` is set."""
+        if self.balance_ranks and self.runtime.enabled:
+            dataloader = BalancedBatches(
+                dataloader,
+                self.runtime,
+                max_documents=self.batch_size,
+                work=lambda length: self.flops_per_token(length) * length,
+            )
+        super()._inner_training_loop(dataloader, start_step)
 
     def _get_training_dataloader(self, skip_batches: int = 0) -> DataLoader:
         """Build a loader whose workers each yield whole batches of their own stream."""

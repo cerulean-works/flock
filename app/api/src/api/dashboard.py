@@ -6,7 +6,6 @@ import time
 from collections.abc import AsyncIterator, Sequence
 from typing import Annotated, Any, Literal, NamedTuple
 
-import asyncpg
 import numpy as np
 import orjson
 from fastapi import APIRouter, Query, Request
@@ -14,8 +13,8 @@ from fastapi.responses import Response, StreamingResponse
 
 from app.api.src.api.deps import APIError, ReadableProjectDep, ReadableRunDep, StoreDep, ViewerDep
 from app.api.src.api.runs import RunSelection, zoom_range
-from app.api.src.core import metric_points, metric_rollups, query
-from app.api.src.core.history import History, bucket_starts, in_range, sampled_envelope
+from app.api.src.core import query
+from app.api.src.core.history import History, in_range, sampled_envelope
 from app.api.src.core.leaderboard import heldout
 from app.api.src.core.live import Hub
 from app.api.src.core.metric_defs import step_metrics
@@ -116,6 +115,8 @@ class Snapshot:
     MAGIC = b"FLK2"
     # Total points per snapshot; per-series resolution shrinks as runs × metrics grows.
     POINT_BUDGET = 2_000_000
+    # A run with more raw points than this in its read series is sampled in a thread.
+    OFFLOAD_POINTS = 50_000
     MIN_POINTS = 32
     # Most points per system metric's series: noisy monitoring, read at a glance (D242).
     SYSTEM_POINTS = 150
@@ -446,64 +447,58 @@ class Snapshot:
         if unread:
             read_runs = [runs[r] for r in unread]
             nothing: list[History | None] = [None] * len(read_runs)
-            if store.point_storage and not store.rollup_storage and x_range is None:
-                # Curves are sampled in SQL. Only the mapping axes need full arrays for knots.
-                logged_wanted = ["_step", *axes] if axes else []
-                system_wanted = list(History.TIME_KEYS) if system_axes else []
-            hists = (
-                await store.histories(read_runs, logged_wanted, x_range=x_range)
-                if history
-                else nothing
-            )
+            hists = await store.histories(read_runs, logged_wanted) if history else nothing
             if send_system:
                 syss: list[History | None] = list(
-                    await store.histories(
-                        read_runs, system_wanted, "system", x_range=x_range, axis="_runtime"
-                    )
+                    await store.histories(read_runs, system_wanted, "system")
                 )
             else:
                 syss = nothing
             keep_rows: list[tuple[int, str, str, str, int, int, bytes]] = []
+
+            def sample(
+                streams: dict[str, History | None],
+            ) -> tuple[list[Piece | None], list[Any]]:
+                """One run's pieces and mapping knots: NumPy only, so it can run in a thread."""
+                out = []
+                for stream, key, x_key in curve_slots:
+                    h = streams[stream]
+                    xy = h.curve(key, x_key) if h and key in h.series else None
+                    if x_range is not None:
+                        xy = cls._within(xy, x_range)
+                    out.append(cls._piece(xy, curve_cap(stream), stream == "system"))
+                maps = [
+                    cls._mapping(streams[stream], key, x_key, mapping_cap(stream, key))
+                    for stream, key, x_key in mapping_slots
+                ]
+                return out, maps
+
             for r, hist, sys in zip(unread, hists, syss, strict=True):
-                # Let other requests (and /healthz) run between runs: sampling one run's
-                # curves is short, a page's can take a second when several viewers miss at once.
-                await asyncio.sleep(0)
                 run = runs[r]
                 streams = {"history": hist, "system": sys}
+                raw = sum(s.n for h in (hist, sys) if h for s in h.series.values())
+                if raw > cls.OFFLOAD_POINTS:
+                    # Long curves take a while to sample: keep the event loop free (#211).
+                    sampled, sampled_knots = await asyncio.to_thread(sample, streams)
+                else:
+                    # Let other requests (and /healthz) run between runs.
+                    await asyncio.sleep(0)
+                    sampled, sampled_knots = sample(streams)
                 curves, maps = slot_keys(r)
-                pieces[r], knots[r] = [None] * len(curve_slots), [None] * len(mapping_slots)
+                pieces[r], knots[r] = sampled, sampled_knots
                 kept = not run.active
-                for m, (stream, key, x_key) in enumerate(curve_slots):
-                    h = streams[stream]
+                for m, (stream, key, _) in enumerate(curve_slots):
                     name = curves[m]
-                    if x_range is not None:
-                        xy = h.curve(key, x_key) if h and key in h.series else None
-                        within = cls._within(xy, x_range)
-                        piece = cls._piece(within, curve_cap(stream), stream == "system")
-                    elif store.rollup_storage:
-                        piece = await asyncio.to_thread(
-                            cls._rollup_piece, h, key, x_key, curve_cap(stream), stream == "system"
-                        )
-                    elif store.point_storage and name is not None:
-                        piece = await cls._point_piece(store, run, stream, key, x_key, name[5])
-                    else:
-                        xy = h.curve(key, x_key) if h and key in h.series else None
-                        piece = cls._piece(xy, curve_cap(stream), stream == "system")
-                    pieces[r][m] = piece
+                    piece = pieces[r][m]
                     if kept and name is not None and lookup(name) is cache.MISSING:
                         data = Piece.encode(piece)
                         cache.put(name, piece, 64 + len(data))
                         if x_range is None:
                             keep_rows.append((run.pk, stream, "c", key, name[5], name[3], data))
-                for a, (stream, key, x_key) in enumerate(mapping_slots):
-                    h = streams[stream]
+                for a, (stream, key, _) in enumerate(mapping_slots):
                     name = maps[a]
                     cap = mapping_cap(stream, key)
-                    if store.point_storage:
-                        knot = await asyncio.to_thread(cls._mapping, h, key, x_key, cap)
-                    else:
-                        knot = cls._mapping(h, key, x_key, cap)
-                    knots[r][a] = knot
+                    knot = knots[r][a]
                     if kept and name is not None and lookup(name) is cache.MISSING:
                         data = Piece.encode_knots(knot)
                         cache.put(name, knot, 64 + len(data))
@@ -702,74 +697,8 @@ class Snapshot:
     def _mapping(
         cls, hist: History | None, key: str, axis: str, cap: int
     ) -> tuple[np.ndarray, np.ndarray] | None:
-        if isinstance(hist, metric_rollups.RollupHistory):
-            x, y = hist.series.get(axis), hist.series.get(key)
-            if (
-                isinstance(x, metric_rollups.BlockSeries)
-                and isinstance(y, metric_rollups.BlockSeries)
-                and x.n == y.n
-                and x.uniform_grid(axis)
-                and y.uniform_grid(key)
-            ):
-                ends = np.array([0, x.n - 1])
-                return x.values_at(ends), y.values_at(ends)
         xy = hist.curve(key, axis) if hist and key in hist.series else None
         return cls._knots(xy[0].astype(np.float64), xy[1], cap) if xy else None
-
-    @classmethod
-    async def _point_piece(
-        cls, store: Store, run: Run, stream: str, key: str, axis: str, cap: int
-    ) -> Piece | None:
-        try:
-            sample = await metric_points.sample(
-                store.db, run.pk, stream, key, axis, cap, run.lines(stream)
-            )
-        except asyncpg.NumericValueOutOfRangeError:
-            # PostgreSQL raises when a float subtraction overflows. NumPy's wire semantics
-            # allow infinities, so handle these exceptional axes with the reference sampler.
-            (hist,) = await store.histories([run], [key, axis], stream)
-            return await asyncio.to_thread(
-                lambda: cls._piece(hist.curve(key, axis), cap, stream == "system")
-            )
-        if sample is None:  # both keys exist, but no line has a usable x
-            return cls._piece((np.empty(0), np.empty(0)), cap, stream == "system")
-        return cls._pack_piece(*sample, is_system=stream == "system")
-
-    @classmethod
-    def _rollup_piece(
-        cls, hist: History | None, key: str, axis: str, cap: int, system: bool
-    ) -> Piece | None:
-        if hist is None or key not in hist.series:
-            return None
-        series = hist.series[key]
-        if isinstance(hist, metric_rollups.RollupHistory) and isinstance(
-            series, metric_rollups.BlockSeries
-        ):
-            grid = hist.axis_for(series, axis)
-            if grid:
-                a, d = grid
-                idx = cls._indices(series.n, cap)
-                x = a + d * series.rows_at(idx).astype(np.float64)
-                dx = d if series.dense_rows and series.n > 1 else 0.0
-                if not series.dense_rows and series.n > 1:
-                    jumps = np.diff(series.rows)
-                    if np.all(jumps == jumps[0]):
-                        dx = float(jumps[0]) * d
-                with np.errstate(over="ignore"):
-                    ys = series.values_at(idx).astype("<f4")
-                lo, hi = (
-                    series.envelope(bucket_starts(idx)) if len(idx) < series.n else (None, None)
-                )
-                return cls._pack_piece(series.n, dx, x, ys, lo, hi, system)
-        xy = hist.curve(key, axis)
-        blocks = (
-            series
-            if isinstance(series, metric_rollups.BlockSeries)
-            and xy is not None
-            and len(xy[0]) == series.n
-            else None
-        )
-        return cls._piece(xy, cap, system, blocks)
 
     @classmethod
     def _piece(
@@ -777,7 +706,6 @@ class Snapshot:
         xy: tuple[np.ndarray, np.ndarray] | None,
         cap: int,
         is_system: bool,
-        blocks: metric_rollups.BlockSeries | None = None,
     ) -> Piece | None:
         """A curve sampled to at most ``cap`` points, its x values in the smallest exact form."""
         if xy is None:
@@ -788,7 +716,7 @@ class Snapshot:
         # Float32 overflow becomes signed infinity, which the chart skips.
         with np.errstate(over="ignore"):
             ys = y[idx].astype("<f4")
-            lo, hi = sampled_envelope(y, idx, blocks) if len(idx) < n_raw else (None, None)
+            lo, hi = sampled_envelope(y, idx) if len(idx) < n_raw else (None, None)
         x = x.astype(np.float64)
         dx = x[1] - x[0] if n_raw > 1 else 0.0
         even_dx = dx if n_raw > 1 and dx > 0 and np.all(np.diff(x) == dx) else 0.0
@@ -1065,15 +993,12 @@ async def stream(
                 for series_stream, x_key, since in replays:
                     if since is None or since >= run.lines(series_stream):
                         continue
-                    if store.point_storage:
-                        (hist,) = await metric_points.histories(
-                            store.db, [run], None, series_stream, since
-                        )
-                    else:
-                        (hist,) = await store.histories([run], None, series_stream)
+                    # Only the chunks holding lines from `since` on, and off the event loop: a
+                    # reconnect to a long run would otherwise decode all of it here.
+                    (hist,) = await store.histories([run], None, series_stream, since=since)
                     if sub.closed:
                         return
-                    points = hist.delta(since, x_key)
+                    points = await asyncio.to_thread(hist.delta, since, x_key)
                     if points:
                         yield Hub.points_event(
                             series_stream, run.name, run.lines(series_stream), points

@@ -24,7 +24,7 @@ import { runHref } from '#lib/workspace/url.ts';
 
 export async function getJson<T>(
 	url: string,
-	signal: AbortSignal,
+	signal?: AbortSignal,
 	init: RequestInit = {}
 ): Promise<T> {
 	const res = await fetch(url, { ...init, signal });
@@ -49,50 +49,57 @@ export const stateColor = (state: string) => `var(--state-${STATE_TOKENS[state] 
 /** A page of an item at one of its tabs. */
 const tabHref = (href: string, tab: string) => `${href}?tab=${tab}`;
 
-/** A project: its groups, then its latest runs (Flock searches them as you type). */
-export const projectLevel = (o: string, name: string): Level => ({
-	id: `project:${o}/${name}`,
-	label: name,
-	searched: true,
-	async load(query, signal) {
-		const base = projectApi(o, name);
-		const [list, runs] = await Promise.all([
-			getJson<GroupList>(`${base}/groups`, signal).catch(() => null),
-			getJson<{ ids: string[]; data: Record<string, unknown[]> }>(`${base}/runs/query`, signal, {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({
-					filter: flockFilter(query, []),
-					sort: ['-created_at'],
-					limit: 50,
-					columns: ['display_name', 'job_type', 'state']
+/**
+ * A project: its groups, then its latest runs (Flock searches them as you type). The groups are
+ * read once when the level opens and matched here; only the runs are read again per query.
+ */
+export function projectLevel(o: string, name: string): Level {
+	const base = projectApi(o, name);
+	let groupList: Promise<GroupList | null> | undefined;
+	return {
+		id: `project:${o}/${name}`,
+		label: name,
+		searched: true,
+		async load(query, signal) {
+			groupList ??= getJson<GroupList>(`${base}/groups`).catch(() => null);
+			const [list, runs] = await Promise.all([
+				groupList,
+				getJson<{ ids: string[]; data: Record<string, unknown[]> }>(`${base}/runs/query`, signal, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({
+						filter: flockFilter(query, []),
+						sort: ['-created_at'],
+						limit: 50,
+						columns: ['display_name', 'job_type', 'state']
+					})
 				})
-			})
-		]);
-		// Flock searches the runs; the groups are matched here, by name.
-		const groups = (list?.groups ?? []).filter((g) =>
-			g.name.toLowerCase().includes(query.trim().toLowerCase())
-		);
-		return [
-			...groups.map((g): CommandItem => ({
-				id: String(g.id),
-				label: g.name,
-				group: 'Groups',
-				href: groupHref(o, name, g.id),
-				color: g.color
-			})),
-			...runs.ids.map((id, i): CommandItem => {
-				const label = String(runs.data.display_name?.[i] ?? id);
-				const job = (runs.data.job_type?.[i] ?? null) as string | null;
-				const state = runs.data.state?.[i] as string | undefined;
-				return {
-					...runItem(o, name, id, label, job),
-					color: state ? stateColor(state) : undefined
-				};
-			})
-		];
-	}
-});
+			]);
+			// Flock searches the runs; the groups are matched here, by name.
+			const groups = (list?.groups ?? []).filter((g) =>
+				g.name.toLowerCase().includes(query.trim().toLowerCase())
+			);
+			return [
+				...groups.map((g): CommandItem => ({
+					id: String(g.id),
+					label: g.name,
+					group: 'Groups',
+					href: groupHref(o, name, g.id),
+					color: g.color
+				})),
+				...runs.ids.map((id, i): CommandItem => {
+					const label = String(runs.data.display_name?.[i] ?? id);
+					const job = (runs.data.job_type?.[i] ?? null) as string | null;
+					const state = runs.data.state?.[i] as string | undefined;
+					return {
+						...runItem(o, name, id, label, job),
+						color: state ? stateColor(state) : undefined
+					};
+				})
+			];
+		}
+	};
+}
 
 /**
  * A run: its tabs and Compare with…. An eval run's open on Results; a run listed without its

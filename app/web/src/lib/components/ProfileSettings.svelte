@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, FormError, Input, Label } from '@cerulean-works/ui';
+	import { AutoSave, Button, FormError, Input, Label, SavedTick } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { SETTINGS_SUBHEADING } from '#lib/settings.ts';
@@ -7,7 +7,6 @@
 	import { formText } from '#lib/utils.ts';
 	import AvatarField from './AvatarField.svelte';
 	import PasswordDialog from './PasswordDialog.svelte';
-	import SavedTick, { AutoSave } from './SavedTick.svelte';
 
 	let { profile }: { profile: UserInfo } = $props();
 
@@ -33,7 +32,7 @@
 		action="?/profile"
 		class="mt-8 grid gap-2"
 		bind:this={form}
-		use:enhance={nameSave.only(() => renamed, naming.enhance)}
+		use:enhance={(input) => (renamed ? naming.enhance(input) : input.cancel())}
 	>
 		<Label for="profile-name">Name</Label>
 		<div class="relative">

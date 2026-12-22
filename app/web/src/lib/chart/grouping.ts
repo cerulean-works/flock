@@ -5,6 +5,7 @@
  * apart from the canvas; the workspace's charts draw what it returns (`Workspace.style`).
  */
 
+import { SERIES_HEX } from '@cerulean-works/ui';
 import { formatValue } from '#lib/utils.ts';
 import type { BandKind } from './aggregate.ts';
 
@@ -58,13 +59,13 @@ export function orderValues(values: readonly unknown[]): OrderedValue[] {
 export const GROUP_SLOTS = [1, 2, 3, 7, 5, 4, 8, 9] as const;
 
 /**
- * A hue per Group by value: the colours `GROUP_SLOTS` hold on a light and on a dark page (the
- * spec checks them against the library's tokens). Written out because a shade is mixed from
- * its hue in numbers, the canvas can't draw a `var()`, and a group saves its colour.
+ * A hue per Group by value: the colours `GROUP_SLOTS` hold on a light and on a dark page, as
+ * values from the library (a shade is mixed from its hue in numbers, the canvas can't draw a
+ * `var()`, and a group saves its colour).
  */
 export const GROUP_HUES = {
-	light: ['#2a78d6', '#eb6834', '#1baf7a', '#4a3aa7', '#e87ba4', '#eda100', '#e34948', '#0e8fa3'],
-	dark: ['#3d8be6', '#eb6834', '#1baf7a', '#8b7cf0', '#e87ba4', '#eda100', '#ec5f5e', '#14a3b8']
+	light: GROUP_SLOTS.map((slot) => SERIES_HEX.light[slot - 1]),
+	dark: GROUP_SLOTS.map((slot) => SERIES_HEX.dark[slot - 1])
 } as const;
 
 /** The hue of runs without a Group by value. */

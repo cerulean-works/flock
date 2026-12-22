@@ -1,14 +1,15 @@
 <script lang="ts">
 	import { Button, Chip, Segmented, hint, type SegmentedOption } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
+	import FormRowMenu from '#lib/components/FormRowMenu.svelte';
 	import KeysSection from '#lib/components/KeysSection.svelte';
 	import ProfileSettings from '#lib/components/ProfileSettings.svelte';
 	import SettingsPage from '#lib/components/SettingsPage.svelte';
 	import SettingsSection from '#lib/components/SettingsSection.svelte';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { ACCOUNT_SECTIONS, settingsTarget } from '#lib/settings.ts';
-	import type { Theme } from '#lib/theme.ts';
-	import { setTheme } from '#lib/theme.svelte.ts';
+	import type { Theme } from '@cerulean-works/ui';
+	import { appearance } from '#lib/appearance.svelte.ts';
 	import { dateTime, relativeTime } from '#lib/utils.ts';
 	import { entityHref } from '#lib/workspace/url.ts';
 	import type { PageProps } from './$types';
@@ -101,10 +102,7 @@
 	</SettingsSection>
 	<SettingsSection id="sign-ins" title={label('sign-ins')}>
 		<section>
-			<p class="text-muted-foreground">
-				Machines signed in with <code class="font-mono text-small">flock login</code>.
-			</p>
-			<table class="mt-4 w-full table-fixed border-collapse text-body">
+			<table class="w-full table-fixed border-collapse text-body">
 				<thead>
 					<tr class="h-9 border-b border-divider text-left text-small text-muted-foreground">
 						<th class="pr-2 font-normal">Machine</th>
@@ -116,7 +114,7 @@
 				<tbody>
 					{#each data.cliSessions as session (session.id)}
 						{@const name = session.name || 'Unnamed machine'}
-						<tr class="h-11 border-b border-divider">
+						<tr class="group/row h-11 border-b border-divider">
 							<td class="truncate pr-2">{name}</td>
 							<td class="hidden px-2 text-muted-foreground sm:table-cell">
 								{dateTime(session.created_at)}
@@ -127,18 +125,14 @@
 									: relativeTime(session.last_used_at, data.now)}
 							</td>
 							<td class="text-right">
-								<form method="POST" action="?/revokeCli" use:enhance={revocation.enhance}>
-									<input type="hidden" name="id" value={session.id} />
-									<Button
-										type="submit"
-										variant="ghost"
-										size="icon-sm"
-										class="text-muted-foreground hover:text-destructive"
-										aria-label="Revoke the sign-in of {name}"
-										{@attach hint('Sign this machine out')}
-										icon="trash"
-									/>
-								</form>
+								<FormRowMenu
+									name="the sign-in of {name}"
+									action="?/revokeCli"
+									fields={[['id', session.id]]}
+									label="Sign this machine out"
+									icon="log-out"
+									submit={revocation.enhance}
+								/>
 							</td>
 						</tr>
 					{:else}
@@ -155,15 +149,11 @@
 	</SettingsSection>
 	<SettingsSection id="appearance" title={label('appearance')}>
 		<section>
-			<p class="text-muted-foreground">
-				System follows your computer’s light or dark setting. It’s saved in this browser.
-			</p>
 			<Segmented
 				bind:value={theme}
 				options={appearances}
 				label="Appearance"
-				class="mt-4"
-				onchange={setTheme}
+				onchange={(t) => appearance.set(t)}
 			/>
 		</section>
 	</SettingsSection>

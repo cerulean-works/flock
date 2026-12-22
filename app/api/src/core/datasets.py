@@ -29,6 +29,7 @@ import orjson
 
 from app.api.src.core.errors import BadGateway, Conflict, Invalid, NotFound
 from app.api.src.core.forks import PIN
+from app.api.src.db.timeouts import lift_idle_timeout
 from app.api.src.s3_proxy.upstream import DELETE_BATCH, ListedObject, Upstream, UpstreamError
 
 if TYPE_CHECKING:
@@ -457,7 +458,7 @@ class Renderer:
 
 
 class Datasets:
-    """The Datasets tab's reads and writes. Every route needs S3 on (``S3.require``)."""
+    """The Datasets tab's reads and writes."""
 
     PAGE: ClassVar[int] = 100  # folder entries per page (D87)
     DETECT_AT_ONCE: ClassVar[int] = 16
@@ -501,8 +502,6 @@ class Datasets:
         return self.settings.s3_trash_bucket or f"{prefix}flock-trash"
 
     async def load(self) -> None:
-        if self.store.s3.upstream is None:
-            return
         self._spawn(self._startup())
         self._spawn(self._sweep_loop())
 
@@ -547,7 +546,7 @@ class Datasets:
         return self.trash
 
     def _upstream(self) -> Upstream:
-        return self.store.s3.require()
+        return self.store.s3.upstream
 
     @staticmethod
     async def _call[T](call: Awaitable[T]) -> T:
@@ -563,7 +562,6 @@ class Datasets:
         """The org's flock-datasets; with ``ensure``, created if it has none (the Datasets tab
         heals a failed creation, D85)."""
         s3 = self.store.s3
-        s3.require()
         found = await s3.managed_bucket(org)
         if found is None and ensure:
             try:
@@ -1208,6 +1206,7 @@ class Datasets:
         """Hold the advisory locks of ``paths`` (D93, D95): renames, deletes and restores of
         the same path wait for each other. Yields the connection, in its transaction."""
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             for path in sorted(set(paths)):
                 await conn.execute(
                     "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))",
@@ -1748,6 +1747,7 @@ class Datasets:
         name = bucket.upstream_name
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             record = await self._claim(conn, org, pk)
             path = record[1]
             # Back into its own scope (D168), at its path or at ``to`` in the same scope.
@@ -1781,6 +1781,7 @@ class Datasets:
         """Remove a deleted dataset from the trash for good."""
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
+            await lift_idle_timeout(conn)
             await self._claim(conn, org, pk)
             await self._remove_prefix(trash, self._trash_prefix(org.pk, pk))
             await conn.execute("DELETE FROM dataset_trash WHERE pk = $1", pk)
@@ -1790,8 +1791,6 @@ class Datasets:
         """A deleted project's datasets, for good (D167): its trash entries' copies and rows,
         and everything under ``-projects/{pk}/`` of the org's flock-datasets. The proxy has
         refused writes there since the project was deleted (D160)."""
-        if self.store.s3.upstream is None:
-            return
         # Before the files go, so the sources outside it can still be untagged (023, D173).
         await self.store.forks.project_purged(org_pk, Scope(project_pk).root)
         trash = await self._ensure_trash()
@@ -1849,8 +1848,6 @@ class Datasets:
     def purge_org(self, org_pk: int) -> None:
         """Remove a deleted org's trash, in the background (the sweep's orphan pass is the
         fallback if this is cut short)."""
-        if self.store.s3.upstream is None:
-            return
 
         async def purge() -> None:
             try:
@@ -1868,6 +1865,7 @@ class Datasets:
         done = {"expired": 0, "settled": 0, "orphans": 0}
         while True:
             async with self.store.db.pool.acquire() as conn, conn.transaction():
+                await lift_idle_timeout(conn)
                 record = await conn.fetchrow(
                     "SELECT pk, org_pk, path, extract(epoch FROM deleted_at)::float8, "
                     "moved_at IS NOT NULL, kind, objects FROM dataset_trash "

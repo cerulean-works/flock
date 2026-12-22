@@ -143,7 +143,6 @@
 	<Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
 		<Dialog.Header>
 			<Dialog.Title>Import a dataset from Hugging Face</Dialog.Title>
-			<Dialog.Description>Each split becomes a Lance dataset in flock-datasets.</Dialog.Description>
 		</Dialog.Header>
 		<form
 			class="grid gap-4"

@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { authConfig } from '#lib/server/auth.ts';
 import { flock, flockAnswer } from '#lib/server/flock.ts';
 import type { ProjectInfo, UserInfo } from '#lib/types.ts';
 import { load } from './+layout.server.ts';
 
-vi.mock('#lib/server/auth.ts', () => ({ authConfig: vi.fn() }));
 vi.mock('#lib/server/flock.ts', () => ({ flock: vi.fn(), flockAnswer: vi.fn() }));
 
 const BERT = {
@@ -54,7 +52,6 @@ const ACME_OUTSIDE = {
 
 beforeEach(() => {
 	vi.resetAllMocks();
-	vi.mocked(authConfig).mockResolvedValue({ signup_open: false, google: false, s3: null });
 });
 
 describe('the shell from outside an org', () => {

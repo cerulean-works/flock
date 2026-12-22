@@ -1,10 +1,16 @@
 <script lang="ts">
-	import { Button, Chip, EmptyState, Icon } from '@cerulean-works/ui';
+	import {
+		Button,
+		EmptyState,
+		Icon,
+		ViewBar,
+		type DataTableColumn,
+		type ViewFilter
+	} from '@cerulean-works/ui';
 	import CodeSample from '#lib/components/CodeSample.svelte';
 	import ColumnFilter, { type FilterValue } from '#lib/components/ColumnFilter.svelte';
 	import BudgetPanel from '#lib/components/home/BudgetPanel.svelte';
 	import CreditsPanel from '#lib/components/home/CreditsPanel.svelte';
-	import type { Column } from '#lib/components/DataTable.svelte';
 	import LatestRuns from '#lib/components/home/LatestRuns.svelte';
 	import PublicOrg from '#lib/components/home/PublicOrg.svelte';
 	import ListPage from '#lib/components/ListPage.svelte';
@@ -14,6 +20,7 @@
 	import { goto } from '$app/navigation';
 	import { pollFeed, RUN_STATES, type RunFilters } from '#lib/data/feed.svelte.ts';
 	import { wandbSnippet } from '#lib/snippets.ts';
+	import type { FeedItem } from '#lib/types.ts';
 	import { valuesChip } from '#lib/workspace/filters.ts';
 	import type { PageProps } from './$types';
 
@@ -83,18 +90,30 @@
 		return key === 'owner' ? [{ value: 'me', label: 'Me' }, ...values] : values;
 	}
 
-	// The filters in effect, one chip each, under the page's header.
+	// The filters in effect, one chip each in the view bar; the cross drops one.
 	const chips = $derived(
 		Object.values(FILTERED)
 			.filter(({ key }) => data.filters[key].length)
-			.map(({ key, label }) => ({
-				parts: valuesChip(
+			.map(({ key, label }): ViewFilter => {
+				const parts = valuesChip(
 					label,
 					data.filters[key].map((v) => named(key, v))
-				),
-				clear: () => setFilter(key, [])
-			}))
+				);
+				return {
+					id: key,
+					field: parts.label,
+					op: parts.op,
+					value: parts.value,
+					onremove: () => setFilter(key, [])
+				};
+			})
 	);
+
+	const clearFilters = () =>
+		setParams({
+			...Object.fromEntries(Object.values(FILTERED).map((f) => [f.key, null])),
+			runs: null
+		});
 
 	let creating = $state(false);
 </script>
@@ -121,7 +140,7 @@
 	{/if}
 {/snippet}
 
-{#snippet head(c: Column)}
+{#snippet head(c: DataTableColumn<FeedItem>)}
 	<!-- The slurm dashboard's header: the label, then a funnel that shows on hover and stays,
 	     filled, while the column filters the list. The list is newest first: Updated carries
 	     the arrow (it can't sort by other columns). -->
@@ -146,9 +165,14 @@
 	</span>
 {/snippet}
 
+{#snippet toolbar()}
+	<ViewBar filters={chips} onclear={clearFilters} />
+{/snippet}
+
 <ListPage
 	title={data.outside ? data.org.display_name : 'Runs'}
 	actions={data.outside ? undefined : actions}
+	toolbar={chips.length ? toolbar : undefined}
 >
 	{#snippet badges()}
 		{#if data.outside}<span class="text-muted-foreground max-sm:hidden">Public projects</span>{/if}
@@ -207,22 +231,6 @@
 				class="mx-3 mt-2 sm:hidden"
 			/>
 		{/if}
-		{#if chips.length}
-			<!-- The filters in effect, one chip each, as on project Runs; the cross drops one. -->
-			<div
-				class="flex min-h-9 flex-wrap items-center gap-1.5 border-b border-divider py-1 pr-4 pl-5"
-				aria-label="Filters"
-				role="group"
-			>
-				{#each chips as chip (chip.parts.label)}
-					<Chip
-						label={[chip.parts.label, chip.parts.op, chip.parts.value].filter(Boolean).join(' ')}
-						class="max-w-80"
-						onremove={chip.clear}
-					/>
-				{/each}
-			</div>
-		{/if}
 		{#key JSON.stringify(data.query)}
 			<LatestRuns
 				first={() => feed}
@@ -231,6 +239,7 @@
 				mine={data.mine}
 				{head}
 				empty={filtering ? 'No runs match these filters.' : 'No runs yet.'}
+				onclear={filtering ? clearFilters : undefined}
 			/>
 		{/key}
 	{/if}

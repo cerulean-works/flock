@@ -1,7 +1,7 @@
 // See https://svelte.dev/docs/kit/types#app.d.ts
 // for information about these interfaces
 import type { SessionUser } from '#lib/server/session.ts';
-import type { Theme } from '#lib/theme.ts';
+import type { Theme } from '@cerulean-works/ui';
 
 declare module 'svelte/elements' {
 	interface AriaAttributes {
@@ -13,8 +13,6 @@ declare global {
 	namespace App {
 		interface Error {
 			message: string;
-			/** The page needs S3 storage, and this server has none: an empty state, not an error. */
-			noS3?: boolean;
 		}
 		interface Locals {
 			/** What requests to Flock authenticate with: the session's access token. */

@@ -159,6 +159,14 @@ describe('money', () => {
 		[-1200, 'USD', '-$1,200'],
 		[250, 'EUR', '€250']
 	])('%d %s → %s', (v, currency, out) => expect(money(v, currency)).toBe(out));
+	it.each([
+		[6_801_911, 'TWD', 'NT$6.8M'],
+		[12_345, 'USD', '$12.3K'],
+		[9_999, 'USD', '$9,999'],
+		[-25_000, 'USD', '-$25K']
+	])('compact: %d %s → %s', (v, currency, out) =>
+		expect(money(v, currency, { compact: true })).toBe(out)
+	);
 });
 
 describe('hours', () => {
