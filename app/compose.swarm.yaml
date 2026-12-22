@@ -341,7 +341,7 @@ services:
   # a data directory. Pinned to the manager node so its volume never moves (D144). Its tag is
   # fixed, so a redeploy leaves it running unless this spec changes.
   postgres:
-    image: ${FLOCK_IMAGE_PREFIX:-ghcr.io/cerulean-works}/flock-postgres:18.7-ts2.32.1
+    image: postgres:18.7-trixie
     networks:
       - internal
     environment:
@@ -353,7 +353,7 @@ services:
     command:
       - postgres
       - -c
-      - shared_preload_libraries=timescaledb,pg_stat_statements
+      - shared_preload_libraries=pg_stat_statements
       - -c
       - shared_buffers=${POSTGRES_SHARED_BUFFERS:-8GB}
       - -c
@@ -364,9 +364,9 @@ services:
       - maintenance_work_mem=1GB
       - -c
       - max_connections=${POSTGRES_MAX_CONNECTIONS:-256}
-      # TimescaleDB's 16 background workers plus 8 parallel query workers, with headroom.
+      # Up to 8 parallel query workers, with headroom.
       - -c
-      - max_worker_processes=32
+      - max_worker_processes=16
       # Network block storage, not spinning disks: at the default of 4 the runs table's cell
       # query scans all of run_values instead of reading its primary key.
       - -c

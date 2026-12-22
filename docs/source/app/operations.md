@@ -213,25 +213,36 @@ Then deploy this release. Its contracts drop the TimescaleDB curve storage once 
 
 Both refuse to run while storage is `active`, and wait for a `switch` in progress to finish. `0037` also refuses until `0036` has run. To apply them by hand, use `python -m app.api.src.db.migrate --contract`, or `psql -1 -v ON_ERROR_STOP=1 -f <file>` for one file: without `-1` and `ON_ERROR_STOP`, psql goes on after a refusal and commits each later statement on its own. A rollback to the release before stays possible until they run, and is refused after.
 
-The contracts leave the `timescaledb` extension installed. Dropping it breaks every open database connection that has run a statement since it was installed: each later statement fails until the connection is replaced. Flock no longer needs it, so you can drop it with Flock stopped, before you move PostgreSQL to an image without TimescaleDB:
+### Dropping the TimescaleDB extension[[drop-timescaledb]]
 
-1. Stop every Flock service that connects to the database: `api`, `flock-s3-admin`, `flock-s3`, `flock-s3-edge`, and your migration job if you run one.
-2. In every database of the cluster that has the extension, `template1` and `postgres` included:
+Flock's stack now runs the stock `postgres:18.7-trixie` image. Earlier releases ran `flock-postgres`, which is the same image with TimescaleDB added, so the data directory stays as it is. The contracts above leave the `timescaledb` extension installed. **Drop it before you deploy the release with the stock image**, with Flock running:
+
+1. Check that contracts `0036` and `0037` have run, and that nothing else uses TimescaleDB. This must return no rows:
 
    ```sql
-   -- Lists anything else that still uses TimescaleDB. The extension stays while this returns rows.
    SELECT hypertable_schema, hypertable_name FROM timescaledb_information.hypertables;
-   DROP EXTENSION timescaledb;
    ```
 
-3. Change the PostgreSQL image to a stock one. For Flock's own files, that means:
-   - `shared_preload_libraries` in `app/compose.yaml`, `app/compose.swarm.yaml` and `app/api/compose.dev.yaml`: remove `timescaledb` and keep `pg_stat_statements`.
-   - The `CMD` of `app/postgres/Dockerfile`, which preloads `timescaledb`, or the Dockerfile itself, since a stock `postgres:18` image needs no build.
-   - The `flock-postgres:18.7-ts2.32.1` image in `app/compose.swarm.yaml`, `app/compose.yaml` and `app/api/compose.dev.yaml`, and the tag that `.github/workflows/publish-images.yaml` builds and pushes.
-   - In [PostgreSQL settings](#postgresql-settings) below: the `shared_preload_libraries` row, and the `max_worker_processes` note, which counts TimescaleDB's background workers.
-4. Restart PostgreSQL, then the Flock services.
+2. In Flock's database, drop the extension and end the other connections:
 
-Dumps taken before the extension was dropped still create it, so they restore only on the TimescaleDB image (see [Back up and restore](operate#back-up-and-restore)).
+   ```sql
+   DROP EXTENSION timescaledb;
+   SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
+   WHERE datname = current_database() AND pid <> pg_backend_pid();
+   ```
+
+   A connection that was open during the drop fails its next statement. Ending them all at once makes Flock reconnect, so a few requests fail in the same moment and clients retry them.
+
+3. List the extensions of every other database in the cluster, `postgres` and `template1` included, and drop `timescaledb` from any that has it:
+
+   ```sql
+   SELECT extname FROM pg_extension;
+   ```
+
+4. [Back up the database](operate#back-up-and-restore). Dumps taken before the drop still create the extension, so they restore only on an image that has it.
+5. Deploy this release. PostgreSQL restarts once on the new image, and requests fail for the few seconds that takes.
+
+If you deployed first, reads and writes work, but every change to the schema fails with `could not access file "timescaledb-2.32.1"`, migrations included. Steps 2 and 3 work on the stock image too.
 
 ### The S3 proxy's own database[[s3-database-upgrade]]
 
@@ -337,7 +348,7 @@ The Compose files start PostgreSQL with the settings below. Changing any of them
 | `effective_cache_size` | `24GB` | `3GB` | Tells the planner how much the operating system caches too, so it prefers index reads. About three times `shared_buffers`. |
 | `work_mem` | `32MB` | `32MB` | Below this, sorts and hashes spill to temporary files. At the old 4 MB default, `services` wrote 45 TB of them. |
 | `maintenance_work_mem` | `1GB` | `256MB` | Memory for vacuum and index builds. |
-| `max_worker_processes` | `32` | `32` | TimescaleDB asks for 16 background workers, and parallel queries take up to 8 more. The default of 8 is below what TimescaleDB alone requests. |
+| `max_worker_processes` | `16` | `16` | Parallel queries take up to 8 workers. The default of 8 would leave none for PostgreSQL's own background workers. |
 | `random_page_cost` | `1.1` | `1.1` | The default of 4 assumes spinning disks. With it, the runs table's cell query scans all of `run_values` instead of reading its primary key, which takes twice as long on `services`. |
 | `max_wal_size`, `checkpoint_timeout` | `16GB`, `15min` | `4GB`, default | Fewer checkpoints, so PostgreSQL writes fewer full-page images into the WAL. |
 | `wal_compression` | `zstd` | `zstd` | Compresses those full-page images. |
@@ -346,7 +357,7 @@ The Compose files start PostgreSQL with the settings below. Changing any of them
 | `track_io_timing` | `on` | `on` | Records how long each query waits on disk, in `pg_stat_statements` and `EXPLAIN (ANALYZE, BUFFERS)`. Costs little on Linux. |
 | `idle_in_transaction_session_timeout` | `5min` | `5min` | Ends a session that leaves a transaction open with no statement for 5 minutes. Such a transaction holds its locks and keeps vacuum from removing dead rows. Flock waits on the S3 server outside its transactions, except where noted below. |
 | `wal_buffers` | `64MB` | `64MB` | Memory for WAL not yet written to disk. At the default of 16 MB, prod's WAL buffers filled 25 million times since October, and each time a committing session had to write WAL itself. Costs 48 MB more shared memory. |
-| `shared_preload_libraries` | `timescaledb,pg_stat_statements` | same | `pg_stat_statements` records the time each query takes. |
+| `shared_preload_libraries` | `pg_stat_statements` | same | `pg_stat_statements` records the time each query takes. |
 
 Flock waits on the S3 server outside its transactions, so the 5-minute idle limit doesn't cut short purging a deleted bucket, uploading a run file or creating a bucket. Renaming a dataset, moving a dataset or a model to or from the trash, removing one from the trash, and checking a model upload's commit are the exception: each holds a lock while the S3 server copies or deletes its objects, and lifts the limit for its own transaction. A session ended by the limit logs `terminating connection due to idle-in-transaction timeout`.
 

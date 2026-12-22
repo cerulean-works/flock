@@ -21,7 +21,7 @@ import orjson
 from app.api.src.db.migrate import Migrations
 from tests.app.conftest import Client, EventStream, FlockServer
 
-IMAGE = "timescale/timescaledb:2.32.1-pg18@sha256:70e6526ad8e31e3f4833f2c5863b50b92d7a6bee4d432ad1f660e2c6dd956d94"
+IMAGE = "postgres:18.7-trixie"
 BASE = "/api/v1/projects/flock/bench"
 BATCH = 50
 READ_REPEATS = 5
@@ -61,8 +61,6 @@ def database() -> Generator[str]:
             "work_mem=32MB",
             "-c",
             "jit=off",
-            "-c",
-            "timescaledb.telemetry_level=off",
         ],
         text=True,
     ).strip()

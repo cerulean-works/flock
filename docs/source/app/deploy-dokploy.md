@@ -36,7 +36,7 @@ It should print `overlay attachable=true`.
 
 A stack can't build images, so GitHub Actions builds them. The `Publish images` workflow (`.github/workflows/publish-images.yaml`) runs on every push to `main`:
 
-1. It publishes the pinned PostgreSQL/TimescaleDB image to `ghcr.io/<owner>/flock-postgres` if that version is missing. It builds `flock-api`, `flock-ui` and the S3 proxy's `flock-s3` from the latest commit. A new push cancels a run that's still building an older commit, so only the newest one is published.
+1. It builds `flock-api`, `flock-ui` and the S3 proxy's `flock-s3` from the latest commit. A new push cancels a run that's still building an older commit, so only the newest one is published.
 2. It pushes them to GHCR as `ghcr.io/<owner>/flock-api`, `ghcr.io/<owner>/flock-ui` and `ghcr.io/<owner>/flock-s3`, tagged with the commit SHA.
 3. Once all three are pushed, it moves their `main` tag to them, so the stack never runs an API, a dashboard and a proxy from different commits.
 4. It calls Dokploy's deploy webhook, if it's set ([step 6](#6-turn-on-deploys-from-github)).
