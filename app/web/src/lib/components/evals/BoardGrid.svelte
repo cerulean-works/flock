@@ -124,9 +124,12 @@
 	class="@container grid items-start gap-x-12 gap-y-10 [--models:10rem] md:grid-cols-2 md:[--models:calc((100cqw-3rem)/2-12rem)] xl:grid-cols-3 xl:[--models:calc((100cqw-6rem)/3-12rem)]"
 >
 	{#each tables as { title, shown, wide } (title)}
-		<!-- A wide table names its models in 13rem, so long names stay apart, and shares the rest
-		     of the row among its columns down to 4.5rem each; past that it scrolls. -->
-		<div class={['min-w-0', wide && 'col-span-full max-h-128 overflow-auto [--models:13rem]']}>
+		<!-- A wide table names its models in what its columns leave at 6rem each, never under 13rem,
+		     and shares the rest of the row among its columns down to 4.5rem each; past that it scrolls. -->
+		<div
+			class={['min-w-0', wide && 'col-span-full max-h-128 overflow-auto']}
+			style:--models={wide ? `max(13rem, calc(100cqw - ${6 * shown.length}rem))` : undefined}
+		>
 			<table
 				class="w-full table-fixed border-collapse text-body tabular-nums"
 				style:min-width={wide ? `calc(var(--models) + ${4.5 * shown.length}rem)` : null}
@@ -142,39 +145,45 @@
 						{#each shown as { key, head, parts, held } (key)}
 							<th
 								class={[
-									'truncate px-2 pb-2.5 text-center align-bottom font-normal',
+									'px-2 pb-2.5 align-bottom font-normal',
 									!wide && 'w-24',
 									held && 'sticky left-(--models) z-1 bg-background'
 								]}
 								aria-sort={sort.key !== key ? undefined : sort.best ? 'descending' : 'ascending'}
 							>
-								<button
-									type="button"
-									class={['hover:text-foreground', sort.key === key && 'text-foreground']}
-									title={head === key ? key : `${head} (${key})`}
-									onclick={() => sortBy(key)}
-								>
-									{head}
-									{#if sort.key === key}
-										<Icon name={sort.best ? 'arrow-down' : 'arrow-up'} size="xs" class="inline" />
-									{/if}
-								</button>
-								{#if parts}
+								<!-- Cut with an ellipsis like any other text: a button in a cut cell is clipped mid-glyph. -->
+								<div class="flex min-w-0 items-end justify-center">
 									<button
 										type="button"
-										class="hover:text-foreground"
-										aria-expanded={opened.has(key)}
-										aria-label="{opened.has(key) ? 'Close' : 'Open'} {key}"
-										title="{opened.has(key) ? 'Hide' : 'Show'} the {parts} under {key}"
-										onclick={() => toggle(key)}
+										class={[
+											'min-w-0 truncate hover:text-foreground',
+											sort.key === key && 'text-foreground'
+										]}
+										title={head === key ? key : `${head} (${key})`}
+										onclick={() => sortBy(key)}
 									>
-										<Icon
-											name={opened.has(key) ? 'chevron-left' : 'chevron-right'}
-											size="xs"
-											class="inline"
-										/>
+										{head}
+										{#if sort.key === key}
+											<Icon name={sort.best ? 'arrow-down' : 'arrow-up'} size="xs" class="inline" />
+										{/if}
 									</button>
-								{/if}
+									{#if parts}
+										<button
+											type="button"
+											class="flex-none hover:text-foreground"
+											aria-expanded={opened.has(key)}
+											aria-label="{opened.has(key) ? 'Close' : 'Open'} {key}"
+											title="{opened.has(key) ? 'Hide' : 'Show'} the {parts} under {key}"
+											onclick={() => toggle(key)}
+										>
+											<Icon
+												name={opened.has(key) ? 'chevron-left' : 'chevron-right'}
+												size="xs"
+												class="inline"
+											/>
+										</button>
+									{/if}
+								</div>
 							</th>
 						{/each}
 					</tr>
