@@ -104,9 +104,10 @@ class QuantizedLinear(nn.Module):
         if self.activations:
             rows, row_scale = quantize(rows, E2M1, per_row=True)
             scale = scale * row_scale
-        # CUDA's matmul returns its FP32 sums unrounded; the CPU has no such kernel, but in FP32
-        # its products of these values are exact, so it rounds the same way once.
-        if rows.is_cuda:
+        # CUDA's matmul returns its FP32 sums unrounded. It has no backward, so calibration (whose
+        # weights need a gradient) and the CPU multiply in FP32, where products of these values
+        # are exact: both round the same way once.
+        if rows.is_cuda and not self.values.requires_grad:
             out = torch.mm(rows.to(torch.bfloat16), self.values.T, out_dtype=torch.float32)
         else:
             out = rows.float() @ self.values.float().T
