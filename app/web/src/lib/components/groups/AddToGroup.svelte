@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Checkbox, Icon, Popover, toast } from '@cerulean-works/ui';
+	import { Button, Checkbox, Icon, Popover, Swatch, toast } from '@cerulean-works/ui';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
 	import { invalidate } from '$app/navigation';
 	import {
@@ -103,7 +103,7 @@
 					]}
 				>
 					<Checkbox {checked} onCheckedChange={(on) => toggle(g.id, on)} />
-					<span class="size-2 flex-none rounded-[2px]" style:background={g.color}></span>
+					<Swatch color={g.color} class="flex-none" />
 					<span class="min-w-0 flex-1 truncate">{g.name}</span>
 					<span class="text-small text-muted-foreground tabular-nums">{g.run_count}</span>
 				</label>

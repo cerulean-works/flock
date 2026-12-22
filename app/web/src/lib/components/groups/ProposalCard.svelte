@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Checkbox, Icon, hint } from '@cerulean-works/ui';
+	import { Button, Checkbox, Icon, Swatch, hint } from '@cerulean-works/ui';
 	import { valueLabel } from '#lib/chart/grouping.ts';
 	import { displayKey, metricLabel, type Proposal } from '#lib/groups.ts';
 	import { count, formatNumber } from '#lib/utils.ts';
@@ -80,11 +80,7 @@
 >
 	<div class="grid gap-3 p-3.5">
 		<header class="flex items-start gap-2.5">
-			<span
-				class="mt-[5px] size-3 flex-none rounded-[3px]"
-				style:background={color}
-				aria-hidden="true"
-			></span>
+			<Swatch {color} size="md" class="mt-[5px] flex-none" />
 			<div class="min-w-0 flex-1">
 				{#if live && status !== 'done'}
 					<label>
