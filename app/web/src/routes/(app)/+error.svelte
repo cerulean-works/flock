@@ -26,8 +26,12 @@
 			: null
 	);
 	const trail = $derived(missingTrail(page.url.pathname) ?? []);
+	// Where nothing on the way is real, the header names the error itself: a 403 isn't a 404.
+	const fallback = $derived(
+		page.status === 404 ? 'Not found' : page.status === 403 ? 'No access' : 'Error'
+	);
 	const header = $derived(
-		headerTrail(trail, realProject ?? (withOrg ? (shell?.orgName ?? 'Not found') : 'Not found'))
+		headerTrail(trail, realProject ?? (withOrg ? (shell?.orgName ?? fallback) : fallback))
 	);
 	const parent = $derived(trail.at(-1) ?? null);
 	const next = $derived(page.url.pathname + page.url.search);
