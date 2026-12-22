@@ -84,11 +84,4 @@ describe('the keys tabs', () => {
 		await expect.element(page.getByText('cluster')).toBeVisible();
 		expect(goto).toHaveBeenLastCalledWith('/account?other=1', { replace: true, reset: false });
 	});
-
-	it('shows only wandb keys, without tabs, on a server without S3', async () => {
-		resetApp('http://flock.test/account?keys=s3');
-		render(KeysSection, { ...props, s3: null });
-		await expect.element(page.getByRole('tablist')).not.toBeInTheDocument();
-		await expect.element(page.getByText('cluster')).toBeVisible();
-	});
 });

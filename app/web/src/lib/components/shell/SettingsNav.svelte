@@ -23,14 +23,13 @@
 		org: string | null;
 		orgs: OrgEntry[];
 		superadmin: boolean;
-		s3: boolean;
 		/** A sidebar row's classes, so these rows match the app's. */
 		item: string;
 		/** After a jump within the page (the phone drawer closes). */
 		onjump?: () => void;
 	}
 
-	let { org, orgs, superadmin, s3, item, onjump }: Props = $props();
+	let { org, orgs, superadmin, item, onjump }: Props = $props();
 
 	/** An entry on the page in view: the section the page is scrolled to marks it. */
 	const here = (href: string) => href.split('#')[0].split('?')[0] === page.url.pathname;
@@ -68,7 +67,7 @@
 			? []
 			: page.params.org === org && page.data.sections
 				? (page.data.sections as SettingsSection[])
-				: orgSections({ admin: entry?.role === 'admin' || superadmin, s3, importing: superadmin })
+				: orgSections({ admin: entry?.role === 'admin' || superadmin, importing: superadmin })
 	);
 
 	const groups = $derived(

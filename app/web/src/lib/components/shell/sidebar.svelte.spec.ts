@@ -46,7 +46,6 @@ describe('the sidebar from outside the org', () => {
 			org: 'acme',
 			orgs: [],
 			projects: [BERT],
-			s3: true,
 			access: 'public',
 			orgName: 'Acme',
 			orgAvatar: null,
@@ -75,7 +74,6 @@ describe('the sidebar from outside the org', () => {
 			org: 'acme',
 			orgs: [OTHER],
 			projects: [BERT],
-			s3: true,
 			access: 'public',
 			orgName: 'Acme',
 			orgAvatar: null,
@@ -103,7 +101,6 @@ describe('the sidebar for members', () => {
 			org: 'acme',
 			orgs: [{ ...OTHER, name: 'acme', display_name: 'Acme' }],
 			projects: [BERT],
-			s3: true,
 			access: 'member',
 			signedIn: true
 		});
@@ -136,7 +133,6 @@ describe('the sidebar for members', () => {
 			org: 'acme',
 			orgs: [{ ...OTHER, name: 'acme', display_name: 'Acme' }],
 			projects,
-			s3: true,
 			access: 'member',
 			signedIn: true
 		});
@@ -161,7 +157,6 @@ describe('the sidebar on a project’s pages (D169)', () => {
 		org: 'acme',
 		orgs: [{ ...OTHER, name: 'acme', display_name: 'Acme' }],
 		projects: [BERT],
-		s3: true,
 		access: 'member' as const,
 		signedIn: true
 	};

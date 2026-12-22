@@ -86,7 +86,7 @@
 	const org = $derived(outside ? null : data.shell.org);
 	$effect(() =>
 		keymap.register({
-			places: places(org, data.shell.s3),
+			places: places(org),
 			shortcuts: [shortcut('sidebar', () => setCollapsed(!collapsed))]
 		})
 	);
@@ -94,7 +94,7 @@
 	// What ⌘K searches, read once the app is idle, so the first ⌘K has it.
 	$effect(() => {
 		const o = org;
-		if (!signedIn || !o || !data.shell.s3) return;
+		if (!signedIn || !o) return;
 		const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 1000));
 		const handle = idle(() => warm(o));
 		return () => (window.cancelIdleCallback ?? clearTimeout)(handle as number);
@@ -118,7 +118,6 @@
 		org: data.shell.org,
 		orgs: data.shell.orgs,
 		projects: data.shell.projects,
-		s3: data.shell.s3,
 		access: data.shell.access,
 		orgName: data.shell.orgName,
 		orgAvatar: data.shell.orgAvatar,
@@ -228,7 +227,7 @@
 					icon="activity"
 				/>
 			{/if}
-			{#if data.shell.s3 && data.shell.org && !outside}
+			{#if data.shell.org && !outside}
 				<Button
 					variant="ghost"
 					size="icon-sm"

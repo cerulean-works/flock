@@ -34,7 +34,7 @@
 </script>
 
 <svelte:head>
-	<title>{page.error?.noS3 ? 'Storage' : page.status} · Flock</title>
+	<title>{page.status} · Flock</title>
 </svelte:head>
 
 <!-- A string description would break the command across lines. -->
@@ -47,47 +47,38 @@
 
 <!-- A page that failed, inside the shell so the way on stays at hand (E4). -->
 <div class="flex min-h-0 flex-1 flex-col">
-	{#if page.error?.noS3}
-		<EmptyState tone="error" title="Storage isn’t set up on this server">
-			<p class="text-center text-body text-balance text-muted-foreground">
-				Datasets, Models and Storage keep their files in S3. Point Flock at a bucket store with
-				<code class="font-mono">FLOCK_S3_UPSTREAM_ENDPOINT</code> to use them.
-			</p>
-		</EmptyState>
-	{:else}
-		<PageHeader
-			title={header.title}
-			breadcrumbs={trailTo(header.title, {
-				steps: header.trail,
-				org: withOrg,
-				project: realProject && realProject !== header.title ? realProject : null
-			})}
-		/>
-		<!-- The header's title is the page's heading. -->
-		<EmptyState
-			tone={page.status === 404 || page.status === 401 ? 'muted' : 'error'}
-			class="pt-[12vh]"
-			title={message}
-			description={page.status === 502
-				? undefined
-				: page.status === 404
-					? 'It may have moved, or it isn’t yours to see.'
-					: `Error ${page.status}.`}
-			children={page.status === 502 ? start : undefined}
-		>
-			{#snippet actions()}
-				{#if page.status === 401}
-					<Button size="sm" href="/login?{new URLSearchParams({ next })}" data-sveltekit-reload>
-						Sign in
-					</Button>
-				{:else}
-					{#if parent}
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- this address's parent -->
-						<Button size="sm" href={parent.href}>Open {parent.label}</Button>
-					{/if}
-					<Button size="sm" href={resolve('/(app)')}>Go home</Button>
+	<PageHeader
+		title={header.title}
+		breadcrumbs={trailTo(header.title, {
+			steps: header.trail,
+			org: withOrg,
+			project: realProject && realProject !== header.title ? realProject : null
+		})}
+	/>
+	<!-- The header's title is the page's heading. -->
+	<EmptyState
+		tone={page.status === 404 || page.status === 401 ? 'muted' : 'error'}
+		class="pt-[12vh]"
+		title={message}
+		description={page.status === 502
+			? undefined
+			: page.status === 404
+				? 'It may have moved, or it isn’t yours to see.'
+				: `Error ${page.status}.`}
+		children={page.status === 502 ? start : undefined}
+	>
+		{#snippet actions()}
+			{#if page.status === 401}
+				<Button size="sm" href="/login?{new URLSearchParams({ next })}" data-sveltekit-reload>
+					Sign in
+				</Button>
+			{:else}
+				{#if parent}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- this address's parent -->
+					<Button size="sm" href={parent.href}>Open {parent.label}</Button>
 				{/if}
-			{/snippet}
-		</EmptyState>
-	{/if}
+				<Button size="sm" href={resolve('/(app)')}>Go home</Button>
+			{/if}
+		{/snippet}
+	</EmptyState>
 </div>
