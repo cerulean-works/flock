@@ -57,6 +57,11 @@
  * and the first cell of every row start on the same line, 20px into the page. ui's header text sits
  * there; its toolbar tabs and table cells fall short of it, so they are brought to it here.
  */
+/* The view bar under the header: its tabs and first control start on the trail's edge, its
+   last icon's glyph ends on the right one (ui insets the row 12px; tabs and buttons add 2). */
+[data-slot='page-header'] > div:nth-child(2) > div {
+	padding-left: 1.125rem;
+}
 [data-slot='data-table'] [role='row'] > :first-child {
 	padding-left: 1.25rem;
 }
@@ -70,7 +75,25 @@
 	justify-content: flex-end;
 	padding-right: 1rem;
 }
-[data-slot='page-header'] > div:first-child > div > .ml-auto {
+/* With a ⋯ column, a right-aligned time or number before it runs on under the ⋯ to the edge, and
+   gives way to the ⋯ while its row is hovered or focused, as Linear's row ends do. */
+[data-slot='data-table']
+	[role='row']
+	> .justify-end:nth-last-child(2):has(
+		+ :is(.justify-center, [role='columnheader']:not([data-column])):last-child
+	) {
+	margin-right: -2.25rem;
+	padding-right: 1.25rem;
+}
+[data-slot='data-table']
+	[role='row']:is(:hover, :focus-within):has(> :last-child [aria-label^='Actions for'])
+	> :nth-last-child(2).justify-end {
+	visibility: hidden;
+}
+[data-slot='page-header']
+	> div:first-child
+	> div
+	> .ml-auto:has(> :last-child:is([data-slot='button'], [data-slot='dropdown-menu-trigger'])) {
 	margin-right: -0.5rem;
 }
 
@@ -81,7 +104,13 @@
 }
 
 /* The properties pane at Linear's width: ui's (280px, up to 400px) leaves a run's charts one to
-   a row at 1280. Here 248px there and 320px at most, so two charts share a row on a laptop. */
+   a row at 1280. Here 264px there and 340px at most, so two charts share a row on a laptop. */
 aside.pane[aria-label] {
-	--pane-width: clamp(248px, 19vw, 320px);
+	--pane-width: clamp(264px, 20.6vw, 340px);
+}
+
+/* ui's Properties is a one-column grid whose rows keep their content's min width: a long tag chip
+   pushed every row past the pane. Rows shrink to the pane, so long values truncate (for ui). */
+[data-slot='properties'] > [data-slot='property'] {
+	min-width: 0;
 }
