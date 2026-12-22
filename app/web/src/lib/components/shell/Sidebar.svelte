@@ -170,9 +170,16 @@
 	 */
 	let kept = $state<string[]>([]);
 	let seen = $state<Record<string, GroupList | null>>({});
+	/** The org `kept` and `seen` belong to: another org's projects start them over. */
+	let keptOrg: string | null = null;
 	$effect.pre(() => {
 		const name = project;
 		const list = groupList;
+		if (org !== keptOrg) {
+			keptOrg = org;
+			kept = [];
+			seen = {};
+		}
 		if (!name) return;
 		untrack(() => {
 			const at = ordered.findIndex((p) => p.name === name);

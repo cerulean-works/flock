@@ -99,6 +99,8 @@
 	// by its title's first part ("mix-w0.8 · pretrain-350m · Flock" reads as the run, in its
 	// project). The list is kept per user.
 	$effect(() => recent.use(String(data.shell.me?.id ?? 'public')));
+	// The phone's drawer closes once a page opens from it.
+	afterNavigate(() => bar.chosen());
 	afterNavigate(async ({ to }) => {
 		const icon = visitIcon(to?.route.id ?? null);
 		if (!signedIn || !icon || !to || page.status >= 400) return;
