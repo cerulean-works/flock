@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { DropdownMenu } from '@cerulean-works/ui';
+	import { DropdownMenu, Swatch } from '@cerulean-works/ui';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { Group, GroupList } from '#lib/groups.ts';
@@ -74,11 +74,7 @@
 					<div class="max-h-64 overflow-y-auto p-1">
 						{#each matches as g (g.id)}
 							<DropdownMenu.Item onSelect={() => void addTo(g)}>
-								<span
-									class="mr-1.5 inline-block size-2.5 rounded-[3px]"
-									style:background-color={g.color}
-									aria-hidden="true"
-								></span>
+								<Swatch color={g.color} size="md" class="mr-1.5" />
 								{g.name}
 							</DropdownMenu.Item>
 						{/each}

@@ -245,10 +245,7 @@
 		{#snippet cell(row, column)}
 			{#if column === 'name'}
 				<span class="flex min-w-0 items-center gap-2">
-					<a
-						class={['truncate underline-offset-3 hover:text-link hover:underline', ROW_LINK]}
-						href={row.href}
-					>
+					<a class={['truncate', ROW_LINK]} href={row.href}>
 						{row.name}
 					</a>
 					{#if row.origin === 'blend' || row.origin === 'fork'}

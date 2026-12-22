@@ -112,7 +112,7 @@
 					style:background={r.color}
 				></span>
 				<span
-					class={['flex-none font-semibold text-foreground', compact ? 'min-w-12' : 'min-w-[58px]']}
+					class={['flex-none font-medium text-foreground', compact ? 'min-w-12' : 'min-w-[58px]']}
 					>{r.value}</span
 				>
 				{#if r.raw != null}<span class="flex-none text-faint">{r.raw}</span>{/if}

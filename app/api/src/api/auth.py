@@ -135,8 +135,7 @@ async def signed_in(store: Store, user: User, status_code: int = 200) -> Respons
 
 @public.get("/auth/config")
 async def auth_config(store: StoreDep) -> Response:
-    """What a sign-in page should offer, and whether S3 is on (``s3``: the proxy's endpoint and
-    region, or null)."""
+    """What a sign-in page should offer, and where S3 is (``s3``: its endpoint and region)."""
     return JSONResponse(
         {
             "signup_open": await store.accounts.signup_open(),

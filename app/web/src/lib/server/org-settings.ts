@@ -1,6 +1,6 @@
 import { fail, isHttpError, redirect } from '@sveltejs/kit';
 import { canopyConfigured } from '#lib/server/canopy.ts';
-import { authConfig, refreshUser } from '#lib/server/auth.ts';
+import { refreshUser } from '#lib/server/auth.ts';
 import { removeAvatar, setAvatar } from '#lib/server/avatar.ts';
 import { change, refused, flock } from '#lib/server/flock.ts';
 import type {
@@ -44,7 +44,7 @@ export async function loadOrg({
 				if (isHttpError(e) && e.status === 403) return null;
 				throw e;
 			});
-	const [org, members, me, billing, invites, wandb, deleted, warnings, s3, trash, modelTrash] =
+	const [org, members, me, billing, invites, wandb, deleted, warnings, trash, modelTrash] =
 		await Promise.all([
 			flock(path).then((r) => r.json() as Promise<OrgInfo>),
 			flock(`${path}/members`).then((r) => r.json() as Promise<{ members: Member[] }>),
@@ -66,9 +66,7 @@ export async function loadOrg({
 				}),
 			adminOnly<{ deleted_projects: DeletedProject[] }>(flock(`${path}/budget/deleted-projects`)),
 			adminOnly<BudgetWarnings>(flock(`${path}/budget/warnings`)),
-			// The S3 proxy, when the server has one: its key lifetimes are set here (D68).
-			authConfig().then((c) => c.s3),
-			// Deleted datasets, for admins (D93): refused to members, missing without S3.
+			// Deleted datasets, for admins (D93): refused to members.
 			flock(`${path}/datasets/trash`)
 				.then((r) => r.json() as Promise<{ entries: TrashEntry[] }>)
 				.catch((e) => {
@@ -89,7 +87,6 @@ export async function loadOrg({
 		/** The sections this viewer sees, for the page and the settings sidebar. */
 		sections: orgSections({
 			admin: org.role === 'admin',
-			s3: !!s3,
 			importing: me.is_superadmin || importShown(wandb, now),
 			credits: canopyConfigured()
 		}),
@@ -103,7 +100,6 @@ export async function loadOrg({
 		deletedDatasets: trash?.entries ?? null,
 		deletedModels: modelTrash?.entries ?? null,
 		warnings,
-		s3,
 		me: { id: me.id, is_superadmin: me.is_superadmin },
 		now
 	};

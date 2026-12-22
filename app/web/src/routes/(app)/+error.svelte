@@ -26,15 +26,19 @@
 			: null
 	);
 	const trail = $derived(missingTrail(page.url.pathname) ?? []);
+	// Where nothing on the way is real, the header names the error itself: a 403 isn't a 404.
+	const fallback = $derived(
+		page.status === 404 ? 'Not found' : page.status === 403 ? 'No access' : 'Error'
+	);
 	const header = $derived(
-		headerTrail(trail, realProject ?? (withOrg ? (shell?.orgName ?? 'Not found') : 'Not found'))
+		headerTrail(trail, realProject ?? (withOrg ? (shell?.orgName ?? fallback) : fallback))
 	);
 	const parent = $derived(trail.at(-1) ?? null);
 	const next = $derived(page.url.pathname + page.url.search);
 </script>
 
 <svelte:head>
-	<title>{page.error?.noS3 ? 'Storage' : page.status} · Flock</title>
+	<title>{page.status} · Flock</title>
 </svelte:head>
 
 <!-- A string description would break the command across lines. -->
@@ -47,47 +51,40 @@
 
 <!-- A page that failed, inside the shell so the way on stays at hand (E4). -->
 <div class="flex min-h-0 flex-1 flex-col">
-	{#if page.error?.noS3}
-		<EmptyState tone="error" title="Storage isn’t set up on this server">
-			<p class="text-center text-body text-balance text-muted-foreground">
-				Datasets, Models and Storage keep their files in S3. Point Flock at a bucket store with
-				<code class="font-mono">FLOCK_S3_UPSTREAM_ENDPOINT</code> to use them.
-			</p>
-		</EmptyState>
-	{:else}
-		<PageHeader
-			title={header.title}
-			breadcrumbs={trailTo(header.title, {
-				steps: header.trail,
-				org: withOrg,
-				project: realProject && realProject !== header.title ? realProject : null
-			})}
-		/>
-		<!-- The header's title is the page's heading. -->
-		<EmptyState
-			tone={page.status === 404 || page.status === 401 ? 'muted' : 'error'}
-			class="pt-[12vh]"
-			title={message}
-			description={page.status === 502
-				? undefined
-				: page.status === 404
-					? 'It may have moved, or it isn’t yours to see.'
+	<PageHeader
+		title={header.title}
+		breadcrumbs={trailTo(header.title, {
+			steps: header.trail,
+			org: withOrg,
+			project: realProject && realProject !== header.title ? realProject : null
+		})}
+	/>
+	<!-- The header's title is the page's heading. -->
+	<EmptyState
+		tone={page.status === 404 || page.status === 401 ? 'muted' : 'error'}
+		class="pt-[12vh]"
+		title={message}
+		description={page.status === 502
+			? undefined
+			: page.status === 404
+				? 'It may have moved, or it isn’t yours to see.'
+				: page.status === 403
+					? 'An admin can give you access.'
 					: `Error ${page.status}.`}
-			children={page.status === 502 ? start : undefined}
-		>
-			{#snippet actions()}
-				{#if page.status === 401}
-					<Button size="sm" href="/login?{new URLSearchParams({ next })}" data-sveltekit-reload>
-						Sign in
-					</Button>
-				{:else}
-					{#if parent}
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- this address's parent -->
-						<Button size="sm" href={parent.href}>Open {parent.label}</Button>
-					{/if}
-					<Button size="sm" href={resolve('/(app)')}>Go home</Button>
+		children={page.status === 502 ? start : undefined}
+	>
+		{#snippet actions()}
+			{#if page.status === 401}
+				<Button size="sm" href="/login?{new URLSearchParams({ next })}" data-sveltekit-reload>
+					Sign in
+				</Button>
+			{:else}
+				{#if parent}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- this address's parent -->
+					<Button size="sm" href={parent.href}>Open {parent.label}</Button>
 				{/if}
-			{/snippet}
-		</EmptyState>
-	{/if}
+				<Button size="sm" href={resolve('/(app)')}>Go home</Button>
+			{/if}
+		{/snippet}
+	</EmptyState>
 </div>

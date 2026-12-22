@@ -1,4 +1,4 @@
-//! Flock's S3 proxy (D61) in Rust: per-user keys in front of one upstream S3 server.
+//! Flock's S3 proxy (D61, 047): keys of its own in front of one upstream S3 server.
 
 /// The crate's version and, in images CI builds, the commit (`FLOCK_COMMIT` at build time).
 pub const VERSION: &str = match option_env!("FLOCK_COMMIT") {
@@ -6,12 +6,14 @@ pub const VERSION: &str = match option_env!("FLOCK_COMMIT") {
     None => env!("CARGO_PKG_VERSION"),
 };
 
+pub mod admin;
 pub mod bus;
 pub mod chunked;
 pub mod config;
+pub mod db;
 pub mod directory;
 pub mod error;
-pub mod instance;
+pub mod policy;
 pub mod proxy;
 pub mod s3xml;
 pub mod server;

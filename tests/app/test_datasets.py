@@ -16,7 +16,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from app.api.src.core.datasets import Datasets
-from tests.app.conftest import Client, Flocks, S3Flock
+from tests.app.conftest import Client, Flocks, FlockServer, S3Flock
 from tests.conftest import S3Server
 
 lance = pytest.importorskip("lance")
@@ -31,7 +31,7 @@ JPEG = b"\xff\xd8\xff\xe0" + b"\x01" * 40
 # ---------------------------------------------------------------------- helpers
 
 
-def sql(flock: S3Flock, query: str, *args: Any) -> list[asyncpg.Record]:
+def sql(flock: FlockServer, query: str, *args: Any) -> list[asyncpg.Record]:
     async def run() -> list[asyncpg.Record]:
         conn = await asyncpg.connect(flock.database_url)
         try:
@@ -175,8 +175,8 @@ def test_managed_bucket_is_created_with_the_org(flock: S3Flock) -> None:
 def test_startup_creates_missing_buckets_and_adopts_existing_ones(
     make_flock: Flocks, s3_server: S3Server, wait_for: Callable[..., Any]
 ) -> None:
-    # Two orgs on a server without S3: one already had a bucket named flock-datasets (from
-    # before names were reserved), the other none.
+    # Two orgs from before managed buckets: one already had a bucket named flock-datasets, the
+    # other none.
     plain = make_flock()
     api = plain.client()
     assert api.post("/api/v1/orgs", {"name": "lab"}).status == 201
@@ -194,6 +194,8 @@ def test_startup_creates_missing_buckets_and_adopts_existing_ones(
             old,
         )
 
+    sql(plain, "DELETE FROM s3_buckets")
+
     async def run() -> int:
         conn = await asyncpg.connect(plain.database_url)
         try:
@@ -205,15 +207,13 @@ def test_startup_creates_missing_buckets_and_adopts_existing_ones(
     plain.stop()
     make_flock.servers.remove(plain)
 
-    flock = S3Flock(
-        plain.database_url,
-        plain.files_dir,
+    flock = make_flock.s3(
         s3_server,
+        database_url=plain.database_url,
         bucket_prefix=prefix,
         api_key=plain.api_key,
         token=plain.token,
     )
-    make_flock.servers.append(flock)
     api = flock.client()
 
     def managed(org: str) -> list:

@@ -458,7 +458,7 @@ class Renderer:
 
 
 class Datasets:
-    """The Datasets tab's reads and writes. Every route needs S3 on (``S3.require``)."""
+    """The Datasets tab's reads and writes."""
 
     PAGE: ClassVar[int] = 100  # folder entries per page (D87)
     DETECT_AT_ONCE: ClassVar[int] = 16
@@ -502,8 +502,6 @@ class Datasets:
         return self.settings.s3_trash_bucket or f"{prefix}flock-trash"
 
     async def load(self) -> None:
-        if self.store.s3.upstream is None:
-            return
         self._spawn(self._startup())
         self._spawn(self._sweep_loop())
 
@@ -548,7 +546,7 @@ class Datasets:
         return self.trash
 
     def _upstream(self) -> Upstream:
-        return self.store.s3.require()
+        return self.store.s3.upstream
 
     @staticmethod
     async def _call[T](call: Awaitable[T]) -> T:
@@ -564,7 +562,6 @@ class Datasets:
         """The org's flock-datasets; with ``ensure``, created if it has none (the Datasets tab
         heals a failed creation, D85)."""
         s3 = self.store.s3
-        s3.require()
         found = await s3.managed_bucket(org)
         if found is None and ensure:
             try:
@@ -1794,8 +1791,6 @@ class Datasets:
         """A deleted project's datasets, for good (D167): its trash entries' copies and rows,
         and everything under ``-projects/{pk}/`` of the org's flock-datasets. The proxy has
         refused writes there since the project was deleted (D160)."""
-        if self.store.s3.upstream is None:
-            return
         # Before the files go, so the sources outside it can still be untagged (023, D173).
         await self.store.forks.project_purged(org_pk, Scope(project_pk).root)
         trash = await self._ensure_trash()
@@ -1853,8 +1848,6 @@ class Datasets:
     def purge_org(self, org_pk: int) -> None:
         """Remove a deleted org's trash, in the background (the sweep's orphan pass is the
         fallback if this is cut short)."""
-        if self.store.s3.upstream is None:
-            return
 
         async def purge() -> None:
             try:

@@ -4,13 +4,13 @@ Cerulean's service is already configured for normal users. This guide is for ope
 
 Use Compose for local development and for trying Flock out. For production, a Docker Swarm stack is recommended, because a redeploy then never interrupts running experiments. See [Deploy on Docker Swarm](#deploy-on-docker-swarm).
 
-A deployment has an API, a dashboard and PostgreSQL, plus durable run-file storage. The dashboard's public origin, the API's public address and its internal service address are different network routes. Set them consistently before creating accounts.
+A deployment has an API, a dashboard, PostgreSQL and S3 storage, plus durable run-file storage. The dashboard's public origin, the API's public address and its internal service address are different network routes. Set them consistently before creating accounts.
 
 ## Deploy with Compose
 
-Run the API, dashboard and PostgreSQL behind your reverse proxy. Every redeploy has a short outage, so prefer a [Swarm stack](#deploy-on-docker-swarm) in production.
+Run the API, dashboard, S3 proxy and PostgreSQL behind your reverse proxy. Every redeploy has a short outage, so prefer a [Swarm stack](#deploy-on-docker-swarm) in production.
 
-You need a Flock checkout, Docker with Compose v2, durable storage and two public routes: one for the dashboard and one for the API. The production Compose file publishes no host ports. Your reverse proxy must reach the Compose services.
+You need a Flock checkout, Docker with Compose v2, durable storage and three public routes: one each for the dashboard, the API and the S3 proxy. The production Compose file publishes no host ports. Your reverse proxy must reach the Compose services.
 
 ### Configure and start
 
@@ -21,15 +21,20 @@ You need a Flock checkout, Docker with Compose v2, durable storage and two publi
    cp .env.example .env
    ```
 
-2. Set these values in `.env`, using your own password and domains:
+2. Set these values in `.env`, using your own secrets and domains. Make the last two with `openssl rand -hex 32`, since the password becomes part of a URL:
 
    ```dotenv
    POSTGRES_PASSWORD=replace-with-a-long-random-password
    FLOCK_WEB_URL=https://flock.example.com
    FLOCK_API_PUBLIC_URL=https://api.flock.example.com
+   FLOCK_S3_PUBLIC_URL=https://s3.flock.example.com
+   FLOCK_S3_DB_PASSWORD=replace-with-64-hex-digits
+   FLOCK_S3_ADMIN_TOKEN=replace-with-64-different-hex-digits
    ```
 
-3. Route the dashboard domain to Compose service `ui` on port `3000`, and the public API domain to service `api` on port `8080`. Keep the internal web-to-API address at its Compose default, `http://flock-api:8080`.
+   Then choose where objects are stored, as in [S3 storage](#enable-s3).
+
+3. Route the dashboard domain to Compose service `ui` on port `3000`, the public API domain to service `api` on port `8080`, and the S3 domain to service `flock-s3` on port `8090`. Never route to `flock-s3-admin`. Keep the internal web-to-API address at its Compose default, `http://flock-api:8080`.
 4. Build and start the stack:
 
    ```bash
@@ -55,7 +60,7 @@ You need a Flock checkout, Docker with Compose v2, durable storage and two publi
 
 The dashboard origin is embedded at web-image build time. Rebuild that image when `FLOCK_WEB_URL` changes. Keep database and files volumes durable and [back them up together](operate#back-up-and-restore).
 
-See [Deployment reference](operations) for reverse proxy timeouts, upload limits, replica storage, Kubernetes and migration behavior. [Settings](configuration) lists every environment variable. To add organization storage, [enable S3](#enable-s3).
+See [Deployment reference](operations) for reverse proxy timeouts, upload limits, replica storage, Kubernetes and migration behavior. [Settings](configuration) lists every environment variable.
 
 ## Create the first account
 
@@ -78,36 +83,51 @@ The organization ID is the `entity` used by training code and appears in URLs. C
 
 Without the dashboard, use `POST /auth/signup` followed by `POST /orgs` under `/api/v1`; see [Authentication API](api/auth#signup) and [Organization API](api/orgs#organizations). API sign-up alone creates no organization. [Account reference](authentication#the-first-account) describes bootstrap behavior.
 
-## Enable S3
+## S3 storage[[enable-s3]]
 
-Put Flock's proxy in front of an existing S3 server so each user can access organization buckets with their own credentials.
+Flock keeps datasets, models and organizations' buckets on an S3 server, with its own proxy in front, so each user has their own credentials. Both browsers and training clients must reach the proxy's public domain.
 
-You need a [working Flock deployment](#deploy-with-compose), an upstream S3 server and its administrative access key, and a public domain for the S3 proxy. Both browsers and training clients must reach that domain.
+The Compose file includes a small S3 server, [RustFS](https://github.com/rustfs/rustfs), as `flock-s3-store`. It runs on one disk, with no copies of its data. That's enough for a trial or a small team that [backs up](operate#back-up-and-restore) its volume `s3-data`. For it, only choose its login in `app/.env`, before the first start:
 
-### Configure and verify the proxy
+```dotenv
+FLOCK_S3_UPSTREAM_ACCESS_KEY_ID=replace-with-a-name
+FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY=replace-with-a-long-random-secret
+```
 
-1. Add the upstream credentials and public proxy URL to `app/.env`:
+For anything bigger, use an S3 server of your own, such as Ceph.
+
+### Use your own S3 server
+
+You need its address and its administrative access key.
+
+1. Add them to `app/.env`, and leave out the included server:
 
    ```dotenv
    FLOCK_S3_UPSTREAM_ENDPOINT=https://ceph.example.com
    FLOCK_S3_UPSTREAM_ACCESS_KEY_ID=replace-with-upstream-access-key
    FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY=replace-with-upstream-secret
-   FLOCK_S3_PUBLIC_URL=https://s3.flock.example.com
-   FLOCK_WEB_URL=https://flock.example.com
+   FLOCK_S3_STORE_REPLICAS=0
    ```
 
-2. Route the S3 domain to Compose service `flock-s3` on port `8090`.
-3. Start the stack with the `s3` profile, from `app`:
+2. Start the stack, from `app`:
 
    ```bash
-   docker compose --profile s3 up -d --build
-   docker compose --profile s3 ps
+   docker compose up -d --build
+   docker compose ps
    ```
 
-   Keep this profile enabled in later deployments. A deployment service must enable the same Compose profile.
+   Objects aren't moved. If the included server already holds some, copy its buckets to yours first.
 
-4. Sign in to the dashboard and check that **Storage** and **Datasets** appear. Open Storage and confirm that its Connect panel shows the public proxy endpoint.
-5. With a CLI sign-in to this installation, [generate S3 credentials](../cli/s3-access#temporary-keys-for-one-shell), then list buckets with the AWS CLI. Upload and download a small object through the dashboard to verify the browser route and CORS too.
+### Check it
+
+1. Check that the proxy is ready:
+
+   ```bash
+   curl --fail https://s3.flock.example.com/healthz
+   ```
+
+2. Sign in to the dashboard, open **Storage** and confirm that its Connect panel shows the public proxy endpoint.
+3. With a CLI sign-in to this installation, [generate S3 credentials](../cli/s3-access#temporary-keys-for-one-shell), then list buckets with the AWS CLI. Upload and download a small object through the dashboard to verify the browser route and CORS too.
 
 Use `flock-s3`, rather than the generic service name `s3`, as the reverse proxy target. See [Upgrade Flock](operate#upgrade-flock) for existing deployments with the old name.
 

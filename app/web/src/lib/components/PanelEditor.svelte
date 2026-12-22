@@ -1,7 +1,16 @@
 <script lang="ts">
-	import { Button, Dialog, Icon, Input, Label, Select, Switch, hint } from '@cerulean-works/ui';
+	import {
+		Button,
+		Dialog,
+		Icon,
+		Input,
+		Label,
+		Select,
+		Slider,
+		Switch,
+		hint
+	} from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
-	import Slider from '#lib/components/Slider.svelte';
 	import { SYSTEM_X_AXES, axisChoiceLabel, resolveAxis, type AxisKind } from '#lib/chart/axes.ts';
 	import { CUSTOM_SECTION, LINE_WIDTH_MAX, LINE_WIDTH_MIN } from '#lib/workspace/layout.ts';
 	import {
@@ -278,12 +287,7 @@
 							class="grid gap-6 [&>section+section]:border-t [&>section+section]:border-divider [&>section+section]:pt-6"
 						>
 							<section class="grid gap-5" aria-labelledby="panel-data">
-								<h3
-									id="panel-data"
-									class="text-small font-semibold tracking-wide text-muted-foreground uppercase"
-								>
-									Data
-								</h3>
+								<h3 id="panel-data" class="text-small font-medium text-muted-foreground">Data</h3>
 								<div class="grid gap-2">
 									<Label
 										for="panel-add-metric"
@@ -345,7 +349,7 @@
 									<XAxisPicker
 										value={draft.xAxis}
 										stream={def.stream}
-										inherit="Workspace ({workspaceAxis})"
+										inherit="Default ({workspaceAxis})"
 										onchange={setAxis}
 									/>
 								</div>
@@ -369,7 +373,7 @@
 									'panel-outliers',
 									'Ignore outliers',
 									draft.ignoreOutliers,
-									`Workspace (${onOff(ws.ignoreOutliers)})`,
+									`Default (${onOff(ws.ignoreOutliers)})`,
 									(v) => set('ignoreOutliers', v)
 								)}
 							</section>
@@ -377,7 +381,7 @@
 							<section class="grid gap-5" aria-labelledby="panel-smoothing-heading">
 								<h3
 									id="panel-smoothing-heading"
-									class="text-small font-semibold tracking-wide text-muted-foreground uppercase"
+									class="text-small font-medium text-muted-foreground"
 								>
 									Smoothing
 								</h3>
@@ -391,7 +395,7 @@
 									'panel-original',
 									'Show original lines',
 									draft.showOriginal,
-									`Workspace (${onOff(ws.showOriginal)})`,
+									`Default (${onOff(ws.showOriginal)})`,
 									(v) => set('showOriginal', v)
 								)}
 							</section>
@@ -400,7 +404,7 @@
 								<section class="grid gap-5" aria-labelledby="panel-forecast-heading">
 									<h3
 										id="panel-forecast-heading"
-										class="text-small font-semibold tracking-wide text-muted-foreground uppercase"
+										class="text-small font-medium text-muted-foreground"
 									>
 										Forecast
 									</h3>
@@ -408,7 +412,7 @@
 										'panel-forecast',
 										'Forecast',
 										draft.forecast,
-										`Workspace (${onOff(ws.forecast)})`,
+										`Default (${onOff(ws.forecast)})`,
 										(v) => set('forecast', v)
 									)}
 									<div class="grid gap-2">
@@ -447,10 +451,7 @@
 							{/if}
 
 							<section class="grid gap-5" aria-labelledby="panel-display">
-								<h3
-									id="panel-display"
-									class="text-small font-semibold tracking-wide text-muted-foreground uppercase"
-								>
+								<h3 id="panel-display" class="text-small font-medium text-muted-foreground">
 									Display
 								</h3>
 								<div class="grid gap-2">

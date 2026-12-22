@@ -737,7 +737,9 @@ def test_perplexity_rows_are_read_again_when_the_staging_root_changes(
     _, root, _ = staged
     hub.pull(root, "acme", REPO, FIRST)
     rows = [{"id": "1", "text": "from the Hugging Face Hub"}]
-    monkeypatch.setattr(datasets, "load_dataset", lambda *args, **kwargs: rows)
+    monkeypatch.setattr(
+        datasets, "load_dataset", lambda *args, **kwargs: datasets.Dataset.from_list(rows)
+    )
     task = PerplexityTask(name="toy", dataset=Dataset(REPO, FIRST, None, "validation"))
     _docs_by_domain.cache_clear()
     assert [doc.text for doc in task.load()] == ["from the Hugging Face Hub"]

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Checkbox, Icon, hint } from '@cerulean-works/ui';
+	import { Button, Checkbox, Icon, Swatch, hint } from '@cerulean-works/ui';
 	import { valueLabel } from '#lib/chart/grouping.ts';
 	import { displayKey, metricLabel, type Proposal } from '#lib/groups.ts';
 	import { count, formatNumber } from '#lib/utils.ts';
@@ -78,16 +78,9 @@
 	style:--hue={color}
 	aria-label={name}
 >
-	<!-- The group's color, as the sidebar will show it. -->
-	<span class="absolute inset-y-0 left-0 w-[3px]" style:background={color} aria-hidden="true"
-	></span>
-	<div class="grid gap-3 py-3.5 pr-3.5 pl-5">
+	<div class="grid gap-3 p-3.5">
 		<header class="flex items-start gap-2.5">
-			<span
-				class="mt-[5px] size-3 flex-none rounded-[3px]"
-				style:background={color}
-				aria-hidden="true"
-			></span>
+			<Swatch {color} size="md" class="mt-[5px] flex-none" />
 			<div class="min-w-0 flex-1">
 				{#if live && status !== 'done'}
 					<label>

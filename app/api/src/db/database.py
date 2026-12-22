@@ -1,3 +1,5 @@
+import contextlib
+from collections.abc import AsyncGenerator
 from typing import Any
 
 import asyncpg
@@ -114,3 +116,10 @@ class Database:
 
     async def execute(self, query: str, *args: Any) -> str:
         return await self.pool.execute(query, *args)
+
+    @contextlib.asynccontextmanager
+    async def untimed(self) -> AsyncGenerator[asyncpg.Connection]:
+        """A transaction without the statement timeout, for background work and startup."""
+        async with self.pool.acquire() as conn, conn.transaction():
+            await conn.execute("SET LOCAL statement_timeout = 0")
+            yield conn

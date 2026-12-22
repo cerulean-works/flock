@@ -23,11 +23,11 @@ if TYPE_CHECKING:
 
 
 def untimed(result: TaskResult) -> dict:
-    """Every field but the wall-clock time, which differs between any two calls."""
+    """Every field but the wall-clock times, which differ between any two calls."""
     return {
         field.name: getattr(result, field.name)
         for field in dataclasses.fields(result)
-        if field.name != "seconds"
+        if field.name not in ("seconds", "stages")
     }
 
 

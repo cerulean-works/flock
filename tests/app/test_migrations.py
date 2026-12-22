@@ -11,11 +11,11 @@ import asyncpg
 import pytest
 
 from app.api.src.core.history import Series
-from app.api.src.core.store import Store
 from app.api.src.db import backfill as backfill_module
 from app.api.src.db.database import SchemaError
 from app.api.src.db.migrate import Migrations
 from app.api.src.settings import Settings
+from tests.app.conftest import make_store
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -62,11 +62,9 @@ def test_server_migrates_on_startup(postgres: Any, make_flock: Flocks) -> None:
 def test_server_refuses_unmigrated_database_when_told_not_to_migrate(
     postgres: Any, tmp_path: Path
 ) -> None:
-    settings = Settings(
-        database_url=postgres.create(migrated=False), files_dir=tmp_path, migrate_on_startup=False
-    )
+    store = make_store(postgres.create(migrated=False), tmp_path, migrate_on_startup=False)
     with pytest.raises(SchemaError, match="FLOCK_MIGRATE_ON_STARTUP"):
-        asyncio.run(Store(settings).open())
+        asyncio.run(store.open())
 
 
 @pytest.mark.parametrize(("raw", "expected"), [("false", False), ("0", False), ("TRUE", True)])
@@ -79,7 +77,7 @@ def test_servers_share_a_database(flock: FlockServer, tmp_path: Path) -> None:
     """Any number of servers use one database (D83): there is no server lock any more."""
 
     async def second() -> list[str]:
-        store = Store(Settings(database_url=flock.database_url, files_dir=tmp_path))
+        store = make_store(flock.database_url, tmp_path)
         await store.open()
         try:
             return [org.name for org in await store.orgs()]
@@ -168,6 +166,7 @@ def test_0002_upgrades_existing_data(postgres: Any, make_flock: Flocks, tmp_path
         "0039_run_values_autovacuum",
         "0040_run_pk_reservations",
         "0041_invalidate_on_changed_rows",
+        "0042_s3_outbox",
     ]
 
     server = make_flock(database_url=url)  # the backfill rebuilds system metrics' chunks
@@ -275,6 +274,7 @@ def test_0003_creates_projects_from_runs(postgres: Any, make_flock: Flocks, tmp_
         "0039_run_values_autovacuum",
         "0040_run_pk_reservations",
         "0041_invalidate_on_changed_rows",
+        "0042_s3_outbox",
     ]
 
     api = make_flock(database_url=url).client()
@@ -348,6 +348,7 @@ def test_0004_creates_orgs_from_entities(postgres: Any, make_flock: Flocks, tmp_
         "0039_run_values_autovacuum",
         "0040_run_pk_reservations",
         "0041_invalidate_on_changed_rows",
+        "0042_s3_outbox",
     ]
 
     async def rows() -> list:
@@ -449,6 +450,7 @@ def test_0005_fills_the_usage_ledger_and_reads_uploaded_gpus(
         "0039_run_values_autovacuum",
         "0040_run_pk_reservations",
         "0041_invalidate_on_changed_rows",
+        "0042_s3_outbox",
     ]
     # Flock's first files directory (see ``Flocks``) already holds the upload.
     metadata = tmp_path / "flock-files-0" / str(run_pk) / "wandb-metadata.json"
@@ -521,6 +523,7 @@ def test_0008_shows_existing_orgs_by_their_name(
         "0039_run_values_autovacuum",
         "0040_run_pk_reservations",
         "0041_invalidate_on_changed_rows",
+        "0042_s3_outbox",
     ]
 
     async def nullable() -> str:
@@ -607,6 +610,7 @@ def test_0009_keeps_the_spend_of_projects_deleted_before_it(
         "0039_run_values_autovacuum",
         "0040_run_pk_reservations",
         "0041_invalidate_on_changed_rows",
+        "0042_s3_outbox",
     ]
     api = make_flock(database_url=url).client()
     (deleted,) = api.get("/api/v1/orgs/flock/budget/deleted-projects").json()["deleted_projects"]
@@ -672,6 +676,7 @@ def test_0012_refuses_an_org_named_storage(postgres: Any, tmp_path: Path) -> Non
         "0039_run_values_autovacuum",
         "0040_run_pk_reservations",
         "0041_invalidate_on_changed_rows",
+        "0042_s3_outbox",
     ]
 
 
@@ -763,6 +768,7 @@ def test_0013_moves_runs_into_the_run_table_and_series_chunks(
         "0039_run_values_autovacuum",
         "0040_run_pk_reservations",
         "0041_invalidate_on_changed_rows",
+        "0042_s3_outbox",
     ]
 
     reports = []
@@ -896,6 +902,7 @@ def test_0014_refuses_an_org_named_datasets(postgres: Any, tmp_path: Path) -> No
         "0039_run_values_autovacuum",
         "0040_run_pk_reservations",
         "0041_invalidate_on_changed_rows",
+        "0042_s3_outbox",
     ]
 
 
@@ -949,6 +956,7 @@ def test_0015_refuses_an_org_named_models(postgres: Any, tmp_path: Path) -> None
         "0039_run_values_autovacuum",
         "0040_run_pk_reservations",
         "0041_invalidate_on_changed_rows",
+        "0042_s3_outbox",
     ]
 
 
@@ -999,6 +1007,7 @@ def test_0016_leaves_existing_projects_and_datasets_private(postgres: Any, tmp_p
         "0039_run_values_autovacuum",
         "0040_run_pk_reservations",
         "0041_invalidate_on_changed_rows",
+        "0042_s3_outbox",
     ]
     rows = asyncio.run(run("SELECT name, visibility FROM projects ORDER BY name"))
     assert [tuple(row) for row in rows] == [("a", "private"), ("b", "private")]
@@ -1078,6 +1087,7 @@ def test_0017_credits_each_project_to_its_earliest_runs_owner(
         "0039_run_values_autovacuum",
         "0040_run_pk_reservations",
         "0041_invalidate_on_changed_rows",
+        "0042_s3_outbox",
     ]
     rows = asyncio.run(
         run(
@@ -1134,6 +1144,7 @@ def test_dataset_grants_close_all_orgs_and_keep_old_workers_compatible(
                 "0039_run_values_autovacuum",
                 "0040_run_pk_reservations",
                 "0041_invalidate_on_changed_rows",
+                "0042_s3_outbox",
             ]
             assert await Migrations().apply(url) == []
             assert await conn.fetch("SELECT * FROM private_datasets") == flags
