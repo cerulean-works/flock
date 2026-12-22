@@ -10,6 +10,10 @@ uv run --no-sync python -m pytest -q tests
 Docker must be running. Tests start isolated PostgreSQL containers and local Moto
 servers as needed; external services are not required.
 
+The S3 tests also run the S3 proxy. The first of them builds it, with `cargo` or else Docker, which
+takes about a minute, and keeps it in `~/.cache/flock-tests` until its sources change. Set
+`FLOCK_TEST_S3_PROXY` to use a binary you have.
+
 Pytest uses up to four workers by default. Use `-n 0` for serial debugging or
 `-n N` to choose a worker count. GPU and latency tests are excluded by default.
 Each test process caps its own threads (`OMP_NUM_THREADS` and `RAYON_NUM_THREADS` at
@@ -36,7 +40,13 @@ Run latency benchmarks serially:
 uv run --no-sync python -m pytest -q tests -m latency -n 0
 ```
 
-The [curve storage comparison](../app/api/docs/agents/037-curve-storage.md) measures long training histories on local Docker volumes. It covers packed chunks, a PostgreSQL point table, a TimescaleDB rowstore and a TimescaleDB layout with continuous aggregates and columnstore.
+The [curve storage benchmark](../app/api/docs/agents/037-curve-storage.md) measures long training histories on local Docker volumes, with packed chunks. 037's point table and TimescaleDB arms were removed with those layouts ([044](../app/api/docs/agents/044-packed-curves-only.md)).
+
+The compaction benchmark counts the points and rows compaction writes per point logged, for runs that log many metrics in small requests, then times full reads and measures the table after a `VACUUM` ([044](../app/api/docs/agents/044-packed-curves-only.md), D292). Set `FLOCK_BENCH_DATA` to a directory to keep the database's files there instead of in a Docker volume:
+
+```sh
+uv run --no-sync python -m tests.app.benchmark_compaction --output compaction.jsonl
+```
 
 Run GPU tests on a CUDA machine:
 

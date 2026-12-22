@@ -1,6 +1,6 @@
 from collections import OrderedDict
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Protocol, Self
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self
 
 import numpy as np
 
@@ -89,10 +89,6 @@ class Curve(NamedTuple):
     hi: np.ndarray | None = None
 
 
-class Extrema(Protocol):
-    def envelope(self, starts: np.ndarray) -> tuple[np.ndarray, np.ndarray]: ...
-
-
 def bucket_starts(idx: np.ndarray) -> np.ndarray:
     """For sorted sampled raw indices, where each one's bucket starts: a sampled point stands
     for the raw points nearer to it than to its neighbors (D248)."""
@@ -103,16 +99,10 @@ def bucket_starts(idx: np.ndarray) -> np.ndarray:
     return starts
 
 
-def sampled_envelope(
-    y: np.ndarray, idx: np.ndarray, blocks: Extrema | None = None
-) -> tuple[np.ndarray, np.ndarray]:
+def sampled_envelope(y: np.ndarray, idx: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Per sampled raw index in ``idx``, the least and greatest of the raw values ``y`` it
-    stands for (float64; D248). NaN ones are skipped, unless all are. ``blocks`` holding
-    ``y`` with precomputed extrema (a rollup's ``BlockSeries``) answers without reading every
-    value."""
+    stands for (float64; D248). NaN ones are skipped, unless all are."""
     starts = bucket_starts(idx)
-    if blocks is not None:
-        return blocks.envelope(starts)
     with np.errstate(invalid="ignore"):
         return np.fmin.reduceat(y, starts), np.fmax.reduceat(y, starts)
 
@@ -190,7 +180,8 @@ class History:
             return np.full(len(rows), np.nan)
         if int(xs.rows[-1]) == xs.n - 1 and int(rows[-1]) < xs.n:
             return xs.vals[rows]  # dense x (``_step``, ``_runtime``, ...): row == position
-        # A zoom can retain the first block and the live tail of a much longer axis.
+        # A sparse axis, or one read only from a late chunk on (an SSE replay), is looked
+        # up rather than spread over an array as long as the run.
         if xs.rows[0] > 0 or xs.n * 2 < self.n_rows:
             pos = np.searchsorted(xs.rows, rows)
             pos = np.minimum(pos, xs.n - 1)

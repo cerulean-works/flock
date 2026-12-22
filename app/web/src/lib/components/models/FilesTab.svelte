@@ -1,38 +1,39 @@
 <script lang="ts">
-	import { Icon, hint } from '@cerulean-works/ui';
+	import { DataTable, Icon, hint, listKeys, type DataTableColumn } from '@cerulean-works/ui';
+	import { pageKeymap } from '#lib/palette/context.svelte.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { folderHref } from '#lib/models.ts';
 	import type { ModelVersionDetail } from '#lib/types.ts';
 	import { bytes } from '#lib/utils.ts';
 
 	let { scope, version }: { scope: Scope; version: ModelVersionDetail } = $props();
-	import DataTable, { ROW_LINK, type Column } from '../DataTable.svelte';
 
 	type File = ModelVersionDetail['files'][number];
-	const columns: Column[] = [
-		{ id: 'path', label: 'Path' },
-		{ id: 'sha256', label: 'sha256', size: 'fit', from: 'lg' },
-		{ id: 'size', label: 'Size', align: 'end' }
+	const columns: DataTableColumn<File>[] = [
+		{ id: 'path', label: 'Path', value: (f) => f.path, hideable: false },
+		{ id: 'sha256', label: 'sha256', value: (f) => f.sha256, cell: sha, from: 'lg' },
+		{ id: 'size', label: 'Size', value: (f) => f.size, format: (f) => bytes(f.size), align: 'end' }
 	];
+	// J, K, Enter, X and / on the table's rows; the ? sheet lists them while it shows.
+	const keymap = pageKeymap();
 </script>
 
-{#snippet cell(file: File, id: string)}
-	{#if id === 'path'}
-		<a
-			class={[ROW_LINK, 'block truncate']}
-			href={folderHref(scope.org, `${version.prefix}${file.path}`)}
-			{@attach hint(file.path)}>{file.path}</a
-		>
-	{:else if id === 'sha256'}
-		<span class="font-mono text-small text-muted-foreground" {@attach hint(file.sha256)}
-			>{file.sha256.slice(0, 12)}</span
-		>
-	{:else}
-		<span class="text-muted-foreground">{bytes(file.size)}</span>
-	{/if}
+{#snippet sha(file: File)}
+	<span class="font-mono text-small text-muted-foreground" {@attach hint(file.sha256)}
+		>{file.sha256.slice(0, 12)}</span
+	>
 {/snippet}
 
 {#snippet lead()}<Icon name="file" />{/snippet}
 
-<!-- The list tables' look (Gate 2): each row opens the file in Storage. -->
-<DataTable {columns} rows={version.files} key={(f) => f.path} {cell} {lead} dense label="Files" />
+<!-- Each row opens the file in Storage. -->
+<DataTable
+	{@attach listKeys({ keymap })}
+	{columns}
+	rows={version.files}
+	key={(f) => f.path}
+	href={(f) => folderHref(scope.org, `${version.prefix}${f.path}`)}
+	{lead}
+	dense
+	label="Files"
+/>

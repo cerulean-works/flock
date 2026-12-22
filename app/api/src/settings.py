@@ -36,17 +36,6 @@ class Settings:
         default=True,
         doc="apply pending migrations on startup; when off, refuse to start on an old schema",
     )
-    timescale: bool = field(
-        default=False, doc="start the verified TimescaleDB curve migration (enabled in Compose)"
-    )
-    timescale_merge_refresh: bool = field(
-        default=False, doc="use MERGE on the curve refresh worker to reduce WAL on late writes"
-    )
-    timescale_rollups: bool = field(
-        default=False,
-        doc="refresh the curve aggregates and convert closed curve chunks in the background; "
-        "when off, charts read raw points",
-    )
     api_public_url: str | None = field(
         default=None, doc="public API base URL for SDK file uploads; request URL when unset"
     )
@@ -127,19 +116,35 @@ class Settings:
     )
     s3_upstream_endpoint: str | None = field(
         default=None,
-        doc="the S3 server (e.g. Ceph RGW) the S3 proxy fronts; S3 features are off when unset",
+        doc="the S3 server (e.g. Ceph RGW) the S3 proxy fronts (required)",
     )
     s3_upstream_region: str = field(default="us-east-1", doc="that S3 server's region")
     s3_upstream_access_key_id: str | None = field(
-        default=None, doc="the S3 server's access key id, which the proxy signs requests with"
+        default=None,
+        doc="the S3 server's access key id, which the proxy signs requests with (required)",
     )
-    s3_upstream_secret_access_key: str | None = field(default=None, doc="that key's secret")
+    s3_upstream_secret_access_key: str | None = field(
+        default=None, doc="that key's secret (required)"
+    )
     s3_bucket_prefix: str = field(
         default="",
         doc="put in front of every bucket name on the S3 server (shortening the names allowed)",
     )
     s3_public_url: str | None = field(
-        default=None, doc="the S3 proxy's URL as clients reach it, handed out with S3 keys"
+        default=None,
+        doc="the S3 proxy's URL as clients reach it, handed out with S3 keys (required)",
+    )
+    s3_admin_url: str | None = field(
+        default=None,
+        doc="the S3 proxy's private admin API, which issues and revokes S3 keys (required)",
+    )
+    s3_admin_token: str | None = field(
+        default=None, doc="the bearer token of that admin API (required)"
+    )
+    s3_db_password: str | None = field(
+        default=None,
+        doc="password of the PostgreSQL role flock_s3, which owns the S3 proxy's database of the "
+        "same name; the API creates both on startup when it's set",
     )
     s3_trash_bucket: str | None = field(
         default=None,
@@ -166,9 +171,6 @@ class Settings:
         doc="memory each API replica keeps finished runs' sampled curves in, in MB, so the "
         "Runs page shown again needn't read their series (0: off)",
     )
-    s3_pool_size: int = field(
-        default=4, doc="maximum number of database connections of each S3 proxy worker"
-    )
     contract_delay: float = field(
         default=1800.0,
         doc="seconds every running server must know a contract migration before it is applied",
@@ -177,6 +179,18 @@ class Settings:
         default_factory=list, doc="origins allowed to call the API from browsers, comma separated"
     )
     log_level: str = field(default="info", doc="log level")
+
+    def missing(self) -> list[str]:
+        """The variables Flock can't run without that aren't set (047, D311)."""
+        required = (
+            "s3_upstream_endpoint",
+            "s3_upstream_access_key_id",
+            "s3_upstream_secret_access_key",
+            "s3_public_url",
+            "s3_admin_url",
+            "s3_admin_token",
+        )
+        return [f"FLOCK_{name.upper()}" for name in required if not getattr(self, name)]
 
     @classmethod
     def load(

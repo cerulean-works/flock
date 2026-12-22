@@ -1,6 +1,8 @@
 """Batched loglikelihood scoring with a causal language model, kept on the model's device."""
 
 import hashlib
+import importlib
+import inspect
 import itertools
 import json
 import logging
@@ -25,6 +27,7 @@ from huggingface_hub.errors import LocalEntryNotFoundError, RemoteEntryNotFoundE
 from torch.nn.attention import SDPBackend, sdpa_kernel
 from transformers import AutoModelForCausalLM, AutoTokenizer, PreTrainedModel
 
+from flock.eval import store
 from flock.eval.defaults import DEFAULT_BATCH_TOKENS
 from flock.eval.requests import Generation, Request, Sampling, Scores, TokenValues
 from flock.eval.tokenizer import SentencePieceTokenizer, Tokenizer
@@ -32,6 +35,10 @@ from flock.eval.tokenizer import SentencePieceTokenizer, Tokenizer
 # What a model id starts with when it names a version in the Flock registry, or a local folder.
 FLOCK = "flock:"
 LOCAL = "local:"
+
+# Part of the request store's key for its ids, read once on import: the file can change on disk
+# while a run goes on, and the key must name the code that run imported.
+SENTENCEPIECE_SOURCE = inspect.getsource(SentencePieceTokenizer)
 
 logger = logging.getLogger(__name__)
 
@@ -461,6 +468,8 @@ class ScoringModel:
         self.digest = digest
         self.add_bos = add_bos
         self.flock_ref = flock_ref
+        # The tokenizer `tokenize` last keyed the store for, and that key.
+        self._store_key: tuple[Tokenizer, list[str] | None] | None = None
 
     @classmethod
     def from_pretrained(
@@ -1054,7 +1063,43 @@ class ScoringModel:
         if not texts:
             return []
 
-        return self.tokenizer(texts, add_special_tokens=False)["input_ids"]
+        def tokenize(texts: list[str]) -> list[list[int]]:
+            return self.tokenizer(texts, add_special_tokens=False)["input_ids"]
+
+        folder = store.root()
+        if folder is None:
+            return tokenize(texts)
+        # The tokenizer's whole definition and the code that runs it, worked out once per
+        # tokenizer, since hashing the definition takes a while.
+        if self._store_key is None or self._store_key[0] is not self.tokenizer:
+            definition = None
+            kind = type(self.tokenizer)
+            # Only classes whose code a package version pins: a subclass defined elsewhere
+            # could change its ids with no change to the key.
+            known = kind.__module__.startswith("transformers.") or kind is SentencePieceTokenizer
+            if known and self.tokenizer_hash is not None:
+                definition = [
+                    f"{kind.__module__}.{kind.__qualname__}",
+                    self.tokenizer_hash,
+                    # The versions imported, which are what tokenizes: the installed ones can
+                    # change under a running process.
+                    *(
+                        importlib.import_module(name).__version__
+                        for name in ("transformers", "tokenizers", "sentencepiece")
+                    ),
+                ]
+                # Its code is ours, so no package version follows a change to it.
+                if kind is SentencePieceTokenizer:
+                    definition.append(SENTENCEPIECE_SOURCE)
+            self._store_key = (self.tokenizer, definition)
+        definition = self._store_key[1]
+        # A tokenizer written in Python, or a class of someone's own, has no definition to key
+        # its ids by, so none are kept.
+        if definition is None:
+            return tokenize(texts)
+        # Read at each call, as the tokenizer reads it.
+        key = [*definition, getattr(self.tokenizer, "split_special_tokens", None)]
+        return store.token_ids(folder, json.dumps(key), texts, tokenize)
 
     def _prefix_token(self) -> int:
         """The token an empty context, or one with no ids, becomes, and a rolling text's first window starts from: BOS if the tokenizer has one, else EOS, as lm-evaluation-harness's `prefix_token_id`. It isn't padding: the first scored token needs one real token to be predicted from."""
@@ -1204,33 +1249,32 @@ def _pad_batch(encoded: list[Encoded], max_length: int) -> _PaddedBatch:
     """Left-pads one batch of encoded requests into model inputs, on the CPU. Inputs longer than `max_length` lose tokens from the left, keeping the whole continuation, as lm-evaluation-harness's `(context_enc + continuation_enc)[-(self.max_length + 1) :]` in `_loglikelihood_tokens`."""
     # Each window is one token longer than the model's input: its last token is only a target.
     windows = [(context + continuation)[-(max_length + 1) :] for context, continuation in encoded]
-    width = max(len(window) - 1 for window in windows)
-    keep = max(len(continuation) for _, continuation in encoded)
-    # The pad id never matters: padding is masked out of attention and never scored. 0 is used
-    # instead of `tokenizer.pad_token_id` because that can be None, or added after the
-    # embedding matrix was sized.
-    pad = 0
+    lengths = torch.tensor([len(window) for window in windows])
+    continuation_lengths = torch.tensor([len(continuation) for _, continuation in encoded])
+    width = int(lengths.max()) - 1
+    keep = int(continuation_lengths.max())
 
-    input_ids, attention_mask, position_ids, targets, scored = [], [], [], [], []
-    for window, (_, continuation) in zip(windows, encoded, strict=True):
-        length = len(window) - 1
-        padding = width - length
-        input_ids.append([pad] * padding + window[:-1])
-        attention_mask.append([0] * padding + [1] * length)
-        position_ids.append([0] * padding + list(range(length)))
-
-        # Right-aligned like the kept logits: the last `len(continuation)` of the `keep`
-        # positions predict the continuation's tokens.
-        target_padding = keep - len(continuation)
-        targets.append([pad] * target_padding + window[-len(continuation) :])
-        scored.append([False] * target_padding + [True] * len(continuation))
+    # Every window right-aligned in one grid, filled from one flat tensor rather than row by row
+    # in Python lists, which cost as much host time as the model's forward passes. Row-major
+    # order of the mask is the order the windows are joined in. The pad id never matters:
+    # padding is masked out of attention and never scored. 0 is used instead of
+    # `tokenizer.pad_token_id` because that can be None, or added after the embedding matrix
+    # was sized.
+    columns = torch.arange(width + 1)
+    real = columns >= (width + 1 - lengths)[:, None]
+    grid = torch.zeros(len(windows), width + 1, dtype=torch.int64)
+    grid[real] = torch.tensor(list(itertools.chain.from_iterable(windows)), dtype=torch.int64)
+    # Right-aligned like the kept logits: the last `len(continuation)` of the `keep` positions
+    # predict the continuation's tokens.
+    scored = torch.arange(keep) >= (keep - continuation_lengths)[:, None]
 
     return _PaddedBatch(
-        input_ids=torch.tensor(input_ids),
-        attention_mask=torch.tensor(attention_mask),
-        position_ids=torch.tensor(position_ids),
-        targets=torch.tensor(targets),
-        scored=torch.tensor(scored),
+        input_ids=grid[:, :-1].contiguous(),
+        attention_mask=real[:, :-1].long(),
+        # Counting from 0 at each row's first real token, and 0 across its padding.
+        position_ids=(columns[:-1] - (width + 1 - lengths)[:, None]).clamp(min=0),
+        targets=grid[:, -keep:].where(scored, 0),
+        scored=scored,
     )
 
 

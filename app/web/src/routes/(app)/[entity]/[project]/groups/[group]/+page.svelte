@@ -31,7 +31,7 @@
 		type GroupView,
 		type Kind
 	} from '#lib/groups.ts';
-	import { scheme } from '#lib/theme.svelte.ts';
+	import { appearance } from '#lib/appearance.svelte.ts';
 	import { count } from '#lib/utils.ts';
 	import { describeFilters } from '#lib/workspace/filters.ts';
 	import { entityHref } from '#lib/workspace/url.ts';
@@ -112,7 +112,7 @@
 						groupBy: by && displayKey(by),
 						colorBy: color && displayKey(color),
 						band: view.seeds === 'minmax' ? 'minmax' : 'std',
-						dark: scheme.dark,
+						dark: appearance.dark,
 						domain: domainOf(by, color)
 					}
 				);

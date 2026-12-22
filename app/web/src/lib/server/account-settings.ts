@@ -14,11 +14,10 @@ import type {
 import { formText } from '#lib/utils.ts';
 import type { Actions, RequestEvent } from '@sveltejs/kit';
 
-/** The user's S3 keys and the key lifetimes of their orgs, when the server has S3. */
+/** The user's S3 keys and the key lifetimes of their orgs. */
 async function s3Keys() {
-	const { s3 } = await authConfig();
-	if (!s3) return null;
-	const [keys, orgs] = await Promise.all([
+	const [{ s3 }, keys, orgs] = await Promise.all([
+		authConfig(),
 		flock('/api/v1/me/s3-keys').then((r) => r.json() as Promise<{ keys: S3Key[] }>),
 		flock('/api/v1/orgs').then((r) => r.json() as Promise<{ orgs: OrgInfo[] }>)
 	]);

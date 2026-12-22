@@ -8,8 +8,9 @@
 	 * suites under it, and its table then takes the row. A suite with no
 	 * `<suite>:<language>:<domain>` parts (a tier of bits per byte) is one table of its columns.
 	 */
+	import type { Attachment } from 'svelte/attachments';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { Icon } from '@cerulean-works/ui';
+	import { Icon, heatFill, hint } from '@cerulean-works/ui';
 	import { suiteLabel } from '#lib/eval-table.ts';
 	import { formatScore } from '#lib/evals.ts';
 	import { modelName, type Board } from '#lib/leaderboard.ts';
@@ -75,7 +76,8 @@
 				]
 			: [
 					{
-						title: of,
+						// The section's heading names the suite: the column names what its rows are.
+						title: 'Model',
 						columns: board.columns.map((c) => ({ key: c.key, head: nameOf(c.key) }))
 					}
 				]
@@ -108,28 +110,60 @@
 		return [...ranked, ...board.rows.filter((row) => rankOf(row) === null)];
 	});
 
+	// A wide table's frame is as tall as its header and first ten rows, so no row shows cut, and
+	// it scrolls with no bar, settling on whole rows under the header: its right and bottom edges
+	// fade while more lies that way.
+	const frame: Attachment<HTMLElement> = (el) => {
+		const update = () => {
+			const next = el.querySelectorAll<HTMLElement>('tbody tr')[10];
+			el.style.maxHeight = next ? `${next.offsetTop}px` : '';
+			el.style.scrollPaddingTop = `${el.querySelector('thead')!.offsetHeight}px`;
+			el.toggleAttribute('data-right', el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+			el.toggleAttribute('data-below', el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+		};
+		update();
+		el.addEventListener('scroll', update, { passive: true });
+		const resized = new ResizeObserver(update);
+		resized.observe(el);
+		resized.observe(el.firstElementChild!);
+		return () => {
+			el.removeEventListener('scroll', update);
+			resized.disconnect();
+		};
+	};
+
 	// An opened column is held beside the models while its parts scroll under it, and the next
 	// opened column slides over it in turn. It reads as a layer above: its numbers at full
 	// strength, and a short fade of the page's own colour over what passes under.
 	const HELD =
 		'sticky left-(--models) z-1 bg-background font-medium text-foreground after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-8 after:bg-linear-to-r after:from-background after:to-transparent';
-	const shade = (heat: number) =>
-		`color-mix(in srgb, var(--primary) ${Math.round(4 + 32 * heat)}%, var(--background))`;
 </script>
 
 <!-- Three tables abreast on a wide screen, fewer as it narrows. A tier's one table, or one with
-     an opened column, takes the row: its columns are as wide as a short table's (a longer name is cut, whole on hover), and it scrolls both
-     ways inside its own frame with the models and the header held in place. -->
-<!-- `--models` is the models' column of a short table (its share of the row less two 6rem
-     columns), so a wide table's models line up with those of the short ones around it. -->
+     an opened column, takes the row and scrolls both ways inside its own frame when its columns
+     don't fit, with the models and the header held in place. -->
+<!-- `--short-models` is the models' column of a short table: its share of the row less two 6rem
+     columns. A wide table's models' column never gets narrower, so its scores start where theirs do. -->
 <div
-	class="@container grid items-start gap-x-12 gap-y-10 [--models:10rem] md:grid-cols-2 md:[--models:calc((100cqw-3rem)/2-12rem)] xl:grid-cols-3 xl:[--models:calc((100cqw-6rem)/3-12rem)]"
+	class="@container grid items-start gap-x-12 gap-y-10 [--short-models:calc(100cqw-12rem)] md:grid-cols-2 md:[--short-models:calc((100cqw-3rem)/2-12rem)] xl:grid-cols-3 xl:[--short-models:calc((100cqw-6rem)/3-12rem)]"
 >
 	{#each tables as { title, shown, wide } (title)}
-		<div class={['min-w-0', wide && 'col-span-full max-h-128 overflow-auto']}>
+		<!-- Every score column is 6rem, as in the short tables. A wide table names its models in
+		     what its columns leave, never under a short table's; past that it scrolls. -->
+		<div
+			class={[
+				'min-w-0',
+				wide &&
+					'col-span-full snap-y snap-mandatory [scrollbar-width:none] overflow-auto data-below:mask-b-from-[calc(100%-2.5rem)] data-right:mask-r-from-[calc(100%-2.5rem)] [&::-webkit-scrollbar]:hidden'
+			]}
+			{@attach wide ? frame : undefined}
+			style:--models={wide
+				? `max(var(--short-models), calc(100cqw - ${6 * shown.length}rem))`
+				: undefined}
+		>
 			<table
-				class={['table-fixed border-collapse text-body tabular-nums', !wide && 'w-full']}
-				style:width={wide ? `calc(var(--models) + ${6 * shown.length}rem)` : null}
+				class="w-full table-fixed border-collapse text-body tabular-nums"
+				style:min-width={wide ? `calc(var(--models) + ${6 * shown.length}rem)` : null}
 			>
 				<thead class={[wide && 'sticky top-0 z-2 bg-background']}>
 					<tr class="text-muted-foreground">
@@ -142,55 +176,63 @@
 						{#each shown as { key, head, parts, held } (key)}
 							<th
 								class={[
-									'truncate px-2 pb-2.5 text-center align-bottom font-normal',
-									!wide && 'w-24',
+									'w-24 px-2 pb-2.5 align-bottom font-normal',
 									held && 'sticky left-(--models) z-1 bg-background'
 								]}
 								aria-sort={sort.key !== key ? undefined : sort.best ? 'descending' : 'ascending'}
 							>
-								<button
-									type="button"
-									class={['hover:text-foreground', sort.key === key && 'text-foreground']}
-									title={head === key ? key : `${head} (${key})`}
-									onclick={() => sortBy(key)}
-								>
-									{head}
-									{#if sort.key === key}
-										<Icon name={sort.best ? 'arrow-down' : 'arrow-up'} size="xs" class="inline" />
-									{/if}
-								</button>
-								{#if parts}
+								<!-- The name in full, over two lines if it must; the suite's key on hover. -->
+								<div class="flex min-w-0 items-end justify-center">
 									<button
 										type="button"
-										class="hover:text-foreground"
-										aria-expanded={opened.has(key)}
-										aria-label="{opened.has(key) ? 'Close' : 'Open'} {key}"
-										title="{opened.has(key) ? 'Hide' : 'Show'} the {parts} under {key}"
-										onclick={() => toggle(key)}
+										class={[
+											'min-w-0 text-balance wrap-anywhere hover:text-foreground',
+											sort.key === key && 'text-foreground'
+										]}
+										{@attach hint(head === key ? key : `${head} (${key})`)}
+										onclick={() => sortBy(key)}
 									>
-										<Icon
-											name={opened.has(key) ? 'chevron-left' : 'chevron-right'}
-											size="xs"
-											class="inline"
-										/>
+										{head}
+										{#if sort.key === key}
+											<Icon name={sort.best ? 'arrow-down' : 'arrow-up'} size="xs" class="inline" />
+										{/if}
 									</button>
-								{/if}
+									{#if parts}
+										<button
+											type="button"
+											class="flex-none hover:text-foreground"
+											aria-expanded={opened.has(key)}
+											aria-label="{opened.has(key) ? 'Close' : 'Open'} {key}"
+											title="{opened.has(key) ? 'Hide' : 'Show'} the {parts} under {key}"
+											onclick={() => toggle(key)}
+										>
+											<Icon
+												name={opened.has(key) ? 'chevron-left' : 'chevron-right'}
+												size="xs"
+												class="inline"
+											/>
+										</button>
+									{/if}
+								</div>
 							</th>
 						{/each}
 					</tr>
 				</thead>
 				<tbody>
 					{#each rows as row (`${row.project}/${row.run}/${row.step}`)}
-						<tr class="h-10 border-t border-divider">
+						<tr class="h-10 snap-start border-t border-divider">
 							<td class={['pr-4', wide && 'sticky left-0 z-1 bg-background']} title={row.name}
 								><span class="block truncate">{modelName(row)}</span></td
 							>
 							{#each shown as { key, held } (key)}
 								{@const cell = row.cells[key]}
 								{@const scale = columns[key]?.scale ?? null}
+								<!-- The fill as a layer over the cell's own background, so a held column stays solid
+								     over the columns that scroll under it. -->
+								{@const fill = heatFill(cell?.heat ?? null)}
 								<td
 									class={['px-2 text-center', cell?.value == null && 'text-faint', held && HELD]}
-									style:background-color={cell?.heat == null ? null : shade(cell.heat)}
+									style:background-image={fill ? `linear-gradient(${fill}, ${fill})` : undefined}
 								>
 									{formatScore(cell?.value, scale === 'accuracy' ? 'acc' : (scale ?? 'score'))}
 								</td>

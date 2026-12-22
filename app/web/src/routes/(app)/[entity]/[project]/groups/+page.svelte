@@ -48,7 +48,7 @@
 		type CompareRow,
 		type Group
 	} from '#lib/groups.ts';
-	import { scheme } from '#lib/theme.svelte.ts';
+	import { appearance } from '#lib/appearance.svelte.ts';
 	import type { RunQuery, WorkspaceData } from '#lib/types.ts';
 	import { count, formatNumber, formatValue, numberFormat } from '#lib/utils.ts';
 	import { entityHref, runHref } from '#lib/workspace/url.ts';
@@ -241,7 +241,7 @@
 	// Charts under the table: the best-by metric's history of each group's best run, and the
 	// best values side by side. Each group keeps its color.
 
-	const hues = $derived(GROUP_HUES[scheme.dark ? 'dark' : 'light']);
+	const hues = $derived(GROUP_HUES[appearance.dark ? 'dark' : 'light']);
 	const colorOf = (r: CompareRow, i: number) => r.color ?? hues[i % hues.length];
 
 	const lines = $derived.by((): CompareLine[] => {
@@ -530,7 +530,7 @@
 				<span
 					class={[
 						'truncate rounded-[5px] px-1.5 py-0.5',
-						diff ? 'bg-selection font-semibold text-foreground' : 'text-foreground'
+						diff ? 'bg-selection font-medium text-foreground' : 'text-foreground'
 					]}
 					data-cell-hint
 					aria-description={setting(r, key)}>{setting(r, key)}</span
@@ -556,7 +556,7 @@
 				<span
 					class={[
 						'truncate rounded-[5px] px-1.5 py-0.5',
-						diff ? 'bg-selection font-semibold text-foreground' : 'text-faint'
+						diff ? 'bg-selection font-medium text-foreground' : 'text-faint'
 					]}
 					data-cell-hint
 					aria-description={setting(r, key)}>{setting(r, key)}</span
@@ -567,19 +567,26 @@
 	</div>
 {/snippet}
 
+{#snippet liveMark()}
+	<LiveDot connection={live.connection} />
+{/snippet}
+
+{#snippet differences()}
+	<span class="flex-1"></span>
+	<div class="flex items-center gap-2">
+		<Switch id="differences-only" bind:checked={differencesOnly} />
+		<Label for="differences-only" class="font-normal">Differences only</Label>
+	</div>
+{/snippet}
+
 <div class="flex min-h-0 flex-1 flex-col">
-	<PageHeader title="Groups" breadcrumbs={trailTo('Groups')}>
-		{#snippet actions()}
-			<LiveDot connection={live.connection} />
-		{/snippet}
-		{#snippet toolbar()}
-			<span class="flex-1"></span>
-			<div class="flex items-center gap-2">
-				<Switch id="differences-only" bind:checked={differencesOnly} />
-				<Label for="differences-only" class="font-normal">Differences only</Label>
-			</div>
-		{/snippet}
-	</PageHeader>
+	<!-- Live and Differences only mean nothing until a column ranks the groups. -->
+	<PageHeader
+		title="Groups"
+		breadcrumbs={trailTo('Groups')}
+		actions={cmp.best_key ? liveMark : undefined}
+		toolbar={cmp.best_key ? differences : undefined}
+	/>
 
 	<main class="relative min-h-0 flex-1">
 		{#if !cmp.best_key}

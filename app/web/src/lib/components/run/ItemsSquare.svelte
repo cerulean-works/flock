@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { hint } from '@cerulean-works/ui';
 	import { signedMargin } from '#lib/evals.ts';
-	import { scheme } from '#lib/theme.svelte.ts';
+	import { appearance } from '#lib/appearance.svelte.ts';
 	import type { ItemKeep, ItemSuites } from '#lib/types.ts';
 
 	/**
@@ -60,7 +60,7 @@
 
 	function draw(canvas: HTMLCanvasElement) {
 		$effect(() => {
-			void scheme.dark;
+			void appearance.dark;
 			const css = getComputedStyle(canvas);
 			const ink = css.getPropertyValue('--muted-foreground').trim();
 			const rule = css.getPropertyValue('--border').trim();

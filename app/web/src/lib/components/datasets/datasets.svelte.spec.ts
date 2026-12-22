@@ -248,14 +248,13 @@ describe('DatasetView', () => {
 		expect(screen.getByRole('link', { name: 'v5 available' }).element().getAttribute('href')).toBe(
 			'/datasets/acme/eval/mmlu?version=5'
 		);
-		// The version's numbers are in the properties pane, which ] hides.
-		await expect.element(screen.getByRole('complementary', { name: 'Properties' })).toBeVisible();
+		// The version's numbers are in the properties pane, which ] hides (shut to no width).
+		const pane = screen.getByRole('complementary', { name: 'Properties' });
+		await expect.element(pane).toHaveAttribute('data-open');
 		await userEvent.keyboard(']');
-		await expect
-			.element(screen.getByRole('complementary', { name: 'Properties' }))
-			.not.toBeInTheDocument();
+		await expect.element(pane).not.toHaveAttribute('data-open');
 		await userEvent.keyboard(']');
-		await expect.element(screen.getByRole('complementary', { name: 'Properties' })).toBeVisible();
+		await expect.element(pane).toHaveAttribute('data-open');
 		// The README is the default tab.
 		await expect.element(screen.getByRole('heading', { name: 'MMLU', exact: true })).toBeVisible();
 		await expect.element(screen.getByRole('tab', { name: 'Viewer' })).toBeVisible();
@@ -514,9 +513,11 @@ describe('DatasetView', () => {
 		expect(
 			screen.getByRole('link', { name: 'View version 4' }).element().getAttribute('href')
 		).toBe('/datasets/acme/eval/mmlu?version=4&tab=versions');
-		// A tag's × takes no room until the tag is hovered.
-		await screen.getByText('v1.0', { exact: true }).hover();
-		await expect.element(screen.getByRole('button', { name: 'Remove v1.0' })).toBeVisible();
+		// A tag has no × of its own: removing it sits in its version's menu.
+		await expect.element(screen.getByText('v1.0', { exact: true })).toBeVisible();
+		await expect
+			.element(screen.getByRole('button', { name: 'Remove v1.0' }))
+			.not.toBeInTheDocument();
 		const current = document.querySelector('[role="row"][aria-current="true"]');
 		expect(current?.textContent).toContain('v1.0');
 		// The commit message reads as text; other properties keep their keys.
@@ -525,6 +526,9 @@ describe('DatasetView', () => {
 		// Adding a tag sits in the row's menu, and removing one warns first.
 		await screen.getByRole('button', { name: 'Actions for Version 5' }).click();
 		await expect.element(screen.getByRole('menuitem', { name: 'Add tag…' })).toBeVisible();
+		await userEvent.keyboard('{Escape}');
+		await screen.getByRole('button', { name: 'Actions for Version 3' }).click();
+		await expect.element(screen.getByRole('menuitem', { name: 'Remove tag v1.0…' })).toBeVisible();
 	});
 
 	it('warns before removing a tag', async () => {
@@ -885,8 +889,8 @@ describe('DeletedDatasets', () => {
 			'/api/datasets/acme/trash/1': () => new Response(null, { status: 204 })
 		});
 		render(DeletedDatasets, { org: 'acme', entries: [entry(1, 'eval/mmlu', 13)], now });
-		await screen.getByRole('button', { name: 'Delete now' }).click();
-		const confirm = screen.getByRole('button', { name: 'Delete for good' });
+		await screen.getByRole('button', { name: 'Delete for good…' }).click();
+		const confirm = screen.getByRole('button', { name: 'Delete for good', exact: true });
 		await expect.element(confirm).toBeDisabled();
 		await screen.getByLabelText('Type eval/mmlu to confirm').fill('eval/mmlu');
 		await confirm.click();

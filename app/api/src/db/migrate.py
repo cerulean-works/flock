@@ -204,7 +204,8 @@ class Migrations:
             )
 
     async def _run(self, conn: asyncpg.Connection, migration: Migration) -> None:
-        """Apply one file and record it, trying again while it times out on a lock (D149)."""
+        """Apply one file and record it, trying again while it times out on a lock or
+        deadlocks (D149)."""
         sql = migration.sql()
         timeout = f"'{round(self.lock_timeout * 1000)}ms'"
         record = "INSERT INTO schema_migrations (version) VALUES ($1)"
@@ -227,12 +228,17 @@ class Migrations:
                         await conn.execute("RESET lock_timeout")
                     await conn.execute(record, migration.version)
                 return
-            except asyncpg.LockNotAvailableError:
+            # A deadlock is a wait for a lock that can't end: PostgreSQL rolls one side back,
+            # and the file is tried again like one that waited too long.
+            except (asyncpg.LockNotAvailableError, asyncpg.DeadlockDetectedError) as error:
                 if attempt >= self.attempts:
                     raise
                 log.warning(
-                    "migration %s timed out waiting for a lock (attempt %d of %d), trying again",
+                    "migration %s %s (attempt %d of %d), trying again",
                     migration.path.name,
+                    "deadlocked"
+                    if isinstance(error, asyncpg.DeadlockDetectedError)
+                    else "timed out waiting for a lock",
                     attempt,
                     self.attempts,
                 )
@@ -275,14 +281,6 @@ async def main(argv: list[str] | None = None, migrations: Migrations | None = No
     applied = await migrations.apply(settings.database_url)
     log.info("applied %d migrations", len(applied))
     await backfill(settings.database_url)
-    if settings.timescale:
-        from app.api.src.db import curve_migration
-
-        conn = await asyncpg.connect(settings.database_url)
-        try:
-            await curve_migration.install(conn)
-        finally:
-            await conn.close()
 
 
 if __name__ == "__main__":

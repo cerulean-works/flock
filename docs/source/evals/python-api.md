@@ -65,3 +65,13 @@ The entry points for running evaluations, and the model wrapper they score with.
 [[autodoc]] eval.items.Item
 
 [[autodoc]] eval.items.Answer
+
+## Training health
+
+A `Probe` reads a model in training on a fixed batch of held-out tokens: each parameter's RMS and update-to-weight ratio since the last call, every layer's largest attention logit, logit scale and attention backward error, and the batch's loss and mean log Z. It only reads, and every value stays on the device. Thresholds on these readings are set from healthy runs of the same size and optimizer, never from constants.
+
+[[autodoc]] eval.health.Probe
+
+[[autodoc]] eval.health.Reading
+
+[[autodoc]] eval.health.attention_monitors

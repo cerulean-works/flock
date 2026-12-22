@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | implemented, pending review |
+| Status | implemented; superseded by [044](044-packed-curves-only.md) (D288 to D291): packed chunks are the only curve store again, and the benchmark keeps only its packed arm |
 | Date | 2026-12-01 to 2026-12-02 |
 | Builds on | [020](020-zero-downtime-deploys.md) (expand migrations and rolling deploys), [034](034-runs-page-first-load.md) (workspace snapshots and sampled curves) |
 | Amends | [012](012-postgres-only.md) (D78, packed curve storage) |

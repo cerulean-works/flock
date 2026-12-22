@@ -16,7 +16,7 @@
 </script>
 
 <script lang="ts">
-	import { hint } from '@cerulean-works/ui';
+	import { Swatch, hint } from '@cerulean-works/ui';
 	import { niceDomain, niceTicks } from '#lib/chart/scale.ts';
 	import { distinctLabels } from '#lib/groups.ts';
 	import { count, formatNumber, formatTick } from '#lib/utils.ts';
@@ -152,7 +152,7 @@
 			>
 				{#if named}
 					<span class="flex max-w-full min-w-0 items-center gap-1.5 text-foreground">
-						<span class="size-2 flex-none rounded-[2px]" style:background={d.color}></span>
+						<Swatch color={d.color} class="flex-none" />
 						<span class="truncate">{short[i]}</span>
 					</span>
 					<span class="max-w-full truncate">{format(d.value)}</span>

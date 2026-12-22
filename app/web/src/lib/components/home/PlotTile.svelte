@@ -8,13 +8,9 @@
 
 	interface Props {
 		pin: Pin;
-		/** Its place in Home's arrival. */
-		index?: number;
-		/** The first curve draws itself in (Home's first load); later ones always do. */
-		draw?: boolean;
 	}
 
-	let { pin, index, draw = false }: Props = $props();
+	let { pin }: Props = $props();
 
 	/** Seconds each curve shows before the next, while nobody is looking closely. */
 	const DWELL = 6;
@@ -47,7 +43,7 @@
 		};
 	});
 
-	// Idle, it steps to the next curve; hovering holds it, and a dot picks one.
+	// Idle, it steps to the next curve; hovering or focus holds it, and a dot picks one.
 	let at = $state(0);
 	let held = $state(false);
 	$effect(() => {
@@ -66,7 +62,6 @@
 	onfocusin={() => (held = true)}
 	onfocusout={() => (held = false)}
 	kind="plot"
-	{index}
 	title={pin.label}
 	href="{runHref(pin.org, pin.project, pin.run)}?tab=charts"
 >
@@ -100,9 +95,10 @@
 		/>
 	{/snippet}
 	{#if shown}
-		<!-- The next curve fades in over the last and draws itself in. -->
-		<Swap key={shown.metric} class="flex-1">
-			<CurveFace metric={shown.metric} curve={shown.curve} draw={draw || at > 0} />
+		<!-- The next curve takes the last one's place in one quick fade: a display that changes by
+		     itself should never make a show of it. -->
+		<Swap key={shown.metric} duration={180} delay={0} out={120} class="flex-1">
+			<CurveFace metric={shown.metric} curve={shown.curve} />
 		</Swap>
 	{:else if missing}
 		<p class="text-small text-muted-foreground">Not logged</p>

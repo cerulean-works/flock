@@ -1,8 +1,7 @@
 import hashlib
 import json
-from itertools import pairwise
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
@@ -106,7 +105,7 @@ class BenchConfig(_Frozen):
         weight_decay (`float`, *optional*, defaults to `0.0`): AdamW's weight decay.
         muon_weight_decay (`float`, *optional*, defaults to `0.1`): Muon's weight decay.
         muon_momentum (`float`, *optional*, defaults to `0.95`): Muon's momentum.
-        warmup (`float`, *optional*, defaults to `0.01`): Fraction of the run warming up linearly.
+        warmup (`float`, *optional*, defaults to `0.01`): Fraction of the run warming up linearly; `1.0` with `decay` at `0` is a warm-up alone, ending at the peak.
         decay (`float`, *optional*, defaults to `0.2`): Final fraction of the run decaying linearly to zero.
         data_seed (`int`, *optional*, defaults to `0`): The reader's seed (fragment orders, block shuffles), the same for every run.
         draw_seed (`int`, *optional*, defaults to `0`): Seeds which rows arms draw.
@@ -126,8 +125,8 @@ class BenchConfig(_Frozen):
     weight_decay: float = 0.0
     muon_weight_decay: float = 0.1
     muon_momentum: float = 0.95
-    warmup: float = 0.01
-    decay: float = 0.2
+    warmup: float = Field(default=0.01, ge=0, le=1)
+    decay: float = Field(default=0.2, ge=0, le=1)
     data_seed: int = 0
     draw_seed: int = 0
     block_rows: int = 1 << 18
@@ -137,6 +136,15 @@ class BenchConfig(_Frozen):
     tokenizer: str = "meta-llama/Llama-3.2-1B@4e20de362430cd3b72f300e6b0f18e50e7166e08"
     save_steps: int = 3000
     min_read: float = Field(default=0.98, gt=0, le=1)
+
+    @property
+    def phases(self) -> list[tuple[float, float, float, float]]:
+        """The schedule from initialization as `(start, end, start ratio, end ratio)` in fractions of the run: a linear warm-up, a hold and a linear decay to zero (WSD), each left out when it has no width."""
+        # Rounded so that a warm-up and a decay summing to 1 leave no sliver of a hold.
+        stable = round(1 - self.decay, 12)
+        phases = [(0.0, self.warmup, 0.0, 1.0), (self.warmup, stable, 1.0, 1.0)]
+        phases.append((stable, 1.0, 1.0, 0.0))
+        return [phase for phase in phases if phase[1] > phase[0]]
 
 
 class ArmConfig(_Frozen):
@@ -209,6 +217,36 @@ class SampleConfig(_Frozen):
     prefix: Name = "s"
 
 
+class StartSave(_Frozen):
+    """The earlier size and kept update one size of a second stage starts from.
+
+    Args:
+        size (`str`): The earlier comparison's size whose runs are continued, seed by seed.
+        update (`int`): One of that size's `keep` updates; for an anneal, before its decay, where the learning rate is at its peak; for a start from weights, its last update too.
+    """
+
+    size: Name
+    update: int = Field(gt=0)
+
+
+class StartConfig(_Frozen):
+    """The earlier comparison a second stage continues, such as an anneal after a base, or a mix after a warm-up on other text.
+
+    Each run starts from the kept save of `arm`'s run of the same seed and draws no row the earlier comparison drew. An `anneal` takes the save's weights and optimizer state and decays the learning rate linearly from the size's peak to zero over its own updates. A start from `weights` takes the weights alone and trains with a fresh optimizer on the bench's own schedule, as a run from initialization would.
+
+    Args:
+        config (`str`): The earlier comparison's config file; its plan, in its workdir, pins what it drew.
+        arm (`str`): The earlier arm whose runs are continued.
+        saves (`dict[str, StartSave]`): For each size of this comparison, the earlier size and kept update its runs start from.
+        mode (`str`, *optional*, defaults to `"anneal"`): `"anneal"` or `"weights"`.
+    """
+
+    config: str
+    arm: Name
+    saves: dict[Name, StartSave] = Field(min_length=1)
+    mode: Literal["anneal", "weights"] = "anneal"
+
+
 class CompareConfig(_Frozen):
     """A data comparison: sources, arms, sizes and the bench they share, with where it runs and what it may spend.
 
@@ -228,6 +266,7 @@ class CompareConfig(_Frozen):
         score (`str`): Command that scores the listed runs' exports, formatted with `workdir` and `runs`.
         results (`str`): The results table (JSON lines) the read-out appends to.
         wandb_project (`str`, *optional*, defaults to `"proxy-recipe"`): Tracker project of the runs.
+        start (`StartConfig`, *optional*): The earlier comparison every run continues from a kept save; `None` trains from initialization with the bench's warm-up, hold and decay.
     """
 
     name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -251,6 +290,7 @@ class CompareConfig(_Frozen):
     score: str
     results: str
     wandb_project: str = "proxy-recipe"
+    start: StartConfig | None = None
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -279,6 +319,8 @@ class CompareConfig(_Frozen):
         ]
         if len(set(runs)) != len(runs):
             raise ValueError("two runs would share a name; rename an arm or a size")
+        if self.start is not None and set(self.start.saves) != set(self.sizes):
+            raise ValueError("start's saves must name each size once")
         for size_name, size in self.sizes.items():
             # The Trainer saves only every `save_steps` updates, and the final save is the export.
             if any(
@@ -291,10 +333,17 @@ class CompareConfig(_Frozen):
             # One spelling per meaning, so one choice has one digest.
             if list(size.keep) != sorted(set(size.keep)):
                 raise ValueError(f"{size_name} keeps {size.keep}: list each update once, in order")
-            # The schedule rounds fractions down to whole updates; each phase needs one.
-            ends = [0, int(self.bench.warmup * size.updates)]
-            ends += [int((1 - self.bench.decay) * size.updates), size.updates]
-            if any(later <= earlier for earlier, later in pairwise(ends)):
+            # An anneal only decays. Otherwise the schedule rounds fractions down to whole updates,
+            # and each phase of some width needs one.
+            if self.start is not None and self.start.mode == "anneal":
+                continue
+            bench = self.bench
+            if round(bench.warmup + bench.decay, 12) > 1:
+                raise ValueError(f"{size_name}'s bench warmup and decay overlap")
+            if any(
+                int(end * size.updates) <= int(start * size.updates)
+                for start, end, _, _ in bench.phases
+            ):
                 raise ValueError(
                     f"{size_name}'s {size.updates} updates leave a schedule phase empty"
                 )
@@ -314,8 +363,11 @@ class CompareConfig(_Frozen):
         operational = {"budget_h200h", "submit", "score", "results"}
         decided = self.model_dump(mode="json", exclude=operational)
         # Fields left unset hash as before they existed, so earlier plans still hold.
-        if decided["leave_one_out"] is None:
-            del decided["leave_one_out"]
+        for field in ("leave_one_out", "start"):
+            if decided[field] is None:
+                del decided[field]
+        if self.start is not None and self.start.mode == "anneal":
+            del decided["start"]["mode"]
         for source in decided["sources"].values():
             if source["labels"] is None:
                 del source["labels"]

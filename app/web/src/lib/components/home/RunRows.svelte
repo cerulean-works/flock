@@ -91,7 +91,7 @@
 			<a
 				href={runHref(r.org, r.project, r.id)}
 				class={[
-					'flex h-11 min-w-0 items-center gap-2.5 rounded-md px-2 text-body transition-colors duration-300 hover:bg-muted/70',
+					'flex h-11 min-w-0 items-center gap-2.5 rounded-md px-2 text-body transition-colors hover:bg-muted/70',
 					on && 'bg-muted/70',
 					joinUp && 'rounded-t-none',
 					joinDown && 'rounded-b-none'

@@ -17,7 +17,7 @@
 
 	let shown = $state(false);
 	$effect(() => {
-		const timer = setTimeout(() => (shown = true), 200);
+		const timer = setTimeout(() => (shown = true), 400);
 		return () => clearTimeout(timer);
 	});
 

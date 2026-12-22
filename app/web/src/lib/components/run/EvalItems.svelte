@@ -1,12 +1,10 @@
 <script lang="ts">
-	import { DropdownMenu, Icon, Tabs, hint } from '@cerulean-works/ui';
+	import { Button, DropdownMenu, Icon, Picker, Tabs, hint } from '@cerulean-works/ui';
 	import { SCROLL_FADE, scrollFade } from '#lib/scroll-fade.ts';
 	import ArrowDownWideNarrowIcon from '@lucide/svelte/icons/arrow-down-wide-narrow';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import PageNumbers from '#lib/components/PageNumbers.svelte';
-	import PickerField from '#lib/components/PickerField.svelte';
-	import PickerList from '#lib/components/PickerList.svelte';
 	import ResizeHandle from '#lib/components/ResizeHandle.svelte';
 	import ItemChoiceRow from './ItemChoiceRow.svelte';
 	import ItemsMap from './ItemsMap.svelte';
@@ -177,12 +175,9 @@
 
 	const counts = $derived(tasks.find((t) => t.task === task)?.counts ?? {});
 
-	// The task picker: the shared searchable list, its search over the task names.
-	let picking = $state(false);
-	let taskQuery = $state('');
-	let taskActive = $state(0);
-	const taskChoices = $derived(
-		tasks.filter((t) => t.task.toLowerCase().includes(taskQuery.trim().toLowerCase()))
+	// The task picker's rows: each task with its docs in the keep shown.
+	const taskItems = $derived(
+		tasks.map((t) => ({ value: t.task, label: t.task, detail: t.counts[keep]?.toString() }))
 	);
 	const pages = $derived(Math.max(1, Math.ceil((total ?? 0) / perPage)));
 
@@ -483,50 +478,34 @@
 		<div
 			class="ml-auto flex flex-none items-center gap-0.5 max-sm:order-first max-sm:h-9 max-sm:w-full"
 		>
-			<PickerField
-				bind:open={picking}
-				onOpenChange={(next) => {
-					if (!next) return;
-					taskQuery = '';
-					taskActive = Math.max(
-						0,
-						tasks.findIndex((t) => t.task === task)
-					);
+			<Picker
+				value={task}
+				items={taskItems}
+				label="Task"
+				placeholder="Search tasks…"
+				empty="No tasks match."
+				onchange={(next) => {
+					if (next === null || next === task) return;
+					task = next;
+					at = 1;
+					total = null;
+					open = null; // doc ids repeat across tasks
+					tell();
 				}}
-				aria-label="Task: {task}"
-				class="h-7 w-auto max-w-60 gap-1 rounded-md border-0 bg-transparent px-2 text-body text-subtle hover:bg-muted data-[state=open]:bg-muted max-sm:max-w-28 dark:bg-transparent [&>svg]:size-3.5"
 			>
-				<span class="min-w-0 truncate">{task}</span>
-				{#snippet list()}
-					<PickerList
-						options={taskChoices}
-						key={(t) => t.task}
-						current={(t) => t.task === task}
-						noun="tasks"
-						label="Search tasks"
-						placeholder="Search tasks…"
-						class="max-h-96"
-						bind:query={taskQuery}
-						bind:active={taskActive}
-						onpick={(t) => {
-							picking = false;
-							if (t.task === task) return;
-							task = t.task;
-							at = 1;
-							total = null;
-							open = null; // doc ids repeat across tasks
-							tell();
-						}}
+				{#snippet trigger({ props })}
+					<Button
+						{...props}
+						variant="quiet"
+						size="bar"
+						aria-label="Task: {task}"
+						class="max-w-60 max-sm:max-w-28"
 					>
-						{#snippet row(t: (typeof tasks)[number])}
-							<span class="min-w-0 flex-1 truncate">{t.task}</span>
-							<span class="text-small text-muted-foreground tabular-nums"
-								>{t.counts[keep] ?? ''}</span
-							>
-						{/snippet}
-					</PickerList>
+						<span class="min-w-0 truncate">{task}</span>
+						<Icon name="chevron-down" size="sm" class="flex-none text-muted-foreground" />
+					</Button>
 				{/snippet}
-			</PickerField>
+			</Picker>
 			<!-- Two settings, each naming itself and its value; a menu holds the choices, so the
 			     labels never change under the pointer. -->
 			<DropdownMenu.Root>

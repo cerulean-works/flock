@@ -81,9 +81,6 @@
 	<Dialog.Content class="sm:max-w-lg">
 		<Dialog.Header>
 			<Dialog.Title>Import a model from Hugging Face</Dialog.Title>
-			<Dialog.Description>
-				The model becomes a new version in Flock’s format, ready to train.
-			</Dialog.Description>
 		</Dialog.Header>
 		<form
 			class="grid gap-4"

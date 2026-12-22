@@ -6,6 +6,7 @@ import '../../../routes/layout.css';
 import type { Listing, ObjectDetails, ProjectInfo } from '#lib/types.ts';
 import DeleteObjectsDialog from './DeleteObjectsDialog.svelte';
 import ObjectBrowser from './ObjectBrowser.svelte';
+import ObjectBrowserPalette from '#lib/testing/ObjectBrowserPalette.svelte';
 import ObjectPreview from './ObjectPreview.svelte';
 import { crumbs } from '#lib/storage.ts';
 
@@ -66,6 +67,8 @@ describe('ObjectBrowser', () => {
 				cursor: null
 			})
 		});
+		// The size column shows on wider tables.
+		await page.viewport(1280, 800);
 		render(ObjectBrowser, {
 			org: 'acme',
 			bucket: 'data',
@@ -75,7 +78,7 @@ describe('ObjectBrowser', () => {
 		});
 		const rows = () =>
 			[...document.querySelectorAll('[role=rowgroup] [role=row]')].map((r) =>
-				r.querySelector('[role=cell]:first-child a')!.textContent!.trim()
+				r.querySelector('a')!.getAttribute('aria-label')
 			);
 		expect(rows()).toEqual(['v1', 'a.txt', 'b.json', 'c.png']);
 		await expect.element(page.getByText('2.0 KB')).toBeInTheDocument();
@@ -84,7 +87,24 @@ describe('ObjectBrowser', () => {
 		expect(calls[0].url).toBe(
 			'/api/storage/acme/data/objects?prefix=runs%2F&limit=200&cursor=next'
 		);
-		await expect.element(page.getByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+		await expect.element(page.getByRole('button', { name: 'Load more' })).not.toBeInTheDocument(); // Back to the phone the later tests expect.
+		await page.viewport(414, 896);
+	});
+
+	it('offers New folder and Upload in ⌘K', async () => {
+		serve({});
+		render(ObjectBrowserPalette, {
+			org: 'acme',
+			bucket: 'data',
+			prefix: 'runs/',
+			listing,
+			now: 1_790_000_100
+		});
+		await userEvent.keyboard('upload');
+		await expect.element(page.getByRole('option', { name: /^Upload files…/ })).toBeVisible();
+		await userEvent.fill(page.getByRole('combobox', { name: 'Search or jump to' }), 'new folder');
+		await page.getByRole('option', { name: /^New folder…/ }).click();
+		await expect.element(page.getByRole('textbox', { name: 'Name' })).toBeVisible();
 	});
 
 	it('filters by name prefix through the API', async () => {

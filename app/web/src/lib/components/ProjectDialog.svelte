@@ -79,9 +79,6 @@
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
 			<Dialog.Title>{project ? 'Edit project' : 'New project'}</Dialog.Title>
-			{#if project}
-				<Dialog.Description>{entity} / {project.name}</Dialog.Description>
-			{/if}
 		</Dialog.Header>
 		<form
 			method="POST"
