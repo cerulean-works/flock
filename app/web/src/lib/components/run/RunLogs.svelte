@@ -648,7 +648,6 @@
 			variant="quiet"
 			size="icon-bar"
 			class={bar ? 'max-sm:hidden' : undefined}
-			{@attach hint('Copy the lines loaded')}
 			aria-label="Copy the lines loaded"
 			disabled={!shown.lines.length}
 			onclick={copy}

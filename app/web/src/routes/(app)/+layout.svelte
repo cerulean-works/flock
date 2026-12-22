@@ -304,7 +304,6 @@
 						href={loginHref(page.url)}
 						data-sveltekit-reload
 						aria-label="Sign in"
-						{@attach hint('Sign in')}
 						icon="log-in"
 					/>
 				{/if}

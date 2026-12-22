@@ -65,7 +65,6 @@
 				href={monthHref(shiftMonth(month, -1))}
 				data-sveltekit-noscroll
 				aria-label="Previous month"
-				{@attach hint('Previous month')}
 				icon="chevron-left"
 			/>
 			<span class="w-26 text-center text-muted-foreground tabular-nums">{monthName(month)}</span>
@@ -76,7 +75,6 @@
 				href={current ? undefined : monthHref(shiftMonth(month, 1))}
 				data-sveltekit-noscroll
 				aria-label="Next month"
-				{@attach hint('Next month')}
 				aria-disabled={current}
 				icon="chevron-right"
 			/>

@@ -231,7 +231,6 @@
 						href={newGroupHref(org, project)}
 						aria-label="New group"
 						aria-current={route === `${groupRoute}/new` ? 'page' : undefined}
-						{@attach hint('New group')}
 						icon="plus"
 					/>
 				{/if}
