@@ -6,7 +6,6 @@
 import {
 	pathOf,
 	type CommandItem,
-	type IconName,
 	type Keymap,
 	type Level,
 	type PaletteController,
@@ -17,8 +16,7 @@ import { groupHref, groupsHref, type GroupList } from '#lib/groups.ts';
 import { mainMetric, pins } from '#lib/home/pins.svelte.ts';
 import { pinnedAt, pinnedFirst, setPinned } from '#lib/project-pins.svelte.ts';
 import { recent } from '#lib/recent.svelte.ts';
-import { setTheme } from '#lib/theme.svelte.ts';
-import type { Theme } from '#lib/theme.ts';
+import { appearance } from '#lib/appearance.svelte.ts';
 import type { ProjectInfo, RunDetail } from '#lib/types.ts';
 import { projectHref } from '#lib/workspace/url.ts';
 import { ORDER, pageRunViews } from './context.svelte.ts';
@@ -38,15 +36,6 @@ import {
 import { searchSummary } from './summary.ts';
 import { orgData, warm } from './warm.svelte.ts';
 
-const THEMES: { theme: Theme; label: string; icon: IconName }[] = [
-	{ theme: 'light', label: 'Light theme', icon: 'sun' },
-	{ theme: 'dark', label: 'Dark theme', icon: 'moon' },
-	{ theme: 'system', label: 'System theme', icon: 'monitor' }
-];
-
-/** The sections `/` narrows the palette to: what can be done here, not places to go. */
-const ACTIONS = ['Selected', 'This page', 'Appearance'];
-
 /** A recent page that opens in place too: a project (its groups and runs), a run (its tabs). */
 function visitLevel(v: Visit): (() => Level) | undefined {
 	const [, o, p, kind, id] = pathOf(v.href).split('/').map(decodeURIComponent);
@@ -65,15 +54,6 @@ const folderOf = (path: string) =>
  * takes them away. Call it from an effect: it reads the org's lists once the palette shows.
  */
 export function shellSources(palette: PaletteController, keymap: Keymap): () => void {
-	const appearance = (): CommandItem[] =>
-		THEMES.map(({ theme, label, icon }) => ({
-			id: theme,
-			label,
-			group: 'Appearance',
-			keywords: ['theme'],
-			icon,
-			run: () => setTheme(theme)
-		}));
 	const shell = () => page.data.shell;
 	const org = (): string | null => {
 		const s = shell();
@@ -266,28 +246,11 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 				];
 			}
 		}),
-		palette.source({ id: 'appearance', order: ORDER.appearance, items: appearance })
+		// One Appearance row opening the three choices; typing `dark` finds the choice itself.
+		palette.source({ ...appearance.source(), order: ORDER.appearance })
 	];
-
-	// `/` first, in the palette's empty field: only what can be done here. The palette has no
-	// hook for a key of the app's, so the window hears it first.
-	const onkeydown = (e: KeyboardEvent) => {
-		if (e.key !== '/' || !palette.visible || palette.query || palette.level) return;
-		const field = e.target instanceof HTMLInputElement && e.target.role === 'combobox';
-		if (!field) return;
-		e.preventDefault();
-		// Home's field, just focused, lists its first section only: there the app's own actions.
-		const rows = palette.peeking
-			? appearance()
-			: palette.sections
-					.filter((s) => ACTIONS.includes(s.name))
-					.flatMap((s) => s.rows.map((r) => r.item));
-		palette.show({ id: 'actions', label: 'Actions', items: () => rows });
-	};
-	window.addEventListener('keydown', onkeydown, true);
 
 	return () => {
 		for (const stop of stops) stop();
-		window.removeEventListener('keydown', onkeydown, true);
 	};
 }

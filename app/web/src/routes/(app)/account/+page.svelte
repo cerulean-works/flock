@@ -8,8 +8,8 @@
 	import SettingsSection from '#lib/components/SettingsSection.svelte';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { ACCOUNT_SECTIONS, settingsTarget } from '#lib/settings.ts';
-	import type { Theme } from '#lib/theme.ts';
-	import { setTheme } from '#lib/theme.svelte.ts';
+	import type { Theme } from '@cerulean-works/ui';
+	import { appearance } from '#lib/appearance.svelte.ts';
 	import { dateTime, relativeTime } from '#lib/utils.ts';
 	import { entityHref } from '#lib/workspace/url.ts';
 	import type { PageProps } from './$types';
@@ -149,7 +149,12 @@
 	</SettingsSection>
 	<SettingsSection id="appearance" title={label('appearance')}>
 		<section>
-			<Segmented bind:value={theme} options={appearances} label="Appearance" onchange={setTheme} />
+			<Segmented
+				bind:value={theme}
+				options={appearances}
+				label="Appearance"
+				onchange={(t) => appearance.set(t)}
+			/>
 		</section>
 	</SettingsSection>
 </SettingsPage>

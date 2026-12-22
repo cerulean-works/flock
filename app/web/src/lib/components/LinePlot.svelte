@@ -18,7 +18,7 @@
 	import { pointAt, SNAP_PX, smoothed, smooths, snapStep, type Series } from '#lib/chart/series.ts';
 	import { panelSmoothing } from '#lib/workspace/layout.ts';
 	import { FORECAST_TIMES } from '#lib/workspace/panels.ts';
-	import { scheme } from '#lib/theme.svelte.ts';
+	import { appearance } from '#lib/appearance.svelte.ts';
 	import { formatMetric, formatTick, sameItems } from '#lib/utils.ts';
 	import {
 		getWorkspace,
@@ -258,7 +258,7 @@
 
 	function observe(el: HTMLDivElement) {
 		$effect(() => {
-			void scheme.dark;
+			void appearance.dark;
 			const css = getComputedStyle(el);
 			palette = {
 				ink: css.getPropertyValue('--foreground').trim() || LIGHT.ink,

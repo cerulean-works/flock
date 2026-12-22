@@ -2,7 +2,8 @@ import { json } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { immutable } from '$app/manifest';
 import { loginHref, resolveSession } from '#lib/server/session.ts';
-import { parseTheme, THEME_COOKIE } from '#lib/theme.ts';
+import { parseTheme } from '@cerulean-works/ui';
+import { THEME_COOKIE } from '#lib/appearance.svelte.ts';
 
 // SvelteKit's client start awaits the root error component (node 1) alongside the root layout,
 // but only modulepreloads the nodes of the rendered route. Without this, that chunk is fetched
@@ -88,7 +89,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	// Preload JS and CSS so they download in parallel with the document. The font comes from
 	// Google Fonts, linked with a preconnect in app.html. The appearance goes on <html> here, so
-	// a chosen light or dark page never flashes the other (see #lib/theme.ts).
+	// a chosen light or dark page never flashes the other (see #lib/appearance.svelte.ts).
 	const theme = event.locals.theme;
 	const response = await resolve(event, {
 		filterSerializedResponseHeaders: (name) => name === 'etag',

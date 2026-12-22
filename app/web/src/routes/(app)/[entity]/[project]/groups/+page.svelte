@@ -48,7 +48,7 @@
 		type CompareRow,
 		type Group
 	} from '#lib/groups.ts';
-	import { scheme } from '#lib/theme.svelte.ts';
+	import { appearance } from '#lib/appearance.svelte.ts';
 	import type { RunQuery, WorkspaceData } from '#lib/types.ts';
 	import { count, formatNumber, formatValue, numberFormat } from '#lib/utils.ts';
 	import { entityHref, runHref } from '#lib/workspace/url.ts';
@@ -241,7 +241,7 @@
 	// Charts under the table: the best-by metric's history of each group's best run, and the
 	// best values side by side. Each group keeps its color.
 
-	const hues = $derived(GROUP_HUES[scheme.dark ? 'dark' : 'light']);
+	const hues = $derived(GROUP_HUES[appearance.dark ? 'dark' : 'light']);
 	const colorOf = (r: CompareRow, i: number) => r.color ?? hues[i % hues.length];
 
 	const lines = $derived.by((): CompareLine[] => {
