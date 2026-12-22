@@ -1,7 +1,7 @@
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 import torch
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from torch import Tensor, nn
 from torch.nn import functional as F
 
@@ -25,7 +25,7 @@ class PrecisionConfig(BaseModel):
     Args:
         format (`str`): One of the formats above.
         bf16_after (`float`, *optional*): Fraction of the run's updates after which the forward GEMMs run in BF16; `nvfp4_recipe`'s backward stays in NVFP4, since NVIDIA found switching the forward is what recovers the loss.
-        bf16_last_layers (`int`, *optional*, defaults to `0`): Decoder blocks at the end of the model whose linears stay in BF16 (the recipe keeps about 15 percent of the linears so).
+        bf16_last_layers (`int`, *optional*, defaults to `0`): Decoder blocks at the end of the model whose linears stay in BF16 (the recipe keeps about 15 percent of the linears so, and `nvfp4_recipe` needs at least one).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -33,6 +33,13 @@ class PrecisionConfig(BaseModel):
     format: Format
     bf16_after: float | None = Field(default=None, gt=0, lt=1)
     bf16_last_layers: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        # NVIDIA report divergence with every linear in FP4: the recipe keeps some blocks in BF16.
+        if self.format == "nvfp4_recipe" and self.bf16_last_layers == 0:
+            raise ValueError("nvfp4_recipe keeps its last blocks in BF16: set bf16_last_layers")
+        return self
 
 
 def _matmul(a: Tensor, b: Tensor) -> Tensor:

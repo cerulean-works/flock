@@ -263,7 +263,9 @@ def saturated(x: torch.Tensor) -> torch.Tensor:
 
 def quantize_linears_rotation() -> torch.Tensor:
     model = Llama32(tiny_llama())
-    (first, *_) = quantize_linears(model, PrecisionConfig(format="nvfp4_recipe"))
+    (first, *_) = quantize_linears(
+        model, PrecisionConfig(format="nvfp4_recipe", bf16_last_layers=1)
+    )
     assert isinstance(first.rotation, torch.Tensor)
     return first.rotation
 
@@ -355,3 +357,24 @@ def test_the_bf16_tail_switches_the_forward_at_its_update_and_trains(
     assert seen == [True] * 5 + [False] * 5
     assert all(not module.quantized_forward for module in quantized)
     assert all(torch.isfinite(p).all() for p in model.parameters())
+
+
+def test_the_recipe_needs_blocks_in_bf16() -> None:
+    with pytest.raises(ValueError, match="set bf16_last_layers"):
+        PrecisionConfig(format="nvfp4_recipe")
+
+
+def test_a_compiled_layer_follows_the_bf16_switch() -> None:
+    # The trainer flips the flag on a compiled model: the graph must not keep the quantized path.
+    generator = torch.Generator().manual_seed(7)
+    layer = QuantizedLinear(
+        torch.nn.Linear(32, 16, bias=False), "nvfp4", quantize_linears_rotation()
+    )
+    x = torch.randn(4, 32, generator=generator)
+    compiled = torch.compile(layer, backend="aot_eager")
+    quantized = compiled(x)
+    torch.testing.assert_close(quantized, layer(x))
+    layer.quantized_forward = False
+    plain = compiled(x)
+    torch.testing.assert_close(plain, x @ layer.weight.T)
+    assert not torch.equal(plain, quantized)
