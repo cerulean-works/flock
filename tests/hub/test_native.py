@@ -29,6 +29,15 @@ HANDED_OVER = 97
 pytestmark = pytest.mark.xdist_group("native")
 
 
+def execute(command: list[str], timeout: float = 60, **options: Any) -> Any:
+    """Runs `command`; one that loops or waits fails its test and doesn't hang the suite."""
+    if "stdout" not in options:
+        options["stdout"] = subprocess.PIPE
+    return subprocess.run(
+        command, stderr=subprocess.PIPE, text=True, check=False, timeout=timeout, **options
+    )
+
+
 @pytest.fixture(scope="module")
 def binary(tmp_path_factory: pytest.TempPathFactory) -> str:
     """The front, built from this checkout."""
@@ -38,7 +47,7 @@ def binary(tmp_path_factory: pytest.TempPathFactory) -> str:
         pytest.skip("cargo isn't installed")
     target = os.environ.get("CARGO_TARGET_DIR") or str(tmp_path_factory.mktemp("target"))
     command = ["cargo", "build", "--locked", "--target-dir", target]
-    built = subprocess.run(command, cwd=SOURCE, capture_output=True, text=True, check=False)
+    built = execute(command, cwd=SOURCE, timeout=600)
     assert built.returncode == 0, built.stderr
     return f"{target}/debug/flock"
 
@@ -60,16 +69,16 @@ class Flock:
                 url = urlsplit(self.path)
                 query = dict(parse_qsl(url.query, keep_blank_values=True))
                 route = url.path.removeprefix("/api/v1/")
+                parts = [unquote(part) for part in route.split("/")]
+                parsed = json.loads(sent) if sent else None
+                flock.requests.append(
+                    (self.command, parts, query, parsed, self.headers["Authorization"])
+                )
                 if route == "me":
                     status, body = flock.answers["me"]
                 else:
-                    pages = flock.answers["pages"]
-                    status, body = pages[int(query.get("cursor") or query.get("before") or 0)]
-                    # Python asks who you are for each bucket, the front once.
-                    parts = [unquote(part) for part in route.split("/")]
-                    parsed = json.loads(sent) if sent else None
-                    token = self.headers["Authorization"]
-                    flock.requests.append((self.command, parts, query, parsed, token))
+                    page = int(query.get("cursor") or query.get("before") or 0)
+                    status, body = flock.answers["pages"][page]
                 data = b"" if status == 204 else json.dumps(body).encode()
                 if self.command != "GET" and flock.written is not None:
                     status, data = 200 if status == 204 else status, flock.written.encode()
@@ -97,10 +106,11 @@ def flock(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Flock]:
     flock = Flock()
     with pytest.MonkeyPatch.context() as patch:
         for name in list(os.environ):
-            if name.startswith("FLOCK_") or name.lower().endswith("_proxy"):
+            if name.startswith(("FLOCK_", "SSL_CERT_")) or name.lower().endswith("_proxy"):
                 patch.delenv(name)
         patch.setenv("FLOCK_CONFIG_DIR", str(folder / "config"))
         patch.setenv("FLOCK_PYTHON", str(python))
+        patch.setenv("FLOCK_HOST", flock.host)  # so nothing here reaches the real one
         patch.setenv("TZ", "Asia/Taipei")
         time.tzset()
         credentials.save(flock.host, "secret", {})
@@ -112,7 +122,7 @@ def flock(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Flock]:
 def compare(binary: str, flock: Flock, command: list[str]) -> bool:
     """Runs `command` both ways. False when the front handed it over."""
     flock.requests = []
-    front = subprocess.run([binary, *command], capture_output=True, text=True, check=False)
+    front = execute([binary, *command])
     asked = flock.requests
     if front.returncode == HANDED_OVER:
         assert front.stdout == front.stderr == ""
@@ -292,7 +302,10 @@ def test_the_front_does_what_python_does(binary: str, flock: Flock, name: str) -
         nonlocal handled
         flock.answers = {"me": (200, profile), "pages": pages}
         same = compare(binary, flock, command)
-        handled += same and (bool(flock.requests) or name in ("token", "whoami"))
+        handled += same and (
+            name == "token"
+            or any(parts != ["me"] or name == "whoami" for _, parts, *_ in flock.requests)
+        )
 
     check()
     assert handled > 10  # with a request sent, except for those that send none but `me`
@@ -322,7 +335,7 @@ def test_a_change_is_never_sent_twice(
     flock.answers = {"me": (200, {"default_org": "acme"}), "pages": [(200, version)]}
     flock.requests, flock.written = [], answer
     try:
-        run = subprocess.run([binary, *command], capture_output=True, text=True, check=False)
+        run = execute([binary, *command])
     finally:
         flock.written = None
     assert run.returncode in (0, 1) and "panicked" not in run.stderr
@@ -336,7 +349,7 @@ def test_an_unexpected_status_is_a_failure(binary: str, flock: Flock, status: in
             flock.answers = {"me": (200, {"default_org": "acme"}), "pages": [(status, {})]}
             words = ["s3", "buckets", command, "a", *(["--yes"] if command == "delete" else [])]
             assert compare(binary, flock, words)
-            assert subprocess.run([binary, *words], capture_output=True, check=False).returncode
+            assert execute([binary, *words]).returncode
 
 
 def test_a_reader_that_stops_early_ends_it_quietly(binary: str, flock: Flock) -> None:
@@ -344,8 +357,8 @@ def test_a_reader_that_stops_early_ends_it_quietly(binary: str, flock: Flock) ->
     read, write = os.pipe()
     os.close(read)
     with os.fdopen(write, "wb") as closed:
-        run = subprocess.run([binary, "token"], stdout=closed, stderr=subprocess.PIPE, check=False)
-    assert (run.returncode, run.stderr) == (1, b"")
+        run = execute([binary, "token"], stdout=closed)
+    assert (run.returncode, run.stderr) == (1, "")
 
 
 @given(refusals)
@@ -402,14 +415,21 @@ def test_util_linux_s_flock_isnt_taken_for_python_s(
     (tmp_path / "flock").write_text("#!/bin/sh\necho locked\n")
     (tmp_path / "flock").chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path))
-    run = subprocess.run([binary, "login"], cwd="/", capture_output=True, text=True, check=False)
+    run = execute([binary, "login"], cwd="/")
     assert run.returncode == 1 and "needs Flock's Python package" in run.stderr
 
 
 @pytest.mark.skipif(not Path("/usr/bin/flock").exists(), reason="no flock that locks files")
 def test_arguments_for_the_flock_that_locks_files_go_to_it(binary: str, tmp_path: Path) -> None:
     command = [binary, "-n", str(tmp_path / "lock"), "echo", "locked"]
-    run = subprocess.run(command, capture_output=True, text=True, check=False)
+    run = execute(command)
+    assert (run.returncode, run.stdout) == (0, "locked\n")
+
+
+@pytest.mark.skipif(not Path("/usr/bin/flock").exists(), reason="no flock that locks files")
+def test_a_lock_file_here_is_for_that_flock_too(binary: str, tmp_path: Path) -> None:
+    (tmp_path / "queue.lock").touch()
+    run = execute([binary, "queue.lock", "echo", "locked"], cwd=tmp_path)
     assert (run.returncode, run.stdout) == (0, "locked\n")
 
 
@@ -437,9 +457,7 @@ def test_only_a_chosen_python_is_run(
         monkeypatch.setenv("PATH", "/nowhere")
         for name, value in env.items():
             monkeypatch.setenv(name, value)
-        done = subprocess.run(
-            [binary, "login"], cwd=planted, capture_output=True, text=True, check=False, timeout=20
-        )
+        done = execute([binary, "login"], cwd=planted)
         return done.returncode, done.stdout
 
     for env in (
@@ -462,5 +480,5 @@ def test_a_python_that_is_the_front_itself_is_refused(
     binary: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("FLOCK_PYTHON", binary)
-    run = subprocess.run([binary, "login"], capture_output=True, text=True, check=False, timeout=20)
+    run = execute([binary, "login"])
     assert run.returncode == 1 and "FLOCK_PYTHON" in run.stderr

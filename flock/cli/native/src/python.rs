@@ -9,6 +9,9 @@ use std::process::Command;
 /// The command that locks files, which many scripts run and which has the same name.
 const LOCKING_FLOCK: &str = "/usr/bin/flock";
 
+/// Flock's commands, `COMMANDS` in `flock.cli.main`. A file of one of these names isn't taken for a lock.
+const FLOCK_COMMANDS: &[&str] = &["datasets", "eval", "login", "logout", "models", "s3", "token", "whoami"];
+
 /// Becomes Python's `flock` with the same arguments, or the one that locks files when they are its own.
 /// Returns only when there is none.
 pub fn hand_over(given: &[OsString]) -> i32 {
@@ -42,12 +45,13 @@ pub fn hand_over(given: &[OsString]) -> i32 {
     1
 }
 
-/// Whether the arguments are for the `flock` that locks files: its options, a file's path or a number.
-/// No command of Flock's looks like one.
+/// Whether the arguments are for the `flock` that locks files: its options, a file's path, a number, or
+/// the name of a file that's here and a command. No command of Flock's looks like one.
 fn locks_a_file(given: &[OsString]) -> bool {
     let first = given.first().map(|arg| arg.to_string_lossy()).unwrap_or_default();
     let number = !first.is_empty() && first.bytes().all(|b| b.is_ascii_digit());
-    number || first.contains('/') || (first.starts_with('-') && first != "--help")
+    let file = given.len() > 1 && !FLOCK_COMMANDS.contains(&&*first) && Path::new(&*first).exists();
+    number || file || first.contains('/') || (first.starts_with('-') && first != "--help")
 }
 
 fn is_this_program(place: &Path) -> bool {
