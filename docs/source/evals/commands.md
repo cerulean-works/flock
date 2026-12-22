@@ -27,6 +27,8 @@ uv run flock eval run \
 | `--no-tokens` | off | Don't write each multiple-choice task's [per-token values](results#per-token-values) beside its predictions. They change no score, and they cost scoring time and disk: see the page. |
 | `--device` | `cuda` if available, else `cpu` | The torch device. |
 | `--wandb-project` | off | Also log the run to this project through the `wandb` SDK, with `results.json` and the predictions as files of the run. [Connect the SDK](../cli/sign-in#wandb-sdk) first so it goes to Flock. See [Tracker runs](#tracker-runs). |
+| `--shard` | off | Score only shard `I` of `N`, written `I/N` with `I` from 1, and score no suite. Join the shards with [`flock eval merge`](#flock-eval-merge). Can't be combined with `--wandb-project`. See [Score a suite on several GPUs](run-evaluation#score-a-suite-on-several-gpus). |
+| `--balance` | each task weighs 1 | With `--shard`, a JSON object of each task's scoring seconds, such as `{"drop": 422.5, "squad": 338.1}`. Shards are filled longest task first, each onto the shard with the least time so far. A task missing from the file weighs the mean of those present. Give every shard of a run the same file. |
 | `--verbose` | off | Print every metric of each task, primary first, with its speed and the start of its task hash, then each suite with its members. |
 
 Give at least one `--task` or `--suite`. The command runs [`~eval.run.evaluate`], and every flag maps to a field of [`~eval.run.EvalConfig`].
@@ -39,6 +41,24 @@ uv run flock eval run \
   --suite base_easy \
   --out results/olmo2-1b-base-easy
 ```
+
+## `flock eval merge`
+
+Joins the folders of a run's shards, each the `--out` of one `flock eval run --shard`, into the `results.json` and `predictions/` one run writes, scores every suite, and prints the summary `flock eval run` prints. Give it the `--task` and `--suite` the shards ran.
+
+```bash
+uv run flock eval merge results/olmo2-base-easy-shards/* \
+  --suite base_easy --out results/olmo2-base-easy-merged
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--task` | none | A task the shards ran. Repeat it for several. |
+| `--suite` | none | A suite the shards ran. Repeat it for several. |
+| `--out` | required | The directory for the run. It must be new or empty. |
+| `--verbose` | off | Print every metric of every task and each suite's members. |
+
+It fails without writing anything if the shards' provenance differs in anything but `created_at` and `command`, a task is in two shards, or the shards' tasks aren't exactly those of the tasks and suites given. It runs [`~eval.run.merge_shards`].
 
 ## `flock eval digest`
 
@@ -104,6 +124,9 @@ uv run flock eval log results/olmo2-1b/results.json --project model-evals
 |---|---|---|
 | `RESULTS` | required | The `results.json` to log. It must have `schema_version` 6 to 12. It goes on the run as `results.json`, whatever its name, and from schema version 9 on so do the predictions in the `predictions/` folder beside it. From schema version 9 on, the file must be named `results.json`, so the predictions beside it are its own. |
 | `--project` | required | The tracker project. |
+| `--leaderboard` | none | A leaderboard of your organization the run joins, logged as `leaderboards` in its config; repeat for several. A name no board has joins nothing. See [how a run joins a board](../app/api/evals#boards). |
+| `--name` | the tracker's | The run's display name. |
+| `--notes` | none | The run's notes, for what a reader of the row must know, such as an instruction-tuned model scored on raw requests. |
 
 It needs both sign-ins: `flock login` for the duplicate check, and the wandb SDK's key for the same server to log the run. [Sign in](../cli/sign-in) sets up both. The run goes to the server you signed in to with `flock login` and to your default organization, online, whatever the SDK's own settings and `WANDB_MODE` say. A `WANDB_API_KEY` set for another server fails with HTTP 401.
 

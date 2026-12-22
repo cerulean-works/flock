@@ -156,6 +156,42 @@ before, and its network card is then the limit:
   (`gso_max_size` of 32 or 17 KB) made it slower. More throughput per node needs multiqueue cards
   (`hw_vif_multiqueue_enabled` in OpenStack) or more edge nodes.
 
+### D286. Client connections to edge nodes are clamped to an MSS of 1460
+
+Jumbo frames (D275) reach clients in the same cloud too, and that broke large transfers. A client
+on NCHC's network agrees on a segment size near 8900 with an edge node, but its path to the node's
+public IP crosses a 1500-byte hop that drops bigger packets without an ICMP "packet too big", so
+neither end learns to send smaller ones. Small requests work, while uploads and downloads of large
+parts stall.
+
+Each edge node clamps the MSS of its client connections to 1460: a oneshot systemd service,
+`s3-edge-mss-clamp`, adds two `TCPMSS` rules to the mangle table's `FORWARD` chain, for SYNs to and
+from port 443 on the network card, excluding the private network. The proxy's own connections to
+NCHC go out to port 443, not from it, and the Swarm's traffic stays inside the private network, so
+both keep jumbo frames and D275's throughput. The rules only reach new connections, so a node that
+gets them while serving has to close its open client connections, or wait for clients to reopen
+them.
+
+On 2026-12-11 (UTC), four new edge nodes (lb-3 to lb-6) joined without the clamp, which lb-1 and lb-2
+had by hand, and showed the stall. The deploy guide now installs it on every edge node.
+
+### D287. Traefik's health check of the proxy allows 3 seconds
+
+Each edge node's Traefik checked the proxy's `/healthz` every second with a 1-second timeout. On
+2026-12-11 at 21:22 UTC, a client opened over 7000 connections to lb-1 within 30 seconds, with
+about 2900 requests waiting on NCHC. The proxy answered every request it took with a 2xx, but
+Traefik answered about 9000 others with 503, "no available server": a check had timed out, and the
+node's only proxy counted as down for about a minute.
+
+The proxy answers `/healthz` without NCHC, but the check's new connection waits behind the others
+to be accepted. The timeout is now 3 seconds and the interval still 1 second. A draining proxy
+fails `/healthz` at once rather than slowly, so Traefik still stops sending it requests within a
+second or two (D272).
+
+Changing the label once makes the old and new tasks on a node disagree during that update, and
+Traefik drops the node's route until the old task exits, up to about 2 minutes per node. Deploy it
+when S3 is quiet.
+
 ## 3. Rolling out and back
 
 Deploying this changes `flock-s3` and `flock-s3-edge` to the new image. The tasks start first and

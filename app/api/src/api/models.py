@@ -88,11 +88,6 @@ class RenameBody(BaseModel):
     )
 
 
-def models(store: Store) -> Models:
-    store.s3.require()
-    return store.models
-
-
 async def with_users(store: Store, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """``items`` with each user pk in ``USER_FIELDS`` (also in their ``tags``) as the user."""
     nested = [t for item in items for t in item.get("tags", ()) if isinstance(t, dict)]
@@ -120,20 +115,20 @@ async def trash(org: AdminOrgDep, store: StoreDep, project: ProjectQuery = None)
     each with its ``project`` (null: global); with ``project``, only that project's. Each
     waits 14 days before the sweep removes it."""
     scope = await scope_of(store, org, project) if project is not None else None
-    entries = await models(store).trash_entries(org, scope)
+    entries = await store.models.trash_entries(org, scope)
     return JSONResponse({"entries": await with_users(store, entries)})
 
 
 @router.post("/-/trash/versions/{pk}/restore")
 async def restore_version(org: AdminOrgDep, pk: int, store: StoreDep) -> Response:
     """Restore a deleted version, with its number (admins)."""
-    return JSONResponse(await with_user(store, await models(store).restore_version(org, pk)))
+    return JSONResponse(await with_user(store, await store.models.restore_version(org, pk)))
 
 
 @router.delete("/-/trash/versions/{pk}", status_code=204)
 async def delete_version_now(org: AdminOrgDep, pk: int, store: StoreDep) -> Response:
     """Delete a deleted version for good (admins)."""
-    await models(store).delete_version_now(org, pk)
+    await store.models.delete_version_now(org, pk)
     return Response(status_code=204)
 
 
@@ -142,7 +137,7 @@ async def restore_model(org: AdminOrgDep, pk: int, store: StoreDep) -> Response:
     """Restore a deleted model with the versions deleted with it (admins). 409 with ``taken``
     when a model has its name now."""
     try:
-        info = await models(store).restore_model(org, pk)
+        info = await store.models.restore_model(org, pk)
     except Taken as e:
         raise APIError(409, e.message, taken=True) from None
     return JSONResponse(await with_user(store, info))
@@ -151,7 +146,7 @@ async def restore_model(org: AdminOrgDep, pk: int, store: StoreDep) -> Response:
 @router.delete("/-/trash/models/{pk}", status_code=204)
 async def delete_model_now(org: AdminOrgDep, pk: int, store: StoreDep) -> Response:
     """Delete a deleted model for good (admins)."""
-    await models(store).delete_model_now(org, pk)
+    await store.models.delete_model_now(org, pk)
     return Response(status_code=204)
 
 
@@ -172,7 +167,7 @@ async def create_folder(
     is a folder already, a model, live or deleted, or under a model."""
     scope = await scope_of(store, org, project)
     try:
-        made = await models(store).create_folder(org, user, body.path, scope)
+        made = await store.models.create_folder(org, user, body.path, scope)
     except Taken as e:
         raise APIError(409, e.message, taken=True) from None
     return JSONResponse(made, status_code=201)
@@ -199,7 +194,7 @@ async def move_folder(
         await scope_of(store, org, body.project) if "project" in body.model_fields_set else None
     )
     try:
-        moved = await models(store).move_folder(org, body.path, body.to, source, target)
+        moved = await store.models.move_folder(org, body.path, body.to, source, target)
     except Taken as e:
         raise APIError(409, e.message, taken=True) from None
     return JSONResponse(moved)
@@ -213,7 +208,7 @@ async def delete_folder(
     project: ProjectQuery = None,
 ) -> Response:
     """Delete an empty folder, with the empty folders in it. 409 while a model is under it."""
-    await models(store).delete_folder(org, path, await scope_of(store, org, project))
+    await store.models.delete_folder(org, path, await scope_of(store, org, project))
     return Response(status_code=204)
 
 
@@ -233,8 +228,8 @@ async def list_models(
     ``{kind: "model"}`` when ``folder`` is a model. The org's flock-models is created here if
     it's missing."""
     scope = await scope_of(store, org, project)
-    await models(store).bucket(org, ensure=True)
-    found = await models(store).list_folder(org, folder, scope, cursor)
+    await store.models.bucket(org, ensure=True)
+    found = await store.models.list_folder(org, folder, scope, cursor)
     if found["kind"] == "folder":
         found["models"] = await with_users(store, found["models"])
     return JSONResponse(found)
@@ -261,7 +256,7 @@ async def get_model(
     org: OrgDep, name: str, store: StoreDep, project: ProjectQuery = None
 ) -> Response:
     """A model: its primary version (and who made it primary), its latest and its tags."""
-    found = await models(store).model_info(org, name, await scope(store, org, project))
+    found = await store.models.model_info(org, name, await scope(store, org, project))
     return JSONResponse(await with_user(store, found))
 
 
@@ -277,7 +272,7 @@ async def rename_model(
     source = await scope(store, org, project)
     target = await scope(store, org, body.project) if "project" in body.model_fields_set else None
     try:
-        info = await models(store).rename(org, name, body.name or name, source, target)
+        info = await store.models.rename(org, name, body.name or name, source, target)
     except Taken as e:
         raise APIError(409, e.message, taken=True) from None
     return JSONResponse(await with_user(store, info))
@@ -288,7 +283,7 @@ async def delete_model(
     org: OrgDep, name: str, user: UserDep, store: StoreDep, project: ProjectQuery = None
 ) -> Response:
     """Delete a model with every version in it. Admins can restore it for 14 days."""
-    found = await models(store).delete_model(org, name, user, await scope(store, org, project))
+    found = await store.models.delete_model(org, name, user, await scope(store, org, project))
     return JSONResponse(await with_user(store, found))
 
 
@@ -298,7 +293,7 @@ async def resolve(
 ) -> Response:
     """The version ``ref`` names (no ``ref``: the primary), with its files and their sha256:
     what a download needs. Use its ``number`` from then on."""
-    found = await models(store).version(org, name, ref, await scope(store, org, project))
+    found = await store.models.version(org, name, ref, await scope(store, org, project))
     return JSONResponse(await with_user(store, found))
 
 
@@ -313,7 +308,7 @@ async def versions(
 ) -> Response:
     """Live versions, newest first, 100 a page."""
     found = await scope(store, org, project)
-    page = await models(store).versions(org, name, before, checkpoints, found)
+    page = await store.models.versions(org, name, before, checkpoints, found)
     page["versions"] = await with_users(store, page["versions"])
     return JSONResponse(page)
 
@@ -323,7 +318,7 @@ async def get_version(
     org: OrgDep, name: str, number: int, store: StoreDep, project: ProjectQuery = None
 ) -> Response:
     """A version with its files and eval runs."""
-    found = await models(store).version(org, name, str(number), await scope(store, org, project))
+    found = await store.models.version(org, name, str(number), await scope(store, org, project))
     return JSONResponse(await with_user(store, found))
 
 
@@ -339,7 +334,7 @@ async def delete_version(
     """Delete a version (409 for the primary, or one with a tag other than
     ``checkpoint-{step}``). Admins can restore it for 14 days."""
     found = await scope(store, org, project)
-    info = await models(store).delete_version(org, name, number, user, found)
+    info = await store.models.delete_version(org, name, number, user, found)
     return JSONResponse(await with_user(store, info))
 
 
@@ -355,7 +350,7 @@ async def set_primary(
     """Make ``version`` the primary: what loads when no version is given. ``previous`` is the
     number of the one it replaced."""
     found = await scope(store, org, project)
-    info = await models(store).set_primary(org, name, body.version, user, found)
+    info = await store.models.set_primary(org, name, body.version, user, found)
     return JSONResponse(await with_user(store, info))
 
 
@@ -373,7 +368,7 @@ async def put_tag(
     never do: otherwise 409 says which version it's on."""
     found = await scope(store, org, project)
     try:
-        out = await models(store).set_tag(org, name, tag, body.version, body.move, user, found)
+        out = await store.models.set_tag(org, name, tag, body.version, body.move, user, found)
     except TagTaken as e:
         raise APIError(409, e.message, version=e.version) from None
     return JSONResponse(out)
@@ -384,7 +379,7 @@ async def delete_tag(
     org: OrgDep, name: str, tag: str, store: StoreDep, project: ProjectQuery = None
 ) -> Response:
     """Remove a tag. The version it was on stays."""
-    await models(store).delete_tag(org, name, tag, await scope(store, org, project))
+    await store.models.delete_tag(org, name, tag, await scope(store, org, project))
     return Response(status_code=204)
 
 
@@ -406,7 +401,7 @@ async def open_upload(
     when a new model's path is a folder of models or under a model."""
     found = await scope(store, org, project)
     try:
-        opened, info = await models(store).open_upload(
+        opened, info = await store.models.open_upload(
             org,
             name,
             user,
@@ -436,7 +431,7 @@ async def list_uploads(
     project: ProjectQuery = None,
 ) -> Response:
     """Your uploads of the model in ``state``, oldest first."""
-    found = await models(store).uploads(org, name, user, state, await scope(store, org, project))
+    found = await store.models.uploads(org, name, user, state, await scope(store, org, project))
     return JSONResponse({"uploads": await with_users(store, found)})
 
 
@@ -445,7 +440,7 @@ async def get_upload(
     org: OrgDep, name: str, ulid: str, store: StoreDep, project: ProjectQuery = None
 ) -> Response:
     """An upload's state and declared files."""
-    found = await models(store).get_upload(org, name, ulid, await scope(store, org, project))
+    found = await store.models.get_upload(org, name, ulid, await scope(store, org, project))
     return JSONResponse(await with_user(store, found))
 
 
@@ -469,7 +464,7 @@ async def commit(
         raise APIError(422, "a file is given twice")
     found = await scope(store, org, project)
     try:
-        info = await models(store).commit(org, name, ulid, user, hashes, found)
+        info = await store.models.commit(org, name, ulid, user, hashes, found)
     except Incomplete as e:
         raise APIError(409, e.message, **e.paths) from None
     except TagTaken as e:
@@ -482,5 +477,5 @@ async def abort_upload(
     org: OrgDep, name: str, ulid: str, user: UserDep, store: StoreDep, project: ProjectQuery = None
 ) -> Response:
     """Abort an open upload (its opener, or an admin) and remove what it wrote."""
-    await models(store).abort(org, name, ulid, user, await scope(store, org, project))
+    await store.models.abort(org, name, ulid, user, await scope(store, org, project))
     return Response(status_code=204)

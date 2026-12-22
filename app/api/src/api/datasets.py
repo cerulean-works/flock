@@ -154,11 +154,6 @@ async def entry_info(store: Store, entry: dict[str, Any]) -> dict[str, Any]:
     return {**entry, "deleted_by": store.accounts.brief(user) if user is not None else None}
 
 
-def datasets(store: Store) -> Datasets:
-    store.s3.require()
-    return store.datasets
-
-
 async def scope_of(store: Store, org: Org, project: str | None) -> Scope:
     """The scope ``project`` names in ``org`` (D159): global when None, 404 for a project that
     doesn't exist."""
@@ -202,7 +197,7 @@ async def at(
     null if it can't be read) and its version even with Lance's older manifest naming. The
     org's flock-datasets is created here if it's missing."""
     scope = await scope_of(store, org, project)
-    return JSONResponse(await datasets(store).at(org, path, cursor, details, scope))
+    return JSONResponse(await store.datasets.at(org, path, cursor, details, scope))
 
 
 @router.get("/location")
@@ -212,7 +207,7 @@ async def location(
     """Where the dataset at ``path`` is, or would be written: its bucket, key and S3 URI
     (D163). A project's datasets are under ``-projects/{pk}/`` of flock-datasets."""
     scope = await scope_of(store, org, project)
-    return JSONResponse(await datasets(store).location(org, path, scope))
+    return JSONResponse(await store.datasets.location(org, path, scope))
 
 
 @public.get("/info")
@@ -227,7 +222,7 @@ async def info(
     """The dataset at ``version``: its numbers, schema, details and tags, with the version
     resolved (and the latest), and whether it's ``public``."""
     scope = await scope_of(store, org, project)
-    found = await datasets(store).info(org, path, version, scope)
+    found = await store.datasets.info(org, path, version, scope)
     # An outsider only gets here for a public dataset (``get_readable_org`` checked).
     member = bool(store.accounts.role(viewer, org))
     public = scope.pk is None and (not member or await store.datasets.is_public(org, path))
@@ -256,7 +251,7 @@ async def rows(
     """One page of rows, its cells rendered for display: 50 rows, or 10 when a column holds
     binary data."""
     scope = await scope_of(store, org, project)
-    found = await datasets(store).rows(org, path, version, offset, limit, columns, scope)
+    found = await store.datasets.rows(org, path, version, offset, limit, columns, scope)
     return JSONResponse(found)
 
 
@@ -272,7 +267,7 @@ async def cell(
 ) -> Response:
     """One cell in full (up to 1 MiB)."""
     scope = await scope_of(store, org, project)
-    return JSONResponse(await datasets(store).cell(org, path, version, row, column, scope))
+    return JSONResponse(await store.datasets.cell(org, path, version, row, column, scope))
 
 
 @public.get("/versions")
@@ -285,7 +280,7 @@ async def versions(
 ) -> Response:
     """The dataset's versions, newest first, 50 a page, with their operations and tags."""
     scope = await scope_of(store, org, project)
-    return JSONResponse(await datasets(store).versions(org, path, cursor, scope))
+    return JSONResponse(await store.datasets.versions(org, path, cursor, scope))
 
 
 @public.get("/readme")
@@ -294,7 +289,7 @@ async def readme(
 ) -> Response:
     """The README.md in the dataset's folder (its first 1 MiB), or 404."""
     scope = await scope_of(store, org, project)
-    return JSONResponse(await datasets(store).readme(org, path, scope))
+    return JSONResponse(await store.datasets.readme(org, path, scope))
 
 
 @router.put("/public")
@@ -308,7 +303,7 @@ async def make_public(
     """Grant public access to exactly ``path`` (admins): anyone with its URL can read its page, at any version (D115). Its folder and the bucket's objects stay members-only."""
     if project is not None:
         raise APIError(422, "A project's datasets can't be public.")
-    await datasets(store).set_public(org, path, True, user)
+    await store.datasets.set_public(org, path, True, user)
     return JSONResponse({"path": path, "public": True})
 
 
@@ -323,7 +318,7 @@ async def make_private(
     """Make the dataset at ``path`` private (admins), even before anything is written there."""
     if project is not None:
         raise APIError(422, "A project's datasets can't be public.")
-    await datasets(store).set_public(org, path, False, user)
+    await store.datasets.set_public(org, path, False, user)
     return Response(status_code=204)
 
 
@@ -340,10 +335,10 @@ async def delete(
     scope = await scope_of(store, org, project)
     try:
         if body.path is not None:
-            entry = await datasets(store).delete(org, body.path, user, scope)
+            entry = await store.datasets.delete(org, body.path, user, scope)
             return JSONResponse(await entry_info(store, entry))
         assert body.paths is not None
-        results = await datasets(store).delete_many(org, body.paths, user, scope)
+        results = await store.datasets.delete_many(org, body.paths, user, scope)
     except TooLarge as e:
         raise APIError(409, e.message, command=e.command) from None
     for result in results:
@@ -355,7 +350,7 @@ async def delete(
 @router.get("/trash")
 async def trash(org: AdminOrgDep, store: StoreDep) -> Response:
     """The org's deleted datasets, newest first (admins)."""
-    entries = await datasets(store).trash_entries(org)
+    entries = await store.datasets.trash_entries(org)
     return JSONResponse({"entries": [await entry_info(store, e) for e in entries]})
 
 
@@ -364,7 +359,7 @@ async def restore(org: AdminOrgDep, pk: int, body: RestoreBody, store: StoreDep)
     """Restore a deleted dataset to its path, or to ``to`` (admins). 409 with ``taken`` when
     something now exists there."""
     try:
-        return JSONResponse(await datasets(store).restore(org, pk, body.to))
+        return JSONResponse(await store.datasets.restore(org, pk, body.to))
     except Taken as e:
         raise APIError(409, e.message, taken=True) from None
 
@@ -372,7 +367,7 @@ async def restore(org: AdminOrgDep, pk: int, body: RestoreBody, store: StoreDep)
 @router.delete("/trash/{pk}", status_code=204)
 async def delete_now(org: AdminOrgDep, pk: int, store: StoreDep) -> Response:
     """Delete a deleted dataset for good (admins)."""
-    await datasets(store).delete_now(org, pk)
+    await store.datasets.delete_now(org, pk)
     return Response(status_code=204)
 
 
@@ -385,7 +380,7 @@ async def rename(
     try:
         scope = await scope_of(store, org, project)
         target = await scope_of(store, org, body.to_project) if body.target() else None
-        return JSONResponse(await datasets(store).rename(org, body.path, body.to, scope, target))
+        return JSONResponse(await store.datasets.rename(org, body.path, body.to, scope, target))
     except Taken as e:
         raise APIError(409, e.message, taken=True) from None
     except TooLarge as e:
@@ -405,7 +400,7 @@ async def move(
     try:
         scope = await scope_of(store, org, project)
         target = await scope_of(store, org, body.to_project) if body.target() else None
-        moved = await datasets(store).move(org, body.paths, body.to, scope, target)
+        moved = await store.datasets.move(org, body.paths, body.to, scope, target)
         return JSONResponse({"results": moved})
     except TooLarge as e:
         raise APIError(409, e.message, command=e.command) from None
@@ -419,7 +414,7 @@ async def put_tag(
     which version it's on."""
     scope = await scope_of(store, org, project)
     try:
-        out = await datasets(store).set_tag(org, body.path, tag, body.version, body.move, scope)
+        out = await store.datasets.set_tag(org, body.path, tag, body.version, body.move, scope)
     except TagTaken as e:
         raise APIError(409, e.message, version=e.version) from None
     return JSONResponse(out)
@@ -431,7 +426,7 @@ async def delete_tag(
 ) -> Response:
     """Remove a tag. The version it was on stays."""
     scope = await scope_of(store, org, project)
-    await datasets(store).delete_tag(org, path, tag, scope)
+    await store.datasets.delete_tag(org, path, tag, scope)
     return Response(status_code=204)
 
 
@@ -519,7 +514,6 @@ async def fork(org: OrgDep, body: ForkBody, user: UserDep, store: StoreDep) -> R
     source's files in place, edited without touching it (D171). Either may be a project's,
     ``project:path``. The source version is pinned (D173). 409 when something exists at
     ``to``."""
-    datasets(store)
     version = None if body.version in (None, "") else str(body.version)
     path = await key_of(store, org, body.path)
     to = await key_of(store, org, body.to, new=True)
@@ -536,7 +530,6 @@ async def blend_preview(org: OrgDep, body: BlendBody, store: StoreDep) -> Respon
     """What a blend would take from each source, its column map (the automatic one when
     ``columns`` is left out), the source columns no output uses, what will be written, and
     every problem. Writes nothing."""
-    datasets(store)
     request = await blend_request(store, org, body)
     async with naming(store):
         preview = await store.forks.preview(org, request)
@@ -547,7 +540,6 @@ async def blend_preview(org: OrgDep, body: BlendBody, store: StoreDep) -> Respon
 async def blend(org: OrgDep, body: BlendBody, user: UserDep, store: StoreDep) -> Response:
     """Start building a blend at ``to`` with ``seed`` (D174). Answers its job. 422 naming
     every problem when it can't be made as asked; 409 when something exists at ``to``."""
-    datasets(store)
     request = await blend_request(store, org, body)
     try:
         async with naming(store):
@@ -562,7 +554,6 @@ async def independent(org: OrgDep, body: PathBody, user: UserDep, store: StoreDe
     """Start rewriting a fork or blend (a path, or ``project:path``) into its own files,
     releasing its sources (D178). Its earlier versions are removed. 409 with ``command`` over
     the size limit."""
-    datasets(store)
     path = await key_of(store, org, body.path)
     try:
         async with naming(store):

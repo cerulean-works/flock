@@ -232,32 +232,26 @@
 		{#if !usable}
 			<EmptyState
 				title="Group your runs"
-				description="A group is a set of runs that compare one change, such as a learning-rate sweep or an ablation. Pick its runs with filters and by hand, and Flock shows only what varies."
+				description="A group compares runs that each change one thing, such as a learning-rate sweep."
 			>
-				<div
-					class="flex items-start gap-3 rounded-xl border border-divider bg-card px-4 py-3.5 text-body text-muted-foreground"
-				>
-					<Icon name="sparkles" class="mt-0.5 flex-none text-faint" />
-					<p>
-						{refused
-							? 'The assistant that proposes groups isn’t available to you here.'
-							: 'The assistant that proposes groups is off for this organization.'}
-						An org admin can turn it on in the organization’s settings.
-					</p>
-				</div>
+				<p class="text-body text-muted-foreground">
+					{refused
+						? 'The assistant that proposes groups isn’t available to you here.'
+						: 'The assistant that proposes groups is off; an org admin can turn it on in settings.'}
+				</p>
 				{#snippet actions()}
-					<Button variant="primary" onclick={() => onmanual()}>Make a group by hand</Button>
+					<Button variant="primary" onclick={() => onmanual()}>New group</Button>
 				{/snippet}
 			</EmptyState>
 		{:else if !rows.length}
 			<EmptyState
 				title="No runs to group yet"
-				description="Groups compare runs that each change one thing. Log a few runs to this project, then come back and Flock proposes groups for them."
+				description="Log a few runs to this project, and Flock proposes groups for them."
 			/>
 		{:else}
 			<EmptyState
 				title="Group your runs"
-				description="Flock looks at your runs and proposes groups that each compare one change. Ask for changes, then create them."
+				description="Flock proposes groups that each compare one change."
 				class="pb-0!"
 			/>
 
@@ -280,9 +274,7 @@
 								{#if isLatestError(i)}
 									<div class="flex flex-wrap items-center gap-2">
 										<Button variant="primary" size="sm" onclick={() => propose()}>Try again</Button>
-										<Button size="sm" variant="ghost" onclick={() => onmanual()}>
-											Make a group by hand
-										</Button>
+										<Button size="sm" variant="ghost" onclick={() => onmanual()}>New group</Button>
 									</div>
 								{/if}
 							</div>
@@ -333,7 +325,7 @@
 									{/if}
 								{:else if a.proposals.length}
 									<!-- An earlier set, as a summary; it opens read only. -->
-									<div class="rounded-xl border border-divider">
+									<div>
 										<Button
 											variant="ghost"
 											class="h-auto w-full justify-start gap-2 rounded-xl px-3.5 py-2.5 text-left font-normal whitespace-normal hover:bg-muted/50 aria-expanded:bg-transparent"
@@ -376,7 +368,7 @@
 								{#if live && !a.proposals.length}
 									<div class="flex flex-wrap gap-2">
 										<Button variant="outline" size="sm" onclick={() => onmanual()}>
-											Make a group by hand
+											New group
 										</Button>
 									</div>
 								{/if}
@@ -435,16 +427,14 @@
 							</p>
 							{#each [0, 1] as k (k)}
 								<div
-									class="relative grid gap-2.5 overflow-hidden rounded-xl border border-divider py-3.5 pr-3.5 pl-5"
+									class="grid gap-2.5 rounded-xl border border-divider p-3.5"
 									style:opacity={k ? 0.6 : 1}
 								>
-									<span class="absolute inset-y-0 left-0 w-[3px] bg-muted-foreground/25"></span>
 									<span class="h-4 w-48 rounded-xs bg-muted"></span>
 									<span class="h-3 w-80 max-w-full rounded-xs bg-muted"></span>
 									<span class="flex gap-1">
 										{#each [0, 1, 2, 3, 4] as c (c)}
-											<span class="h-9 w-12 rounded-md bg-muted" style:animation-delay="{c * 120}ms"
-											></span>
+											<span class="h-9 w-12 rounded-md bg-muted"></span>
 										{/each}
 									</span>
 								</div>

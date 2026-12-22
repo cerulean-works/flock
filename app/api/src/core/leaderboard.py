@@ -7,6 +7,7 @@ from typing import Any, ClassVar, Literal
 import numpy as np
 
 from app.api.src.core.history import History
+from app.api.src.core.models import display
 from app.api.src.core.store import Org, Run, Store
 from app.api.src.utils import loads_lenient
 from flock.eval.results import scale as metric_scale
@@ -50,6 +51,9 @@ class Scored:
     # The boards its config names (D279), and whether a member also added it by hand.
     declared: list[str] = field(default_factory=list)
     added: bool = True
+    # An eval run of a registry checkpoint: the project, run and step of the training run that
+    # saved the version its config names now (D283).
+    saved: tuple[str, str, int] | None = None
 
     @property
     def verified(self) -> bool:
@@ -408,8 +412,48 @@ def leaderboard(
         head = like[0] if like else runs[0]
         rows.append(head)
         older[id(head)] = [entry for entry in runs if entry is not head]
-    ranked_rows = [row for row in rows if not differs[id(row)]]
-    comparable = [row for row in ranked_rows if row.source == "eval"]
+    comparable = [row for row in rows if row.source == "eval" and not differs[id(row)]]
+
+    # A board's key column orders it, unless it names a suite with no score of its own, which
+    # runs list members for but never score (a tier such as `report`, whose parts are on unlike
+    # scales): such a board reads in mean-rank order, as the org's does (D285).
+    order = None
+    if board is not None and (
+        "/" in board.key
+        or any(row.column_value(board.key) is not None for row in rows)
+        or not any(board.key in entry.members for entry in entries)
+    ):
+        order = board.key
+    # In-loop scores are a preview: a limit of docs, on the Trainer's settings. A checkpoint's
+    # eval run is that checkpoint scored in full, so where it is ranked it stands for the run
+    # that saved it, up to the checkpoint's step (D283): a finished model row on the usual
+    # settings that scores a suite the in-loop row scores, on a board the column it is
+    # ordered by under the hash that column settles on. A row a member added by hand stays.
+    key_hash = None
+    if order is not None:
+        voters = [row for row in comparable if row.column_value(order) is not None]
+        key_hash = most_common(voters, lambda row: row.hash_of(order))
+    stands: dict[tuple[str, str], list[Scored]] = {}
+    for row in comparable:
+        if row.saved is None or row.state != "finished":
+            continue
+        if order is not None and (
+            row.column_value(order) is None or key_hash is None or row.hash_of(order) != key_hash
+        ):
+            continue
+        stands.setdefault(row.saved[:2], []).append(row)
+    shown = []
+    for row in rows:
+        stood = False
+        if row.source == "training" and not row.added and row.step is not None:
+            suites = {key for key in row.scores if key.startswith("suites/")}
+            for full in stands.get((row.project, row.run), []):
+                assert full.saved is not None
+                if row.step <= full.saved[2] and suites & full.scores.keys():
+                    stood = True
+        if not stood:
+            shown.append(row)
+    rows = shown
 
     scales = SuiteScales()
     suites = set()
@@ -497,8 +541,7 @@ def leaderboard(
     else:
         # The board's suite when a run scored it, else what its runs list under it: a suite with
         # no score of its own (``decide``, ``report``, ``paloma`` before eval scored it) opens
-        # to its members in turn.
-        # Its key column comes first.
+        # to its members in turn. The column it is ordered by comes first.
         # Every row's lists count, each member once: a run of an older tier lists fewer.
         listed: dict[str, list[str]] = {}
         for row in rows:
@@ -516,7 +559,7 @@ def leaderboard(
             elif name not in suites and name not in opened:
                 opened.add(name)
                 todo = [*listed.get(name, []), *todo]
-        shown = [board.key, *(key for key in tier if key != board.key)]
+        shown = tier if order is None else [order, *(name for name in tier if name != order)]
 
     # Cells: ranked under the column's hash on the usual settings, and in-loop rows always
     # (E11), when the column's scale is known.
@@ -602,13 +645,13 @@ def leaderboard(
             "older": [described(entry) for entry in older[id(row)]],
         }
         (hidden if differs[id(row)] else out_rows).append(described_row)
-    if board is None:
+    if order is None:
         out_rows.sort(
             key=lambda row: (row["mean_rank"] is None, row["mean_rank"] or 0, row["name"])
         )
     else:
         # A board reads in its key column's order; a row unranked there comes last.
-        ranks = {id(row): row["cells"].get(board.key, {}).get("rank") for row in out_rows}
+        ranks = {id(row): row["cells"].get(order, {}).get("rank") for row in out_rows}
         out_rows.sort(key=lambda row: (ranks[id(row)] is None, ranks[id(row)] or 0, row["name"]))
     return {
         "board": None
@@ -644,6 +687,8 @@ def leaderboard(
         },
         "headline": headline if board is None else None,
         "mean_over": mean_over,
+        # The column the rows are in the order of; None for mean-rank order.
+        "ordered_by": order,
         # The instrument the eval rows are ranked under, as one of them holds it.
         "settings": {key: usual_entry.settings.get(key) for key in INSTRUMENT}
         if usual_entry is not None
@@ -771,7 +816,9 @@ class Leaderboard:
         every pinned run and every run whose config names one of its boards (D279), or with
         ``board`` the runs added to it and those that name it. A training run with no eval step,
         or added at a step it no longer has, is left out, unless it names the board: then it
-        reads at its last."""
+        reads at its last. An eval run of a registry checkpoint carries the training run and
+        step that saved it (``Scored.saved``), for ``leaderboard`` to decide which in-loop rows
+        it stands for (D283)."""
         store = self.store
         added = await store.db.fetch(
             "SELECT run_pk, step, added_by, extract(epoch FROM added_at)::float8 FROM "
@@ -810,7 +857,7 @@ class Leaderboard:
         found_runs = {record[0]: record[1:] for record in records}
         users = await store.accounts.briefs(added_by for _, added_by, _ in by_hand.values())
         projects = {}
-        out = []
+        out: dict[int, Scored] = {}
         for pk in [*by_hand, *(pk for pk in joined if pk not in by_hand)]:
             if pk not in found_runs:
                 continue
@@ -845,5 +892,21 @@ class Leaderboard:
             entry.pinned_at = added_at or 0.0
             entry.declared = declared.get(pk, [])
             entry.added = pk in by_hand
-            out.append(entry)
-        return out
+            out[pk] = entry
+        # Which training run saved the checkpoint each eval run scored. A run keeps the link
+        # to every version it ever named, and the same bytes can be two versions, so only the
+        # version its config names now counts: by name, number and digest.
+        links = await store.db.fetch(
+            "SELECT e.run_pk, v.run_pk, v.step, v.digest, m.name, v.number, p.name "
+            "FROM model_version_runs e JOIN model_versions v ON v.pk = e.version_pk "
+            "JOIN models m ON m.pk = v.model_pk LEFT JOIN projects p ON p.pk = m.project_pk "
+            "WHERE e.kind = 'eval' AND e.run_pk = ANY($1) AND v.run_pk IS NOT NULL "
+            "AND v.step IS NOT NULL AND v.deleted_at IS NULL",
+            [pk for pk, entry in out.items() if entry.source == "eval"],
+        )
+        for pk, trainer, step, digest, name, number, project in links:
+            written = f"flock:{display(org.name, project, name)}@{number}"
+            now = out[pk].settings.get("model") == written
+            if trainer in out and now and out[pk].model.endswith(f"@{digest}"):
+                out[pk].saved = (out[trainer].project, out[trainer].run, step)
+        return list(out.values())

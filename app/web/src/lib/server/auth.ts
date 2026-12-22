@@ -9,7 +9,7 @@ import { setUser, startSession, type SessionUser, type SignedIn } from './sessio
 export async function authConfig() {
 	const res = await flock('/api/v1/auth/config');
 	try {
-		return (await res.json()) as { signup_open: boolean; google: boolean; s3: S3Config | null };
+		return (await res.json()) as { signup_open: boolean; google: boolean; s3: S3Config };
 	} catch {
 		// Something else answers at FLOCK_API_URL (a web page, a proxy's error).
 		error(502, `Flock at ${FLOCK_API_URL} answered something other than its API`);

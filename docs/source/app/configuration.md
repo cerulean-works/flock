@@ -12,8 +12,6 @@ Flock reads its settings from environment variables when it starts. Each setting
 | `FLOCK_FILES_DIR` | `flock-files` | Directory for uploaded run files with the `local` backend, relative to the working directory. With `s3`, files not moved to the bucket yet are still read from it. The Docker image sets `/data/files`. |
 | `FLOCK_FILES_BUCKET` | none | Bucket for run files with the `s3` backend, on the S3 server of the [S3 settings](#s3-settings). Required with `s3`. |
 | `FLOCK_MIGRATE_ON_STARTUP` | `true` | Apply pending migrations on startup. With `false`, Flock refuses to start while migrations are pending. See [Migrations and upgrades](operations#migrations-and-upgrades). |
-| `FLOCK_TIMESCALE` | `true` in Compose and Swarm, `false` standalone | Start the online migration to TimescaleDB for run and system curves. Replicas follow the storage mode already recorded in the database. See [Migrating metric curves](operations#migrating-metric-curves). |
-| `FLOCK_TIMESCALE_MERGE_REFRESH` | `false` | Enable TimescaleDB MERGE on the API worker connection that refreshes curve aggregates. It can reduce WAL when new runs write into existing buckets. See [Refreshing curve aggregates](operations#refreshing-curve-aggregates). |
 | `FLOCK_CONTRACT_DELAY` | `1800` (30 minutes) | Seconds every running replica must have known a contract migration before Flock applies it. It leaves time to roll back to the previous release. See [Expand and contract migrations](operations#expand-and-contract-migrations). |
 | `FLOCK_API_PUBLIC_URL` | the address of each request | Public API base URL reached by training machines, such as `https://api.flock.example.com`. Used in signed file upload URLs. The dashboard uses the same variable in SDK instructions. |
 | `FLOCK_WEB_URL` | `FLOCK_API_PUBLIC_URL`, else the address of each request | Public dashboard origin. Setup, invitation, reset and Google sign-in links point there. The S3 proxy answers CORS for this origin only, for the Storage tab. Also the web image build argument for redirects and form origin checks. |
@@ -48,21 +46,30 @@ Flock reads its settings from environment variables when it starts. Each setting
 
 ## S3 settings
 
-These turn on [S3 storage](s3-behavior), and give the `s3` files backend its server. Set them for the API and for the S3 proxy alike: both Compose files pass them to the `api` and `flock-s3` services.
+Flock needs an S3 server for [S3 storage](s3-behavior). The API refuses to start while a required setting is missing, and names it. The `s3` files backend uses the same server.
+
+`app/compose.yaml` and `app/api/compose.dev.yaml` include a small S3 server and defaults for all of these, so they run without any. To use your own server, set the endpoint, both keys and the public URL. The Swarm stack includes no S3 server.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `FLOCK_S3_UPSTREAM_ENDPOINT` | none | The S3 server the proxy fronts, such as Ceph RGW. Without it, S3 is off. `https://` is assumed when no scheme is given. |
+| `FLOCK_S3_UPSTREAM_ENDPOINT` | required | The S3 server the proxy fronts, such as Ceph RGW. `https://` is assumed when no scheme is given. |
 | `FLOCK_S3_UPSTREAM_REGION` | `us-east-1` | That server's region, used to sign requests to it. |
-| `FLOCK_S3_UPSTREAM_ACCESS_KEY_ID` | none | The S3 server's global access key id. Required with the endpoint. |
-| `FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY` | none | That key's secret. Required with the endpoint. |
+| `FLOCK_S3_UPSTREAM_ACCESS_KEY_ID` | required | The S3 server's global access key id. |
+| `FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY` | required | That key's secret. |
 | `FLOCK_S3_BUCKET_PREFIX` | empty | Put in front of every bucket name on the S3 server. It shortens the names organizations can use, from 57 characters, by its length. Tests set it so they never touch other buckets. |
-| `FLOCK_S3_PUBLIC_URL` | none | The proxy's address as clients reach it, such as `https://s3.flock.example.com`. Required when S3 is on: Flock hands it out with keys. |
-| `FLOCK_S3_POOL_SIZE` | `16` | Maximum number of database connections of each S3 proxy, shared by its threads. See [Database connections](operations#database-connections). |
+| `FLOCK_S3_PUBLIC_URL` | required | The proxy's address as clients reach it, such as `https://s3.flock.example.com`. Flock hands it out with keys. |
+| `FLOCK_S3_ADMIN_URL` | required | The proxy's private [admin API](s3-behavior#how-it-fits-together), as the API reaches it. The Compose files set it to `http://flock-s3-admin:8091`. |
+| `FLOCK_S3_ADMIN_TOKEN` | required | The secret the API presents to the admin API. Set the same value for both. Use a long random one, such as from `openssl rand -hex 32`. |
+| `FLOCK_S3_DB_PASSWORD` | none | Password of the PostgreSQL role `flock_s3`. When it's set, the API creates that role and the proxy's database of the same name at startup, and gives the role this password. The Compose files also put it in `FLOCK_S3_DATABASE_URL`, so use only letters and digits, such as from `openssl rand -hex 32`: characters like `@`, `/`, `#` or `%` break the URL. |
+| `FLOCK_S3_DATABASE_URL` | required | The proxy's own database, for the proxy and the admin API: `postgresql://flock_s3:<password>@postgres:5432/flock_s3`. The Compose files build it from `FLOCK_S3_DB_PASSWORD`. |
+| `FLOCK_S3_LISTEN_DATABASE_URL` | `FLOCK_S3_DATABASE_URL` | URL of the one connection each proxy listens for changes on. Set it when `FLOCK_S3_DATABASE_URL` goes through a pooler in transaction mode. |
+| `FLOCK_S3_POOL_SIZE` | `16` | Maximum number of connections of each S3 proxy to its database, shared by its threads. See [Database connections](operations#database-connections). |
 | `FLOCK_S3_ACCESS_LOG` | off | Log every request the S3 proxy answers. Failed and slow requests are logged either way. |
 | `FLOCK_S3_STATS_SECONDS` | `30` | Seconds between the S3 proxy's stats lines: requests by status, errors, throughput, connections, open files and database pool. `0` turns them off. |
 | `FLOCK_S3_SLOW_SECONDS` | `10` | The S3 proxy logs a request as slow when its answer takes this long to start. |
 | `FLOCK_S3_TRASH_BUCKET` | `FLOCK_S3_BUCKET_PREFIX` then `flock-trash` | The bucket on the S3 server where datasets deleted from the Datasets tab wait for 14 days. Flock creates it at startup if it's missing. No S3 key can reach it. |
+
+`FLOCK_S3_STORE_REPLICAS=0` leaves the included S3 server out of the Compose files, once you use your own. The S3 proxy no longer reads `FLOCK_DATABASE_URL`, `FLOCK_LISTEN_DATABASE_URL` and `FLOCK_POOL_SIZE`.
 
 Values are read like this:
 - **Empty means unset.** A variable set to an empty string takes its default, as Compose does for optional variables.

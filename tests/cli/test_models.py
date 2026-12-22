@@ -575,11 +575,7 @@ def test_an_expired_upload_starts_over(
 ) -> None:
     source, push, calls = crashed
     journal = push("before-send.s3.UploadPart", 2)
-    sql(
-        flock,
-        "UPDATE model_uploads SET last_activity_at = now() - interval '8 days' WHERE ulid = $1",
-        journal["ulid"],
-    )
+    flock.age_upload(journal["ulid"])
     assert flock.call(flock.store.models.sweep())["expired"] == 1
     (version,) = models.resume_uploads("flock/m")
     assert version.number == 1 and journal["ulid"] not in version.prefix

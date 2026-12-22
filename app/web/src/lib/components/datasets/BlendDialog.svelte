@@ -225,8 +225,7 @@
 		<Dialog.Header>
 			<Dialog.Title>New blend</Dialog.Title>
 			<Dialog.Description>
-				A new dataset with a sample of each source’s rows, picked by the seed. No rows are copied,
-				and the same seed always picks the same rows.
+				No rows are copied; the same seed always picks the same rows.
 			</Dialog.Description>
 		</Dialog.Header>
 		<ol class="flex gap-4 text-body" aria-label="Steps">

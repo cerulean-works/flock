@@ -7,8 +7,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from tests.app.test_metric_points import point_database, point_server  # noqa: F401
-
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -30,7 +28,7 @@ query RunResumeStatus($project: String, $entity: String, $name: String!) {
   }
 }
 """
-# Enough rows that Timescale materializes blocks on both sides of the rewind.
+# Enough rows for older releases' 1,024-line blocks on both sides of the rewind.
 ROWS = 3000
 STEP = 1500
 
@@ -52,16 +50,7 @@ def rewind_and_relog(server: FlockServer, compact: bool = False) -> None:
             server.call(server.store.compact())
         server.call(server.store.flush())
 
-        if server.store.rollup_storage:
-            api.run_history("p", "r", keys="loss", x_min=10, x_max=50)
-            assert (
-                server.call(server.store.db.fetchval("SELECT stop FROM metric_zoom_axes")) == ROWS
-            )
         body = rewind(api, "r", STEP)
-        if server.store.rollup_storage:
-            assert not server.call(
-                server.store.db.fetchval("SELECT EXISTS (SELECT FROM metric_zoom_axes)")
-            )
         assert "errors" not in body, body
         rewound = body["data"]["rewindRun"]["rewoundRun"]
         # Dropped lines aren't reused: the client goes on one past the old count.
@@ -112,10 +101,6 @@ def test_rewind_drops_history_after_the_step(flock: FlockServer) -> None:
 
 def test_rewind_trims_compacted_chunks(flock: FlockServer) -> None:
     rewind_and_relog(flock, compact=True)
-
-
-def test_rewind_drops_points_and_rollups(point_server: FlockServer) -> None:  # noqa: F811
-    rewind_and_relog(point_server)
 
 
 def test_rewind_past_the_last_step_keeps_every_line(flock: FlockServer) -> None:

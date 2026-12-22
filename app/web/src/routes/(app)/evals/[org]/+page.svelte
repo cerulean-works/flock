@@ -69,10 +69,10 @@
 	const open = new SvelteSet<string>();
 	const shown = $derived(shownSuites(table, open));
 
-	// Flock orders the rows by mean rank, or on a named board by its key column (best first); a
-	// header sorts them here.
-	// From the key column's name, not the board's object: a reload after a pin keeps a clicked sort.
-	const keyColumn = $derived(named?.key ?? null);
+	// Flock orders the rows by mean rank, or on a named board by its key column (best first) when
+	// that column has a score; a header sorts them here.
+	// From the column's name, not the board's object: a reload after a pin keeps a clicked sort.
+	const keyColumn = $derived(board.ordered_by);
 	let sort = $derived<SuiteSort>({ key: keyColumn ? `suite/${keyColumn}` : 'mean', best: true });
 	const sortBy = (key: string) =>
 		(sort = sort?.key === key ? { key, best: !sort.best } : { key, best: true });
@@ -112,7 +112,7 @@
 
 	/**
 	 * The row Compare with leader pairs another with: the best by mean rank, or on a named board
-	 * the best in its key column (Flock sends the rows in that order).
+	 * ordered by its key column the best there (Flock sends the rows in that order).
 	 */
 	const leader = $derived(
 		board.rows.find((r) => (keyColumn ? r.cells[keyColumn]?.rank != null : r.mean_rank !== null)) ??
@@ -364,7 +364,10 @@
 							icon={named?.name === b.name ? 'check' : undefined}
 						>
 							<span class="min-w-0 flex-1 truncate">{b.name}</span>
-							<span class="flex-none text-small text-muted-foreground">{b.key}</span>
+							<!-- Its column, unless the board is named for it (decide, not "decide decide"). -->
+							{#if b.key !== b.name}
+								<span class="flex-none text-small text-muted-foreground">{b.key}</span>
+							{/if}
 						</DropdownMenu.Item>
 					{/each}
 					<DropdownMenu.Separator />
@@ -414,21 +417,22 @@
 	<!-- The org's own page opens on its boards at a glance, each a row of short tables by domain,
 	     then every run the same way; the long table of all columns is a click away. -->
 	{#if overview}
-		<main class="grid min-h-0 flex-1 content-start gap-16 overflow-y-auto px-6 pt-6 pb-18">
+		<main class="grid min-h-0 flex-1 content-start gap-16 overflow-y-auto px-5 pt-6 pb-18">
 			{#each data.groups as group (group.board?.name)}
 				{@const its = group.board!}
 				<section class="grid gap-6">
-					<h2 class="flex items-baseline gap-2 text-[15px] font-medium">
+					<h2 class="flex items-baseline gap-2 text-body font-medium">
 						<a class="hover:underline" href={evalsHref(org, its.name)}>{its.name}</a>
 						<span class="text-small font-normal text-muted-foreground">
-							{its.suite}, ordered by {its.key}
+							{its.suite === its.name ? '' : `${its.suite}, `}ordered by {group.ordered_by ??
+								'mean rank'}
 						</span>
 					</h2>
-					<BoardGrid board={group} suite={its.suite} key={its.key} />
+					<BoardGrid board={group} suite={its.suite} key={group.ordered_by} />
 				</section>
 			{/each}
 			<section class="grid gap-6">
-				<h2 class="flex items-baseline gap-2 text-[15px] font-medium">
+				<h2 class="flex items-baseline gap-2 text-body font-medium">
 					All runs
 					<span class="text-small font-normal text-muted-foreground">ordered by mean rank</span>
 				</h2>

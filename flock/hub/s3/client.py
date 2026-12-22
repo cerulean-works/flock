@@ -29,7 +29,7 @@ keys shorter than 10 minutes)."""
 
 class S3Error(RuntimeError):
     """
-    Flock couldn't hand out S3 access: no sign-in, no S3 on the server, or a refusal.
+    Flock couldn't hand out S3 access: no sign-in, an older server without S3, or a refusal.
 
     Attributes:
         status (`int`, *optional*):
@@ -353,7 +353,7 @@ def get_process(
         `dict[str, str]`: The environment variables applied to `os.environ`.
 
     Raises:
-        `S3Error`: without a sign-in, when S3 is disabled, or when the API refuses.
+        `S3Error`: without a sign-in, on an older server without S3, or when the API refuses.
         `ValueError`: if `ttl` is not positive and finite.
 
     Example:
@@ -381,7 +381,7 @@ def credentials(
 ) -> S3Credentials:
     """
     S3 access to `org`'s buckets, renewed before it expires. A key is fetched now, so a
-    missing sign-in or a server without S3 raises at once.
+    missing sign-in or an older server without S3 raises at once.
 
     Args:
         org (`str`, *optional*):
@@ -396,7 +396,7 @@ def credentials(
             Ask for keys that can only read.
 
     Raises:
-        `S3Error`: without a sign-in, when the server has no S3, or when it refuses.
+        `S3Error`: without a sign-in, on an older server without S3, or when it refuses.
     """
     creds = S3Credentials(org, host, token, ttl, read_only)
     creds.current()
@@ -410,7 +410,7 @@ def endpoint(
     `org` defaulting to yours.
 
     Raises:
-        `S3Error`: without a sign-in, or when the server has no S3.
+        `S3Error`: without a sign-in, or on an older server without S3.
     """
     with _Api(host, token) as api:
         config = api.call("GET", "auth/config").get("s3")

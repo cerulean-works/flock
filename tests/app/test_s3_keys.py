@@ -43,23 +43,6 @@ def key_rows(server: FlockServer, user_id: int) -> list:
     )
 
 
-def test_s3_is_off_without_its_settings(make_flock: Flocks) -> None:
-    flock = make_flock()
-    alice = flock.add_user("alice@lab.test")
-    assert flock.anonymous().get("/api/v1/auth/config").json()["s3"] is None
-    for method, path, body in [
-        ("POST", CREDENTIALS, {}),
-        ("GET", KEYS, None),
-        ("POST", KEYS, {"name": "k", "ttl": DAY}),
-        ("GET", "/api/v1/orgs/flock/buckets", None),
-        ("POST", "/api/v1/orgs/flock/buckets", {"name": "data"}),
-    ]:
-        client = browser(flock, alice) if path == KEYS else alice.api
-        got = client.request(method, path, body=body)
-        assert got.status == 404, (path, got.body)
-        assert got.json()["error"] == "S3 isn't enabled on this server"
-
-
 def test_auth_config_names_the_proxy(flock: S3Flock) -> None:
     config = flock.anonymous().get("/api/v1/auth/config").json()
     assert config["s3"] == {"endpoint": flock.proxy.url, "region": "us-east-1"}

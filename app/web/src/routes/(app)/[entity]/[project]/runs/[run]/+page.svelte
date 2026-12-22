@@ -15,7 +15,8 @@
 	import RunLogs from '#lib/components/run/RunLogs.svelte';
 	import RunOverview from '#lib/components/run/RunOverview.svelte';
 	import RunResults from '#lib/components/run/RunResults.svelte';
-	import TagsEditor from '#lib/components/TagsEditor.svelte';
+	import RunMenuItems from '#lib/components/RunMenuItems.svelte';
+	import NewGroupForm from '#lib/components/groups/NewGroupForm.svelte';
 	import { projectUrl } from '#lib/data/cache.ts';
 	import { releasePageReads } from '#lib/data/page-reads.ts';
 	import { LiveConnection, type ProjectEvent } from '#lib/data/live.ts';
@@ -23,9 +24,8 @@
 	import { pagePalette } from '#lib/palette/context.svelte.ts';
 	import { compareSource } from '#lib/palette/runs.svelte.ts';
 	import { compareHref, itemsViewOf, withItemsView } from '#lib/evals.ts';
-	import { leaderboardAction } from '#lib/workspace/run-actions.ts';
 	import { duration } from '#lib/utils.ts';
-	import { pane } from '#lib/components/pane.svelte.ts';
+	import { detailPane as pane } from '@cerulean-works/ui';
 	import { LIVE_STATES } from '#lib/types.ts';
 	import { entityHref, projectHref, runHref, withParam } from '#lib/workspace/url.ts';
 	import { Workspace, setWorkspace } from '#lib/workspace/workspace.svelte.ts';
@@ -110,10 +110,6 @@
 	});
 
 	// Against another run, any project's: the compare page, asking for the other run.
-	function compare() {
-		void goto(compareHref(data.run.entity, data.run.project, data.run.id));
-	}
-
 	// The palette's Compare lists this project's runs first.
 	const palette = pagePalette();
 	$effect(() =>
@@ -171,35 +167,8 @@
 			{@attach hint('Run actions')}
 		/>
 		<DropdownMenu.Content align="start" class="w-48">
-			<DropdownMenu.Item onSelect={() => ws.openDialog('edit', 0)} icon="pencil">
-				Edit run…
-			</DropdownMenu.Item>
-			<DropdownMenu.Sub>
-				<DropdownMenu.SubTrigger icon="tag">Tags</DropdownMenu.SubTrigger>
-				<DropdownMenu.SubContent class="w-72 p-0" sideOffset={6}>
-					<TagsEditor ids={[ws.page.runs[0].id]} />
-				</DropdownMenu.SubContent>
-			</DropdownMenu.Sub>
-			<DropdownMenu.Item onSelect={() => ws.openDialog('move', 0)} icon="folder-input">
-				Move to project…
-			</DropdownMenu.Item>
-			<DropdownMenu.Item onSelect={() => compare()} icon="git-compare-arrows">
-				Compare with…
-			</DropdownMenu.Item>
-			{@const board = leaderboardAction(ws, [0])}
-			{#if board}
-				<DropdownMenu.Item onSelect={() => board.run?.()} icon={board.icon}>
-					{board.label}
-				</DropdownMenu.Item>
-			{/if}
-			<DropdownMenu.Separator />
-			<DropdownMenu.Item
-				variant="destructive"
-				onSelect={() => ws.openDialog('delete', 0)}
-				icon="trash"
-			>
-				Delete run…
-			</DropdownMenu.Item>
+			<!-- The same items, in the same order, as the run's row in a table. -->
+			<RunMenuItems row={0} />
 		</DropdownMenu.Content>
 	</DropdownMenu.Root>
 {/snippet}
@@ -323,4 +292,5 @@
 	/>
 	<MoveRunsDialog leave={(to) => runHref(data.run.entity, to, data.run.id)} />
 	<DeleteRunsDialog leave={() => projectHref(data.run.entity, data.run.project)} />
+	<NewGroupForm {ws} />
 {/if}

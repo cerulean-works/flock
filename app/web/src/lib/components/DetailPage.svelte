@@ -1,7 +1,6 @@
 <script lang="ts" generics="T extends string">
-	import { Button, Icon, PageHeader, Tabs, hint, layerOpen, typing } from '@cerulean-works/ui';
+	import { DetailPaneToggle, DetailSplit, PageHeader, Tabs } from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';
-	import { pane } from '#lib/components/pane.svelte.ts';
 	import type { Crumb } from '#lib/storage.ts';
 	import { trailTo } from '#lib/trail.ts';
 
@@ -54,23 +53,7 @@
 		fill = false,
 		children
 	}: Props = $props();
-
-	const shown = $derived(!!properties && pane.open);
-	/** The phone's Details row, open: for this page only. A tab change folds it, so the tab shows. */
-	let details = $state(false);
-	$effect.pre(() => {
-		void tab;
-		details = false;
-	});
-
-	function onkeydown(e: KeyboardEvent) {
-		if (!properties || e.key !== ']' || e.defaultPrevented || typing(e) || layerOpen()) return;
-		e.preventDefault();
-		pane.open = !pane.open;
-	}
 </script>
-
-<svelte:window {onkeydown} />
 
 <!--
 	A thing's page (a dataset, a model, an object, a run), Linear's issue page: the trail ending
@@ -78,23 +61,12 @@
 	at the right.
 -->
 {#snippet toggle()}
-	{#if properties}
-		<Button
-			variant={pane.open ? 'quiet-on' : 'quiet'}
-			size="icon-bar"
-			class="max-md:hidden"
-			aria-label={pane.open ? 'Hide properties' : 'Show properties'}
-			aria-pressed={pane.open}
-			{@attach hint(pane.open ? 'Hide properties  ]' : 'Show properties  ]')}
-			onclick={() => (pane.open = !pane.open)}
-			icon="panel-right"
-		/>
-	{/if}
+	{#if properties}<DetailPaneToggle />{/if}
 {/snippet}
 
 <!-- With tabs, the view bar holds them and the actions; without, the actions join the title row. -->
 {#snippet bar()}
-	<Tabs.Root value={tab} onValueChange={(v) => ontab?.(v as T)} class="min-w-0 pl-1.5">
+	<Tabs.Root value={tab} onValueChange={(v) => ontab?.(v as T)} class="min-w-0">
 		<Tabs.List aria-label={tabsLabel}>
 			{#each tabs ?? [] as t (t.value)}
 				<Tabs.Trigger value={t.value}>{t.label}</Tabs.Trigger>
@@ -127,28 +99,13 @@
 		actions={headerActions}
 		toolbar={tabs ? bar : undefined}
 	/>
-	<div class="relative flex min-h-0 flex-1 max-md:flex-col">
-		{#if properties && !pane.open}
-			<!-- Hidden, the pane comes back from the page's right edge, as the collapsed sidebar
-			     opens from its own. -->
-			<button
-				type="button"
-				tabindex="-1"
-				aria-hidden="true"
-				class="group/edge absolute inset-y-0 right-0 z-10 hidden w-[5px] cursor-w-resize md:block"
-				{@attach hint('Click to open  ]')}
-				onclick={() => (pane.open = true)}
-			>
-				<span
-					class="absolute inset-y-0 right-0 w-px bg-transparent transition-colors group-hover/edge:bg-border"
-				></span>
-			</button>
-		{/if}
+	<DetailSplit pane={properties} {summary}>
 		{#if fill}
 			<main class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 				{@render children()}
 			</main>
 		{:else}
+			<!-- It scrolls itself, as every page's main does (the pagers scroll it back to the top). -->
 			<main
 				class={[
 					'@container relative min-h-0 min-w-0 flex-1 overflow-y-auto',
@@ -160,60 +117,5 @@
 				<div class="pb-16">{@render children()}</div>
 			</main>
 		{/if}
-		<!-- The content before the pane in the page's order, so Tab reaches it first; on a phone the
-		     pane still shows above it. -->
-		{#if properties}
-			<aside
-				aria-label="Properties"
-				class={[
-					'relative flex-none max-md:order-first md:w-70 md:border-l md:border-divider',
-					'max-md:border-b max-md:border-divider',
-					!shown && 'md:hidden'
-				]}
-			>
-				<!-- Its left edge closes it, as a click on the sidebar's edge closes the sidebar: the same
-				     7px target and hover line. `]` and the view bar's toggle are its keyboard ways. -->
-				<button
-					type="button"
-					tabindex="-1"
-					aria-hidden="true"
-					class="group/edge absolute inset-y-0 -left-[4px] z-10 hidden w-[7px] cursor-e-resize md:block"
-					{@attach hint('Click to collapse  ]')}
-					onclick={() => (pane.open = false)}
-				>
-					<span
-						class="absolute inset-y-0 left-[3px] w-px bg-transparent transition-colors group-hover/edge:bg-border"
-					></span>
-				</button>
-				<!-- On a phone the pane folds into one row above the content, so the content leads. -->
-				<Button
-					variant="ghost"
-					class="h-9 w-full justify-start gap-2 rounded-none px-5 md:hidden"
-					aria-expanded={details}
-					aria-controls="detail-properties"
-					onclick={() => (details = !details)}
-				>
-					<span class="flex-none font-medium">Details</span>
-					{#if summary}
-						<span class="flex min-w-0 items-center gap-2 truncate font-normal text-muted-foreground"
-							>{@render summary()}</span
-						>
-					{/if}
-					<Icon
-						name="chevron-down"
-						class={['ml-auto flex-none text-muted-foreground', details && 'rotate-180']}
-					/>
-				</Button>
-				<div
-					id="detail-properties"
-					class={[
-						'px-5 py-4 max-md:max-h-[55dvh] max-md:overflow-y-auto max-md:pt-0 md:h-full md:overflow-y-auto',
-						!details && 'max-md:hidden'
-					]}
-				>
-					{@render properties()}
-				</div>
-			</aside>
-		{/if}
-	</div>
+	</DetailSplit>
 </div>

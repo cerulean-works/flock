@@ -544,6 +544,46 @@ def test_stream_announces_new_metric_definitions(
 # ---------------------------------------------------------------------- live stream
 
 
+def test_long_runs_are_sampled_off_the_event_loop(
+    api: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run with many raw points is sampled in a thread, with the same result (#211)."""
+    api.create_run("p", "r1")
+    api.stream("p", "r1", history_rows(300, loss=float, acc=lambda s: s / 7))
+    inline = api.workspace()
+    threads = []
+    to_thread = asyncio.to_thread
+
+    async def counted(func: Any, /, *args: Any, **kwargs: Any) -> Any:
+        threads.append(getattr(func, "__name__", ""))
+        return await to_thread(func, *args, **kwargs)
+
+    monkeypatch.setattr(Snapshot, "OFFLOAD_POINTS", 100)
+    monkeypatch.setattr(asyncio, "to_thread", counted)
+    offloaded = api.workspace()
+    assert {**offloaded, "now": 0} == {**inline, "now": 0}
+    assert "sample" in threads
+
+
+def test_a_replay_reads_only_the_chunks_it_sends(api: Client, flock: FlockServer) -> None:
+    """An SSE replay from line ``since`` reads each series from the chunk holding that line
+    on, and gives the same delta as the whole run (D288)."""
+    api.create_run("p", "r1")
+    for start in range(0, 10, 2):  # a chunk per request: lines 0, 2, 4, 6 and 8 on
+        api.stream("p", "r1", history_rows(2, start=start, loss=float), offset=start)
+    run = flock.call(flock.store.get_run("flock", "p", "r1"))
+    assert run is not None
+    (whole,) = flock.call(flock.store.histories([run]))
+    (tail,) = flock.call(flock.store.histories([run], since=5))
+    assert int(tail.series["loss"].rows[0]) == 4
+    expected, got = whole.delta(5), tail.delta(5)
+    assert expected.keys() == got.keys() and "loss" in got
+    for key, (rows, x, y) in expected.items():
+        np.testing.assert_array_equal(got[key][0], rows)
+        np.testing.assert_array_equal(got[key][1], x)
+        np.testing.assert_array_equal(got[key][2], y)
+
+
 def test_stream_replays_missed_points_then_streams_new_ones(
     api: Client,
     events: Callable[..., EventStream],

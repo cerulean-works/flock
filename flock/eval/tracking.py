@@ -2,6 +2,7 @@
 
 import json
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -20,6 +21,9 @@ def log_to_tracker(
     results_file: Path | None = None,
     entity: str | None = None,
     host: str | None = None,
+    leaderboards: Sequence[str] = (),
+    display_name: str | None = None,
+    notes: str | None = None,
 ) -> None:
     """
     Logs one `eval` run to `project`: the provenance, each task's hash (`task_hashes`) and each suite's members and hash (`suite_members`, `suite_hashes`) as its config, and each task's metrics and `docs_per_second` as its summary, named `<task>/<metric>`, with each scored suite's score as `suites/<suite>`. With `results_file`, the run also gets that file as `results.json` and, from schema 9 on, each task's `predictions/<task>.jsonl` found beside it, under `private/predictions/<task>.jsonl` for a task on a private dataset.
@@ -37,23 +41,18 @@ def log_to_tracker(
             The organization to log to, or `None` for the SDK's default.
         host (`str`, *optional*):
             The tracker's URL, logged to online as a new run, or `None` for the SDK's settings.
+        leaderboards (`Sequence[str]`, *optional*):
+            The organization's leaderboards the run joins, logged as the config's `leaderboards`. A name no board has joins nothing. Not logged if empty.
+        display_name (`str`, *optional*):
+            The run's display name, or `None` for the tracker's.
+        notes (`str`, *optional*):
+            The run's notes, such as how its requests differ from the model's intended use.
 
     Raises:
         `ValueError`: if predictions of a task on a private dataset would go to a project that is public, or whose visibility can't be read (not signed in to Flock, or Flock refuses the query), or a `results_file` of schema 9 or later isn't a file named `results.json` or names one predictions file for two tasks, before the run is created.
         `click.ClickException`: if Flock can't be reached for that check.
     """
-    summary: dict[str, Any] = {}
-    for task in results["tasks"]:
-        for name, value in task["metrics"].items():
-            # A written file holds an infinite or NaN score as null: absent, as a null suite is.
-            if value is not None:
-                summary[f"{task['task']}/{name}"] = value
-        if task["docs_per_second"] is not None:
-            summary[f"{task['task']}/docs_per_second"] = task["docs_per_second"]
-    for suite in results["suites"]:
-        if suite["score"] is not None:
-            summary[f"suites/{suite['suite']}"] = suite["score"]
-
+    summary = tracker_summary(results)
     config = {
         **results["provenance"],
         "task_hashes": {task["task"]: task["task_hash"] for task in results["tasks"]},
@@ -63,6 +62,8 @@ def log_to_tracker(
         # Two suite scores are comparable only when their hashes are equal.
         "suite_hashes": {suite["suite"]: suite["suite_hash"] for suite in results["suites"]},
     }
+    if leaderboards:
+        config["leaderboards"] = list(leaderboards)
 
     files = _run_files(results, results_file)
     private = [name for name in files if name.startswith("private/")]
@@ -91,6 +92,8 @@ def log_to_tracker(
         entity=entity,
         project=project,
         job_type="eval",
+        name=display_name,
+        notes=notes,
         config=config,
         settings=settings,
         resume="never",
@@ -125,6 +128,22 @@ def log_to_tracker(
             shutil.copyfile(path, copy)
             # Literally, not as a glob: a task name may hold `[`.
             run.save(str(copy), base_path=run.dir, policy="now", glob=False)
+
+
+def tracker_summary(results: dict[str, Any]) -> dict[str, Any]:
+    """The summary [`log_to_tracker`] gives a run of `results` (a results file's JSON form): each task's metrics and `docs_per_second` as `<task>/<metric>`, and each scored suite's score as `suites/<suite>`. A job that logs its own run, such as a progress view, gives it the same names."""
+    summary: dict[str, Any] = {}
+    for task in results["tasks"]:
+        for name, value in task["metrics"].items():
+            # A written file holds an infinite or NaN score as null: absent, as a null suite is.
+            if value is not None:
+                summary[f"{task['task']}/{name}"] = value
+        if task["docs_per_second"] is not None:
+            summary[f"{task['task']}/docs_per_second"] = task["docs_per_second"]
+    for suite in results["suites"]:
+        if suite["score"] is not None:
+            summary[f"suites/{suite['suite']}"] = suite["score"]
+    return summary
 
 
 def _run_files(results: dict[str, Any], results_file: Path | None) -> dict[str, Path]:
@@ -212,25 +231,34 @@ def _private_destination(
     return entity, api.host
 
 
-def log_results_file(path: Path, project: str) -> str:
+def log_results_file(
+    path: Path,
+    project: str,
+    *,
+    entity: str | None = None,
+    leaderboards: Sequence[str] = (),
+    display_name: str | None = None,
+    notes: str | None = None,
+) -> str:
     """
-    Logs a written `results.json` to `project` as written, in the default organization of the signed-in Flock user, on the Flock API that user signed in to, and returns `entity/project`. The file goes on the run, with the predictions beside it from schema 9 on, as [`log_to_tracker`] uploads them.
+    Logs a written `results.json` to `project` as written, in the organization `entity` (the default organization of the signed-in Flock user when it is None), on the Flock API that user signed in to, and returns `entity/project`. The file goes on the run, with the predictions beside it from schema 9 on, as [`log_to_tracker`] uploads them, and `leaderboards`, `display_name` and `notes` are the run's as there.
 
     A field the file lacks stays absent from the run: an older file's missing `sdpa_backend` means an unknown kernel, not none. The tracker stamps the run with this machine's host, time and commit; the scoring job's are the config's `created_at` and `flock_commit`.
 
     Raises:
-        `ValueError`: if the file's schema isn't 6 to 12, Flock refuses the sign-in or the query, the project already has a run with the file's `model` and `created_at` that didn't fail or crash, the project is public and the predictions of a task on a private dataset would go to it, or the file is schema 9 or later and isn't a file named `results.json` or names one predictions file for two tasks.
+        `ValueError`: if the file's schema isn't 6 to 13, Flock refuses the sign-in or the query, the project already has a run with the file's `model` and `created_at` that didn't fail or crash, the project is public and the predictions of a task on a private dataset would go to it, or the file is schema 9 or later and isn't a file named `results.json` or names one predictions file for two tasks.
         `click.ClickException`: if Flock can't be reached.
         `wandb.errors.Error`: if the tracker refuses the run, for example for a wandb key set for another server.
     """
     results = json.loads(path.read_text())
-    # Schemas 6 to 12 hold every field the run is built from. Older files lack suite hashes, and
+    # Schemas 6 to 13 hold every field the run is built from. Older files lack suite hashes, and
     # some lack suites.
-    if results.get("schema_version") not in (6, 7, 8, 9, 10, 11, 12):
-        raise ValueError(f"{path} has schema {results.get('schema_version')}; only 6 to 12 log")
+    if results.get("schema_version") not in (6, 7, 8, 9, 10, 11, 12, 13):
+        raise ValueError(f"{path} has schema {results.get('schema_version')}; only 6 to 13 log")
     provenance = results["provenance"]
 
-    api, entity = _signed_in()
+    api, default_org = _signed_in()
+    entity = entity or default_org
     with api.client:
         # A run already logged, live or by an earlier backfill, has the same model and start
         # time. `task_hashes` isn't matched: the tracker keeps it as one column per task. A run
@@ -260,7 +288,16 @@ def log_results_file(path: Path, project: str) -> str:
         raise ValueError(f"{path} is already logged as {entity}/{project}/{runs[0]}")
 
     # The run goes to the API and organization the query searched, whatever the SDK's settings.
-    log_to_tracker(results, project, results_file=path, entity=entity, host=api.host)
+    log_to_tracker(
+        results,
+        project,
+        results_file=path,
+        entity=entity,
+        host=api.host,
+        leaderboards=leaderboards,
+        display_name=display_name,
+        notes=notes,
+    )
     return f"{entity}/{project}"
 
 

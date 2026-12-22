@@ -41,7 +41,7 @@
 	const active = $derived(project.active_run_count);
 
 	// What goes with the project (D167): its datasets and models, read when the dialog opens.
-	// Without S3, or if the read fails, the dialog says nothing of them.
+	// If the read fails, the dialog says nothing of them.
 	let storage = $state<ProjectStorage | null>(null);
 	$effect(() => {
 		if (!open) return;

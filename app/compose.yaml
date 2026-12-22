@@ -39,8 +39,6 @@ services:
       FLOCK_FILES_BUCKET: ${FLOCK_FILES_BUCKET:-}
       FLOCK_WEB_URL: ${FLOCK_WEB_URL:-http://localhost:3000}
       FLOCK_API_PUBLIC_URL: ${FLOCK_API_PUBLIC_URL:-http://localhost:8080}
-      FLOCK_TIMESCALE: ${FLOCK_TIMESCALE:-true}
-      FLOCK_TIMESCALE_MERGE_REFRESH: ${FLOCK_TIMESCALE_MERGE_REFRESH:-false}
       FLOCK_MIGRATE_ON_STARTUP: ${FLOCK_MIGRATE_ON_STARTUP:-}
       FLOCK_CONTRACT_DELAY: ${FLOCK_CONTRACT_DELAY:-}
       FLOCK_JWT_SECRET: ${FLOCK_JWT_SECRET:-}
@@ -64,13 +62,17 @@ services:
       FLOCK_OPENAI_API_KEY: ${FLOCK_OPENAI_API_KEY:-}
       FLOCK_OPENAI_PROPOSAL_MODEL: ${FLOCK_OPENAI_PROPOSAL_MODEL:-}
       FLOCK_CRASH_TIMEOUT: ${FLOCK_CRASH_TIMEOUT:-}
-      FLOCK_S3_UPSTREAM_ENDPOINT: ${FLOCK_S3_UPSTREAM_ENDPOINT:-}
+      # Without FLOCK_S3_UPSTREAM_*, the server below (flock-s3-store) with its local-only login.
+      FLOCK_S3_UPSTREAM_ENDPOINT: ${FLOCK_S3_UPSTREAM_ENDPOINT:-http://flock-s3-store:9000}
       FLOCK_S3_UPSTREAM_REGION: ${FLOCK_S3_UPSTREAM_REGION:-}
-      FLOCK_S3_UPSTREAM_ACCESS_KEY_ID: ${FLOCK_S3_UPSTREAM_ACCESS_KEY_ID:-}
-      FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY: ${FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY:-}
+      FLOCK_S3_UPSTREAM_ACCESS_KEY_ID: ${FLOCK_S3_UPSTREAM_ACCESS_KEY_ID:-flock}
+      FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY: ${FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY:-flock-local-only}
       FLOCK_S3_BUCKET_PREFIX: ${FLOCK_S3_BUCKET_PREFIX:-}
-      FLOCK_S3_PUBLIC_URL: ${FLOCK_S3_PUBLIC_URL:-}
+      FLOCK_S3_PUBLIC_URL: ${FLOCK_S3_PUBLIC_URL:-http://localhost:8090}
       FLOCK_S3_TRASH_BUCKET: ${FLOCK_S3_TRASH_BUCKET:-}
+      FLOCK_S3_DB_PASSWORD: ${FLOCK_S3_DB_PASSWORD:-flock-local-only}
+      FLOCK_S3_ADMIN_URL: http://flock-s3-admin:8091
+      FLOCK_S3_ADMIN_TOKEN: ${FLOCK_S3_ADMIN_TOKEN:-flock-local-only}
       FLOCK_POOL_SIZE: ${FLOCK_POOL_SIZE:-}
       FLOCK_POOL_ACQUIRE_TIMEOUT: ${FLOCK_POOL_ACQUIRE_TIMEOUT:-}
       FLOCK_STATEMENT_TIMEOUT: ${FLOCK_STATEMENT_TIMEOUT:-}
@@ -85,36 +87,77 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      # Not required: FLOCK_S3_STORE_REPLICAS=0 leaves it out.
+      flock-s3-store:
+        condition: service_healthy
+        required: false
     # One replica by default. Replicas keep no state (012), so more can run against the same
     # database, given a files volume they all mount or the s3 files backend.
     restart: unless-stopped
     stop_grace_period: 15s
 
-  # The S3 proxy (D61), off unless started with `--profile s3` and the FLOCK_S3_* settings.
-  # It keeps no state and takes no lock, so it can run as many replicas as needed. It is one Rust
-  # process (D270) with FLOCK_S3_WORKERS threads, so that sets how many cores it can use.
+  # A small S3 server for the proxy to front, so Flock runs with no setup (047, D311): RustFS, one
+  # process with its data on a volume. It publishes no port. Set FLOCK_S3_UPSTREAM_* to use your own
+  # server instead; this one then sits idle, and FLOCK_S3_STORE_REPLICAS=0 leaves it out.
+  flock-s3-store:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: ${FLOCK_S3_UPSTREAM_ACCESS_KEY_ID:-flock}
+      RUSTFS_SECRET_KEY: ${FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY:-flock-local-only}
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes:
+      - s3-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    deploy:
+      replicas: ${FLOCK_S3_STORE_REPLICAS:-1}
+    restart: unless-stopped
+
+  # The S3 proxy's private admin API (047, D306), through which the API issues and revokes keys.
+  # Never give it a route or a published port.
+  flock-s3-admin:
+    image: flock-s3:${FLOCK_VERSION:-latest}
+    build: &s3-build
+      # The repository, as for the API.
+      context: ..
+      dockerfile: app/s3-proxy/Dockerfile
+    command: ["admin"]
+    environment:
+      FLOCK_S3_DATABASE_URL: &s3-database-url postgresql://flock_s3:${FLOCK_S3_DB_PASSWORD:-flock-local-only}@postgres:5432/flock_s3
+      FLOCK_S3_ADMIN_TOKEN: ${FLOCK_S3_ADMIN_TOKEN:-flock-local-only}
+      FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/flock-s3-proxy", "healthcheck", "--admin"]
+      interval: 2s
+      timeout: 3s
+      start_period: 30s
+    depends_on:
+      # The API creates the database when it starts (D304).
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # The S3 proxy (D61), the only way to the S3 server for clients. It is one Rust process (D270)
+  # with FLOCK_S3_WORKERS threads, so that sets how many cores it can use. Its keys and buckets are
+  # in a database of its own (047, D304), and it answers 503 until the API has filled that.
   # Use a Flock-specific service name for DNS on shared ingress networks.
   flock-s3:
     image: flock-s3:${FLOCK_VERSION:-latest}
-    build:
-      # The repository, so the build sees the migrations the proxy registers as known (D147).
-      context: ..
-      dockerfile: app/s3-proxy/Dockerfile
-    profiles: [s3]
+    build: *s3-build
     # The image's entrypoint is the proxy, so these are its arguments.
     command: ["--workers", "${FLOCK_S3_WORKERS:-4}"]
     environment:
-      FLOCK_DATABASE_URL: postgresql://flock:${POSTGRES_PASSWORD:-flock}@postgres:5432/flock
-      FLOCK_LISTEN_DATABASE_URL: ${FLOCK_LISTEN_DATABASE_URL:-}
-      FLOCK_S3_UPSTREAM_ENDPOINT: ${FLOCK_S3_UPSTREAM_ENDPOINT:-}
+      FLOCK_S3_DATABASE_URL: *s3-database-url
+      FLOCK_S3_LISTEN_DATABASE_URL: ${FLOCK_S3_LISTEN_DATABASE_URL:-}
+      FLOCK_S3_UPSTREAM_ENDPOINT: ${FLOCK_S3_UPSTREAM_ENDPOINT:-http://flock-s3-store:9000}
       FLOCK_S3_UPSTREAM_REGION: ${FLOCK_S3_UPSTREAM_REGION:-}
-      FLOCK_S3_UPSTREAM_ACCESS_KEY_ID: ${FLOCK_S3_UPSTREAM_ACCESS_KEY_ID:-}
-      FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY: ${FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY:-}
-      FLOCK_S3_BUCKET_PREFIX: ${FLOCK_S3_BUCKET_PREFIX:-}
-      FLOCK_S3_PUBLIC_URL: ${FLOCK_S3_PUBLIC_URL:-}
-      FLOCK_S3_TRASH_BUCKET: ${FLOCK_S3_TRASH_BUCKET:-}
+      FLOCK_S3_UPSTREAM_ACCESS_KEY_ID: ${FLOCK_S3_UPSTREAM_ACCESS_KEY_ID:-flock}
+      FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY: ${FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY:-flock-local-only}
+      FLOCK_S3_PUBLIC_URL: ${FLOCK_S3_PUBLIC_URL:-http://localhost:8090}
       FLOCK_WEB_URL: ${FLOCK_WEB_URL:-http://localhost:3000}
-      FLOCK_POOL_SIZE: ${FLOCK_POOL_SIZE:-}
       FLOCK_S3_POOL_SIZE: ${FLOCK_S3_POOL_SIZE:-}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
       FLOCK_S3_ACCESS_LOG: ${FLOCK_S3_ACCESS_LOG:-}
@@ -127,12 +170,12 @@ services:
         hard: 1048576
     healthcheck:
       test: ["CMD", "/usr/local/bin/flock-s3-proxy", "healthcheck"]
-      interval: 10s
+      interval: 2s
       timeout: 3s
-      start_period: 10s
+      start_period: 60s
     depends_on:
-      # The API applies the migrations the proxy reads.
-      api:
+      # The API fills its database through the admin API.
+      flock-s3-admin:
         condition: service_healthy
     restart: unless-stopped
 
@@ -143,18 +186,45 @@ services:
       POSTGRES_USER: flock
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flock}
       POSTGRES_DB: flock
+    # The production stack's settings (compose.swarm.yaml) with smaller memory defaults.
     command:
       - postgres
       - -c
-      - shared_preload_libraries=timescaledb
+      - shared_preload_libraries=timescaledb,pg_stat_statements
       - -c
       - shared_buffers=${POSTGRES_SHARED_BUFFERS:-1GB}
       - -c
       - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
       - -c
+      - work_mem=${POSTGRES_WORK_MEM:-32MB}
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
       - max_connections=${POSTGRES_MAX_CONNECTIONS:-256}
       - -c
+      - max_worker_processes=32
+      - -c
+      - random_page_cost=1.1
+      - -c
       - max_wal_size=4GB
+      - -c
+      - wal_compression=zstd
+      - -c
+      - log_min_duration_statement=1s
+      - -c
+      - log_lock_waits=on
+      - -c
+      - log_temp_files=64MB
+      # Time spent waiting on disk shows in pg_stat_statements and EXPLAIN (ANALYZE, BUFFERS).
+      - -c
+      - track_io_timing=on
+      # Ends a session left in a transaction with no statement for 5 minutes, and frees its locks.
+      - -c
+      - idle_in_transaction_session_timeout=5min
+      # The default (16 MB here) filled often, and committing sessions then wrote WAL themselves.
+      - -c
+      - wal_buffers=64MB
+    shm_size: 1g
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
@@ -167,3 +237,4 @@ services:
 volumes:
   postgres-data:
   files:
+  s3-data:

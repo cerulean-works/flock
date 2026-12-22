@@ -40,6 +40,7 @@
 		Chip,
 		DropdownMenu,
 		Icon,
+		LIST_SHORTCUTS,
 		StateMark,
 		cellHints,
 		hint,
@@ -136,6 +137,8 @@
 	const ws = getWorkspace();
 	const palette = pagePalette();
 	const keymap = pageKeymap();
+	// Its J, K, X and the rest answer here; the ? sheet lists them while the table shows.
+	$effect(() => keymap.register({ shortcuts: LIST_SHORTCUTS }));
 	const runs = $derived(ws.page.runs);
 	/** Outside the org nothing can be changed: no selecting, no run menus (D116). */
 	const readonly = $derived(appPage.data.shell?.access === 'public');
@@ -665,7 +668,7 @@
 
 	// Static class strings, shared by every row (hundreds of cells re-render while scrolling).
 	const NAME_CELL =
-		'name-cell sticky left-0 z-2 flex w-(--name-w) flex-none items-center gap-2.5 pr-3 pl-4 shadow-[inset_-1px_0_0_var(--divider)]';
+		'name-cell sticky left-0 z-2 flex w-(--name-w) flex-none items-center gap-2.5 pr-3 pl-5 shadow-[inset_-1px_0_0_var(--divider)]';
 	const CELL = 'cell flex flex-none items-center overflow-hidden px-3 whitespace-nowrap';
 	const PINNED_BG = 'bg-[color-mix(in_srgb,var(--selection)_55%,var(--background))]';
 
@@ -771,7 +774,7 @@
 	{/if}
 	{#if !sorting || (filter && !filter.active)}
 		<span
-			class="absolute inset-y-0 left-0 z-1 flex items-center bg-background pr-1 pl-1.5 transition-colors duration-500 group-hover/h:bg-muted after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-3 after:bg-linear-to-r after:from-background after:to-transparent after:opacity-0 group-focus-within/h:after:opacity-100 group-hover/h:after:from-muted group-hover/h:after:opacity-100 pointer-coarse:after:opacity-100"
+			class="absolute inset-y-0 left-0 z-1 flex items-center bg-background pr-1 pl-1.5 transition-colors group-hover/h:bg-muted after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-3 after:bg-linear-to-r after:from-background after:to-transparent after:opacity-0 group-focus-within/h:after:opacity-100 group-hover/h:after:from-muted group-hover/h:after:opacity-100 pointer-coarse:after:opacity-100"
 		>
 			{#if !sorting}{@render sortMenu(col.key, labels[c], col)}{/if}
 			{#if filter && !filter.active}<ColumnFilter {...filter} />{/if}
@@ -818,11 +821,9 @@
 						onCheckedChange={() => ws.toggleSelectAll()}
 						aria-label={allSelected ? 'Deselect all runs' : 'Select all runs on this page'}
 					/>
-				{:else}
-					<!-- The checkbox's place stays, so names don't shift between the table and charts
-					     (or between members and outsiders). -->
-					<span class="size-4 flex-none"></span>
 				{/if}
+				<!-- Without checkboxes the eye starts the row, on the page's 20px edge (Harry,
+				     2026-12-22): one edge beats names holding still between views. -->
 				<RunEye
 					shown={allShown}
 					partial={someShown && !allShown}
@@ -856,7 +857,7 @@
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<div
 					class={[
-						'hcell group/h relative flex flex-none items-center px-3 transition-colors duration-500 select-none',
+						'hcell group/h relative flex flex-none items-center px-3 transition-colors select-none',
 						wide && c > 0 && groupOf[c]?.first && 'shadow-[inset_1px_0_0_var(--divider)]',
 						drag?.c === c ? 'opacity-40' : !drag && 'hover:bg-muted',
 						jumped === col.key && 'bg-selection/60'
@@ -996,8 +997,6 @@
 							onclick={(e: MouseEvent) => ws.clickSelected(r, e.shiftKey)}
 							aria-label="Select {ws.nameOf(r)}"
 						/>
-					{:else}
-						<span class="size-4 flex-none"></span>
 					{/if}
 					<RunEye
 						color={ws.colors[r]}
@@ -1030,12 +1029,11 @@
 					{:else}
 						<a
 							class={[
-								'run-name min-w-0 flex-1 truncate underline-offset-3 hover:text-link hover:underline',
+								'run-name min-w-0 flex-1 truncate',
 								charting && !shown ? 'text-faint' : 'text-foreground'
 							]}
 							href={runHref(ws.meta.entity, ws.meta.project, run.id)}
 							data-sveltekit-preload-data="tap"
-							{@attach hint(ws.nameOf(r))}
 						>
 							{ws.nameOf(r)}
 						</a>

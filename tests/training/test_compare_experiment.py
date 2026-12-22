@@ -2,6 +2,7 @@ import fcntl
 import hashlib
 import json
 import math
+import shutil
 import statistics
 from dataclasses import replace
 from pathlib import Path
@@ -13,14 +14,19 @@ import pyarrow.parquet as pq
 import pytest
 import torch
 from pydantic import ValidationError
-from transformers import LlamaForCausalLM
+from transformers import LlamaForCausalLM, TokenizersBackend
 
 from flock.eval.model import folder_digest
 from flock.hub.models.files import write_model
+from flock.training.core.lr_scheduler import LRSchedulerConfig, LRScheduleSegment
 from flock.training.core.models import LLAMA32_1B_CONFIG, Llama32
-from flock.training.experiments.compare import CompareConfig, plan, train
+from flock.training.core.models.olmo2 import Olmo2, Olmo2Config
+from flock.training.core.optimizers import AdamWConfig
+from flock.training.core.trainer import TrainerConfig
+from flock.training.experiments.compare import CompareConfig, Plan, plan, train
 from flock.training.experiments.compare.build import build
 from flock.training.experiments.compare.jobs import submit, watch
+from flock.training.experiments.compare.plan import save_digest
 from flock.training.experiments.compare.readout import (
     INSTRUMENT,
     fit,
@@ -29,6 +35,7 @@ from flock.training.experiments.compare.readout import (
     score_of,
 )
 from flock.training.experiments.mix import MixManifest
+from tests.training.test_mix_experiment import letters_mix
 
 
 def write_source(root: Path, name: str, tokens: list[int], drop: tuple[int, ...] = ()) -> dict:
@@ -141,6 +148,21 @@ def test_config_refuses_runs_it_could_not_launch_or_tell_apart(tmp_path: Path) -
         make_config(tmp_path, sizes={"tiny": size.model_dump() | {"gpus": 9}})
     with pytest.raises(ValidationError, match="schedule phase empty"):
         make_config(tmp_path, bench={"warmup": 0.01})
+    with pytest.raises(ValidationError, match="warmup and decay overlap"):
+        make_config(tmp_path, bench={"warmup": 0.5, "decay": 0.75})
+    # A phase of no width is left out: a warm-up alone ends at the peak.
+    alone = make_config(tmp_path, bench={"warmup": 1.0, "decay": 0.0}).bench
+    assert alone.phases == [(0.0, 1.0, 0.0, 1.0)]
+    assert make_config(tmp_path, bench={"warmup": 0.5, "decay": 0.5}).bench.phases == [
+        (0.0, 0.5, 0.0, 1.0),
+        (0.5, 1.0, 1.0, 0.0),
+    ]
+    # Summing to 1 in floating point leaves no sliver of a hold and no overlap.
+    for warmup in (0.2, 0.3):
+        ten = {"tiny": size.model_dump() | {"updates": 10}}
+        schedule = {"warmup": warmup, "decay": 1 - warmup}
+        bench = make_config(tmp_path, sizes=ten, bench=schedule).bench
+        assert [phase[2:] for phase in bench.phases] == [(0.0, 1.0), (1.0, 0.0)]
     with pytest.raises(ValidationError, match="must set exactly"):
         make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": {"hidden_size": 8}}})
     with pytest.raises(ValidationError, match="even head width"):
@@ -152,6 +174,15 @@ def test_config_refuses_runs_it_could_not_launch_or_tell_apart(tmp_path: Path) -
     with pytest.raises(ValidationError, match="heads must divide"):
         model = size.model | {"hidden_size": 65}
         make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": model}})
+    # A kept save must be one the Trainer makes, and the final save is the export already.
+    bench = make_config(tmp_path).bench.model_dump() | {"save_steps": 2}
+    kept = make_config(tmp_path, bench=bench, sizes={"tiny": size.model_dump() | {"keep": [2]}})
+    assert kept.sizes["tiny"].keep == (2,)
+    for keep in ([3], [4], [0]):
+        with pytest.raises(ValidationError, match="must be a multiple of 2 below 4"):
+            make_config(tmp_path, bench=bench, sizes={"tiny": size.model_dump() | {"keep": keep}})
+    with pytest.raises(ValidationError, match="once, in order"):
+        make_config(tmp_path, bench=bench, sizes={"tiny": size.model_dump() | {"keep": [2, 2]}})
 
 
 def test_sampled_arms_are_seeded_sum_to_one_and_leave_zero_centers_out(tmp_path: Path) -> None:
@@ -179,6 +210,14 @@ def test_digest_ignores_key_order_and_operational_fields(tmp_path: Path) -> None
     assert reordered.digest == config.digest
     assert make_config(tmp_path, budget_h200h=18.0).digest == config.digest  # operational
     assert make_config(tmp_path, metrics=["tw_text"]).digest != config.digest
+
+    # Kept saves are in the digest; with none it hashes as before (the leave-one-out test).
+    bench = config.bench.model_dump() | {"save_steps": 2}
+    sizes = {"tiny": config.sizes["tiny"].model_dump() | {"keep": [2]}}
+    assert (
+        make_config(tmp_path, bench=bench, sizes=sizes).digest
+        != make_config(tmp_path, bench=bench).digest
+    )
 
 
 def test_plan_draws_nested_rows_holding_each_share_and_skips_excluded_rows(tmp_path: Path) -> None:
@@ -232,6 +271,26 @@ def test_plan_refuses_short_supply_and_a_workdir_planned_from_another_config(
     (Path(partial.sources["en"].counts) / "fragments" / "000001.parquet").unlink()
     with pytest.raises(ValueError, match=r"counts \d+ rows, .* holds 397"):
         plan(partial)
+
+    # A counts file past the source's last row: refused before any row is drawn.
+    extra = make_config(tmp_path / "extra")
+    fragments = Path(extra.sources["en"].counts) / "fragments"
+    last = pq.read_table(fragments / "000001.parquet")
+    past = pa.table({"row": np.arange(397, 400), "llama": last["llama"][:3]})
+    pq.write_table(past, fragments / "000002.parquet")
+    with pytest.raises(ValueError, match="counts rows past the 397"):
+        plan(extra)
+
+    # An exclusion naming no row of the source: a lookup would wrap -1 to the last row.
+    for name, ordinals in [("negative", [-1, 4]), ("past", [4, 120]), ("float", [4.0])]:
+        wrong = make_config(tmp_path / name)
+        np.save(tmp_path / name / "data" / "zh-exclude.npy", np.array(ordinals))
+        with pytest.raises(ValueError, match="ordinals outside the 120 rows"):
+            plan(wrong)
+    # An empty one, saved as FP64 by default, excludes nothing.
+    empty = make_config(tmp_path / "empty")
+    np.save(tmp_path / "empty" / "data" / "zh-exclude.npy", np.array([]))
+    assert plan(empty).supply["zh"] == 100 * 31 + 20 * 4095
 
     strict = make_config(tmp_path / "strict")
     strict = strict.model_copy(update={"bench": strict.bench.model_copy(update={"min_read": 0.99})})
@@ -325,11 +384,13 @@ def test_leave_one_out_arms_drop_one_writer_refill_pro_rata_and_nest_with_the_ba
     assert other.digest != config.digest
     plain = make_config(tmp_path / "plain")
     dump = plain.model_dump(mode="json", exclude={"budget_h200h", "submit", "score", "results"})
-    del dump["leave_one_out"]
+    del dump["leave_one_out"], dump["start"]
     for source in dump["sources"].values():
         del source["labels"]
     for arm in dump["arms"].values():
         del arm["keep"]
+    for size in dump["sizes"].values():
+        del size["keep"]
     assert plain.digest == hashlib.sha256(json.dumps(dump, sort_keys=True).encode()).hexdigest()
 
     # The same block leaves one format out with no other change.
@@ -381,6 +442,40 @@ def test_leave_one_out_keeps_the_base_filter_on_another_source(tmp_path: Path) -
     )
     with pytest.raises(ValueError, match="drops no drawable row"):
         plan(extra)
+
+
+def planned_rows_digest(tmp_path: Path) -> str:
+    """Plan arms with an exclusion, a keep rule and left-out writers; digest every picked row."""
+    data = tmp_path / "pinned"
+    data.mkdir()
+    syn = write_source(data, "syn", [1] * 600)
+    syn["labels"] = write_labels(syn, {"writer": ["a", "b"] * 300})
+    tag = write_source(data, "tag", [1] * 1800)
+    tag["labels"] = write_labels(tag, {"kind": ["x", "y", "z"] * 600})
+    sources = make_config(tmp_path).sources | {"syn": syn, "tag": tag}
+    shares = {"en": 0.3, "zh": 0.1, "syn": 0.3, "tag": 0.3}
+    loo = {"base": "base", "source": "syn", "column": "writer", "values": ["a", "b"]}
+    only_x = {"column": "kind", "values": ["x"]}
+    config = make_config(
+        tmp_path,
+        sources=sources,
+        arms={"base": {"shares": shares, "keep": {"tag": only_x}}},
+        leave_one_out=loo,
+    )
+    planned = plan(config)
+    digest = hashlib.sha256()
+    for arm in planned.arms:
+        for source in sorted(arm.cells):
+            picked = np.load(Path(config.workdir) / arm.cells[source].picked)
+            digest.update(f"{arm.arm} {source} ".encode() + picked.astype(np.int64).tobytes())
+    return digest.hexdigest()
+
+
+def test_plan_draws_the_rows_it_drew_before_masks_were_looked_up(tmp_path: Path) -> None:
+    # Computed with the planner that searched each mask with `np.isin`.
+    assert planned_rows_digest(tmp_path) == (
+        "0b0b5f8e1015074e7cb399a928a21c260a8905cad8d86a975f73ae53e5257f5c"
+    )
 
 
 def test_leave_one_out_refuses_values_that_miss_a_row_and_arms_it_cannot_name(
@@ -626,6 +721,7 @@ def test_readout_judges_each_arm_against_the_base_once(tmp_path: Path) -> None:
     assert "with_larger_sd" not in more["tw_text"]
     assert more["fineweb_en"]["verdict"] == "no floor measured"
     assert rows["base"]["against_base"] is None
+    assert "start" not in rows["base"]  # trained from initialization
     assert rows["rep"]["scores"]["tw_text:ly"]["mean"] == 1.0  # each source's suite is kept
     assert rows["rep"]["provenance"][config.run_name("rep", "tiny", 0)]["trained_tokens"] == 1600
     # An accuracy suite ranks the other way: it is refused, not read as bits per byte.
@@ -739,6 +835,23 @@ def test_fit_recovers_a_log_linear_law_and_refuses_too_few_points(tmp_path: Path
         fit(results, "200m", 100, "tw_text", minimum=13)
 
 
+def test_a_kept_save_outlives_retention_and_is_linked_once(tmp_path: Path) -> None:
+    checkpoint = tmp_path / "checkpoints" / "checkpoint-2"
+    checkpoint.mkdir(parents=True)
+    (checkpoint / "model.safetensors").write_bytes(b"weights")
+    early = tmp_path / "early"
+
+    kept = train.keep_save(checkpoint, early)
+    assert kept == early / "checkpoint-2"
+    assert (kept / "model.safetensors").stat().st_ino == (
+        checkpoint / "model.safetensors"
+    ).stat().st_ino
+    assert train.keep_save(checkpoint, early) == kept  # a restart finds it, links nothing twice
+
+    shutil.rmtree(checkpoint)  # as retention prunes it
+    assert (kept / "model.safetensors").read_bytes() == b"weights"
+
+
 def test_export_gives_hugging_face_llama_the_trained_logits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -797,3 +910,242 @@ def test_export_gives_hugging_face_llama_the_trained_logits(
         theirs = exported(input_ids=ids).logits
     assert torch.allclose(ours, theirs, atol=1e-5)
     assert train.export(checkpoint, tmp_path / "run", "x@y") == export  # kept, not rewritten
+
+
+def first_stage(tmp_path: Path) -> Path:
+    """A planned comparison of eight updates whose seeds kept saves at update 2, in its peak, and 7, in its decay; returns its config file."""
+    toy = make_config(tmp_path)
+    sizes = {"tiny": toy.sizes["tiny"].model_dump() | {"updates": 8, "tokens_per_update": 200}}
+    sizes["tiny"] |= {"keep": [2, 7]}
+    workdir = tmp_path / "first"
+    workdir.mkdir()
+    first = make_config(
+        tmp_path,
+        name="first",
+        workdir=str(workdir),
+        sizes=sizes,
+        bench=toy.bench.model_dump() | {"save_steps": 1},
+    )
+    plan(first)
+    for seed in (0, 1, 2):
+        for update in (2, 7):
+            save = workdir / "runs" / f"first.base-tiny-s{seed}" / "early" / f"checkpoint-{update}"
+            (save / "training_state").mkdir(parents=True)
+            (save / "model.safetensors").write_bytes(f"weights {seed} {update}".encode())
+            (save / "training_state" / "optimizer_state_dict.safetensors").write_bytes(b"state")
+        final = workdir / "runs" / f"first.base-tiny-s{seed}" / "checkpoints" / "checkpoint-8"
+        final.mkdir(parents=True)
+        (final / "model.safetensors").write_bytes(f"weights {seed} 8".encode())
+    path = tmp_path / "first.json"
+    path.write_text(first.model_dump_json())
+    return path
+
+
+def second_stage(tmp_path: Path, first: Path, name: str, **changes: object) -> CompareConfig:
+    """A comparison continuing `first`'s `base` arm from its saves at update 2, in `<name>/`."""
+    start = {"config": str(first), "arm": "base", "saves": {"tiny": {"size": "tiny", "update": 2}}}
+    (tmp_path / name).mkdir()
+    return make_config(tmp_path, **({"workdir": str(tmp_path / name), "start": start} | changes))
+
+
+def test_a_second_stage_draws_fresh_rows_and_pins_the_save_each_seed_starts_from(
+    tmp_path: Path,
+) -> None:
+    first = first_stage(tmp_path)
+    second = second_stage(tmp_path, first, "second")
+    planned = plan(second)
+
+    earlier = CompareConfig.load(first)
+    drawn = Plan.load(earlier).arm("base", "tiny")
+    for arm in planned.arms:
+        for source, cell in arm.cells.items():
+            before = np.load(Path(earlier.workdir) / drawn.cells[source].picked)
+            assert not set(np.load(Path(second.workdir) / cell.picked)) & set(before)
+    # Fresh rows only: the earlier base arm's draws leave the sources' supply.
+    assert planned.supply["en"] == plan(make_config(tmp_path / "alone")).supply["en"] - (
+        drawn.cells["en"].targets
+    )
+
+    saves = {(save.size, save.seed): save for save in planned.saves}
+    assert set(saves) == {("tiny", 0), ("tiny", 1), ("tiny", 2)}
+    for seed in (0, 1, 2):
+        save = Path(saves["tiny", seed].path)
+        assert save == Path(earlier.workdir) / "runs" / f"first.base-tiny-s{seed}" / "early" / (
+            "checkpoint-2"
+        )
+        assert saves["tiny", seed].sha256 == save_digest(save)
+    assert save_digest(Path(saves["tiny", 0].path)) != save_digest(Path(saves["tiny", 1].path))
+
+    # A start must name a kept save taken at the peak learning rate, of the same shape and seeds.
+    start, size = second.model_dump()["start"], second.model_dump()["sizes"]["tiny"]
+    refused = [
+        ("outside its peak", start | {"saves": {"tiny": {"size": "tiny", "update": 7}}}, size),
+        ("no save of update 3", start | {"saves": {"tiny": {"size": "tiny", "update": 3}}}, size),
+        ("planned no arm", start | {"arm": "missing"}, size),
+        (r"trained no seed \[3\]", start, size | {"seeds": [0, 1, 3]}),
+        ("not of tiny's shape", start, size | {"model": size["model"] | {"num_hidden_layers": 3}}),
+    ]
+    for number, (match, start_fields, size_fields) in enumerate(refused):
+        config = second_stage(
+            tmp_path, first, f"refused-{number}", start=start_fields, sizes={"tiny": size_fields}
+        )
+        with pytest.raises(ValueError, match=match):
+            plan(config)
+    # The save loads only into the model and optimizer it was saved from.
+    bench = second.bench.model_dump() | {"betas": (0.9, 0.95)}
+    with pytest.raises(ValueError, match=r"bench's \['betas'\] differ"):
+        plan(second_stage(tmp_path, first, "betas", bench=bench))
+    # The start's draws are ordinals of the version it read, so another version is refused,
+    # however its path is spelled.
+    sources = second.model_dump()["sources"] | {"en": second.sources["en"].model_dump()}
+    sources["en"] |= {"version": 1, "uri": sources["en"]["uri"].replace("/data/", "/data/./") + "/"}
+    with pytest.raises(ValueError, match=r"en is version 1, the start drew \[2\]"):
+        plan(second_stage(tmp_path, first, "version", sources=sources))
+    # A start that continues another comparison itself is refused.
+    (tmp_path / "second.json").write_text(second.model_dump_json())
+    start = second.model_dump()["start"] | {"config": str(tmp_path / "second.json")}
+    with pytest.raises(ValueError, match="continues another comparison itself"):
+        plan(second_stage(tmp_path, first, "third", start=start))
+
+    shutil.rmtree(Path(saves["tiny", 1].path))
+    with pytest.raises(ValueError, match="is not kept yet"):
+        plan(second_stage(tmp_path, first, "unkept"))
+
+    # Each row names the saves its arm began at, so it is never read as a run from scratch.
+    same = {"tw_text": [1.3, 1.3, 1.3], "fineweb_en": [0.8, 0.8, 0.8]}
+    fake_scores(second, {"base": same, "more": same, "rep": same})
+    for row in readout(second):
+        assert row["start"] == [save.model_dump() for save in planned.saves]
+    # A mixing law over shares cannot read them: they are the last stage's alone.
+    with pytest.raises(ValueError, match="0 points"):
+        fit(Path(second.results), "tiny", 1600, "tw_text", minimum=1)
+
+
+def test_config_of_a_second_stage_names_each_size_once_and_only_decays(tmp_path: Path) -> None:
+    first = first_stage(tmp_path)
+    second = second_stage(tmp_path, first, "second")
+    # The bench's warm-up and decay do not shape a continued run, so they need no whole update.
+    assert second_stage(tmp_path, first, "short", bench={"warmup": 0.01}).start is not None
+    with pytest.raises(ValidationError, match="schedule phase empty"):
+        make_config(tmp_path, bench={"warmup": 0.01})
+    with pytest.raises(ValidationError, match="name each size once"):
+        start = second.model_dump()["start"] | {"saves": {"other": {"size": "tiny", "update": 2}}}
+        second_stage(tmp_path, first, "unnamed", start=start)
+    assert second.digest != make_config(tmp_path, sizes=second.model_dump()["sizes"]).digest
+
+
+def test_a_start_from_weights_takes_any_kept_save_and_the_benchs_own_schedule(
+    tmp_path: Path,
+) -> None:
+    first = first_stage(tmp_path)
+    anneal = second_stage(tmp_path, first, "anneal")
+    start = anneal.model_dump()["start"] | {"mode": "weights"}
+    weights = second_stage(tmp_path, first, "weights", start=start)
+    assert anneal.digest != weights.digest
+    # Its runs warm up and decay as from initialization, so each phase needs a whole update.
+    with pytest.raises(ValidationError, match="schedule phase empty"):
+        second_stage(tmp_path, first, "short", start=start, bench={"warmup": 0.01})
+
+    # Its save may sit in the earlier run's decay or be its last, and its optimizer settings
+    # are its own, since it loads no moments.
+    earlier = Path(CompareConfig.load(first).workdir) / "runs"
+    for number, (update, kept) in enumerate([(7, "early"), (8, "checkpoints")]):
+        saves = {"tiny": {"size": "tiny", "update": update}}
+        bench = weights.bench.model_dump() | {"betas": (0.9, 0.95)}
+        config = second_stage(
+            tmp_path, first, f"save-{number}", start=start | {"saves": saves}, bench=bench
+        )
+        for save in plan(config).saves:
+            run = f"first.base-tiny-s{save.seed}"
+            assert Path(save.path) == earlier / run / kept / f"checkpoint-{update}"
+            assert save.sha256 == save_digest(Path(save.path))
+    # The model must still load it.
+    with pytest.raises(ValueError, match=r"bench's \['context'\] differ"):
+        plan(
+            second_stage(
+                tmp_path,
+                first,
+                "context",
+                start=start,
+                bench=weights.bench.model_dump() | {"context": 32},
+            )
+        )
+    # A save neither kept nor last is refused; the last is not an anneal's peak.
+    saves = {"tiny": {"size": "tiny", "update": 3}}
+    with pytest.raises(ValueError, match="no save of update 3"):
+        plan(second_stage(tmp_path, first, "unkept", start=start | {"saves": saves}))
+    saves = {"tiny": {"size": "tiny", "update": 8}}
+    with pytest.raises(ValueError, match="no save of update 8"):
+        plan(
+            second_stage(
+                tmp_path, first, "last", start=anneal.model_dump()["start"] | {"saves": saves}
+            )
+        )
+
+
+def test_a_continued_run_loads_the_saved_weights_and_moments_and_keeps_its_own_schedule(
+    config: Olmo2Config,
+    tokenizer: TokenizersBackend,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    mix = letters_mix(tmp_path)
+
+    def trainer(name: str, end_ratio: float, betas: tuple[float, float]) -> train.CompareTrainer:
+        return train.CompareTrainer(
+            keep=(),
+            config=TrainerConfig(
+                run_name=name,
+                input_column="text",
+                batch_size=2,
+                pack_sequences=False,
+                optimizer_config=AdamWConfig(lr=0.01, betas=betas),
+                lr_scheduler_config=LRSchedulerConfig(
+                    schedule=[LRScheduleSegment(start=0, end=1, start_ratio=1, end_ratio=end_ratio)]
+                ),
+                dataloader_num_workers=0,
+                dataloader_prefetch_factor=None,
+                wandb_project="offline-test",
+                wandb_mode="disabled",
+                output_dir=str(tmp_path / name / "checkpoints"),
+                save_steps=10,
+            ),
+            model=Olmo2(config),
+            tokenizer=tokenizer,
+            mix=mix,
+        )
+
+    first = trainer("first", end_ratio=0.5, betas=(0.9, 0.95))
+    first.train()
+    save = tmp_path / "first" / "checkpoints" / "checkpoint-10"
+    trained = {name: value.clone() for name, value in first.model.state_dict().items()}
+    moments = first.optimizer.state_dict()["state"]
+
+    second = trainer("second", end_ratio=0.0, betas=(0.9, 0.95))
+    assert not torch.equal(second.model.state_dict()["lm_head.weight"], trained["lm_head.weight"])
+    second.start_from(save, save_digest(save))
+    for name, value in second.model.state_dict().items():
+        assert torch.equal(value, trained[name])
+    loaded = second.optimizer.state_dict()["state"]
+    assert loaded.keys() == moments.keys()
+    for index, state in moments.items():
+        assert all(torch.equal(value, loaded[index][key]) for key, value in state.items())
+    # Its own rate and counters: the first run ended at half the peak, this one starts at it.
+    assert first.optimizer.param_groups[0]["lr"] == pytest.approx(0.005, rel=0.2)
+    assert second.optimizer.param_groups[0]["lr"] == 0.01
+    second.train()
+    assert int(second.state.step.item()) == 10
+
+    with pytest.raises(ValueError, match="optimizer settings differ"):
+        trainer("third", end_ratio=0.0, betas=(0.8, 0.95)).start_from(save, save_digest(save))
+    with pytest.raises(ValueError, match="changed since it was planned"):
+        trainer("fourth", end_ratio=0.0, betas=(0.9, 0.95)).start_from(save, "0" * 64)
+
+    # From weights alone: the save's weights, no moments, whatever this optimizer's settings.
+    fresh = trainer("fifth", end_ratio=0.0, betas=(0.8, 0.95))
+    fresh.start_from(save, save_digest(save), moments=False)
+    for name, value in fresh.model.state_dict().items():
+        assert torch.equal(value, trained[name])
+    assert not fresh.optimizer.state_dict()["state"]
+    assert fresh.optimizer.param_groups[0]["lr"] == 0.01

@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import asyncpg
 import boto3
@@ -22,10 +22,8 @@ from botocore.credentials import Credentials
 from botocore.exceptions import ClientError
 
 from tests.app.conftest import Client, Flocks, Postgres, S3Flock, User
+from tests.app.s3_proxy import execute
 from tests.conftest import S3Server
-
-if TYPE_CHECKING:
-    from contextlib import AbstractContextManager
 
 
 @dataclass(frozen=True)
@@ -53,6 +51,21 @@ def status(error: ClientError) -> int:
     return error.response["ResponseMetadata"]["HTTPStatusCode"]
 
 
+def client_for(url: str, access_key_id: str, secret_access_key: str) -> Any:
+    return boto3.client(
+        "s3",
+        endpoint_url=url,
+        aws_access_key_id=access_key_id,
+        aws_secret_access_key=secret_access_key,
+        region_name="us-east-1",
+        config=Config(
+            s3={"addressing_style": "path"},
+            signature_version="s3v4",  # presigned URLs default to SigV2 otherwise
+            retries={"total_max_attempts": 1},
+        ),
+    )
+
+
 @dataclass
 class S3Env:
     """A flock with S3 on, with users in two orgs: ``admin`` (the super admin), ``carol`` (an
@@ -72,14 +85,7 @@ class S3Env:
         return self.flock.client() if user == "admin" else self.users[user].api
 
     def sql(self, query: str, *args: Any) -> list[asyncpg.Record]:
-        async def run() -> list[asyncpg.Record]:
-            conn = await asyncpg.connect(self.flock.database_url)
-            try:
-                return await conn.fetch(query, *args)
-            finally:
-                await conn.close()
-
-        return asyncio.run(run())
+        return asyncio.run(execute(self.flock.database_url, query, *args))
 
     def key(self, user: str, **body: Any) -> Creds:
         """An ephemeral key of ``user`` (for their default org unless ``org`` is given)."""
@@ -93,17 +99,18 @@ class S3Env:
     def bucket(self, org: str = "flock", user: str = "admin", name: str | None = None) -> str:
         """A new bucket of ``org``, created through the API; returns its name."""
         name = name or self.name()
-        # The proxy may hold the org's buckets from an earlier test; wait until it hears of the
-        # new one, or a request right after this could find no such bucket.
-        with self.invalidates("s3_buckets"):
-            created = self.api(user).post(f"/api/v1/orgs/{org}/buckets", {"name": name})
-            assert created.status == 201, created.body
+        created = self.api(user).post(f"/api/v1/orgs/{org}/buckets", {"name": name})
+        assert created.status == 201, created.body
         return name
 
-    def invalidates(self, table: str) -> AbstractContextManager[None]:
-        """Wait, on leaving the block, until the proxy has dropped its cache for a change to
-        ``table`` made inside it."""
-        return self.flock.proxy.notified("s3_invalidate", table)
+    def settle(self) -> None:
+        """Return once the proxy has heard of every change made so far. Only what a change takes
+        away needs it: a new bucket, say, works at once (047, D307)."""
+        self.flock.settle_s3()
+
+    def proxy_sql(self, query: str, *args: Any) -> list[asyncpg.Record]:
+        """As ``sql``, in the proxy's database."""
+        return asyncio.run(execute(self.flock.s3_database_url, query, *args))
 
     def upstream_name(self, name: str, org: str = "flock") -> str:
         pk = self.flock.call(self.flock.store.org(org)).pk
@@ -111,18 +118,7 @@ class S3Env:
 
     def s3(self, creds: Creds) -> Any:
         """A boto3 client signing with ``creds`` against the proxy."""
-        return boto3.client(
-            "s3",
-            endpoint_url=self.proxy_url,
-            aws_access_key_id=creds.access_key_id,
-            aws_secret_access_key=creds.secret_access_key,
-            region_name="us-east-1",
-            config=Config(
-                s3={"addressing_style": "path"},
-                signature_version="s3v4",  # presigned URLs default to SigV2 otherwise
-                retries={"max_attempts": 1},
-            ),
-        )
+        return client_for(self.proxy_url, creds.access_key_id, creds.secret_access_key)
 
     def upstream(self) -> Any:
         """A boto3 client with the global key, reaching the S3 server directly."""
@@ -194,12 +190,6 @@ def make_module_flock(
 def env(make_module_flock: Flocks, s3_server: S3Server) -> S3Env:
     """One S3 flock per module; tests make buckets of their own."""
     return make_env(make_module_flock, s3_server)
-
-
-@pytest.fixture
-def invalidates(env: S3Env) -> Callable[[str], AbstractContextManager[None]]:
-    """Wait for the proxy to receive the mutation's real database notification."""
-    return env.invalidates
 
 
 @pytest.fixture

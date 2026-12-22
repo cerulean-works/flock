@@ -1,8 +1,10 @@
 import hashlib
 import json
+import os
 import shutil
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import torch
 from huggingface_hub import snapshot_download
@@ -15,16 +17,61 @@ from flock.training.core.lr_scheduler import LRSchedulerConfig, LRScheduleSegmen
 from flock.training.core.models import LLAMA32_1B_CONFIG, Llama32
 from flock.training.core.optimizers import AdamWConfig, MuonConfig
 from flock.training.experiments.compare.config import CompareConfig
-from flock.training.experiments.compare.plan import Plan
+from flock.training.experiments.compare.plan import Plan, save_digest
 from flock.training.experiments.mix import MixManifest, MixStreamConfig, StreamTrainer, open_stream
 
 
 class CompareTrainer(StreamTrainer):
-    """A [`StreamTrainer`] that also appends every logged window to `loss.jsonl` beside its output directory, for the loss watch.
+    """A [`StreamTrainer`] that also appends every logged window to `loss.jsonl` beside its output directory, for the loss watch, and keeps the saves its size keeps by hard-linking them to `early/` before a later save prunes them.
 
     Args:
+        keep (`tuple[int, ...]`): Updates whose saves are linked to `early/checkpoint-<update>` beside the output directory.
         **kwargs: As for `StreamTrainer`.
     """
+
+    def __init__(self, *, keep: tuple[int, ...], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.keep = keep
+
+    def start_from(self, save: Path, sha256: str, moments: bool = True) -> None:
+        """Load a kept save's weights, and its optimizer state unless `moments` is false, before the first update, keeping this run's own schedule, counters and rows.
+
+        Raises:
+            `ValueError`: If the save's digest is not `sha256`, its model differs, or its optimizer's groups or settings (the learning rate aside) differ from this run's when its moments are loaded.
+        """
+        if save_digest(save) != sha256:
+            raise ValueError(f"{save} changed since it was planned")
+        assert self.checkpoint_manager is not None  # `train` always sets `output_dir`
+        if not moments:
+            self.checkpoint_manager.load_checkpoint(save, self.model, validate_state=lambda _: None)
+            return
+
+        def optimizer_state(state: dict[str, Any]) -> dict[str, Any]:
+            saved = state["optimizer_state_dict"]
+            if len(saved["param_groups"]) != len(self.optimizer.param_groups):
+                raise ValueError(f"{save}'s optimizer has other parameter groups than this run's")
+            # The rate is this run's own, from its schedule; compiled runs may set `capturable`.
+            ignored = ("params", "lr", "capturable")
+            for old, new in zip(saved["param_groups"], self.optimizer.param_groups, strict=True):
+                if len(old["params"]) != len(new["params"]) or {
+                    k: v for k, v in old.items() if k not in ignored
+                } != {k: v for k, v in new.items() if k not in ignored}:
+                    raise ValueError(f"{save}'s optimizer settings differ from this run's")
+            return saved
+
+        saved = self.checkpoint_manager.load_checkpoint(
+            save, self.model, validate_state=optimizer_state
+        )
+        # The moments only: param groups, rates included, stay as this run's schedule set them.
+        self.optimizer.load_state_dict(self.optimizer.state_dict() | {"state": saved["state"]})
+
+    def _save_model(self, step: int, blocking: bool = False) -> None:
+        super()._save_model(step, blocking)
+        # Links only: no network and no model build while the other ranks wait at the next
+        # update's collective. The export runs after training.
+        if step in self.keep and self.runtime.is_master and self.checkpoint_manager is not None:
+            checkpoints = self.checkpoint_manager.output_dir
+            keep_save(checkpoints / f"checkpoint-{step}", checkpoints.parent / "early")
 
     def _log_metrics(self, metrics_dict: dict[str, int | float]) -> None:
         super()._log_metrics(metrics_dict)
@@ -36,7 +83,7 @@ class CompareTrainer(StreamTrainer):
 def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
     """Train one run of the comparison from its arm's manifest, then export its final save for scoring.
 
-    The model is Meta's Llama 3.2 1B shape with the size's fields replaced, initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. The export lands at `runs/<run>/export-<update>`: a Hugging Face `LlamaForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
+    Saves at the size's `keep` updates are hard-linked to `runs/<run>/early/` as they are made and exported there after training. The model is Meta's Llama 3.2 1B shape with the size's fields replaced, initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. In a second stage (`start`) a fresh run first loads its planned save: for an anneal its weights and optimizer state, with the learning rate decaying linearly from the size's peak to zero over all its updates; from weights the weights alone, on the bench's schedule. The export lands at `runs/<run>/export-<update>`: a Hugging Face `LlamaForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
     """
     plan = Plan.load(config)
     planned, shape, bench = plan.arm(arm, size), config.sizes[size], config.bench
@@ -66,6 +113,13 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
     tokenizer = model.get_hf_tokenizer()
     if tokenizer is None:
         raise ValueError(f"{bench.tokenizer} gave no tokenizer")
+    anneal = config.start is not None and config.start.mode == "anneal"
+    # An anneal is the decay alone, from the size's peak rate; other runs warm up, hold and decay.
+    phases = [(0.0, 1.0, 1.0, 0.0)] if anneal else bench.phases
+    schedule = [
+        LRScheduleSegment(start=start, end=end, start_ratio=first, end_ratio=last)
+        for start, end, first, last in phases
+    ]
     run = config.run_name(arm, size, seed)
     output = workdir / "runs" / run
     with distributed_run() as runtime:
@@ -86,18 +140,7 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
                         lr=shape.lr or bench.lr, betas=bench.betas, weight_decay=bench.weight_decay
                     ),
                 ),
-                # Warm up linearly, hold, then decay linearly to zero (WSD).
-                lr_scheduler_config=LRSchedulerConfig(
-                    schedule=[
-                        LRScheduleSegment(start=0.0, end=bench.warmup, start_ratio=0, end_ratio=1),
-                        LRScheduleSegment(
-                            start=bench.warmup, end=1 - bench.decay, start_ratio=1, end_ratio=1
-                        ),
-                        LRScheduleSegment(
-                            start=1 - bench.decay, end=1.0, start_ratio=1, end_ratio=0
-                        ),
-                    ]
-                ),
+                lr_scheduler_config=LRSchedulerConfig(schedule=schedule),
                 dataloader_num_workers=bench.workers,
                 wandb_project=config.wandb_project,
                 # Saves only: the Trainer refuses a fresh start in a directory holding anything.
@@ -111,10 +154,39 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
             tokenizer=tokenizer,
             mix=mix,
             runtime=runtime,
+            keep=shape.keep,
         )
-        trainer.train(resume_from_checkpoint=any((output / "checkpoints").glob("checkpoint-*")))
+        early = output / "early"
+        if runtime.is_master:
+            # A run stopped between a kept save and its link resumes from that save.
+            for step in shape.keep:
+                checkpoint = output / "checkpoints" / f"checkpoint-{step}"
+                if checkpoint.exists():
+                    keep_save(checkpoint, early)
+        resume = any((output / "checkpoints").glob("checkpoint-*"))
+        if config.start is not None and not resume:
+            (start,) = [s for s in plan.saves if (s.size, s.seed) == (size, seed)]
+            trainer.start_from(Path(start.path), start.sha256, moments=anneal)
+        trainer.train(resume_from_checkpoint=resume)
         if runtime.is_master:
             export(output / "checkpoints" / f"checkpoint-{shape.updates}", output, bench.tokenizer)
+            for step in shape.keep:
+                kept = early / f"checkpoint-{step}"
+                if not kept.exists():
+                    raise RuntimeError(f"{run} kept no save of update {step}")
+                export(kept, early, bench.tokenizer)
+
+
+def keep_save(checkpoint: Path, early: Path) -> Path:
+    """Hard-link a save's files to `early/<its name>`, unless there, so retention cannot delete them."""
+    kept = early / checkpoint.name
+    if kept.exists():
+        return kept
+    staging = kept.with_name(kept.name + ".incomplete")
+    shutil.rmtree(staging, ignore_errors=True)
+    shutil.copytree(checkpoint, staging, copy_function=os.link)
+    staging.rename(kept)
+    return kept
 
 
 def export(checkpoint: Path, run_dir: Path, tokenizer: str) -> Path:

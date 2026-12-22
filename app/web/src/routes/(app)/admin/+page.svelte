@@ -192,7 +192,6 @@
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
 			<Dialog.Title>New organization</Dialog.Title>
-			<Dialog.Description>You become its first admin.</Dialog.Description>
 		</Dialog.Header>
 		<form method="POST" action="?/createOrg" class="grid gap-4" use:enhance={creation.enhance}>
 			<OrgIdentityFields

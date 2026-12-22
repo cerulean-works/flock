@@ -2,6 +2,9 @@
 
 Run a benchmark with `flock eval`, understand what it measures, and keep results that you can compare across Cerulean experiments.
 
+> [!TIP]
+> To have a training run's checkpoints scored and put on a leaderboard for you, start with [Get your run on the leaderboard](leaderboard). This page is the by-hand path: your own GPU, your own choice of tasks, and a results file you keep.
+
 ## What an evaluation measures
 
 A **task** defines a benchmark: a pinned dataset, the prompt for each question, any few-shot examples shown before it, and the metrics to report. `arc_easy`, for example, is a multiple-choice science benchmark. A **suite** groups tasks so you can run a broader assessment with one model load.
@@ -53,11 +56,12 @@ GSM8K has two tasks. `gsm8k` is the share of right answers among 8 solutions the
 
 ### Where the scores appear
 
-Scores reach the tracker by one of two routes, under the same task and suite names.
+Scores reach the tracker by one of three routes, under the same task and suite names.
 
 | Route | What it scores | Where the scores go |
 |---|---|---|
 | `flock eval run` on a saved model | Every task of the suites you name, all of each task's docs unless `--limit` is set | `results.json`. With `--wandb-project`, or later with [`flock eval log`](commands#flock-eval-log), also a run of its own with job type `eval`, whose summary holds `<task>/<metric>` and `suites/<suite>`. |
+| A `board:` tag on a training run ([Get your run on the leaderboard](leaderboard)) | The suite of the board the tag names (`report_no_generation` for `report`), all of each task's docs, on each checkpoint the run saves to Flock | A run of its own with job type `eval` in the training run's project (in `model-evals` for a public project), and a row on the board the tag names. |
 | The Trainer's in-loop validation | The tasks in `validation_tasks`, every `validation_steps` updates and at the final one, each cut to its first `validation_limit` docs | The training run's history against `global_step`: `eval/<task>/<metric>`, and `eval/suites/<suite>` for each suite whose tasks are all listed and that has a score of its own. |
 
 `flock eval` never writes to a training run: its scores stay on their own `eval` run, without the `eval/` prefix. The organization's [leaderboard](../app/api/evals#leaderboard) reads both kinds of run, and shows `suites/<suite>` and `eval/suites/<suite>` as one column.
@@ -222,6 +226,34 @@ uv run flock eval run \
 ```
 
 You can combine tasks and suites; overlapping tasks run once. A suite can report a mean score or only group other suites, so not every suite has one aggregate number. [Choose a suite](#choose-a-suite) shows what `base_easy:qa_rc` holds. Check the [catalog](tasks#suites) for membership and aggregation, then inspect `tasks` and `suites` in `results.json` to verify coverage.
+
+## Score a suite on several GPUs
+
+A suite's tasks are independent, so you can split them across the GPUs of a node and join the results. Each GPU runs `flock eval run` with `--shard I/N` and scores only its share of the tasks. `flock eval merge` then writes the `results.json` and `predictions/` that one run on one GPU writes: the same tasks in the same order, the same task and suite hashes, and the same scores and predictions. Each task is scored by one process, with its own batches, so splitting changes no score.
+
+Shards are balanced by each task's scoring seconds. Without them every task weighs the same, and one shard can end up with `drop` and `squad`, which take about half of `base_easy`'s scoring time. Write the seconds from an earlier run of the suite into a JSON object:
+
+```bash
+jq '[.tasks[] | {(.task): .seconds}] | add' results/olmo2-base-easy/results.json > base_easy-seconds.json
+```
+
+Then start one shard per GPU, each with the same suites, settings and seconds, and merge them once all have finished:
+
+```bash
+for i in 1 2 3 4 5 6 7 8; do
+  CUDA_VISIBLE_DEVICES=$((i - 1)) uv run flock eval run \
+    --model allenai/OLMo-2-0425-1B@a1847dff35000b4271fa70afc5db10fd29fedbdf \
+    --suite base_easy --shard $i/8 --balance base_easy-seconds.json \
+    --out results/olmo2-base-easy-shards/$i &
+done
+wait
+uv run flock eval merge results/olmo2-base-easy-shards/* \
+  --suite base_easy --out results/olmo2-base-easy-merged
+```
+
+Each shard loads the model and prepares its own tasks, so eight shards finish in about the time of the longest one. On one H200 node, `base_easy` on OLMo 2 1B has `drop` (7 of its 26 scoring minutes) as its longest task, and no split can finish before it.
+
+A shard's own `results.json` holds its tasks and no suite score, so read only the merged folder. `flock eval merge` refuses shards whose provenance differs in anything but the start time and command (another commit, model, dtype or GPU type), a task scored by two shards, and shards that leave out a task of the suites you name or hold one outside them. The merged provenance records the first folder's command, which names its `--shard`, and the earliest start. Log the merged folder with [`flock eval log`](commands#flock-eval-log); a shard is never logged.
 
 ## Log to Flock
 

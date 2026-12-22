@@ -22,6 +22,7 @@ from botocore.exceptions import ClientError
 from app.api.src.core.models import Models, digest
 from app.api.src.db.migrate import Migrations
 from tests.app.conftest import Client, Flocks, FlockServer, S3Flock
+from tests.app.test_leaderboard import BF16, log_training_run, rows_by_run, suite_scores
 from tests.conftest import S3Server
 
 if TYPE_CHECKING:
@@ -189,8 +190,10 @@ def test_managed_bucket_is_created_adopted_and_kept(
     # Every member reads it, through the proxy too.
     assert "flock-models" in [b["Name"] for b in proxy_s3(flock).list_buckets()["Buckets"]]
 
-    # A server where an org already had a bucket called flock-models adopts it at startup.
+    # An org that had a bucket called flock-models from before they were managed: adopted at
+    # startup.
     plain = make_flock()
+    sql(plain, "DELETE FROM s3_buckets")
     prefix = s3_server.bucket_prefix()
     pk = plain.call(plain.store.org("flock")).pk
     old = f"{prefix}{pk:05d}-flock-models"
@@ -205,15 +208,13 @@ def test_managed_bucket_is_created_adopted_and_kept(
     )
     plain.stop()
     make_flock.servers.remove(plain)
-    restarted = S3Flock(
-        plain.database_url,
-        plain.files_dir,
+    restarted = make_flock.s3(
         s3_server,
+        database_url=plain.database_url,
         bucket_prefix=prefix,
         api_key=plain.api_key,
         token=plain.token,
     )
-    make_flock.servers.append(restarted)
 
     def managed() -> list:
         listed = restarted.client().get("/api/v1/orgs/flock/buckets").json()["buckets"]
@@ -308,39 +309,28 @@ def test_the_proxy_lets_writes_only_into_the_caller_s_open_upload(flock: S3Flock
     assert got["Body"].read() == files["config.json"]
     assert got["Metadata"]["sha256"] == sha(files["config.json"])
 
-    # Once committed, the folder is closed: the bus drops it from the proxy's cache.
-    with flock.proxy.notified("flock_model_uploads", upload["ulid"]):
-        assert pusher.commit("m", upload["ulid"], files).status == 200
+    # Once committed, the folder is closed: the proxy hears that its grant is gone.
+    assert pusher.commit("m", upload["ulid"], files).status == 200
+    flock.settle_s3()
     refused(s3.put_object, Bucket="flock-models", Key=prefix + "late.txt", Body=b"x")
     # An aborted upload is closed too.
     other = pusher.open("m", files).json()
     pusher.put(other, {"config.json": b"{}"})
-    with flock.proxy.notified("flock_model_uploads", other["ulid"]):
-        assert alice.api.delete(f"{MODELS}/m/uploads/{other['ulid']}").status == 204
+    assert alice.api.delete(f"{MODELS}/m/uploads/{other['ulid']}").status == 204
+    flock.settle_s3()
     refused(s3.put_object, Bucket="flock-models", Key=other["prefix"] + "x", Body=b"x")
 
 
-def test_writes_touch_the_upload_s_activity(
-    flock: S3Flock, pusher: Pusher, wait_for: Callable[..., Any]
-) -> None:
+def test_an_upload_written_to_isn_t_idle(flock: S3Flock, pusher: Pusher) -> None:
+    """The proxy knows when an upload was last written to (047, D305)."""
     upload = pusher.open("m", single()).json()
-    sql(
-        flock,
-        "UPDATE model_uploads SET last_activity_at = now() - interval '3 days' WHERE ulid = $1",
-        upload["ulid"],
-    )
     pusher.put(upload, {"config.json": b"{}"})
-
-    def touched() -> bool:
-        (row,) = sql(
-            flock,
-            "SELECT last_activity_at > now() - interval '1 minute' AS fresh FROM model_uploads "
-            "WHERE ulid = $1",
-            upload["ulid"],
-        )
-        return row["fresh"]
-
-    wait_for(touched)
+    flock.age_upload(upload["ulid"])
+    pusher.put(upload, {"config.json": b"{}"})
+    flock.proxy.flush()
+    assert flock.call(models(flock).sweep())["expired"] == 0
+    flock.age_upload(upload["ulid"])
+    assert flock.call(models(flock).sweep())["expired"] == 1
 
 
 # ---------------------------------------------------------------------- uploads (D100)
@@ -592,6 +582,57 @@ def test_eval_runs_are_linked_from_their_config(flock: S3Flock, pusher: Pusher) 
     assert eval_links(flock) == [("e1", 1), ("e1", 2), ("e2", 1)]
 
 
+def test_a_checkpoints_eval_run_stands_for_its_training_run_on_a_board(
+    flock: S3Flock, pusher: Pusher
+) -> None:
+    """A board that holds the eval run of a checkpoint leaves out the in-loop row of the run that
+    saved it, up to the checkpoint's step (D283)."""
+    api = flock.client()
+    board = "/api/v1/orgs/flock/leaderboard"
+    assert (
+        api.request("PUT", f"{board}/boards/proxy", body={"suite": "b", "key": "b"}).status == 200
+    )
+    # Two training runs name the board, with in-loop evals at steps 100 and 200.
+    log_training_run(api, "train", "t1", {"leaderboards": ["proxy"]})
+    log_training_run(api, "train", "t2", {"leaderboards": ["proxy"]})
+    early = pusher.push("m", run="flock/train/t1", step=100)
+    changed = {**single(), "config.json": b'{"d_model": 16}'}
+    last = pusher.push("m", run="flock/train/t1", step=200, files=changed)
+    assert set(rows_by_run(api.get(board, board="proxy").json())) == {"t1", "t2"}
+
+    def log_eval(run: str, version: dict[str, Any], boards: list[str]) -> None:
+        config = {
+            "model": f"flock:flock/m@{version['number']}",
+            "model_digest": version["digest"],
+            **BF16,
+            "task_hashes": {"t1": "h1", "t2": "h2", "u1": "hu"},
+            "suite_members": {"a": ["t1", "t2"], "b": ["u1"]},
+            "suite_hashes": {"a": "ha", "b": "hb"},
+            "leaderboards": boards,
+        }
+        api.create_run("evals", run, config=config)
+        api.patch(f"/api/v1/projects/flock/evals/runs/{run}", {"job_type": "eval"})
+        api.stream("evals", run, summary=suite_scores(0.6, 1.3), complete=0)
+
+    # An eval of an earlier checkpoint leaves the row of the later step, and one off the board
+    # changes nothing on it.
+    log_eval("e100", early, ["proxy"])
+    log_eval("elsewhere", last, [])
+    assert set(rows_by_run(api.get(board, board="proxy").json())) == {"t1", "t2", "e100"}
+
+    # The last checkpoint's eval stands for its run; the other training run keeps its row.
+    log_eval("e200", last, ["proxy"])
+    rows = rows_by_run(api.get(board, board="proxy").json())
+    assert set(rows) == {"t2", "e100", "e200"}
+    assert rows["e200"]["source"] == "eval" and rows["t2"]["step"] == 200
+    # The organization's own board holds the same runs, so the same row goes.
+    assert set(rows_by_run(api.get(board).json())) == {"t2", "e100", "e200"}
+
+    # The run keeps its link to a version it named before: only the one it names now counts.
+    log_eval("e200", early, ["proxy"])
+    assert "t1" in rows_by_run(api.get(board, board="proxy").json())
+
+
 def test_the_same_bytes_in_two_models_link_only_the_named_one(
     flock: S3Flock, pusher: Pusher
 ) -> None:
@@ -782,11 +823,7 @@ def test_sweep_expires_idle_uploads_and_removes_strays(
     busy = pusher.open("m", files).json()
     pusher.put(busy, files)
     kept = pusher.push("m")
-    sql(
-        flock,
-        "UPDATE model_uploads SET last_activity_at = now() - interval '8 days' WHERE ulid = $1",
-        idle["ulid"],
-    )
+    flock.age_upload(idle["ulid"])
     bucket = upstream_name(flock)
     client = flock.s3.client()
     # A folder with no upload row (as if the row's insert never committed), and an aborted
@@ -1473,7 +1510,11 @@ def test_project_and_global_trash_entries(flock: S3Flock, wait_for: Callable[...
     refused = ScopedPusher(flock, "pretrain").open("a", single())
     assert refused.status == 409 and refused.json()["taken"] is True
     applied = asyncio.run(Migrations().apply_contracts(flock.database_url, 0, force=True))
-    assert applied == ["0024_models_scope.contract"]
+    assert applied == [
+        "0024_models_scope.contract",
+        "0036_detach_timescale_curves.contract",
+        "0037_drop_timescale_curves.contract",
+    ]
     ScopedPusher(flock, "pretrain").push("a")
     assert api.delete(f"{MODELS}/a/-", project="pretrain").status == 200
     wait_for(lambda: all(e["moved"] for e in api.get(f"{MODELS}/-/trash").json()["entries"]))

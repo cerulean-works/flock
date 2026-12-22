@@ -64,6 +64,10 @@ name = "pytorch-cu130"
 url = "https://download.pytorch.org/whl/cu130"
 explicit = true
 
+[tool.nest.source]
+# What a Nest call sends to its worker: the `flock` package, not the app, the docs or the tests.
+exclude = ["app", "docs", "tests"]
+
 [tool.ruff]
 target-version = "py314"
 line-length = 100
