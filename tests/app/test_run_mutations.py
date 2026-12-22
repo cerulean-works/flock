@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from typing import TYPE_CHECKING
 
@@ -289,10 +290,13 @@ def test_import_adds_a_finished_run_with_its_own_times(flock: FlockServer, api: 
         {"history": [{"_step": 2}, {"_step": 1}]},
         {"history": [{"_step": True}]},
         {"tags": ["a\x00b"]},
-        {"config": {"seed": 2**64}},
+        {"config": {"opt": {"l\x00r": 1}}},
     ]
     for change in refused:
         assert alice.api.post(f"{RUNS}/import", body | {"name": "x"} | change).status == 422
+    # Past 64 bits: sent as text, since the test client writes JSON with orjson.
+    big = json.dumps(body | {"name": "x", "config": {"seed": 2**64}}).encode()
+    assert alice.api.post(f"{RUNS}/import", big).status == 422
     assert api.post("/api/v1/orgs", {"name": "lab"}).status == 201
     outsider = flock.add_user("o@x.io", org="lab")
     assert outsider.api.post(f"{RUNS}/import", body | {"name": "y"}).status == 404

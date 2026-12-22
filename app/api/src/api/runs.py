@@ -234,9 +234,13 @@ class RunImport(BaseModel):
         steps = [row.get("_step") for row in self.history]
         if any(type(step) is not int for step in steps) or steps != sorted(steps):
             raise ValueError("every history row needs an integer _step, in step order")
-        text = [self.display_name or "", *self.tags, *self.config, *self.summary]
-        for row in self.history:
-            text += row
+        # Keys at any depth become column and metric names.
+        text, nested = [self.display_name or "", *self.tags], [self.config, self.summary]
+        nested += self.history
+        while nested:
+            values = nested.pop()
+            text += values
+            nested += [value for value in values.values() if isinstance(value, dict)]
         if any("\x00" in value for value in text):
             raise ValueError("names, tags and keys cannot hold a NUL")
         try:
