@@ -1,58 +1,46 @@
 <script lang="ts">
 	import {
-		Button,
 		CommandPalette,
 		KeyboardLayer,
 		Keymap,
 		PaletteController,
-		Sheet,
 		ShortcutSheet,
-		hint,
+		SidebarState,
+		SidebarToggle,
 		setKeymap,
-		setPalette
+		setPalette,
+		setSidebar
 	} from '@cerulean-works/ui';
-	import { tick } from 'svelte';
-	import SidebarToggleIcon from '#lib/components/shell/SidebarToggleIcon.svelte';
+	import { tick, untrack } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { openingCurveUrl, preloadRunCurves } from '#lib/data/run-navigation.ts';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import LogoMark from '#lib/components/LogoMark.svelte';
-	import ResizeHandle from '#lib/components/ResizeHandle.svelte';
-	import OrgMark from '#lib/components/shell/OrgMark.svelte';
 	import Sidebar from '#lib/components/shell/Sidebar.svelte';
-	import WorkspaceSwitcher from '#lib/components/shell/WorkspaceSwitcher.svelte';
-	import { datasetsHref } from '#lib/datasets.ts';
-	import { groupsHref } from '#lib/groups.ts';
-	import { SHORTCUTS, hintWithKeys, places, shortcut } from '#lib/keys/registry.ts';
-	import { modelsHref } from '#lib/models.ts';
+	import { SHORTCUTS, places } from '#lib/keys/registry.ts';
 	import { homeField, preloadPlace } from '#lib/palette/context.svelte.ts';
 	import { shellSources } from '#lib/palette/shell.svelte.ts';
 	import { warm } from '#lib/palette/warm.svelte.ts';
 	import { recent, visitKind } from '#lib/recent.svelte.ts';
-	import { entityHref, loginHref } from '#lib/workspace/url.ts';
-	import { storageHref } from '#lib/storage.ts';
 	import { SIDEBAR_W, saveWidth } from '#lib/widths.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
 
-	// Wide windows show the sidebar beside the page, or a rail once it's hidden; narrow ones a
-	// top bar that opens it as a drawer. Pages have no header of their own.
-	let collapsed = $derived(data.shell.collapsed);
-	let sidebarW = $derived(data.shell.sidebarW);
-	let drawer = $state(false);
-
-	async function setCollapsed(value: boolean) {
-		collapsed = value;
-		document.cookie = `flock_sidebar=${value ? 'collapsed' : 'open'}; path=/; max-age=31536000; samesite=lax`;
-		// Focus left with the control that was removed: onto the one that undoes it.
-		await tick();
-		if (!document.activeElement || document.activeElement === document.body)
-			document
-				.querySelector<HTMLElement>(`[aria-label="${value ? 'Show sidebar' : 'Hide sidebar'}"]`)
-				?.focus();
-	}
+	// Wide windows show the sidebar beside the page, hidden fully by `[` (Linear's); narrow ones a
+	// top bar that opens it as a drawer. Shown and width live in cookies, so the server draws the
+	// page as it was left.
+	const bar = setSidebar(new SidebarState());
+	// The cookies' values on arrival; the state owns them after.
+	untrack(() => {
+		bar.open = !data.shell.collapsed;
+		bar.resize(data.shell.sidebarW);
+	});
+	$effect(() => {
+		document.cookie = `flock_sidebar=${bar.open ? 'open' : 'collapsed'}; path=/; max-age=31536000; samesite=lax`;
+	});
+	$effect(() => saveWidth(SIDEBAR_W, bar.width));
 
 	beforeNavigate(({ from, to, complete }) => {
 		if (
@@ -63,7 +51,6 @@
 		const { entity, project, run } = to.params ?? {};
 		if (entity && project && run) preloadRunCurves(openingCurveUrl(entity, project, run), complete);
 	});
-	afterNavigate(() => (drawer = false));
 
 	const signedIn = $derived(!!data.shell.me);
 	// From outside the org: none of its members' pages, and the org itself in the sidebar.
@@ -94,8 +81,9 @@
 	const org = $derived(outside ? null : data.shell.org);
 	$effect(() =>
 		keymap.register({
-			places: places(org, data.shell.s3),
-			shortcuts: [shortcut('sidebar', () => setCollapsed(!collapsed))]
+			// On a settings page the settings list stands in the sidebar for the places, which the
+			// palette and their keys still reach.
+			places: places(org, data.shell.s3).map((p) => (settings ? { ...p, nav: false } : p))
 		})
 	);
 	$effect(() => shellSources(palette, keymap));
@@ -133,31 +121,9 @@
 		signedIn
 	});
 
-	/** On a project's pages with groups (D215), the rail links to them, as the sidebar does. */
-	const groupsProject = $derived(
-		data.shell.org &&
-			page.params.project &&
-			page.route.id?.startsWith('/(app)/[entity]/[project]') &&
-			page.data.groups
-			? page.params.project
-			: null
-	);
-	const onGroups = $derived(!!page.route.id?.startsWith('/(app)/[entity]/[project]/groups'));
-	/** Runs: an org's, or a project's runs (anything under a project but its groups). */
-	const onRuns = $derived(
-		!!page.route.id?.startsWith('/(app)/[entity]') &&
-			!onGroups &&
-			!page.route.id?.startsWith('/(app)/[entity]/[project]/datasets') &&
-			!page.route.id?.startsWith('/(app)/[entity]/[project]/models')
-	);
-
-	// The rail's switcher keeps home and account pages in place, like the sidebar's.
-	const stay = $derived(
-		!page.route.id?.startsWith('/(app)/[entity]') &&
-			!page.route.id?.startsWith('/(app)/orgs/') &&
-			!page.route.id?.startsWith('/(app)/datasets/') &&
-			!page.route.id?.startsWith('/(app)/models/') &&
-			!page.route.id?.startsWith('/(app)/storage/')
+	const settings = $derived(
+		!!page.route.id &&
+			['/(app)/orgs/', '/(app)/account', '/(app)/admin'].some((r) => page.route.id!.startsWith(r))
 	);
 </script>
 
@@ -168,167 +134,24 @@
 	>Skip to content</a
 >
 <div class="flex h-full">
-	{#if !collapsed}
-		<aside
-			class="relative hidden flex-none border-r border-divider bg-sidebar md:block"
-			style:width="{sidebarW}px"
-		>
-			<Sidebar {...sidebar} oncollapse={() => setCollapsed(true)} />
-			<ResizeHandle
-				value={sidebarW}
-				bounds={SIDEBAR_W}
-				label="Resize sidebar"
-				oncollapse={() => setCollapsed(true)}
-				onresize={(px) => (sidebarW = px)}
-				oncommit={(px) => saveWidth(SIDEBAR_W, px)}
-			/>
-		</aside>
-	{:else}
-		<aside
-			class="relative hidden w-12 flex-none flex-col items-center border-r border-divider bg-sidebar md:flex"
-			aria-label="Sidebar"
-		>
-			<!-- The edge opens it again, as a click on the open sidebar's edge closes it: the same
-			     7px target and hover line. The Show sidebar button is its keyboard way. -->
-			<button
-				type="button"
-				tabindex="-1"
-				aria-hidden="true"
-				class="group/edge absolute inset-y-0 -right-[4px] z-10 w-[7px] cursor-e-resize"
-				aria-label="Show sidebar"
-				{@attach hint(hintWithKeys(keymap, 'Click to open', 'sidebar'))}
-				onclick={() => setCollapsed(false)}
-			>
-				<span
-					class="absolute inset-y-0 left-[3px] w-px bg-transparent transition-colors group-hover/edge:bg-border"
-				></span>
-			</button>
-			<div class="flex h-10 flex-none items-center">
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					class="text-muted-foreground hover:bg-sidebar-accent"
-					aria-label="Show sidebar"
-					{@attach hint(hintWithKeys(keymap, 'Show sidebar', 'sidebar'))}
-					onclick={() => setCollapsed(false)}
-				>
-					<SidebarToggleIcon open={false} />
-				</Button>
-			</div>
-			{#if outside && data.shell.org}
-				<a
-					class="mt-3 rounded-md"
-					href={entityHref(data.shell.org)}
-					aria-label={data.shell.orgName ?? data.shell.org}
-					{@attach hint(data.shell.orgName ?? data.shell.org)}
-				>
-					<OrgMark name={data.shell.orgName ?? data.shell.org} src={data.shell.orgAvatar} />
-				</a>
-			{:else if data.shell.org}
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					class={['mt-1 text-muted-foreground', onRuns && 'bg-sidebar-accent text-foreground']}
-					href={entityHref(data.shell.org)}
-					aria-current={onRuns ? 'page' : undefined}
-					aria-label="Runs"
-					{@attach hint(hintWithKeys(keymap, 'Runs', 'runs'))}
-					icon="activity"
-				/>
-			{/if}
-			{#if data.shell.s3 && data.shell.org && !outside}
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					class={[
-						'mt-1 text-muted-foreground',
-						page.route.id?.startsWith('/(app)/datasets/') && 'bg-sidebar-accent text-foreground'
-					]}
-					href={datasetsHref(data.shell.org)}
-					aria-label="Datasets"
-					{@attach hint(hintWithKeys(keymap, 'Datasets', 'datasets'))}
-					icon="database"
-				/>
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					class={[
-						'mt-1 text-muted-foreground',
-						page.route.id?.startsWith('/(app)/models/') && 'bg-sidebar-accent text-foreground'
-					]}
-					href={modelsHref(data.shell.org)}
-					aria-label="Models"
-					{@attach hint(hintWithKeys(keymap, 'Models', 'models'))}
-					icon="box"
-				/>
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					class={[
-						'mt-1 text-muted-foreground',
-						page.route.id?.startsWith('/(app)/storage/') && 'bg-sidebar-accent text-foreground'
-					]}
-					href={storageHref(data.shell.org)}
-					aria-label="Storage"
-					{@attach hint(hintWithKeys(keymap, 'Storage', 'storage'))}
-					icon="hard-drive"
-				/>
-			{/if}
-			{#if groupsProject && data.shell.org}
-				<!-- The project's own page, apart from the org's. -->
-				<span class="my-2 h-px w-5 bg-divider" aria-hidden="true"></span>
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					class={['text-muted-foreground', onGroups && 'bg-sidebar-accent text-foreground']}
-					href={groupsHref(data.shell.org, groupsProject)}
-					aria-label="Groups in {groupsProject}"
-					aria-current={onGroups ? 'page' : undefined}
-					{@attach hint('Groups')}
-					icon="layers"
-				/>
-			{/if}
-			<div class="mt-auto py-2">
-				{#if signedIn}
-					<WorkspaceSwitcher
-						org={outside ? null : data.shell.org}
-						orgs={data.shell.orgs}
-						{stay}
-						compact
-					/>
-				{:else}
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						class="text-muted-foreground"
-						href={loginHref(page.url)}
-						data-sveltekit-reload
-						aria-label="Sign in"
-						icon="log-in"
-					/>
-				{/if}
-			</div>
-		</aside>
-	{/if}
-	<div id="content" class="flex min-w-0 flex-1 flex-col outline-none" tabindex="-1">
+	<Sidebar {...sidebar} />
+	<div id="content" class="relative flex min-w-0 flex-1 flex-col outline-none" tabindex="-1">
 		<header
 			class="flex h-11 flex-none items-center gap-2 border-b border-divider bg-sidebar px-3 md:hidden"
 		>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				class="text-muted-foreground"
-				aria-label="Show sidebar"
-				{@attach hint('Show sidebar')}
-				onclick={() => (drawer = true)}
-				icon="menu"
-			/>
+			<SidebarToggle />
 			<a href={resolve('/(app)')} class="flex items-center gap-2 rounded-md">
 				<LogoMark class="size-4" />
 				<span class="text-large font-semibold">Flock</span>
 			</a>
 		</header>
-		{@render children()}
+		{#if !bar.open}
+			<!-- Hidden, its toggle sits at the page header's left, so it stays by the header. -->
+			<div class="absolute top-2 left-2 z-10 max-md:hidden"><SidebarToggle /></div>
+		{/if}
+		<div class={['flex min-h-0 flex-1 flex-col', !bar.open && 'sidebar-hidden']}>
+			{@render children()}
+		</div>
 	</div>
 </div>
 
@@ -341,10 +164,3 @@
 	<CommandPalette />
 	<ShortcutSheet bind:open={sheet} />
 {/if}
-
-<Sheet.Root bind:open={drawer}>
-	<Sheet.Content side="left" class="w-72 gap-0 p-0" showCloseButton={false}>
-		<Sheet.Title class="sr-only">Navigation</Sheet.Title>
-		<Sidebar {...sidebar} drawer oncollapse={() => (drawer = false)} />
-	</Sheet.Content>
-</Sheet.Root>

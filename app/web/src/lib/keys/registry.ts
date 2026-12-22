@@ -2,7 +2,7 @@
  * Flock's places and shortcuts, declared once: the app layout builds the keymap from them, and
  * the palette's Go to rows, the `G` jumps, the nav hints and the `?` sheet all read that.
  */
-import type { Keymap, Place, Shortcut } from '@cerulean-works/ui';
+import type { Place, Shortcut } from '@cerulean-works/ui';
 import { resolve } from '$app/paths';
 import { datasetsHref } from '#lib/datasets.ts';
 import { evalsHref } from '#lib/leaderboard.ts';
@@ -50,14 +50,13 @@ export function places(org: string | null, s3: boolean): Place[] {
 
 /**
  * Every shortcut, as the `?` sheet lists it. One without `run` here is given it by whoever
- * owns what it does (the layout its sidebar, the runs table its sort), registering it again
+ * owns what it does (the runs table its sort), registering it again
  * under the same id; the rest are keys a list or a page answers itself, only listed.
  */
 export const SHORTCUTS: Shortcut[] = [
 	// The keyboard layer's own two, named here so they lead the sheet.
 	{ id: 'palette', label: 'Search and run commands', keys: '⌘ K' },
 	{ id: 'shortcuts', label: 'Keyboard shortcuts', keys: '?' },
-	{ id: 'sidebar', label: 'Hide or show the sidebar', keys: '[' },
 	{ id: 'properties', label: 'Hide or show the properties', keys: ']' },
 	{ id: 'list-search', label: 'Search', keys: '/', group: 'Lists' },
 	{ id: 'list-next', label: 'Next row', keys: 'J', group: 'Lists' },
@@ -83,10 +82,4 @@ export const SHORTCUTS: Shortcut[] = [
 /** A shortcut declared above, with what its keys do. */
 export function shortcut(id: string, run: Shortcut['run']): Shortcut {
 	return { ...SHORTCUTS.find((s) => s.id === id)!, run };
-}
-
-/** A nav hint with the keys of its place or shortcut: `'Runs  G R'`. */
-export function hintWithKeys(keymap: Keymap, text: string, id: string): string {
-	const keys = keymap.lookup(id);
-	return keys ? `${text}  ${keys}` : text;
 }

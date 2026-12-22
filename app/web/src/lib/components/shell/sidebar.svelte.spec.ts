@@ -4,7 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import '../../../routes/layout.css';
 import { page, resetApp } from '#lib/testing/app.svelte.ts';
 import type { ProjectInfo } from '#lib/types.ts';
-import Sidebar from './Sidebar.svelte';
+import Sidebar from '#lib/testing/SidebarHarness.svelte';
 
 vi.mock('$app/forms', () => import('#lib/testing/app.svelte.ts'));
 vi.mock('$app/navigation', () => import('#lib/testing/app.svelte.ts'));
@@ -27,7 +27,9 @@ const ADA = { id: 7, name: 'Ada', email: 'ada@other.test', is_superadmin: false,
 const OTHER = { name: 'other', display_name: 'Other', role: 'member' as const, avatar_url: null };
 
 /** acme's runs, or its project bert's page at `route`, seen by `me` (null: signed out). */
-function open(me: typeof ADA | null, route: string | null = null) {
+async function open(me: typeof ADA | null, route: string | null = null) {
+	// Wide, so the sidebar shows beside the page rather than as a closed drawer.
+	await screen.viewport(1280, 800);
 	const url = route ? 'http://flock.test/acme/bert?view=charts' : 'http://flock.test/acme';
 	resetApp(url, { shell: { me }, user: me });
 	Object.assign(page, {
@@ -70,7 +72,7 @@ describe('the sidebar from outside the org', () => {
 	});
 
 	it('signed in elsewhere: the same, with their account menu and orgs', async () => {
-		open(ADA);
+		await open(ADA);
 		render(Sidebar, {
 			org: 'acme',
 			orgs: [OTHER],
@@ -98,7 +100,7 @@ describe('the sidebar from outside the org', () => {
 
 describe('the sidebar for members', () => {
 	it('has the org’s pages and its project actions', async () => {
-		open(ADA);
+		await open(ADA);
 		render(Sidebar, {
 			org: 'acme',
 			orgs: [{ ...OTHER, name: 'acme', display_name: 'Acme' }],
@@ -116,7 +118,7 @@ describe('the sidebar for members', () => {
 	});
 
 	it('lists pinned projects first, in pin order, and pins from the row', async () => {
-		open(ADA);
+		await open(ADA);
 		const project = (name: string, updated_at: number, pinned_at: number | null = null) => ({
 			...BERT,
 			name,
@@ -170,7 +172,7 @@ describe('the sidebar on a project’s pages (D169)', () => {
 		panel().getByRole('link', { name, exact: true }).element().getAttribute('href');
 
 	it('opens the project in place: its runs, datasets and models, one step in', async () => {
-		open(ADA, '/(app)/[entity]/[project]/models/[...path]');
+		await open(ADA, '/(app)/[entity]/[project]/models/[...path]');
 		render(Sidebar, member);
 		expect([href('Runs'), href('Datasets'), href('Models')]).toEqual([
 			'/acme/bert',
@@ -186,7 +188,7 @@ describe('the sidebar on a project’s pages (D169)', () => {
 	});
 
 	it('marks Runs on a run’s page, and shows outsiders only the runs', async () => {
-		open(null, '/(app)/[entity]/[project]/runs/[run]');
+		await open(null, '/(app)/[entity]/[project]/runs/[run]');
 		render(Sidebar, { ...member, orgs: [], access: 'public', orgName: 'Acme', signedIn: false });
 		await expect
 			.element(panel().getByRole('link', { name: 'Runs' }))
@@ -204,13 +206,13 @@ describe('the sidebar on a project’s pages (D169)', () => {
 			best_order: null,
 			assistant: false
 		});
-		open(ADA, '/(app)/[entity]/[project]/groups');
+		await open(ADA, '/(app)/[entity]/[project]/groups');
 		page.data = { ...page.data, groups: groups(4) };
 		const { unmount } = render(Sidebar, member);
 		await expect.element(panel().getByRole('link', { name: /Ungrouped runs/ })).toBeVisible();
 		unmount();
 
-		open(ADA, '/(app)/[entity]/[project]/groups');
+		await open(ADA, '/(app)/[entity]/[project]/groups');
 		page.data = { ...page.data, groups: groups(0) };
 		render(Sidebar, member);
 		await expect.element(panel().getByRole('link', { name: /^Groups/ })).toBeVisible();
@@ -219,8 +221,27 @@ describe('the sidebar on a project’s pages (D169)', () => {
 			.not.toBeInTheDocument();
 	});
 
+	it('keeps a project opened above the one in view open, so no row moves under the pointer', async () => {
+		await open(ADA, '/(app)/[entity]/[project]');
+		page.params = { entity: 'acme', project: 'alpha' };
+		render(Sidebar, { ...member, projects: [{ ...BERT, name: 'alpha', updated_at: 9 }, BERT] });
+		const pages = (name: string) => screen.getByRole('group', { name: `Project ${name}` });
+		await expect.element(pages('alpha')).toBeVisible();
+		// Down the list: alpha, above, stays as it was.
+		page.params = { entity: 'acme', project: 'bert' };
+		await expect.element(pages('bert')).toBeVisible();
+		await expect.element(pages('alpha')).toBeVisible();
+		await expect
+			.element(pages('alpha').getByRole('link', { name: 'Runs' }))
+			.not.toHaveAttribute('aria-current');
+		// Up the list: bert, below, folds.
+		page.params = { entity: 'acme', project: 'alpha' };
+		await expect.element(pages('bert')).not.toBeInTheDocument();
+		await expect.element(pages('alpha')).toBeVisible();
+	});
+
 	it('stays on the org’s panel elsewhere', async () => {
-		open(ADA);
+		await open(ADA);
 		render(Sidebar, member);
 		await expect.element(link('Storage')).toBeVisible();
 		expect(link('Storage').element().closest('[inert]')).toBeNull();
