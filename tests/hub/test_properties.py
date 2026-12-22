@@ -1,6 +1,7 @@
 """What must hold of every name, page, credential and setting the hub's client handles, not only of
 the ones the other tests name. A failure prints the smallest input that breaks the property."""
 
+import json
 import math
 import tempfile
 from collections.abc import Iterator
@@ -181,14 +182,33 @@ def test_no_error_or_output_holds_the_token(hub: Hub, before: str, after: str) -
         assert secret not in str(error)
 
 
-@given(st.text(st.sampled_from(" \n\t\r"), min_size=1))
+anything = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.text(max_size=3),
+    lambda inner: st.lists(inner, max_size=2) | st.dictionaries(st.text(max_size=3), inner),
+)
+
+
+@given(anything | st.fixed_dictionaries({}, optional={"host": anything, "token": anything}))
+@example({"host": "https://flock.test", "token": 12345})
+def test_any_saved_file_is_a_sign_in_or_none(content: object) -> None:
+    with pytest.MonkeyPatch.context() as patch, tempfile.TemporaryDirectory() as config:
+        patch.setenv("FLOCK_CONFIG_DIR", config)
+        credentials.credentials_path().write_text(json.dumps(content))
+        saved = credentials.load()
+    assert saved is None or (saved["host"] and saved["token"].isprintable())
+
+
+@given(st.text(st.sampled_from(" \n\t\r")))
 def test_a_blank_token_isnt_replaced_by_another_sign_in(blank: str) -> None:
     with pytest.MonkeyPatch.context() as patch, tempfile.TemporaryDirectory() as config:
         patch.setenv("FLOCK_CONFIG_DIR", config)
         credentials.save("https://flock.test", "saved", {})
-        patch.setenv("FLOCK_TOKEN", blank)
         with pytest.raises(ValueError, match="empty"):
-            credentials.resolve()
+            credentials.resolve(token=blank)
+        if blank:
+            patch.setenv("FLOCK_TOKEN", blank)
+            with pytest.raises(ValueError, match="empty"):
+                credentials.resolve()
 
 
 @given(st.sampled_from(["", " ", "\n", "\x01", "é"]), st.sampled_from(["", " ", "\n"]))

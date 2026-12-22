@@ -222,6 +222,36 @@ def test_a_file_changed_during_an_upload_makes_no_version(
     assert store.objects[FOLDER + "a"][0] == data
 
 
+@given(st.binary(min_size=1, max_size=2 * PART), st.booleans())
+def test_a_staged_checkpoint_is_never_lost_to_a_failed_check(
+    tmp_path_factory: pytest.TempPathFactory, data: bytes, rewritten: bool
+) -> None:
+    """It may be the only copy: a new time alone still commits, and new bytes are kept."""
+    root = tmp_path_factory.mktemp("cache")
+    staging = root / "uploads" / ".staging-1"
+    staging.mkdir(parents=True)
+    (staging / "a").write_bytes(data)
+    now = bytes(255 - byte for byte in data) if rewritten else data
+    store = Store()
+
+    def touch(operation: str) -> None:
+        if operation != "registry":
+            (upload.journals()[0].source / "a").write_bytes(now)
+            os.utime(upload.journals()[0].source / "a", (1, 1))
+
+    store.on_request = touch
+    options = {"metadata": {}, "tags": [], "primary": False}
+    with pytest.MonkeyPatch.context() as patch:
+        patched(patch, store, root)
+        try:
+            upload.push(staging, REF, options, staged=True)
+        except ModelError:
+            assert rewritten and store.version is None
+            assert (upload.journals()[0].source / "a").read_bytes() == now
+            return
+    assert store.version is not None and store.objects[FOLDER + "a"][0] == data
+
+
 # ---------------------------------------------------------------------- training state
 
 shared = [torch.arange(4.0), torch.zeros(0), torch.ones(2, 2)]
