@@ -17,6 +17,8 @@
 		actions?: Snippet;
 		/** Before the actions: the list's filters, views, a URI to copy. */
 		controls?: Snippet;
+		/** Under the title: the list's view bar (its filters in use). */
+		toolbar?: Snippet;
 		/** The list, or what stands in for it (an empty state). */
 		children: Snippet;
 	}
@@ -28,6 +30,7 @@
 		badges,
 		actions,
 		controls,
+		toolbar,
 		children,
 		...main
 	}: Props = $props();
@@ -49,6 +52,7 @@
 		breadcrumbs={trailTo(title, { steps: trail, org })}
 		{badges}
 		actions={controls || actions ? both : undefined}
+		{toolbar}
 	/>
 	<main {...main} class={['relative min-h-0 flex-1 overflow-y-auto pb-10', main.class]}>
 		{@render children()}
