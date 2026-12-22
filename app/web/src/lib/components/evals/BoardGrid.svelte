@@ -9,7 +9,7 @@
 	 * `<suite>:<language>:<domain>` parts (a tier of bits per byte) is one table of its columns.
 	 */
 	import { SvelteSet } from 'svelte/reactivity';
-	import { Icon, heatFill } from '@cerulean-works/ui';
+	import { Icon, heatFill, hint } from '@cerulean-works/ui';
 	import { suiteLabel } from '#lib/eval-table.ts';
 	import { formatScore } from '#lib/evals.ts';
 	import { modelName, type Board } from '#lib/leaderboard.ts';
@@ -124,15 +124,15 @@
 	class="@container grid items-start gap-x-12 gap-y-10 [--models:10rem] md:grid-cols-2 md:[--models:calc((100cqw-3rem)/2-12rem)] xl:grid-cols-3 xl:[--models:calc((100cqw-6rem)/3-12rem)]"
 >
 	{#each tables as { title, shown, wide } (title)}
-		<!-- A wide table names its models in what its columns leave at 6rem each, never under 13rem,
-		     and shares the rest of the row among its columns down to 4.5rem each; past that it scrolls. -->
+		<!-- Every score column is 6rem, as in the short tables. A wide table names its models in
+		     what its columns leave, never under 13rem; past that it scrolls. -->
 		<div
 			class={['min-w-0', wide && 'col-span-full max-h-128 overflow-auto']}
 			style:--models={wide ? `max(13rem, calc(100cqw - ${6 * shown.length}rem))` : undefined}
 		>
 			<table
 				class="w-full table-fixed border-collapse text-body tabular-nums"
-				style:min-width={wide ? `calc(var(--models) + ${4.5 * shown.length}rem)` : null}
+				style:min-width={wide ? `calc(var(--models) + ${6 * shown.length}rem)` : null}
 			>
 				<thead class={[wide && 'sticky top-0 z-2 bg-background']}>
 					<tr class="text-muted-foreground">
@@ -145,21 +145,20 @@
 						{#each shown as { key, head, parts, held } (key)}
 							<th
 								class={[
-									'px-2 pb-2.5 align-bottom font-normal',
-									!wide && 'w-24',
+									'w-24 px-2 pb-2.5 align-bottom font-normal',
 									held && 'sticky left-(--models) z-1 bg-background'
 								]}
 								aria-sort={sort.key !== key ? undefined : sort.best ? 'descending' : 'ascending'}
 							>
-								<!-- Cut with an ellipsis like any other text: a button in a cut cell is clipped mid-glyph. -->
+								<!-- The name in full, over two lines if it must; the suite's key on hover. -->
 								<div class="flex min-w-0 items-end justify-center">
 									<button
 										type="button"
 										class={[
-											'min-w-0 truncate hover:text-foreground',
+											'min-w-0 text-balance wrap-anywhere hover:text-foreground',
 											sort.key === key && 'text-foreground'
 										]}
-										title={head === key ? key : `${head} (${key})`}
+										{@attach hint(head === key ? key : `${head} (${key})`)}
 										onclick={() => sortBy(key)}
 									>
 										{head}
