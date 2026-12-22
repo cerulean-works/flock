@@ -22,7 +22,7 @@
 	import { homeField, preloadPlace } from '#lib/palette/context.svelte.ts';
 	import { shellSources } from '#lib/palette/shell.svelte.ts';
 	import { warm } from '#lib/palette/warm.svelte.ts';
-	import { recent, visitKind } from '#lib/recent.svelte.ts';
+	import { recent, visitIcon } from '#lib/recent.svelte.ts';
 	import { SIDEBAR_W, saveWidth } from '#lib/widths.ts';
 	import type { LayoutProps } from './$types';
 
@@ -95,18 +95,20 @@
 		const handle = idle(() => warm(o));
 		return () => (window.cancelIdleCallback ?? clearTimeout)(handle as number);
 	});
-	// Each page worth going back to joins Recent, named by its title's first part ("mix-w0.8 ·
-	// pretrain-350m · Flock" reads as the run, in its project).
+	// Each page worth going back to joins Recent once it has loaded (never a 404 or a refusal), named
+	// by its title's first part ("mix-w0.8 · pretrain-350m · Flock" reads as the run, in its
+	// project). The list is kept per user.
+	$effect(() => recent.use(String(data.shell.me?.id ?? 'public')));
 	afterNavigate(async ({ to }) => {
-		const kind = visitKind(to?.route.id ?? null);
-		if (!signedIn || !kind || !to) return;
+		const icon = visitIcon(to?.route.id ?? null);
+		if (!signedIn || !icon || !to || page.status >= 400) return;
 		await tick();
 		const [label, detail] = document.title.split(' · ');
 		if (!label || label === 'Flock') return;
 		recent.record({
-			href: to.url.pathname + (kind === 'run' ? '' : to.url.search),
+			href: to.url.pathname + (icon === 'activity' ? '' : to.url.search),
 			label,
-			kind,
+			icon,
 			detail: detail && detail !== 'Flock' ? detail : undefined
 		});
 	});

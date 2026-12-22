@@ -3,12 +3,20 @@
  * Storage opening in place), the pages opened lately, the org's projects, the project's groups,
  * the run views, its dataset and model folders and buckets, pins and the theme.
  */
-import type { CommandItem, IconName, Keymap, Level, PaletteController } from '@cerulean-works/ui';
+import {
+	pathOf,
+	type CommandItem,
+	type IconName,
+	type Keymap,
+	type Level,
+	type PaletteController,
+	type Visit
+} from '@cerulean-works/ui';
 import { page } from '$app/state';
 import { groupHref, groupsHref, type GroupList } from '#lib/groups.ts';
 import { mainMetric, pins } from '#lib/home/pins.svelte.ts';
 import { pinnedAt, pinnedFirst, setPinned } from '#lib/project-pins.svelte.ts';
-import { pathOf, recent, type Visit } from '#lib/recent.svelte.ts';
+import { recent } from '#lib/recent.svelte.ts';
 import { setTheme } from '#lib/theme.svelte.ts';
 import type { Theme } from '#lib/theme.ts';
 import type { ProjectInfo, RunDetail } from '#lib/types.ts';
@@ -30,15 +38,6 @@ import {
 import { searchSummary } from './summary.ts';
 import { orgData, warm } from './warm.svelte.ts';
 
-const VISIT_ICONS: Record<Visit['kind'], IconName> = {
-	run: 'activity',
-	project: 'folder',
-	group: 'layers',
-	dataset: 'database',
-	model: 'box',
-	storage: 'hard-drive'
-};
-
 const THEMES: { theme: Theme; label: string; icon: IconName }[] = [
 	{ theme: 'light', label: 'Light theme', icon: 'sun' },
 	{ theme: 'dark', label: 'Dark theme', icon: 'moon' },
@@ -51,9 +50,9 @@ const ACTIONS = ['Selected', 'This page', 'Appearance'];
 /** A recent page that opens in place too: a project (its groups and runs), a run (its tabs). */
 function visitLevel(v: Visit): (() => Level) | undefined {
 	const [, o, p, kind, id] = pathOf(v.href).split('/').map(decodeURIComponent);
-	if (!o || !p) return undefined;
-	if (v.kind === 'project' && !kind) return () => projectLevel(o, p);
-	if (v.kind === 'run' && kind === 'runs' && id) return () => runLevel(o, p, id, v.label);
+	if (!o || !p || ['datasets', 'models', 'storage'].includes(o)) return undefined;
+	if (!kind) return () => projectLevel(o, p);
+	if (kind === 'runs' && id) return () => runLevel(o, p, id, v.label);
 	return undefined;
 }
 
@@ -122,30 +121,14 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 					level: inside(p.id)
 				}))
 		}),
-		// Recent pages rank above an equal match elsewhere.
-		palette.source({
-			id: 'recent',
-			order: ORDER.recent,
-			boost: 1.25,
-			items: () =>
-				recent.all
-					.filter(
-						(v, i, all) =>
-							pathOf(v.href) !== page.url.pathname &&
-							all.findIndex((w) => pathOf(w.href) === pathOf(v.href)) === i
-					)
-					.slice(0, 5)
-					.map((v) => ({
-						id: pathOf(v.href),
-						label: v.label,
-						group: 'Recent',
-						href: v.href,
-						detail: v.detail,
-						keywords: v.detail ? [v.detail] : [],
-						icon: VISIT_ICONS[v.kind],
-						level: visitLevel(v)
-					}))
-		}),
+		// Recent pages rank above an equal match elsewhere; the page itself is left out.
+		palette.source(
+			recent.source({
+				current: () => page.url.pathname,
+				order: ORDER.recent,
+				extend: (v) => ({ level: visitLevel(v) })
+			})
+		),
 		palette.source({
 			id: 'page',
 			order: ORDER.page,
