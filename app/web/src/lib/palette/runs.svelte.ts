@@ -51,6 +51,15 @@ export interface PaletteSelection {
 	/** Puts them on the org leaderboard, or takes them off when all are on it (E25); null for
 	 * runs without eval scores. */
 	leaderboard: { pinned: boolean; run: () => void } | null;
+	/** Edit, Move and Delete, each with its keymap id (`run-move`), last in the section. */
+	actions: {
+		id: string;
+		label: string;
+		icon: IconName;
+		shortcut: string;
+		run: () => void;
+		danger?: boolean;
+	}[];
 }
 
 /** The page's runs, to tick in the palette: ticking selects them in the table too. */
@@ -327,7 +336,8 @@ export function selectionCommands(palette: PaletteController, sel: PaletteSelect
 							run: sel.leaderboard.run
 						} satisfies CommandItem
 					]
-				: [])
+				: []),
+			...sel.actions.map((a): CommandItem => ({ ...a, group: 'Selected', keywords: [a.id] }))
 		]
 	});
 	// Any key but ⌃X (and the modifiers on their way to it) lets a pending delete go. The

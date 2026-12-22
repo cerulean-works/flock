@@ -39,7 +39,7 @@
 	} from '#lib/workspace/filters.ts';
 	import { columnLabel } from '#lib/workspace/columns.ts';
 	import { applyRunQuery, runHref } from '#lib/workspace/url.ts';
-	import { pagePalette } from '#lib/palette/context.svelte.ts';
+	import { pageKeymap, pagePalette } from '#lib/palette/context.svelte.ts';
 	import {
 		compareSource,
 		pickSource,
@@ -394,6 +394,13 @@
 
 	// What this page offers the palette (Cmd+K): its views, its filter and its runs.
 	const palette = pagePalette();
+	const keymap = pageKeymap();
+	/** The ticked runs' dialogs that have keys, in the `?` sheet's words. */
+	const RUN_KEYS = {
+		edit: { label: 'Edit the run', keys: 'E' },
+		move: { label: 'Move the runs to a project', keys: 'M' },
+		delete: { label: 'Delete the runs', keys: '⌘ ⌫' }
+	};
 	$effect(() =>
 		palette.source(
 			viewSource([
@@ -469,9 +476,36 @@
 			leaderboard: ((board) =>
 				board ? { pinned: board.label.startsWith('Remove'), run: () => board.run?.() } : null)(
 				leaderboardAction(ws, rows)
+			),
+			actions: runActions(ws, rows, true).flatMap((a) =>
+				a.run && a.key in RUN_KEYS
+					? [
+							{
+								id: a.key,
+								label: a.label,
+								icon: a.icon,
+								shortcut: `run-${a.key}`,
+								run: a.run,
+								danger: a.destructive
+							}
+						]
+					: []
 			)
 		});
 	});
+	// The same, as keys on the runs ticked: E edits one, M moves, ⌘⌫ deletes.
+	$effect(() =>
+		keymap.register({
+			shortcuts: Object.entries(RUN_KEYS).map(([kind, { label, keys }]) => ({
+				id: `run-${kind}`,
+				label,
+				keys,
+				group: 'Runs',
+				when: () => (kind === 'edit' ? ws.selected.size === 1 : ws.selected.size > 0),
+				run: () => ws.openDialog(kind as keyof typeof RUN_KEYS)
+			}))
+		})
+	);
 	// The page's runs, to tick in the palette (Tag runs…, Add runs to group…): the table's selection.
 	$effect(() =>
 		palette.source(
