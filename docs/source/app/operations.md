@@ -225,7 +225,7 @@ Flock's stack now runs the stock `postgres:18.7-trixie` image. Earlier releases 
    SELECT view_schema, view_name FROM timescaledb_information.continuous_aggregates;
    ```
 
-2. Drop the extension, and end the other connections to Flock's database. On Swarm, with your stack's name in place of `flock_`:
+2. Drop the extension, and end the other connections to Flock's database. On Swarm, use your stack's name in place of the `flock` in `flock_postgres`:
 
    ```bash
    docker exec -i "$(docker ps -q -f label=com.docker.swarm.service.name=flock_postgres)" \
