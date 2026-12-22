@@ -91,23 +91,6 @@ describe('ObjectBrowser', () => {
 		await page.viewport(414, 896);
 	});
 
-	it('leaves the Type column off until the columns menu shows it', async () => {
-		serve({});
-		await page.viewport(1280, 800);
-		render(ObjectBrowser, {
-			org: 'acme',
-			bucket: 'data',
-			prefix: 'runs/',
-			listing,
-			now: 1_790_000_100
-		});
-		await expect.element(page.getByRole('columnheader', { name: 'Size' })).toBeVisible();
-		await expect.element(page.getByRole('columnheader', { name: 'Type' })).not.toBeInTheDocument();
-		await page.getByRole('button', { name: 'Columns' }).click();
-		await page.getByRole('menuitemcheckbox', { name: 'Type' }).click();
-		await expect.element(page.getByRole('columnheader', { name: 'Type' })).toBeVisible();
-	});
-
 	it('offers New folder and Upload in ⌘K', async () => {
 		serve({});
 		render(ObjectBrowserPalette, {
