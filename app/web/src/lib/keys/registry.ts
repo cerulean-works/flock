@@ -68,13 +68,6 @@ export const SHORTCUTS: Shortcut[] = [
 	{ id: 'palette', label: 'Search and run commands', keys: '⌘ K' },
 	{ id: 'shortcuts', label: 'Keyboard shortcuts', keys: '?' },
 	{ id: 'properties', label: 'Hide or show the properties', keys: ']' },
-	{ id: 'list-search', label: 'Search', keys: '/', group: 'Lists' },
-	{ id: 'list-next', label: 'Next row', keys: 'J', group: 'Lists' },
-	{ id: 'list-previous', label: 'Previous row', keys: 'K', group: 'Lists' },
-	{ id: 'list-open', label: 'Open the row', keys: '↵', group: 'Lists' },
-	{ id: 'list-select', label: 'Select the row', keys: 'X', group: 'Lists' },
-	{ id: 'list-extend', label: 'Select rows as you go', keys: '⇧ ↑ ⇧ ↓', group: 'Lists' },
-	{ id: 'list-escape', label: 'Let go, or clear the selection', keys: 'Esc', group: 'Lists' },
 	{ id: 'run-views', label: 'Table, Visualize, Charts', keys: 'T V C', group: 'Runs' },
 	{
 		id: 'run-layout',

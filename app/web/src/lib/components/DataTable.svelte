@@ -36,6 +36,7 @@
 	import type { Snippet } from 'svelte';
 	import RowCheckbox from '#lib/components/RowCheckbox.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
+	import { pageKeymap } from '#lib/palette/context.svelte.ts';
 	import type { Selection } from '#lib/selection.svelte.ts';
 
 	interface Props {
@@ -94,6 +95,8 @@
 		label,
 		head
 	}: Props = $props();
+	// The list keys show in the ? sheet while this list does.
+	const keymap = pageKeymap();
 
 	// The grid's tracks at each width, from the columns shown there: an edge on each side, so
 	// rows and their hover reach the page's edges while the gaps keep the content in from them.
@@ -232,7 +235,7 @@
 	<div
 		class="col-span-full grid grid-cols-subgrid"
 		role="rowgroup"
-		{@attach listKeys()}
+		{@attach listKeys({ keymap })}
 		{oncontextmenu}
 		onmousedown={(e) => shiftRow(e) && e.preventDefault()}
 		onclickcapture={(e) => {

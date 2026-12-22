@@ -40,6 +40,7 @@
 		Chip,
 		DropdownMenu,
 		Icon,
+		LIST_SHORTCUTS,
 		StateMark,
 		cellHints,
 		hint,
@@ -136,6 +137,8 @@
 	const ws = getWorkspace();
 	const palette = pagePalette();
 	const keymap = pageKeymap();
+	// Its J, K, X and the rest answer here; the ? sheet lists them while the table shows.
+	$effect(() => keymap.register({ shortcuts: LIST_SHORTCUTS }));
 	const runs = $derived(ws.page.runs);
 	/** Outside the org nothing can be changed: no selecting, no run menus (D116). */
 	const readonly = $derived(appPage.data.shell?.access === 'public');
