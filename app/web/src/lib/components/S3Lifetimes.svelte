@@ -1,11 +1,10 @@
 <script lang="ts">
-	import { FormError, Label, Select } from '@cerulean-works/ui';
+	import { AutoSave, FormError, Label, SavedTick, Select } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { MAX_LIFETIMES, ephemeralChoices, fits, lifetimeLabel } from '#lib/s3.ts';
 	import type { OrgInfo } from '#lib/types.ts';
-	import SavedTick, { AutoSave } from './SavedTick.svelte';
 
 	let { org }: { org: OrgInfo } = $props();
 
@@ -38,7 +37,7 @@
 	action="?/s3Lifetimes"
 	class="mt-4 grid gap-3"
 	bind:this={form}
-	use:enhance={saving.only(() => changed, mutation.enhance)}
+	use:enhance={(input) => (changed ? mutation.enhance(input) : input.cancel())}
 >
 	<input type="hidden" name="max" value={max} />
 	<input type="hidden" name="ephemeral" value={ephemeral} />

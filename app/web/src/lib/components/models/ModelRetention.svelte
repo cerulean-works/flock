@@ -1,12 +1,11 @@
 <script lang="ts">
-	import { FormError, Input, Switch } from '@cerulean-works/ui';
+	import { AutoSave, FormError, Input, SavedTick, Switch } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { TRASH_DAYS } from '#lib/models.ts';
 	import type { OrgInfo } from '#lib/types.ts';
 	import AnchoredForm from '../AnchoredForm.svelte';
-	import SavedTick, { AutoSave } from '../SavedTick.svelte';
 
 	/** Admins only: the org's model retention (D109), off by default. */
 	let { org }: { org: OrgInfo } = $props();
@@ -65,7 +64,7 @@
 	action="?/modelRetention"
 	class="mt-4 grid gap-3"
 	bind:this={form}
-	use:enhance={saving.only(() => changed, mutation.enhance)}
+	use:enhance={(input) => (changed ? mutation.enhance(input) : input.cancel())}
 >
 	<input type="hidden" name="keep" value={off ? '' : keep} />
 	<div class="flex items-center gap-3">

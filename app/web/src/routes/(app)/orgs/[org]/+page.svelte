@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		AutoSave,
 		Avatar,
 		Button,
 		Chip,
@@ -9,6 +10,7 @@
 		Icon,
 		Input,
 		Label,
+		SavedTick,
 		Select
 	} from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
@@ -23,7 +25,6 @@
 	import MetaRow from '#lib/components/MetaRow.svelte';
 	import OrgImport from '#lib/components/OrgImport.svelte';
 	import S3Lifetimes from '#lib/components/S3Lifetimes.svelte';
-	import SavedTick, { AutoSave } from '#lib/components/SavedTick.svelte';
 	import SettingsPage from '#lib/components/SettingsPage.svelte';
 	import SettingsSection from '#lib/components/SettingsSection.svelte';
 	import DeletedDatasets from '#lib/components/datasets/DeletedDatasets.svelte';
@@ -90,7 +91,7 @@
 					action="?/displayName"
 					class="mt-8 grid gap-2"
 					bind:this={nameForm}
-					use:enhance={nameSave.only(() => renamed, naming.enhance)}
+					use:enhance={(input) => (renamed ? naming.enhance(input) : input.cancel())}
 				>
 					<Label for="org-display-name">Display name</Label>
 					<div class="relative">
