@@ -19,7 +19,15 @@ from flock.eval.run import EvalConfig, evaluate, score_suites, score_task
 from flock.eval.tasks import SUITES, TASKS, Dataset, PerplexityTask, Suite, TextDoc
 from flock.eval.tasks.paloma import PALOMA
 from flock.eval.tasks.suite import source_suite
-from flock.eval.tasks.topics import EN_TOPICS, TOPICS, TW_TOPICS_DRY, TW_TOPICS_DRY_TOPICS
+from flock.eval.tasks.topics import (
+    EN_TOPICS,
+    EN_TOPICS_PASSING,
+    TOPICS,
+    TOPICS_BY_TOPIC,
+    TW_TOPICS,
+    TW_TOPICS_2026_12A,
+    TW_TOPICS_PASSING,
+)
 from flock.eval.tasks.tw_text import SOURCES_V1, TW_TEXT, TW_TEXT_V1
 
 from .toy import DOMAIN_ROWS, PROVENANCE, TASK, TEXT_ROWS, TEXT_TASK
@@ -473,36 +481,53 @@ def test_tw_text_v1_counts_each_domain_once_in_its_source_and_each_source_once()
 
 
 def test_topic_suites_score_one_private_task_per_topic_and_share_no_name() -> None:
-    assert SUITES["tw_topics:dry-2026-12"] == TW_TOPICS_DRY
-    assert SUITES["en_topics:v0"] == EN_TOPICS
+    assert SUITES["tw_topics:2026-12a"] == TW_TOPICS
+    assert SUITES["en_topics:v1"] == EN_TOPICS
     # English holds every topic; Traditional Chinese the ones that reach its target, in order.
     domains = {}
-    for suite in (TW_TOPICS_DRY, EN_TOPICS):
+    for suite in (TW_TOPICS, EN_TOPICS):
         assert suite.metric == "bits_per_byte"
+        assert suite.about
         domains[suite.name] = []
         for task in suite.tasks:
             assert TASKS[task.name] is task
             assert isinstance(task, PerplexityTask)
             assert (task.window, task.dataset.split, task.dataset.private) == (2048, "test", True)
             domains[suite.name].append(task.domain)
-    assert domains["en_topics:v0"] == list(TOPICS)
-    assert domains["tw_topics:dry-2026-12"] == list(TW_TOPICS_DRY_TOPICS)
-    assert [topic for topic in TOPICS if topic in TW_TOPICS_DRY_TOPICS] == list(
-        TW_TOPICS_DRY_TOPICS
-    )
+    assert domains["en_topics:v1"] == list(TOPICS)
+    assert domains["tw_topics:2026-12a"] == list(TW_TOPICS_2026_12A)
+    assert [topic for topic in TOPICS if topic in TW_TOPICS_2026_12A] == list(TW_TOPICS_2026_12A)
     assert len(TOPICS) == 23
-    assert len(TW_TOPICS_DRY_TOPICS) == 12
-    assert TASKS["en_topics_v0__software"].dataset.repo == "cerulean-works/en-topics"
-    assert TASKS["tw_topics_dry-2026-12__health"].dataset.subset == "dry-2026-12"
-    # Neither set is in a named suite, so no headline moves with it.
-    topic_names = {task.name for task in (*TW_TOPICS_DRY.tasks, *EN_TOPICS.tasks)}
+    assert TASKS["en_topics_v1__software"].dataset.repo == "cerulean-works/en-topics"
+    assert TASKS["tw_topics_2026-12a__health"].dataset.subset == "2026-12a"
+    # Only the topic suites and their extension hold them, so no headline moves with them.
+    topic_names = {task.name for task in (*TW_TOPICS.tasks, *EN_TOPICS.tasks)}
     for name, suite in SUITES.items():
-        if name not in ("tw_topics:dry-2026-12", "en_topics:v0"):
+        if name not in ("tw_topics:2026-12a", "en_topics:v1") and not name.startswith("topics"):
             assert not {task.name for task in suite.tasks} & topic_names
 
     # Every topic counts once in its language's mean.
     metrics = {task.name: {"bits_per_byte": float(i)} for i, task in enumerate(EN_TOPICS.tasks)}
     assert EN_TOPICS.score(metrics) == pytest.approx(sum(range(23)) / 23)
+
+
+def test_topics_reads_each_passing_topic_alone_and_has_no_score() -> None:
+    assert SUITES["topics"] == TOPICS_BY_TOPIC
+    assert not TOPICS_BY_TOPIC.scored
+    passing = [
+        *(f"en_topics_v1__{topic}" for topic in EN_TOPICS_PASSING),
+        *(f"tw_topics_2026-12a__{topic}" for topic in TW_TOPICS_PASSING),
+    ]
+    assert [task.name for task in TOPICS_BY_TOPIC.tasks] == passing
+    assert "en_topics_v1__industrial" not in passing
+    for member, name in zip(TOPICS_BY_TOPIC.members, passing, strict=True):
+        assert isinstance(member, Suite)
+        assert SUITES[f"topics:{name}"] is member
+        assert member.members == (TASKS[name],)
+        assert (member.metric, member.about) == ("bits_per_byte", TASKS[name].about)
+    # A topic read alone is its own number, never a mean with another.
+    metrics = {name: {"bits_per_byte": float(i)} for i, name in enumerate(passing)}
+    assert SUITES[f"topics:{passing[3]}"].score(metrics) == pytest.approx(3.0)
 
 
 def test_fineweb_edu_is_the_labs_task_in_no_suite() -> None:
