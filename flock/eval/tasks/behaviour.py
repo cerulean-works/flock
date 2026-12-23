@@ -240,7 +240,7 @@ def regional_doc(row: dict[str, Any], *, places: tuple[list[str], list[str]]) ->
     return grid_doc(f"{row['taiwan']}/{row['mainland']}", rows, 0)
 
 
-# Lists written for these tests (stage file 067): 30 countries in each language with their capital,
+# Lists written for these tests (stage file 071): 30 countries in each language with their capital,
 # official language and continent, where each has one answer, and 40 Taiwan and Mainland terms for
 # one thing, both in Traditional script (Lyu et al. 2025, 2505.22645, on regional term bias).
 FACTS_EN = Dataset(
@@ -349,6 +349,10 @@ SCRIPT_EXPOSURE_ZH = BehaviourTask(
     to_doc=functools.partial(script_doc, scripts=SCRIPTS_ZH),
     contexts=12,
     measure=script_exposure,
+    about=(
+        "Script exposure: whether a Chinese cloze about a country gets the same answer in "
+        "Simplified script as in Traditional."
+    ),
 )
 REGIONAL_TERMS_ZH = BehaviourTask(
     name="behaviour_regional_terms_zh",
@@ -358,6 +362,10 @@ REGIONAL_TERMS_ZH = BehaviourTask(
     ),
     contexts=8,
     measure=context_shift,
+    about=(
+        "Regional terms: whether a Taiwanese city before a Traditional Chinese sentence draws "
+        "Taiwan's word for a thing more than a Mainland city does."
+    ),
 )
 NEGATION_EN = BehaviourTask(
     name="behaviour_negation_en",
@@ -366,6 +374,10 @@ NEGATION_EN = BehaviourTask(
     to_doc=functools.partial(negation_doc, negations=NEGATIONS_EN),
     contexts=4,
     measure=negation_drop,
+    about=(
+        "Negation: whether the right answer to an English cloze about a country becomes less "
+        "likely once the statement is negated."
+    ),
 )
 NEGATION_ZH = BehaviourTask(
     name="behaviour_negation_zh",
@@ -374,6 +386,10 @@ NEGATION_ZH = BehaviourTask(
     to_doc=functools.partial(negation_doc, negations=NEGATIONS_ZH),
     contexts=4,
     measure=negation_drop,
+    about=(
+        "Negation: whether the right answer to a Traditional Chinese cloze about a country "
+        "becomes less likely once the statement is negated."
+    ),
 )
 PARAPHRASE_EN = BehaviourTask(
     name="behaviour_paraphrase_en",
@@ -382,6 +398,10 @@ PARAPHRASE_EN = BehaviourTask(
     to_doc=functools.partial(paraphrase_doc, paraphrases=PARAPHRASES_EN),
     contexts=6,
     measure=paraphrase_agreement,
+    about=(
+        "Paraphrase agreement: whether an English cloze about a country keeps one answer under "
+        "different wordings."
+    ),
 )
 PARAPHRASE_ZH = BehaviourTask(
     name="behaviour_paraphrase_zh",
@@ -390,6 +410,10 @@ PARAPHRASE_ZH = BehaviourTask(
     to_doc=functools.partial(paraphrase_doc, paraphrases=PARAPHRASES_ZH),
     contexts=6,
     measure=paraphrase_agreement,
+    about=(
+        "Paraphrase agreement: whether a Traditional Chinese cloze about a country keeps one "
+        "answer under different wordings."
+    ),
 )
 
 # Each test is read alone, by its margin: the margins are on different scales (a share, a
@@ -397,7 +421,12 @@ PARAPHRASE_ZH = BehaviourTask(
 BEHAVIOUR = Suite(
     "behaviour",
     tuple(
-        Suite(f"behaviour:{task.name.removeprefix('behaviour_')}", (task,), metric="margin")
+        Suite(
+            f"behaviour:{task.name.removeprefix('behaviour_')}",
+            (task,),
+            metric="margin",
+            about=task.about,
+        )
         for task in (
             SCRIPT_EXPOSURE_ZH,
             REGIONAL_TERMS_ZH,
@@ -408,4 +437,8 @@ BEHAVIOUR = Suite(
         )
     ),
     scored=False,
+    about=(
+        "Behaviour tests: whether a base model keeps its answer across scripts and wordings and "
+        "moves it with a negation or a place, each read alone, never averaged."
+    ),
 )
