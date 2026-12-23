@@ -66,8 +66,8 @@ TW_TOPICS = source_suite(
     ),
     TW_TOPICS_2026_12A,
     about=(
-        "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to "
-        "2026-12-23, after every model's training data, read by bits per byte."
+        "Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to "
+        "2026-12-23, read by bits per byte."
     ),
 )
 EN_TOPICS = source_suite(
@@ -97,9 +97,12 @@ TOPICS_BY_TOPIC = Suite(
     "topics",
     tuple(
         Suite(f"topics:{task.name}", (task,), metric="bits_per_byte", about=task.about)
-        for suite, passing in ((EN_TOPICS, EN_TOPICS_PASSING), (TW_TOPICS, TW_TOPICS_PASSING))
-        for task in suite.tasks
-        if task.domain in passing
+        for suite, topics, passing in (
+            (EN_TOPICS, TOPICS, EN_TOPICS_PASSING),
+            (TW_TOPICS, TW_TOPICS_2026_12A, TW_TOPICS_PASSING),
+        )
+        for task, topic in zip(suite.tasks, topics, strict=True)
+        if topic in passing
     ),
     scored=False,
     about=(
