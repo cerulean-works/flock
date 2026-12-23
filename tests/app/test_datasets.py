@@ -545,6 +545,53 @@ def cells_table() -> Any:
     )
 
 
+def test_rows_are_found_by_an_indexed_column(
+    flock: S3Flock, writer: Writer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = "traces/calls"
+    text = "é" * 600  # longer than a page's cells
+    rows = [{"key": "it's", "n": 7, "text": text}, {"key": "b", "n": 8, "text": "short"}]
+    writer.write(path, pa.Table.from_pylist(rows))
+    ds = writer.open(path)
+    ds.create_scalar_index("key", "BTREE")
+    ds.create_scalar_index("n", "BTREE")
+    # Written after the index, which doesn't cover it.
+    writer.write(
+        path, pa.Table.from_pylist([{"key": "it's", "n": 9, "text": "new"}]), mode="append"
+    )
+    api = flock.client()
+
+    found = get(api, f"{DATASETS}/find", path=path, column="key", value="it's").json()
+    assert [c["name"] for c in found["columns"]] == ["key", "n", "text"]
+    assert [r[1]["v"] for r in found["rows"]] == [7, 9]
+    assert found["rows"][0][2] == {"k": "str", "v": text}  # in full
+    assert found["more"] is False
+    known = get(
+        api, f"{DATASETS}/find", path=path, column="key", value="it's", indexed_only="true"
+    ).json()
+    assert [r[1]["v"] for r in known["rows"]] == [7]
+    by_number = get(api, f"{DATASETS}/find", path=path, column="n", value="8").json()
+    assert [r[0]["v"] for r in by_number["rows"]] == ["b"]
+    none = get(api, f"{DATASETS}/find", path=path, column="key", value="' OR 1 = 1 --").json()
+    assert none["rows"] == []
+
+    for column, value in (("text", "short"), ("nope", "x"), ("n", "eight")):
+        assert get(api, f"{DATASETS}/find", path=path, column=column, value=value).status == 422
+    # A version from before the index has none to use.
+    old = get(api, f"{DATASETS}/find", path=path, version="1", column="key", value="b")
+    assert old.status == 422
+
+    tune(monkeypatch, flock, FOUND_ROWS=1)
+    one = get(api, f"{DATASETS}/find", path=path, column="key", value="it's").json()
+    assert len(one["rows"]) == 1 and one["more"] is True
+    tune(monkeypatch, flock, FOUND_ROWS=200, FOUND_TEXT=100)
+    long = pa.Table.from_pylist([{"key": "it's", "n": 10, "text": text}])
+    writer.write(path, long, mode="append")
+    cut = get(api, f"{DATASETS}/find", path=path, column="key", value="it's").json()
+    assert cut["rows"][0][2] == {"k": "str", "v": text}
+    assert cut["rows"][2][2] == {"k": "str", "v": "é" * 500, "len": 600}
+
+
 def test_cells_render_each_type(
     flock: S3Flock, writer: Writer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -759,6 +806,7 @@ def test_delete_for_good_and_who_may(flock: S3Flock, writer: Writer) -> None:
         ("GET", f"{DATASETS}/at", None),
         ("GET", query(f"{DATASETS}/info", path="e"), None),
         ("GET", query(f"{DATASETS}/rows", path="e"), None),
+        ("GET", query(f"{DATASETS}/find", path="e", column="id", value="0"), None),
         ("GET", query(f"{DATASETS}/cell", path="e", row=0, column="id"), None),
         ("GET", query(f"{DATASETS}/versions", path="e"), None),
         ("GET", query(f"{DATASETS}/readme", path="e"), None),

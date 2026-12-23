@@ -377,6 +377,22 @@ def index_type(type_url: str) -> str:
     return name.removesuffix("IndexDetails") or name
 
 
+def column_heads(fields: list[Any], features: dict[str, Any]) -> list[dict[str, Any]]:
+    """The name and type of each column shown, with its Hugging Face feature where it has one."""
+    heads = []
+    for field in fields:
+        head = {"name": field.name, "type": type_name(field)}
+        feature = features.get(field.name)
+        if isinstance(feature, dict):
+            head["feature"] = feature.get("_type")
+        heads.append(head)
+    return heads
+
+
+# The indexes that find a value's rows without reading the column.
+LOOKUP_INDEXES = ("BTree", "Bitmap")
+
+
 class Renderer:
     """Turns Arrow cells into the plain JSON the row viewer shows (D90). ``budget`` is how many
     bytes of binary cells a page may still send; past it they show only their size."""
@@ -470,6 +486,9 @@ class Datasets:
     IMAGE_LIMIT: ClassVar[int] = MIB  # images larger than this show their size
     PAGE_BYTES: ClassVar[int] = 64 * MIB  # binary cell data per page
     VECTOR_HEAD: ClassVar[int] = 8
+    FOUND_ROWS: ClassVar[int] = 200  # rows a lookup answers with
+    FOUND_TEXT: ClassVar[int] = 16 * MIB  # characters it sends in full, then CELL_TEXT a cell
+    FIND_AT_ONCE: ClassVar[int] = 4  # lookups that go past the index
     VERSION_PAGE: ClassVar[int] = 50
     README_BYTES: ClassVar[int] = MIB
     CACHE: ClassVar[int] = 32  # opened datasets (D94)
@@ -488,6 +507,7 @@ class Datasets:
         self.store = store
         self.settings = store.settings
         self._cache: OrderedDict[tuple[str, str, int, str], Any] = OrderedDict()
+        self._finding = asyncio.Semaphore(self.FIND_AT_ONCE)
         self._cache_lock = threading.Lock()
         self._sizes: OrderedDict[tuple[str, str, int, str], int] = OrderedDict()
         self._trash_ready = False
@@ -954,22 +974,90 @@ class Datasets:
                 "offset": offset,
                 "limit": size,
                 "total": total,
-                "columns": [
-                    {
-                        "name": f.name,
-                        "type": type_name(f),
-                        **(
-                            {"feature": features[f.name].get("_type")}
-                            if f.name in features and isinstance(features[f.name], dict)
-                            else {}
-                        ),
-                    }
-                    for f in fields
-                ],
+                "columns": column_heads(fields, features),
                 "rows": out,
             }
 
         return await self._lance(read)
+
+    async def find(
+        self,
+        org: Org,
+        path: str,
+        version: str | None,
+        column: str,
+        value: str,
+        indexed_only: bool,
+        scope: Scope = GLOBAL,
+    ) -> dict[str, Any]:
+        """The rows whose ``column`` is ``value``, their cells in full. Only a column of text or
+        whole numbers with an index can be looked up: any other would read the whole dataset.
+        ``indexed_only`` leaves out rows written since the index was last brought up to date,
+        which take seconds to go through when there are millions."""
+        bucket = await self.bucket(org)
+        name = bucket.upstream_name
+        scope.check(path)
+        path = scope.key(path)
+        resolved = await self.resolve(name, path, version)
+
+        def read() -> dict[str, Any]:
+            import pyarrow as pa
+
+            ds = self._open(name, path, resolved)
+            schema = ds.schema
+            indexed = any(
+                list(i.field_names) == [column] and index_type(i.type_url) in LOOKUP_INDEXES
+                for i in ds.describe_indices()
+            )
+            if not indexed or "`" in column:
+                raise Invalid(f"{column} has no index to look rows up by")
+            typ = schema.field(column).type
+            if pa.types.is_integer(typ):
+                try:
+                    literal = str(int(value))
+                except ValueError as e:
+                    raise Invalid(f"{column} holds whole numbers") from e
+            elif pa.types.is_string(typ) or pa.types.is_large_string(typ):
+                literal = "'" + value.replace("'", "''") + "'"
+            else:
+                raise Invalid(f"{column} holds neither text nor whole numbers")
+
+            # The column alone first: rows the index doesn't cover are read one by one, and their
+            # other columns may be large.
+            ids = ds.scanner(
+                columns=[column],
+                filter=f"`{column}` = {literal}",
+                with_row_id=True,
+                limit=self.FOUND_ROWS + 1,
+                fast_search=indexed_only,
+            ).to_table()["_rowid"]
+            wanted = ids.to_pylist()[: self.FOUND_ROWS]
+            features = hf_features(schema)
+            renderer = Renderer(self.CELL_FULL, self.IMAGE_LIMIT, self.PAGE_BYTES, self.VECTOR_HEAD)
+            out: list[list[dict[str, Any]]] = []
+            sent = 0
+            if wanted:
+                matching = f"_rowid IN ({', '.join(map(str, wanted))})"
+                for batch in ds.scanner(filter=matching, batch_size=1).to_batches():
+                    for row in batch.to_pylist():
+                        cells = [
+                            renderer.cell(f, row[f.name], features.get(f.name)) for f in schema
+                        ]
+                        sent += sum(len(c["v"]) for c in cells if c["k"] in ("str", "json"))
+                        if sent > self.FOUND_TEXT:
+                            renderer.text = self.CELL_TEXT
+                        out.append(cells)
+            return {
+                "version": resolved.number,
+                "columns": column_heads(list(schema), features),
+                "rows": out,
+                "more": len(ids) > self.FOUND_ROWS,
+            }
+
+        if indexed_only:
+            return await self._lance(read)
+        async with self._finding:
+            return await self._lance(read)
 
     async def cell(
         self,
