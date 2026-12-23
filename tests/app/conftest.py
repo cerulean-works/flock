@@ -401,6 +401,8 @@ class Postgres:
                 # Durability is irrelevant for throwaway test data; trade it for speed.
                 "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off",
                 "-c", "max_connections=500",
+                # The data is kept in memory, so old WAL must not pile up.
+                "-c", "max_wal_size=128MB", "-c", "min_wal_size=32MB",
                 # As in the Compose files (D299): a transaction left idle that long fails a test.
                 "-c", "idle_in_transaction_session_timeout=5min",
             ],
@@ -493,6 +495,13 @@ class Postgres:
         self._admin(f"CREATE DATABASE {name} TEMPLATE {self.s3_template}")
         self.created.append(name)
         return self.url(name)
+
+    def drop(self, *urls: str) -> None:
+        """Drop databases ``create`` or ``create_s3`` made: they take memory for as long as they
+        exist."""
+        names = [url.rpartition("/")[2] for url in urls]
+        self._admin(*(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)" for name in names))
+        self.created = [name for name in self.created if name not in names]
 
     def drop_all(self) -> None:
         self._admin(*(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)" for name in self.created))
@@ -813,6 +822,15 @@ class Flocks:
         self.postgres = postgres
         self.base = base
         self.servers: list[FlockServer] = []
+        self.databases: list[str] = []
+
+    def _create(self) -> str:
+        self.databases.append(self.postgres.create())
+        return self.databases[-1]
+
+    def _create_s3(self) -> str:
+        self.databases.append(self.postgres.create_s3())
+        return self.databases[-1]
 
     def __call__(
         self,
@@ -829,14 +847,14 @@ class Flocks:
             server = FlockServer(reuse.database_url, reuse.files_dir, **settings)
         else:
             files_dir = self.base / f"flock-files-{len(self.servers)}"
-            url = database_url or self.postgres.create()
+            url = database_url or self._create()
             server = FlockServer(url, files_dir, **settings)
         self.servers.append(server)
         return server
 
     def replicas(self, count: int = 2, **settings: Any) -> Replicas:
         """``count`` flocks serving one fresh database, each named for ``kill``."""
-        url = self.postgres.create()
+        url = self._create()
         files_dir = self.base / f"flock-files-{len(self.servers)}"
         first = FlockServer(f"{url}?application_name=flock-replica-0", files_dir, **settings)
         self.servers.append(first)
@@ -872,8 +890,8 @@ class Flocks:
             )
         else:
             files_dir = self.base / f"flock-files-{len(self.servers)}"
-            url = database_url or self.postgres.create()
-            s3_url = s3_database_url or self.postgres.create_s3()
+            url = database_url or self._create()
+            s3_url = s3_database_url or self._create_s3()
             server = S3Flock(url, files_dir, s3, s3_url, **settings)
         self.servers.append(server)
         return server
@@ -881,6 +899,7 @@ class Flocks:
     def stop(self) -> None:
         for server in self.servers:
             server.stop()
+        self.postgres.drop(*self.databases)
 
 
 class WandbClient:

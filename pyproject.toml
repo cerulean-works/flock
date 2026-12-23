@@ -101,6 +101,7 @@ addopts = ["--import-mode=importlib", "--strict-markers", "-m", "not latency and
 
 [dependency-groups]
 dev = [
+    "grimp>=3.21",
     "hypothesis>=6.177.3",
     "modal>=1.5.2",
     "pytest>=9.1.1",

@@ -373,7 +373,7 @@ def test_credentials_renew_before_they_expire(
     first = creds.access_key_id
     assert creds.org == "flock"
     assert creds.access_key_id == first  # not yet due: half its lifetime is left
-    wall.advance(61)
+    wall.advance(100)  # past half of it, however long the server took to issue the key
     second = creds.access_key_id
     assert second != first
     assert creds.uri("checkpoints", "run-1/", "model.pt") == "s3://checkpoints/run-1/model.pt"
