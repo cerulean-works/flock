@@ -44,13 +44,11 @@ class _Session:
             self.api = _Api(None, None)
             self.org = self.api.default_org(self.org)
         except S3Error as error:
-            if self.api is not None:
-                self.api.client.close()
             raise DatasetError(str(error), error.status, error.body) from None
         return self
 
     def __exit__(self, *_: object) -> None:
-        self.api.client.close()
+        """Nothing to close: the process's `_Api` calls share one client."""
 
     def call(self, method: str, route: str, body: Any = None) -> Any:
         from flock.hub.s3 import S3Error

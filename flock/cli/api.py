@@ -1,9 +1,11 @@
 """The few Flock API calls the `flock` command makes, over httpx."""
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import click
-import httpx
+
+if TYPE_CHECKING:
+    import httpx
 
 TRANSPORT: httpx.BaseTransport | None = None
 """Replaces httpx's network transport when set, for tests."""
@@ -21,6 +23,8 @@ class Api:
     """
 
     def __init__(self, host: str, token: str | None = None) -> None:
+        import httpx
+
         self.host = host
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         self.client = httpx.Client(
@@ -29,6 +33,8 @@ class Api:
 
     def request(self, method: str, path: str, body: Any = None) -> httpx.Response:
         """Sends a request. A server that can't be reached raises `click.ClickException`."""
+        import httpx
+
         try:
             return self.client.request(method, f"/api/v1/{path}", json=body)
         except httpx.HTTPError as error:
