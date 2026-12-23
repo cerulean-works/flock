@@ -88,7 +88,8 @@ EN_TOPICS = source_suite(
 
 # The topics whose bits per byte separate two 200M or 400M runs beyond seed noise as well as
 # decide's median read does, by the signal-to-noise ratio of Heineman et al. (2025) over the
-# banked proxy runs. English's Industrial falls short at 400M.
+# banked proxy runs, at 200M and at 400M. English's Industrial falls short at 400M; every
+# Traditional Chinese topic of `2026-12a` passes.
 EN_TOPICS_PASSING = tuple(topic for topic in TOPICS if topic != "industrial")
 TW_TOPICS_PASSING = TW_TOPICS_2026_12A
 
