@@ -17,18 +17,18 @@ const FLOCK_COMMANDS: &[&str] = &["datasets", "eval", "login", "logout", "models
 pub fn hand_over(given: &[OsString]) -> i32 {
     if locks_a_file(given) && !is_this_program(Path::new(LOCKING_FLOCK)) && Path::new(LOCKING_FLOCK).exists() {
         let error = Command::new(LOCKING_FLOCK).args(given).exec();
-        eprintln!("Error: couldn't run {LOCKING_FLOCK}: {error}");
+        complain!("Error: couldn't run {LOCKING_FLOCK}: {error}");
         return 1;
     }
     if let Some(set) = std::env::var_os("FLOCK_PYTHON").filter(|set| !set.is_empty()) {
         let set = Path::new(&set);
         if !set.is_absolute() || is_this_program(set) {
-            eprintln!("Error: FLOCK_PYTHON is {}, which isn't the path of Python's flock.", set.display());
+            complain!("Error: FLOCK_PYTHON is {}, which isn't the path of Python's flock.", set.display());
             return 1;
         }
     }
     let Some(python) = find() else {
-        eprintln!(
+        complain!(
             "Error: this command needs Flock's Python package. Activate the environment it's installed in, or set \
              FLOCK_PYTHON to that environment's bin/flock."
         );
@@ -41,7 +41,7 @@ pub fn hand_over(given: &[OsString]) -> i32 {
         command.env("PATH", std::env::join_paths(folders).unwrap_or(path));
     }
     let error = command.args(given).exec();
-    eprintln!("Error: couldn't run {}: {error}", python.display());
+    complain!("Error: couldn't run {}: {error}", python.display());
     1
 }
 

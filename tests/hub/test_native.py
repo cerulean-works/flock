@@ -32,11 +32,8 @@ pytestmark = pytest.mark.xdist_group("native")
 
 def execute(command: list[str], timeout: float = 60, **options: Any) -> Any:
     """Runs `command`; one that loops or waits fails its test and doesn't hang the suite."""
-    if "stdout" not in options:
-        options["stdout"] = subprocess.PIPE
-    return subprocess.run(
-        command, stderr=subprocess.PIPE, text=True, check=False, timeout=timeout, **options
-    )
+    options = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, **options}
+    return subprocess.run(command, text=True, check=False, timeout=timeout, **options)
 
 
 @pytest.fixture(scope="module")
@@ -83,7 +80,8 @@ class Flock:
                 else:
                     page = int(query.get("cursor") or query.get("before") or 0)
                     status, body = flock.answers["pages"][page]
-                data = b"" if status == 204 else json.dumps(body).encode()
+                data = body if isinstance(body, bytes) else json.dumps(body).encode()
+                data = b"" if status == 204 else data
                 if self.command != "GET" and flock.written is not None:
                     status, data = 200 if status == 204 else status, flock.written.encode()
                 self.send_response(status)
@@ -296,7 +294,7 @@ COMMANDS: dict[str, tuple[st.SearchStrategy[list[str]], st.SearchStrategy[list[A
 
 
 ACME = {"default_org": "acme"}
-EMPTY = {"kind": "folder", "datasets": [], "folders": [], "cursor": None}
+EMPTY = {"kind": "folder", "datasets": [], "folders": [], "files": [], "cursor": None}
 
 # Where the two once differed: a command, the answers and the profile, tried every time.
 KNOWN: dict[str, list[Any]] = {
@@ -360,6 +358,7 @@ def test_a_change_is_never_sent_twice(
     finally:
         flock.written = None
     assert run.returncode in (0, 1) and "panicked" not in run.stderr
+    assert run.returncode or answer != "<html>"
     assert sum(method != "GET" for method, *_ in flock.requests) == 1
 
 
@@ -373,13 +372,26 @@ def test_an_unexpected_status_is_a_failure(binary: str, flock: Flock, status: in
             assert execute([binary, *words]).returncode
 
 
+@pytest.mark.parametrize("answer", [b"<html>", []])
+@pytest.mark.parametrize(
+    "command", [["whoami"], ["models", "list"], ["s3", "buckets", "create", "a"]]
+)
+def test_a_profile_that_cant_be_read_is_handed_over(
+    binary: str, flock: Flock, command: list[str], answer: Any
+) -> None:
+    flock.answers = {"me": (200, answer), "pages": []}
+    assert not compare(binary, flock, command)
+
+
 def test_a_reader_that_stops_early_ends_it_quietly(binary: str, flock: Flock) -> None:
-    flock.answers = {"me": (200, {"default_org": "acme"}), "pages": []}
+    flock.answers = {"me": (403, {}), "pages": []}
     read, write = os.pipe()
     os.close(read)
     with os.fdopen(write, "wb") as closed:
         run = execute([binary, "token"], stdout=closed)
+        refused = execute([binary, "models", "list"], stderr=closed)
     assert (run.returncode, run.stderr) == (1, "")
+    assert (refused.returncode, refused.stdout) == (1, "")
 
 
 @given(refusals)

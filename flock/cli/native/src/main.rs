@@ -6,6 +6,16 @@
 //! a mistake in the arguments, a question to ask, a missing sign-in, a proxy in the environment. So each
 //! message and rule that isn't here has one home, in Python. `FLOCK_NATIVE=0` always hands over.
 
+/// Prints a line of an error. When nobody reads it any more, the command stops with exit code 1, as
+/// Python's does.
+macro_rules! complain {
+    ($($part:tt)*) => {
+        if std::io::Write::write_fmt(&mut std::io::stderr(), format_args!("{}\n", format_args!($($part)*))).is_err() {
+            std::process::exit(1);
+        }
+    };
+}
+
 mod api;
 mod args;
 mod commands;
@@ -26,7 +36,7 @@ fn main() {
         End::Done => 0,
         End::Failed => 1,
         End::Error(message) => {
-            eprintln!("Error: {message}");
+            complain!("Error: {message}");
             1
         }
         End::Python => python::hand_over(&given),

@@ -148,7 +148,8 @@ fn human(mut size: f64) -> String {
 // ---------------------------------------------------------------------- the account
 
 fn whoami(api: &mut Api, args: &Args) -> Ended {
-    let (status, mut me) = api.send("GET", "me", &[], None)?;
+    let (status, me) = api.send("GET", "me", &[], None)?;
+    let mut me = me.ok_or(Failure::Strange)?;
     let host = api.credentials.host.clone();
     if status != 200 {
         // Python words a wandb key's refusal and other failures.
@@ -434,7 +435,7 @@ fn move_datasets(api: &mut Api, args: &Args) -> Ended {
             say!("✓ Moved {path} to {}", shown(result, "to")?);
         } else {
             failed = true;
-            eprintln!("✗ {path}: {}", shown(result, "error")?);
+            complain!("✗ {path}: {}", shown(result, "error")?);
         }
     }
     if failed { Err(Stop::End(End::Failed)) } else { Ok(()) }

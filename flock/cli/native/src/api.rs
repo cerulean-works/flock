@@ -124,14 +124,14 @@ impl Api {
         Some(Api { credentials: resolve(host)?, agent: config.into(), wrote: false })
     }
 
-    /// Sends a request; returns the status and the answer, null when it isn't JSON.
+    /// Sends a request; returns the status and the answer, null when it's empty and `None` when it isn't JSON.
     pub fn send(
         &mut self,
         method: &str,
         route: &str,
         params: &[(&str, &str)],
         body: Option<&Value>,
-    ) -> Result<(u16, Value), Failure> {
+    ) -> Result<(u16, Option<Value>), Failure> {
         self.wrote |= method != "GET";
         let host = &self.credentials.host;
         let query: Vec<String> = params.iter().map(|(name, value)| format!("{name}={}", escape(value))).collect();
@@ -151,7 +151,8 @@ impl Api {
         let unreachable = |error: ureq::Error| Failure::Refused(format!("Couldn't reach {host}: {error}"), Value::Null);
         let mut answer = answered.map_err(unreachable)?;
         let text = answer.body_mut().with_config().limit(u64::MAX).read_to_string().map_err(unreachable)?;
-        Ok((answer.status().as_u16(), serde_json::from_str(&text).unwrap_or(Value::Null)))
+        let read = if text.is_empty() { Some(Value::Null) } else { serde_json::from_str(&text).ok() };
+        Ok((answer.status().as_u16(), read))
     }
 
     /// Sends a request that Flock should answer with one of the statuses `ok`, and returns the answer.
@@ -165,8 +166,9 @@ impl Api {
     ) -> Result<Value, Failure> {
         let (status, answer) = self.send(method, route, params, body)?;
         if ok.contains(&status) {
-            return Ok(answer);
+            return answer.ok_or(Failure::Strange);
         }
+        let answer = answer.unwrap_or(Value::Null);
         let host = &self.credentials.host;
         let reason = answer["error"].as_str();
         let message = match (status, reason.filter(|reason| !reason.is_empty())) {
@@ -184,9 +186,12 @@ impl Api {
         if let Some(org) = given {
             return Ok(org.to_string());
         }
-        match &self.call("GET", "me", &[], None, &[200])?["default_org"] {
-            Value::String(org) => Ok(org.clone()),
-            Value::Null => Err(Failure::Refused("You don't belong to any organization.".to_string(), Value::Null)),
+        let me = self.call("GET", "me", &[], None, &[200])?;
+        match me.as_object().ok_or(Failure::Strange)?.get("default_org") {
+            Some(Value::String(org)) => Ok(org.clone()),
+            None | Some(Value::Null) => {
+                Err(Failure::Refused("You don't belong to any organization.".to_string(), Value::Null))
+            }
             _ => Err(Failure::Strange),
         }
     }
