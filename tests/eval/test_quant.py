@@ -185,14 +185,19 @@ def test_quantize_model_refuses_a_network_with_no_linear_layer_but_its_head(
         quantize_model(ScoringModel(lm, tokenizer, name="tiny@0"), FORMATS["w4_nvfp4"])
 
 
-def test_quantize_model_refuses_a_weight_matrix_outside_its_linear_layers(
+def test_quantize_model_refuses_fused_experts_and_keeps_an_elementwise_factor(
     tokenizer: PreTrainedTokenizerFast,
 ) -> None:
     lm = tiny(len(tokenizer))
-    # As a Mixture-of-Experts block keeps its fused experts: one 3-D parameter.
-    lm.model.layers[0].mlp.register_parameter("experts", torch.nn.Parameter(torch.ones(2, 64, 64)))
+    mlp = lm.get_submodule("model.layers.0.mlp")
+    mlp.register_parameter("mix", torch.nn.Parameter(torch.ones(1, 1, 64)))
+    quantize_model(ScoringModel(lm, tokenizer, name="tiny@0"), FORMATS["w4_nvfp4"])
 
-    with pytest.raises(ValueError, match="outside a linear layer"):
+    lm = tiny(len(tokenizer))
+    # As a Mixture-of-Experts block keeps its fused experts: one 3-D parameter.
+    mlp = lm.get_submodule("model.layers.0.mlp")
+    mlp.register_parameter("experts", torch.nn.Parameter(torch.ones(2, 64, 64)))
+    with pytest.raises(ValueError, match="fused expert weights"):
         quantize_model(ScoringModel(lm, tokenizer, name="tiny@0"), FORMATS["w4_nvfp4"])
 
 

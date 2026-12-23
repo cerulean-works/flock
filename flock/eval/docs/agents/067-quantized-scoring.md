@@ -63,4 +63,5 @@ Three guards came from review: the tracker refusal and the `w4_flip256` resume r
 - The tile map's digest is only logged, at INFO, which the CLI does not show by default; nothing in `results.json` names the map a `w4_flip256` score came from.
 - `w4_flip256` reads its calibration files with `hf_hub_download`, outside `FLOCK_EVAL_HUB`'s staging check, so an offline run fails after the model loads unless the two files are in the Hugging Face cache.
 - Weights are quantized from their BF16 load. An FP32 checkpoint is rounded to BF16 first, so its 4-bit codes can differ from a direct NVFP4 export of the FP32 weights; they are the 4-bit form of the model a BF16 run scores.
-- A Mixture-of-Experts model with fused expert weights is refused rather than quantized.
+- A Mixture-of-Experts model with fused expert weights (a 3-D parameter) is refused rather than quantized; any other weight outside an `nn.Linear` stays in BF16 as the embeddings do.
+- `w4_flip256` calibration keeps both candidates of every layer in FP32, about 16 bytes a weight on the GPU: fine at the hundreds of millions of parameters it was built for, out of memory near 7B on an 80 GB GPU.
