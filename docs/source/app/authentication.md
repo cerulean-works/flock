@@ -67,7 +67,7 @@ Flock sends no password-reset email. An administrator creates a single-use link 
 | Create a reset link | Super admins can reset any user. An organization admin can reset a member of an organization they administer, unless that member is a super admin. |
 | Redeem a reset | Ends the user's sessions and signs them in again. |
 | Change your own password | Ends other sessions while retaining the current session. Requires the current password if one exists. |
-| Set a password on a Google-created account | No current password is required because the account has none. |
+| Set a password on an account created through Google or GitHub | No current password is required because the account has none. |
 
 An organization admin who resets a member's password can sign in as that member, including access to the member's other organizations. Treat that role accordingly. Passwords are 8 to 256 characters. Emails are lowercased and checked for their shape.
 
@@ -194,27 +194,37 @@ Otherwise the sign-in is refused with `forbidden`: the person needs an invitatio
 
 Accounts created through Google have no password. Their owners can add one with `POST /api/v1/me/password`, without `current`.
 
-### Failure reasons
+## GitHub sign-in
 
-`GET /api/v1/auth/config` reports whether Google sign-in is on:
+For configuration steps, see [Enable GitHub sign-in](deploy#enable-github-sign-in).
+
+GitHub sign-in follows the same flow, with `github` in place of `google` in every path and in the cookie's name. It asks GitHub for the scope `user:email`. GitHub has no ID token, so Flock reads the account's id, name and verified primary email from GitHub's API, then discards the access token. Flock stores no GitHub token.
+
+The account is found in the same order: by the linked GitHub account, by email, then by invitation. The difference is what happens when none of them match. **GitHub sign-in is open to anyone:** Flock creates an account that belongs to no organization. It sees what a signed-out visitor sees, and can comment on [public projects](share-publicly). An admin can invite it later.
+
+A GitHub sign-in never creates the first account. Until Flock is set up, it is refused with `forbidden`.
+
+## Failure reasons
+
+`GET /api/v1/auth/config` reports whether Google and GitHub sign-in are on:
 
 ```bash
 curl --fail https://flock-api.cerulean.works/api/v1/auth/config
 ```
 
 ```json
-{"signup_open":false,"google":true}
+{"signup_open":false,"google":true,"github":true}
 ```
 
 Then sign in from your dashboard. When a sign-in fails, Flock redirects the browser to the dashboard's login page with a reason, `<FLOCK_WEB_URL>/login?error=<reason>&message=<text>`:
 
 | `error` | Cause |
 |---|---|
-| `google` | Google reported an error (for example, the user cancelled), the code exchange failed, or the ID token didn't verify. Flock logs failed exchanges as a warning, `Google sign-in: code exchange failed`. |
+| `google`, `github` | Google or GitHub reported an error (for example, the user cancelled), the code exchange failed, or Google's ID token didn't verify. Flock logs failed exchanges as a warning, such as `Google sign-in: code exchange failed`. |
 | `expired` | The flow cookie is missing or older than 10 minutes. This also happens when the start and the callback reach Flock through different hosts. |
-| `state` | The `state` from Google doesn't match the flow cookie. |
-| `unverified` | The Google account's email address isn't verified. |
+| `state` | The `state` from Google or GitHub doesn't match the flow cookie. |
+| `unverified` | The Google or GitHub account's email address isn't verified. |
 | `invite` | The invitation passed to the start is invalid, expired or already used. |
-| `forbidden` | There is no account for this email and no invitation, the invitation is for another email, or the email is already linked to another Google account. |
+| `forbidden` | There is no account for this email and no invitation (Google only), the invitation is for another email, or the email is already linked to another account of the same provider. |
 
 If Google shows a `redirect_uri_mismatch` error instead of its account chooser, the callback URL Flock sends doesn't match the one you registered in step 2.

@@ -4,7 +4,7 @@ Endpoints for signing in, for your own account and wandb keys, and for managing 
 
 ## Token responses[[tokens]]
 
-Signing up, signing in, refreshing, accepting an invitation as a new account, redeeming a password reset and exchanging a Google code all return tokens:
+Signing up, signing in, refreshing, accepting an invitation as a new account, redeeming a password reset and exchanging a Google or GitHub code all return tokens:
 
 ```json
 {
@@ -34,8 +34,8 @@ Signing up, signing in, refreshing, accepting an invitation as a new account, re
 | `email` | Email address, lowercase. |
 | `name` | Display name. |
 | `is_superadmin` | Whether the user is a super admin. |
-| `has_password` | Whether the account has a password. Accounts created through Google don't. |
-| `google` | Whether a Google account is linked. |
+| `has_password` | Whether the account has a password. Accounts created through Google or GitHub don't. |
+| `google`, `github` | Whether a Google account, or a GitHub account, is linked. |
 | `default_org` | The organization `wandb.init` logs into when no `entity` is given, or `null` if the user belongs to none. |
 | `orgs` | The user's memberships, as `{"name", "display_name", "role"}` objects sorted by display name. `name` is the organization's ID. `role` is `admin` or `member`. |
 | `created_at` | When the account was created. |
@@ -49,10 +49,10 @@ Signing up, signing in, refreshing, accepting an invitation as a new account, re
 Public. What a sign-in page should offer:
 
 ```json
-{"signup_open": false, "google": true, "s3": {"endpoint": "https://flock-s3.cerulean.works", "region": "us-east-1"}}
+{"signup_open": false, "google": true, "github": true, "s3": {"endpoint": "https://flock-s3.cerulean.works", "region": "us-east-1"}}
 ```
 
-`signup_open` is `true` only while Flock has no accounts. `google` is `true` when Sign in with Google is configured. `s3` is where the [S3 proxy](../s3-behavior) is. Releases before S3 was required answer `null` when they run without it.
+`signup_open` is `true` only while Flock has no accounts. `google` and `github` are `true` when that sign-in is configured. `s3` is where the [S3 proxy](../s3-behavior) is. Releases before S3 was required answer `null` when they run without it.
 
 ### `POST /auth/signup`[[signup]]
 
@@ -87,6 +87,10 @@ Ends the session of the access token or CLI token that makes the request. Answer
 | `POST /auth/google/exchange` | Public. Exchanges `{"code": "..."}` for [tokens](#tokens). The code works once, for 60 seconds. Otherwise it answers 401. |
 
 The start and callback answer 404 when Google sign-in isn't configured. [Setting up Sign in with Google](../authentication#google-sign-in) explains the flow and the error reasons.
+
+### Sign in with GitHub[[github]]
+
+`GET /auth/github/start`, `GET /auth/github/callback` and `POST /auth/github/exchange` work like Google's. Someone with no account and no invitation gets an account in no organization: see [GitHub sign-in](../authentication#github-sign-in).
 
 ### Device sign-in[[device]]
 

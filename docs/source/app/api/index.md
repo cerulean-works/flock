@@ -26,7 +26,7 @@ For CI and other machines nobody signs in on, use a person's CLI token, from `fl
 [Public projects and datasets](../share-publicly) can be read with no credential at all. These endpoints answer a request without an `Authorization` header as an outsider, and so does a signed-in user who isn't a member:
 
 - `GET /orgs/{org}` and `GET /projects?entity={org}`
-- on a public project: `GET /projects/{entity}/{project}`, `GET .../owners`, `GET .../columns`, `GET .../runs`, `POST .../runs/query`, `GET .../history`, `POST .../history/query`, `GET .../runs/{run}`, `GET .../runs/{run}/history`, `GET .../runs/{run}/logs`, `GET .../runs/{run}/files`, `GET .../runs/{run}/files/{name}`, `GET .../workspace`, `GET .../stream`, and the reads of [run groups](projects#groups): `GET .../groups`, `GET .../groups/compare`, `GET .../groups/suggestions`, `GET .../groups/{group}`, `POST .../groups/{group}/runs/query`, `GET .../groups/{group}/new` and `GET .../groups/{group}/columns`
+- on a public project: `GET /projects/{entity}/{project}`, `GET .../owners`, `GET .../columns`, `GET .../runs`, `POST .../runs/query`, `GET .../history`, `POST .../history/query`, `GET .../runs/{run}`, `GET .../runs/{run}/history`, `GET .../runs/{run}/logs`, `GET .../runs/{run}/files`, `GET .../runs/{run}/files/{name}`, `GET .../workspace`, `GET .../stream`, `GET .../comments`, and the reads of [run groups](projects#groups): `GET .../groups`, `GET .../groups/compare`, `GET .../groups/suggestions`, `GET .../groups/{group}`, `POST .../groups/{group}/runs/query`, `GET .../groups/{group}/new` and `GET .../groups/{group}/columns`
 - on a public dataset: `GET /orgs/{org}/datasets/info`, `rows`, `cell`, `versions` and `readme`
 
 Private projects and datasets answer 404, as unknown ones do. A credential that's present but invalid or expired still answers 401, rather than the public view, so a client knows to sign in again. A wandb key still answers 401. No client wraps anonymous reads: `wandb.Api()` and the `flock` command still need credentials.
@@ -56,6 +56,7 @@ All paths are relative to `/api/v1`. In paths, `{entity}` is an organization's I
 | `POST /auth/device`, `POST /auth/device/token` | Start and poll a command-line sign-in. Public. | [Sign-in](auth#device) |
 | `GET /auth/device/{user_code}`, `POST /auth/device/{user_code}` | Show and approve a command-line sign-in. Browser sessions only. | [Sign-in](auth#device) |
 | `GET /auth/google/start`, `GET /auth/google/callback`, `POST /auth/google/exchange` | Sign in with Google. Public. | [Sign-in](auth#google) |
+| `GET /auth/github/start`, `GET /auth/github/callback`, `POST /auth/github/exchange` | Sign in with GitHub. Public. | [Sign-in](auth#github) |
 | `GET /me`, `PATCH /me` | Your profile and default organization. | [Accounts](auth#me) |
 | `POST /me/password` | Change your password. | [Accounts](auth#change-password) |
 | `GET /me/wandb-keys`, `POST /me/wandb-keys`, `DELETE /me/wandb-keys/{id}` | Your wandb keys. `/me/api-keys` is their old name. | [Accounts](auth#wandb-keys) |
@@ -74,6 +75,7 @@ All paths are relative to `/api/v1`. In paths, `{entity}` is an organization's I
 | `GET /projects`, `POST /projects` | Your projects, and creating one. | [Projects](projects#projects) |
 | `GET /projects/{entity}/{project}`, `PATCH ...`, `DELETE ...` | One project, and its visibility. | [Projects](projects#projects) |
 | `GET .../owners` | The users who logged a project's runs. | [Projects](projects#projects) |
+| `GET .../comments`, `POST .../comments`, `POST .../comments/{thread}`, `PATCH .../comments/{thread}`, `DELETE .../comments/{thread}/{comment}` | Comments on a project's plots and tables. | [Projects](projects#comments) |
 | `GET .../runs/{run}`, `PATCH .../runs/{run}`, `DELETE .../runs/{run}` | One run. | [Projects](projects#runs) |
 | `POST .../runs/update`, `POST .../runs/delete`, `POST .../runs/move` | Change many runs. | [Projects](projects#bulk-operations) |
 | `GET .../runs/{run}/logs` | A run's console output. | [Projects](projects#run-logs) |

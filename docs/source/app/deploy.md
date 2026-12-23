@@ -179,3 +179,33 @@ You need a working dashboard, a Google Cloud project where you can create an OAu
 6. Sign in through the dashboard with an existing or invited account and check that the expected organization is accessible.
 
 The browser must reach the start and callback through the same host. If you use another dashboard, forward `/api/v1/auth/google/*` with cookies and redirects intact. See [Google authentication](authentication#google-sign-in) for flow details, account linking and failure reasons. Google sign-in does not open registration to people without an invitation.
+
+## Enable GitHub sign-in
+
+Let anyone with a GitHub account sign in, so people outside your organizations can comment on your public projects.
+
+> [!IMPORTANT]
+> Unlike Google sign-in, this lets people create accounts without an invitation. Such an account belongs to no organization, and sees only what a signed-out visitor sees.
+
+1. On GitHub, create an **OAuth app** under your organization's developer settings. Set its **Authorization callback URL**, using your dashboard origin:
+
+   ```text
+   https://flock.example.com/api/v1/auth/github/callback
+   ```
+
+2. Generate a client secret, and set both values in `app/.env`:
+
+   ```dotenv
+   FLOCK_GITHUB_CLIENT_ID=replace-with-client-id
+   FLOCK_GITHUB_CLIENT_SECRET=replace-with-client-secret
+   ```
+
+3. Recreate the API:
+
+   ```bash
+   docker compose up -d api
+   ```
+
+4. Check that `github` is `true` in the answer of `/api/v1/auth/config`, then sign in through the dashboard.
+
+If you use another dashboard, forward `/api/v1/auth/github/*` too. See [GitHub sign-in](authentication#github-sign-in) for how accounts are found and linked.

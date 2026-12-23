@@ -40,7 +40,7 @@ The SvelteKit server talks to Flock; the browser only talks to SvelteKit. Config
 | `FLOCK_CANOPY_BURN_TOKEN`                              | unset                      | Canopy's `BURN_API_TOKEN`, when it sets one                                                                                                                                                                                                                                                                                                     |
 
 Set the API's `FLOCK_WEB_URL` to this dashboard's public origin for invitation, password reset
-and Google sign-in links. The development Compose file defaults it to `http://localhost:5173`.
+and Google and GitHub sign-in links. The development Compose file defaults it to `http://localhost:5173`.
 For a production web build, supply the same `FLOCK_WEB_URL` at build time:
 
 ```sh
@@ -59,7 +59,7 @@ FLOCK_REMOTE_API_URL=https://api.flock.example.com pnpm dev:remote   # another d
 
 It only sets `FLOCK_API_URL` for `vite dev`; plain `pnpm dev` still uses the local API. The
 browser still talks only to `localhost`, which keeps the session cookies, so sign in with an
-email and password of an account on that deployment. Google sign-in returns to the
+email and password of an account on that deployment. Google or GitHub sign-in returns to the
 deployment's own dashboard (its `FLOCK_WEB_URL`), not to `localhost`. Everything you do
 changes that deployment's data.
 
@@ -157,10 +157,13 @@ written outside the message files; what isn't a message (code samples, product n
   Active runs can't be moved, and are deleted only when you tick "delete anyway"; a project
   can't be renamed while it has active runs (Flock's rules: live clients address runs by
   path).
-- **Accounts**: first-run setup (`/setup`), sign in with email and password or Google
-  (`/login`, shown when Flock has Google configured), sign out, and an account page
+- **Accounts**: first-run setup (`/setup`), sign in with email and password, Google or
+  GitHub (`/login`, each shown when Flock has it configured), sign out, and an account page
   (`/account`) with your profile, your organizations, and your wandb and S3 keys. See
   [Sessions](#sessions).
+- **Comments**: click a curve or use the button of a plot or a table row to start a thread there;
+  Shift-drag over a plot comments on a range. `CommentAnchor` in a row is all a table needs. A
+  thread opens as a GitHub issue through a prefilled link (`lib/comments.ts`), never a request.
 - **Pictures**: people and organizations show their avatar wherever they appear (feed, runs,
   members, budget, menus, invitations), and their initials without one. Upload a PNG, JPEG, GIF
   or WebP of up to 1 MB on your account page (or take your Gravatar again); org admins set
@@ -172,8 +175,8 @@ written outside the message files; what isn't a message (code samples, product n
   changes) or delete it. Members can leave. Its **Budget**
   section sets the monthly budget, the currency and a price per GPU hour for each GPU type
   (admins; members see them). Links land on
-  `/invite/{token}` (create an account, or join with the one you're signed in to, by password or
-  Google) and `/reset/{token}`.
+  `/invite/{token}` (create an account, or join with the one you're signed in to, by password,
+  Google or GitHub) and `/reset/{token}`.
 - **Super admin** (`/admin`): every organization and account; create organizations, make or
   remove super admins, create reset links, delete accounts. Organization names that are the
   dashboard's own pages (`admin`, `login`, `orgs`, …) are refused, since they couldn't be opened.
@@ -271,8 +274,8 @@ SvelteKit server, in httpOnly cookies (`src/lib/server/session.ts`); page script
   sign-in page sends a fresh server's visitor on to `/setup`, and returns to `next` afterwards.
 - A session that ends elsewhere (sign-out, password change, removed user) makes Flock
   answer 401: the cookies are dropped, and the page asks you to sign in again.
-- Google sign-in runs in Flock. This server proxies `/api/v1/auth/google/*` to it, so
-  browsers never need to reach Flock. `/auth/google` exchanges the code Flock sends
+- Google and GitHub sign-in run in Flock. This server proxies `/api/v1/auth/{provider}/*` to it,
+  so browsers never need to reach Flock. `/auth/{provider}` exchanges the code Flock sends
   back for a session.
 
 ## Changes

@@ -15,6 +15,10 @@ Who can do what, by role. A user's role is per organization: they can be an admi
 | Delete a project | no | yes | yes |
 | Make a project public or private | if they created it | yes | yes |
 | Make a dataset public or private | no | yes | yes |
+| Comment on the project's plots and tables | yes | yes | yes |
+| Resolve or reopen a comment thread | own threads | any thread | any thread |
+| Delete a comment | own comments | any comment | any comment |
+| Set the GitHub repository for issues | no | yes | yes |
 | Edit, move or delete runs | own runs | any run | any run |
 | Invite people, list and withdraw invitations | no | yes | yes |
 | Change members' roles, remove members | no | yes | yes |
@@ -37,7 +41,7 @@ A project's creator is the user who created it, in the dashboard, with the API o
 
 ## Public projects and datasets
 
-An org admin, or the member who created it, can make a project public. An org admin can make a single dataset public; new dataset paths start private ([Share projects and datasets publicly](share-publicly)). Anyone outside the organization, signed out or signed in, has read-only access to public projects and datasets:
+An org admin, or the member who created it, can make a project public. An org admin can make a single dataset public; new dataset paths start private ([Share projects and datasets publicly](share-publicly)). Anyone outside the organization, signed out or signed in, can read public projects and datasets. Signed in, they can also comment on public projects:
 
 | Action | Outsider |
 |---|---|
@@ -47,7 +51,9 @@ An org admin, or the member who created it, can make a project public. An org ad
 | Read a public dataset's info, rows, cells, versions and README | yes |
 | Browse `flock-datasets`, or read any object through S3 | no |
 | Read the organization's name, avatar and public projects | yes, while it has a public project |
-| Change anything | no |
+| Read a public project's comments | yes, with authors' names and avatars, without email |
+| Comment on a public project, and resolve or delete their own | yes, when signed in |
+| Change anything else | no |
 
 Private projects and datasets answer 404 to outsiders, the same as ones that don't exist.
 

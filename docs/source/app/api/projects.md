@@ -7,7 +7,7 @@ Endpoints for projects, single runs, bulk changes to runs, and run logs and file
 A project is returned as:
 
 ```json
-{"id": 412, "entity": "flock", "name": "llm-pretrain", "description": null, "created_at": 1792282202.83, "updated_at": 1792282202.83, "run_count": 1, "active_run_count": 0, "column_count": 21, "visibility": "private", "created_by": 3}
+{"id": 412, "entity": "flock", "name": "llm-pretrain", "description": null, "created_at": 1792282202.83, "updated_at": 1792282202.83, "run_count": 1, "active_run_count": 0, "column_count": 21, "visibility": "private", "created_by": 3, "issue_repo": null}
 ```
 
 | Field | Meaning |
@@ -21,6 +21,7 @@ A project is returned as:
 | `column_count` | How many columns its run table has. |
 | `visibility` | `private`, for the organization's members only, or `public`, readable by anyone with its URL. See [Share projects and datasets publicly](../share-publicly). |
 | `created_by` | The ID of the user who created it, or `null` if unknown. Its creator may change its visibility. |
+| `issue_repo` | The GitHub repository its [comments](#comments) can be opened as issues in, as `owner/name`, or `null`. |
 | `access` | `GET` and `PATCH` of one project only: what you can do with it. `admin`, `member`, or `public` (read only, as an outsider). |
 
 | Endpoint | Who | Meaning |
@@ -29,7 +30,7 @@ A project is returned as:
 | `POST /projects` | members | Creates an empty project from `{"entity", "name", "description"}`. `description` is optional. Answers 201, or 409 if it exists. |
 | `GET /projects/{entity}/{project}` | members, anyone if public | One project. |
 | `GET /projects/{entity}/{project}/owners` | members, anyone if public | `{"owners": [{"id", "name", "email", "avatar_url"}]}`: the users who logged its runs, which the run table's `owner` column names by `id`. Outsiders get them without `email`. |
-| `PATCH /projects/{entity}/{project}` | org admins, its creator for `visibility` | Changes `name`, `description` and `visibility`. Fields you leave out don't change, and `"description": null` clears it. Returns the project. Its creator, if a member, may send only `visibility`, and other fields answer 403. |
+| `PATCH /projects/{entity}/{project}` | org admins, its creator for `visibility` | Changes `name`, `description`, `visibility` and `issue_repo`, which also takes the repository's GitHub URL. Fields you leave out don't change, and `null` clears `description` and `issue_repo`. Returns the project. Its creator, if a member, may send only `visibility`, and other fields answer 403. |
 | `DELETE /projects/{entity}/{project}` | org admins | Deletes the project with all its runs, their history, logs and files, and its datasets and models, for good, without the trash. Answers 204. |
 | `GET /projects/{entity}/{project}/storage` | members | What deleting the project deletes with it: `{"datasets", "models", "bytes"}`, the number of its datasets, the number of its models, and the bytes of both together. |
 
@@ -40,6 +41,33 @@ Project names given here are 1 to 128 characters, with no spaces around them, no
 **Changing visibility** records who changed it and when. Dashboards streaming the project get a `project` event with the new `visibility`. When it becomes `private`, outsiders' streams end after that event, and members' streams carry on. Moving runs into a public project makes them public.
 
 **Deleting** is refused with 409 while the project has active runs, listed in `ids`, unless you add `?force=true`. It's also refused with 409, even with `force`, while a fork or blend outside the project reads from one of its datasets. Delete those datasets or make them independent first. The project's own forks and blends are deleted with it. Dashboards streaming the project get a `project` event with `"deleted": true`.
+
+## Comments[[comments]]
+
+Threads of comments on a project's plots and tables. Reading follows the project: its members, or anyone if it's public. Any signed-in user who can read the project can write.
+
+| Endpoint | Who | Meaning |
+|---|---|---|
+| `GET .../comments?page=` | whoever reads the project | `{"threads", "can_write", "issue_repo"}`: a page's threads, newest first, resolved ones included. At most 500. |
+| `POST .../comments` | signed-in readers | Starts a thread from `{"anchor", "body"}`. Answers 201 with its `id`. |
+| `POST .../comments/{thread}` | signed-in readers | Replies with `{"body"}`. Answers 204. A thread holds 200 comments. |
+| `PATCH .../comments/{thread}` | the thread's author, org admins | Resolves the thread with `{"resolved": true}`, or reopens it. Answers 204. |
+| `DELETE .../comments/{thread}/{comment}` | the comment's author, org admins | Deletes the comment. A thread goes with its last one. Answers 204. |
+
+`page` is `runs`, `run/<run id>` or `group/<group id>`. Threads on the page of a deleted run or group are listed under `runs`.
+
+An anchor names what the thread is about: `{"page", "element", "point"}`. `element` is `panel/<panel id>` for a plot, or a table's id: `runs`, `evals`, `results/suites` or `results/tasks`. `point` is `null` for the whole element, or one of:
+
+| `point` | Meaning |
+|---|---|
+| `{"kind": "step", "run", "metric", "step"}` | A run's curve at a step. |
+| `{"kind": "range", "axis", "start", "end"}` | A range of a plot's x axis, over every run shown. |
+| `{"kind": "run", "run"}` | A run's row. |
+| `{"kind": "row", "row"}` | Another table's row, by its key. |
+
+A thread is returned with its `anchor`, `run_name`, `resolved`, `can_resolve`, `comments` and `detached`, which is `true` when its run or page is gone. Each comment has `id`, `author`, `body`, `created_at` and `can_delete`. `author` is `{"id", "name", "avatar_url"}`, never with an email, or `null` if the account was deleted.
+
+A `body` is plain text of 1 to 10,000 characters. One account can write 20 comments a minute and 300 a day; more answer 429.
 
 ## Runs[[runs]]
 

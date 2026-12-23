@@ -85,6 +85,25 @@ The page's address follows the list: the task, the group, the order, the page an
 
 Items are 20 to a page. Runs scored before predictions held text (results schema 10 and older) have no items: the Results tab says so, and the compare page keeps the doc ids of the docs only one run got right. Score the model again to read them.
 
+## Comment on plots and tables[[comments]]
+
+A comment is attached to what it's about, so the next person sees it in place. Anyone who can read the project sees its comments. To write one, sign in: people outside your organization can comment on a public project with their GitHub account, if the server has [GitHub sign-in](authentication#github-sign-in).
+
+| To comment on | Do this |
+|---|---|
+| One run at one step | Click its curve. |
+| A range of steps | Hold Shift and drag over the plot. |
+| A whole plot, or a table row | Point at it and use its comment button. |
+
+The comment stays with its run and step when you filter, zoom or reorder the page. Open the page's list of comments with its button in the toolbar, or press Shift+C. A comment whose run was deleted stays in the list, marked as no longer on the page.
+
+A thread's author and organization admins can resolve or reopen it. **Copy link** in its menu gives an address that opens the page at that thread.
+
+To follow up on GitHub, choose **Open as GitHub issue** in the thread's menu. It opens GitHub's new issue page with the comments and a link back filled in, and you decide whether to submit it. Flock sends nothing to GitHub itself. An organization admin sets the repository in the project's settings, under **GitHub repository**.
+
+> [!NOTE]
+> Comments are plain text and public on a public project. Don't quote private text in one.
+
 ## Organize projects and runs
 
 Members can change their own runs; organization admins can also change other people's runs and manage projects.

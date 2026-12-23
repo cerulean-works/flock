@@ -14,8 +14,8 @@ Flock reads its settings from environment variables when it starts. Each setting
 | `FLOCK_MIGRATE_ON_STARTUP` | `true` | Apply pending migrations on startup. With `false`, Flock refuses to start while migrations are pending. See [Migrations and upgrades](operations#migrations-and-upgrades). |
 | `FLOCK_CONTRACT_DELAY` | `1800` (30 minutes) | Seconds every running replica must have known a contract migration before Flock applies it. It leaves time to roll back to the previous release. See [Expand and contract migrations](operations#expand-and-contract-migrations). |
 | `FLOCK_API_PUBLIC_URL` | the address of each request | Public API base URL reached by training machines, such as `https://api.flock.example.com`. Used in signed file upload URLs. The dashboard uses the same variable in SDK instructions. |
-| `FLOCK_WEB_URL` | `FLOCK_API_PUBLIC_URL`, else the address of each request | Public dashboard origin. Setup, invitation, reset and Google sign-in links point there. The S3 proxy answers CORS for this origin only, for the Storage tab. Also the web image build argument for redirects and form origin checks. |
-| `FLOCK_JWT_SECRET` | a random key stored in the database | Key that signs access tokens and the Google sign-in cookie. Changing it makes existing access tokens invalid. |
+| `FLOCK_WEB_URL` | `FLOCK_API_PUBLIC_URL`, else the address of each request | Public dashboard origin. Setup, invitation, reset, Google and GitHub sign-in links point there. The S3 proxy answers CORS for this origin only, for the Storage tab. Also the web image build argument for redirects and form origin checks. |
+| `FLOCK_JWT_SECRET` | a random key stored in the database | Key that signs access tokens and the Google and GitHub sign-in cookies. Changing it makes existing access tokens invalid. |
 | `FLOCK_ACCESS_TOKEN_TTL` | `900` (15 minutes) | Seconds an access token is valid. |
 | `FLOCK_REFRESH_TOKEN_TTL` | `2592000` (30 days) | Seconds a sign-in lasts without being refreshed. |
 | `FLOCK_INVITE_TTL` | `604800` (7 days) | Seconds an invitation link is valid. |
@@ -25,6 +25,9 @@ Flock reads its settings from environment variables when it starts. Each setting
 | `FLOCK_GOOGLE_CLIENT_ID` | none | OAuth client ID. With the secret, it turns on Sign in with Google. See [Setting up Sign in with Google](authentication#google-sign-in). |
 | `FLOCK_GOOGLE_CLIENT_SECRET` | none | That OAuth client's secret. |
 | `FLOCK_GOOGLE_REDIRECT_URL` | `<FLOCK_WEB_URL>/api/v1/auth/google/callback` | Callback URL registered with Google. Without `FLOCK_WEB_URL`, the default uses `FLOCK_API_PUBLIC_URL`, else the address of the request. |
+| `FLOCK_GITHUB_CLIENT_ID` | none | OAuth app client ID. With the secret, it turns on Sign in with GitHub, which also lets people outside your organizations create an account. See [GitHub sign-in](authentication#github-sign-in). |
+| `FLOCK_GITHUB_CLIENT_SECRET` | none | That OAuth app's secret. |
+| `FLOCK_GITHUB_REDIRECT_URL` | `<FLOCK_WEB_URL>/api/v1/auth/github/callback` | Callback URL registered with GitHub. The default falls back like Google's. |
 | `FLOCK_GROUP_SUGGESTIONS` | `false` | Suggest run groups from W&B groups and from clusters of runs with similar configs. Off for now: clustering a large project's runs can block the API long enough to fail its health check. |
 | `FLOCK_GRAVATAR` | `true` | Fetch each new account's avatar from Gravatar. The request sends Gravatar the SHA-256 hash of the account's email. See [Avatars](authentication#avatars). |
 | `FLOCK_GRAVATAR_URL` | `https://gravatar.com/avatar/` | Where avatars are fetched from: the URL that the email's hash is appended to. A Libravatar-compatible server works too. |

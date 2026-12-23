@@ -208,6 +208,6 @@ Know your public API and dashboard URLs. For Compose logs, work from `app` on th
 | The API stops with `Flock needs S3 storage` | The [S3 settings](configuration#s3-settings) it names. |
 | S3 clients get 503, or new keys can't be made | The `flock-s3` and `flock-s3-admin` services. See [The S3 proxy's state](operations#s3-state). |
 | Browser storage transfers fail | Browser access to `FLOCK_S3_PUBLIC_URL` and proxy CORS origin `FLOCK_WEB_URL`. |
-| Google login fails | Exact registered callback URL and the [Google failure reference](authentication#google-sign-in). |
+| Google or GitHub login fails | Exact registered callback URL and the [failure reasons](authentication#failure-reasons). |
 
 After a fix, repeat the affected workflow, such as logging a run or uploading a small object. [Operation reference](operations#health-checks-and-logs) explains health endpoints and notable log lines; [Errors](errors) explains API status codes.

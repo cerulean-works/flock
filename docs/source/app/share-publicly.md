@@ -1,6 +1,6 @@
 # Share projects and datasets publicly
 
-Anyone with a public project's or dataset's link can read it, signed in or not, without being invited into your organization. Public access is read-only, like a public Hugging Face repository. Projects and new dataset paths start private. You choose which ones to make public. The visibility upgrade also makes existing datasets private; an admin must re-grant the paths intended for public access.
+Anyone with a public project's or dataset's link can read it, signed in or not, without being invited into your organization. Outsiders can't change anything, but they can leave [comments](explore-runs#comments) once they sign in. Projects and new dataset paths start private. You choose which ones to make public. The visibility upgrade also makes existing datasets private; an admin must re-grant the paths intended for public access.
 
 ## What you need
 
@@ -9,7 +9,7 @@ Anyone with a public project's or dataset's link can read it, signed in or not, 
 
 ## Check for secrets first
 
-Outsiders see everything a public project's runs logged: configs, summaries, metrics, system metrics, files and console logs. Flock can't tell which config value or log line is a secret, so it shows them all. The one exception is run files in a top-level `private/` folder, which only members see ([Run files](api/projects#run-files)). `flock eval` puts the predictions of a task on a private dataset there. Earlier releases of `flock eval` uploaded them to `predictions/`, which outsiders see: check the files of older eval runs before you publish their project or move them into a public one.
+Outsiders see everything a public project's runs logged: configs, summaries, metrics, system metrics, files and console logs. Flock can't tell which config value or log line is a secret, so it shows them all. The one exception is run files in a top-level `private/` folder, which only members see ([Run files](api/projects#run-files)). `flock eval` puts the predictions of a task on a private dataset there. Comments written while the project was private become public with it. Earlier releases of `flock eval` uploaded them to `predictions/`, which outsiders see: check the files of older eval runs before you publish their project or move them into a public one.
 
 > [!WARNING]
 > Before you make a project public, check that none of its runs logged API keys, tokens, passwords, internal hostnames, or exam and held-out text or identifiers. A private source dataset does not protect text copied into a public run. Runs you move into a public project later become public too.
@@ -46,12 +46,13 @@ The upgrade makes every dataset private. See [the visibility upgrade](operate#da
 
 ## What outsiders see
 
-Anyone outside the organization, whether signed out or signed in to another organization, sees the same thing:
+Anyone outside the organization, whether signed out or signed in to another organization, sees the same thing. The one difference is that commenting needs an account:
 
 | Outsiders can | Outsiders can't |
 |---|---|
 | Open the project's runs table, charts and run pages, with live updates | Edit, move or delete runs, or log to the project |
 | Read run configs, summaries, metrics, files and console logs | See GPU cost, budgets or billing, or run files under `private/` |
+| Read comments, and write their own when signed in | Resolve or delete other people's comments |
 | See who logged each run, by name and avatar | See anyone's email, or the organization's members |
 | Open the organization's page, which lists its public projects | See its private projects, datasets, Storage or settings |
 | Read a public dataset's page at any version | Browse or list `flock-datasets`, or read the dataset's objects through S3 |

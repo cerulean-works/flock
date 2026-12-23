@@ -24,9 +24,10 @@ Flock builds links into the dashboard at `FLOCK_WEB_URL`. Your dashboard needs a
 | `/invite/<token>` | Someone opens an invitation link. | `GET /api/v1/invites/{token}`, then `POST /api/v1/invites/{token}/accept` |
 | `/reset/<token>` | Someone opens a password reset link. | `GET /api/v1/password-resets/{token}`, then `POST /api/v1/password-resets/{token}` |
 | `/auth/google?code=<code>` | A Google sign-in succeeded. | `POST /api/v1/auth/google/exchange` |
-| `/login?error=<reason>&message=<text>` | A Google sign-in failed. | nothing: show the message |
+| `/auth/github?code=<code>` | A GitHub sign-in succeeded. | `POST /api/v1/auth/github/exchange` |
+| `/login?error=<reason>&message=<text>` | A Google or GitHub sign-in failed. | nothing: show the message |
 
-`GET /api/v1/auth/config` tells the sign-in page whether signing up is still open and whether to offer Google. For Google, the dashboard also proxies `/api/v1/auth/google/*` to Flock: see [Setting up Sign in with Google](authentication#google-sign-in).
+`GET /api/v1/auth/config` tells the sign-in page whether signing up is still open and whether to offer Google and GitHub. For these, the dashboard also proxies `/api/v1/auth/google/*` and `/api/v1/auth/github/*` to Flock: see [Google sign-in](authentication#google-sign-in).
 
 ## 3. Render a page from a snapshot
 

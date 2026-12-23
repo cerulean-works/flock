@@ -13,7 +13,7 @@ Each organization has a display name and a fixed **ID**. The ID appears in URLs 
 ## Join an organization
 
 1. Ask an organization admin for an invitation addressed to your email, then open the shared link. Flock creates links but does not send the invitation email itself.
-2. Create your account with a name and password, or sign in as the invited email if you already have an account. Use Google if offered with the invited address.
+2. Create your account with a name and password, or sign in as the invited email if you already have an account. Use Google or GitHub, if offered, with the invited address.
 3. Accept the invitation and check that the organization appears in your account's **Organizations** list.
 4. Open one of its projects to confirm access. If the invitation has expired or been used, ask the admin for another.
 

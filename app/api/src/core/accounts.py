@@ -841,7 +841,8 @@ class Accounts:
         user = found[0] if found else None
         if user is None and (user := await self.user_by_email(email)) is not None:
             if getattr(user, column) is not None:
-                raise Forbidden(f"{email} is linked to another {provider.title()} account")
+                label = {"google": "Google", "github": "GitHub"}[provider]
+                raise Forbidden(f"{email} is linked to another {label} account")
             await self.store.db.execute(
                 f"UPDATE users SET {column} = $2 WHERE pk = $1", user.pk, sub
             )

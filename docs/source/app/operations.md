@@ -19,7 +19,7 @@ Keep deployment values in `app/.env` (start with `app/.env.example`), or configu
 
 | Variable | Compose default | Meaning and consumer |
 |---|---|---|
-| `FLOCK_WEB_URL` | `http://localhost:3000` | Public dashboard origin, such as `https://flock.example.com`, with no path. Compose supplies it to the web image build for redirects and form origin checks, and to the API at runtime for setup, invitation, password reset and Google sign-in links. Rebuild the web image when it changes. |
+| `FLOCK_WEB_URL` | `http://localhost:3000` | Public dashboard origin, such as `https://flock.example.com`, with no path. Compose supplies it to the web image build for redirects and form origin checks, and to the API at runtime for setup, invitation, password reset, Google and GitHub sign-in links. Rebuild the web image when it changes. |
 | `FLOCK_API_PUBLIC_URL` | `http://localhost:8080` | Public API address that training machines reach. The API uses it for signed file upload URLs; the dashboard shows it in `wandb login --host` instructions. Set the same value for both services. Restart them when it changes. |
 | `FLOCK_API_URL` | `http://flock-api:8080` | Internal API address used only by the web server. Keep the default on the Compose network. Outside Compose it defaults to `http://127.0.0.1:8080`. Browsers and training machines never use this address. |
 
@@ -45,9 +45,9 @@ The SDK needs the API's wandb routes, including `/graphql`, `/files/...` and `/s
 | `POSTGRES_WORK_MEM` | `32MB` | Memory each sort or hash step of a query may use before it spills to temporary files. |
 | `POSTGRES_MAX_CONNECTIONS` | `256` | Most connections PostgreSQL accepts. Changing it restarts PostgreSQL. See [Database connections](#database-connections). |
 
-All other API settings in [Settings](configuration#flock-settings) pass through both Compose files, except the database URL and files directory, which are fixed to the Compose database and mounted volume. This includes Google credentials, token lifetimes, Gravatar, cache limits, crash detection, CORS and logging. Optional entries are empty in Compose so their defaults are defined once in the API's `Settings`. With plain Docker or Python, set `FLOCK_DATABASE_URL` and `FLOCK_FILES_DIR` yourself.
+All other API settings in [Settings](configuration#flock-settings) pass through both Compose files, except the database URL and files directory, which are fixed to the Compose database and mounted volume. This includes Google and GitHub credentials, token lifetimes, Gravatar, cache limits, crash detection, CORS and logging. Optional entries are empty in Compose so their defaults are defined once in the API's `Settings`. With plain Docker or Python, set `FLOCK_DATABASE_URL` and `FLOCK_FILES_DIR` yourself.
 
-`FLOCK_GOOGLE_CLIENT_ID` and `FLOCK_GOOGLE_CLIENT_SECRET` enable Google sign-in together. The callback defaults to `<FLOCK_WEB_URL>/api/v1/auth/google/callback`; use `FLOCK_GOOGLE_REDIRECT_URL` only when the registered callback differs. `FLOCK_JWT_SECRET` can remain unset: the API generates and persists a signing key in PostgreSQL.
+`FLOCK_GOOGLE_CLIENT_ID` and `FLOCK_GOOGLE_CLIENT_SECRET` enable Google sign-in together. The callback defaults to `<FLOCK_WEB_URL>/api/v1/auth/google/callback`; use `FLOCK_GOOGLE_REDIRECT_URL` only when the registered callback differs. `FLOCK_GITHUB_CLIENT_ID`, `FLOCK_GITHUB_CLIENT_SECRET` and `FLOCK_GITHUB_REDIRECT_URL` do the same for GitHub. `FLOCK_JWT_SECRET` can remain unset: the API generates and persists a signing key in PostgreSQL.
 
 ### Migrating existing environment files
 
@@ -500,7 +500,7 @@ Flock logs to standard output, at `FLOCK_LOG_LEVEL` (`info` by default). It does
 | `applying migration …` | A migration is being applied at startup. |
 | `backfilling the run table and series of … runs` | A migration's backfill is running. It resumes if interrupted. |
 | `marked run … as crashed` | Crash detection marked a run. |
-| `Google sign-in: code exchange failed: …` | Google refused a sign-in. See [Setting up Sign in with Google](authentication#failure-reasons). |
+| `Google sign-in: code exchange failed: …`, `GitHub sign-in: code exchange failed: …` | Google or GitHub refused a sign-in. See [Failure reasons](authentication#failure-reasons). |
 | `crash detection failed` | The crash check raised an error. The traceback follows. |
 | `background work failed` | Compaction, the purge or another background task raised an error. It's retried a few seconds later. |
 | `listening on flock_live, … failed; retrying` | The connection listening for notifications dropped. The replica fails `/readyz` and ends its event streams until it reconnects. |
