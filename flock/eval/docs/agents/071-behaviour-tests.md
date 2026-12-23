@@ -57,7 +57,7 @@ The Simplified spellings are written into the Chinese list and the templates (Op
 
 ### 071.D7. `behaviour` is unscored, each test a one-task suite read by its margin
 
-The margins don't average, so `behaviour` has no score and holds `behaviour:<test>` suites of one task each with `metric="margin"`, as `decide` reads a single task (058). The suite is in neither `decide` nor `report`, so no board or tier reads it yet. A `behaviour:<test>` suite's `about` is its task's.
+The margins don't average, so `behaviour` has no score and holds `behaviour:<test>` suites of one task each with `metric="margin"`, as `decide` reads a single task (058). The suite is in neither `decide` nor `report`, so no board or tier reads it yet, and the leaderboard treats `behaviour` as a tier of its own: a `behaviour:<test>` suite is never a default column or in a mean rank. A `behaviour:<test>` suite's `about` is its task's.
 
 ## 3. Plan
 
