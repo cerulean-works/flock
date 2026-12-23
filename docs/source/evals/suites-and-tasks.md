@@ -102,6 +102,46 @@ Every suite and task says in one sentence what it measures. A logged eval run's 
 | `tw_text_v1:zhwiki` | 1 | Taiwan text, encyclopedic: zh-Wikipedia pages new in the set's window, in Traditional Chinese, read by bits per byte of whole documents. |
 | `tw_text_v1:theses` | 8 | Taiwan text, academic: full texts of master's and doctoral theses, not held out in time, in Traditional Chinese, read by bits per byte. |
 | `tw_text_v1` | 63 | The newer revision of the Taiwan text set, with domains from each source's metadata sampled equally, the mean bits per byte of its sources. |
+| `tw_topics:2026-12a` | 15 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte. |
+| `en_topics:v1` | 23 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte. |
+| `topics:en_topics_v1__art_and_design` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain art_and_design. |
+| `topics:en_topics_v1__crime_and_law` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain crime_and_law. |
+| `topics:en_topics_v1__education_and_jobs` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain education_and_jobs. |
+| `topics:en_topics_v1__entertainment` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain entertainment. |
+| `topics:en_topics_v1__fashion_and_beauty` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain fashion_and_beauty. |
+| `topics:en_topics_v1__finance_and_business` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain finance_and_business. |
+| `topics:en_topics_v1__food_and_dining` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain food_and_dining. |
+| `topics:en_topics_v1__games` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain games. |
+| `topics:en_topics_v1__hardware` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain hardware. |
+| `topics:en_topics_v1__health` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain health. |
+| `topics:en_topics_v1__history` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain history. |
+| `topics:en_topics_v1__home_and_hobbies` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain home_and_hobbies. |
+| `topics:en_topics_v1__literature` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain literature. |
+| `topics:en_topics_v1__politics` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain politics. |
+| `topics:en_topics_v1__religion` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain religion. |
+| `topics:en_topics_v1__science_and_technology` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain science_and_technology. |
+| `topics:en_topics_v1__social_life` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain social_life. |
+| `topics:en_topics_v1__software` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain software. |
+| `topics:en_topics_v1__software_development` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain software_development. |
+| `topics:en_topics_v1__sports_and_fitness` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain sports_and_fitness. |
+| `topics:en_topics_v1__transportation` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain transportation. |
+| `topics:en_topics_v1__travel` | 1 | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain travel. |
+| `topics:tw_topics_2026-12a__crime_and_law` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain crime_and_law. |
+| `topics:tw_topics_2026-12a__education_and_jobs` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain education_and_jobs. |
+| `topics:tw_topics_2026-12a__entertainment` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain entertainment. |
+| `topics:tw_topics_2026-12a__finance_and_business` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain finance_and_business. |
+| `topics:tw_topics_2026-12a__food_and_dining` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain food_and_dining. |
+| `topics:tw_topics_2026-12a__health` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain health. |
+| `topics:tw_topics_2026-12a__home_and_hobbies` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain home_and_hobbies. |
+| `topics:tw_topics_2026-12a__industrial` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain industrial. |
+| `topics:tw_topics_2026-12a__politics` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain politics. |
+| `topics:tw_topics_2026-12a__science_and_technology` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain science_and_technology. |
+| `topics:tw_topics_2026-12a__social_life` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain social_life. |
+| `topics:tw_topics_2026-12a__software` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain software. |
+| `topics:tw_topics_2026-12a__sports_and_fitness` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain sports_and_fitness. |
+| `topics:tw_topics_2026-12a__transportation` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain transportation. |
+| `topics:tw_topics_2026-12a__travel` | 1 | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain travel. |
+| `topics` | 37 | Decide by topic: English and Traditional Chinese web text read one topic at a time, each named against each rival to choose a proxy run, never averaged. |
 | `genqa` | 5 | OLMo 3's GenQA: short answers the model writes to English QA, scored by word overlap, beside the multiple-choice versions of the same data. |
 | `minerva_math_gen` | 7 | Math: MATH's competition problems solved by the model, averaged over subjects, as OLMo 3's Base Main suite compares models that can already solve some. |
 | `heldout:bbh` | 27 | BIG-Bench Hard: OLMo 3's held-out check of reasoning on unseen kinds of task, the pass rate of sampled chains of thought over all subtasks. |
@@ -985,3 +1025,41 @@ Every suite and task says in one sentence what it measures. A logged eval run's 
 | `tw_text_v1_theses__教育` | Taiwan text, academic: full texts of master's and doctoral theses, not held out in time, in Traditional Chinese, read by bits per byte: the domain 教育. |
 | `tw_text_v1_theses__藝術設計` | Taiwan text, academic: full texts of master's and doctoral theses, not held out in time, in Traditional Chinese, read by bits per byte: the domain 藝術設計. |
 | `tw_text_v1_theses__other` | Taiwan text, academic: full texts of master's and doctoral theses, not held out in time, in Traditional Chinese, read by bits per byte: the domain other. |
+| `tw_topics_2026-12a__crime_and_law` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain crime_and_law. |
+| `tw_topics_2026-12a__education_and_jobs` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain education_and_jobs. |
+| `tw_topics_2026-12a__entertainment` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain entertainment. |
+| `tw_topics_2026-12a__finance_and_business` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain finance_and_business. |
+| `tw_topics_2026-12a__food_and_dining` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain food_and_dining. |
+| `tw_topics_2026-12a__health` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain health. |
+| `tw_topics_2026-12a__home_and_hobbies` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain home_and_hobbies. |
+| `tw_topics_2026-12a__industrial` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain industrial. |
+| `tw_topics_2026-12a__politics` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain politics. |
+| `tw_topics_2026-12a__science_and_technology` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain science_and_technology. |
+| `tw_topics_2026-12a__social_life` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain social_life. |
+| `tw_topics_2026-12a__software` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain software. |
+| `tw_topics_2026-12a__sports_and_fitness` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain sports_and_fitness. |
+| `tw_topics_2026-12a__transportation` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain transportation. |
+| `tw_topics_2026-12a__travel` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain travel. |
+| `en_topics_v1__art_and_design` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain art_and_design. |
+| `en_topics_v1__crime_and_law` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain crime_and_law. |
+| `en_topics_v1__education_and_jobs` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain education_and_jobs. |
+| `en_topics_v1__entertainment` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain entertainment. |
+| `en_topics_v1__fashion_and_beauty` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain fashion_and_beauty. |
+| `en_topics_v1__finance_and_business` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain finance_and_business. |
+| `en_topics_v1__food_and_dining` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain food_and_dining. |
+| `en_topics_v1__games` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain games. |
+| `en_topics_v1__hardware` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain hardware. |
+| `en_topics_v1__health` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain health. |
+| `en_topics_v1__history` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain history. |
+| `en_topics_v1__home_and_hobbies` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain home_and_hobbies. |
+| `en_topics_v1__industrial` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain industrial. |
+| `en_topics_v1__literature` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain literature. |
+| `en_topics_v1__politics` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain politics. |
+| `en_topics_v1__religion` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain religion. |
+| `en_topics_v1__science_and_technology` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain science_and_technology. |
+| `en_topics_v1__social_life` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain social_life. |
+| `en_topics_v1__software` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain software. |
+| `en_topics_v1__software_development` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain software_development. |
+| `en_topics_v1__sports_and_fitness` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain sports_and_fitness. |
+| `en_topics_v1__transportation` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain transportation. |
+| `en_topics_v1__travel` | English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain travel. |
