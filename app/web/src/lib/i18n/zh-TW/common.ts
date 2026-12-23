@@ -2,7 +2,6 @@ import type common from '../en/common.ts';
 
 export default {
 	'common.actionsFor': ({ name }) => `${name} 的動作`,
-	'common.add': '新增',
 	'common.back': '返回',
 	'common.cancel': '取消',
 	'common.clear': '清除',
@@ -15,7 +14,6 @@ export default {
 	'common.deleteMore': '刪除…',
 	'common.deleted': ({ name }) => `已刪除 ${name}`,
 	'common.description': '說明',
-	'common.edit': '編輯',
 	'common.hide': '隱藏',
 	'common.loadMore': '載入更多',
 	'common.move': '移動',
@@ -28,7 +26,6 @@ export default {
 	'common.renameMore': '重新命名…',
 	'common.restore': '還原',
 	'common.save': '儲存',
-	'common.search': '搜尋',
 	'common.settings': '設定',
 	'common.show': '顯示',
 	'common.size': '大小',

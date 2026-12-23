@@ -3,16 +3,17 @@ import type { Handle } from '@sveltejs/kit/hooks';
 import { getRequestEvent } from '$app/server';
 import { immutable } from '$app/manifest';
 import { loginHref, resolveSession } from '#lib/server/session.ts';
-import { parseTheme } from '@cerulean-works/ui';
+import { parseTheme, WORDS } from '@cerulean-works/ui';
 import { THEME_COOKIE } from '#lib/appearance.svelte.ts';
 import en from '#lib/i18n/en/index.ts';
-import { useMessages, type Table } from '#lib/i18n/index.ts';
+import { t, useMessages, type Table } from '#lib/i18n/index.ts';
 import { LOCALE_COOKIE, pickLocale, type Locale } from '#lib/i18n/locale.ts';
 import zhTW from '#lib/i18n/zh-TW/index.ts';
+import zhTWWords from '#lib/i18n/zh-TW/ui.ts';
 
 const TABLES: Record<Locale, Table> = {
-	en: { locale: 'en', messages: en },
-	'zh-TW': { locale: 'zh-TW', messages: zhTW }
+	en: { locale: 'en', messages: en, words: WORDS },
+	'zh-TW': { locale: 'zh-TW', messages: zhTW, words: zhTWWords }
 };
 useMessages(() => TABLES[getRequestEvent().locals.locale]);
 
@@ -73,14 +74,15 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// match `/[entity]` and look up an organization called "favicon.ico".
 	if (event.url.pathname === '/favicon.ico') return new Response(null, { status: 404 });
 
-	const session = await resolveSession(event.cookies);
-	event.locals.token = session.token;
-	event.locals.user = session.user;
-	event.locals.theme = parseTheme(event.cookies.get(THEME_COOKIE));
+	// First: the session's own errors are messages too.
 	event.locals.locale = pickLocale(
 		event.cookies.get(LOCALE_COOKIE),
 		event.request.headers.get('accept-language')
 	);
+	const session = await resolveSession(event.cookies);
+	event.locals.token = session.token;
+	event.locals.user = session.user;
+	event.locals.theme = parseTheme(event.cookies.get(THEME_COOKIE));
 
 	// Signed out: pages go to sign in (which sends a fresh server's first visitor on to
 	// setup), this server's API answers 401. Data requests pass: their server loads hit the
@@ -94,7 +96,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 		!isReadable(path, event.request.method) &&
 		!event.isDataRequest
 	) {
-		if (path.startsWith('/api/')) return json({ message: 'Sign in to continue' }, { status: 401 });
+		if (path.startsWith('/api/'))
+			return json({ message: t('shell.signInToContinue') }, { status: 401 });
 		const location = loginHref(event.url);
 		// A form action sent with `use:enhance` expects an action result, not an HTML redirect.
 		if (event.request.headers.get('x-sveltekit-action') === 'true')
