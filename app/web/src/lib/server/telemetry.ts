@@ -40,7 +40,11 @@ export function configureLogging(level: string, form: string) {
 	console.debug = (...args) => log.debug(format(...args));
 	console.log = console.info = (...args) => log.info(format(...args));
 	console.warn = (...args) => log.warning(format(...args));
-	console.error = (...args) => log.error(format(...args));
+	console.error = (...args) => {
+		const text = format(...args);
+		// Node prints its own warnings this way: `(node:1) ExperimentalWarning: …`.
+		log[/^\(node:\d+\)/.test(text) ? 'warning' : 'error'](text);
+	};
 }
 
 /** The innermost cause: Node's `fetch failed` says nothing, and what's under it does. */
