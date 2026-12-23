@@ -219,6 +219,9 @@ fn s3_credentials(api: &mut Api, args: &Args) -> Ended {
     match format {
         "json" => say!("{}", dumps(&key, true)),
         "process" => {
+            // Python's `datetime` rounds to a microsecond first, which may be the next second.
+            let micros = (expires.fract() * 1e6).round_ties_even();
+            let expires = if micros >= 1e6 { expires.trunc() + 1.0 } else { expires };
             let answer = json!({
                 "Version": 1,
                 "AccessKeyId": id,

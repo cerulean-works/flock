@@ -294,10 +294,21 @@ COMMANDS: dict[str, tuple[st.SearchStrategy[list[str]], st.SearchStrategy[list[A
 
 
 ACME = {"default_org": "acme"}
+KEY = {
+    "org": "acme",
+    "endpoint": "https://s3.test",
+    "region": "auto",
+    "access_key_id": "id",
+    "secret_access_key": "key",
+}
 EMPTY = {"kind": "folder", "datasets": [], "folders": [], "files": [], "cursor": None}
 
 # Where the two once differed: a command, the answers and the profile, tried every time.
 KNOWN: dict[str, list[Any]] = {
+    "credentials": [
+        (["s3", "credentials", "--format", "process"], [(200, {**KEY, "expires_at": end})], ACME)
+        for end in (3e9 + 0.9999995, 3e9 + 0.999999)
+    ],
     "buckets": [(["s3", "buckets", "list"], [(401, {"error": ""})], ACME)],
     "datasets": [
         (["datasets", "list"], [(200, {**EMPTY, "cursor": "1"}), (200, EMPTY)], ACME),
