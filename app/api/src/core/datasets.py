@@ -488,7 +488,6 @@ class Datasets:
     VECTOR_HEAD: ClassVar[int] = 8
     FOUND_ROWS: ClassVar[int] = 200  # rows a lookup answers with
     FOUND_BYTES: ClassVar[int] = 16 * MIB  # it reads no more rows once those read hold this much
-    FOUND_BATCH: ClassVar[int] = 10  # rows it reads at a time
     FIND_AT_ONCE: ClassVar[int] = 4  # lookups that go past the index
     FIND_WAIT: ClassVar[float] = 20.0  # seconds one waits for its turn
     VERSION_PAGE: ClassVar[int] = 50
@@ -991,12 +990,14 @@ class Datasets:
         value: str,
         indexed_only: bool,
         scope: Scope = GLOBAL,
+        left: Callable[[], Awaitable[bool]] | None = None,
     ) -> dict[str, Any]:
         """The rows whose ``column`` is ``value``, their cells in full. Only a column of text or
         whole numbers with an index can be looked up: any other would read the whole dataset.
         ``indexed_only`` leaves out rows written since the index was last brought up to date,
         which take seconds to go through when there are millions. ``more`` says rows were left
-        out: past ``FOUND_ROWS``, or past ``FOUND_BYTES`` of them."""
+        out: past ``FOUND_ROWS``, or past ``FOUND_BYTES`` of them. ``left`` says whether the
+        reader is gone, asked when its turn comes."""
         bucket = await self.bucket(org)
         name = bucket.upstream_name
         scope.check(path)
@@ -1034,21 +1035,27 @@ class Datasets:
                 limit=self.FOUND_ROWS + 1,
                 fast_search=indexed_only,
             ).to_table()["_rowid"]
-            wanted = [str(i) for i in ids.to_pylist()[: self.FOUND_ROWS]]
+            wanted = ", ".join(str(i) for i in ids.to_pylist()[: self.FOUND_ROWS])
             features = hf_features(schema)
             renderer = Renderer(self.CELL_FULL, self.IMAGE_LIMIT, self.PAGE_BYTES, self.VECTOR_HEAD)
             out: list[list[dict[str, Any]]] = []
             held = 0
-            for start in range(0, len(wanted), self.FOUND_BATCH):
-                if held > self.FOUND_BYTES:
-                    break
-                some = ", ".join(wanted[start : start + self.FOUND_BATCH])
-                found = ds.scanner(filter=f"_rowid IN ({some})").to_table()
-                held += found.nbytes
-                out += [
-                    [renderer.cell(f, row[f.name], features.get(f.name)) for f in schema]
-                    for row in found.to_pylist()
-                ]
+            if wanted:
+                # A row at a time: its cells may be large.
+                rows = ds.scanner(
+                    filter=f"_rowid IN ({wanted})",
+                    batch_size=1,
+                    batch_readahead=1,
+                    fragment_readahead=1,
+                )
+                for batch in rows.to_batches():
+                    out += [
+                        [renderer.cell(f, row[f.name], features.get(f.name)) for f in schema]
+                        for row in batch.to_pylist()
+                    ]
+                    held += batch.nbytes
+                    if held > self.FOUND_BYTES:
+                        break
             return {
                 "version": resolved.number,
                 "columns": column_heads(list(schema), features),
@@ -1063,6 +1070,8 @@ class Datasets:
         except TimeoutError as e:
             raise BadGateway("too many lookups are running: try again in a moment") from e
         try:
+            if left is not None and await left():
+                raise BadGateway("the reader left before the lookup's turn")
             return await self._lance(read)
         finally:
             self._finding.release()

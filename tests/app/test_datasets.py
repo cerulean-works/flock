@@ -16,6 +16,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from app.api.src.core.datasets import Datasets
+from app.api.src.core.errors import BadGateway
 from tests.app.conftest import Client, Flocks, FlockServer, S3Flock
 from tests.conftest import S3Server
 
@@ -585,7 +586,7 @@ def test_rows_are_found_by_an_indexed_column(
     one = get(api, f"{DATASETS}/find", path=path, column="key", value="it's").json()
     assert len(one["rows"]) == 1 and one["more"] is True
     # A row at a time, and none after the first has passed what a lookup may hold.
-    tune(monkeypatch, flock, FOUND_ROWS=200, FOUND_BATCH=1, FOUND_BYTES=100)
+    tune(monkeypatch, flock, FOUND_ROWS=200, FOUND_BYTES=100)
     held = get(api, f"{DATASETS}/find", path=path, column="key", value="it's").json()
     assert [r[1]["v"] for r in held["rows"]] == [7] and held["more"] is True
 
@@ -594,6 +595,21 @@ def test_rows_are_found_by_an_indexed_column(
     query = {"path": path, "column": "key", "value": "b"}
     assert get(api, f"{DATASETS}/find", **query).status == 502
     assert get(api, f"{DATASETS}/find", indexed_only="true", **query).status == 200
+
+
+def test_a_lookup_whose_reader_left_gives_its_turn_up(flock: S3Flock, writer: Writer) -> None:
+    writer.write("keys", pa.table({"key": ["a"]}))
+    writer.open("keys").create_scalar_index("key", "BTREE")
+    org = flock.call(flock.store.org("flock"))
+
+    async def left() -> bool:
+        return True
+
+    lookup = datasets(flock).find
+    with pytest.raises(BadGateway, match="reader left"):
+        flock.call(lookup(org, "keys", None, "key", "a", False, left=left))
+    # The turn is free again.
+    assert len(flock.call(lookup(org, "keys", None, "key", "a", False))["rows"]) == 1
 
 
 def test_cells_render_each_type(

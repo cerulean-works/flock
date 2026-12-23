@@ -431,7 +431,7 @@ describe('DatasetView', () => {
 			value: null,
 			passed: false,
 			label: 'near_duplicate',
-			details: JSON.stringify({ near_duplicate_of: 'other-doc' }),
+			details: JSON.stringify({ near_duplicate_of: 'other-doc', exam_hits: [] }),
 			scored_at: '2026-12-21T07:02:00+00:00',
 			provenance: provenance(licence)
 		});
@@ -481,11 +481,12 @@ describe('DatasetView', () => {
 			at('held');
 			view('http://flock.test/datasets/acme/eval/mmlu?tab=trace&trace=t1', traces);
 			await expect.element(screen.getByText('Refused: near duplicate').first()).toBeVisible();
-			await screen.getByRole('button', { name: /^Admit/ }).click();
+			await expect.element(screen.getByRole('button', { name: /^Admit/ })).toBeDisabled();
 			for (const text of [/the article/, /the rewrite/, /other-doc/])
 				expect(screen.getByText(text).query()).toBeNull();
 			await screen.getByRole('button', { name: 'Show', exact: true }).first().click();
 			await expect.element(screen.getByText('the article')).toBeVisible();
+			await screen.getByRole('button', { name: /^Admit/ }).click();
 			await expect.element(screen.getByText(/other-doc/)).toBeVisible();
 		});
 
@@ -544,7 +545,20 @@ describe('DatasetView', () => {
 			});
 			view('http://flock.test/datasets/acme/eval/mmlu?tab=trace&trace=t1', traces);
 			await expect.element(screen.getByText('No verdict recorded')).toBeVisible();
-			await expect.element(screen.getByText('the rewrite')).toBeVisible();
+			// Nobody has looked for exam items in it yet.
+			await expect.element(screen.getByText('Text not checked yet')).toBeVisible();
+			expect(screen.getByText('the rewrite').query()).toBeNull();
+		});
+
+		it("doesn't take a verdict on a call it can't show for the trace's own", async () => {
+			serve({
+				'/api/datasets/acme/find?path=eval%2Fmmlu': () => found([call('open')]),
+				'/api/datasets/acme/find?path=eval%2Fscores': () =>
+					found([{ ...verdict('open'), call_id: 'newer' }])
+			});
+			view('http://flock.test/datasets/acme/eval/mmlu?tab=trace&trace=t1', traces);
+			await expect.element(screen.getByText('No verdict recorded')).toBeVisible();
+			await expect.element(screen.getByText('On a call not shown')).toBeVisible();
 		});
 	});
 

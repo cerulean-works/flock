@@ -38,7 +38,7 @@ A dataset of model calls, one row per call with an index on `trace_id`, has a **
 
 The rows the index covers show first. While newer rows are being read, the page says so, and calls or verdicts may still be added.
 
-Text stays hidden until you click **Show** when it isn't marked open, when a check matched it to an exam item, or while its checks are still being read.
+Text stays hidden until you click **Show** when it isn't marked open, when a check matched it to an exam item, or until that check has been made and read.
 
 ## Select datasets and folders
 

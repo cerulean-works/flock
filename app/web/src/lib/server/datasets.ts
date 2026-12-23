@@ -100,7 +100,9 @@ export async function relayAnswer(
 		const value = request.headers.get(name);
 		if (value) sent[name] = value;
 	}
-	const res = await flockAnswer(`${path}${url.search}`, { method, headers: sent, body });
+	// A read nobody waits for any more ends; a write goes through whoever is left.
+	const signal = method === 'GET' ? request.signal : undefined;
+	const res = await flockAnswer(`${path}${url.search}`, { method, headers: sent, body, signal });
 	const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
 	if (res.status === 204) return new Response(null, { status: 204, headers });
 	const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;

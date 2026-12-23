@@ -37,7 +37,7 @@ describe('traceIdOf', () => {
 		// hashlib.sha256(b"demo-1\x1fseed/42").hexdigest()[:32]
 		const hashed = 'b3641903155f92ffe4a90b88dcb4547e';
 		expect(await traceIdOf('demo-1 / seed/42')).toBe(hashed);
-		expect(await traceIdOf('demo-1 seed/42')).toBe(hashed);
+		expect(await traceIdOf('session-12/turn-3')).toBe('session-12/turn-3');
 	});
 });
 
@@ -105,8 +105,27 @@ describe('traceOf', () => {
 		};
 		const got = traceOf('t', calls, { ...calls, rows: [] }, true);
 		expect(got.calls.map((c) => c.output)).toEqual([[{ role: '', content: '42' }]]);
-		expect(got.checked).toBe(true);
-		expect(traceOf('t', calls, { ...calls, rows: [] }, false).checked).toBe(false);
+	});
+
+	it('is checked once every output was looked over for exam items', () => {
+		const none: FoundRows = { version: 1, columns: [], rows: [], more: false };
+		const columns = ['score_id', 'call_id', 'details'].map((name) => ({ name, type: 'string' }));
+		const checked = (verdicts: [string, string][], whole = true, more = false) => {
+			const rows = verdicts.map(([call, details], i): Cell[] => [
+				{ k: 'str', v: `s${i}` },
+				{ k: 'str', v: call },
+				{ k: 'str', v: details }
+			]);
+			return traceOf('t', none, { version: 1, columns, rows, more }, whole).checked;
+		};
+		const hits = '{"exam_hits": []}';
+		expect(checked([['a', hits]])).toBe(true);
+		expect(checked([['a', '{}'], ['a', hits]])).toBe(true); // prettier-ignore
+		expect(checked([['a', hits]], false)).toBe(false); // newer rows are unread
+		expect(checked([['a', hits]], true, true)).toBe(false); // rows were left out
+		expect(checked([])).toBe(false);
+		expect(checked([['a', hits], ['b', '{}']])).toBe(false); // prettier-ignore
+		expect(checked([['a', '{"rank": NaN, "exam_hits": [4]}']])).toBe(false);
 	});
 });
 

@@ -47,7 +47,7 @@ export interface Trace {
 	scores: Score[];
 	/** There are more rows than were sent. */
 	more: boolean;
-	/** Every verdict there is was read: none is newer than the index, left out or cut short. */
+	/** Each output scored was looked over for exam items, and every verdict was read whole. */
 	checked: boolean;
 }
 
@@ -66,15 +66,20 @@ export const holdsTraces = (info: DatasetInfo) =>
 /** The dataset of verdicts beside a dataset of calls. */
 export const scoresPath = (calls: string) => [parentOf(calls), 'scores'].filter(Boolean).join('/');
 
+/** The run and the seed in `run / seed`, or null for anything else. */
+export const pairOf = (search: string) =>
+	/^(\S+)\s+\/\s+(\S.*)$/.exec(search.trim())?.slice(1) ?? null;
+
 /**
- * The trace a search names: an id as it is, or a run and a seed (`run / seed`), whose id is the
+ * The trace a search names: an id as it is, or a run and a seed (`run / seed`, spaces and all, as
+ * an id may hold a slash), whose id is the
  * first 32 hex digits of the SHA-256 of the two with a unit separator between them, as Lyrebird
  * makes it.
  */
 export async function traceIdOf(search: string): Promise<string> {
-	const pair = /^([^\s/]+)(?:\s*\/\s*|\s+)(\S.*)$/.exec(search.trim());
+	const pair = pairOf(search);
 	if (!pair) return search.trim();
-	const bytes = new TextEncoder().encode(`${pair[1]}\x1f${pair[2]}`);
+	const bytes = new TextEncoder().encode(pair.join('\x1f'));
 	const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
 	return Array.from(digest.subarray(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -118,6 +123,16 @@ function inOrder<T extends { id: string }>(rows: T[], at: (row: T) => string): T
 	return sorted.filter((row) => newest.get(row.id) === row);
 }
 
+/** Whether each output with a verdict has one that says which exam items it matched. */
+function examined(verdicts: Record<string, Cell>[]): boolean {
+	const seen = new Set(
+		verdicts
+			.filter((r) => Array.isArray(parsed<Record<string, unknown>>(r.details, {}).exam_hits))
+			.map((r) => text(r.call_id))
+	);
+	return seen.size > 0 && verdicts.every((r) => seen.has(text(r.call_id)));
+}
+
 /** A trace from its rows; `whole` when they include the ones the index doesn't cover. */
 export function traceOf(
 	id: string,
@@ -158,14 +173,14 @@ export function traceOf(
 			(score) => score.at
 		),
 		more: calls.more || !!scores?.more,
-		checked: whole && !!scores && !scores.more && !verdicts.some((r) => cut(r.details))
+		checked: whole && !!scores && !scores.more && examined(verdicts)
 	};
 }
 
 /**
  * Why a trace's text waits for the reader to ask for it, or null when it is open: only a trace
  * whose every row says its licence is `open`, and in which no check found an exam item, shows at
- * once. So it waits while a check may still be unread.
+ * once. So it waits while that check is unread, or was never made.
  */
 export function withheld(trace: Trace): Reason | null {
 	if (trace.scores.some((s) => Array.isArray(s.details.exam_hits) && s.details.exam_hits.length))
@@ -201,9 +216,10 @@ export function outcome(score: Score): string {
 	return read.map(([name, v]) => `${words(name).toLowerCase()} ${v}`).join(', ') || 'Recorded';
 }
 
-/** The state colour of a verdict. Only admission refuses: a check that wasn't passed may stand
- * beside an admitted output, so it raises no alarm of its own. */
+/** The state colour of a verdict. Only admission refuses, in red: a check that wasn't passed may
+ * stand beside an admitted output, so it is a warning. */
 export const tone = (score: Score) => {
 	if (score.passed) return 'finished';
-	return score.passed === false && score.name === 'admit' ? 'failed' : 'idle';
+	if (score.passed === null) return 'idle';
+	return score.name === 'admit' ? 'failed' : 'preempting';
 };
