@@ -432,6 +432,15 @@ export interface RowsPage {
 	rows: Cell[][];
 }
 
+/** The rows an indexed column's value has, cells in full (`GET …/datasets/find`). */
+export interface FoundRows {
+	version: number;
+	columns: RowsPage['columns'];
+	rows: Cell[][];
+	/** There are more rows than the answer holds. */
+	more: boolean;
+}
+
 /** One cell in full, for an opened row (`GET …/datasets/cell`). */
 export interface FullCell {
 	row: number;

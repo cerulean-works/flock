@@ -8,6 +8,7 @@
 	import PageNumbers from '#lib/components/PageNumbers.svelte';
 	import { DialogSubject } from '#lib/data/dialog-subject.svelte.ts';
 	import { cellCut, cellText, datasetCall, datasetsApi } from '#lib/datasets.ts';
+	import type { ResolvedPathname } from '$app/types';
 	import type { Cell, DatasetInfo, FullCell, RowsPage } from '#lib/types.ts';
 	import { withParam } from '#lib/workspace/url.ts';
 	import CellView from './CellView.svelte';
@@ -21,9 +22,11 @@
 		info: DatasetInfo;
 		/** Columns the viewer hid (the Columns picker beside the tabs); they aren't read. */
 		hidden: SvelteSet<string>;
+		/** Where a trace opens, in a dataset of traces: its ids then link there. */
+		traceHref?: (id: string) => ResolvedPathname;
 	}
 
-	let { scope, path, info, hidden }: Props = $props();
+	let { scope, path, info, hidden, traceHref }: Props = $props();
 
 	// Pages by offset, kept in the URL (D90): 50 rows, or 10 with binary columns.
 	// Rows to a page: fewer for rows of images and audio. The pager's menu changes it.
@@ -281,15 +284,25 @@
 									style:min-width={cap === null ? undefined : `${cap + PAD}px`}
 									style:max-width={cap === null ? undefined : `${cap + PAD}px`}
 								>
-									<CellView
-										cell={got && !(got instanceof Error) ? got : cell}
-										full={open}
-										wrap={wraps[j] || cap !== null}
-										onopen={() => {
-											if (cell.k === 'image')
-												image.show({ cell, row: n, column: rows!.columns[j].name });
-										}}
-									/>
+									{#if traceHref && rows.columns[j].name === 'trace_id' && cell.k === 'str'}
+										<!-- eslint-disable svelte/no-navigation-without-resolve -- this page, other params -->
+										<a
+											class="text-link underline-offset-3 hover:underline"
+											href={traceHref(cell.v)}
+											{@attach hint('Open trace')}>{cell.v}</a
+										>
+										<!-- eslint-enable svelte/no-navigation-without-resolve -->
+									{:else}
+										<CellView
+											cell={got && !(got instanceof Error) ? got : cell}
+											full={open}
+											wrap={wraps[j] || cap !== null}
+											onopen={() => {
+												if (cell.k === 'image')
+													image.show({ cell, row: n, column: rows!.columns[j].name });
+											}}
+										/>
+									{/if}
 									{#if got instanceof Error}
 										<p class="mt-1 text-small text-destructive">{got.message}</p>
 									{/if}

@@ -36,7 +36,11 @@
 	import RowsTab from './RowsTab.svelte';
 	import S3AccessDialog from './S3AccessDialog.svelte';
 	import SchemaTab from './SchemaTab.svelte';
+	import TraceProperties from './TraceProperties.svelte';
+	import TraceTab from './TraceTab.svelte';
 	import VersionsTab from './VersionsTab.svelte';
+	import BarSearch from '#lib/components/BarSearch.svelte';
+	import { type Trace, holdsTraces } from '#lib/traces.ts';
 
 	interface Props {
 		scope: Scope;
@@ -78,13 +82,15 @@
 
 	const isPublic = $derived(!!info?.public);
 
-	type Tab = 'about' | 'rows' | 'schema' | 'versions';
-	const TABS: { value: Tab; label: string }[] = [
+	type Tab = 'about' | 'rows' | 'trace' | 'schema' | 'versions';
+	const traced = $derived(!!info && holdsTraces(info));
+	const TABS = $derived<{ value: Tab; label: string }[]>([
 		{ value: 'about', label: 'About' },
 		{ value: 'rows', label: 'Viewer' },
+		...(traced ? [{ value: 'trace' as const, label: 'Trace' }] : []),
 		{ value: 'schema', label: 'Schema' },
 		{ value: 'versions', label: 'Versions' }
-	];
+	]);
 	// In the URL, so a tab can be linked to; switching never re-runs the page's load.
 	let tabOverride = $state<Tab | null>(null);
 	const urlTab = $derived<Tab>(
@@ -101,6 +107,22 @@
 		let to = withParam(page.url, 'tab', t === 'about' ? null : t);
 		to = withParam(new URL(to, page.url.origin), 'offset', null);
 		void goto(to, { replace: true, reset: false }).finally(() => (tabOverride = null));
+	}
+
+	// The trace shown, in the URL as it was typed: its id, or its run and seed.
+	const traceNamed = $derived(page.url.searchParams.get('trace'));
+	let trace = $state<Trace | null>(null);
+	let search = $derived(traceNamed ?? '');
+	const traceHref = (named: string | null) =>
+		withParam(new URL(withParam(page.url, 'tab', 'trace'), page.url.origin), 'trace', named);
+
+	/** Counts the times the trace shown was asked for again, to read it again. */
+	let asked = $state(0);
+	function openTrace(e: KeyboardEvent) {
+		if (e.key !== 'Enter') return;
+		const named = search.trim() || null;
+		if (named === traceNamed) asked += 1;
+		else void goto(traceHref(named), { reset: false });
 	}
 
 	/** Where to see another version: `?version=`, the tab kept. */
@@ -211,7 +233,21 @@
 	{/if}
 {/snippet}
 
+{#snippet traceSearch(slash: boolean)}
+	<BarSearch
+		bind:value={search}
+		things="traces"
+		placeholder="Trace id, or run / seed"
+		open
+		{slash}
+		onkeydown={openTrace}
+	/>
+{/snippet}
+
 {#snippet controls()}
+	{#if tab === 'trace'}
+		<div class="w-80 max-sm:hidden">{@render traceSearch(true)}</div>
+	{/if}
 	{#if tab === 'rows' && info}
 		<ColumnsPicker names={info.schema.map((f) => f.name)} {hidden} />
 	{/if}
@@ -278,7 +314,9 @@
 {/snippet}
 
 {#snippet properties()}
-	{#if info}
+	{#if tab === 'trace'}
+		{#if trace}<TraceProperties {trace} />{/if}
+	{:else if info}
 		<DatasetProperties
 			{scope}
 			{info}
@@ -300,7 +338,9 @@
 	ontab={setTab}
 	tabsLabel="Dataset"
 	{controls}
-	properties={tab === 'about' && info ? properties : undefined}
+	properties={(tab === 'about' && info) || (tab === 'trace' && trace?.calls.length)
+		? properties
+		: undefined}
 	flush={tab !== 'about' && !!info && !failed}
 >
 	{#if tab === 'about'}
@@ -311,7 +351,13 @@
 		</p>
 	{:else if tab === 'rows'}
 		{#key info.version}
-			<RowsTab {scope} {path} {info} {hidden} />
+			<RowsTab {scope} {path} {info} {hidden} traceHref={traced ? traceHref : undefined} />
+		{/key}
+	{:else if tab === 'trace'}
+		<!-- A phone's view bar has room for the tabs alone. -->
+		<div class="px-5 pt-3 sm:hidden">{@render traceSearch(false)}</div>
+		{#key `${info.version} ${asked} ${traceNamed}`}
+			<TraceTab {scope} {path} version={info.version} search={traceNamed} bind:trace />
 		{/key}
 	{:else if tab === 'schema'}
 		<SchemaTab {info} />
