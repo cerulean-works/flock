@@ -156,7 +156,7 @@ The S3 proxy's own database, `flock_s3`, needs no backup: the API fills it again
    docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U flock -d flock -c 'SELECT timescaledb_post_restore()'
    ```
 
-   If the dump is from before contracts `0036` and `0037`, [end TimescaleDB curve storage](operations#migrating-metric-curves) next. Then [drop the extension](operations#drop-timescaledb) and move to the stock image. See [TimescaleDB logical backup and restore](https://www.tigerdata.com/docs/deploy/self-hosted/backup-and-restore/logical-backup).
+   If the dump is from before contracts `0036` and `0037`, [end TimescaleDB curve storage](operations#migrating-metric-curves) next. Then [drop the extension](operations#drop-timescaledb) and [upgrade to PostgreSQL 19](operations#postgresql-19). See [TimescaleDB logical backup and restore](https://www.tigerdata.com/docs/deploy/self-hosted/backup-and-restore/logical-backup).
 
 3. Restore the files archive:
 

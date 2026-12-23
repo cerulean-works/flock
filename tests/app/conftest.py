@@ -388,7 +388,7 @@ class Postgres:
         self.created: list[str] = []
 
     @staticmethod
-    def start_container(image: str = "postgres:18.4") -> tuple[str, str]:
+    def start_container(image: str = "postgres:19.0") -> tuple[str, str]:
         """Start a throwaway PostgreSQL container; returns (container name, admin URL)."""
         image = os.environ.get("FLOCK_TEST_POSTGRES_IMAGE", image)
         name = f"flock-test-{os.getpid()}"

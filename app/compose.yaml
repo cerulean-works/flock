@@ -180,7 +180,7 @@ services:
     restart: unless-stopped
 
   postgres:
-    image: postgres:18.7-trixie
+    image: postgres:19.0-trixie
     environment:
       POSTGRES_USER: flock
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flock}

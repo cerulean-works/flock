@@ -21,7 +21,7 @@ import orjson
 from app.api.src.db.migrate import Migrations
 from tests.app.conftest import Client, EventStream, FlockServer
 
-IMAGE = "postgres:18.7-trixie"
+IMAGE = "postgres:19.0-trixie"
 BASE = "/api/v1/projects/flock/bench"
 BATCH = 50
 READ_REPEATS = 5

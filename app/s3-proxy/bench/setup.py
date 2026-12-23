@@ -88,7 +88,7 @@ def up() -> None:
     subprocess.run(["docker", "rm", "-f", CONTAINER], check=False, capture_output=True)
     subprocess.run(
         ["docker", "run", "-d", "--name", CONTAINER, "-e", "POSTGRES_PASSWORD=bench",
-         "-p", f"127.0.0.1:{PORT}:5432", "--tmpfs", "/var/lib/postgresql", "postgres:18",
+         "-p", f"127.0.0.1:{PORT}:5432", "--tmpfs", "/var/lib/postgresql", "postgres:19",
          "-c", "fsync=off", "-c", "max_connections=200"],
         check=True, capture_output=True,
     )  # fmt: skip

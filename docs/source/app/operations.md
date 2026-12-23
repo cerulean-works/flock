@@ -215,7 +215,7 @@ Both refuse to run while storage is `active`, and wait for a `switch` in progres
 
 ### Dropping the TimescaleDB extension[[drop-timescaledb]]
 
-Flock's stack now runs the stock `postgres:18.7-trixie` image. Earlier releases ran `flock-postgres`, which is the same image with TimescaleDB added, so the data directory stays as it is. The contracts above leave the `timescaledb` extension installed. **Drop it before you deploy the release with the stock image**, with Flock running:
+Flock's stack now runs a stock PostgreSQL 19 image. Earlier releases ran `flock-postgres`, which is PostgreSQL 18 with TimescaleDB added, and the contracts above leave the `timescaledb` extension installed. **Drop it before you [upgrade to PostgreSQL 19](#postgresql-19)**, which refuses a database that has it. Flock keeps running meanwhile:
 
 1. Check that nothing uses TimescaleDB. Both contracts have to be listed, and the other two queries must return no rows:
 
@@ -249,9 +249,48 @@ Flock's stack now runs the stock `postgres:18.7-trixie` image. Earlier releases 
    ```
 
 4. Take a new dump of the database with `pg_dump --format=custom`, which needs no service stopped. Dumps taken before the drop still create the extension, so they restore only on an image that has it.
-5. Run `CHECKPOINT;` in `psql`, so PostgreSQL has little left to write when it stops, and then deploy this release. PostgreSQL restarts once on the new image, and requests fail for the few seconds that takes.
 
-If you deployed first, reads and writes work, but every change to the schema fails with `could not access file "timescaledb-2.32.1"`, migrations included. Steps 2 and 3 work on the stock image too.
+### Upgrading PostgreSQL 18 to 19[[postgresql-19]]
+
+PostgreSQL 19 can't read PostgreSQL 18's data directory. **Upgrade the data before you deploy the release with PostgreSQL 19.** If you deploy first, PostgreSQL refuses to start and changes nothing, but Flock is down until you have done the steps below.
+
+Flock is down from step 3 to step 5, mostly for the time it takes to copy the database. Training clients retry, so runs keep going. The volume needs room for a second copy of the database.
+
+The commands are for Swarm. Use your stack's name in place of the `flock` in `flock_postgres`, and the name of your PostgreSQL volume in place of `flock_postgres-data`.
+
+1. [Drop the TimescaleDB extension](#drop-timescaledb) if you haven't, and take a dump of every database.
+2. On the server, in a checkout of this release, build the image that has both versions:
+
+   ```bash
+   docker build -t flock-postgres-upgrade app/postgres-upgrade
+   ```
+
+3. Run `CHECKPOINT;` in `psql`, so PostgreSQL has little left to write, and stop it. With Compose, use `docker compose stop postgres`.
+
+   ```bash
+   docker service scale flock_postgres=0
+   ```
+
+4. Once its container is gone, upgrade the data:
+
+   ```bash
+   docker run --rm -v flock_postgres-data:/var/lib/postgresql flock-postgres-upgrade
+   ```
+
+   If this fails, PostgreSQL 18's data is as it was. Start it again with `docker service scale flock_postgres=1`.
+5. Deploy this release, which starts PostgreSQL 19.
+6. Update the extension that records query times, and collect the statistics the upgrade doesn't carry over:
+
+   ```bash
+   db=$(docker ps -q -f label=com.docker.swarm.service.name=flock_postgres)
+   docker exec "$db" psql -U flock -d flock -c 'ALTER EXTENSION pg_stat_statements UPDATE'
+   docker exec "$db" vacuumdb -U flock --all --analyze-in-stages --missing-stats-only
+   docker exec "$db" vacuumdb -U flock --all --analyze-only
+   ```
+
+   Skip the first `docker exec` if the extension isn't installed.
+
+PostgreSQL 18's data stays on the volume as `before-19`. A release with PostgreSQL 18 refuses to start next to the upgraded data, so it can't serve the old data by accident. To go back, stop PostgreSQL, move `19` out of the volume, rename `before-19` to `18`, and deploy the release before. **Everything written since the upgrade is lost then.** Once you're sure you won't go back, delete `before-19`.
 
 ### The S3 proxy's own database[[s3-database-upgrade]]
 
