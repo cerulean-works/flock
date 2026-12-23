@@ -66,6 +66,8 @@ def learn_flips(
         `ValueError`: if a calibration source has fewer than `Calibration.SEQUENCES_PER_SOURCE` texts of `Calibration.LENGTH` tokens.
     """
     network, settings = model.model, Calibration
+    # Calibration text starts as every scored context does, with BOS where the model needs one.
+    bos = [model.tokenizer.bos_token_id] if model.add_bos else []
     sequences = []
     for repo, revision, filename, column in SOURCES:
         path = hf_hub_download(repo, filename, repo_type="dataset", revision=revision)
@@ -81,7 +83,7 @@ def learn_flips(
                 lines = files.enter_context(gzip.open(path, "rt"))
                 texts = (json.loads(line)[column] for line in lines)
             for chunk in itertools.batched(texts, 256):
-                kept.extend(ids[: settings.LENGTH] for ids in model.tokenize(list(chunk)))
+                kept.extend((bos + ids)[: settings.LENGTH] for ids in model.tokenize(list(chunk)))
                 kept = [ids for ids in kept if len(ids) == settings.LENGTH]
                 if len(kept) >= settings.SEQUENCES_PER_SOURCE:
                     break

@@ -34,7 +34,7 @@ NVFP4 as NVIDIA's recipe and arXiv 2611.18769's appendix A.2 state it: one FP32 
 
 ### 067.D4. The tile map is learned inside the run, from pinned public text
 
-`w4_flip256` follows FlipQuant: each 256 x 64 weight tile is E2M1 with FourOverSix or E0M3, as a binary map learned by straight-through Adam on the tile gradients of a bucketed KL divergence to the unquantized model (the paper's algorithm 1 with table C.1's settings: 1,024 sequences of 512 tokens, half OpenWebMath and half codeparrot-clean from one pinned file each, top 1,000 teacher tokens plus a tail bucket, step size 0.02, 5 epochs of 128 steps of 8, seed 0). The map is a function of the weights and the format's name, so it is learned at the start of the run rather than stored, and its digest and flipped share are logged. Inputs stay BF16 during calibration, as they are scored; the paper calibrates W4A4. Calibration runs the math SDPA kernel, so its backward pass is deterministic. 256 x 64 is the tile a GB200 runs at about NVFP4's speed (1.7 percent more GEMM time; 374 percent at 16 x 64, the paper's figure 3b).
+`w4_flip256` follows FlipQuant: each 256 x 64 weight tile is E2M1 with FourOverSix or E0M3, as a binary map learned by straight-through Adam on the tile gradients of a bucketed KL divergence to the unquantized model (the paper's algorithm 1 with table C.1's settings: 1,024 sequences of 512 tokens, half OpenWebMath and half codeparrot-clean from one pinned file each, top 1,000 teacher tokens plus a tail bucket, step size 0.02, 5 epochs of 128 steps of 8, seed 0). The map is a function of the weights and the format's name, so it is learned at the start of the run rather than stored, and its digest and flipped share are logged at INFO. Inputs stay BF16 during calibration, as they are scored; the paper calibrates W4A4. Calibration runs the math SDPA kernel, so its backward pass is deterministic. 256 x 64 is the tile a GB200 runs at about NVFP4's speed (1.7 percent more GEMM time; 374 percent at 16 x 64, the paper's figure 3b).
 
 ### 067.D5. A quantized run loads BF16 weights, is not sharded and is not logged to the tracker
 
@@ -60,3 +60,7 @@ Three guards came from review: the tracker refusal and the `w4_flip256` resume r
 - No speed: the formats are emulated, and a native pass needs block-scaled FP4 GEMM kernels with per-token input quantization (and, for `w4_flip256`, a per-tile format tag).
 - The tile map is learned again by every run of a model, a few minutes on one GPU.
 - Generation works through the same layers but is untested in a quantized run.
+- The tile map's digest is only logged, at INFO, which the CLI does not show by default; nothing in `results.json` names the map a `w4_flip256` score came from.
+- `w4_flip256` reads its calibration files with `hf_hub_download`, outside `FLOCK_EVAL_HUB`'s staging check, so an offline run fails after the model loads unless the two files are in the Hugging Face cache.
+- Weights are quantized from their BF16 load. An FP32 checkpoint is rounded to BF16 first, so its 4-bit codes can differ from a direct NVFP4 export of the FP32 weights; they are the 4-bit form of the model a BF16 run scores.
+- A Mixture-of-Experts model with fused expert weights is refused rather than quantized.

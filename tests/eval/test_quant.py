@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import gzip
 import json
 from pathlib import Path
@@ -184,6 +185,17 @@ def test_quantize_model_refuses_a_network_with_no_linear_layer_but_its_head(
         quantize_model(ScoringModel(lm, tokenizer, name="tiny@0"), FORMATS["w4_nvfp4"])
 
 
+def test_quantize_model_refuses_a_weight_matrix_outside_its_linear_layers(
+    tokenizer: PreTrainedTokenizerFast,
+) -> None:
+    lm = tiny(len(tokenizer))
+    # As a Mixture-of-Experts block keeps its fused experts: one 3-D parameter.
+    lm.model.layers[0].mlp.register_parameter("experts", torch.nn.Parameter(torch.ones(2, 64, 64)))
+
+    with pytest.raises(ValueError, match="outside a linear layer"):
+        quantize_model(ScoringModel(lm, tokenizer, name="tiny@0"), FORMATS["w4_nvfp4"])
+
+
 def test_a_quantized_run_is_never_logged_to_the_tracker() -> None:
     results = {"provenance": {}, "tasks": [{"task": "toy@w4_nvfp4"}], "suites": []}
 
@@ -291,3 +303,24 @@ def test_learned_flips_pick_one_whole_candidate_per_tile_and_repeat(
                 flipped += as_e0m3 and not torch.equal(e0m3.values[tile], e2m1.values[tile])
         assert torch.equal(values, maps[1][name].values)  # the same map from the same model
     assert flipped > 0
+
+
+def test_learned_flips_calibrate_on_text_that_starts_with_bos_when_the_model_adds_it(
+    calibration_files: None, tokenizer: PreTrainedTokenizerFast
+) -> None:
+    with_bos = copy.deepcopy(tokenizer)
+    with_bos.bos_token = "<|endoftext|>"
+    lm = tiny(len(with_bos))
+    model = ScoringModel(lm, with_bos, name="tiny@0", add_bos=True)
+    layers = {
+        name: m
+        for name, m in lm.named_modules()
+        if isinstance(m, torch.nn.Linear) and m is not lm.lm_head
+    }
+    firsts = []
+    lm.model.embed_tokens.register_forward_pre_hook(lambda _, args: firsts.append(args[0][:, 0]))
+
+    flips.learn_flips(model, layers, tile_rows=32)
+
+    assert firsts
+    assert all(bool((ids == with_bos.bos_token_id).all()) for ids in firsts)

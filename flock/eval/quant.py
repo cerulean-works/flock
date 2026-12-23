@@ -159,7 +159,7 @@ def quantize_model(model: ScoringModel, fmt: Format) -> None:
 
     Raises:
         `TypeError`: if the network is a Flock model.
-        `ValueError`: if the network has no linear layer but its head, or a linear layer has a bias or an input size that isn't a multiple of 64.
+        `ValueError`: if the network has no linear layer but its head, holds a weight matrix outside its linear layers and embeddings (a Mixture-of-Experts block's fused experts), or a linear layer has a bias or an input size that isn't a multiple of 64.
     """
     network = model.model
     if not isinstance(network, PreTrainedModel):
@@ -172,6 +172,13 @@ def quantize_model(model: ScoringModel, fmt: Format) -> None:
     }
     if not layers:
         raise ValueError(f"{model.name} has no linear layer to quantize")
+    # A matrix outside the linear layers, such as a Mixture-of-Experts block's fused experts,
+    # would multiply in BF16 under 4-bit names.
+    kept = {id(network.get_input_embeddings().weight), id(head.weight)}
+    kept |= {id(layer.weight) for layer in layers.values()}
+    other = [n for n, p in network.named_parameters() if p.dim() > 1 and id(p) not in kept]
+    if other:
+        raise ValueError(f"{model.name}: {other[0]} is a weight matrix outside a linear layer")
     for name, layer in layers.items():
         if layer.bias is not None:
             raise ValueError(f"{name} has a bias, which the 4-bit GEMM doesn't add")
