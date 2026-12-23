@@ -58,6 +58,21 @@ Read `zh_tw:bpb` beside `tw_text` and `decide:fineweb_zh_hant`, never alone: it 
 
 ¹ `tc_edu:cap` holds mostly publishers' items on the 會考's subjects: 34 of its 5,000 items come from real 會考 papers. Its score is not a 會考 score.
 
+### Read decide by topic with `topics`
+
+`topics` extends `decide` to web text split by topic. Each item is one topic of [web text by topic](topics) in one language, such as `topics:en_topics_v1__health`, and like decide's items it has no mean. Score it beside `decide` when a mix changes what a run reads about, to see which topics gain and which lose:
+
+```bash
+uv run flock eval run \
+  --model flock:acme/proxy-400m@checkpoint-20000 \
+  --suite decide \
+  --suite topics \
+  --batch-tokens 16384 \
+  --out results/proxy-400m-decide
+```
+
+It holds only the topics whose numbers separate proxy runs beyond seed noise, so a difference on any of them is worth reading.
+
 ## report
 
 `report` runs one accuracy macro per language, `report:en` and `report:zh`, and the scores shown beside them. Higher is better for every macro.
