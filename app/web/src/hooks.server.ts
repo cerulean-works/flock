@@ -30,8 +30,8 @@ const PUBLIC = [
 	'/setup',
 	'/invite',
 	'/reset',
-	'/auth/google',
-	'/api/v1/auth/google/',
+	'/auth',
+	'/api/v1/auth/',
 	// Pictures on public pages (an invitation's organization); the digest is the permission.
 	'/api/v1/avatars/'
 ];

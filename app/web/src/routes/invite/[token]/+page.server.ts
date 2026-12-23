@@ -34,7 +34,7 @@ export const load: PageServerLoad = async ({ params }) => {
 			}),
 		authConfig()
 	]);
-	return { invite, google: config.google };
+	return { invite, google: config.google, github: config.github };
 };
 
 export const actions: Actions = {

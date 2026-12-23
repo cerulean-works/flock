@@ -68,7 +68,8 @@ export default {
 	'charts.nextPanelKey': '下一個圖表面板 (→)',
 	'charts.closeFullScreen': '關閉全螢幕',
 	'charts.closeKey': '關閉 (Esc)',
-	'charts.fullScreenHelp': '拖曳可放大，按兩下重設，點一下曲線可釘選它的 run',
+	'charts.fullScreenHelp':
+		'拖曳可放大，按兩下重設，按住 Shift 拖曳可留言，點一下曲線可釘選它的 run',
 	'charts.runsPlotted': ({ shown, total }) => `共 ${total} 個 run，已畫出 ${shown} 個`,
 	'charts.hideRun': ({ name }) => `隱藏 ${name}`,
 	'charts.showRun': ({ name }) => `顯示 ${name}`,

@@ -12,7 +12,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const config = await authConfig();
 	// A fresh server has nobody to sign in as: its first visitor sets it up.
 	if (config.signup_open) redirect(303, '/setup');
-	return { google: config.google };
+	return { google: config.google, github: config.github, next };
 };
 
 export const actions: Actions = {

@@ -16,6 +16,7 @@
 	import SettingsPage from '#lib/components/SettingsPage.svelte';
 	import SettingsSection from '#lib/components/SettingsSection.svelte';
 	import { adminSections } from '#lib/settings.ts';
+	import { PROVIDER_NAMES } from '#lib/types.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -146,8 +147,13 @@
 								</p>
 								<MetaRow class="mt-0.5">
 									<MetaItem icon="mail">{user.email}</MetaItem>
-									{#if user.google}<MetaItem icon="log-in">{t('settings.googleSignIn')}</MetaItem
-										>{/if}
+									{#each ['google', 'github'] as const as provider (provider)}
+										{#if user[provider]}<MetaItem icon="log-in"
+												>{t('settings.providerSignIn', {
+													provider: PROVIDER_NAMES[provider]
+												})}</MetaItem
+											>{/if}
+									{/each}
 								</MetaRow>
 							</div>
 						</div>

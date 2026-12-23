@@ -23,11 +23,17 @@ export interface ProjectInfo {
 	visibility: Visibility;
 	/** The ID of the user who created it, who may change its visibility (D118); null if unknown. */
 	created_by: number | null;
+	/** `owner/name` on GitHub, where its comments can be opened as issues; null when not set. */
+	issue_repo?: string | null;
 	/** When the viewer pinned it to the top of their sidebar (seconds), or null. */
 	pinned_at?: number | null;
 	/** What the caller may do with it; only the project's own GET says. */
 	access?: Access;
 }
+
+/** Who people sign in with, besides a password. */
+export type Provider = 'google' | 'github';
+export const PROVIDER_NAMES: Record<Provider, string> = { google: 'Google', github: 'GitHub' };
 
 export type Visibility = 'private' | 'public';
 
@@ -972,8 +978,9 @@ export interface UserInfo {
 	name: string;
 	is_superadmin: boolean;
 	has_password: boolean;
-	/** Signs in with Google. */
+	/** Whether they sign in with each provider. */
 	google: boolean;
+	github: boolean;
 	default_org: string | null;
 	orgs: { name: string; display_name: string; role: Role }[];
 	created_at: number;

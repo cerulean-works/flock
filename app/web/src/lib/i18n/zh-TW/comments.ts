@@ -8,7 +8,7 @@ export default {
 	'comments.resolved': '已解決',
 	'comments.close': '關閉留言',
 	'comments.none': '沒有未解決的留言',
-	'comments.noneHelp': '點選曲線、資料列或圖表即可留言。',
+	'comments.noneHelp': '點選曲線、資料列或圖表即可留言，或按住 Shift 拖曳圖表的一段範圍。',
 	'comments.noneResolved': '沒有已解決的留言',
 	'comments.add': '新增留言',
 	'comments.reply': '回覆',
@@ -26,6 +26,6 @@ export default {
 	'comments.suitesTable': '評測組',
 	'comments.tasksTable': '任務',
 	'comments.detached': '已不在此頁面上',
-	'comments.signIn': '使用 GitHub 登入即可留言',
+	'comments.signIn': '登入即可留言',
 	'comments.by': ({ name }) => `${name} 的留言`
 } satisfies typeof comments;

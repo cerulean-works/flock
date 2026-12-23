@@ -32,6 +32,7 @@ def test_create_list_get_and_update(api: Client) -> None:
         "column_count": 0,
         "visibility": "private",
         "created_by": api.get("/api/v1/me").json()["id"],
+        "issue_repo": None,
         "pinned_at": None,
     }
     duplicate = api.post(PROJECTS, {"entity": "flock", "name": "vision"})

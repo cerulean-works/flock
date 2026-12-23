@@ -10,7 +10,12 @@ import { setUser, startSession, type SessionUser, type SignedIn } from './sessio
 export async function authConfig() {
 	const res = await flock('/api/v1/auth/config');
 	try {
-		return (await res.json()) as { signup_open: boolean; google: boolean; s3: S3Config };
+		return (await res.json()) as {
+			signup_open: boolean;
+			google: boolean;
+			github: boolean;
+			s3: S3Config;
+		};
 	} catch {
 		// Something else answers at FLOCK_API_URL (a web page, a proxy's error).
 		error(502, t('settings.notTheApi', { url: FLOCK_API_URL }));
@@ -29,7 +34,7 @@ export async function signupOpen() {
 
 /**
  * Sign in through one of Flock's endpoints that start a session (login, signup, the
- * Google code exchange), then go to `next`. A refusal comes back for the form to show, Flock
+ * provider code exchange), then go to `next`. A refusal comes back for the form to show, Flock
  * failing too: that is no reason to swap the form for an error page.
  */
 export async function signIn(cookies: Cookies, path: string, body: unknown, next = '/') {

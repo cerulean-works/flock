@@ -48,9 +48,9 @@ class Provider:
         return (client_id, secret) if client_id and secret else None
 
     @classmethod
-    def cookie(cls) -> dict[str, str]:
+    def cookie(cls) -> tuple[str, str]:
         """The name and path of the cookie holding a sign-in on its way."""
-        return {"key": f"flock_{cls.NAME}_signin", "path": f"/api/v1/auth/{cls.NAME}"}
+        return f"flock_{cls.NAME}_signin", f"/api/v1/auth/{cls.NAME}"
 
     @classmethod
     def redirect_uri(cls, settings: Settings, base_url: str) -> str:

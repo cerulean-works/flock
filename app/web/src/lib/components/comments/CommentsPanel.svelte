@@ -1,9 +1,8 @@
 <script lang="ts">
 	import { Avatar, Button, EmptyState, Segmented, hint } from '@cerulean-works/ui';
-	import { panelOf, type CommentThread } from '#lib/comments.ts';
+	import { whereOf } from '#lib/comments.ts';
 	import { getComments } from '#lib/comments.svelte.ts';
 	import { t } from '#lib/i18n/index.ts';
-	import { num } from '#lib/i18n/plural.ts';
 	import { relativeTime } from '#lib/utils.ts';
 	import Thread from './CommentThread.svelte';
 
@@ -16,19 +15,6 @@
 			.toSorted((a, b) => b.comments.at(-1)!.created_at - a.comments.at(-1)!.created_at)
 	);
 	const now = Date.now() / 1000;
-
-	const TABLES = {
-		runs: 'comments.runsTable',
-		'results/suites': 'comments.suitesTable',
-		'results/tasks': 'comments.tasksTable'
-	} as const;
-	function whereOf({ anchor: { element, point }, run_name }: CommentThread) {
-		const of = panelOf(element) ?? t(TABLES[element as keyof typeof TABLES]);
-		if (point?.kind === 'row') return `${of} · ${point.row}`;
-		const name = point ? (run_name ?? point.run) : null;
-		const where = name ? `${of} · ${name}` : of;
-		return point?.kind === 'step' ? `${where} · ${t('charts.atStep', { value: num(point.step) })}` : where;
-	}
 </script>
 
 <aside
@@ -60,10 +46,11 @@
 			{#each threads as th (th.id)}
 				{@const first = th.comments[0]}
 				{@const name = first.author?.name ?? t('comments.deletedUser')}
+				{@const where = whereOf(th.anchor.element, th.anchor.point, th.run_name)}
 				{@const here = comments.open === th.id && !comments.pinned.has(th.id)}
 				<li class="border-b border-divider">
 					{#if here}
-						<div class="p-4"><Thread thread={th} where={whereOf(th)} /></div>
+						<div class="p-4"><Thread thread={th} {where} /></div>
 					{:else}
 						<button
 							type="button"
@@ -87,7 +74,7 @@
 									{/if}
 								</span>
 								<span class="line-clamp-2 wrap-anywhere">{first.body}</span>
-								<span class="block truncate text-small text-muted-foreground">{whereOf(th)}</span>
+								<span class="block truncate text-small text-muted-foreground">{where}</span>
 								{#if th.detached}
 									<span class="block text-small text-muted-foreground"
 										>{t('comments.detached')}</span

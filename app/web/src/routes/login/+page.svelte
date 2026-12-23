@@ -4,14 +4,14 @@
 	import { page } from '$app/state';
 	import AuthDivider from '#lib/components/AuthDivider.svelte';
 	import AuthShell from '#lib/components/AuthShell.svelte';
-	import GoogleButton from '#lib/components/GoogleButton.svelte';
+	import ProviderButton from '#lib/components/ProviderButton.svelte';
 	import { t } from '#lib/i18n/index.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
-	// A failed Google sign-in comes back here with `error` (a reason) and `message` (for people).
-	const googleError = $derived(
+	// A failed sign-in with a provider comes back here with `error` (a reason) and `message` (for people).
+	const refused = $derived(
 		page.url.searchParams.get('message') ?? page.url.searchParams.get('error')
 	);
 	let pending = $state(false);
@@ -22,22 +22,23 @@
 </svelte:head>
 
 <AuthShell title={t('settings.signInTitle')}>
-	{#if googleError}
+	{#if refused}
 		<p class="mt-6 rounded-lg bg-destructive/10 px-3 py-2 text-body text-destructive" role="alert">
-			{t('settings.googleFailedWhy', { reason: googleError })}
+			{t('settings.providerFailedWhy', { reason: refused })}
 		</p>
 	{/if}
 
-	{#if data.google}
-		<div class="mt-7">
-			<GoogleButton />
+	{#if data.google || data.github}
+		<div class="mt-7 grid gap-3">
+			{#if data.google}<ProviderButton provider="google" next={data.next} />{/if}
+			{#if data.github}<ProviderButton provider="github" next={data.next} />{/if}
 		</div>
 		<AuthDivider />
 	{/if}
 
 	<form
 		method="POST"
-		class={['grid gap-3', !data.google && 'mt-7']}
+		class={['grid gap-3', !(data.google || data.github) && 'mt-7']}
 		use:enhance={() => {
 			pending = true;
 			return async ({ update }) => {

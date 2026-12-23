@@ -3,11 +3,11 @@
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { t } from '#lib/i18n/index.ts';
-	import type { UserInfo } from '#lib/types.ts';
+	import { PROVIDER_NAMES, type Provider, type UserInfo } from '#lib/types.ts';
 
 	interface Props {
 		open: boolean;
-		profile: Pick<UserInfo, 'email' | 'has_password' | 'google'>;
+		profile: Pick<UserInfo, 'email' | 'has_password' | Provider>;
 	}
 
 	let { open = $bindable(), profile }: Props = $props();
@@ -34,8 +34,10 @@
 			<Dialog.Description>
 				{#if profile.has_password}
 					{t('settings.changeSignsOut')}
-				{:else if profile.google}
-					{t('settings.setPasswordGoogle')}
+				{:else if profile.google || profile.github}
+					{t('settings.setPasswordProvider', {
+						provider: PROVIDER_NAMES[profile.google ? 'google' : 'github']
+					})}
 				{:else}
 					{t('settings.setPasswordEmail')}
 				{/if}

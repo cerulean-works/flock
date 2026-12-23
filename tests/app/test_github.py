@@ -72,11 +72,16 @@ class FakeGitHub:
         ]
 
     def sign_in(
-        self, flock: FlockServer, state: str | None = None, cookie: bool = True, **start: str
+        self,
+        flock: FlockServer,
+        state: str | None = None,
+        cookie: bool = True,
+        invite: str | None = None,
     ) -> str:
         """Run the browser's side of a sign-in; returns where the callback redirects to."""
         browser = flock.anonymous()
-        started = browser.get(f"{AUTH}/start", **start)
+        params = {"invite": invite} if invite else {}
+        started = browser.request("GET", f"{AUTH}/start", params=params)
         assert started.status == 302, started.body
         location = urlparse(started.headers["location"])
         assert f"{location.scheme}://{location.netloc}{location.path}" == GitHub.AUTHORIZE_URL
@@ -90,8 +95,8 @@ class FakeGitHub:
         assert back.status == 302, back.body
         return back.headers["location"]
 
-    def session(self, flock: FlockServer, **start: str) -> dict:
-        location = self.sign_in(flock, **start)
+    def session(self, flock: FlockServer, invite: str | None = None) -> dict:
+        location = self.sign_in(flock, invite=invite)
         assert location.startswith(f"{APP_URL}/auth/github?code="), location
         code = location.partition("code=")[2]
         exchanged = flock.anonymous().post(f"{AUTH}/exchange", {"code": code})

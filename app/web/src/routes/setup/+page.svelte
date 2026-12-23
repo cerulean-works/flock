@@ -3,7 +3,7 @@
 	import { enhance } from '$app/forms';
 	import AuthDivider from '#lib/components/AuthDivider.svelte';
 	import AuthShell from '#lib/components/AuthShell.svelte';
-	import GoogleButton from '#lib/components/GoogleButton.svelte';
+	import ProviderButton from '#lib/components/ProviderButton.svelte';
 	import OrgIdentityFields from '#lib/components/OrgIdentityFields.svelte';
 	import WandbImportFields from '#lib/components/WandbImportFields.svelte';
 	import { t } from '#lib/i18n/index.ts';
@@ -46,7 +46,7 @@
 	{#if data.step === 'account'}
 		{#if data.google}
 			<div class="mt-7">
-				<GoogleButton label={t('settings.setUpGoogle')} />
+				<ProviderButton provider="google" label={t('settings.setUpGoogle')} />
 			</div>
 			<AuthDivider />
 		{/if}

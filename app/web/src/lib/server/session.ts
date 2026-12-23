@@ -59,6 +59,18 @@ export function setUser(cookies: Cookies, profile: SessionUser) {
 	});
 }
 
+/** Where a sign-in with a provider goes once it's back: kept here while it's away. */
+const NEXT = 'flock_next';
+export function keepNext(cookies: Cookies, next: string | null) {
+	if (next) cookies.set(NEXT, safeNext(next), { ...OPTIONS, maxAge: 600 });
+	else cookies.delete(NEXT, OPTIONS);
+}
+export function takeNext(cookies: Cookies) {
+	const next = safeNext(cookies.get(NEXT) ?? null);
+	cookies.delete(NEXT, OPTIONS);
+	return next;
+}
+
 export function startSession(cookies: Cookies, signedIn: SignedIn) {
 	setTokens(cookies, signedIn);
 	setUser(cookies, signedIn.user);
@@ -127,5 +139,5 @@ export function loginHref(url: URL) {
 
 /** A `next` parameter that is safe to redirect to: a path on this site. */
 export function safeNext(next: string | null) {
-	return next?.startsWith('/') && !next.startsWith('//') ? next : '/';
+	return next && /^\/(?![/\\])/.test(next) ? next : '/';
 }

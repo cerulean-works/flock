@@ -1,9 +1,13 @@
+import { formatX, formatXValue, resolveAxis } from '#lib/chart/axes.ts';
 import { projectUrl } from '#lib/data/cache.ts';
+import { t } from '#lib/i18n/index.ts';
 
 /** The place on an element a thread is about. */
 export type CommentPoint =
 	/** One run's line of a metric, at a history row (`_step`; a system metric's `_runtime`). */
 	| { kind: 'step'; run: string; metric: string; step: number }
+	/** A range of a plot's x axis (its id: `_step`, `_runtime`, a metric), over all its lines. */
+	| { kind: 'range'; axis: string; start: number; end: number }
 	/** A run's row in a table of runs. */
 	| { kind: 'run'; run: string }
 	/** Any other table's row, by its key. */
@@ -75,3 +79,72 @@ export const panelOf = (element: string) =>
 
 export const samePoint = (a: CommentPoint | null, b: CommentPoint | null) =>
 	JSON.stringify(a) === JSON.stringify(b);
+
+/** What a table's id reads as; a table added later without one here shows its id. */
+const TABLES = {
+	runs: 'comments.runsTable',
+	'results/suites': 'comments.suitesTable',
+	'results/tasks': 'comments.tasksTable'
+} as const;
+
+/** What a point says after its element's name: `my-run · Step 1,200`, `Step 100 – 250`. */
+export function pointLabel(element: string, point: CommentPoint | null, runName?: string | null) {
+	switch (point?.kind) {
+		case undefined:
+			return null;
+		case 'row':
+			return point.row;
+		case 'range': {
+			const axis = resolveAxis(point.axis, 'history', null);
+			return `${formatX(axis, point.start)} – ${formatXValue(axis, point.end)}`;
+		}
+		case 'run':
+			return runName ?? point.run;
+		case 'step': {
+			// System metrics are sampled at a runtime, not a step.
+			const x = element.startsWith(`${PANEL}system:`) ? '_runtime' : '_step';
+			const at = formatX(resolveAxis(x, 'history', null), point.step);
+			return `${runName ?? point.run} · ${at}`;
+		}
+	}
+}
+
+/** Where a thread is, in words: its element (`title` when the caller knows it better) and point. */
+export function whereOf(element: string, point: CommentPoint | null, runName?: string | null) {
+	const of =
+		panelOf(element) ??
+		(Object.hasOwn(TABLES, element) ? t(TABLES[element as keyof typeof TABLES]) : element);
+	const at = pointLabel(element, point, runName);
+	return at ? `${of} · ${at}` : of;
+}
+
+/** The longest URL GitHub takes, with room to spare: past about 8 KB it answers 414. */
+const MAX_ISSUE_URL = 7500;
+
+/**
+ * GitHub's new-issue page, filled in with a thread: nothing is created until its reader sends it.
+ * A long thread is cut so the URL fits, always keeping the link back.
+ */
+export function issueUrl(repo: string, thread: CommentThread, where: string, link: string) {
+	const said = thread.comments
+		.map((c) => `**${c.author?.name ?? t('comments.deletedUser')}**\n\n${c.body}`)
+		.join('\n\n');
+	const first = [...thread.comments[0].body.split('\n', 1)[0]];
+	const title = first.length > 80 ? `${first.slice(0, 79).join('')}…` : first.join('');
+	const url = (text: string) =>
+		`https://github.com/${repo}/issues/new?${new URLSearchParams({
+			title,
+			body: `${text}\n\n[${where}](${link})`
+		})}`;
+	const whole = url(said);
+	if (whole.length <= MAX_ISSUE_URL) return whole;
+	// The most characters (never half of one) that fit.
+	const chars = [...said];
+	let [fits, over] = [0, chars.length];
+	while (over - fits > 1) {
+		const mid = (fits + over) >> 1;
+		if (url(`${chars.slice(0, mid).join('')}…`).length <= MAX_ISSUE_URL) fits = mid;
+		else over = mid;
+	}
+	return url(`${chars.slice(0, fits).join('')}…`);
+}

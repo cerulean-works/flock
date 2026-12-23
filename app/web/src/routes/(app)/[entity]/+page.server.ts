@@ -140,6 +140,8 @@ export const actions: Actions = {
 			...(name !== project && { name }),
 			// Absent from a creator's form, who may change only the visibility (D118).
 			...(form.has('description') && { description: formText(form, 'description') || null }),
+			// Only an admin's form has it.
+			...(form.has('issue_repo') && { issue_repo: formText(form, 'issue_repo') || null }),
 			...((visibility === 'private' || visibility === 'public') && { visibility })
 		});
 		if (refused(res)) return res;

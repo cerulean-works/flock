@@ -25,10 +25,10 @@
 		const handle = idle(() => void comments.load());
 		return () => (window.cancelIdleCallback ?? clearTimeout)(handle as number);
 	});
-	// A link to a thread opens it.
+	// A link to a thread opens it, and the list, which has it when no plot shows its place.
 	onMount(() => {
 		const id = Number(page.url.searchParams.get('thread'));
-		if (id) comments.open = id;
+		if (id) [comments.open, comments.shown] = [id, true];
 	});
 	const keymap = pageKeymap();
 	$effect(() =>

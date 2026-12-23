@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { issueUrl, panelElement, whereOf, type CommentThread } from './comments.ts';
+
+const LINK = 'https://flock.test/lab/p?thread=3';
+
+function thread(...bodies: string[]): CommentThread {
+	return {
+		id: 3,
+		anchor: { page: 'runs', element: 'panel/train/loss', point: null },
+		run_name: null,
+		detached: false,
+		resolved: false,
+		can_resolve: false,
+		comments: bodies.map((body, id) => ({
+			id,
+			author: { id: 1, name: 'Mei', avatar_url: null },
+			body,
+			created_at: 0,
+			can_delete: false
+		}))
+	};
+}
+const open = (th: CommentThread) => new URL(issueUrl('lab/repo', th, 'train/loss', LINK));
+
+describe('issueUrl', () => {
+	it("fills in GitHub's new-issue page with the thread and a link back", () => {
+		const url = open(thread('Why the jump?\nAt 6,000.', 'A shard boundary & more #1'));
+		expect(url.origin + url.pathname).toBe('https://github.com/lab/repo/issues/new');
+		expect(url.searchParams.get('title')).toBe('Why the jump?');
+		expect(url.searchParams.get('body')).toBe(
+			`**Mei**\n\nWhy the jump?\nAt 6,000.\n\n**Mei**\n\nA shard boundary & more #1\n\n[train/loss](${LINK})`
+		);
+	});
+
+	it.each([
+		['Latin', 'word '.repeat(4000)],
+		['Chinese', '訓練損失'.repeat(2500)],
+		['emoji', '🐦'.repeat(5000)]
+	])('cuts a long thread (%s) to a URL GitHub takes, keeping the link', (_, body) => {
+		const url = open(thread(body, body));
+		expect(url.href.length).toBeLessThanOrEqual(7500);
+		expect(url.href.length).toBeGreaterThan(7400);
+		const text = url.searchParams.get('body')!;
+		expect(text.endsWith(`…\n\n[train/loss](${LINK})`)).toBe(true);
+		expect(text).not.toContain('\ufffd'); // no half characters
+		expect([...url.searchParams.get('title')!].length).toBeLessThanOrEqual(80);
+	});
+});
+
+describe('whereOf', () => {
+	const loss = panelElement('train/loss');
+	it('names the element and the point', () => {
+		expect(whereOf(loss, null)).toBe('train/loss');
+		const step = { kind: 'step', run: 'r1', metric: 'train/loss', step: 6200 } as const;
+		expect(whereOf(loss, step, 'base')).toBe('train/loss · base · Step 6,200');
+		expect(whereOf(loss, step)).toBe('train/loss · r1 · Step 6,200');
+		const range = { kind: 'range', axis: '_step', start: 100, end: 2500 } as const;
+		expect(whereOf(loss, range)).toBe('train/loss · Step 100 – 2,500');
+		expect(whereOf('runs', { kind: 'run', run: 'r1' }, 'base')).toBe('Runs table · base');
+	});
+	it('reads system metrics at a runtime', () => {
+		const point = { kind: 'step', run: 'r1', metric: 'system.gpu', step: 185 } as const;
+		expect(whereOf(panelElement('system:gpu'), point)).toContain('Runtime 3m');
+	});
+	it('takes an element it has no name for', () => {
+		expect(whereOf('constructor', null)).toBe('constructor');
+	});
+});

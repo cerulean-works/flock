@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Avatar, Button, DropdownMenu, Textarea, hint, toast } from '@cerulean-works/ui';
 	import { page } from '$app/state';
-	import type { CommentThread } from '#lib/comments.ts';
+	import { issueUrl, type CommentThread } from '#lib/comments.ts';
 	import { getComments } from '#lib/comments.svelte.ts';
 	import { t } from '#lib/i18n/index.ts';
 	import { relativeTime } from '#lib/utils.ts';
@@ -30,10 +30,13 @@
 		e.preventDefault();
 		void send();
 	}
-	async function copyLink(id: number) {
+	function linkTo(id: number) {
 		const url = new URL(page.url.href);
 		url.searchParams.set('thread', String(id));
-		await navigator.clipboard.writeText(url.href);
+		return url.href;
+	}
+	async function copyLink(id: number) {
+		await navigator.clipboard.writeText(linkTo(id));
 		toast(t('comments.copied'));
 	}
 </script>
@@ -69,7 +72,12 @@
 						>{t('comments.copyLink')}</DropdownMenu.Item
 					>
 					{#if comments.data.issue_repo}
-						<DropdownMenu.Item icon="external-link">{t('comments.openIssue')}</DropdownMenu.Item>
+						{@const url = issueUrl(comments.data.issue_repo, thread, where, linkTo(id))}
+						<DropdownMenu.Item
+							icon="external-link"
+							onSelect={() => window.open(url, '_blank', 'noopener')}
+							>{t('comments.openIssue')}</DropdownMenu.Item
+						>
 					{/if}
 				</DropdownMenu.Content>
 			</DropdownMenu.Root>

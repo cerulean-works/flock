@@ -3,17 +3,23 @@
 	import { getComments } from '#lib/comments.svelte.ts';
 	import CommentPin from './CommentPin.svelte';
 
-	export type StepPoint = Extract<CommentPoint, { kind: 'step' }>;
+	/** Where a point is drawn on its plot, in percent; a range has a width. */
+	interface Place {
+		left: number;
+		top: number;
+		width?: number;
+	}
 
-	/** The pins on a plot's lines. `place` says where a point is drawn (percent), if it is. */
+	/** The pins on a plot: on its lines, and over the ranges commented on. */
 	let {
 		element,
 		place,
 		where
 	}: {
 		element: string;
-		place: (point: StepPoint) => { left: number; top: number } | null;
-		where: (point: StepPoint) => string;
+		/** Null for a point the plot doesn't show now. */
+		place: (point: CommentPoint) => Place | null;
+		where: (point: CommentPoint) => string;
 	} = $props();
 
 	const comments = getComments();
@@ -24,16 +30,25 @@
 			...comments.on(element).map((th) => ({ thread: th, point: th.anchor.point })),
 			{ thread: undefined, point: draft }
 		].flatMap(({ thread, point }) => {
-			if (point?.kind !== 'step') return [];
-			const at = place(point);
-			return at ? [{ thread, point, at }] : [];
+			const at = point && place(point);
+			return at ? [{ id: thread?.id ?? ('draft' as const), thread, point, at }] : [];
 		});
 	});
 </script>
 
-{#each pins as { thread, point, at } (thread?.id ?? 'draft')}
+{#each pins as { id, thread, point, at } (id)}
+	{#if at.width != null}
+		<div
+			class={[
+				'pointer-events-none absolute inset-y-0 border-x border-ring/40',
+				comments?.open === id ? 'bg-ring/15' : 'bg-ring/5'
+			]}
+			style:left="{at.left}%"
+			style:width="{at.width}%"
+		></div>
+	{/if}
 	<div
-		class="pointer-events-none absolute z-1 -translate-y-full"
+		class={['pointer-events-none absolute z-1', at.width == null && '-translate-y-full']}
 		style:left="{at.left}%"
 		style:top="{at.top}%"
 	>

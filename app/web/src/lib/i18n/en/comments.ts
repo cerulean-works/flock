@@ -9,7 +9,8 @@ export default {
 	'comments.resolved': 'Resolved',
 	'comments.close': 'Close comments',
 	'comments.none': 'No open comments',
-	'comments.noneHelp': 'Click a curve, a row or a panel to start one.',
+	'comments.noneHelp':
+		'Click a curve, a row or a panel to start one, or Shift-drag over part of a plot.',
 	'comments.noneResolved': 'Nothing resolved',
 	'comments.add': 'Add a comment',
 	'comments.reply': 'Reply',
@@ -27,6 +28,6 @@ export default {
 	'comments.suitesTable': 'Suites',
 	'comments.tasksTable': 'Tasks',
 	'comments.detached': 'No longer on this page',
-	'comments.signIn': 'Sign in with GitHub to comment',
+	'comments.signIn': 'Sign in to comment',
 	'comments.by': ({ name }: { name: string }) => `Comment by ${name}`
 };

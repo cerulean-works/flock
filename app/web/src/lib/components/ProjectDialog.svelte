@@ -136,6 +136,26 @@
 					disabled={!editable}
 				/>
 			</div>
+			{#if project && admin}
+				<div class="grid gap-2">
+					<Label for="project-issues">
+						<Message text={t('shell.issueRepoOptional')}>
+							{#snippet optional(inner)}<span class="font-normal text-muted-foreground"
+									>{inner}</span
+								>{/snippet}
+						</Message>
+					</Label>
+					<Input
+						id="project-issues"
+						name="issue_repo"
+						value={project.issue_repo ?? ''}
+						placeholder={t('shell.issueRepoExample')}
+						autocomplete="off"
+						spellcheck="false"
+					/>
+					<p class="text-small text-muted-foreground">{t('shell.issueRepoHint')}</p>
+				</div>
+			{/if}
 			<!-- Whoever creates a project may publish it, as its creator (D118). -->
 			{#if !project || publisher}
 				<fieldset class="grid gap-2">

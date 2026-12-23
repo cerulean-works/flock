@@ -77,7 +77,8 @@ export default {
 	'charts.nextPanelKey': 'Next panel (→)',
 	'charts.closeFullScreen': 'Close full screen',
 	'charts.closeKey': 'Close (Esc)',
-	'charts.fullScreenHelp': 'Drag to zoom, double-click to reset, or click a line to pin its run',
+	'charts.fullScreenHelp':
+		'Drag to zoom, double-click to reset, Shift-drag to comment, or click a line to pin its run',
 	'charts.runsPlotted': ({ shown, total }: { shown: number; total: number }) =>
 		`${shown} of ${total} runs plotted`,
 	'charts.hideRun': ({ name }: { name: string }) => `Hide ${name}`,

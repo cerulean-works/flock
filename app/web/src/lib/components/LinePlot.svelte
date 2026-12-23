@@ -17,7 +17,6 @@
 	import { cancel, schedule } from '#lib/chart/scheduler.ts';
 	import { pointAt, SNAP_PX, smoothed, smooths, snapStep, type Series } from '#lib/chart/series.ts';
 	import { t } from '#lib/i18n/index.ts';
-	import { num } from '#lib/i18n/plural.ts';
 	import { panelSmoothing } from '#lib/workspace/layout.ts';
 	import { FORECAST_TIMES } from '#lib/workspace/panels.ts';
 	import { appearance } from '#lib/appearance.svelte.ts';
@@ -29,9 +28,9 @@
 		type Surface,
 		type XRange
 	} from '#lib/workspace/workspace.svelte.ts';
-	import { panelElement } from '#lib/comments.ts';
+	import { panelElement, pointLabel, type CommentPoint } from '#lib/comments.ts';
 	import { getComments } from '#lib/comments.svelte.ts';
-	import PlotPins, { type StepPoint } from './comments/PlotPins.svelte';
+	import PlotPins from './comments/PlotPins.svelte';
 	import PlotTooltip, { TIP_METRICS, TIP_WIDTH, type Tip, type TipRow } from './PlotTooltip.svelte';
 
 	interface Props {
@@ -328,7 +327,8 @@
 	$effect(() => () => cancel(key));
 
 	// ------------------------------------------------------------------------------------------
-	// Pointer: synced crosshair, nearest-line focus, drag to zoom, click to pin.
+	// Pointer: synced crosshair, nearest-line focus, drag to zoom, Shift-drag to comment on a
+	// range, click to pin.
 
 	let dragFrom = $state<number | null>(null);
 	let dragTo = $state<number | null>(null);
@@ -624,11 +624,14 @@
 		if (Math.abs(to - from) > 5) {
 			const a = stepFromX(domain, w, Math.min(from, to));
 			const b = stepFromX(domain, w, Math.max(from, to));
-			if (b > a) ws.setZoom(panel, [a, b], axis.id);
+			if (!(b > a)) return;
+			if (e.shiftKey && commentable) {
+				// Steps are whole; the ends of other axes stay as drawn.
+				const whole = axis.kind === 'step' ? Math.round : (x: number) => x;
+				comment({ kind: 'range', axis: axis.id, start: whole(a), end: whole(b) });
+			} else ws.setZoom(panel, [a, b], axis.id);
 		} else if (comments?.shown) {
-			comments.compose(element, commentPoint());
-			ws.cursor = null;
-			ws.hover = null;
+			comment(commentPoint());
 		} else if (ws.cursor?.nearest != null) {
 			ws.togglePin(ws.cursor.nearest);
 		}
@@ -637,12 +640,20 @@
 	}
 
 	// ------------------------------------------------------------------------------------------
-	// Comments: a pin per thread on its line's point.
+	// Comments: a pin per thread on its line's point, a band over a range.
 
 	const element = $derived(panelElement(view.id));
 
+	const commentable = $derived(!!comments?.page && surface !== 'editor');
+
+	function comment(point: CommentPoint | null) {
+		comments?.compose(element, point);
+		ws.cursor = null;
+		ws.hover = null;
+	}
+
 	/** The point under the cursor, on the line nearest it; null comments on the panel as a whole. */
-	function commentPoint(): StepPoint | null {
+	function commentPoint(): CommentPoint | null {
 		const c = ws.cursor;
 		const line = series.find((l) => l.row === c?.nearest && l.metric === c.line && !l.rows);
 		if (!c || !line) return null;
@@ -653,7 +664,15 @@
 			: null;
 	}
 
-	function placePin(p: StepPoint) {
+	function placePin(p: CommentPoint) {
+		if (p.kind === 'range') {
+			const left = Math.max(p.start, domain.x0);
+			const right = Math.min(p.end, domain.x1);
+			if (p.axis !== axis.id || !(right > left)) return null;
+			const at = pct(left, domain.x0, domain.x1);
+			return { left: at, top: 0, width: pct(right, domain.x0, domain.x1) - at };
+		}
+		if (p.kind !== 'step') return null;
 		const line = series.find(
 			(l) =>
 				!l.rows && ws.page.runs[l.row].id === p.run && ws.meta.metrics[l.metric].key === p.metric
@@ -669,11 +688,9 @@
 		};
 	}
 
-	const pinX = (step: number) =>
-		t(view.stream === 'history' ? 'charts.atStep' : 'charts.atRuntime', { value: num(step) });
-	const pinWhere = (p: StepPoint) => {
-		const run = ws.page.runs.find((r) => r.id === p.run)?.name ?? p.run;
-		return `${view.title} · ${run} · ${pinX(p.step)}`;
+	const pinWhere = (p: CommentPoint) => {
+		const run = 'run' in p ? ws.page.runs.find((r) => r.id === p.run)?.name : null;
+		return `${view.title} · ${pointLabel(element, p, run)}`;
 	};
 
 	function onpointercancel() {

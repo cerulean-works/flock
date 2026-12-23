@@ -4,11 +4,12 @@
 	import { page } from '$app/state';
 	import AuthDivider from '#lib/components/AuthDivider.svelte';
 	import AuthShell from '#lib/components/AuthShell.svelte';
-	import GoogleButton from '#lib/components/GoogleButton.svelte';
+	import ProviderButton from '#lib/components/ProviderButton.svelte';
 	import LogoMark from '#lib/components/LogoMark.svelte';
 	import Message from '#lib/components/Message.svelte';
 	import OrgMark from '#lib/components/shell/OrgMark.svelte';
 	import { t } from '#lib/i18n/index.ts';
+	import { PROVIDER_NAMES } from '#lib/types.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form, params }: PageProps = $props();
@@ -78,12 +79,28 @@
 				<Button variant="primary" class="h-9 w-full" href={loginHref}
 					>{t('settings.signInAs', { email: invite.email })}</Button
 				>
-				{#if data.google}<GoogleButton invite={params.token} />{/if}
+				{#if data.google}<ProviderButton provider="google" invite={params.token} />{/if}
+				{#if data.github}<ProviderButton provider="github" invite={params.token} />{/if}
 			</div>
 		{:else}
-			{#if data.google}
-				<div class="mt-7" {@attach hint(t('settings.useGoogleFor', { email: invite.email }))}>
-					<GoogleButton label={t('settings.joinGoogle')} invite={params.token} />
+			{#if data.google || data.github}
+				<div class="mt-7 grid gap-3">
+					{#each ['google', 'github'] as const as provider (provider)}
+						{#if data[provider]}
+							{@const name = PROVIDER_NAMES[provider]}
+							<div
+								{@attach hint(
+									t('settings.useProviderFor', { provider: name, email: invite.email })
+								)}
+							>
+								<ProviderButton
+									{provider}
+									label={t('settings.joinWith', { provider: name })}
+									invite={params.token}
+								/>
+							</div>
+						{/if}
+					{/each}
 				</div>
 				<AuthDivider />
 			{/if}
@@ -91,7 +108,7 @@
 			<form
 				method="POST"
 				action="?/register"
-				class={['grid gap-3', !data.google && 'mt-7']}
+				class={['grid gap-3', !(data.google || data.github) && 'mt-7']}
 				use:enhance={submitting}
 			>
 				<input type="hidden" name="org" value={invite.org} />

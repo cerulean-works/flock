@@ -23,7 +23,7 @@ export default {
 	'settings.timeLeft': ({ time }: { time: string }) => `${time} left`,
 	'settings.actionsOf': ({ name }: { name: string }) => `${name} actions`,
 	'settings.passwordResetMore': 'Password reset link…',
-	'settings.googleFailed': 'Google sign-in failed',
+	'settings.providerFailed': 'Sign-in failed',
 	'settings.notFound': 'Not found',
 	'settings.notReachable': 'Flock is not reachable',
 	// An error as a sentence of its own. Flock's come in English, so no Chinese full stop.
@@ -104,8 +104,8 @@ export default {
 	'settings.passwordChanged': 'Password changed',
 	'settings.passwordSet': 'Password set',
 	'settings.changeSignsOut': 'Changing it signs you out everywhere else.',
-	'settings.setPasswordGoogle':
-		'You sign in with Google. Set a password to sign in with your email too.',
+	'settings.setPasswordProvider': ({ provider }: { provider: string }) =>
+		`You sign in with ${provider}. Set a password to sign in with your email too.`,
 	'settings.setPasswordEmail': 'Set a password to sign in with your email.',
 	'settings.currentPassword': 'Current password',
 	'settings.passwordRule': 'At least 8 characters.',
@@ -151,7 +151,7 @@ export default {
 	'settings.noOrgs': 'No organizations',
 	'settings.joined': 'Joined',
 	'settings.joinedAt': ({ when }: { when: string }) => `Joined ${when}`,
-	'settings.googleSignIn': 'Google sign-in',
+	'settings.providerSignIn': ({ provider }: { provider: string }) => `${provider} sign-in`,
 	'settings.adminOf': '(admin)',
 	'settings.orgWithRole': ({ org, admin }: { org: string; admin: boolean }) =>
 		`${org} (${admin ? 'admin' : 'member'})`,
@@ -301,13 +301,12 @@ export default {
 	'settings.leaveOutNamed': ({ name }: { name: string }) => `Leave out ${name}`,
 	'settings.countNamed': ({ name }: { name: string }) => `Count ${name}`,
 	'settings.noDeletedSpend': 'No deleted project used GPU time.',
-	// Signing in, with a password or Google.
+	// Signing in, with a password or a provider.
 	'settings.signInTitle': 'Sign in to Flock',
 	'settings.signIn': 'Sign in',
-	'settings.googleFailedWhy': ({ reason }: { reason: string }) =>
-		`Google sign-in failed: ${reason}.`,
+	'settings.providerFailedWhy': ({ reason }: { reason: string }) => `Sign-in failed: ${reason}.`,
 	'settings.or': 'or',
-	'settings.continueGoogle': 'Continue with Google',
+	'settings.continueWith': ({ provider }: { provider: string }) => `Continue with ${provider}`,
 	// Approving `flock login`.
 	'settings.deviceUnknown':
 		'That code is wrong, has expired or was already used. Check it, or run flock login again.',
@@ -341,8 +340,9 @@ export default {
 		`You’re signed in as <email>${email}</email>. Sign out to accept as ${invited}.`,
 	'settings.signOutContinue': 'Sign out and continue',
 	'settings.signInAs': ({ email }: { email: string }) => `Sign in as ${email}`,
-	'settings.useGoogleFor': ({ email }: { email: string }) => `Use the Google account for ${email}`,
-	'settings.joinGoogle': 'Join with Google',
+	'settings.useProviderFor': ({ provider, email }: { provider: string; email: string }) =>
+		`Use the ${provider} account for ${email}`,
+	'settings.joinWith': ({ provider }: { provider: string }) => `Join with ${provider}`,
 	'settings.createAndJoin': 'Create account and join',
 	// Resetting a password.
 	'settings.chooseNewPassword': 'Choose a new password',

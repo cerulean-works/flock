@@ -71,9 +71,11 @@ async def oauth_start(
         "exp": int(time.time()) + chosen.COOKIE_TTL,
     }
     response = RedirectResponse(f"{chosen.AUTHORIZE_URL}?{urlencode(params)}", status_code=302)
+    cookie, path = chosen.cookie()
     response.set_cookie(
-        **chosen.cookie(),
-        value=jwt.encode(flow, store.accounts.secret, algorithm="HS256"),
+        cookie,
+        jwt.encode(flow, store.accounts.secret, algorithm="HS256"),
+        path=path,
         max_age=chosen.COOKIE_TTL,
         secure=redirect_uri.startswith("https:"),
         httponly=True,
@@ -98,11 +100,12 @@ async def oauth_callback(
     try:
         if error:
             raise Refused(chosen.NAME, f"{chosen.LABEL} sign-in failed: {error}")
-        path = await finish(chosen, client, request, store, code, state)
+        page = await finish(chosen, client, request, store, code, state)
     except Refused as exc:
-        path = f"login?error={exc.reason}&message={quote(str(exc))}"
-    response = RedirectResponse(app_link(request, store, path), status_code=302)
-    response.delete_cookie(**chosen.cookie())
+        page = f"login?error={exc.reason}&message={quote(str(exc))}"
+    response = RedirectResponse(app_link(request, store, page), status_code=302)
+    cookie, path = chosen.cookie()
+    response.delete_cookie(cookie, path=path)
     return response
 
 
@@ -118,7 +121,7 @@ async def finish(
     accounts = store.accounts
     try:
         flow = jwt.decode(
-            request.cookies.get(provider.cookie()["key"], ""),
+            request.cookies.get(provider.cookie()[0], ""),
             accounts.secret,
             algorithms=["HS256"],
         )

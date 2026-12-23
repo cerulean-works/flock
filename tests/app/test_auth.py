@@ -24,7 +24,7 @@ def test_the_first_signup_becomes_the_super_admin(make_flock: Flocks) -> None:
     anon = server.anonymous()
     config = anon.get("/api/v1/auth/config").json()
     s3 = {"endpoint": "http://flock-s3.test", "region": "us-east-1"}
-    assert config == {"signup_open": True, "google": False, "s3": s3}
+    assert config == {"signup_open": True, "google": False, "github": False, "s3": s3}
     assert anon.get("/api/v1/orgs").status == 401
     signup = "/api/v1/auth/signup"
     assert anon.post(signup, {"email": "a@x.io", "name": "A", "password": "short"}).status == 422
@@ -42,6 +42,7 @@ def test_the_first_signup_becomes_the_super_admin(make_flock: Flocks) -> None:
         "is_superadmin": True,
         "has_password": True,
         "google": False,
+        "github": False,
         "default_org": None,
         "orgs": [],
         "created_at": 0,

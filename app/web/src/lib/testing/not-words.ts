@@ -94,6 +94,7 @@ export const NOT_WORDS: Record<string, string[]> = {
 		'Zstandard'
 	],
 	'lib/traces.ts': ['Bitmap'],
+	'lib/types.ts': ['Google'],
 	'lib/workspace/layout.ts': ['Custom panels'],
 	'routes/(app)/+error.svelte': ['· Flock'],
 	'routes/(app)/+layout.svelte': ['Flock'],
