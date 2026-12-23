@@ -71,6 +71,21 @@ export function takeNext(cookies: Cookies) {
 	return next;
 }
 
+/**
+ * The one-time code of a sign-in that came back to this browser. Only it may use the code: a link
+ * holding someone else's would sign its reader in as them.
+ */
+const CODE = 'flock_code';
+export function keepCode(cookies: Cookies, code: string) {
+	cookies.set(CODE, code, { ...OPTIONS, maxAge: 60 });
+}
+/** Whether this browser was given `code`, which it can say once. */
+export function takeCode(cookies: Cookies, code: string) {
+	const kept = cookies.get(CODE);
+	cookies.delete(CODE, OPTIONS);
+	return code !== '' && kept === code;
+}
+
 export function startSession(cookies: Cookies, signedIn: SignedIn) {
 	setTokens(cookies, signedIn);
 	setUser(cookies, signedIn.user);
@@ -137,7 +152,11 @@ export function loginHref(url: URL) {
 	return next === '/' ? '/login' : `/login?${new URLSearchParams({ next })}`;
 }
 
-/** A `next` parameter that is safe to redirect to: a path on this site. */
+/**
+ * A `next` parameter that is safe to redirect to: a path on this site. Browsers read `\` as `/`
+ * and drop tabs and line breaks, so `/<tab>/evil.com` would leave it.
+ */
 export function safeNext(next: string | null) {
-	return next && /^\/(?![/\\])/.test(next) ? next : '/';
+	// eslint-disable-next-line no-control-regex -- they are what it refuses
+	return next && /^\/(?![/\\])[^\x00-\x1f]*$/.test(next) ? next : '/';
 }

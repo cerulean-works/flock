@@ -247,6 +247,9 @@ def test_anchors_and_bodies_come_back_as_written(people: People, point: Any) -> 
         {"point": {"kind": "xy", "x": 1, "y": 2}},
         {"point": {**STEP, "extra": {"a": 1}}},
         {"point": {**STEP, "step": "NaN"}},
+        {"point": {**STEP, "step": float("nan")}},
+        {"point": {**STEP, "step": float("inf")}},
+        {"point": {**STEP, "metric": "a\ud800"}},
         {"point": {**STEP, "metric": "x" * 513}},
         {"point": {**STEP, "run": {"$ne": None}}},
         {"point": {"kind": "row", "row": "a\x00b"}},
@@ -268,7 +271,7 @@ def test_anchors_hold_nothing_else(people: People, bad: dict) -> None:
     assert page(people.member)["threads"] == []
 
 
-@pytest.mark.parametrize("body", ["", "  \n ", "x" * 10_001, "a\x00b", None, 3])
+@pytest.mark.parametrize("body", ["", "  \n ", "x" * 10_001, "a\x00b", "\ud800", None, 3])
 def test_bodies_are_short_text(people: People, body: Any) -> None:
     assert post(people.member, body=body).status == 422
 
@@ -316,7 +319,8 @@ def test_comments_stay_when_their_author_goes(flock: FlockServer, people: People
 
 
 def test_an_account_can_only_write_so_much(people: People, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(core, "RATES", ((60, 3),))
+    monkeypatch.setattr(core, "RATES", ((60, 3, 1),))
+    publish(people.admin, "public")
     for _ in range(2):
         assert post(people.member).status == 201
     thread = page(people.member)["threads"][0]["id"]
@@ -324,6 +328,24 @@ def test_an_account_can_only_write_so_much(people: People, monkeypatch: pytest.M
     assert post(people.member).status == 429
     assert people.member.post(f"{P}/p/comments/{thread}", {"body": "x"}).status == 429
     assert post(people.admin).status == 201  # each account has its own
+    comment = page(people.member)["threads"][-1]["comments"][0]["id"]
+    first = page(people.member)["threads"][-1]["id"]
+    assert people.member.delete(f"{P}/p/comments/{first}/{comment}").status == 204
+    assert post(people.member).status == 429  # deleting gives nothing back
+    assert [post(people.outsider).status for _ in range(2)] == [201, 429]
+
+
+def test_open_threads_come_before_resolved_ones(people: People) -> None:
+    for body in ("open", "done"):
+        assert post(people.member, body=body).status == 201
+    done = page(people.member)["threads"][0]["id"]
+    assert people.member.patch(f"{P}/p/comments/{done}", {"resolved": True}).status == 204
+    assert [t["comments"][0]["body"] for t in page(people.member)["threads"]] == ["open", "done"]
+
+
+def test_names_may_hold_any_text(people: People) -> None:
+    name = "訓練\u3000損失\u00a0é"
+    assert post(people.member, STEP | {"metric": name}, element=f"panel/{name}").status == 201
 
 
 def test_threads_have_a_size(people: People, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -23,6 +23,7 @@ export default {
 	'settings.timeLeft': ({ time }: { time: string }) => `${time} left`,
 	'settings.actionsOf': ({ name }: { name: string }) => `${name} actions`,
 	'settings.passwordResetMore': 'Password reset link…',
+	'settings.codeExpired': 'This sign-in has expired: try again',
 	'settings.providerFailed': 'Sign-in failed',
 	'settings.notFound': 'Not found',
 	'settings.notReachable': 'Flock is not reachable',

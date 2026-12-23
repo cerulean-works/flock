@@ -95,7 +95,7 @@ A comment is attached to what it's about, so the next person sees it in place. A
 | A range of steps | Hold Shift and drag over the plot. |
 | A whole plot, or a table row | Point at it and use its comment button. |
 
-The comment stays with its run and step when you filter, zoom or reorder the page. Open the page's list of comments with its button in the toolbar, or press Shift+C. A comment whose run was deleted stays in the list, marked as no longer on the page.
+Panels you added with **Add panel** can't be commented on, since only your browser has them. The comment stays with its run and step when you filter, zoom or reorder the page. Open the page's list of comments with its button in the toolbar, or press Shift+C. A comment whose run was deleted stays in the list, marked as no longer on the page.
 
 A thread's author and organization admins can resolve or reopen it. **Copy link** in its menu gives an address that opens the page at that thread.
 

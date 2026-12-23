@@ -630,7 +630,7 @@
 				const whole = axis.kind === 'step' ? Math.round : (x: number) => x;
 				comment({ kind: 'range', axis: axis.id, start: whole(a), end: whole(b) });
 			} else ws.setZoom(panel, [a, b], axis.id);
-		} else if (comments?.shown) {
+		} else if (commentable && comments?.active) {
 			comment(commentPoint());
 		} else if (ws.cursor?.nearest != null) {
 			ws.togglePin(ws.cursor.nearest);
@@ -644,10 +644,10 @@
 
 	const element = $derived(panelElement(view.id));
 
-	const commentable = $derived(!!comments?.page && surface !== 'editor');
+	const commentable = $derived(!!comments?.page && element != null && surface !== 'editor');
 
 	function comment(point: CommentPoint | null) {
-		comments?.compose(element, point);
+		if (element) comments?.compose(element, point);
 		ws.cursor = null;
 		ws.hover = null;
 	}
@@ -678,7 +678,7 @@
 				!l.rows && ws.page.runs[l.row].id === p.run && ws.meta.metrics[l.metric].key === p.metric
 		);
 		if (!line) return null;
-		const x = view.stream === 'history' ? ws.xAtHistoryStep(line.row, axis, p.step) : p.step;
+		const x = ws.xAtOwn(line.row, view.stream, axis, p.step);
 		if (!(x >= domain.x0 && x <= domain.x1)) return null;
 		const y = line.values[line.series.indexNear(x)];
 		if (!Number.isFinite(y)) return null;
@@ -690,7 +690,7 @@
 
 	const pinWhere = (p: CommentPoint) => {
 		const run = 'run' in p ? ws.page.runs.find((r) => r.id === p.run)?.name : null;
-		return `${view.title} · ${pointLabel(element, p, run)}`;
+		return `${view.title} · ${pointLabel(element!, p, run)}`;
 	};
 
 	function onpointercancel() {
@@ -773,7 +773,7 @@
 				aria-label={t('charts.plotLabel', { title: view.title, runs })}
 			></canvas>
 		{/if}
-		{#if active && surface !== 'editor'}
+		{#if active && element && surface !== 'editor'}
 			<PlotPins {element} place={placePin} where={pinWhere} />
 		{/if}
 		{#if !series.length}

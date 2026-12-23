@@ -25,7 +25,7 @@ Figma pins a comment at x and y, because a canvas doesn't move. A Flock page doe
 
 The point is checked by shape alone. The server doesn't check that a step or a metric exists, since the page that drew it is the only one that knows.
 
-A row's key is a suite's or a task's name. Eval items and dataset rows aren't commentable: their ids and text can be private, and an anchor there would copy them into a table with other access rules.
+A row's key is a suite's or a task's name. A panel a viewer added isn't commentable: it exists in their browser alone, so nobody else could see what the comment is about. Eval items and dataset rows aren't commentable: their ids and text can be private, and an anchor there would copy them into a table with other access rules.
 
 ### D324. Reading follows the project, and writing needs only an account
 
@@ -39,6 +39,8 @@ A public project's readers have no invitation, so a sign-in that asks for one wo
 
 GitHub is asked for the account's id, name and verified primary email, and its token is then forgotten. The id is the link, since a login can be given up and taken by someone else. A verified email links to an existing account, as Google's does.
 
+Since anyone can now get a one-time code, a code works only in the browser it was sent to: the dashboard keeps it in a cookie at the callback and compares. Otherwise a link with someone else's code would sign its reader in as them.
+
 ### D326. An issue is a link
 
 "Open as GitHub issue" opens GitHub's form with the text filled in, in the repository an org admin set on the project. The reader sees what they send and sends it as themselves. The server holds no GitHub token for this, so there is none to leak or to run out. The address is cut at 7,500 characters, since GitHub refuses long ones; the link back leads to the rest.
@@ -47,9 +49,9 @@ GitHub is asked for the account's id, name and verified primary email, and its t
 
 They are shown as text, with no Markdown and no links made from them. An outsider can write one on a public project, and a renderer is where such text turns into script.
 
-### D328. Limits are counted from the comments themselves
+### D328. Limits are per account, and tighter outside the org
 
-20 a minute and 300 a day for one account, 200 comments in a thread, 500 threads in an answer. The rate is counted in the database under a lock per author, so several API processes share it and two requests at once can't both pass.
+20 a minute and 300 a day for a member, 5 and 50 for anyone else, 200 comments in a thread, 500 threads in an answer with open ones first. Writes are counted in a table of their own under a lock per author. So several API processes share the count, two requests at once can't both pass, and deleting a comment gives nothing back.
 
 ---
 
@@ -62,6 +64,7 @@ They are shown as text, with no Markdown and no links made from them. An outside
 
 ## 4. Known gaps
 
+- Many accounts together can still fill a public project's list. An admin then deletes comments one by one, or makes the project private. There is no paging and no blocking of an account.
 - Nobody is told of a reply.
 - Threads aren't live: a page reads them when it opens, and again after each change made on it.
 - An account in no organization has an empty home page. It reaches public projects by their links.

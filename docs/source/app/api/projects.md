@@ -48,7 +48,7 @@ Threads of comments on a project's plots and tables. Reading follows the project
 
 | Endpoint | Who | Meaning |
 |---|---|---|
-| `GET .../comments?page=` | whoever reads the project | `{"threads", "can_write", "issue_repo"}`: a page's threads, newest first, resolved ones included. At most 500. |
+| `GET .../comments?page=` | whoever reads the project | `{"threads", "can_write", "issue_repo"}`: a page's threads, open ones first, then the newest. At most 500. |
 | `POST .../comments` | signed-in readers | Starts a thread from `{"anchor", "body"}`. Answers 201 with its `id`. |
 | `POST .../comments/{thread}` | signed-in readers | Replies with `{"body"}`. Answers 204. A thread holds 200 comments. |
 | `PATCH .../comments/{thread}` | the thread's author, org admins | Resolves the thread with `{"resolved": true}`, or reopens it. Answers 204. |
@@ -67,7 +67,7 @@ An anchor names what the thread is about: `{"page", "element", "point"}`. `eleme
 
 A thread is returned with its `anchor`, `run_name`, `resolved`, `can_resolve`, `comments` and `detached`, which is `true` when its run or page is gone. Each comment has `id`, `author`, `body`, `created_at` and `can_delete`. `author` is `{"id", "name", "avatar_url"}`, never with an email, or `null` if the account was deleted.
 
-A `body` is plain text of 1 to 10,000 characters. One account can write 20 comments a minute and 300 a day; more answer 429.
+A `body` is plain text of 1 to 10,000 characters. A member of the organization can write 20 comments a minute and 300 a day, anyone else 5 a minute and 50 a day. More answer 429, and deleting a comment gives none back.
 
 ## Runs[[runs]]
 

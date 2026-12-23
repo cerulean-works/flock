@@ -34,5 +34,11 @@ CREATE TABLE comments (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX comments_thread ON comments (thread_pk, pk);
--- What an account wrote lately, for its rate limit.
-CREATE INDEX comments_author ON comments (author_pk, created_at);
+CREATE INDEX comments_author ON comments (author_pk);
+
+-- When an account wrote in the last day, for its rate limit; deleted comments count too.
+CREATE TABLE comment_writes (
+    user_pk bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+    at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX comment_writes_user ON comment_writes (user_pk, at);

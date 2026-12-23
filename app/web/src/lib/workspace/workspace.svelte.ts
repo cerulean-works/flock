@@ -540,10 +540,15 @@ export class Workspace {
 
 	/** Run `row`'s x on a logged-metric `axis` at history row `step` (`historyStepAt` back). */
 	xAtHistoryStep(row: number, axis: XAxis, step: number): number {
-		if (!axis.map) return step;
-		const map = this.#mapping(row, 'history', axis.map);
+		return this.xAtOwn(row, 'history', axis, step);
+	}
+
+	/** Run `row`'s x on `axis` at `x` of its own in `stream` (`ownXAt` back). */
+	xAtOwn(row: number, stream: PanelView['stream'], axis: XAxis, x: number): number {
+		if (!axis.map) return x;
+		const map = this.#mapping(row, stream, axis.map);
 		if (!map?.n) return NaN;
-		return mapAt(map, step, axis.relative ? -this.#startOf(row) : 0);
+		return mapAt(map, x, axis.relative ? -this.#startOf(row) : 0);
 	}
 
 	/** A run's current state; reactive to live updates. */

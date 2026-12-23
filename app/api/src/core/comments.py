@@ -17,9 +17,9 @@ if TYPE_CHECKING:
     from app.api.src.core.accounts import User
     from app.api.src.core.store import Project, Store
 
-# What one account may write: (seconds, comments).
-RATES = ((60, 20), (86400, 300))
-# The most threads a page answers with (the newest), and comments a thread holds.
+# What one account may write: (seconds, comments of a member, comments of anyone else).
+RATES = ((60, 20, 5), (86400, 300, 50))
+# The most threads a page answers with (open ones first, then the newest), and comments a thread holds.
 MAX_THREADS = 500
 MAX_COMMENTS = 200
 
@@ -40,7 +40,7 @@ _THREADS = f"""
     FROM comment_threads t
     LEFT JOIN runs r ON r.project_pk = t.project_pk AND r.name = t.run AND r.deleted_at IS NULL
     WHERE t.project_pk = $1 AND (t.page = $2 OR ($2 = 'runs' AND NOT {_PAGE_EXISTS}))
-    ORDER BY t.pk DESC LIMIT {MAX_THREADS}
+    ORDER BY t.resolved_at IS NOT NULL, t.pk DESC LIMIT {MAX_THREADS}
 """
 
 
@@ -51,7 +51,7 @@ class Comments:
     async def threads(
         self, project: Project, page: str, viewer: User | None
     ) -> list[dict[str, Any]]:
-        """The threads of a page, newest first, with what ``viewer`` may do with each."""
+        """The threads of a page, open ones first, then the newest, with what ``viewer`` may do with each."""
         admin = self.store.accounts.role(viewer, project.org) == "admin"
         me = viewer.pk if viewer is not None else None
         records = await self.store.db.fetch(_THREADS, project.pk, page)
@@ -103,7 +103,7 @@ class Comments:
         """Start a thread; returns its id."""
         run = (point or {}).get("run") or (page[4:] if page.startswith("run/") else None)
         async with self.store.db.pool.acquire() as conn, conn.transaction():
-            await self._check_rate(conn, author)
+            await self._check_rate(conn, project, author)
             run_name = None
             if run is not None:
                 run_name = await conn.fetchval(
@@ -134,7 +134,7 @@ class Comments:
 
     async def reply(self, project: Project, thread: int, author: User, body: str) -> None:
         async with self.store.db.pool.acquire() as conn, conn.transaction():
-            await self._check_rate(conn, author)
+            await self._check_rate(conn, project, author)
             await self._lock(conn, project, thread)
             count = await conn.fetchval(
                 "SELECT count(*) FROM comments WHERE thread_pk = $1", thread
@@ -200,17 +200,23 @@ class Comments:
             body,
         )
 
-    @staticmethod
-    async def _check_rate(conn: asyncpg.Connection, author: User) -> None:
-        """Counted in the database, so it holds across replicas; the account's row is locked, so
-        it holds for comments sent at once."""
+    async def _check_rate(self, conn: asyncpg.Connection, project: Project, author: User) -> None:
+        """Count a comment being written, or refuse it. Counted in the database, so it holds across
+        replicas; the account's row is locked, so it holds for comments sent at once; and apart from
+        the comments, so deleting them gives nothing back."""
+        outsider = self.store.accounts.role(author, project.org) is None
         await conn.execute("SELECT FROM users WHERE pk = $1 FOR NO KEY UPDATE", author.pk)
-        for seconds, most in RATES:
+        for seconds, member, other in RATES:
             written = await conn.fetchval(
-                "SELECT count(*) FROM comments WHERE author_pk = $1 "
-                "AND created_at > now() - make_interval(secs => $2)",
+                "SELECT count(*) FROM comment_writes WHERE user_pk = $1 "
+                "AND at > now() - make_interval(secs => $2)",
                 author.pk,
                 seconds,
             )
-            if written >= most:
+            if written >= (other if outsider else member):
                 raise TooManyAttempts("you're commenting too fast: try again later")
+        await conn.execute(
+            "DELETE FROM comment_writes WHERE user_pk = $1 AND at < now() - interval '1 day'",
+            author.pk,
+        )
+        await conn.execute("INSERT INTO comment_writes (user_pk) VALUES ($1)", author.pk)

@@ -40,6 +40,7 @@
 
 	const ws = getWorkspace();
 	const view = $derived(ws.panels[panel]);
+	const element = $derived(panelElement(view.id));
 	const section = $derived(view.section);
 
 	const zoomed = $derived(ws.zoomOf(panel) != null);
@@ -125,7 +126,7 @@
 				<span class="font-normal text-muted-foreground">{view.title.slice(0, view.prefix)}</span
 				>{view.title.slice(view.prefix)}
 			</span>
-			<CommentAnchor element={panelElement(view.id)} where={view.title} />
+			{#if active && element}<CommentAnchor {element} where={view.title} />{/if}
 			{#if pinned}
 				<Icon
 					name="pin"

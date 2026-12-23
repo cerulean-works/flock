@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { issueUrl, panelElement, whereOf, type CommentThread } from './comments.ts';
+import { issueUrl, panelElement, samePoint, whereOf, type CommentThread } from './comments.ts';
 
 const LINK = 'https://flock.test/lab/p?thread=3';
 
@@ -47,8 +47,24 @@ describe('issueUrl', () => {
 	});
 });
 
+describe('samePoint', () => {
+	it('compares fields, whatever their order', () => {
+		const row = { kind: 'run', run: 'r1' } as const;
+		expect(samePoint(row, { run: 'r1', kind: 'run' })).toBe(true);
+		expect(samePoint(row, { run: 'r2', kind: 'run' })).toBe(false);
+		expect(samePoint(row, null)).toBe(false);
+		expect(samePoint(null, null)).toBe(true);
+	});
+});
+
+describe('panelElement', () => {
+	it('has none for a panel only its viewer has', () => {
+		expect(panelElement('custom:mb2k3f9z')).toBeNull();
+	});
+});
+
 describe('whereOf', () => {
-	const loss = panelElement('train/loss');
+	const loss = panelElement('train/loss')!;
 	it('names the element and the point', () => {
 		expect(whereOf(loss, null)).toBe('train/loss');
 		const step = { kind: 'step', run: 'r1', metric: 'train/loss', step: 6200 } as const;
@@ -60,7 +76,7 @@ describe('whereOf', () => {
 	});
 	it('reads system metrics at a runtime', () => {
 		const point = { kind: 'step', run: 'r1', metric: 'system.gpu', step: 185 } as const;
-		expect(whereOf(panelElement('system:gpu'), point)).toContain('Runtime 3m');
+		expect(whereOf(panelElement('system:gpu')!, point)).toContain('Runtime 3m');
 	});
 	it('takes an element it has no name for', () => {
 		expect(whereOf('constructor', null)).toBe('constructor');

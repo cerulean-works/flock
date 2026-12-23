@@ -78,7 +78,6 @@ describe('a project’s visibility', () => {
 					from: 'list',
 					name: 'bert',
 					description: '',
-					issue_repo: '',
 					visibility: 'public'
 				}
 			])

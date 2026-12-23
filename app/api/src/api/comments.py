@@ -1,6 +1,7 @@
 """Comments on a project's plots and tables (051). Whoever reads the project reads them; anyone
 signed in who reads it may write."""
 
+import unicodedata
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
@@ -26,18 +27,22 @@ public = APIRouter(prefix="/api/v1", tags=["comments"])
 P = "/projects/{entity}/{project}/comments"
 
 
+def holds(value: str, *categories: str) -> bool:
+    return any(unicodedata.category(char) in categories for char in value)
+
+
 def check_body(value: str) -> str:
     """Plain text: kept as typed, without the whitespace around it."""
     value = value.strip()
     if not 1 <= len(value) <= 10_000:
         raise ValueError("must be 1-10000 characters")
-    if "\0" in value:
-        raise ValueError("must not contain null characters")
+    if "\0" in value or holds(value, "Cs"):
+        raise ValueError("must not contain null characters or half characters")
     return value
 
 
 def check_key(value: str) -> str:
-    if not value.isprintable():
+    if holds(value, "Cc", "Cs"):
         raise ValueError("must not contain control characters")
     return value
 
@@ -134,7 +139,7 @@ async def list_comments(
     viewer: ViewerDep,
     page: Annotated[Page, Query(description="`runs`, `run/<id>` or `group/<id>`")],
 ) -> Response:
-    """A page's threads, newest first, resolved ones included. The project's own page (`runs`)
+    """A page's threads, open ones first, then the newest. The project's own page (`runs`)
     also has those of runs and groups that were deleted.
 
     ``detached`` threads are about a run that is no longer in the project. ``issue_repo`` is the

@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import json
 import logging
 import signal
 import threading
@@ -8,6 +9,7 @@ from types import FrameType
 
 import asyncpg
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from starlette.middleware.base import RequestResponseEndpoint
@@ -158,6 +160,13 @@ def create_app(store: Store) -> FastAPI:
     @app.exception_handler(BadGateway)
     async def bad_gateway(request: Request, exc: BadGateway) -> Response:
         return JSONResponse({"error": str(exc)}, status_code=502)
+
+    @app.exception_handler(RequestValidationError)
+    async def unprocessable(request: Request, exc: RequestValidationError) -> Response:
+        # FastAPI's own answer repeats the input, and fails on what JSON can't hold: a NaN, half
+        # of a surrogate pair.
+        detail = [{k: v for k, v in e.items() if k in ("type", "loc", "msg")} for e in exc.errors()]
+        return Response(json.dumps({"detail": detail}), 422, media_type="application/json")
 
     @app.exception_handler(FilterError)
     async def filter_error(request: Request, exc: FilterError) -> Response:

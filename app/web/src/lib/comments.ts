@@ -1,6 +1,7 @@
 import { formatX, formatXValue, resolveAxis } from '#lib/chart/axes.ts';
 import { projectUrl } from '#lib/data/cache.ts';
 import { t } from '#lib/i18n/index.ts';
+import { isCustomPanel } from '#lib/workspace/layout.ts';
 
 /** The place on an element a thread is about. */
 export type CommentPoint =
@@ -72,13 +73,19 @@ export function commentsPage(
 }
 
 const PANEL = 'panel/';
-export const panelElement = (id: string) => PANEL + id;
+/** A panel's element id, or null for one its viewer added: nobody else has it to comment on. */
+export const panelElement = (id: string) => (isCustomPanel(id) ? null : PANEL + id);
 /** The panel an element id names, or null for a table's. */
 export const panelOf = (element: string) =>
 	element.startsWith(PANEL) ? element.slice(PANEL.length) : null;
 
-export const samePoint = (a: CommentPoint | null, b: CommentPoint | null) =>
-	JSON.stringify(a) === JSON.stringify(b);
+/** By field: the database keeps a point's keys in an order of its own. */
+export function samePoint(a: CommentPoint | null, b: CommentPoint | null) {
+	if (!a || !b) return a === b;
+	const other = new Map<string, unknown>(Object.entries(b));
+	const fields = Object.entries(a);
+	return fields.length === other.size && fields.every(([k, v]) => other.get(k) === v);
+}
 
 /** What a table's id reads as; a table added later without one here shows its id. */
 const TABLES = {

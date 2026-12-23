@@ -103,7 +103,7 @@
 		toolbar={tabs ? bar : undefined}
 	/>
 	<!-- Open comments take the properties' place: beside both, the content has no room. -->
-	<DetailSplit pane={comments?.shown ? undefined : properties} {summary}>
+	<DetailSplit pane={comments?.active ? undefined : properties} {summary}>
 		{#if fill}
 			<main class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 				{@render children()}

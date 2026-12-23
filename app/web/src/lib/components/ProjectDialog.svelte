@@ -67,6 +67,7 @@
 		// make a project private whose visibility this dialog never knew.
 		if (formData.get('visibility') === (project?.visibility ?? 'private'))
 			formData.delete('visibility');
+		if (formData.get('issue_repo') === (project?.issue_repo ?? '')) formData.delete('issue_repo');
 		// A new project has no runs to leak yet, so creating it public needs no confirmation.
 		const going =
 			!!project && project.visibility !== 'public' && formData.get('visibility') === 'public';

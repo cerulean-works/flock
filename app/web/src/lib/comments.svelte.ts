@@ -15,13 +15,15 @@ const NONE: PageComments = { threads: [], can_write: false, issue_repo: null };
 /** The comments of the page in view: its threads, the one open, and the one being written. */
 export class Comments {
 	data = $state.raw<PageComments>(NONE);
-	/** The list is open, and a click on a plot, a row or a panel starts a thread there. */
+	/** Whether the reader has comments open; kept on pages that have none. */
 	shown = $state(false);
 	/** The thread open: its id, or `draft` for the one being written. */
 	open = $state<number | 'draft' | null>(null);
 	draft = $state.raw<CommentAnchor | null>(null);
 	/** Threads with a pin on screen; the others open in the list. */
 	readonly pinned = new SvelteSet<number>();
+	/** The latest read: an earlier one that answers late is dropped. */
+	#read = 0;
 	readonly #page: () => { entity: string; project: string; key: string | null };
 
 	constructor(page: () => { entity: string; project: string; key: string | null }) {
@@ -30,6 +32,11 @@ export class Comments {
 
 	get page() {
 		return this.#page().key;
+	}
+
+	/** The list is open, and a click on a plot, a row or a panel starts a thread there. */
+	get active() {
+		return this.shown && this.page != null;
 	}
 
 	get openThreads() {
@@ -63,6 +70,13 @@ export class Comments {
 		this.draft = null;
 	}
 
+	/** Another page is in view: nothing of the last one stays. */
+	leave() {
+		this.#read++;
+		this.data = NONE;
+		this.close();
+	}
+
 	toggle() {
 		this.shown = !this.shown;
 		this.close();
@@ -70,12 +84,12 @@ export class Comments {
 
 	async load() {
 		const { entity, project, key } = this.#page();
-		if (!key) {
-			this.data = NONE;
-			return;
-		}
-		const res = await fetch(`${commentsUrl(entity, project)}?page=${encodeURIComponent(key)}`);
-		if (res.ok && this.page === key) this.data = (await res.json()) as PageComments;
+		if (!key) return;
+		const read = ++this.#read;
+		const url = `${commentsUrl(entity, project)}?page=${encodeURIComponent(key)}`;
+		const res = await fetch(url).catch(() => null);
+		const data = res?.ok ? ((await res.json()) as PageComments) : null;
+		if (data && read === this.#read) this.data = data;
 	}
 
 	/** Sends a change, then reads the page's threads again. Gives why it was refused, or null. */

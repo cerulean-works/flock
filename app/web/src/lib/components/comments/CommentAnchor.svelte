@@ -25,7 +25,7 @@
 	{/each}
 	{#if comments.draftAt(element, point)}
 		<CommentPin {where} class="relative z-1" />
-	{:else if comments.shown}
+	{:else if comments.active}
 		<Button
 			variant="ghost"
 			size="icon-xs"

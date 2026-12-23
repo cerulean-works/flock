@@ -22,6 +22,7 @@ export default {
 	'settings.timeLeft': ({ time }) => `剩餘 ${time}`,
 	'settings.actionsOf': ({ name }) => `${name} 的動作`,
 	'settings.passwordResetMore': '密碼重設連結…',
+	'settings.codeExpired': '這次登入已逾時，請再試一次',
 	'settings.providerFailed': '登入失敗',
 	'settings.notFound': '找不到',
 	'settings.notReachable': '無法連線到 Flock',
