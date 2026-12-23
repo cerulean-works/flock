@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import itertools
 from typing import TYPE_CHECKING
 
@@ -327,6 +328,36 @@ def test_a_resumed_runs_kept_samples_are_replaced(api: Client, flock: FlockServe
 
     flock.store.sampled = SampledCache()  # as after a restart
     assert api.workspace()["curves"] == snap["curves"]
+
+
+def test_kept_samples_land_in_the_order_pages_took_them(api: Client, flock: FlockServer) -> None:
+    """Pages keep their samples after responding (D246): an older page's write that is slow
+    to reach PostgreSQL waits for nothing newer, but mustn't land after it."""
+    api.create_run("p", "r")
+    store = flock.store
+    pk = flock.call(store.get_run("flock", "p", "r")).pk
+    keep = store.keep_samples
+
+    async def run() -> None:
+        newer_kept = asyncio.Event()
+
+        async def slow_older(rows: Sequence[tuple]) -> None:
+            if rows[0][5] == 50:
+                # Long enough for the newer write to land first, if it can go ahead.
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(newer_kept.wait(), 1.0)
+            await keep(rows)
+            if rows[0][5] == 60:
+                newer_kept.set()
+
+        store.keep_samples = slow_older  # ty: ignore[invalid-assignment]
+        store.keep_samples_later([(pk, "history", "p", "", 0, 50, b"[]")])
+        store.keep_samples_later([(pk, "history", "p", "", 0, 60, b"[]")])
+        await store.flush()
+
+    flock.call(run())
+    lines = flock.call(store.db.fetchval("SELECT lines FROM series_samples WHERE kind = 'p'"))
+    assert lines == 60
 
 
 def spiky(step: int) -> float:
