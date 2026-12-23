@@ -48,13 +48,52 @@ _QA_TASKS = (
 
 # LAMBADA is read by `acc_greedy` in `qa_rc` and by `bpb` in `qa_bpb`, as OLMES's `lambada` and
 # `lambada:bpb`.
-QA_RC = Suite("base_easy:qa_rc", (*_QA_TASKS, MMLU, BASIC_SKILLS, LAMBADA))
-QA_BPB = Suite("base_easy:qa_bpb", (*_QA_TASKS, MMLU_BPB, BASIC_SKILLS_BPB, LAMBADA), metric="bpb")
+QA_RC = Suite(
+    "base_easy:qa_rc",
+    (*_QA_TASKS, MMLU, BASIC_SKILLS, LAMBADA),
+    about=(
+        "Base Easy's English QA tasks read by accuracy over ranked choices, as OLMo 3 reads them "
+        "for larger models where accuracy has signal."
+    ),
+)
+QA_BPB = Suite(
+    "base_easy:qa_bpb",
+    (*_QA_TASKS, MMLU_BPB, BASIC_SKILLS_BPB, LAMBADA),
+    metric="bpb",
+    about=(
+        "Base Easy's English QA tasks read by bits per byte of the gold answer, as OLMo 3 reads "
+        "them to compare small models where accuracy has no signal yet."
+    ),
+)
 
 # OLMES's `olmo3:base_easy:math_bpb` and `olmo3:base_easy:code_bpb`. Every task in them reports
 # only `bpb`, and `mt_mbpp`, a suite of 17 languages, is one member of `code_bpb`.
-MATH_BPB = Suite("base_easy:math_bpb", MINERVA_MATH_TASKS, metric="bpb")
-CODE_BPB = Suite("base_easy:code_bpb", (HUMANEVAL, MBPP, MT_MBPP), metric="bpb")
+MATH_BPB = Suite(
+    "base_easy:math_bpb",
+    MINERVA_MATH_TASKS,
+    metric="bpb",
+    about=(
+        "Base Easy's math: MATH's competition problems by bits per byte of the gold solution, as "
+        "OLMo 3 compares small models that cannot solve them yet."
+    ),
+)
+CODE_BPB = Suite(
+    "base_easy:code_bpb",
+    (HUMANEVAL, MBPP, MT_MBPP),
+    metric="bpb",
+    about=(
+        "Base Easy's code: Python and translated programs by bits per byte of the gold code, as "
+        "OLMo 3 compares small models whose code does not run yet."
+    ),
+)
 
 # OLMES has no score over all of Base Easy: an accuracy and a `bpb` don't average.
-BASE_EASY = Suite("base_easy", (QA_RC, QA_BPB, MATH_BPB, CODE_BPB), scored=False)
+BASE_EASY = Suite(
+    "base_easy",
+    (QA_RC, QA_BPB, MATH_BPB, CODE_BPB),
+    scored=False,
+    about=(
+        "OLMo 3's Base Easy: its QA, math and code groups under one name, the suite OLMo 3 uses "
+        "to make decisions at small scale."
+    ),
+)

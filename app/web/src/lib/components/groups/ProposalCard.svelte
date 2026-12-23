@@ -2,7 +2,9 @@
 	import { Button, Checkbox, Icon, Swatch, hint } from '@cerulean-works/ui';
 	import { valueLabel } from '#lib/chart/grouping.ts';
 	import { displayKey, metricLabel, type Proposal } from '#lib/groups.ts';
-	import { count, formatNumber } from '#lib/utils.ts';
+	import Message from '#lib/components/Message.svelte';
+	import { t } from '#lib/i18n/index.ts';
+	import { formatNumber } from '#lib/utils.ts';
 	import { runHref } from '#lib/workspace/url.ts';
 	import {
 		axisSummary,
@@ -62,8 +64,10 @@
 		[
 			`${displayKey(p.grid!.x)} = ${valueLabel(x)}`,
 			two ? `${displayKey(p.grid!.y!)} = ${valueLabel(y)}` : null,
-			count(runs, 'run'),
-			best !== null && p.best_key ? `best ${metricLabel(p.best_key)} ${formatNumber(best)}` : null
+			t('groups.runs', { n: runs }),
+			best !== null && p.best_key
+				? t('groups.cellBest', { metric: metricLabel(p.best_key), value: formatNumber(best) })
+				: null
 		]
 			.filter(Boolean)
 			.join(' · ');
@@ -84,7 +88,7 @@
 			<div class="min-w-0 flex-1">
 				{#if live && status !== 'done'}
 					<label>
-						<span class="sr-only">Group name</span>
+						<span class="sr-only">{t('groups.groupName')}</span>
 						<input
 							bind:value={name}
 							class="-mx-1 w-full min-w-0 truncate rounded-xs px-1 text-large leading-6 font-medium hover:bg-muted/60 focus-visible:bg-muted/60"
@@ -100,21 +104,21 @@
 			<span
 				class="mt-0.5 flex-none rounded-full bg-muted px-2 py-0.5 text-small text-muted-foreground tabular-nums"
 			>
-				{count(p.runs.length, 'run')}
+				{t('groups.runs', { n: p.runs.length })}
 			</span>
 			{#if status === 'creating'}
 				<Icon name="loader-circle" class="mt-1 flex-none animate-spin text-muted-foreground" />
 			{:else if status === 'done'}
 				<span class="mt-0.5 flex items-center gap-1 text-small text-state-finished">
-					<Icon name="check" size="sm" />Created
+					<Icon name="check" size="sm" />{t('groups.proposalCreated')}
 				</span>
 			{:else if live}
 				<label
 					class="mt-0.5 flex flex-none cursor-pointer items-center gap-1.5 rounded-md px-1 text-small text-muted-foreground select-none hover:text-foreground"
-					{@attach hint(included ? 'Leave this group out' : 'Create this group')}
+					{@attach hint(included ? t('groups.leaveGroupOut') : t('groups.createThisGroup'))}
 				>
-					<Checkbox bind:checked={included} aria-label="Create {name}" />
-					Create
+					<Checkbox bind:checked={included} aria-label={t('groups.createNamed', { name })} />
+					{t('common.create')}
 				</label>
 				{#if onremove}
 					<Button
@@ -122,8 +126,8 @@
 						size="icon-sm"
 						icon="x"
 						class="-mt-0.5 -mr-1 flex-none"
-						aria-label="Don’t group {name}"
-						{@attach hint('Don’t group these runs')}
+						aria-label={t('groups.dontGroup', { name })}
+						{@attach hint(t('groups.dontGroupRuns'))}
 						onclick={onremove}
 					/>
 				{/if}
@@ -155,20 +159,20 @@
 								<span class="font-mono text-small tabular-nums">{formatNumber(s.lo)}</span>
 								<span
 									class="relative mx-1 h-3.5 w-36 rounded-full bg-[color-mix(in_oklab,var(--hue)_8%,transparent)]"
-									{@attach hint(`${s.n} values${s.log ? ', log scale' : ''}`)}
+									{@attach hint(t('groups.valuesHint', { n: s.n, log: s.log }))}
 									aria-hidden="true"
 								>
-									{#each s.at as t, i (i)}
+									{#each s.at as at, i (i)}
 										<span
 											class="absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-70"
-											style:left="{4 + t * 92}%"
+											style:left="{4 + at * 92}%"
 											style:background={color}
 										></span>
 									{/each}
 								</span>
 								<span class="font-mono text-small tabular-nums">{formatNumber(s.hi)}</span>
 								<span class="ml-1 text-small text-faint">
-									{s.n} values{s.log ? ' · log' : ''}
+									{t('groups.values', { n: s.n, log: s.log })}
 								</span>
 							{/if}
 						</dd>
@@ -181,7 +185,9 @@
 					class="-mt-1.5 justify-self-start text-small font-normal text-muted-foreground hover:text-foreground hover:no-underline"
 					onclick={() => (allAxes = !allAxes)}
 				>
-					{allAxes ? 'Show fewer' : `+${axes.length - MAX_AXES} more keys vary`}
+					{allAxes
+						? t('groups.showFewer')
+						: t('groups.moreKeysVary', { n: axes.length - MAX_AXES })}
 				</Button>
 			{/if}
 		{/if}
@@ -245,14 +251,14 @@
 														{valueLabel(cell.x)}
 													</div>
 													<div class="text-micro text-muted-foreground">
-														{count(cell.runs, 'run')}
+														{t('groups.runs', { n: cell.runs })}
 													</div>
 												{/if}
 											</td>
 										{:else}
 											<td
 												class="h-9 min-w-11 rounded-md border border-dashed border-divider text-center text-faint"
-												{@attach hint('No runs here')}
+												{@attach hint(t('groups.noRunsHere'))}
 											>
 												{#if !two}
 													<div class="font-mono">{valueLabel(layout.xs[c])}</div>
@@ -270,14 +276,19 @@
 					class="flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-muted-foreground"
 				>
 					{#if two}
-						<span>Cells: runs per pair</span>
+						<span>{t('groups.cellsAbout')}</span>
 					{/if}
 					{#if layout.possible > layout.covered}
-						<span>{layout.covered} of {layout.possible} combinations run</span>
+						<span>
+							{t('groups.combinationsRun', {
+								covered: layout.covered,
+								possible: layout.possible
+							})}
+						</span>
 					{/if}
 					{#if p.best_key && p.best_order}
 						<span class="flex items-center gap-1.5">
-							<span>{metricLabel(p.best_key)}: worse</span>
+							<span>{t('groups.metricWorse', { metric: metricLabel(p.best_key) })}</span>
 							<span
 								class="h-1.5 w-10 rounded-full"
 								style:background="linear-gradient(to right, {cellTint(color, 0)}, {cellTint(
@@ -286,7 +297,7 @@
 								)})"
 								aria-hidden="true"
 							></span>
-							<span>better</span>
+							<span>{t('groups.better')}</span>
 						</span>
 					{/if}
 				</figcaption>
@@ -300,7 +311,7 @@
 				{#if p.best}
 					<span class="flex min-w-0 items-center gap-1.5">
 						<Icon name="trophy" size="sm" class="flex-none" style="color: {color}" />
-						<span class="text-muted-foreground">Best</span>
+						<span class="text-muted-foreground">{t('groups.best')}</span>
 						<a
 							class="truncate font-medium hover:underline"
 							href={runHref(entity, project, p.best.run)}
@@ -317,26 +328,32 @@
 								</span>
 							</span>
 							{#if p.best.mean != null && (p.best.n ?? 0) > 1}
-								<span
-									class="text-muted-foreground"
-									{@attach hint('Groups are ranked by the mean over each configuration’s repeats')}
-								>
-									· mean of {p.best.n}
-									<span class="text-foreground tabular-nums">{formatNumber(p.best.mean)}</span
-									>{#if p.best.std != null}&nbsp;± {formatNumber(p.best.std)}{/if}
+								<span class="text-muted-foreground" {@attach hint(t('groups.rankedByMean'))}>
+									<Message
+										text={t('groups.meanOf', {
+											n: p.best.n!,
+											mean: formatNumber(p.best.mean),
+											std: p.best.std != null ? formatNumber(p.best.std) : null
+										})}
+									>
+										{#snippet value(inner)}<span class="text-foreground tabular-nums">{inner}</span
+											>{/snippet}
+									</Message>
 								</span>
 							{/if}
 						{/if}
 					</span>
 				{/if}
 				{#if repeats}
-					<span class="text-muted-foreground">{repeats}, averaged</span>
+					<span class="text-muted-foreground">{t('groups.repeatsAveraged', { repeats })}</span>
 				{/if}
 			</div>
 		{/if}
 
 		{#if status === 'failed' && failure}
-			<p class="text-body text-destructive" role="alert">Not created: {failure}</p>
+			<p class="text-body text-destructive" role="alert">
+				{t('groups.notCreated', { why: failure })}
+			</p>
 		{/if}
 	</div>
 </article>

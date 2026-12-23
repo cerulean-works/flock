@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import ListPage from '#lib/components/ListPage.svelte';
 	import { headerTrail } from '#lib/storage.ts';
 	import HFImportButton from '#lib/components/imports/HFImportButton.svelte';
@@ -30,7 +31,7 @@
 	let { scope, data, shell }: Props = $props();
 
 	const project = $derived(scope.project);
-	const title = $derived(data.path ? nameOf(data.path) : 'Datasets');
+	const title = $derived(data.path ? nameOf(data.path) : t('common.datasets'));
 	// Outside the org its folders can't be opened (D114): no trail to them.
 	const trail = $derived(
 		shell.access === 'public' ? [] : crumbs(scope, shell.orgName ?? scope.org, data.path)
@@ -60,13 +61,15 @@
 	// Datasets › folders: without the org's crumb, or the project's, which the header leads with.
 	const subtrail = $derived(trail.filter((_, i) => i !== (project === null ? 1 : 0)));
 	// The header leads with the org (and project) by itself: Datasets › folders, the last the title.
-	const header = $derived(headerTrail(subtrail, 'Datasets'));
+	const header = $derived(headerTrail(subtrail, t('common.datasets')));
 	const projects = $derived(shell.projects.map((p) => p.name));
 </script>
 
 <svelte:head>
 	<title
-		>{data.path ? `${title} · Datasets` : 'Datasets'}{project === null ? '' : ` · ${project}`} · {shell.orgName}</title
+		>{data.path ? `${title} · ${t('common.datasets')}` : t('common.datasets')}{project === null
+			? ''
+			: ` · ${project}`} · {shell.orgName}</title
 	>
 </svelte:head>
 
@@ -74,7 +77,7 @@
 	<!-- Quiet actions, as on every header. -->
 	{#if writer}
 		<Button variant="quiet" size="bar" onclick={() => blend()} icon="blend">
-			<span class="max-sm:sr-only">New blend</span>
+			<span class="max-sm:sr-only">{t('datasets.newBlend')}</span>
 		</Button>
 	{/if}
 	<NewFolderButton {scope} path={data.path} />

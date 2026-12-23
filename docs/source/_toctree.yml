@@ -60,6 +60,8 @@ guide:
     title: Scoring Taiwan Traditional Chinese text
   - local: evals/behaviour
     title: Reading behaviour tests
+  - local: evals/topics
+    title: Scoring web text by topic
 - title: App
   sections:
   - title: Using Cerulean Flock
@@ -131,6 +133,8 @@ reference:
     title: Python API
   - local: evals/tasks
     title: Tasks
+  - local: evals/suites-and-tasks
+    title: What each suite and task measures
   - local: evals/task-definitions
     title: Task definitions
   - local: evals/metrics

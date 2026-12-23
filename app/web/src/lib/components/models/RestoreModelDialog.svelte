@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { Button, Dialog, FormError, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
+	import { t } from '#lib/i18n/index.ts';
 	import { modelCall, modelsApi } from '#lib/models.ts';
 	import type { ModelTrashEntry } from '#lib/types.ts';
-	import { count } from '#lib/utils.ts';
 
 	interface Props {
 		open: boolean;
@@ -31,7 +31,7 @@
 				method: 'POST',
 				body: {}
 			});
-			toast.success(`Restored ${label}`);
+			toast.success(t('models.restored', { name: label }));
 			open = false;
 			await invalidateAll();
 		} catch (e) {
@@ -53,14 +53,15 @@
 		interactOutsideBehavior={pending ? 'ignore' : 'close'}
 	>
 		<Dialog.Header>
-			<Dialog.Title>Restore {label}?</Dialog.Title>
+			<Dialog.Title>{t('models.restoreTitle', { name: label })}</Dialog.Title>
 			<Dialog.Description>
 				{#if entry?.kind === 'model'}
-					It comes back with the {count(entry.versions, 'version')} deleted with it, and its tags.
+					{t('models.restoreModelBody', { n: entry.versions })}
 				{:else if entry}
-					It comes back as version {entry.number}{entry.tags.length
-						? `, with ${entry.tags.join(', ')}`
-						: ''}.
+					{t('models.restoreVersionBody', {
+						version: entry.number,
+						tags: entry.tags.join(', ')
+					})}
 				{/if}
 			</Dialog.Description>
 		</Dialog.Header>
@@ -74,9 +75,9 @@
 			<FormError {error} />
 			<Dialog.Footer>
 				<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
-					Cancel
+					{t('common.cancel')}
 				</Button>
-				<Button variant="primary" type="submit" {pending}>Restore</Button>
+				<Button variant="primary" type="submit" {pending}>{t('common.restore')}</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

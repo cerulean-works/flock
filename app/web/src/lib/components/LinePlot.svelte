@@ -16,6 +16,7 @@
 	import { placeTip, Readout, tipSide, type TipBox } from '#lib/chart/readout.ts';
 	import { cancel, schedule } from '#lib/chart/scheduler.ts';
 	import { pointAt, SNAP_PX, smoothed, smooths, snapStep, type Series } from '#lib/chart/series.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { panelSmoothing } from '#lib/workspace/layout.ts';
 	import { FORECAST_TIMES } from '#lib/workspace/panels.ts';
 	import { appearance } from '#lib/appearance.svelte.ts';
@@ -701,7 +702,7 @@
 				{onpointerup}
 				{onpointercancel}
 				{ondblclick}
-				aria-label="{view.title} line chart, {runs} {runs === 1 ? 'run' : 'runs'}"
+				aria-label={t('charts.plotLabel', { title: view.title, runs })}
 			></canvas>
 		{/if}
 		{#if !series.length}
@@ -718,13 +719,13 @@
 									size="sm"
 									class="animate-spin"
 								/>{/if}
-							Loading…
+							{t('charts.loading')}
 						</span>
 					{/if}
 				{:else if curves === 'failed'}
-					Couldn't load these curves
+					{t('charts.loadFailed')}
 				{:else}
-					No runs plotted
+					{t('charts.noRunsPlotted')}
 				{/if}
 			</div>
 		{/if}

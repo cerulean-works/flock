@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Icon, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { SchemaField } from '#lib/types.ts';
 	import Self from './SchemaField.svelte';
 
@@ -23,7 +24,9 @@
 					size="icon-xs"
 					class="ml-1 size-5 flex-none text-muted-foreground"
 					aria-expanded={open}
-					aria-label="{open ? 'Hide' : 'Show'} the fields of {field.name}"
+					aria-label={open
+						? t('datasets.hideFields', { name: field.name })
+						: t('datasets.showFields', { name: field.name })}
 					onclick={() => (open = !open)}
 				>
 					<Icon name="chevron-right" size="sm" class={open ? 'rotate-90' : undefined} />
@@ -34,7 +37,10 @@
 		<div class="min-w-0">
 			<span class="font-mono text-small break-all text-muted-foreground">{field.type}</span>
 			{#if meta.length}
-				<dl class="mt-1 flex flex-wrap gap-1" aria-label="Metadata of {field.name}">
+				<dl
+					class="mt-1 flex flex-wrap gap-1"
+					aria-label={t('datasets.metadataOf', { name: field.name })}
+				>
 					{#each meta as [key, value] (key)}
 						<div
 							class="inline-flex max-w-full min-w-0 items-baseline gap-1.5 rounded-sm bg-card px-1.5 font-mono text-micro leading-5"
@@ -46,7 +52,9 @@
 				</dl>
 			{/if}
 		</div>
-		<span class="text-muted-foreground">{field.nullable ? 'nullable' : 'required'}</span>
+		<span class="text-muted-foreground"
+			>{field.nullable ? t('datasets.fieldNullable') : t('datasets.fieldRequired')}</span
+		>
 	</div>
 	{#if open}
 		<ul class="border-t border-divider">

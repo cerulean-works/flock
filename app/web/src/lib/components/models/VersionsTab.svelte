@@ -8,6 +8,7 @@
 		listKeys,
 		type DataTableColumn
 	} from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { pageKeymap } from '#lib/palette/context.svelte.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import FootprintsIcon from '@lucide/svelte/icons/footprints';
@@ -41,17 +42,24 @@
 	const columns: DataTableColumn<ModelVersion>[] = [
 		{
 			id: 'version',
-			label: 'Version',
+			label: t('common.version'),
 			sortable: false,
 			value: (v) => v.number,
 			cell: number,
 			hideable: false
 		},
-		{ id: 'tags', label: 'Tags', sortable: false, cell: tags },
-		{ id: 'run', label: 'Run', sortable: false, value: (v) => v.run, cell: run, from: 'md' },
+		{ id: 'tags', label: t('common.tags'), sortable: false, cell: tags },
+		{
+			id: 'run',
+			label: t('common.run'),
+			sortable: false,
+			value: (v) => v.run,
+			cell: run,
+			from: 'md'
+		},
 		{
 			id: 'size',
-			label: 'Size',
+			label: t('common.size'),
 			sortable: false,
 			value: (v) => v.total_bytes,
 			format: (v) => bytes(v.total_bytes),
@@ -60,7 +68,7 @@
 		},
 		{
 			id: 'pushed',
-			label: 'Updated',
+			label: t('common.updated'),
 			sortable: false,
 			value: (v) => v.created_at,
 			cell: pushed,
@@ -120,13 +128,14 @@
 			class={['tabular-nums', v.number === shown && 'font-medium']}
 			aria-current={v.number === shown ? 'true' : undefined}>v{v.number}</span
 		>
-		{#if v.primary}<span class="ml-1.5 text-small text-muted-foreground">Primary</span>{/if}
+		{#if v.primary}<span class="ml-1.5 text-small text-muted-foreground">{t('models.primary')}</span
+			>{/if}
 	</span>
 {/snippet}
 
 {#snippet tags(v: ModelVersion)}
 	{#if v.tags.length}
-		<ul class="flex min-w-0 gap-1" aria-label="Tags of version {v.number}">
+		<ul class="flex min-w-0 gap-1" aria-label={t('models.tagsOfVersion', { version: v.number })}>
 			{#each sortTags(v.tags) as tag (tag)}
 				<li class="flex min-w-0">
 					<Chip label={tag} dot />
@@ -152,7 +161,7 @@
 			<span class="inline-flex items-center gap-1 tabular-nums">
 				<!-- Not in the library's icon set. -->
 				<FootprintsIcon size={14} strokeWidth={1.75} class="text-faint" aria-hidden="true" />
-				step {v.step.toLocaleString('en-US')}
+				{t('models.atStep', { step: v.step })}
 			</span>
 		{/if}
 	</span>
@@ -160,18 +169,23 @@
 
 {#snippet pushed(v: ModelVersion)}
 	<span class="whitespace-nowrap text-muted-foreground" {@attach hint(dateTime(v.created_at))}
-		>{v.created_by ? `${v.created_by.name}, ` : ''}{relativeTime(v.created_at, now)}</span
+		>{t('models.updatedBy', {
+			when: relativeTime(v.created_at, now),
+			who: v.created_by?.name ?? null
+		})}</span
 	>
 {/snippet}
 
 {#snippet menu(v: ModelVersion)}
-	<DropdownMenu.Item href={versionHref(String(v.number))} icon="eye">View</DropdownMenu.Item>
+	<DropdownMenu.Item href={versionHref(String(v.number))} icon="eye"
+		>{t('common.view')}</DropdownMenu.Item
+	>
 	<DropdownMenu.Item
 		disabled={v.primary}
 		onSelect={() => promoting.show({ number: v.number, current: info.primary })}
 		icon="star"
 	>
-		Make primary
+		{t('models.makePrimary')}
 	</DropdownMenu.Item>
 	<DropdownMenu.Item
 		onSelect={() => {
@@ -180,17 +194,17 @@
 		}}
 		icon="tag"
 	>
-		Add tag…
+		{t('models.addTagMore')}
 	</DropdownMenu.Item>
 	<!-- Removing a tag breaks code that loads by it: here, not as an x on every chip. -->
 	{#each sortTags(v.tags) as tag (tag)}
 		<DropdownMenu.Item onSelect={() => removing.show({ tag, version: v.number })} icon="tag">
-			Remove tag {tag}…
+			{t('models.removeTagMore', { tag })}
 		</DropdownMenu.Item>
 	{/each}
 	<DropdownMenu.Separator />
 	<DropdownMenu.Item variant="destructive" onSelect={() => deleting.show(v)} icon="trash">
-		Delete…
+		{t('common.deleteMore')}
 	</DropdownMenu.Item>
 {/snippet}
 
@@ -199,7 +213,7 @@
 		{#if failed}<p class="text-body text-destructive" role="alert">{failed}</p>{/if}
 		{#if cursor !== null}
 			<Button variant="quiet" size="bar" onclick={() => load(true)} pending={loading}
-				>Load more</Button
+				>{t('common.loadMore')}</Button
 			>
 		{/if}
 	</div>
@@ -210,7 +224,7 @@
 {:else if !loaded}
 	<div class="px-5 pt-5"><Skeleton /></div>
 {:else if !versions.length}
-	<p class="px-5 pt-5 text-body text-muted-foreground">No versions yet.</p>
+	<p class="px-5 pt-5 text-body text-muted-foreground">{t('models.noVersions')}</p>
 {:else}
 	<!-- Each row opens its version. -->
 	<DataTable
@@ -219,10 +233,10 @@
 		rows={versions}
 		key={(v) => String(v.number)}
 		href={(v) => versionHref(String(v.number))}
-		rowLabel={(v) => `Version ${v.number}`}
+		rowLabel={(v) => t('models.versionNumber', { version: v.number })}
 		{menu}
 		footer={failed || cursor !== null ? more : undefined}
-		label="Versions"
+		label={t('common.versions')}
 	/>
 {/if}
 

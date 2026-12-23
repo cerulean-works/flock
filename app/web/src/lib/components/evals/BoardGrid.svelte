@@ -13,6 +13,7 @@
 	import { Icon, heatFill, hint } from '@cerulean-works/ui';
 	import { suiteLabel } from '#lib/eval-table.ts';
 	import { formatScore } from '#lib/evals.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { modelName, type Board } from '#lib/leaderboard.ts';
 
 	/** `suite` names the tables; `key` is the column the rows start ordered by, or null for the
@@ -25,10 +26,10 @@
 
 	// Code has no task of its own yet: until one joins `mathematics`, the table is the math score.
 	const DOMAINS = [
-		{ title: 'Commonsense', part: 'commonsense' },
-		{ title: 'Reading', part: 'reading' },
-		{ title: 'Knowledge', part: 'knowledge' },
-		{ title: 'Math and code', part: 'mathematics' }
+		{ title: t('leaderboard.commonsense'), part: 'commonsense' },
+		{ title: t('leaderboard.reading'), part: 'reading' },
+		{ title: t('leaderboard.knowledge'), part: 'knowledge' },
+		{ title: t('leaderboard.mathAndCode'), part: 'mathematics' }
 	];
 
 	const columns = $derived({
@@ -47,7 +48,7 @@
 		)
 	]);
 	const nameOf = (key: string) => suiteLabel(key, columns[key]?.scale ?? null).name;
-	/** The suites under a column; for one with no score of its own (PALOMA), those named under it. */
+	/** The suites under a column; for one with no score of its own (PALOMA before eval scored it), those named under it. */
 	const under = (key: string) =>
 		columns[key]?.children.filter((child) => child in columns) ??
 		Object.keys(columns).filter(
@@ -64,10 +65,10 @@
 	const tables = $derived(
 		(languages.length
 			? [
-					byLanguage('Overall', (l) => `${of}:${l}`),
+					byLanguage(t('leaderboard.overall'), (l) => `${of}:${l}`),
 					...DOMAINS.map(({ title, part }) => byLanguage(title, (l) => `${of}:${l}:${part}`)),
 					{
-						title: 'Bits per byte',
+						title: t('leaderboard.bitsPerByte'),
 						columns: [
 							{ key: 'paloma', head: 'en' },
 							{ key: 'tw_text', head: 'zh' }
@@ -77,7 +78,7 @@
 			: [
 					{
 						// The section's heading names the suite: the column names what its rows are.
-						title: 'Model',
+						title: t('evals.model'),
 						columns: board.columns.map((c) => ({ key: c.key, head: nameOf(c.key) }))
 					}
 				]
@@ -202,8 +203,12 @@
 											type="button"
 											class="flex-none hover:text-foreground"
 											aria-expanded={opened.has(key)}
-											aria-label="{opened.has(key) ? 'Close' : 'Open'} {key}"
-											title="{opened.has(key) ? 'Hide' : 'Show'} the {parts} under {key}"
+											aria-label={opened.has(key)
+												? t('leaderboard.closeColumn', { column: key })
+												: t('leaderboard.openColumn', { column: key })}
+											title={opened.has(key)
+												? t('leaderboard.hideUnder', { n: parts, column: key })
+												: t('leaderboard.showUnder', { n: parts, column: key })}
 											onclick={() => toggle(key)}
 										>
 											<Icon

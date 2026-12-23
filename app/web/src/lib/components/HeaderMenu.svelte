@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { DropdownMenu, Icon, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
 	import { isInternalKey, metricLabel, type BestOrder } from '#lib/groups.ts';
 	import type { SortOrder } from '#lib/types.ts';
@@ -37,7 +38,7 @@
 	let { label, sort = null, best = null, disabled = false }: Props = $props();
 
 	const dir = $derived(sort?.dir ?? null);
-	const what = $derived(sort ? `Sort ${label.toLowerCase()}` : `${label} options`);
+	const what = $derived(t(sort ? 'lists.sort' : 'lists.options', { label }));
 
 	let query = $state('');
 	const others = $derived(
@@ -73,7 +74,9 @@
 				? 'w-5 text-foreground'
 				: '-ml-1 w-0 text-faint opacity-0 group-focus-within/h:ml-0 group-focus-within/h:w-5 group-focus-within/h:opacity-100 group-hover/h:ml-0 group-hover/h:w-5 group-hover/h:opacity-100 focus-visible:ml-0 focus-visible:w-5 focus-visible:opacity-100 data-[state=open]:ml-0 data-[state=open]:w-5 data-[state=open]:opacity-100 pointer-coarse:ml-0 pointer-coarse:w-5 pointer-coarse:opacity-100'
 		]}
-		aria-label={dir ? `${what}, ${dir === 'asc' ? 'ascending' : 'descending'}` : what}
+		aria-label={dir
+			? t(dir === 'asc' ? 'lists.sortedAscending' : 'lists.sortedDescending', { label })
+			: what}
 		{@attach hint(what)}
 		onpointerdown={(e: PointerEvent) => e.stopPropagation()}
 	/>
@@ -88,18 +91,20 @@
 						name="arrow-up"
 						size="sm"
 						class="mr-1.5 inline align-[-2px] text-muted-foreground"
-					/> Sort ascending
+					/>
+					{t('lists.sortAscending')}
 				</DropdownMenu.RadioItem>
 				<DropdownMenu.RadioItem value="desc" closeOnSelect>
 					<Icon
 						name="arrow-down"
 						size="sm"
 						class="mr-1.5 inline align-[-2px] text-muted-foreground"
-					/> Sort descending
+					/>
+					{t('lists.sortDescending')}
 				</DropdownMenu.RadioItem>
 			</DropdownMenu.RadioGroup>
 			{#if dir && sort.onclear}
-				<DropdownMenu.Item onSelect={sort.onclear} inset>Clear sort</DropdownMenu.Item>
+				<DropdownMenu.Item onSelect={sort.onclear} inset>{t('lists.clearSort')}</DropdownMenu.Item>
 			{/if}
 		{/if}
 		{#if best}
@@ -108,19 +113,23 @@
 				value={best.active ? (best.order ?? NONE) : NONE}
 				onValueChange={(v: string) => v && best.onbest(v as BestOrder)}
 			>
-				<DropdownMenu.RadioItem value="asc" closeOnSelect>Best is lowest</DropdownMenu.RadioItem>
-				<DropdownMenu.RadioItem value="desc" closeOnSelect>Best is highest</DropdownMenu.RadioItem>
+				<DropdownMenu.RadioItem value="asc" closeOnSelect
+					>{t('lists.bestLowest')}</DropdownMenu.RadioItem
+				>
+				<DropdownMenu.RadioItem value="desc" closeOnSelect
+					>{t('lists.bestHighest')}</DropdownMenu.RadioItem
+				>
 			</DropdownMenu.RadioGroup>
 			{#if best.keys && best.onpick}
 				{@const onpick = best.onpick}
 				<DropdownMenu.Separator />
 				<DropdownMenu.Sub>
-					<DropdownMenu.SubTrigger>Rank by another column</DropdownMenu.SubTrigger>
+					<DropdownMenu.SubTrigger>{t('lists.rankByAnother')}</DropdownMenu.SubTrigger>
 					<DropdownMenu.SubContent class="w-64 p-0">
 						<!-- Typing here filters the columns; keys go to the field, not the menu's typeahead. -->
 						<MenuSearch
-							placeholder="Search columns…"
-							label="Search summary columns"
+							placeholder={t('lists.searchColumnsMore')}
+							label={t('lists.searchSummaryColumns')}
 							bind:value={query}
 							menu
 						/>
@@ -128,7 +137,7 @@
 							{#each others.slice(0, SHOWN) as k (k)}
 								<DropdownMenu.Item onSelect={() => onpick(k)}>{metricLabel(k)}</DropdownMenu.Item>
 							{:else}
-								<p class="px-2 py-1.5 text-small text-muted-foreground">No columns match.</p>
+								<p class="px-2 py-1.5 text-small text-muted-foreground">{t('lists.noColumns')}</p>
 							{/each}
 						</div>
 					</DropdownMenu.SubContent>

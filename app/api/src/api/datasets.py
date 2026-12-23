@@ -255,6 +255,25 @@ async def rows(
     return JSONResponse(found)
 
 
+@public.get("/find")
+async def find(
+    org: ReadableOrgDep,
+    store: StoreDep,
+    path: DatasetPath,
+    column: Annotated[str, Query(description="a column with an index")],
+    value: Annotated[str, Query(max_length=1024)],
+    indexed_only: Annotated[
+        bool, Query(description="leave out rows written since the index was brought up to date")
+    ] = False,
+    version: VersionQuery = None,
+    project: ProjectQuery = None,
+) -> Response:
+    """The rows whose indexed column is ``value`` (up to 200), their cells in full."""
+    scope = await scope_of(store, org, project)
+    found = await store.datasets.find(org, path, version, column, value, indexed_only, scope)
+    return JSONResponse(found)
+
+
 @public.get("/cell")
 async def cell(
     org: ReadableOrgDep,

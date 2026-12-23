@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { PREVIEW_BYTES, bucketCall, nameOf, prettyJson, previewOf } from '#lib/storage.ts';
 	import type { ObjectDetails, Presigned } from '#lib/types.ts';
 	import { unreachable } from '#lib/uploads.svelte.ts';
@@ -51,7 +52,7 @@
 				} catch {
 					throw new Error(unreachable(signed.url!));
 				}
-				if (!res.ok) throw new Error(`The S3 proxy answered ${res.status}`);
+				if (!res.ok) throw new Error(t('storage.proxyAnswered', { status: res.status }));
 				const body = await res.text();
 				if (!stale) text = body;
 			})
@@ -75,7 +76,7 @@
 <div class="min-w-0">
 	{#if !preview.kind}
 		<p class="bg-card px-4 py-6 text-center text-body text-muted-foreground">
-			This file type can’t be previewed.
+			{t('storage.noPreview')}
 		</p>
 	{:else if error}
 		<p class="bg-card px-4 py-6 text-body text-destructive" role="alert">{error}</p>
@@ -103,9 +104,9 @@
 	{/if}
 	{#if text !== null && truncated}
 		<p class="mt-2 text-body text-muted-foreground">
-			Showing the first {bytes(PREVIEW_BYTES)} of {bytes(object.size)}.
+			{t('storage.previewCut', { shown: bytes(PREVIEW_BYTES), size: bytes(object.size) })}
 			<Button variant="link" class="font-normal" onclick={ondownload}>
-				Download the whole file
+				{t('storage.downloadWhole')}
 			</Button>
 		</p>
 	{/if}

@@ -21,16 +21,33 @@ Each test process caps its own threads (`OMP_NUM_THREADS` and `RAYON_NUM_THREADS
 
 ## CPU-only environment
 
-CI uses the locked CPU-only Linux PyTorch dependencies and six workers:
+CI uses the locked CPU-only Linux PyTorch dependencies and five workers:
 
 ```sh
 uv sync --all-packages --no-group gpu --group cpu-tests --locked
-uv run --no-sync python -m pytest -q tests -n 6
+uv run --no-sync python -m pytest -q tests -n 5
 ```
 
 Keep `--no-sync` when running commands afterward so uv does not restore the default
 GPU dependency group. Restore the development environment with
 `uv sync --all-packages --locked`.
+
+## What CI runs
+
+A pull request runs the test files that import something it changes, directly or through other
+modules (`tests/affected.py`). Nothing runs on `main` afterwards. To list them for your branch:
+
+```sh
+uv run --no-sync python -m tests.affected main
+```
+
+For a file that isn't Python, that's every test that uses the package it's in. If that's wrong,
+give the file a rule in `OTHER_FILES`. The [design doc](../app/api/docs/agents/049-affected-tests.md)
+says what this can miss. A test that runs Flock's code in another process should also import it.
+
+A full run with five workers needs about 11 GB of memory. Each worker's PostgreSQL keeps its data
+in memory, and a test's databases are dropped when it ends, so drop any that you create without
+`make_flock`.
 
 ## Optional runs
 

@@ -50,6 +50,10 @@ MEDMCQA = MultipleChoiceTask(
     # The medical subject (21 over the validation rows), the exam a question comes from where
     # given (`topic_name`, such as AIIMS 2019) and whether it has one answer or several.
     row_fields=RowFields(subject="subject_name", meta=("topic_name", "choice_type")),
+    about=(
+        "Medical QA: MedMCQA's questions from Indian medical entrance exams, in English, as "
+        "multiple choice."
+    ),
 )
 
 MEDQA_EN = MultipleChoiceTask(
@@ -70,4 +74,8 @@ MEDQA_EN = MultipleChoiceTask(
     unconditional_context=None,
     # The USMLE step, `step1` or `step2&3`.
     row_fields=RowFields(meta=("meta_info",)),
+    about=(
+        "Medical QA: MedQA's questions from the US medical licensing exam, in English, as "
+        "multiple choice."
+    ),
 )

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from flock.hub._scope import PROJECTS, scope_params, split_project
-from flock.hub.s3.client import S3Error, _Api
+from flock.hub.s3.client import S3Error, _Api, segment
 
 MANIFEST = "flock-import.json"
 """The file [`~hub.datasets.download_from_hf`] writes next to the files it downloads."""
@@ -127,6 +127,12 @@ class Manifest:
             raise DatasetError(f"{path} is missing {error}") from None
 
 
+class DatasetsApi(_Api):
+    """Flock's API, whose refusals raise [`DatasetError`]."""
+
+    Error = DatasetError
+
+
 def call(
     method: str,
     route: str,
@@ -136,18 +142,19 @@ def call(
     body: Any = None,
     params: dict[str, Any] | None = None,
     ok: int | Collection[int] = 200,
+    api: DatasetsApi | None = None,
 ) -> Any:
     """Calls `orgs/{org}/datasets/{route}` in a scope (D163): `project`, by name in `org` or
     your default org, or as `org/project`, or the org's global datasets without one."""
+    api = api or DatasetsApi()
+    if project is not None:
+        org, project = split_project(project, org)
     try:
-        with _Api(None, None) as api:
-            if project is not None:
-                org, project = split_project(project, org)
-            owner = api.default_org(org)
-            query = {**scope_params(project), **(params or {})}
-            return api.call(method, f"orgs/{owner}/datasets/{route}", body, ok, query)
+        owner = segment(api.default_org(org))
     except S3Error as error:
         raise DatasetError(str(error), error.status, error.body) from None
+    query = {**scope_params(project), **(params or {})}
+    return api.call(method, f"orgs/{owner}/datasets/{route}", body, ok, query)
 
 
 def check_global(path: str) -> None:

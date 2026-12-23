@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Icon, hint } from '@cerulean-works/ui';
 	import type { BestOrder } from '#lib/groups.ts';
+	import { t } from '#lib/i18n/index.ts';
 
 	/**
 	 * The mark on the header of the column Best by reads (D217): a trophy alone, so it is never
@@ -16,7 +17,7 @@
 	let { order, source }: Props = $props();
 
 	const text = $derived(
-		`Best is the ${order === 'desc' ? 'highest' : 'lowest'}${source ? ` (${source})` : ''}`
+		order === 'desc' ? t('groups.bestIsHighest', { source }) : t('groups.bestIsLowest', { source })
 	);
 </script>
 

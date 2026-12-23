@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { DataTable, Icon, hint, listKeys, type DataTableColumn } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { pageKeymap } from '#lib/palette/context.svelte.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { folderHref } from '#lib/models.ts';
@@ -10,9 +11,15 @@
 
 	type File = ModelVersionDetail['files'][number];
 	const columns: DataTableColumn<File>[] = [
-		{ id: 'path', label: 'Path', value: (f) => f.path, hideable: false },
+		{ id: 'path', label: t('models.path'), value: (f) => f.path, hideable: false },
 		{ id: 'sha256', label: 'sha256', value: (f) => f.sha256, cell: sha, from: 'lg' },
-		{ id: 'size', label: 'Size', value: (f) => f.size, format: (f) => bytes(f.size), align: 'end' }
+		{
+			id: 'size',
+			label: t('common.size'),
+			value: (f) => f.size,
+			format: (f) => bytes(f.size),
+			align: 'end'
+		}
 	];
 	// J, K, Enter, X and / on the table's rows; the ? sheet lists them while it shows.
 	const keymap = pageKeymap();
@@ -35,5 +42,5 @@
 	href={(f) => folderHref(scope.org, `${version.prefix}${f.path}`)}
 	{lead}
 	dense
-	label="Files"
+	label={t('common.files')}
 />

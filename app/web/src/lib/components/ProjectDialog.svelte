@@ -13,9 +13,11 @@
 	import { page } from '$app/state';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { postAction } from '#lib/data/post-action.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { ProjectInfo, Visibility } from '#lib/types.ts';
 	import { formText, projectNameError } from '#lib/utils.ts';
 	import { entityHref } from '#lib/workspace/url.ts';
+	import Message from './Message.svelte';
 
 	interface Props {
 		open: boolean;
@@ -30,7 +32,7 @@
 
 	const mutation = new Mutation({
 		validate: (form) => projectNameError(formText(form, 'name')),
-		success: () => (project ? 'Project saved' : 'Project created'),
+		success: () => (project ? t('shell.projectSaved') : t('shell.projectCreated')),
 		done: () => (open = false)
 	});
 
@@ -47,11 +49,11 @@
 	const locked = $derived(!!project?.active_run_count);
 	const renamable = $derived(editable && !locked);
 	const visibilities: { value: Visibility; label: string; hint: string }[] = $derived([
-		{ value: 'private', label: 'Private', hint: `Only members of ${entity} can see it.` },
+		{ value: 'private', label: t('shell.private'), hint: t('shell.privateHint', { org: entity }) },
 		{
 			value: 'public',
-			label: 'Public',
-			hint: 'Anyone with the link can see its runs.'
+			label: t('shell.public'),
+			hint: t('shell.publicHint')
 		}
 	]);
 	let visibility = $derived<Visibility>(project?.visibility ?? 'private');
@@ -78,7 +80,7 @@
 <Dialog.Root bind:open onOpenChange={(o) => o || mutation.reset()}>
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>{project ? 'Edit project' : 'New project'}</Dialog.Title>
+			<Dialog.Title>{project ? t('shell.editProject') : t('shell.newProject')}</Dialog.Title>
 		</Dialog.Header>
 		<form
 			method="POST"
@@ -91,7 +93,7 @@
 				<input type="hidden" name="from" value={from} />
 			{/if}
 			<div class="grid gap-2">
-				<Label for="project-name">Name</Label>
+				<Label for="project-name">{t('common.name')}</Label>
 				{#if !renamable}
 					<!-- A disabled field isn't submitted: send the current name instead. -->
 					<input type="hidden" name="name" value={project?.name} />
@@ -100,7 +102,7 @@
 					id="project-name"
 					name={renamable ? 'name' : undefined}
 					value={project?.name ?? ''}
-					placeholder="e.g., llama-finetune"
+					placeholder={t('shell.projectNameExample')}
 					autocomplete="off"
 					spellcheck="false"
 					required
@@ -110,24 +112,26 @@
 				/>
 				{#if !editable}
 					<p class="text-small text-muted-foreground">
-						Only admins of {entity} can rename it or change its description.
+						{t('shell.projectAdminsOnly', { org: entity })}
 					</p>
 				{:else if locked}
 					<p class="text-small text-muted-foreground">
-						Can’t be renamed while {project?.active_run_count}
-						{project?.active_run_count === 1 ? 'run is' : 'runs are'} running.
+						{t('shell.projectLocked', { n: project?.active_run_count ?? 0 })}
 					</p>
 				{/if}
 			</div>
 			<div class="grid gap-2">
 				<Label for="project-description">
-					Description <span class="font-normal text-muted-foreground">optional</span>
+					<Message text={t('shell.descriptionOptional')}>
+						{#snippet optional(inner)}<span class="font-normal text-muted-foreground">{inner}</span
+							>{/snippet}
+					</Message>
 				</Label>
 				<Textarea
 					id="project-description"
 					name="description"
 					value={project?.description ?? ''}
-					placeholder="e.g., Fine-tuning Llama on support transcripts"
+					placeholder={t('shell.projectDescriptionExample')}
 					rows={3}
 					disabled={!editable}
 				/>
@@ -135,7 +139,7 @@
 			<!-- Whoever creates a project may publish it, as its creator (D118). -->
 			{#if !project || publisher}
 				<fieldset class="grid gap-2">
-					<legend class="mb-2 text-body leading-none font-medium">Visibility</legend>
+					<legend class="mb-2 text-body leading-none font-medium">{t('shell.visibility')}</legend>
 					{#each visibilities as v (v.value)}
 						<label
 							class="flex cursor-pointer items-start gap-3 rounded-lg border border-input px-3 py-2.5 has-checked:border-ring has-checked:bg-muted/60"
@@ -157,9 +161,9 @@
 			{/if}
 			<FormError error={mutation.error} />
 			<Dialog.Footer>
-				<Dialog.Close>Cancel</Dialog.Close>
+				<Dialog.Close>{t('common.cancel')}</Dialog.Close>
 				<Button variant="primary" type="submit" pending={mutation.pending}>
-					{project ? 'Save' : 'Create project'}
+					{project ? t('common.save') : t('shell.createProject')}
 				</Button>
 			</Dialog.Footer>
 		</form>
@@ -169,13 +173,13 @@
 {#if project && publisher}
 	<ConfirmDialog
 		bind:open={publishing}
-		title="Make {project.name} public?"
-		description="Anyone with the link will be able to see every run in this project, including configs, files and logs. Check that none of them hold secrets."
-		confirmLabel="Make public"
+		title={t('shell.makePublicTitle', { name: project.name })}
+		description={t('shell.makePublicBody')}
+		confirmLabel={t('shell.makePublic')}
 		danger
 		onconfirm={async () => {
 			await postAction(`${entityHref(entity)}?/update`, fields);
-			toast.success(`${project.name} is now public`);
+			toast.success(t('shell.nowPublic', { name: project.name }));
 			open = false;
 		}}
 	/>

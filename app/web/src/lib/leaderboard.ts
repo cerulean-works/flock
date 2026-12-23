@@ -5,6 +5,7 @@
  */
 import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
+import { t } from '#lib/i18n/index.ts';
 import type { Scale } from '#lib/eval-table.ts';
 import { LIVE_STATES, type RunState } from '#lib/types.ts';
 
@@ -162,15 +163,17 @@ export function trainingLabel(entry: BoardEntry): { text: string; hint: string }
 	const limit = entry.settings.limit;
 	const dtype = String(entry.settings.dtype ?? '').replace(/^torch\./, '');
 	const parts = [
-		typeof limit === 'number' ? `${limit} docs per task` : 'all docs',
+		typeof limit === 'number'
+			? t('leaderboard.docsPerTask', { n: limit })
+			: t('leaderboard.allDocs'),
 		DTYPES[dtype] ?? dtype,
-		entry.verified ? null : 'unverified'
+		entry.verified ? null : t('leaderboard.unverified')
 	].filter(Boolean);
 	// "In training" reads as "still training": a run that has stopped was scored in the loop.
-	const when = LIVE_STATES.has(entry.state) ? 'in training' : 'in-loop';
+	const when = LIVE_STATES.has(entry.state) ? t('leaderboard.inTraining') : t('leaderboard.inLoop');
 	return {
 		text: `${entry.step != null ? `@${stepText(entry.step)} · ` : ''}${when}`,
-		hint: `Scored during training at step ${entry.step ?? '–'}\n${parts.join(' · ')}`
+		hint: `${t('leaderboard.scoredAtStep', { step: entry.step })}\n${parts.join(' · ')}`
 	};
 }
 

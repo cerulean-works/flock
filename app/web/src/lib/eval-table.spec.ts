@@ -100,6 +100,37 @@ describe('the Evals table', () => {
 		expect(table.rows[0].meanRank).toBe(1);
 	});
 
+	it('reads a flat suite on the scale its member suites share', () => {
+		// `paloma` as eval scores it: the mean of every task, not the mean of its sources.
+		const flat = (row: number, big: number, small: number) => {
+			const r = run(row, [0.5, 0.5], [1, 1], 1);
+			Object.assign(r.values, {
+				'summary.u1/bits_per_byte': big,
+				'summary.u2/bits_per_byte': big,
+				'summary.u3/bits_per_byte': small,
+				'summary.suites/src:big': big,
+				'summary.suites/src:small': small,
+				'summary.suites/flat': (2 * big + small) / 3,
+				'config.suite_members.src:big': ['u1', 'u2'],
+				'config.suite_members.src:small': ['u3'],
+				'config.suite_members.flat': ['src:big', 'src:small'],
+				'config.suite_hashes.src:big': 'h1',
+				'config.suite_hashes.src:small': 'h2',
+				'config.suite_hashes.flat': 'hf',
+				// Members on two scales share none.
+				'summary.suites/both': 0.9,
+				'config.suite_members.both': ['qa', 'code'],
+				'config.suite_hashes.both': 'h-both'
+			});
+			return r;
+		};
+		const table = evalTable([flat(0, 1.0, 3.0), flat(1, 1.2, 1.4)]);
+
+		expect(table.columns.flat.scale).toBe('bpb');
+		expect(table.rows.map((r) => r.cells.flat.rank)).toEqual([2, 1]);
+		expect(table.columns.both.scale).toBeNull();
+	});
+
 	it('ranks each column in its own direction, ties sharing a rank, and tints best to worst', () => {
 		const table = evalTable([
 			run(0, [0.5, 0.5], [1.2, 0.8], 0.6),

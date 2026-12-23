@@ -1,4 +1,5 @@
 import type { IconName } from '@cerulean-works/ui';
+import { t } from '#lib/i18n/index.ts';
 import { pins } from '#lib/leaderboard-pins.svelte.ts';
 import { compareHref } from '#lib/evals.ts';
 import type { Workspace } from './workspace.svelte.ts';
@@ -41,7 +42,10 @@ export function evalScored(ws: Workspace, row: number): boolean {
  * Add to leaderboard, or Remove when every run is on it already (E25); only for runs with eval
  * scores, and once the org's pins are read.
  */
-export function leaderboardAction(ws: Workspace, rows: readonly number[]): RunAction | null {
+export function leaderboardAction(
+	ws: Workspace,
+	rows: readonly number[]
+): (RunAction & { pinned: boolean }) | null {
 	if (!rows.every((r) => evalScored(ws, r))) return null;
 	const { entity, project } = ws.meta;
 	const ids = rows.map((r) => ws.page.runs[r].id);
@@ -53,7 +57,8 @@ export function leaderboardAction(ws: Workspace, rows: readonly number[]): RunAc
 		.map((r) => ({ project, run: ws.page.runs[r].id, name: ws.nameOf(r) }));
 	return {
 		key: 'leaderboard',
-		label: pinned ? 'Remove from leaderboard' : 'Add to leaderboard',
+		label: t(pinned ? 'runs.removeFromLeaderboard' : 'runs.addToLeaderboard'),
+		pinned,
 		icon: 'trophy',
 		run: () => void pins.set(entity, runs, !pinned)
 	};
@@ -77,7 +82,7 @@ export function runActions(
 		const [a, b] = rows.map((r) => ws.page.runs[r].id);
 		out.push({
 			key: 'compare',
-			label: 'Compare',
+			label: t('runs.compare'),
 			icon: 'git-compare-arrows',
 			href: compareHref(
 				ws.meta.entity,
@@ -88,25 +93,25 @@ export function runActions(
 		});
 	}
 	if (one) {
-		out.push({ key: 'edit', label: 'Edit run…', icon: 'pencil', run: open('edit') });
+		out.push({ key: 'edit', label: t('runs.editMore'), icon: 'pencil', run: open('edit') });
 		// One run: Compare opens with it as A and B's list open.
 		out.push({
 			key: 'compare-with',
-			label: 'Compare with…',
+			label: t('runs.compareWith'),
 			icon: 'git-compare-arrows',
 			href: compareHref(ws.meta.entity, ws.meta.project, ws.page.runs[rows[0]].id)
 		});
 	}
 	out.push(
 		// Tags edit in a submenu beside the menu (TagsEditor), not a dialog.
-		{ key: 'tag', label: 'Tags', icon: 'tag' },
+		{ key: 'tag', label: t('common.tags'), icon: 'tag' },
 		// The project's groups in a submenu, with New group… at its foot (RunMenuItems).
-		{ key: 'group', label: 'Add to group', icon: 'layers' },
+		{ key: 'group', label: t('runs.addToGroup'), icon: 'layers' },
 		...[leaderboardAction(ws, rows)].filter((a) => a !== null),
-		{ key: 'move', label: 'Move to project…', icon: 'folder-input', run: open('move') },
+		{ key: 'move', label: t('runs.moveToProject'), icon: 'folder-input', run: open('move') },
 		{
 			key: 'delete',
-			label: one ? 'Delete run…' : `Delete ${rows.length} runs…`,
+			label: t('runs.deleteMore', { n: rows.length }),
 			icon: 'trash',
 			run: open('delete'),
 			destructive: true

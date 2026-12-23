@@ -1,4 +1,5 @@
 import { fail, isHttpError, redirect } from '@sveltejs/kit';
+import { t } from '#lib/i18n/index.ts';
 import { change, flock, refused } from '#lib/server/flock.ts';
 import type { DeviceRequest } from '#lib/types.ts';
 import { formText } from '#lib/utils.ts';
@@ -12,9 +13,6 @@ import type { Actions, PageServerLoad } from './$types';
  */
 
 const devicePath = (code: string) => `/api/v1/auth/device/${encodeURIComponent(code)}`;
-
-const UNKNOWN =
-	'That code is wrong, has expired or was already used. Check it, or run flock login again.';
 
 type Step =
 	| { step: 'enter'; code: string; error: string | null }
@@ -36,7 +34,8 @@ export const load: PageServerLoad = async ({ url }): Promise<Step> => {
 		};
 	} catch (e) {
 		// Unknown codes count against the user: past ten in ten minutes, Flock answers 429.
-		if (isHttpError(e) && e.status === 404) return { step: 'enter', code, error: UNKNOWN };
+		if (isHttpError(e) && e.status === 404)
+			return { step: 'enter', code, error: t('settings.deviceUnknown') };
 		if (isHttpError(e) && e.status === 429) return { step: 'enter', code, error: e.body.message };
 		throw e;
 	}
@@ -48,9 +47,10 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const code = formText(form, 'code');
 		const approve = form.get('approve') === 'true';
-		if (!code) return fail(400, { error: 'Enter the code your terminal shows' });
+		if (!code) return fail(400, { error: t('settings.deviceEnter') });
 		const res = await change('POST', devicePath(code), { approve });
-		if (refused(res)) return res.status === 404 ? fail(404, { error: UNKNOWN }) : res;
+		if (refused(res))
+			return res.status === 404 ? fail(404, { error: t('settings.deviceUnknown') }) : res;
 		redirect(303, `/device?done=${approve ? 'approved' : 'denied'}`);
 	}
 };

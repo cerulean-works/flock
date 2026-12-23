@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { ConfirmDialog, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { modelApi, modelCall, modelRef } from '#lib/models.ts';
 
@@ -19,19 +20,16 @@
 		await modelCall(modelApi(scope, name, `tags/${encodeURIComponent(tag)}`), {
 			method: 'DELETE'
 		});
-		toast.success(`Removed ${tag}`);
+		toast.success(t('models.tagRemoved', { tag }));
 		onremoved();
 	}
 </script>
 
 <ConfirmDialog
 	bind:open
-	title="Remove the tag {tag}?"
-	description="Code that loads {modelRef(
-		scope,
-		name
-	)}@{tag} will stop working. Version {version} stays, and only the tag is removed."
-	confirmLabel="Remove tag"
+	title={t('models.removeTagTitle', { tag })}
+	description={t('models.removeTagBody', { ref: `${modelRef(scope, name)}@${tag}`, version })}
+	confirmLabel={t('models.removeTag')}
 	danger
 	onconfirm={remove}
 />

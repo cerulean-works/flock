@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { Input, Label, Switch } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
+	import Message from '#lib/components/Message.svelte';
 	import { WANDB_FIELDS } from '#lib/wandb.ts';
 
 	interface Props {
@@ -35,9 +37,9 @@
 	{#if !always}
 		<div class="flex items-start justify-between gap-4">
 			<div class="grid gap-1">
-				<Label for="{id}-on">Import runs from W&B</Label>
+				<Label for="{id}-on">{t('imports.wandbRuns')}</Label>
 				<p class="text-small leading-relaxed text-muted-foreground">
-					Copies every project and run from a W&B team or user, in the background.
+					{t('imports.wandbRunsHint')}
 				</p>
 			</div>
 			<Switch id="{id}-on" bind:checked={on} class="mt-0.5" />
@@ -47,24 +49,26 @@
 	{#if shown}
 		<input type="hidden" name={WANDB_FIELDS.on} value="on" />
 		<div class="grid gap-2">
-			<Label for="{id}-entity">W&B entity</Label>
+			<Label for="{id}-entity">{t('imports.wandbEntity')}</Label>
 			<Input
 				id="{id}-entity"
 				name={WANDB_FIELDS.entity}
 				value={entity}
-				placeholder={org || 'e.g., cerulean-ml'}
+				placeholder={org || t('datasets.example', { example: 'cerulean-ml' })}
 				autocomplete="off"
 				spellcheck="false"
 				maxlength={128}
 				class={[large && 'h-9']}
 			/>
 			<p class="text-small leading-relaxed text-muted-foreground">
-				The team or user in <code class="font-mono text-micro">wandb.ai/&lt;entity&gt;</code>.
-				{#if org}Leave blank for “{org}”.{/if}
+				<Message text={t('imports.wandbEntityHint')}>
+					{#snippet code(inner)}<code class="font-mono text-micro">{inner}</code>{/snippet}
+				</Message>
+				{#if org}{t('imports.wandbEntityBlank', { org })}{/if}
 			</p>
 		</div>
 		<div class="grid gap-2">
-			<Label for="{id}-key">W&B API key</Label>
+			<Label for="{id}-key">{t('imports.wandbKey')}</Label>
 			<Input
 				id="{id}-key"
 				name={WANDB_FIELDS.key}
@@ -75,16 +79,22 @@
 				class={[large && 'h-9']}
 			/>
 			<p class="text-small leading-relaxed text-muted-foreground">
-				From <a
-					class="text-link hover:underline"
-					href="https://wandb.ai/authorize"
-					target="_blank"
-					rel="noreferrer">wandb.ai/authorize</a
-				>. It’s used for this import only and never stored.
+				<Message text={t('imports.wandbKeyHint')}>
+					{#snippet link(inner)}<a
+							class="text-link hover:underline"
+							href="https://wandb.ai/authorize"
+							target="_blank"
+							rel="noreferrer">{inner}</a
+						>{/snippet}
+				</Message>
 			</p>
 		</div>
 		<div class="grid gap-2">
-			<Label for="{id}-url">W&B server <span class="font-normal text-faint">(optional)</span></Label
+			<Label for="{id}-url"
+				><Message text={t('imports.wandbServer')}
+					>{#snippet note(inner)}<span class="font-normal text-faint">{inner}</span
+						>{/snippet}</Message
+				></Label
 			>
 			<Input
 				id="{id}-url"
@@ -97,7 +107,7 @@
 				class={[large && 'h-9']}
 			/>
 			<p class="text-small leading-relaxed text-muted-foreground">
-				Only for W&B Dedicated Cloud or a self-managed server.
+				{t('imports.wandbServerHint')}
 			</p>
 		</div>
 	{/if}

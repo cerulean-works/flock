@@ -1,4 +1,5 @@
 import { fail, isHttpError, redirect } from '@sveltejs/kit';
+import { t } from '#lib/i18n/index.ts';
 import { canopyConfigured } from '#lib/server/canopy.ts';
 import { refreshUser } from '#lib/server/auth.ts';
 import { removeAvatar, setAvatar } from '#lib/server/avatar.ts';
@@ -131,23 +132,22 @@ export const orgActions: Actions<{ org: string }> = {
 	billing: async ({ params, request }) => {
 		const form = await request.formData();
 		const budget = amount(formText(form, 'monthly_budget'));
-		if (budget === undefined) return fail(400, { error: 'Enter the budget as a number' });
+		if (budget === undefined) return fail(400, { error: t('settings.budgetNumber') });
 		const currency = formText(form, 'currency').toUpperCase();
-		if (!/^[A-Z]{3}$/.test(currency))
-			return fail(400, { error: 'Use a three-letter currency code, like USD' });
+		if (!/^[A-Z]{3}$/.test(currency)) return fail(400, { error: t('settings.currencyCode') });
 
 		const rates: Record<string, number | null> = {};
 		for (const [key, value] of form) {
 			if (!key.startsWith('rate:')) continue;
 			const price = amount(String(value).trim());
 			if (price === undefined)
-				return fail(400, { error: `Enter the ${key.slice(5)} price as a number` });
+				return fail(400, { error: t('settings.priceNumber', { type: key.slice(5) }) });
 			rates[key.slice(5)] = price;
 		}
 		const type = formText(form, 'new_type');
 		if (type) {
 			const price = amount(formText(form, 'new_rate'));
-			if (price == null) return fail(400, { error: `Enter a price for ${type}` });
+			if (price == null) return fail(400, { error: t('settings.enterPrice', { type }) });
 			rates[type] = price;
 		}
 		const res = await change<Billing>('PATCH', `${orgPath(params.org)}/billing`, {
@@ -163,7 +163,7 @@ export const orgActions: Actions<{ org: string }> = {
 	dismissWarning: async ({ params, request }) => {
 		const form = await request.formData();
 		const warning = formText(form, 'warning');
-		if (!warning) return fail(400, { error: 'No such warning' });
+		if (!warning) return fail(400, { error: t('settings.noSuchWarning') });
 		const res = await change('PUT', warningPath(params.org, warning), {
 			fingerprint: formText(form, 'fingerprint')
 		});
@@ -174,7 +174,7 @@ export const orgActions: Actions<{ org: string }> = {
 	/** Show a dismissed budget warning again. */
 	restoreWarning: async ({ params, request }) => {
 		const warning = formText(await request.formData(), 'warning');
-		if (!warning) return fail(400, { error: 'No such warning' });
+		if (!warning) return fail(400, { error: t('settings.noSuchWarning') });
 		const res = await change('DELETE', warningPath(params.org, warning));
 		if (refused(res)) return res;
 		return { restored: warning };
@@ -184,7 +184,7 @@ export const orgActions: Actions<{ org: string }> = {
 	exclude: async ({ params, request }) => {
 		const form = await request.formData();
 		const id = Number(form.get('deleted'));
-		if (!Number.isInteger(id)) return fail(400, { error: 'No such deleted project' });
+		if (!Number.isInteger(id)) return fail(400, { error: t('settings.noSuchDeletedProject') });
 		const res = await change<DeletedProject>(
 			'PATCH',
 			`${orgPath(params.org)}/budget/deleted-projects/${id}`,
@@ -199,8 +199,8 @@ export const orgActions: Actions<{ org: string }> = {
 		const form = await request.formData();
 		const email = formText(form, 'email');
 		const role = form.get('role');
-		if (!email) return fail(400, { error: 'Enter their email' });
-		if (!isRole(role)) return fail(400, { error: 'Choose a role' });
+		if (!email) return fail(400, { error: t('settings.enterTheirEmail') });
+		if (!isRole(role)) return fail(400, { error: t('settings.chooseRole') });
 		const res = await change<Invite & { url: string }>('POST', `${orgPath(params.org)}/invites`, {
 			email,
 			role
@@ -212,7 +212,7 @@ export const orgActions: Actions<{ org: string }> = {
 
 	revoke: async ({ params, request }) => {
 		const id = Number((await request.formData()).get('invite'));
-		if (!Number.isInteger(id)) return fail(400, { error: 'No such invitation' });
+		if (!Number.isInteger(id)) return fail(400, { error: t('settings.noSuchInvitation') });
 		const res = await change('DELETE', `${orgPath(params.org)}/invites/${id}`);
 		if (refused(res)) return res;
 		return { revoked: id };
@@ -222,7 +222,7 @@ export const orgActions: Actions<{ org: string }> = {
 		const form = await request.formData();
 		const user = userId(form);
 		const role = form.get('role');
-		if (user === null || !isRole(role)) return fail(400, { error: 'No such member' });
+		if (user === null || !isRole(role)) return fail(400, { error: t('settings.noSuchMember') });
 		const res = await change('PATCH', `${orgPath(params.org)}/members/${user}`, { role });
 		if (refused(res)) return res;
 		return { role };
@@ -230,7 +230,7 @@ export const orgActions: Actions<{ org: string }> = {
 
 	reset: async ({ request }) => {
 		const user = userId(await request.formData());
-		if (user === null) return fail(400, { error: 'No such member' });
+		if (user === null) return fail(400, { error: t('settings.noSuchMember') });
 		const res = await change<{ url: string; expires_at: number }>(
 			'POST',
 			`/api/v1/users/${user}/password-reset`
@@ -242,7 +242,7 @@ export const orgActions: Actions<{ org: string }> = {
 	/** Remove a member, or leave (the user's own id). */
 	remove: async ({ locals, params, request }) => {
 		const user = userId(await request.formData());
-		if (user === null) return fail(400, { error: 'No such member' });
+		if (user === null) return fail(400, { error: t('settings.noSuchMember') });
 		const res = await change('DELETE', `${orgPath(params.org)}/members/${user}`);
 		if (refused(res)) return res;
 		if (user === locals.user?.id) {
@@ -256,7 +256,7 @@ export const orgActions: Actions<{ org: string }> = {
 	/** Start a W&B import, or resume one: runs the org already has are skipped. */
 	startImport: async ({ params, request }) => {
 		const wandb = wandbImport(await request.formData(), params.org);
-		if (!wandb) return fail(400, { error: 'Nothing to import' });
+		if (!wandb) return fail(400, { error: t('settings.nothingToImport') });
 		if ('error' in wandb) return fail(400, { error: wandb.error });
 		const res = await change<OrgImport>('POST', `${orgPath(params.org)}/import`, wandb.value);
 		if (refused(res)) return res;
@@ -288,9 +288,9 @@ export const orgActions: Actions<{ org: string }> = {
 		const ephemeral = Number(formText(form, 'ephemeral'));
 		const maximum = max === 'never' ? null : Number(max);
 		if ((maximum !== null && !(maximum > 0)) || !(ephemeral > 0))
-			return fail(400, { error: 'Choose both lifetimes' });
+			return fail(400, { error: t('settings.chooseLifetimes') });
 		if (maximum !== null && ephemeral > maximum)
-			return fail(400, { error: 'Ephemeral keys can’t outlive the maximum' });
+			return fail(400, { error: t('settings.ephemeralTooLong') });
 		const res = await change<OrgInfo>('PATCH', orgPath(params.org), {
 			s3_key_max_ttl: maximum,
 			s3_ephemeral_ttl: ephemeral
@@ -304,7 +304,7 @@ export const orgActions: Actions<{ org: string }> = {
 		const keep = formText(await request.formData(), 'keep');
 		const value = keep === '' ? null : Number(keep);
 		if (value !== null && !(Number.isInteger(value) && value >= 1 && value <= 1_000_000))
-			return fail(400, { error: 'Enter a whole number of versions, from 1 up' });
+			return fail(400, { error: t('settings.wholeVersions') });
 		const res = await change<OrgInfo>('PATCH', orgPath(params.org), { model_retention: value });
 		if (refused(res)) return res;
 		return { org: res.data };
@@ -315,9 +315,9 @@ export const orgActions: Actions<{ org: string }> = {
 		const model = formText(form, 'model').trim();
 		const tier = formText(form, 'tier');
 		if (model && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(model))
-			return fail(400, { error: 'Enter an OpenAI model ID, such as gpt-6.2-sol' });
+			return fail(400, { error: t('settings.enterModelId') });
 		if (!['standard', 'fast', 'ultrafast'].includes(tier))
-			return fail(400, { error: 'Pick Standard, Fast or Ultrafast' });
+			return fail(400, { error: t('settings.pickTier') });
 		const res = await change<OrgInfo>('PATCH', orgPath(params.org), {
 			assistant_enabled: form.get('enabled') === 'on',
 			assistant_model: model || null,

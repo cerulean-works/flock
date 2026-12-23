@@ -48,4 +48,8 @@ HELLASWAG = MultipleChoiceTask(
     row_fields=RowFields(
         native_id="ind", subject="activity_label", meta=("source_id", "split_type")
     ),
+    about=(
+        "Language Modeling: HellaSwag's commonsense choice of how a video caption or a WikiHow "
+        "step goes on, in English, as multiple choice."
+    ),
 )

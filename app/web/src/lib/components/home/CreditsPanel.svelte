@@ -2,6 +2,7 @@
 	import { Button, Icon, Popover, hint } from '@cerulean-works/ui';
 	import { page } from '$app/state';
 	import { CREDIT_SERVICES, credits as fmt, type Credits } from '#lib/home/credits.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { monthName, shiftMonth } from '#lib/utils.ts';
 	import { withParam } from '#lib/workspace/url.ts';
 
@@ -43,9 +44,9 @@
 		variant={open ? 'quiet-on' : 'quiet'}
 		size="bar"
 		class={['tabular-nums', className, gone ? 'text-destructive' : near && 'text-state-preempting']}
-		{@attach hint('Credits')}
+		{@attach hint(t('home.credits'))}
 	>
-		{fmt(credits.balance)} NTD credits left
+		{t('home.creditsLeftAmount', { amount: fmt(credits.balance) })}
 		{#if !current}<span class="text-muted-foreground">· {monthName(month)}</span>{/if}
 		<Icon name="chevron-down" size="sm" class={open ? 'rotate-180' : undefined} />
 	</Popover.Trigger>
@@ -57,14 +58,14 @@
 	>
 		<div class="-mt-1 -mr-1 flex h-7 items-center gap-1">
 			<h2 id="credits-title" class="min-w-0 flex-1 truncate font-medium text-muted-foreground">
-				Credits
+				{t('home.credits')}
 			</h2>
 			<Button
 				variant="quiet"
 				size="icon-bar"
 				href={monthHref(shiftMonth(month, -1))}
 				data-sveltekit-noscroll
-				aria-label="Previous month"
+				aria-label={t('home.previousMonth')}
 				icon="chevron-left"
 			/>
 			<span class="w-26 text-center text-muted-foreground tabular-nums">{monthName(month)}</span>
@@ -74,7 +75,7 @@
 				class={current ? 'pointer-events-none opacity-40' : undefined}
 				href={current ? undefined : monthHref(shiftMonth(month, 1))}
 				data-sveltekit-noscroll
-				aria-label="Next month"
+				aria-label={t('home.nextMonth')}
 				aria-disabled={current}
 				icon="chevron-right"
 			/>
@@ -89,7 +90,7 @@
 			<div
 				class="h-1 overflow-hidden rounded-full bg-muted"
 				role="meter"
-				aria-label="Credits left"
+				aria-label={t('home.creditsLeft')}
 				aria-valuemin={0}
 				aria-valuemax={100}
 				aria-valuenow={Math.round(left * 100)}
@@ -100,14 +101,14 @@
 
 		<div>
 			<h3 class="flex text-small font-medium text-muted-foreground">
-				<span class="flex-1">Spent in {monthName(month)}</span>
+				<span class="flex-1">{t('home.spentIn', { month: monthName(month) })}</span>
 				<span class="tabular-nums">{fmt(credits.month.spent)}</span>
 			</h3>
 			<ul class="mt-1">
 				{#each services as s (s.key)}
 					<li class="py-1.5">
 						<div class="flex items-baseline gap-2">
-							<span class="min-w-0 flex-1 truncate">{s.label}</span>
+							<span class="min-w-0 flex-1 truncate">{t(s.label)}</span>
 							<span class="text-muted-foreground tabular-nums">{fmt(s.spent)}</span>
 						</div>
 						<div class="mt-1 h-0.5 rounded-full bg-muted">
@@ -118,7 +119,9 @@
 						</div>
 					</li>
 				{:else}
-					<li class="py-1.5 text-muted-foreground">Nothing spent in {monthName(month)}.</li>
+					<li class="py-1.5 text-muted-foreground">
+						{t('home.nothingSpent', { month: monthName(month) })}
+					</li>
 				{/each}
 			</ul>
 		</div>
@@ -130,7 +133,8 @@
 			rel="noopener"
 			class="-mt-1 flex items-center gap-1 text-link hover:underline"
 		>
-			Open in Canopy <Icon name="arrow-up-right" size="sm" />
+			{t('home.openCanopy')}
+			<Icon name="arrow-up-right" size="sm" />
 		</a>
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	</Popover.Content>

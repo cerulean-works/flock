@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { DropdownMenu, Swatch } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { Group, GroupList } from '#lib/groups.ts';
@@ -30,7 +31,7 @@
 	});
 	const typed = $derived(query.trim());
 	const exact = $derived((groups ?? []).some((g) => g.name.toLowerCase() === typed.toLowerCase()));
-	const runsText = (n: number) => (n === 1 ? ws.nameOf(rows[0]) : `${n} runs`);
+	const runsText = (n: number) => (n === 1 ? ws.nameOf(rows[0]) : t('runs.nRuns', { n }));
 
 	const addTo = (group: Group) =>
 		addToGroup(ws.meta.entity, ws.meta.project, ids, group, runsText(ids.length));
@@ -38,14 +39,16 @@
 
 {#if rows.length > 1}
 	<!-- Plain text, not a group's heading: the items after it are not in a group. -->
-	<div class="px-2 py-1.5 text-small text-muted-foreground">{rows.length} selected</div>
+	<div class="px-2 py-1.5 text-small text-muted-foreground">
+		{t('runs.selected', { n: rows.length })}
+	</div>
 {/if}
 {#each actions as a (a.key)}
 	{#if a.destructive}<DropdownMenu.Separator />{/if}
 	{#if a.key === 'tag'}
 		<!-- Tags open beside the menu, which dims while they're edited. -->
 		<DropdownMenu.Sub>
-			<DropdownMenu.SubTrigger icon={a.icon}>Tags</DropdownMenu.SubTrigger>
+			<DropdownMenu.SubTrigger icon={a.icon}>{a.label}</DropdownMenu.SubTrigger>
 			<DropdownMenu.SubContent class="w-72 p-0" sideOffset={6}>
 				<TagsEditor {ids} />
 			</DropdownMenu.SubContent>
@@ -58,8 +61,8 @@
 				{#if groups?.length}
 					<!-- Enter takes the first row: the best match, or Create when nothing matches. -->
 					<MenuSearch
-						placeholder="Search or create…"
-						label="Search groups"
+						placeholder={t('runs.searchOrCreate')}
+						label={t('runs.searchGroups')}
 						bind:value={query}
 						menu
 						onkeydown={(e) => {
@@ -84,7 +87,7 @@
 								onSelect={() => openNewGroup(ws, rows, openMenuTrigger(), typed)}
 								icon="plus"
 							>
-								Create “{typed}”…
+								{t('runs.createGroup', { name: typed })}
 							</DropdownMenu.Item>
 						{/if}
 					</div>
@@ -92,7 +95,7 @@
 				{/if}
 				<div class="p-1">
 					<DropdownMenu.Item onSelect={() => openNewGroup(ws, rows, openMenuTrigger())} icon="plus">
-						New group…
+						{t('runs.newGroup')}
 					</DropdownMenu.Item>
 				</div>
 			</DropdownMenu.SubContent>

@@ -9,6 +9,7 @@ from pathlib import Path
 import boto3
 import pytest
 
+import flock.cli.main  # noqa: F401  # these tests run it as a command (049)
 from tests.s3.conftest import S3Env
 
 

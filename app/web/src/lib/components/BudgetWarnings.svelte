@@ -5,6 +5,7 @@
 	import MetaRow from '#lib/components/MetaRow.svelte';
 	import { dismissedBy, warningText } from '#lib/budget.ts';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { BudgetWarnings } from '#lib/types.ts';
 	import { dateTime, monthName } from '#lib/utils.ts';
 	import { orgHref } from '#lib/workspace/url.ts';
@@ -12,12 +13,18 @@
 	/** Admins only: the month's budget warnings, and those dismissed for everyone. */
 	let { org, warnings }: { org: string; warnings: BudgetWarnings } = $props();
 
-	const dismissing = new Mutation({ toastErrors: true, success: () => 'Warning dismissed' });
-	const restoring = new Mutation({ toastErrors: true, success: () => 'Warning shown again' });
+	const dismissing = new Mutation({
+		toastErrors: true,
+		success: () => t('settings.warningDismissed')
+	});
+	const restoring = new Mutation({
+		toastErrors: true,
+		success: () => t('settings.warningRestored')
+	});
 </script>
 
 <p class="text-muted-foreground">
-	GPU hours Flock can’t price, from GPU types without a price or runs with unknown GPUs.
+	{t('settings.warningsNote')}
 </p>
 
 <h3 class="mt-6 text-body font-medium text-muted-foreground">
@@ -31,7 +38,7 @@
 					{warningText(w)}
 					{#if w.kind === 'unpriced'}<a
 							class="text-link hover:underline"
-							href={orgHref(org, 'budget')}>Set prices</a
+							href={orgHref(org, 'budget')}>{t('settings.setPrices')}</a
 						>{/if}
 				</p>
 				<form method="POST" action="?/dismissWarning" use:enhance={dismissing.enhance}>
@@ -42,7 +49,7 @@
 						variant="ghost"
 						size="icon-sm"
 						class="text-muted-foreground"
-						aria-label="Dismiss for everyone"
+						aria-label={t('settings.dismissForAll')}
 						disabled={dismissing.pending}
 						icon="x"
 					/>
@@ -52,12 +59,12 @@
 	</ul>
 {:else}
 	<p class="mt-2 border-y border-divider py-3 text-body text-muted-foreground">
-		Nothing to warn about.
+		{t('settings.noWarnings')}
 	</p>
 {/if}
 
 {#if warnings.dismissed.length}
-	<h3 class="mt-6 text-body font-medium text-muted-foreground">Dismissed</h3>
+	<h3 class="mt-6 text-body font-medium text-muted-foreground">{t('settings.dismissed')}</h3>
 	<ul class="mt-2 border-t border-divider">
 		{#each warnings.dismissed as w (w.id)}
 			<li class="flex min-h-14 items-center gap-3 border-b border-divider py-2">
@@ -71,7 +78,7 @@
 				<form method="POST" action="?/restoreWarning" use:enhance={restoring.enhance}>
 					<input type="hidden" name="warning" value={w.id} />
 					<Button type="submit" variant="outline" size="sm" disabled={restoring.pending}>
-						Show again
+						{t('settings.showAgain')}
 					</Button>
 				</form>
 			</li>

@@ -1,4 +1,5 @@
 import { toast } from '@cerulean-works/ui';
+import { t } from '#lib/i18n/index.ts';
 import { deserialize } from '$app/forms';
 import { invalidate, invalidateAll } from '$app/navigation';
 import { clearRunPages } from '#lib/data/cache.ts';
@@ -29,12 +30,12 @@ export async function changeTags(
 		if (result.type === 'failure' || result.type === 'error') {
 			const message =
 				result.type === 'failure'
-					? String(result.data?.error ?? 'Couldn’t change the tags')
-					: 'Couldn’t change the tags';
+					? String(result.data?.error ?? t('runs.tagsFailed'))
+					: t('runs.tagsFailed');
 			toast.error(message.charAt(0).toUpperCase() + message.slice(1));
 		}
 	} catch {
-		toast.error('Couldn’t change the tags');
+		toast.error(t('runs.tagsFailed'));
 	}
 	clearRunPages();
 	await invalidateAll();
@@ -55,9 +56,9 @@ export async function deleteTag(entity: string, project: string, tag: string) {
 		if (!res.ok) throw new Error(String(res.status));
 		const { ids } = (await res.json()) as { ids: string[] };
 		if (ids.length) await changeTags(ids, { remove: tag });
-		toast.success(`Deleted ${tag} from ${ids.length === 1 ? '1 run' : `${ids.length} runs`}`);
+		toast.success(t('runs.tagDeleted', { tag, n: ids.length }));
 	} catch {
-		toast.error('Couldn’t delete the tag');
+		toast.error(t('runs.tagDeleteFailed'));
 	}
 }
 
@@ -75,8 +76,8 @@ export async function addToGroup(
 			body: { add: ids }
 		});
 		await invalidate(GROUPS);
-		toast.success(`Added ${what} to ${group.name}`);
+		toast.success(t('runs.addedToGroup', { what, group: group.name }));
 	} catch (e) {
-		toast.error(e instanceof GroupsError ? e.message : 'Couldn’t add to the group');
+		toast.error(e instanceof GroupsError ? e.message : t('runs.addToGroupFailed'));
 	}
 }

@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { AlertDialog, Button, Checkbox, FormError, Label } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { enhance } from '$app/forms';
 	import type { ResolvedPathname } from '$app/types';
 	import { Mutation, refusal } from '#lib/data/mutation.svelte.ts';
 	import { LIVE_STATES } from '#lib/types.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
+	import Message from './Message.svelte';
 
 	interface Props {
 		/** Where to go once the runs are deleted, rather than reload this page. */
@@ -24,14 +26,13 @@
 		return false;
 	});
 
-	const runs = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'run' : 'runs'}`;
 	const nameOf = (id: string) => ws.page.runs.find((r) => r.id === id)?.name ?? id;
 
 	const mutation = new Mutation<{ count: number }>({
 		runs: true,
 		submit: () => ids.forEach((id) => ws.removing.add(id)),
 		leave: () => leave?.(),
-		success: ({ count }) => `Deleted ${runs(count)}`,
+		success: ({ count }) => t('runs.deleted', { n: count }),
 		done: () => {
 			for (const id of ids) ws.selected.delete(id);
 			open = false;
@@ -50,10 +51,10 @@
 	<AlertDialog.Content class="sm:max-w-md">
 		<AlertDialog.Header>
 			<AlertDialog.Title>
-				Delete {ids.length === 1 ? nameOf(ids[0]) : runs(ids.length)}?
+				{t('runs.deleteTitle', { n: ids.length, name: nameOf(ids[0]) })}
 			</AlertDialog.Title>
 			<AlertDialog.Description>
-				Everything {ids.length === 1 ? 'it' : 'they'} logged is deleted. There is no undo.
+				{t('runs.deleteDescription', { n: ids.length })}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<form method="POST" action="?/delete" class="grid gap-4" use:enhance={mutation.enhance}>
@@ -64,27 +65,22 @@
 				<div class="flex items-start gap-2.5">
 					<Checkbox id="delete-runs-force" name="force" bind:checked={force} class="mt-0.5" />
 					<Label for="delete-runs-force" class="block leading-snug font-normal">
-						{live === ids.length
-							? `${ids.length === 1 ? 'It is' : 'They are'} still running. Delete anyway.`
-							: `Also delete the ${runs(live)} still running.`}
-						<span class="text-muted-foreground"
-							>{live === 1
-								? 'Its script keeps going, but what it logs is dropped.'
-								: 'Their scripts keep going, but what they log is dropped.'}</span
-						>
+						<Message text={t('runs.deleteLive', { live, total: ids.length })}>
+							{#snippet note(inner)}<span class="text-muted-foreground">{inner}</span>{/snippet}
+						</Message>
 					</Label>
 				</div>
 			{/if}
 			<FormError error={refusal(mutation.error, mutation.ids, nameOf)} />
 			<AlertDialog.Footer>
-				<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+				<AlertDialog.Cancel>{t('common.cancel')}</AlertDialog.Cancel>
 				<Button
 					type="submit"
 					variant="destructive"
 					disabled={(live > 0 && !force) || mutation.pending}
 					pending={mutation.pending}
 				>
-					{ids.length === 1 ? 'Delete run' : `Delete ${runs(ids.length)}`}
+					{t('runs.delete', { n: ids.length })}
 				</Button>
 			</AlertDialog.Footer>
 		</form>

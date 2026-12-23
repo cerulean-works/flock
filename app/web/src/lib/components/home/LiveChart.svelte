@@ -6,6 +6,7 @@
 	import { reading, runCurves, type Curve } from '#lib/home/curves.ts';
 	import { mainMetric } from '#lib/home/pins.svelte.ts';
 	import type { HomeRun } from '#lib/home/runs.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { LIVE_STATES } from '#lib/types.ts';
 	import { formatNumber } from '#lib/utils.ts';
 	import { runHref } from '#lib/workspace/url.ts';
@@ -91,7 +92,7 @@
      value, then its curve on its own range. -->
 <Tile
 	kind="plot"
-	title={runs.every(isLive) ? 'Live runs' : 'Recent runs'}
+	title={runs.every(isLive) ? t('home.liveRuns') : t('home.recentRuns')}
 	bare
 	onpointerenter={() => (held = true)}
 	onpointerleave={() => (held = false)}
@@ -109,7 +110,7 @@
 				class="flex min-w-0 flex-col"
 				in:swapIn={{ duration: 180, delay: 0 }}
 				{@attach hint(
-					`${run.owner?.id === me ? 'You' : (run.owner?.name ?? '')} · ${run.project} · ${c.metric}`
+					`${run.owner?.id === me ? t('home.you') : (run.owner?.name ?? '')} · ${run.project} · ${c.metric}`
 				)}
 			>
 				<!-- The name has the line to itself; the reading sits by the curve's end (Harry). -->

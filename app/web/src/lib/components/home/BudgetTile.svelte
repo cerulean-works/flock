@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { StatTile } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Budget } from '#lib/types.ts';
 	import { money } from '#lib/utils.ts';
 	import { orgHref } from '#lib/workspace/url.ts';
@@ -17,7 +18,7 @@
 {#if budget.budget && budget.remaining != null}
 	<!-- "left" in the title, not after the total, where it was cut at 1280. -->
 	<StatTile
-		title={over ? 'Over budget' : 'Budget left'}
+		title={over ? t('home.budgetOver') : t('home.budgetLeft')}
 		titled
 		value={fmt(Math.abs(budget.remaining))}
 		total={fmt(budget.budget)}
@@ -27,9 +28,9 @@
 	/>
 {:else}
 	<StatTile
-		title="Budget"
+		title={t('home.budget')}
 		value={fmt(budget.spent)}
-		unit="spent this month"
+		unit={t('home.spentThisMonth')}
 		href={orgHref(budget.org, 'budget')}
 	/>
 {/if}

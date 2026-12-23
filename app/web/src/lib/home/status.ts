@@ -1,4 +1,5 @@
 import type { HomeRun } from '#lib/home/runs.ts';
+import { t } from '#lib/i18n/index.ts';
 import { relativeTime } from '#lib/utils.ts';
 import { runHref } from '#lib/workspace/url.ts';
 
@@ -28,8 +29,11 @@ export function homeStatus(
 			out.push({
 				id: `failed:${r.project}/${r.id}`,
 				tone: 'failed',
-				text: `${r.name} ${r.state === 'crashed' ? 'crashed' : 'failed'} ${relativeTime(r.at, now)}`,
-				action: { label: 'Logs', href: `${runHref(r.org, r.project, r.id)}?tab=logs` }
+				text: t(r.state === 'crashed' ? 'home.runCrashed' : 'home.runFailed', {
+					name: r.name,
+					when: relativeTime(r.at, now)
+				}),
+				action: { label: t('home.logs'), href: `${runHref(r.org, r.project, r.id)}?tab=logs` }
 			});
 			break;
 		}
@@ -38,8 +42,8 @@ export function homeStatus(
 			out.push({
 				id: `finished:${r.project}/${r.id}`,
 				tone: 'done',
-				text: `${r.name} finished ${relativeTime(r.at, now)}`,
-				action: { label: 'Open', href: runHref(r.org, r.project, r.id) }
+				text: t('home.runFinished', { name: r.name, when: relativeTime(r.at, now) }),
+				action: { label: t('common.open'), href: runHref(r.org, r.project, r.id) }
 			});
 			break;
 		}

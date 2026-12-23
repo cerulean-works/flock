@@ -40,7 +40,7 @@ def pins(tasks: Iterable[Task]) -> dict[tuple[str, str], set[Pair]]:
 @dataclass(frozen=True, slots=True)
 class Suite:
     """
-    A named group of tasks and suites. A scored suite's score is the unweighted mean of its members' scores, as OLMES's `macro` aggregate (`oe_eval/tasks/aggregate_tasks.py`), or with `micro` their mean weighted by each task's docs, as its `micro` aggregate.
+    A named group of tasks and suites. A scored suite's score is the unweighted mean of its members' scores, as OLMES's `macro` aggregate (`oe_eval/tasks/aggregate_tasks.py`), or with `micro` their mean weighted by each task's docs, as its `micro` aggregate, or with `flat` the unweighted mean of every task under it, at any depth.
 
     A member task's score is its `metric`, or its primary metric if `metric` isn't set. A member suite's score is its own score, under its own `metric`. A scored suite's members share one scale: all accuracies, or all one other metric such as `bpb`, since those don't average.
 
@@ -55,9 +55,13 @@ class Suite:
             Whether the suite has a score. An unscored suite only groups suites whose scores don't average, such as an accuracy and a `bpb`, so that one name runs them all.
         micro (`bool`, *optional*, defaults to `False`):
             Whether the score weighs each member task by the docs it scored, so that it is the mean over all their docs, as OLMES scores BBH, MMLU-Pro and DeepMind Math. Its members are tasks only.
+        flat (`bool`, *optional*, defaults to `False`):
+            Whether the score is the unweighted mean of `metric` over every task under the suite, at any depth, so each task counts once and a member suite with many tasks counts for more than one with few. Paloma's macro average lets "all marked domains have equal say" (sec. 4.1) this way, and `paloma` is scored so over its 309 domains. Member suites keep their own scores. It sets `metric`.
+        about (`str`, *optional*, defaults to `""`):
+            One plain sentence for a reader who doesn't know the suite: what it measures and what decision it serves. A run's notes, the eval workflow's log and the docs print it beside its task count, which it never states itself. Not in the suite hash. Every registered suite has one.
 
     Raises:
-        `ValueError`: if `members` is empty or repeats a name, a member task doesn't report the metric read from it, members mix scales, `metric` is set next to a member suite with another `metric`, `scored` is `False` with a `metric` or a direct member task, or `micro` is set on an unscored suite or one holding a suite. Also if a scored suite holds an unscored one, or two different tasks, or two different suites, under it share a name.
+        `ValueError`: if `members` is empty or repeats a name, a member task doesn't report the metric read from it, members mix scales, `metric` is set next to a member suite with another `metric`, `scored` is `False` with a `metric` or a direct member task, `micro` is set on an unscored suite or one holding a suite, or `flat` is set with `micro` or without a `metric`. Also if a scored suite holds an unscored one, or two different tasks, or two different suites, under it share a name.
     """
 
     name: str
@@ -65,6 +69,8 @@ class Suite:
     metric: str | None = None
     scored: bool = True
     micro: bool = False
+    flat: bool = False
+    about: str = ""
 
     def __post_init__(self) -> None:
         names = [member.name for member in self.members]
@@ -76,6 +82,11 @@ class Suite:
         # A suite's docs are its tasks' docs only when it holds no suite.
         if self.micro and (not self.scored or any(isinstance(m, Suite) for m in self.members)):
             raise ValueError(f"{self.name}: a micro suite is scored and holds only tasks")
+        # Its tasks sit under member suites that could each read another metric, so a flat
+        # suite names the one it reads from all of them. An unscored suite has no metric, so it
+        # is refused here too.
+        if self.flat and (self.micro or self.metric is None):
+            raise ValueError(f"{self.name}: a flat suite sets a metric and is never micro")
         if not self.scored:
             # An unscored suite only groups suites whose scores don't average, so one name runs
             # them all.
@@ -163,16 +174,21 @@ class Suite:
         num_docs: Mapping[str, int] | None = None,
     ) -> float:
         """
-        Returns the mean of the members' scores, or with `micro` their mean weighted by their docs, given each task's metrics, and for a `micro` suite at any depth each task's doc count, by task name.
+        Returns the mean of the members' scores, with `micro` their mean weighted by their docs, or with `flat` the mean of `metric` over every task under the suite, given each task's metrics, and for a `micro` suite at any depth each task's doc count, by task name.
 
         Raises:
             `ValueError`: if the suite is unscored, or a `micro` suite gets no `num_docs`.
-            `KeyError`: if `metrics` lacks a member task or the metric read from it, or `num_docs` a member of a `micro` suite.
+            `KeyError`: if `metrics` lacks a task under the suite or the metric read from it, or `num_docs` a member of a `micro` suite.
         """
         if not self.scored:
             raise ValueError(f"{self.name}: an unscored suite has no score")
         if self.micro and num_docs is None:
             raise ValueError(f"{self.name}: a micro suite weighs its tasks by num_docs")
+        # A flat suite always sets its metric, checked when it was built.
+        if self.flat and self.metric is not None:
+            # Every task once, whatever suite holds it: a suite's size is its number of tasks.
+            scores = [metrics[task.name][self.metric] for task in self.tasks]
+            return sum(scores) / len(scores)
 
         member_scores, weights = [], []
         for member in self.members:
@@ -185,7 +201,9 @@ class Suite:
         return sum(s * w for s, w in zip(member_scores, weights, strict=True)) / sum(weights)
 
 
-def source_suite(benchmark: str, dataset: Dataset, domains: tuple[str, ...]) -> Suite:
+def source_suite(
+    benchmark: str, dataset: Dataset, domains: tuple[str, ...], about: str = ""
+) -> Suite:
     """
     Returns one source of a Paloma-style benchmark as a suite of one task per domain, scored as the unweighted mean of their `bits_per_byte`.
 
@@ -198,6 +216,8 @@ def source_suite(benchmark: str, dataset: Dataset, domains: tuple[str, ...]) -> 
             The source's split, with the source as its `subset`.
         domains (`tuple[str, ...]`):
             The `subdomain` values of the source's rows, one task each.
+        about (`str`, *optional*, defaults to `""`):
+            The source's plain sentence, the suite's `about`. A task of one domain among several gets it with the domain named after it.
 
     Raises:
         `ValueError`: if the dataset has no `subset`.
@@ -208,11 +228,16 @@ def source_suite(benchmark: str, dataset: Dataset, domains: tuple[str, ...]) -> 
 
     if len(domains) > 1:
         tasks = tuple(
-            PerplexityTask(f"{benchmark}_{source}__{domain}", dataset, domain=domain)
+            PerplexityTask(
+                f"{benchmark}_{source}__{domain}",
+                dataset,
+                domain=domain,
+                about=f"{about.removesuffix('.')}: the domain {domain}." if about else "",
+            )
             for domain in domains
         )
     else:
         domain = domains[0] if domains else None
-        tasks = (PerplexityTask(f"{benchmark}_{source}", dataset, domain=domain),)
+        tasks = (PerplexityTask(f"{benchmark}_{source}", dataset, domain=domain, about=about),)
 
-    return Suite(f"{benchmark}:{source}", tasks, metric="bits_per_byte")
+    return Suite(f"{benchmark}:{source}", tasks, metric="bits_per_byte", about=about)

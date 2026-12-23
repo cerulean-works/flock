@@ -1,4 +1,5 @@
 import { fail, type RequestEvent } from '@sveltejs/kit';
+import { t } from '#lib/i18n/index.ts';
 import { change, projectPath, refused } from '#lib/server/flock.ts';
 import { formText, parseTags, projectNameError } from '#lib/utils.ts';
 
@@ -37,7 +38,7 @@ export const runActions = {
 		const form = await request.formData();
 		const run = formText(form, 'run');
 		const gpu = gpuFields(form);
-		if (!gpu) return fail(400, { error: 'Enter the GPU count as a whole number' });
+		if (!gpu) return fail(400, { error: t('runs.gpuCountWhole') });
 		const res = await change(
 			'PATCH',
 			`${projectPath(params.entity, params.project)}/runs/${encodeURIComponent(run)}`,
@@ -58,7 +59,7 @@ export const runActions = {
 		const form = await request.formData();
 		const add = parseTags(formText(form, 'add'));
 		const remove = form.getAll('remove').map(String);
-		if (!add.length && !remove.length) return fail(400, { error: 'Add or remove a tag' });
+		if (!add.length && !remove.length) return fail(400, { error: t('runs.addOrRemoveTag') });
 		const res = await change<Changed>(
 			'POST',
 			`${projectPath(params.entity, params.project)}/runs/update`,
