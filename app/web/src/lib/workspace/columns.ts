@@ -4,6 +4,7 @@
  * folder whose label path is split on `.` into nested folders.
  */
 import type { ColumnDef, ColumnGroup } from '#lib/types.ts';
+import { t } from '#lib/i18n/index.ts';
 import { arrange, mergeOrder, moveKey } from './layout.ts';
 
 export type { ColumnGroup };
@@ -19,15 +20,38 @@ export const LOCKED_COLUMNS: ReadonlySet<string> = new Set(['state', 'name']);
  */
 export function columnLabel(col: Pick<ColumnDef, 'label' | 'group'>): string {
 	if (col.group !== 'info') return col.label;
+	const known = INFO_LABELS[col.label];
+	if (known) return known();
 	const words = col.label.replace(/_/g, ' ');
-	return words === 'id' ? 'ID' : words.charAt(0).toUpperCase() + words.slice(1);
+	return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-const GROUP_LABELS: Record<ColumnDef['group'], string> = {
-	info: 'Run',
-	config: 'Config',
-	summary: 'Summary'
+/** The run's own columns, by their label in the snapshot (`columnDef`). */
+const INFO_LABELS: Record<string, (() => string) | undefined> = {
+	state: () => t('runs.columnState'),
+	id: () => t('runs.columnId'),
+	created: () => t('common.created'),
+	updated: () => t('common.updated'),
+	owner: () => t('runs.columnOwner'),
+	tags: () => t('common.tags'),
+	group: () => t('common.group'),
+	job_type: () => t('runs.columnJobType'),
+	notes: () => t('runs.columnNotes'),
+	host: () => t('runs.columnHost'),
+	program: () => t('runs.columnProgram'),
+	commit: () => t('runs.columnCommit'),
+	sweep: () => t('runs.columnSweep'),
+	'exit code': () => t('runs.columnExitCode')
 };
+
+const GROUP_LABELS: Record<ColumnGroup, () => string> = {
+	info: () => t('common.run'),
+	config: () => t('runs.config'),
+	summary: () => t('runs.summary')
+};
+
+/** A column group's name, over its columns and in the Columns menu. */
+export const groupLabel = (group: ColumnGroup) => GROUP_LABELS[group]();
 
 export interface ColumnLeaf {
 	kind: 'leaf';
@@ -73,7 +97,7 @@ export function columnTree(columns: readonly Column[]) {
 	};
 	for (const col of columns) {
 		const locked = LOCKED_COLUMNS.has(col.key);
-		let parent = at(col.group, GROUP_LABELS[col.group], null);
+		let parent = at(col.group, groupLabel(col.group), null);
 		const path = [parent];
 		const parts = col.label.split('.').filter(Boolean);
 		const name = parts.pop() ?? col.label;

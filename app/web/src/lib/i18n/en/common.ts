@@ -1,7 +1,6 @@
 /** Words every page shares. A word that reads differently by place gets its own key there. */
 export default {
 	'common.actionsFor': ({ name }: { name: string }) => `Actions for ${name}`,
-	'common.add': 'Add',
 	'common.back': 'Back',
 	'common.cancel': 'Cancel',
 	'common.clear': 'Clear',
@@ -14,7 +13,6 @@ export default {
 	'common.deleteMore': 'Delete…',
 	'common.deleted': ({ name }: { name: string }) => `Deleted ${name}`,
 	'common.description': 'Description',
-	'common.edit': 'Edit',
 	'common.hide': 'Hide',
 	'common.loadMore': 'Load more',
 	'common.move': 'Move',
@@ -27,7 +25,6 @@ export default {
 	'common.renameMore': 'Rename…',
 	'common.restore': 'Restore',
 	'common.save': 'Save',
-	'common.search': 'Search',
 	'common.settings': 'Settings',
 	'common.show': 'Show',
 	'common.size': 'Size',

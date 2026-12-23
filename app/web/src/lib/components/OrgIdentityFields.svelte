@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { Input, Label } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
+	import Message from '#lib/components/Message.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import { slugify } from '#lib/utils.ts';
 
 	interface Props {
@@ -29,12 +31,12 @@
 </script>
 
 <div class="grid gap-2">
-	<Label for="{prefix}-display-name">Display name</Label>
+	<Label for="{prefix}-display-name">{t('settings.displayName')}</Label>
 	<Input
 		id="{prefix}-display-name"
 		name="display_name"
 		autocomplete="organization"
-		placeholder="e.g., Cerulean Research"
+		placeholder={t('settings.example', { value: 'Cerulean Research' })}
 		value={displayName}
 		oninput={(e) => {
 			displayName = e.currentTarget.value;
@@ -47,11 +49,11 @@
 	/>
 </div>
 <div class="grid gap-2">
-	<Label for="{prefix}-id">ID</Label>
+	<Label for="{prefix}-id">{t('settings.id')}</Label>
 	<Input
 		id="{prefix}-id"
 		name="id"
-		placeholder="e.g., cerulean-research"
+		placeholder={t('settings.example', { value: 'cerulean-research' })}
 		autocomplete="off"
 		spellcheck="false"
 		value={id}
@@ -65,8 +67,10 @@
 		required
 	/>
 	<p class="text-small leading-relaxed text-muted-foreground">
-		Used in links and as the wandb <code class="rounded-sm bg-muted px-1 py-px font-mono text-micro"
-			>entity</code
-		>. It can’t be changed later.
+		<Message text={t('settings.orgIdNote')}>
+			{#snippet code(inner)}<code class="rounded-sm bg-muted px-1 py-px font-mono text-micro"
+					>{inner}</code
+				>{/snippet}
+		</Message>
 	</p>
 </div>

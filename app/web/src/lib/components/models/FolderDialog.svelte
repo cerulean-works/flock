@@ -2,6 +2,7 @@
 	import { Button, Dialog, FormError, Input, Label, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
 	import { nameOf, parentOf } from '#lib/datasets.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { modelCall, modelNameError, modelsApi } from '#lib/models.ts';
 	import { type Scope, scopeLabel } from '#lib/scope.ts';
 	import AnchoredForm from '../AnchoredForm.svelte';
@@ -47,6 +48,12 @@
 
 	const dest = $derived<Scope>({ org: scope.org, project: toProject });
 	const target = $derived(to.trim().replace(/^\/+|\/+$/g, ''));
+	const title = $derived.by(() => {
+		const folder = { name: `${nameOf(path)}/` };
+		if (action === 'rename') return t('models.renameNamed', folder);
+		return action === 'move' ? t('models.moveFolder', folder) : t('models.deleteFolder', folder);
+	});
+	const WORDS = { rename: t('common.rename'), move: t('common.move'), delete: t('common.delete') };
 	const picking = $derived(projects.length > 0 || scope.project !== null);
 
 	function reset() {
@@ -57,13 +64,11 @@
 	}
 
 	async function submit() {
-		let body: { path: string; to?: string; project?: string | null };
-		if (action === 'delete') {
-			body = { path };
-		} else {
+		let body: { path: string; to: string; project?: string | null } | null = null;
+		if (action !== 'delete') {
 			const last = action === 'rename' ? name.trim() : nameOf(path);
 			if (action === 'rename' && last.includes('/')) {
-				error = 'Enter one folder name, without slashes';
+				error = t('models.oneFolderName');
 				return;
 			}
 			const folder = action === 'rename' ? parentOf(path) : target;
@@ -71,7 +76,7 @@
 			error = modelNameError(newPath);
 			if (error) return;
 			if (newPath === path && toProject === scope.project) {
-				error = action === 'rename' ? 'Enter a new name' : 'It’s already here';
+				error = action === 'rename' ? t('models.enterNewName') : t('models.alreadyHere');
 				return;
 			}
 			body = { path, to: newPath, ...(toProject !== scope.project ? { project: toProject } : {}) };
@@ -79,13 +84,17 @@
 		error = null;
 		pending = true;
 		try {
-			if (action === 'delete') {
+			if (!body) {
 				await modelCall(modelsApi(scope, '-/folders', { path }), { method: 'DELETE' });
-				toast.success(`Deleted ${nameOf(path)}/`);
+				toast.success(t('common.deleted', { name: `${nameOf(path)}/` }));
 			} else {
 				await modelCall(modelsApi(scope, '-/folders'), { method: 'PATCH', body });
-				const where = body.to + (body.project !== undefined ? ` in ${scopeLabel(toProject)}` : '');
-				toast.success(`${action === 'rename' ? 'Renamed' : 'Moved'} to ${where}`);
+				const project = body.project === undefined ? null : scopeLabel(toProject);
+				toast.success(
+					action === 'rename'
+						? t('models.renamedTo', { name: body.to })
+						: t('models.folderMoved', { to: body.to, project })
+				);
 			}
 			open = false;
 			await invalidateAll();
@@ -101,8 +110,8 @@
 	<AnchoredForm
 		bind:open
 		{anchor}
-		title="Rename {nameOf(path)}/"
-		submit="Rename"
+		title={t('models.renameNamed', { name: `${nameOf(path)}/` })}
+		submit={t('common.rename')}
 		{pending}
 		{error}
 		onsubmit={submit}
@@ -110,14 +119,14 @@
 	>
 		<Input
 			bind:value={name}
-			aria-label="New name"
+			aria-label={t('models.newName')}
 			autocomplete="off"
 			spellcheck="false"
 			disabled={pending}
 			aria-invalid={!!error}
 		/>
 		{#snippet note()}
-			{#if models}Its models go with it. Code that loads them by their old names stops working.{/if}
+			{#if models}{t('models.folderMoves')}{/if}
 		{/snippet}
 	</AnchoredForm>
 {:else}
@@ -128,18 +137,15 @@
 		<Dialog.Content class="sm:max-w-md" showCloseButton={!pending}>
 			<Dialog.Header>
 				<Dialog.Title class="break-all">
-					{action === 'rename' ? 'Rename' : action === 'move' ? 'Move' : 'Delete'}
-					{nameOf(path)}/
+					{title}
 				</Dialog.Title>
 				{#if action === 'delete'}
 					<Dialog.Description>
-						{models
-							? 'Only an empty folder can be deleted. Move or delete the models in it first.'
-							: 'The folder has no models, so nothing else is deleted.'}
+						{models ? t('models.folderNotEmpty') : t('models.folderEmpty')}
 					</Dialog.Description>
 				{:else if models}
 					<Dialog.Description>
-						Its models go with it. Code that loads them by their old names stops working.
+						{t('models.folderMoves')}
 					</Dialog.Description>
 				{/if}
 			</Dialog.Header>
@@ -153,7 +159,7 @@
 				{#if action === 'move'}
 					{#if picking}
 						<div class="grid gap-2">
-							<Label for="move-folder-scope">Project</Label>
+							<Label for="move-folder-scope">{t('common.project')}</Label>
 							<ScopePicker
 								id="move-folder-scope"
 								bind:value={toProject}
@@ -163,7 +169,7 @@
 						</div>
 					{/if}
 					<div class="grid gap-2">
-						<Label for="move-folder-to">Into folder</Label>
+						<Label for="move-folder-to">{t('models.intoFolder')}</Label>
 						<FolderPicker
 							id="move-folder-to"
 							bind:value={to}
@@ -178,7 +184,7 @@
 				<FormError {error} />
 				<Dialog.Footer>
 					<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
-						Cancel
+						{t('common.cancel')}
 					</Button>
 					<Button
 						type="submit"
@@ -186,7 +192,7 @@
 						disabled={pending || (action === 'delete' && models > 0)}
 						{pending}
 					>
-						{action === 'rename' ? 'Rename' : action === 'move' ? 'Move' : 'Delete'}
+						{WORDS[action]}
 					</Button>
 				</Dialog.Footer>
 			</form>

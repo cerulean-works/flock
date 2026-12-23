@@ -3,6 +3,7 @@ import { toast } from '@cerulean-works/ui';
 import { goto, invalidateAll } from '$app/navigation';
 import { datasetCall, datasetsApi, refHref } from './datasets.ts';
 import { jobText } from './forks.ts';
+import { t } from './i18n/index.ts';
 import type { DatasetJob } from './types.ts';
 
 /** How often running jobs are asked about, in milliseconds. */
@@ -72,7 +73,7 @@ export class DatasetJobList {
 		for (const job of done) {
 			const href = refHref(this.#org, job.dest);
 			toast.success(jobText(job), {
-				action: { label: 'Open', onClick: () => void goto(href) }
+				action: { label: t('common.open'), onClick: () => void goto(href) }
 			});
 		}
 		if (done.length) await invalidateAll();

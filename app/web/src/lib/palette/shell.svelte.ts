@@ -1,7 +1,7 @@
 /**
  * What the app itself adds to the palette, on every page: the places (Datasets, Models and
  * Storage opening in place), the pages opened lately, the org's projects, the project's groups,
- * the run views, its dataset and model folders and buckets, pins and the theme.
+ * the run views, its dataset and model folders and buckets, pins, the theme and the language.
  */
 import {
 	pathOf,
@@ -14,6 +14,8 @@ import {
 import { page } from '$app/state';
 import { groupHref, groupsHref, type GroupList } from '#lib/groups.ts';
 import { mainMetric, pins } from '#lib/home/pins.svelte.ts';
+import { locale, setLocale, t } from '#lib/i18n/index.ts';
+import { LOCALES, LOCALE_NAMES } from '#lib/i18n/locale.ts';
 import { pinnedAt, pinnedFirst, setPinned } from '#lib/project-pins.svelte.ts';
 import { recent } from '#lib/recent.svelte.ts';
 import { appearance } from '#lib/appearance.svelte.ts';
@@ -77,8 +79,8 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 	const inside = (id: string): (() => Level) | undefined => {
 		const o = org();
 		if (!o) return undefined;
-		if (id === 'datasets') return () => ({ ...datasetLevel(o, ''), label: 'Datasets' });
-		if (id === 'models') return () => ({ ...modelLevel(o, ''), label: 'Models' });
+		if (id === 'datasets') return () => ({ ...datasetLevel(o, ''), label: t('common.datasets') });
+		if (id === 'models') return () => ({ ...modelLevel(o, ''), label: t('common.models') });
 		if (id === 'storage') return () => storageLevel(o);
 		return undefined;
 	};
@@ -93,7 +95,7 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 				keymap.places.map((p) => ({
 					id: p.id,
 					label: p.label,
-					group: p.group ?? 'Go to',
+					group: p.group ?? t('palette.goTo'),
 					href: p.href,
 					icon: p.icon,
 					keywords: p.keywords,
@@ -125,21 +127,21 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 					if (ordered.length)
 						out.push({
 							id: 'pin-metric',
-							label: 'Pin a metric to Home',
-							group: 'This page',
-							keywords: ['pin', 'plot', 'chart'],
+							label: t('palette.pinMetric'),
+							group: t('palette.thisPage'),
+							keywords: ['pin', 'plot', 'chart', 'metric', 'home'],
 							icon: 'pin',
 							level: () => ({
 								id: 'pin-metric',
-								label: 'Pin',
+								label: t('shell.pin'),
 								items: () =>
 									ordered.map((metric) => {
 										const pin = { org: o, project: run.project, run: run.id, label, metric };
 										return {
 											id: metric,
 											label: metric,
-											group: 'Metrics',
-											detail: pins.has(pin) ? 'Pinned' : undefined,
+											group: t('palette.metrics'),
+											detail: pins.has(pin) ? t('palette.pinned') : undefined,
 											icon: 'pin',
 											run: () => pins.add(pin)
 										};
@@ -157,9 +159,9 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 					const on = pinnedAt(info) != null;
 					out.push({
 						id: 'pin-project',
-						label: on ? 'Unpin project' : 'Pin project',
-						group: 'This page',
-						keywords: ['star', 'favorite', 'sidebar'],
+						label: on ? t('palette.unpinProject') : t('palette.pinProject'),
+						group: t('palette.thisPage'),
+						keywords: ['star', 'favorite', 'sidebar', on ? 'unpin' : 'pin', 'project'],
 						icon: on ? 'star-off' : 'star',
 						run: () => setPinned(info.entity, info.name, !on)
 					});
@@ -176,7 +178,7 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 				return pinnedFirst((shell()?.projects ?? []) as ProjectInfo[]).map((p) => ({
 					id: p.name,
 					label: p.name,
-					group: 'Projects',
+					group: t('common.projects'),
 					keywords: p.description ? [searchSummary(p.description)].filter(Boolean) : [],
 					href: projectHref(o, p.name),
 					// The sidebar's starred folder is not in the library's icon set: the star alone.
@@ -196,15 +198,16 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 				return [
 					{
 						id: 'all',
-						label: 'All groups',
-						group: 'Groups',
+						label: t('palette.allGroups'),
+						keywords: ['all', 'groups'],
+						group: t('common.groups'),
 						href: groupsHref(o, name),
 						icon: 'layers'
 					},
 					...list.map((g): CommandItem => ({
 						id: String(g.id),
 						label: g.name,
-						group: 'Groups',
+						group: t('common.groups'),
 						href: groupHref(o, name, g.id),
 						color: g.color
 					}))
@@ -232,8 +235,10 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 				// everything else.
 				const deep = query.trim() ? data.deep : null;
 				return [
-					...(tops?.datasets ?? []).map((path) => datasetFolder(o, path, 'Dataset folders')),
-					...(tops?.models ?? []).map((path) => modelFolder(o, path, 'Model folders')),
+					...(tops?.datasets ?? []).map((path) =>
+						datasetFolder(o, path, t('palette.datasetFolders'))
+					),
+					...(tops?.models ?? []).map((path) => modelFolder(o, path, t('palette.modelFolders'))),
 					...(tops?.buckets ?? []).map((name) => bucketItem(o, name)),
 					...(deep?.datasets ?? []).map((d) => ({
 						...datasetItem(o, d.path, d.name, d.version),
@@ -247,7 +252,24 @@ export function shellSources(palette: PaletteController, keymap: Keymap): () => 
 			}
 		}),
 		// One Appearance row opening the three choices; typing `dark` finds the choice itself.
-		palette.source({ ...appearance.source(), order: ORDER.appearance })
+		palette.source({ ...appearance.source(), order: ORDER.appearance }),
+		// The languages, each by its own name so its reader finds it from the other one.
+		palette.source({
+			id: 'language',
+			order: ORDER.appearance,
+			items: (query) =>
+				query.trim()
+					? LOCALES.map((l) => ({
+							id: `language-${l}`,
+							label: LOCALE_NAMES[l],
+							group: t('settings.language'),
+							icon: 'globe',
+							keywords: ['language', '語言', l],
+							checked: locale() === l,
+							run: () => setLocale(l)
+						}))
+					: []
+		})
 	];
 
 	return () => {

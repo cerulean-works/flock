@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { AlertDialog, Button, FormError, Icon, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { bucketCall, nameOf } from '#lib/storage.ts';
-	import { count } from '#lib/utils.ts';
 
 	interface Props {
 		open: boolean;
@@ -22,13 +22,10 @@
 
 	const title = $derived(
 		keys.length + prefixes.length === 1
-			? `Delete ${nameOf(keys[0] ?? prefixes[0])}${prefixes.length ? '/' : ''}?`
-			: `Delete ${[
-					keys.length && count(keys.length, 'object'),
-					prefixes.length && count(prefixes.length, 'folder')
-				]
-					.filter(Boolean)
-					.join(' and ')}?`
+			? t('models.deleteTitle', {
+					name: `${nameOf(keys[0] ?? prefixes[0])}${prefixes.length ? '/' : ''}`
+				})
+			: t('storage.deleteManyTitle', { objects: keys.length, folders: prefixes.length })
 	);
 
 	async function remove() {
@@ -39,7 +36,7 @@
 				keys,
 				prefixes
 			});
-			toast.success(`Deleted ${count(deleted, 'object')}`);
+			toast.success(t('storage.objectsDeleted', { n: deleted }));
 			open = false;
 			ondeleted();
 		} catch (e) {
@@ -55,10 +52,7 @@
 		<AlertDialog.Header>
 			<AlertDialog.Title class="break-all">{title}</AlertDialog.Title>
 			<AlertDialog.Description>
-				{prefixes.length
-					? 'Folders are deleted with everything in them, up to 10,000 objects in all.'
-					: 'Deleted objects are gone for everyone in the organization.'}
-				There is no undo.
+				{prefixes.length ? t('storage.deleteFoldersBody') : t('storage.deleteObjectsBody')}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<ul class="max-h-48 overflow-y-auto border-y border-divider py-1 text-body">
@@ -77,8 +71,8 @@
 		</ul>
 		<FormError {error} />
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-			<Button variant="destructive" onclick={remove} {pending}>Delete</Button>
+			<AlertDialog.Cancel>{t('common.cancel')}</AlertDialog.Cancel>
+			<Button variant="destructive" onclick={remove} {pending}>{t('common.delete')}</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

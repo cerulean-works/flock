@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import PickerField from '#lib/components/PickerField.svelte';
 	import PickerList from '#lib/components/PickerList.svelte';
+	import { t } from '#lib/i18n/index.ts';
 
 	/**
 	 * Goes to another version of a model or a dataset: by a tag (and the primary, for a model) or
@@ -68,13 +69,19 @@
 			.map(([n, names]) => ({ version: Number(n), names }))
 			.sort((x, y) => y.version - x.version);
 		return all.filter((c) =>
-			`version ${c.version} v${c.version} ${c.names.join(' ')}`.toLowerCase().includes(q)
+			`version ${c.version} v${c.version} ${c.names.join(' ')} ${words(c.names)}`
+				.toLowerCase()
+				.includes(q)
 		);
 	});
 	const current = (c: Choice) => c.version === version;
 	/** A version's names as words: Primary capitalised, the others as they are. */
 	const words = (names: string[]) =>
-		names.map((n) => (n === 'primary' ? 'Primary' : n)).join(' · ');
+		names
+			.map((n) =>
+				n === 'primary' ? t('models.primary') : n === 'latest' ? t('models.latestTag') : n
+			)
+			.join(' · ');
 
 	// The newest versions, read when the list first opens.
 	$effect(() => {
@@ -113,7 +120,7 @@
 <PickerField
 	bind:open
 	{onOpenChange}
-	aria-label="Version {version}{(tagged ?? mark) ? `, ${tagged ?? mark}` : ''}"
+	aria-label={t('models.versionPicked', { version, mark: tagged ?? mark })}
 	class="h-7 w-auto gap-1 border-transparent bg-transparent px-2 text-body font-normal text-subtle hover:bg-muted hover:text-foreground data-[state=open]:border-transparent data-[state=open]:bg-muted dark:bg-transparent"
 >
 	<span class="tabular-nums"
@@ -126,9 +133,9 @@
 			options={choices}
 			key={(c) => String(c.version)}
 			{current}
-			noun="versions"
-			label="Search versions"
-			placeholder="Search versions…"
+			noun={t('models.versionsNoun')}
+			label={t('models.searchVersions')}
+			placeholder={t('models.searchVersionsPlaceholder')}
 			bind:query
 			bind:active
 			loading={versions === null}

@@ -9,6 +9,6 @@
 <Segmented
 	bind:value
 	options={LOCALES.map((l) => ({ value: l, label: LOCALE_NAMES[l] }))}
-	label={t('account.language')}
+	label={t('settings.language')}
 	onchange={setLocale}
 />

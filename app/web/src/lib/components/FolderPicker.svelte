@@ -2,6 +2,7 @@
 	import { Button, Icon } from '@cerulean-works/ui';
 	import PickerList from '#lib/components/PickerList.svelte';
 	import { DATASETS_BUCKET, datasetCall, datasetsApi, pathError } from '#lib/datasets.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { folderApi, modelNameError } from '#lib/models.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import type { DatasetFolder, ModelAt, ModelFolder } from '#lib/types.ts';
@@ -119,7 +120,7 @@
 			return;
 		}
 		const path = target ? `${target}/${name}` : name;
-		draftError = name.includes('/') ? 'One folder at a time' : invalid(path);
+		draftError = name.includes('/') ? t('models.oneFolder') : invalid(path);
 		if (draftError) return;
 		go(path);
 		naming = false;
@@ -132,7 +133,7 @@
 	<div
 		class="flex min-h-9 flex-wrap items-center gap-0.5 border-b border-input bg-muted/40 px-1.5 py-1"
 		role="group"
-		aria-label="Folder"
+		aria-label={t('models.folder')}
 	>
 		<Button
 			variant="ghost"
@@ -161,9 +162,9 @@
 	<PickerList
 		options={shown}
 		key={(f) => f.path}
-		noun="folders"
-		label="Search folders"
-		placeholder="Search folders…"
+		noun={t('models.foldersNoun')}
+		label={t('models.searchFolders')}
+		placeholder={t('models.searchFoldersPlaceholder')}
 		bind:query
 		bind:active
 		loading={folders === null}
@@ -185,8 +186,8 @@
 					<!-- svelte-ignore a11y_autofocus -->
 					<input
 						class="h-6 min-w-0 flex-1 rounded-sm border border-input bg-transparent px-1.5"
-						aria-label="New folder name"
-						placeholder="e.g., archive"
+						aria-label={t('models.newFolderName')}
+						placeholder={t('models.folderExample')}
 						autocomplete="off"
 						spellcheck="false"
 						autofocus
@@ -220,7 +221,7 @@
 					}}
 				>
 					<Icon name="folder-plus" class="flex-none" />
-					New folder
+					{t('models.newFolder')}
 				</Button>
 			{/if}
 		{/snippet}

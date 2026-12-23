@@ -9,17 +9,18 @@
 	import UserMenu from '#lib/components/UserMenu.svelte';
 	import WandbImportFields from '#lib/components/WandbImportFields.svelte';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { dateTime, formText, orgDisplayNameError, orgIdError, relativeTime } from '#lib/utils.ts';
 	import { wandbImport } from '#lib/wandb.ts';
 	import { entityHref, orgHref } from '#lib/workspace/url.ts';
 	import SettingsPage from '#lib/components/SettingsPage.svelte';
 	import SettingsSection from '#lib/components/SettingsSection.svelte';
-	import { ADMIN_SECTIONS } from '#lib/settings.ts';
+	import { adminSections } from '#lib/settings.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	const label = (slug: string) => ADMIN_SECTIONS.find((s) => s.slug === slug)?.label ?? slug;
+	const label = (slug: string) => adminSections().find((s) => s.slug === slug)?.label ?? slug;
 
 	const me = $derived(page.data.shell?.me?.id ?? page.data.user?.id);
 
@@ -37,7 +38,7 @@
 				(wandb && 'error' in wandb ? wandb.error : null)
 			);
 		},
-		success: () => (importing ? 'Organization created, importing from W&B' : 'Organization created')
+		success: () => (importing ? t('settings.orgCreatedImporting') : t('settings.orgCreated'))
 	});
 
 	// One fixed action column, so the header and every row agree on where the others fall.
@@ -49,16 +50,16 @@
 </script>
 
 <svelte:head>
-	<title>Super admin · Flock</title>
+	<title>{t('settings.pageTitle', { title: t('settings.superAdmin') })}</title>
 </svelte:head>
 
 {#snippet newOrg()}
 	<Button variant="outline" size="sm" onclick={() => (creating = true)} icon="plus">
-		New organization
+		{t('settings.newOrg')}
 	</Button>
 {/snippet}
 
-<SettingsPage title="Super admin" actions={newOrg}>
+<SettingsPage title={t('settings.superAdmin')} actions={newOrg}>
 	<SettingsSection id="organizations" title={label('organizations')} count={data.orgs.length}>
 		<section>
 			<div class="border-t border-divider">
@@ -68,10 +69,10 @@
 						'hidden h-10 border-b border-divider text-small font-medium text-muted-foreground sm:grid'
 					]}
 				>
-					<span>Name</span>
-					<span class="text-right">Projects</span>
-					<span class="text-right">Members</span>
-					<span>Created</span>
+					<span>{t('common.name')}</span>
+					<span class="text-right">{t('common.projects')}</span>
+					<span class="text-right">{t('settings.members')}</span>
+					<span>{t('common.created')}</span>
 				</div>
 				<ul>
 					{#each data.orgs as org (org.name)}
@@ -95,7 +96,7 @@
 							<a
 								class="hidden text-right tabular-nums hover:text-link hover:underline sm:block"
 								href={orgHref(org.name, 'members')}
-								aria-label="{org.member_count} members of {org.display_name}"
+								aria-label={t('settings.membersOf', { n: org.member_count, org: org.display_name })}
 							>
 								{org.member_count.toLocaleString('en-US')}
 							</a>
@@ -108,7 +109,7 @@
 						</li>
 					{:else}
 						<li class="border-b border-divider py-4 text-muted-foreground">
-							No organizations yet.
+							{t('settings.noOrgsYet')}
 						</li>
 					{/each}
 				</ul>
@@ -123,9 +124,9 @@
 					'h-10 border-t border-b border-divider text-small font-medium text-muted-foreground'
 				]}
 			>
-				<span>Name</span>
-				<span class="hidden md:block">Organizations</span>
-				<span class="hidden sm:block">Joined</span>
+				<span>{t('common.name')}</span>
+				<span class="hidden md:block">{t('common.organizations')}</span>
+				<span class="hidden sm:block">{t('settings.joined')}</span>
 				<span></span>
 			</div>
 			<ul>
@@ -136,36 +137,43 @@
 							<div class="min-w-0 flex-1">
 								<p class="flex items-center gap-2">
 									<span class="truncate font-medium">{user.name}</span>
-									{#if user.id === me}<span class="text-body text-muted-foreground">(you)</span
+									{#if user.id === me}<span class="text-body text-muted-foreground"
+											>{t('settings.you')}</span
 										>{/if}
 									{#if user.is_superadmin}
-										<Chip label="Super admin" />
+										<Chip label={t('settings.superAdmin')} />
 									{/if}
 								</p>
 								<MetaRow class="mt-0.5">
 									<MetaItem icon="mail">{user.email}</MetaItem>
-									{#if user.google}<MetaItem icon="log-in">Google sign-in</MetaItem>{/if}
+									{#if user.google}<MetaItem icon="log-in">{t('settings.googleSignIn')}</MetaItem
+										>{/if}
 								</MetaRow>
 							</div>
 						</div>
 						<p
 							class="hidden truncate text-body text-muted-foreground md:block"
-							{@attach hint(user.orgs.map((o) => `${o.name} (${o.role})`).join(', '))}
+							{@attach hint(
+								user.orgs
+									.map((o) => t('settings.orgWithRole', { org: o.name, admin: o.role === 'admin' }))
+									.join(', ')
+							)}
 						>
 							<!-- Spaced with margins: Svelte trims whitespace at the edges of tags. -->
 							{#each user.orgs as org, i (org.name)}
 								<span class={[i > 0 && 'ml-1']}
 									><a class="hover:text-link" href={orgHref(org.name, 'members')}>{org.name}</a
-									>{#if org.role === 'admin'}<span class="ml-1 text-faint">(admin)</span
+									>{#if org.role === 'admin'}<span class="ml-1 text-faint"
+											>{t('settings.adminOf')}</span
 										>{/if}{#if i < user.orgs.length - 1},{/if}</span
 								>
 							{:else}
-								<span class="text-faint">No organizations</span>
+								<span class="text-faint">{t('settings.noOrgs')}</span>
 							{/each}
 						</p>
 						<span
 							class="hidden text-body text-muted-foreground sm:block"
-							{@attach hint(`Joined ${dateTime(user.created_at)}`)}
+							{@attach hint(t('settings.joinedAt', { when: dateTime(user.created_at) }))}
 						>
 							{relativeTime(user.created_at, data.now)}
 						</span>
@@ -191,7 +199,7 @@
 >
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>New organization</Dialog.Title>
+			<Dialog.Title>{t('settings.newOrg')}</Dialog.Title>
 		</Dialog.Header>
 		<form method="POST" action="?/createOrg" class="grid gap-4" use:enhance={creation.enhance}>
 			<OrgIdentityFields
@@ -203,9 +211,9 @@
 			<WandbImportFields id="new-org-wandb" org={orgId.trim()} bind:on={importing} />
 			<FormError error={creation.error} />
 			<Dialog.Footer>
-				<Dialog.Close>Cancel</Dialog.Close>
+				<Dialog.Close>{t('common.cancel')}</Dialog.Close>
 				<Button variant="primary" type="submit" pending={creation.pending}
-					>Create organization</Button
+					>{t('settings.createOrg')}</Button
 				>
 			</Dialog.Footer>
 		</form>

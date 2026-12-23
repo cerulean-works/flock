@@ -2,11 +2,12 @@
 	import { Icon, type IconName } from '@cerulean-works/ui';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { t } from '#lib/i18n/index.ts';
 	import {
-		ACCOUNT_SECTIONS,
-		ADMIN_SECTIONS,
 		accountHref,
+		accountSections,
 		adminHref,
+		adminSections,
 		orgSections,
 		orgSettingsHref,
 		type AccountSection,
@@ -74,8 +75,8 @@
 	const groups = $derived(
 		[
 			{
-				label: 'Account',
-				sections: ACCOUNT_SECTIONS,
+				label: t('settings.account'),
+				sections: accountSections(),
 				href: (s: string) => accountHref(s as AccountSection)
 			},
 			org &&
@@ -85,8 +86,8 @@
 					href: (s: string) => orgSettingsHref(org, s as OrgSection)
 				},
 			superadmin && {
-				label: 'Super admin',
-				sections: ADMIN_SECTIONS,
+				label: t('settings.superAdmin'),
+				sections: adminSections(),
 				href: (s: string) => adminHref(s as AdminSection)
 			}
 		].filter((g) => !!g)
@@ -100,7 +101,8 @@
 -->
 <div class="grid gap-px">
 	<a class={item} href={org ? entityHref(org) : resolve('/(app)')}>
-		<Icon name="chevron-left" /> Back
+		<Icon name="chevron-left" />
+		{t('common.back')}
 	</a>
 </div>
 {#each groups as group (group.label)}

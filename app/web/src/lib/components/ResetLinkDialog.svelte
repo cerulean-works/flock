@@ -2,6 +2,7 @@
 	import { Button, CopyBlock, Dialog, FormError } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { dateTime } from '#lib/utils.ts';
 
 	interface Props {
@@ -31,29 +32,28 @@
 >
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>Reset {user.name}’s password</Dialog.Title>
+			<Dialog.Title>{t('settings.resetTitle', { name: user.name })}</Dialog.Title>
 			<Dialog.Description>
 				{#if link}
-					Send this link to {user.email} yourself. It works once, until {dateTime(link.expires_at)},
-					and won’t be shown again.
+					{t('settings.resetSend', { email: user.email, until: dateTime(link.expires_at) })}
 				{:else}
-					Create a one-time link for {user.email} to set a new password. You send it to them yourself.
+					{t('settings.resetCreate', { email: user.email })}
 				{/if}
 			</Dialog.Description>
 		</Dialog.Header>
 		{#if link}
 			<CopyBlock text={link.url} />
 			<Dialog.Footer>
-				<Dialog.Close variant="primary">Done</Dialog.Close>
+				<Dialog.Close variant="primary">{t('settings.done')}</Dialog.Close>
 			</Dialog.Footer>
 		{:else}
 			<form method="POST" {action} class="grid gap-4" use:enhance={mutation.enhance}>
 				<input type="hidden" name="user" value={user.id} />
 				<FormError error={mutation.error} />
 				<Dialog.Footer>
-					<Dialog.Close>Cancel</Dialog.Close>
+					<Dialog.Close>{t('common.cancel')}</Dialog.Close>
 					<Button variant="primary" type="submit" pending={mutation.pending}
-						>Create reset link</Button
+						>{t('settings.createResetLink')}</Button
 					>
 				</Dialog.Footer>
 			</form>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Icon, Picker } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { scopeLabel } from '#lib/scope.ts';
 
 	/** Where a move goes (D166): "Workspace", the org's own, or one of its projects. */
@@ -21,7 +22,11 @@
 	// doesn't have it.
 	const items = $derived(
 		[null, ...(value !== null && !projects.includes(value) ? [value] : []), ...projects].map(
-			(scope) => ({ value: scope ?? WORKSPACE, label: scopeLabel(scope) })
+			(scope) => ({
+				value: scope ?? WORKSPACE,
+				label: scopeLabel(scope),
+				keywords: scope === null ? ['workspace'] : undefined
+			})
 		)
 	);
 </script>
@@ -29,9 +34,9 @@
 <Picker
 	bind:value={() => value ?? WORKSPACE, (next) => (value = next === WORKSPACE ? null : next)}
 	{items}
-	label="Search projects"
-	placeholder="Search projects…"
-	empty="No projects match."
+	label={t('shell.searchProjects')}
+	placeholder={t('shell.searchProjectsMore')}
+	empty={t('shell.noProjectsMatch')}
 	class="w-80"
 >
 	{#snippet trigger({ props })}

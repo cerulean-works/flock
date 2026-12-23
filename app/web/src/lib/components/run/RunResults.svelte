@@ -2,7 +2,8 @@
 	import { CopyButton, EmptyState, Icon, hint } from '@cerulean-works/ui';
 	import DataTable, { type Column } from '#lib/components/DataTable.svelte';
 	import EvalItems from '#lib/components/run/EvalItems.svelte';
-	import { ITEMS_SCHEMA, RESULT_SCHEMAS, RUN_KEEPS, formatScore, itemTasks } from '#lib/evals.ts';
+	import { ITEMS_SCHEMA, RESULT_SCHEMAS, formatScore, itemTasks, runKeeps } from '#lib/evals.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { versionHref } from '#lib/models.ts';
 	import type { EvalResults, ItemsView, RunDetail, RunModels } from '#lib/types.ts';
 	import { dateTime, formatValue, relativeTime } from '#lib/utils.ts';
@@ -27,35 +28,33 @@
 	} = $props();
 
 	const p = $derived(results.provenance);
+	// When it was scored: relative, the date and time in the hint.
+	const scoredAt = $derived(Date.parse(p.created_at) / 1000);
+
 	// What produced the scores, in the order a reader checks two runs against each other.
 	const provenance = $derived<[string, string | number | boolean | null | undefined][]>([
-		['Model', p.model],
-		['Model digest', p.model_digest],
-		['Dtype', p.dtype],
-		['Batch tokens', p.batch_tokens],
-		['Max length', p.max_length],
-		['Adds BOS', p.add_bos],
-		['Attention', p.attention],
-		['SDPA kernel', p.sdpa_backend],
-		['Device', p.device],
-		['Flock commit', p.flock_commit],
+		[t('evals.model'), p.model],
+		[t('evals.modelDigest'), p.model_digest],
+		[t('evals.dtype'), p.dtype],
+		[t('evals.batchTokens'), p.batch_tokens],
+		[t('evals.maxLength'), p.max_length],
+		[t('evals.addsBos'), p.add_bos],
+		[t('evals.attention'), p.attention],
+		[t('evals.sdpaKernel'), p.sdpa_backend],
+		[t('evals.device'), p.device],
+		[t('evals.flockCommit'), p.flock_commit],
 		[
-			'Libraries',
+			t('evals.libraries'),
 			`torch ${p.torch}, transformers ${p.transformers}, tokenizers ${p.tokenizers}, datasets ${p.datasets}`
 		],
 		['Python', p.python],
-		['Scored at', p.created_at],
-		['Command', p.command]
+		[t('evals.scoredAt'), Number.isFinite(scoredAt) ? dateTime(scoredAt) : p.created_at],
+		[t('evals.command'), p.command]
 	]);
 
-	/** A value as the pane shows its kind: numbers grouped, the time as a date. */
-	function shown(label: string, value: string | number | boolean) {
-		if (label === 'Scored at') {
-			const at = Date.parse(String(value)) / 1000;
-			return Number.isFinite(at) ? dateTime(at) : String(value);
-		}
-		return typeof value === 'number' ? formatValue(value) : String(value);
-	}
+	/** A value as the pane shows its kind: numbers grouped. */
+	const shown = (value: string | number | boolean) =>
+		typeof value === 'number' ? formatValue(value) : String(value);
 
 	const tasks = $derived(itemTasks(results));
 
@@ -63,9 +62,6 @@
 	const scored = $derived(models?.scored?.[0] ?? null);
 	// A column that's all zeros says nothing: shown only when a task lost tokens.
 	const truncated = $derived(results.tasks.some((t) => t.truncation.docs > 0));
-
-	// When it was scored: relative, the date and time in the hint.
-	const scoredAt = $derived(Date.parse(p.created_at) / 1000);
 
 	// Suites over tasks, column for column: a suite's score sits above its tasks' scores. Both
 	// tables share these tracks; a suite's dataset column stays empty.
@@ -77,23 +73,31 @@
 	const DATASET_W = 'minmax(0,1fr)';
 	const CUT_W = '6rem';
 	const suiteColumns = $derived<Column[]>([
-		{ id: 'name', label: 'Suite', width: NAME_W },
-		{ id: 'score', label: 'Score', align: 'end', width: SCORE_W },
-		{ id: 'metric', label: 'Metric', width: METRIC_W, from: 'sm' },
-		{ id: 'members', label: 'Members', align: 'end', width: COUNT_W, from: 'sm' },
-		{ id: 'dataset', label: 'Dataset', quiet: true, width: DATASET_W, from: 'md' },
+		{ id: 'name', label: t('evals.suite'), width: NAME_W },
+		{ id: 'score', label: t('evals.score'), align: 'end', width: SCORE_W },
+		{ id: 'metric', label: t('evals.metric'), width: METRIC_W, from: 'sm' },
+		{ id: 'members', label: t('evals.members'), align: 'end', width: COUNT_W, from: 'sm' },
+		{ id: 'dataset', label: t('evals.dataset'), quiet: true, width: DATASET_W, from: 'md' },
 		...(truncated
-			? [{ id: 'cut', label: 'Docs cut', quiet: true, width: CUT_W, from: 'sm' as const }]
+			? [{ id: 'cut', label: t('evals.docsCut'), quiet: true, width: CUT_W, from: 'sm' as const }]
 			: [])
 	]);
 	const taskColumns = $derived<Column[]>([
-		{ id: 'name', label: 'Task', width: NAME_W },
-		{ id: 'score', label: 'Score', align: 'end', width: SCORE_W },
-		{ id: 'metric', label: 'Primary metric', width: METRIC_W, from: 'sm' },
-		{ id: 'docs', label: 'Docs', align: 'end', width: COUNT_W, from: 'sm' },
-		{ id: 'dataset', label: 'Dataset', width: DATASET_W, from: 'md' },
+		{ id: 'name', label: t('evals.task'), width: NAME_W },
+		{ id: 'score', label: t('evals.score'), align: 'end', width: SCORE_W },
+		{ id: 'metric', label: t('evals.primaryMetric'), width: METRIC_W, from: 'sm' },
+		{ id: 'docs', label: t('evals.docs'), align: 'end', width: COUNT_W, from: 'sm' },
+		{ id: 'dataset', label: t('evals.dataset'), width: DATASET_W, from: 'md' },
 		...(truncated
-			? [{ id: 'cut', label: 'Docs cut', align: 'end' as const, width: CUT_W, from: 'sm' as const }]
+			? [
+					{
+						id: 'cut',
+						label: t('evals.docsCut'),
+						align: 'end' as const,
+						width: CUT_W,
+						from: 'sm' as const
+					}
+				]
 			: [])
 	]);
 	type Suite = EvalResults['suites'][number];
@@ -103,10 +107,13 @@
 <!-- A suite's or task's name; its hash in the hint, a copy away on hover. -->
 {#snippet name(text: string, hash: string)}
 	<span class="flex min-w-0 items-center gap-1">
-		<span class="truncate" {@attach hint(`${text}\nHash ${hash.slice(0, 12)}`)}>{text}</span>
+		<span
+			class="truncate"
+			{@attach hint(t('evals.nameAndHash', { name: text, hash: hash.slice(0, 12) }))}>{text}</span
+		>
 		<CopyButton
 			text={hash}
-			label="Copy the hash"
+			label={t('evals.copyHash')}
 			size="icon-xs"
 			class="relative z-1 -my-1 flex-none opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
 		/>
@@ -119,52 +126,50 @@
 	{:else if col === 'score'}
 		<span
 			class={s.score == null ? 'text-faint' : undefined}
-			{@attach hint(
-				s.score == null
-					? 'No score: it groups other suites, or its mean isn’t finite'
-					: String(s.score)
-			)}>{formatScore(s.score, s.metric)}</span
+			{@attach hint(s.score == null ? t('evals.noSuiteScore') : String(s.score))}
+			>{formatScore(s.score, s.metric)}</span
 		>
 	{:else if col === 'metric'}
-		<span
-			class="text-muted-foreground"
-			{@attach hint(s.metric ?? 'Each member task’s primary metric')}>{s.metric ?? 'primary'}</span
+		<span class="text-muted-foreground" {@attach hint(s.metric ?? t('evals.memberMetrics'))}
+			>{s.metric ?? t('evals.primary')}</span
 		>
 	{:else if col === 'members'}
 		<span {@attach hint(s.members.join(', '))}>{s.members.length}</span>
 	{/if}
 {/snippet}
 
-{#snippet taskCell(t: Task, col: string)}
-	{@const value = t.metrics[t.primary_metric]}
+{#snippet taskCell(task: Task, col: string)}
+	{@const value = task.metrics[task.primary_metric]}
 	{#if col === 'name'}
-		{@render name(t.task, t.task_hash)}
+		{@render name(task.task, task.task_hash)}
 	{:else if col === 'score'}
 		<span
 			class={value == null ? 'text-faint' : undefined}
-			{@attach hint(value == null ? 'Not a finite number' : String(value))}
-			>{formatScore(value, t.primary_metric)}</span
+			{@attach hint(value == null ? t('evals.notFinite') : String(value))}
+			>{formatScore(value, task.primary_metric)}</span
 		>
 	{:else if col === 'metric'}
-		<span class="text-muted-foreground">{t.primary_metric}</span>
+		<span class="text-muted-foreground">{task.primary_metric}</span>
 	{:else if col === 'docs'}
-		{t.num_docs}{t.limit != null ? ` (limit ${t.limit})` : ''}
+		{task.limit != null
+			? t('evals.docsLimited', { n: task.num_docs, limit: task.limit })
+			: task.num_docs}
 	{:else if col === 'dataset'}
 		<span
 			class="block truncate text-muted-foreground"
 			{@attach hint(
-				`${t.dataset.repo}@${t.dataset.revision} ${t.dataset.subset ?? ''} ${t.dataset.split}`
+				`${task.dataset.repo}@${task.dataset.revision} ${task.dataset.subset ?? ''} ${task.dataset.split}`
 			)}
 		>
-			{#if t.dataset.private}
-				<Icon name="lock" size="sm" class="mr-1 inline" aria-label="Private dataset" />
+			{#if task.dataset.private}
+				<Icon name="lock" size="sm" class="mr-1 inline" aria-label={t('evals.privateDataset')} />
 			{/if}
-			{t.dataset.repo}{t.dataset.subset ? ` · ${t.dataset.subset}` : ''}
+			{task.dataset.repo}{task.dataset.subset ? ` · ${task.dataset.subset}` : ''}
 		</span>
 	{:else}
 		<span
-			class={!t.truncation.docs ? 'text-faint' : undefined}
-			{@attach hint('Docs whose context lost tokens to fit the model')}>{t.truncation.docs}</span
+			class={!task.truncation.docs ? 'text-faint' : undefined}
+			{@attach hint(t('evals.docsCutHint'))}>{task.truncation.docs}</span
 		>
 	{/if}
 {/snippet}
@@ -172,13 +177,13 @@
 <div class="@container absolute inset-0 overflow-y-auto">
 	{#if !RESULT_SCHEMAS.includes(results.schema_version)}
 		<EmptyState
-			title={`This run’s results file has schema ${results.schema_version}`}
-			description={`The dashboard reads schemas ${RESULT_SCHEMAS.join(', ')}.`}
+			title={t('evals.unreadSchema', { schema: results.schema_version })}
+			description={t('evals.readSchemas', { schemas: RESULT_SCHEMAS.join(', ') })}
 		/>
 	{:else}
 		<div class="grid grid-cols-[minmax(0,1fr)] pb-16 text-body">
 			<p class="flex flex-wrap items-center gap-x-2 gap-y-1 px-5 pt-5 text-muted-foreground">
-				Scored
+				{t('evals.scored')}
 				{#if scored}
 					<a
 						class="inline-flex items-center gap-1 text-link underline-offset-3 hover:underline"
@@ -210,36 +215,35 @@
 			</p>
 
 			{#if results.suites.length}
-				<section class="pt-4" aria-label="Suites">
+				<section class="pt-4" aria-label={t('evals.suites')}>
 					<DataTable
 						columns={suiteColumns}
 						rows={results.suites}
 						key={(s) => s.suite}
 						cell={suiteCell}
 						dense
-						label="Suites"
+						label={t('evals.suites')}
 					/>
 				</section>
 			{/if}
 
-			<section class="pt-6" aria-label="Tasks">
+			<section class="pt-6" aria-label={t('evals.tasks')}>
 				<DataTable
 					columns={taskColumns}
 					rows={results.tasks}
 					key={(t) => t.task}
 					cell={taskCell}
 					dense
-					label="Tasks"
+					label={t('evals.tasks')}
 				/>
 			</section>
 
 			{#if tasks.length}
-				<section class="px-5 pt-6" aria-label="Items">
+				<section class="px-5 pt-6" aria-label={t('evals.items')}>
 					<!-- Text came with schema 11: an older run's items can't be read, only scored again. -->
 					{#if results.schema_version < ITEMS_SCHEMA}
 						<p class="text-muted-foreground">
-							This run’s predictions hold no text (results schema {results.schema_version}). Score
-							the model again with this flock to read its items.
+							{t('evals.itemsWithoutText', { schema: results.schema_version })}
 						</p>
 					{:else}
 						<!-- Run ids are per project: a run of another project is another list. -->
@@ -248,10 +252,10 @@
 								entity={run.entity}
 								project={run.project}
 								run={run.id}
-								sides={['This run']}
+								sides={[t('evals.thisRun')]}
 								bleed
 								{tasks}
-								keeps={RUN_KEEPS}
+								keeps={runKeeps()}
 								{view}
 								{onview}
 							/>
@@ -265,10 +269,13 @@
 					id="results-provenance"
 					class="mb-2 w-fit px-5 text-large font-medium"
 					{@attach hint(
-						`Schema ${results.schema_version}, from results.json of ${run.display_name ?? run.id}.`
+						t('evals.provenanceHint', {
+							schema: results.schema_version,
+							run: run.display_name ?? run.id
+						})
 					)}
 				>
-					Provenance
+					{t('evals.provenance')}
 				</h2>
 				<!-- The list tables' rows: to the page's edges, 36px, the label muted, the value in the
 				     shared formats so it reads as the pane's Config does. -->
@@ -279,7 +286,7 @@
 								class="grid min-h-9 grid-cols-[8rem_minmax(0,1fr)] items-baseline gap-x-5 border-b border-divider px-5 py-2 hover:bg-muted sm:grid-cols-[15rem_minmax(0,1fr)]"
 							>
 								<dt class="text-muted-foreground">{label}</dt>
-								<dd class="min-w-0 font-mono text-small break-words">{shown(label, value)}</dd>
+								<dd class="min-w-0 font-mono text-small break-words">{shown(value)}</dd>
 							</div>
 						{/if}
 					{/each}

@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { Button, Icon, Popover, hint } from '@cerulean-works/ui';
 	import { page } from '$app/state';
+	import Message from '#lib/components/Message.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Budget } from '#lib/types.ts';
-	import { count, gpus, hours, money, monthName, shiftMonth } from '#lib/utils.ts';
+	import { gpus, hours, money, monthName, shiftMonth } from '#lib/utils.ts';
 	import { orgHref, projectHref, runHref, withParam } from '#lib/workspace/url.ts';
 
 	interface Props {
@@ -46,13 +48,12 @@
 		variant={open ? 'quiet-on' : 'quiet'}
 		size="bar"
 		class={['tabular-nums', className, over ? 'text-destructive' : near && 'text-state-preempting']}
-		{@attach hint(`Budget, ${monthName(budget.month)}`)}
+		{@attach hint(t('home.budgetMonth', { month: monthName(budget.month) }))}
 	>
 		{#if set}
-			{fmt(Math.abs(budget.remaining!))}
-			{over ? 'over' : 'left'}
+			{t(over ? 'home.over' : 'home.left', { amount: fmt(Math.abs(budget.remaining!)) })}
 		{:else}
-			{fmt(budget.spent)} spent
+			{t('home.spent', { amount: fmt(budget.spent) })}
 		{/if}
 		{#if !current}<span class="text-muted-foreground">· {monthName(budget.month)}</span>{/if}
 		<Icon name="chevron-down" size="sm" class={open ? 'rotate-180' : undefined} />
@@ -66,14 +67,14 @@
 		<div class="-mt-1 -mr-1 flex h-7 items-center gap-1">
 			<!-- The whole workspace's, whatever the feed shows. -->
 			<h2 id="budget-title" class="min-w-0 flex-1 truncate font-medium text-muted-foreground">
-				Budget · {page.data.shell?.orgName ?? budget.org}
+				{t('home.budgetOf', { org: page.data.shell?.orgName ?? budget.org })}
 			</h2>
 			<Button
 				variant="quiet"
 				size="icon-bar"
 				href={monthHref(shiftMonth(budget.month, -1))}
 				data-sveltekit-noscroll
-				aria-label="Previous month"
+				aria-label={t('home.previousMonth')}
 				icon="chevron-left"
 			/>
 			<span class="w-26 text-center text-muted-foreground tabular-nums"
@@ -85,7 +86,7 @@
 				class={current ? 'pointer-events-none opacity-40' : undefined}
 				href={current ? undefined : monthHref(shiftMonth(budget.month, 1))}
 				data-sveltekit-noscroll
-				aria-label="Next month"
+				aria-label={t('home.nextMonth')}
 				aria-disabled={current}
 				icon="chevron-right"
 			/>
@@ -94,17 +95,26 @@
 		<div class="grid gap-2">
 			{#if set}
 				<p class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-					<span class={['text-title leading-none tabular-nums', over && 'text-destructive']}>
-						{fmt(Math.abs(budget.remaining!))}
-					</span>
-					<span class="whitespace-nowrap text-muted-foreground">
-						{over ? 'over' : 'left'} of {fmt(budget.budget!)}
-					</span>
+					<Message
+						text={t(over ? 'home.overOf' : 'home.leftOf', {
+							amount: fmt(Math.abs(budget.remaining!)),
+							total: fmt(budget.budget!)
+						})}
+					>
+						{#snippet amount(inner)}
+							<span class={['text-title leading-none tabular-nums', over && 'text-destructive']}
+								>{inner}</span
+							>
+						{/snippet}
+						{#snippet rest(inner)}
+							<span class="whitespace-nowrap text-muted-foreground">{inner}</span>
+						{/snippet}
+					</Message>
 				</p>
 				<div
 					class="h-1 overflow-hidden rounded-full bg-muted"
 					role="meter"
-					aria-label="Budget used"
+					aria-label={t('home.budgetUsed')}
 					aria-valuemin={0}
 					aria-valuemax={100}
 					aria-valuenow={Math.round(used * 100)}
@@ -115,41 +125,50 @@
 					></div>
 				</div>
 				<p class="text-muted-foreground tabular-nums">
-					{fmt(budget.spent)} spent · {hours(budget.gpu_hours)} GPU hours
+					{t('home.spentHours', { amount: fmt(budget.spent), hours: hours(budget.gpu_hours) })}
 				</p>
 			{:else}
 				<p class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-					<span class="text-title leading-none tabular-nums">
-						{fmt(budget.spent)}
-					</span>
-					<span class="text-muted-foreground">spent</span>
+					<Message text={t('home.spentAmount', { amount: fmt(budget.spent) })}>
+						{#snippet amount(inner)}
+							<span class="text-title leading-none tabular-nums">{inner}</span>
+						{/snippet}
+						{#snippet rest(inner)}<span class="text-muted-foreground">{inner}</span>{/snippet}
+					</Message>
 				</p>
 				<p class="text-muted-foreground tabular-nums">
-					{hours(budget.gpu_hours)} GPU hours · No monthly budget{#if admin}.
-						<a class="text-link hover:underline" href={orgHref(budget.org, 'budget')}>Set one</a
-						>{/if}
+					<Message
+						text={t(admin ? 'home.noBudgetSet' : 'home.noBudget', {
+							hours: hours(budget.gpu_hours)
+						})}
+					>
+						{#snippet link(inner)}<a
+								class="text-link hover:underline"
+								href={orgHref(budget.org, 'budget')}>{inner}</a
+							>{/snippet}
+					</Message>
 				</p>
 			{/if}
 			{#if budget.excluded.projects}
 				<p class="text-muted-foreground">
-					Leaves out {fmt(budget.excluded.cost)} of {count(
-						budget.excluded.projects,
-						'deleted project'
-					)}.
+					{t('home.leavesOut', {
+						amount: fmt(budget.excluded.cost),
+						n: budget.excluded.projects
+					})}
 					{#if admin}<a
 							class="text-link hover:underline"
-							href={orgHref(budget.org, 'budget', 'deleted-projects')}>Manage</a
+							href={orgHref(budget.org, 'budget', 'deleted-projects')}>{t('home.manage')}</a
 						>{/if}
 				</p>
 			{/if}
 		</div>
 
 		<div>
-			<ul aria-label="By project">
+			<ul aria-label={t('home.byProject')}>
 				{#each budget.projects.slice(0, TOP_PROJECTS) as p (p.project)}
 					<li
 						class="py-1.5"
-						{@attach hint(`${hours(p.gpu_hours)} GPU hours, ${count(p.runs, 'run')}`)}
+						{@attach hint(t('home.projectUse', { hours: hours(p.gpu_hours), runs: p.runs }))}
 					>
 						<div class="flex items-baseline gap-2">
 							{#if p.project}
@@ -164,10 +183,12 @@
 									class="min-w-0 flex-1 truncate text-muted-foreground hover:text-link"
 									href={orgHref(budget.org, 'budget', 'deleted-projects')}
 								>
-									Deleted projects
+									{t('home.deletedProjects')}
 								</a>
 							{:else}
-								<span class="min-w-0 flex-1 truncate text-muted-foreground">Deleted projects</span>
+								<span class="min-w-0 flex-1 truncate text-muted-foreground"
+									>{t('home.deletedProjects')}</span
+								>
 							{/if}
 							<span class="text-muted-foreground tabular-nums">{fmt(p.cost)}</span>
 						</div>
@@ -179,19 +200,21 @@
 						</div>
 					</li>
 				{:else}
-					<li class="py-1.5 text-muted-foreground">No GPU time in {monthName(budget.month)}.</li>
+					<li class="py-1.5 text-muted-foreground">
+						{t('home.noGpuTime', { month: monthName(budget.month) })}
+					</li>
 				{/each}
 			</ul>
 			{#if budget.projects.length > TOP_PROJECTS}
 				<p class="mt-1 text-small text-faint">
-					And {count(budget.projects.length - TOP_PROJECTS, 'more project')}
+					{t('home.moreProjects', { n: budget.projects.length - TOP_PROJECTS })}
 				</p>
 			{/if}
 		</div>
 
 		{#if budget.top_runs.length}
 			<div>
-				<ol aria-label="Top runs">
+				<ol aria-label={t('home.topRuns')}>
 					{#each budget.top_runs.slice(0, TOP_RUNS) as run (`${run.project}/${run.id}`)}
 						{@const hardware = gpus(run.gpu_type, run.gpu_count)}
 						<li class="flex items-baseline gap-2 py-1.5">
@@ -199,7 +222,12 @@
 								class="min-w-0 flex-1 truncate hover:text-link"
 								href={runHref(run.entity, run.project, run.id)}
 								{@attach hint(
-									`${run.project}${run.owner ? `, ${run.owner.name}` : ''}${hardware ? `, ${hardware}` : ''}, ${hours(run.gpu_hours)} GPU hours`
+									t('home.runUse', {
+										project: run.project,
+										owner: run.owner?.name,
+										gpus: hardware,
+										hours: hours(run.gpu_hours)
+									})
 								)}
 							>
 								{run.display_name ?? run.id}

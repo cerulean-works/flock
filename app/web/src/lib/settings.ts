@@ -1,5 +1,6 @@
 import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
+import { t } from './i18n/index.ts';
 
 /**
  * Settings (S10, G1, G2): the account's, an organization's and the server's (super admins), each
@@ -13,7 +14,8 @@ export interface SettingsSection {
 
 export type OrgSection =
 	'general' | 'members' | 'budget' | 'storage' | 'assistant' | 'deleted' | 'import';
-export type AccountSection = 'profile' | 'organizations' | 'keys' | 'sign-ins' | 'appearance';
+export type AccountSection =
+	'profile' | 'organizations' | 'keys' | 'sign-ins' | 'appearance' | 'language';
 export type AdminSection = 'organizations' | 'accounts';
 
 /** What decides which of an org's sections the viewer sees. */
@@ -28,28 +30,28 @@ export interface OrgAccess {
 
 export function orgSections({ admin, importing, credits = false }: OrgAccess): SettingsSection[] {
 	return [
-		admin && { slug: 'general', label: 'General' },
-		{ slug: 'members', label: 'Members' },
-		{ slug: 'budget', label: credits ? 'GPU rates' : 'Budget' },
-		admin && { slug: 'storage', label: 'Storage' },
-		admin && { slug: 'assistant', label: 'Assistant' },
-		admin && { slug: 'deleted', label: 'Deleted data' },
-		importing && { slug: 'import', label: 'Import from W&B' }
+		admin && { slug: 'general', label: t('settings.general') },
+		{ slug: 'members', label: t('settings.members') },
+		{ slug: 'budget', label: credits ? t('settings.gpuRates') : t('settings.budget') },
+		admin && { slug: 'storage', label: t('common.storage') },
+		admin && { slug: 'assistant', label: t('settings.assistant') },
+		admin && { slug: 'deleted', label: t('settings.deletedData') },
+		importing && { slug: 'import', label: t('settings.importFromWandb') }
 	].filter((s): s is SettingsSection => !!s);
 }
 
-export const ACCOUNT_SECTIONS: SettingsSection[] = [
-	{ slug: 'profile', label: 'Profile' },
-	{ slug: 'organizations', label: 'Organizations' },
-	{ slug: 'keys', label: 'Keys' },
-	{ slug: 'sign-ins', label: 'Sign-ins' },
-	{ slug: 'appearance', label: 'Appearance' },
-	{ slug: 'language', label: 'Language' }
+export const accountSections = (): SettingsSection[] => [
+	{ slug: 'profile', label: t('settings.profile') },
+	{ slug: 'organizations', label: t('common.organizations') },
+	{ slug: 'keys', label: t('settings.keys') },
+	{ slug: 'sign-ins', label: t('settings.signIns') },
+	{ slug: 'appearance', label: t('settings.appearance') },
+	{ slug: 'language', label: t('settings.language') }
 ];
 
-export const ADMIN_SECTIONS: SettingsSection[] = [
-	{ slug: 'organizations', label: 'Organizations' },
-	{ slug: 'accounts', label: 'Accounts' }
+export const adminSections = (): SettingsSection[] => [
+	{ slug: 'organizations', label: t('common.organizations') },
+	{ slug: 'accounts', label: t('settings.accounts') }
 ];
 
 /**

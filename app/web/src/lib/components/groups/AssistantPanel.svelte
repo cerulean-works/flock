@@ -1,5 +1,6 @@
 <script lang="ts" module>
 	import type { AssistAction, Reading } from '#lib/groups.ts';
+	import type { Prompt } from './editor.ts';
 
 	/** One line of the assistant's thread (D224). */
 	export type Entry =
@@ -22,6 +23,7 @@
 	import { page } from '$app/state';
 	import ResizeHandle from '#lib/components/ResizeHandle.svelte';
 	import { bestLabel, displayKey } from '#lib/groups.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { ASSISTANT_W, saveWidth } from '#lib/widths.ts';
 	import { opLabel, UNARY, type RunCondition } from '#lib/workspace/filters.ts';
 
@@ -36,13 +38,14 @@
 	interface Props {
 		entries: Entry[];
 		pending: boolean;
-		onsend: (text: string) => void;
+		/** Sends a request; `shown` is how the thread writes it, when not as it's sent. */
+		onsend: (text: string, shown?: string) => void;
 		/** Undo the action at `index` of `entries`. */
 		onundo: (index: number) => void;
 		/** Use another reading of the condition at `condition` of the action at `index`. */
 		onpick: (index: number, condition: number, reading: Reading) => void;
 		/** What the empty thread offers to ask; a click sends it. */
-		suggestions: string[];
+		suggestions: Prompt[];
 	}
 
 	let { entries, pending, onsend, onundo, onpick, suggestions }: Props = $props();
@@ -58,10 +61,10 @@
 
 	function send(e: SubmitEvent) {
 		e.preventDefault();
-		const t = text.trim();
-		if (!t || pending) return;
+		const request = text.trim();
+		if (!request || pending) return;
 		text = '';
-		onsend(t);
+		onsend(request);
 	}
 
 	// The thread follows its newest line.
@@ -75,11 +78,11 @@
 	const pct = (p: number) => `${Math.round(p * 100)}%`;
 
 	const TITLES: Record<AssistAction['type'], string> = {
-		filter: 'Set filters',
-		add_runs: 'Added by hand',
-		drop_runs: 'Dropped',
-		set_best: 'Set best by',
-		none: 'Nothing changed'
+		filter: t('groups.didFilter'),
+		add_runs: t('groups.didAdd'),
+		drop_runs: t('groups.didDrop'),
+		set_best: t('groups.didSetBest'),
+		none: t('groups.didNothing')
 	};
 	const DOTS: Record<AssistAction['type'], string> = {
 		filter: 'bg-state-running',
@@ -100,13 +103,13 @@
 <aside
 	class="relative flex flex-none flex-col border-l border-divider bg-card/50 max-lg:hidden"
 	style:width="{width}px"
-	aria-label="Assistant"
+	aria-label={t('groups.assistant')}
 >
 	<ResizeHandle
 		edge="left"
 		value={width}
 		bounds={ASSISTANT_W}
-		label="Resize the assistant"
+		label={t('groups.resizeAssistant')}
 		onresize={(px) => (width = px)}
 		oncommit={(px) => saveWidth(ASSISTANT_W, px)}
 	/>
@@ -130,7 +133,7 @@
 						<span class={['size-1.5 rounded-full', DOTS[a.type]]}></span>
 						{TITLES[a.type]}
 						{#if entry.undone}
-							<span class="text-small font-normal text-muted-foreground">undone</span>
+							<span class="text-small font-normal text-muted-foreground">{t('groups.undone')}</span>
 						{:else if a.type !== 'none'}
 							<Button
 								variant="ghost"
@@ -138,7 +141,7 @@
 								class="ml-auto text-muted-foreground"
 								onclick={() => onundo(i)}
 							>
-								Undo
+								{t('common.undo')}
 							</Button>
 						{/if}
 					</div>
@@ -151,7 +154,7 @@
 											variant="ghost"
 											size="xs"
 											class="h-auto rounded-md py-0.5 font-mono font-normal hover:brightness-95 {CHIPS.filter}"
-											{@attach hint('Other readings of the request')}
+											{@attach hint(t('groups.otherReadingsHint'))}
 										>
 											{conditionText(c)}
 											{#if c.probability < SURE}
@@ -163,7 +166,9 @@
 										</DropdownMenu.Trigger>
 										<DropdownMenu.Content align="start" class="w-64">
 											<DropdownMenu.Group>
-												<DropdownMenu.GroupHeading>Other readings</DropdownMenu.GroupHeading>
+												<DropdownMenu.GroupHeading
+													>{t('groups.otherReadings')}</DropdownMenu.GroupHeading
+												>
 												{#each c.alternatives as alt, j (j)}
 													<DropdownMenu.Item onSelect={() => onpick(i, k, alt)}>
 														<span class="flex items-center gap-2">
@@ -222,20 +227,21 @@
 		{:else}
 			<!-- The empty thread, as a chat's: a few requests to start from, each sent on a click. -->
 			<div class="grid gap-2 pt-6">
-				{#each suggestions as s (s)}
+				{#each suggestions as s (s.value)}
 					<Button
 						class="h-auto justify-start rounded-lg border-divider px-3 py-2 text-left font-normal whitespace-normal"
 						disabled={pending}
-						onclick={() => onsend(s)}
+						onclick={() => onsend(s.value, s.label)}
 					>
-						{s}
+						{s.label}
 					</Button>
 				{/each}
 			</div>
 		{/each}
 		{#if pending}
 			<div class="flex items-center gap-1.5 px-1 text-small text-muted-foreground">
-				<Icon name="loader-circle" size="sm" class="animate-spin" /> Working…
+				<Icon name="loader-circle" size="sm" class="animate-spin" />
+				{t('groups.working')}
 			</div>
 		{/if}
 	</div>
@@ -243,18 +249,18 @@
 		<label
 			class="flex items-center gap-2 rounded-lg border border-input bg-background py-1 pr-1 pl-3 has-focus-visible:focus-ring"
 		>
-			<span class="sr-only">Ask the assistant</span>
+			<span class="sr-only">{t('groups.askAssistant')}</span>
 			<input
 				bind:value={text}
 				class="min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-faint"
-				placeholder="e.g. “only batch sizes up to 128”"
+				placeholder={t('groups.askExample')}
 				autocomplete="off"
 			/>
 			<Button
 				variant="primary"
 				type="submit"
 				size="icon-sm"
-				aria-label="Send"
+				aria-label={t('groups.send')}
 				disabled={!text.trim() || pending}
 				icon="arrow-up"
 			/>

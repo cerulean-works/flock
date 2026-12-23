@@ -2,6 +2,7 @@
 	import { Button, Chip, Dialog, Label, Separator, Switch, hint } from '@cerulean-works/ui';
 	import type { ResolvedPathname } from '$app/types';
 	import { downloadCsv, downloadPng } from '#lib/chart/export.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import LinePlot from './LinePlot.svelte';
 	import PanelLegend from './PanelLegend.svelte';
@@ -39,7 +40,9 @@
 			</div>
 			<div class="flex items-center gap-1.5">
 				{#if ws.zoomOf(panel) != null}
-					<Button variant="outline" onclick={() => ws.setZoom(panel, null)}>Reset zoom</Button>
+					<Button variant="outline" onclick={() => ws.setZoom(panel, null)}
+						>{t('charts.resetZoom')}</Button
+					>
 				{/if}
 				<div class="flex items-center gap-2 px-2">
 					<Switch
@@ -47,10 +50,10 @@
 						checked={ws.isLog(panel)}
 						onCheckedChange={() => ws.toggleLog(panel)}
 					/>
-					<Label for="fullscreen-log">Log scale</Label>
+					<Label for="fullscreen-log">{t('charts.logScale')}</Label>
 				</div>
 				<Button variant="outline" onclick={() => ws.editPanel(panel)} icon="pencil">
-					Edit panel
+					{t('charts.editPanel')}
 				</Button>
 				<PanelMenu
 					{panel}
@@ -65,8 +68,8 @@
 					href={prevHref ?? closeHref}
 					disabled={!prevHref}
 					class="aria-disabled:pointer-events-none aria-disabled:opacity-40"
-					aria-label="Previous panel"
-					{@attach hint('Previous panel (←)')}
+					aria-label={t('charts.previousPanel')}
+					{@attach hint(t('charts.previousPanelKey'))}
 					data-sveltekit-replacestate
 					icon="chevron-left"
 				/>
@@ -76,8 +79,8 @@
 					href={nextHref ?? closeHref}
 					disabled={!nextHref}
 					class="aria-disabled:pointer-events-none aria-disabled:opacity-40"
-					aria-label="Next panel"
-					{@attach hint('Next panel (→)')}
+					aria-label={t('charts.nextPanel')}
+					{@attach hint(t('charts.nextPanelKey'))}
 					data-sveltekit-replacestate
 					icon="chevron-right"
 				/>
@@ -86,8 +89,8 @@
 					size="icon-sm"
 					href={closeHref}
 					onclick={onclose}
-					aria-label="Close full screen"
-					{@attach hint('Close (Esc)')}
+					aria-label={t('charts.closeFullScreen')}
+					{@attach hint(t('charts.closeKey'))}
 					icon="x"
 				/>
 			</div>
@@ -99,13 +102,16 @@
 					<LinePlot bind:this={plot} {panel} surface="fullscreen" active={true} />
 				</div>
 				<p class="mt-2.5 ml-16 text-small text-faint">
-					Drag to zoom, double-click to reset, or click a line to pin its run
+					{t('charts.fullScreenHelp')}
 				</p>
 			</div>
 			<!-- As wide as a run's overview, its text on the same 16px inset as its heading. -->
-			<aside class="flex w-[22rem] flex-none flex-col border-l border-divider" aria-label="Runs">
+			<aside
+				class="flex w-[22rem] flex-none flex-col border-l border-divider"
+				aria-label={t('common.runs')}
+			>
 				<p class="px-4 pt-3.5 pb-2.5 text-body text-muted-foreground">
-					{ws.visible.length} of {ws.page.runs.length} runs plotted
+					{t('charts.runsPlotted', { shown: ws.visible.length, total: ws.page.runs.length })}
 				</p>
 				<ul class="flex-1 overflow-y-auto px-2 pb-4">
 					{#each ws.page.runs as run, row (run.id)}
@@ -121,7 +127,7 @@
 							<RunEye
 								color={ws.colors[row]}
 								{shown}
-								label={shown ? `Hide ${run.name}` : `Show ${run.name}`}
+								label={t(shown ? 'charts.hideRun' : 'charts.showRun', { name: run.name })}
 								onclick={() => ws.toggleRun(row)}
 							/>
 							<Button
@@ -136,7 +142,7 @@
 								<span class="truncate">{run.name}</span>
 							</Button>
 							{#if ws.pinned === row}
-								<Chip label="Pinned" />
+								<Chip label={t('charts.pinned')} />
 							{/if}
 						</li>
 					{/each}

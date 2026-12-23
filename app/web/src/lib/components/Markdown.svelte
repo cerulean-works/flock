@@ -1,5 +1,6 @@
 <script lang="ts" module>
 	import DOMPurify from 'dompurify';
+	import { t } from '#lib/i18n/index.ts';
 	import hljs from 'highlight.js/lib/core';
 	import bash from 'highlight.js/lib/languages/bash';
 	import diff from 'highlight.js/lib/languages/diff';
@@ -46,7 +47,7 @@
 				const body = known ? hljs.highlight(text, { language: name }).value : escape(text);
 				return (
 					`<div class="code-block"><pre><code class="hljs${known ? ` language-${name}` : ''}">${body}</code></pre>` +
-					`<button type="button" class="code-copy" aria-label="Copy code">Copy</button></div>\n`
+					`<button type="button" class="code-copy" aria-label="${t('lists.copyCode')}">${t('common.copy')}</button></div>\n`
 				);
 			},
 			table(token) {
@@ -78,10 +79,10 @@
 			if (!button || code == null) return;
 			navigator.clipboard.writeText(code).then(
 				() => {
-					button.textContent = 'Copied';
-					setTimeout(() => (button.textContent = 'Copy'), 1500);
+					button.textContent = t('common.copied');
+					setTimeout(() => (button.textContent = t('common.copy')), 1500);
 				},
-				() => toast.error('Couldn’t copy to the clipboard')
+				() => toast.error(t('lists.copyFailed'))
 			);
 		};
 		node.addEventListener('click', onclick);

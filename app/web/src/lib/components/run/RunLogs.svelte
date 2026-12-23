@@ -6,6 +6,7 @@
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
 	import BarSearch from '#lib/components/BarSearch.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import { clock, elapsed, parseLine, type Level, type LogLine, type Span } from '#lib/logs.ts';
 	import type { RunLogs } from '#lib/types.ts';
 	import { dateTime, fileSafe, saveBlob } from '#lib/utils.ts';
@@ -72,16 +73,16 @@
 
 	type Stamps = 'clock' | 'elapsed' | 'hidden';
 	const STAMPS: { value: Stamps; label: string }[] = [
-		{ value: 'clock', label: 'Time (UTC)' },
-		{ value: 'elapsed', label: 'Since the run started' },
-		{ value: 'hidden', label: 'Hidden' }
+		{ value: 'clock', label: t('run.stampsClock') },
+		{ value: 'elapsed', label: t('run.stampsElapsed') },
+		{ value: 'hidden', label: t('run.stampsHidden') }
 	];
 	const LEVEL_LABEL: Record<LevelKey, string> = {
-		error: 'Errors',
-		warning: 'Warnings',
-		info: 'Info',
-		debug: 'Debug',
-		none: 'No level'
+		error: t('run.levelError'),
+		warning: t('run.levelWarning'),
+		info: t('run.levelInfo'),
+		debug: t('run.levelDebug'),
+		none: t('run.levelNone')
 	};
 	const PREFS = 'flock:logs';
 	let stamps = $state<Stamps>('clock');
@@ -366,7 +367,7 @@
 		try {
 			await newer();
 		} catch {
-			toast.error('Couldn’t load more of the console output');
+			toast.error(t('run.logsLoadMoreFailed'));
 		} finally {
 			loadingLater = false;
 		}
@@ -409,9 +410,9 @@
 	async function copy() {
 		try {
 			await navigator.clipboard.writeText(asText(shown.lines));
-			toast(`Copied ${shown.lines.length.toLocaleString('en-US')} lines`);
+			toast(t('run.linesCopied', { n: shown.lines.length }));
 		} catch {
-			toast.error('Couldn’t copy to the clipboard');
+			toast.error(t('run.copyFailed'));
 		}
 	}
 
@@ -430,7 +431,7 @@
 			}
 			saveBlob(new Blob([all.join('\n') + '\n'], { type: 'text/plain' }), `${fileSafe(name)}.log`);
 		} catch {
-			toast.error('Couldn’t download the console output');
+			toast.error(t('run.logsDownloadFailed'));
 		} finally {
 			downloading = false;
 		}
@@ -520,7 +521,7 @@
 		<BarSearch
 			bind:this={field}
 			bind:value={query}
-			things="the log"
+			things={t('run.theLog')}
 			keys="⌘ F"
 			clearable={false}
 			class="max-sm:w-28"
@@ -535,14 +536,14 @@
 								'en-US'
 							)}{matches.length >= 10_000 ? '+' : ''}
 						{:else}
-							No matches
+							{t('run.noMatches')}
 						{/if}
 					</span>
 					<Button
 						variant="ghost"
 						size="icon-xs"
-						{@attach hint('Previous match  Shift Enter')}
-						aria-label="Previous match"
+						{@attach hint(t('run.previousMatchKeys'))}
+						aria-label={t('run.previousMatch')}
 						disabled={!matches.length}
 						onclick={() => step(-1)}
 						icon="chevron-up"
@@ -550,8 +551,8 @@
 					<Button
 						variant="ghost"
 						size="icon-xs"
-						{@attach hint('Next match  Enter')}
-						aria-label="Next match"
+						{@attach hint(t('run.nextMatchKeys'))}
+						aria-label={t('run.nextMatch')}
 						disabled={!matches.length}
 						onclick={() => step(1)}
 						icon="chevron-down"
@@ -567,17 +568,19 @@
 				variant={hidden.length ? 'quiet-on' : 'quiet'}
 				size="icon-bar"
 				aria-label={hidden.length
-					? `Display, ${levelsShown} of ${present.length} levels shown`
-					: 'Display'}
+					? t('run.displayLevels', { shown: levelsShown, total: present.length })
+					: t('run.display')}
 				{@attach hint(
-					hidden.length ? `Display: ${levelsShown} of ${present.length} levels shown` : 'Display'
+					hidden.length
+						? t('run.displayLevelsHint', { shown: levelsShown, total: present.length })
+						: t('run.display')
 				)}
 				icon="sliders-horizontal"
 			/>
 			<DropdownMenu.Content align="end" class="w-56">
 				{#if present.length > 1}
 					<DropdownMenu.Group>
-						<DropdownMenu.GroupHeading>Levels</DropdownMenu.GroupHeading>
+						<DropdownMenu.GroupHeading>{t('run.levels')}</DropdownMenu.GroupHeading>
 						{#each present as k (k)}
 							<DropdownMenu.CheckboxItem
 								checked={!hidden.includes(k)}
@@ -603,14 +606,15 @@
 						{/each}
 						{#if hidden.length}
 							<DropdownMenu.Item onSelect={() => ((hidden = []), remember())}>
-								<span class="size-4" aria-hidden="true"></span> Show all levels
+								<span class="size-4" aria-hidden="true"></span>
+								{t('run.showAllLevels')}
 							</DropdownMenu.Item>
 						{/if}
 					</DropdownMenu.Group>
 					<DropdownMenu.Separator />
 				{/if}
 				<DropdownMenu.Group>
-					<DropdownMenu.GroupHeading>Timestamps</DropdownMenu.GroupHeading>
+					<DropdownMenu.GroupHeading>{t('run.timestamps')}</DropdownMenu.GroupHeading>
 					<DropdownMenu.RadioGroup
 						value={stamps}
 						onValueChange={(v: string) => ((stamps = v as Stamps), remember())}
@@ -625,7 +629,7 @@
 					checked={wrap}
 					onCheckedChange={(on: boolean) => ((wrap = on), remember())}
 				>
-					Wrap long lines
+					{t('run.wrapLines')}
 				</DropdownMenu.CheckboxItem>
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
@@ -633,10 +637,8 @@
 			<Button
 				variant={following ? 'quiet-on' : 'quiet'}
 				size="icon-bar"
-				{@attach hint(
-					following ? 'Stop following new lines' : 'Follow new lines as they’re printed'
-				)}
-				aria-label="Follow new lines"
+				{@attach hint(t(following ? 'run.stopFollowing' : 'run.followHint'))}
+				aria-label={t('run.follow')}
 				aria-pressed={following}
 				onclick={follow}
 				icon="chevrons-down"
@@ -648,7 +650,7 @@
 			variant="quiet"
 			size="icon-bar"
 			class={bar ? 'max-sm:hidden' : undefined}
-			aria-label="Copy the lines loaded"
+			aria-label={t('run.copyLines')}
 			disabled={!shown.lines.length}
 			onclick={copy}
 			icon="copy"
@@ -657,8 +659,8 @@
 			variant="quiet"
 			size="icon-bar"
 			class={bar ? 'max-sm:hidden' : undefined}
-			{@attach hint('Download all of it')}
-			aria-label="Download the console output"
+			{@attach hint(t('run.downloadAll'))}
+			aria-label={t('run.downloadLogs')}
 			disabled={downloading || !known}
 			onclick={download}
 			icon="download"
@@ -670,7 +672,7 @@
 	<div
 		class="relative min-h-0 flex-1 overflow-auto [overflow-anchor:none]"
 		tabindex="0"
-		aria-label="Console output"
+		aria-label={t('run.consoleOutput')}
 		bind:this={scroller}
 		bind:clientHeight={viewH}
 		bind:clientWidth={viewW}
@@ -680,24 +682,24 @@
 			{#if first > 0 && lines.length}
 				<div class="flex items-center gap-3 px-5 pt-3 pb-2 text-body text-muted-foreground">
 					<Button variant="outline" size="sm" onclick={earlier} pending={loading}>
-						Show earlier lines
+						{t('run.showEarlier')}
 					</Button>
-					{first.toLocaleString('en-US')} earlier{q ? ', not searched' : ''}
+					{t(q ? 'run.earlierUnsearched' : 'run.earlierLines', { n: first })}
 				</div>
 			{/if}
 		</div>
 
 		{#if failed}
-			<EmptyState tone="error" title="Couldn’t load the console output" />
+			<EmptyState tone="error" title={t('run.logsFailed')} />
 		{:else if !lines.length && loading}
 			<Skeleton shape="lines" count={8} class="px-4 py-3" />
 		{:else if !lines.length}
-			<EmptyState title="Nothing printed to the console" />
+			<EmptyState title={t('run.logsEmpty')} />
 		{:else if !shown.lines.length}
-			<EmptyState title="No lines at the levels shown">
+			<EmptyState title={t('run.logsFiltered')}>
 				{#snippet actions()}
 					<Button variant="link" onclick={() => ((hidden = []), remember())}>
-						Show all levels
+						{t('run.showAllLevels')}
 					</Button>
 				{/snippet}
 			</EmptyState>
@@ -737,9 +739,7 @@
 									// red number would mark most lines; an error's own row is tinted instead.
 									selected === l.line ? 'text-foreground' : 'text-faint/70'
 								]}
-								{@attach hint(
-									l.stderr ? 'Link to this line (printed to stderr)' : 'Link to this line'
-								)}
+								{@attach hint(t(l.stderr ? 'run.linkToStderr' : 'run.linkToLine'))}
 								onclick={(e) => pick(e, l.line)}>{l.line + 1}</a
 							>
 							{#if stamps !== 'hidden'}
@@ -773,10 +773,10 @@
 			<div class="px-5 py-3 text-small text-muted-foreground">
 				{#if laterCount > 0}
 					<Button variant="quiet" size="bar" onclick={later} pending={loadingLater}>
-						Show later lines
+						{t('run.showLater')}
 					</Button>
 					<span class="ml-2"
-						>{laterCount.toLocaleString('en-US')} later{q ? ', not searched' : ''}</span
+						>{t(q ? 'run.laterUnsearched' : 'run.laterLines', { n: laterCount })}</span
 					>
 				{/if}
 			</div>

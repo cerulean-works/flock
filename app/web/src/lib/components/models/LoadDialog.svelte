@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { CopyBlock, Dialog } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { loadSnippet, pullSnippet } from '#lib/models.ts';
 
@@ -17,19 +18,19 @@
 	// project's model is named by its path and `project` (D162).
 	const base = $derived(scope.project === null ? `${scope.org}/${name}` : name);
 	const snippets = $derived([
-		{ label: 'The primary version', ref: base },
-		{ label: `Version ${number}`, ref: `${base}@${number}` }
+		{ label: t('models.primaryVersion'), ref: base },
+		{ label: t('models.versionNumber', { version: number }), ref: `${base}@${number}` }
 	]);
 </script>
 
 <Dialog.Root bind:open>
 	<Dialog.Content class="sm:max-w-3xl">
 		<Dialog.Header>
-			<Dialog.Title>Load version {number}</Dialog.Title>
+			<Dialog.Title>{t('models.loadTitle', { version: number })}</Dialog.Title>
 		</Dialog.Header>
 		<div class="grid gap-4">
-			{@render section('In Python', loadSnippet)}
-			{@render section('From the shell', pullSnippet)}
+			{@render section(t('models.inPython'), loadSnippet)}
+			{@render section(t('models.fromShell'), pullSnippet)}
 		</div>
 	</Dialog.Content>
 </Dialog.Root>

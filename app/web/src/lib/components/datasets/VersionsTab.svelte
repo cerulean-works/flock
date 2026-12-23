@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Chip, DropdownMenu, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import type { ResolvedPathname } from '$app/types';
 	import { DialogSubject } from '#lib/data/dialog-subject.svelte.ts';
@@ -29,10 +30,10 @@
 	let { scope, path, shown, versionHref, ontags, readonly = false, now }: Props = $props();
 
 	const columns: Column[] = [
-		{ id: 'version', label: 'Version', size: 'fit' },
-		{ id: 'change', label: 'Change' },
-		{ id: 'tags', label: 'Tags', from: 'sm' },
-		{ id: 'written', label: 'Updated', align: 'end' }
+		{ id: 'version', label: t('common.version'), size: 'fit' },
+		{ id: 'change', label: t('datasets.change') },
+		{ id: 'tags', label: t('common.tags'), from: 'sm' },
+		{ id: 'written', label: t('common.updated'), align: 'end' }
 	];
 
 	// The history, newest first, 50 a page (D89).
@@ -77,9 +78,6 @@
 	const MESSAGE = '__lance_commit_message';
 	const extra = (properties: Record<string, string>) =>
 		Object.entries(properties).filter(([key]) => key !== MESSAGE);
-
-	const rowsChange = (delta: number) =>
-		`${delta > 0 ? '+' : '−'}${Math.abs(delta).toLocaleString('en-US')} ${Math.abs(delta) === 1 ? 'row' : 'rows'}`;
 </script>
 
 {#snippet cell(v: DatasetVersion, id: string)}
@@ -87,14 +85,16 @@
 		<a
 			class={[ROW_LINK, 'tabular-nums', v.version === shown && 'font-medium']}
 			href={versionHref(String(v.version))}
-			aria-label="View version {v.version}">v{v.version}</a
+			aria-label={t('datasets.viewVersion', { version: v.version })}>v{v.version}</a
 		>
 	{:else if id === 'change'}
 		{@const message = v.properties[MESSAGE]}
 		<p>
-			{v.operation ?? 'Unknown'}
+			{v.operation ?? t('datasets.unknown')}
 			{#if v.rows_delta}
-				<span class="ml-1 text-muted-foreground tabular-nums">{rowsChange(v.rows_delta)}</span>
+				<span class="ml-1 text-muted-foreground tabular-nums"
+					>{t('datasets.rowsChange', { delta: v.rows_delta })}</span
+				>
 			{/if}
 		</p>
 		{#if message}
@@ -110,7 +110,10 @@
 		{#if v.tags.length || v.kept_for}
 			<div class="relative z-1 flex flex-wrap items-center gap-x-2 gap-y-1">
 				{#if v.tags.length}
-					<ul class="flex flex-wrap gap-1" aria-label="Tags of version {v.version}">
+					<ul
+						class="flex flex-wrap gap-1"
+						aria-label={t('datasets.tagsOf', { version: v.version })}
+					>
 						{#each v.tags as tag (tag)}
 							<li class="flex min-w-0">
 								<Chip label={tag} dot />
@@ -121,9 +124,9 @@
 				{#if v.kept_for}
 					<span
 						class="text-small whitespace-nowrap text-muted-foreground"
-						{@attach hint("Forks or blends read this version, so it's never cleaned up (D173).")}
+						{@attach hint(t('datasets.keptHint'))}
 					>
-						kept for {v.kept_for} dataset{v.kept_for === 1 ? '' : 's'}
+						{t('datasets.keptFor', { n: v.kept_for })}
 					</span>
 				{/if}
 			</div>
@@ -143,12 +146,12 @@
 		}}
 		icon="tag"
 	>
-		Add tag…
+		{t('datasets.addTagMore')}
 	</DropdownMenu.Item>
 	<!-- Removing a tag breaks code that loads by it: here, not as an x on every chip. -->
 	{#each v.tags as tag (tag)}
 		<DropdownMenu.Item onSelect={() => removing.show({ tag, version: v.version })} icon="tag">
-			Remove tag {tag}…
+			{t('datasets.removeTagMore', { tag })}
 		</DropdownMenu.Item>
 	{/each}
 {/snippet}
@@ -157,7 +160,7 @@
 	{#if failed}<p class="text-body text-destructive" role="alert">{failed}</p>{/if}
 	{#if cursor !== null}
 		<Button variant="quiet" size="bar" onclick={() => load(true)} pending={loading}
-			>Load more</Button
+			>{t('common.loadMore')}</Button
 		>
 	{/if}
 {/snippet}
@@ -172,12 +175,12 @@
 		{columns}
 		rows={versions}
 		key={(v) => String(v.version)}
-		name={(v) => `Version ${v.version}`}
+		name={(v) => t('datasets.versionN', { version: v.version })}
 		current={(v) => v.version === shown}
 		{cell}
 		menu={readonly ? undefined : menu}
 		footer={failed || cursor !== null ? more : undefined}
-		label="Versions"
+		label={t('common.versions')}
 	/>
 {/if}
 

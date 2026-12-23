@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { CopyButton } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 
 	interface Props {
 		/** What the value is, e.g. "Access key ID". */
@@ -15,7 +16,7 @@
 
 	const id = $props.id();
 	// "Copy access key ID": the label as it reads mid-sentence.
-	const copyLabel = $derived(`Copy ${label.charAt(0).toLowerCase()}${label.slice(1)}`);
+	const copyLabel = $derived(t('settings.copyLabelled', { label }));
 </script>
 
 <!-- A read-only value in monospace, with a copy button when it is a secret. min-w-0: a long

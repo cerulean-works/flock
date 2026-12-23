@@ -6,6 +6,7 @@
 
 import type { MetricDef, MetricStream, PanelDef } from '#lib/types.ts';
 import { clampSmoothing, type Smoothing } from '#lib/chart/series.ts';
+import { t } from '#lib/i18n/index.ts';
 import { LINE_WIDTH_MAX, LINE_WIDTH_MIN, panelSmoothing, type PanelConfig } from './layout.ts';
 
 /** A panel as it is drawn. */
@@ -152,7 +153,7 @@ export function configOf(
 	const errors: DraftErrors = {};
 	const title = draft.title.trim();
 	if (title && title !== defaults.title) config.title = title;
-	if (!draft.metrics.length) errors.metrics = 'Plot at least one metric';
+	if (!draft.metrics.length) errors.metrics = t('charts.errorNoMetric');
 	else if (
 		draft.metrics.length !== defaults.metrics.length ||
 		draft.metrics.some((k, i) => k !== defaults.metrics[i])
@@ -165,13 +166,13 @@ export function configOf(
 	] as const) {
 		const a = bound(draft[lo]);
 		const b = bound(draft[hi]);
-		if (a === 'invalid') errors[lo] = 'Not a number';
+		if (a === 'invalid') errors[lo] = t('charts.errorNotNumber');
 		else if (a !== undefined) config[lo] = a;
-		if (b === 'invalid') errors[hi] = 'Not a number';
+		if (b === 'invalid') errors[hi] = t('charts.errorNotNumber');
 		else if (b !== undefined) config[hi] = b;
 		// Left out of the preview too, which would otherwise show an empty sliver.
 		if (typeof a === 'number' && typeof b === 'number' && !(b > a)) {
-			errors[hi] = 'Must be above the minimum';
+			errors[hi] = t('charts.errorBelowMin');
 			delete config[lo];
 			delete config[hi];
 		}
@@ -194,13 +195,13 @@ export function configOf(
 	const forecast = untri(draft.forecast);
 	if (forecast != null) config.forecast = forecast;
 	const to = bound(draft.forecastTo);
-	if (to === 'invalid') errors.forecastTo = 'Not a number';
+	if (to === 'invalid') errors.forecastTo = t('charts.errorNotNumber');
 	else if (to === undefined) {
 		// Blank follows the default.
 	} else if (draft.forecastBy === 'step') {
 		if (to > 0) config.forecastTo = to;
-		else errors.forecastTo = 'Must be above zero';
-	} else if (!(to > 1)) errors.forecastTo = 'Must be above 1';
+		else errors.forecastTo = t('charts.errorAboveZero');
+	} else if (!(to > 1)) errors.forecastTo = t('charts.errorAboveOne');
 	else if (to !== FORECAST_TIMES) config.forecastTimes = to;
 	if (draft.lineWidth != null)
 		config.lineWidth = Math.max(LINE_WIDTH_MIN, Math.min(LINE_WIDTH_MAX, draft.lineWidth));

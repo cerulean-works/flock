@@ -1,6 +1,7 @@
 import { error, fail, isHttpError, redirect, type Cookies } from '@sveltejs/kit';
 import { FLOCK_API_URL } from '$app/env/private';
 import { getRequestEvent } from '$app/server';
+import { t } from '#lib/i18n/index.ts';
 import type { OrgInfo, S3Config, UserInfo } from '#lib/types.ts';
 import { change, refused, flock } from './flock.ts';
 import { setUser, startSession, type SessionUser, type SignedIn } from './session.ts';
@@ -12,7 +13,7 @@ export async function authConfig() {
 		return (await res.json()) as { signup_open: boolean; google: boolean; s3: S3Config };
 	} catch {
 		// Something else answers at FLOCK_API_URL (a web page, a proxy's error).
-		error(502, `Flock at ${FLOCK_API_URL} answered something other than its API`);
+		error(502, t('settings.notTheApi', { url: FLOCK_API_URL }));
 	}
 }
 
@@ -37,7 +38,7 @@ export async function signIn(cookies: Cookies, path: string, body: unknown, next
 		if (res.status < 500 || res.status === 502) return res; // 502: Flock is unreachable
 		console.error(`flock answered ${res.status} to ${path}: ${res.data.error}`);
 		return fail(502, {
-			error: `Flock couldn’t sign you in (it answered ${res.status}): try again`
+			error: t('settings.signInFailed', { status: res.status })
 		});
 	}
 	startSession(cookies, res.data);

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, ConfirmDialog, DropdownMenu, Icon, hint, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import OriginMark from './OriginMark.svelte';
 	import type { Scope } from '#lib/scope.ts';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -85,11 +86,11 @@
 	type Tab = 'about' | 'rows' | 'trace' | 'schema' | 'versions';
 	const traced = $derived(!!info && holdsTraces(info));
 	const TABS = $derived<{ value: Tab; label: string }[]>([
-		{ value: 'about', label: 'About' },
-		{ value: 'rows', label: 'Viewer' },
-		...(traced ? [{ value: 'trace' as const, label: 'Trace' }] : []),
-		{ value: 'schema', label: 'Schema' },
-		{ value: 'versions', label: 'Versions' }
+		{ value: 'about', label: t('datasets.about') },
+		{ value: 'rows', label: t('datasets.viewer') },
+		...(traced ? [{ value: 'trace' as const, label: t('datasets.trace') }] : []),
+		{ value: 'schema', label: t('datasets.schema') },
+		{ value: 'versions', label: t('common.versions') }
 	]);
 	// In the URL, so a tab can be linked to; switching never re-runs the page's load.
 	let tabOverride = $state<Tab | null>(null);
@@ -165,9 +166,7 @@
 	let independent = $state(false);
 	/** Datasets reading this one keep it in place (D177): Rename and Delete say so. */
 	const held = $derived(
-		info?.dependents?.count
-			? `Read by ${info.dependents.count} dataset${info.dependents.count === 1 ? '' : 's'}, so it can’t be renamed or deleted. See About.`
-			: null
+		info?.dependents?.count ? t('datasets.held', { n: info.dependents.count }) : null
 	);
 	/** "Blend again…" (D179): the same blend, with the next seed. */
 	const blendStart = $derived.by((): BlendStart | null => {
@@ -197,7 +196,7 @@
 	// Making it private again needs no confirmation.
 	const unpublishing = new Mutation({
 		toastErrors: true,
-		success: () => `${nameOf(path)} is now private`
+		success: () => t('datasets.nowPrivate', { name: nameOf(path) })
 	});
 	let unpublish = $state<HTMLFormElement>();
 </script>
@@ -219,16 +218,17 @@
 	{#if isPublic}
 		<span
 			class="flex translate-y-px items-center gap-1 text-small text-muted-foreground"
-			{@attach hint('Anyone with the link can see every version of it')}
+			{@attach hint(t('datasets.publicHint'))}
 		>
-			<Icon name="globe" size="xs" /> Public
+			<Icon name="globe" size="xs" />
+			{t('datasets.public')}
 		</span>
 	{/if}
 	{#if newer !== null}
 		<a
 			class="translate-y-px text-small text-link underline-offset-3 hover:underline max-sm:hidden"
 			href={versionHref(String(newer))}
-			{@attach hint('A newer version was written')}>v{newer} available</a
+			{@attach hint(t('datasets.newerHint'))}>{t('datasets.newerAvailable', { version: newer })}</a
 		>
 	{/if}
 {/snippet}
@@ -236,8 +236,8 @@
 {#snippet traceSearch(slash: boolean)}
 	<BarSearch
 		bind:value={search}
-		things="traces"
-		placeholder="Trace id, or run / seed"
+		things={t('datasets.tracesNoun')}
+		placeholder={t('datasets.tracePlaceholder')}
 		open
 		{slash}
 		onkeydown={openTrace}
@@ -254,7 +254,7 @@
 	{#if access !== 'public'}
 		{#if info}
 			<Button variant="quiet" size="bar" onclick={() => (forking = true)} icon="git-fork">
-				<span class="max-sm:sr-only">Fork</span>
+				<span class="max-sm:sr-only">{t('datasets.fork')}</span>
 			</Button>
 		{/if}
 		<!-- Renaming, the files, visibility and deletion: less often, so tucked away, as a run's
@@ -263,7 +263,7 @@
 			<DropdownMenu.Trigger
 				variant="quiet"
 				size="icon-bar"
-				aria-label="More dataset actions"
+				aria-label={t('datasets.moreActions')}
 				disabled={unpublishing.pending}
 				icon="ellipsis"
 			/>
@@ -277,24 +277,24 @@
 					}}
 					icon="pencil"
 				>
-					Rename…
+					{t('common.renameMore')}
 				</DropdownMenu.Item>
 				<DropdownMenu.Item onSelect={() => (accessing = true)} icon="plug">
-					Access in S3
+					{t('datasets.accessInS3')}
 				</DropdownMenu.Item>
 				<DropdownMenu.Item
 					href={objectHref(scope.org, DATASETS_BUCKET, `${objectKey}/`)}
-					icon="folder-open">Browse files</DropdownMenu.Item
+					icon="folder-open">{t('datasets.browseFiles')}</DropdownMenu.Item
 				>
 				{#if access === 'admin' && info && scope.project === null}
 					<DropdownMenu.Separator />
 					{#if isPublic}
 						<DropdownMenu.Item onSelect={() => unpublish?.requestSubmit()} icon="lock">
-							Make private
+							{t('datasets.makePrivate')}
 						</DropdownMenu.Item>
 					{:else}
 						<DropdownMenu.Item onSelect={() => (publishing = true)} icon="globe">
-							Make public…
+							{t('datasets.makePublicMore')}
 						</DropdownMenu.Item>
 					{/if}
 				{/if}
@@ -306,7 +306,7 @@
 					onSelect={() => (deleting = true)}
 					icon="trash"
 				>
-					Delete…
+					{t('common.deleteMore')}
 				</DropdownMenu.Item>
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
@@ -336,7 +336,7 @@
 	tabs={TABS}
 	{tab}
 	ontab={setTab}
-	tabsLabel="Dataset"
+	tabsLabel={t('datasets.dataset')}
 	{controls}
 	properties={(tab === 'about' && info) || (tab === 'trace' && trace?.calls.length)
 		? properties
@@ -347,7 +347,7 @@
 		<AboutTab {scope} {path} />
 	{:else if failed || !info}
 		<p class="text-body text-destructive" role="alert">
-			{failed ?? 'This dataset couldn’t be read.'}
+			{failed ?? t('datasets.unreadable')}
 		</p>
 	{:else if tab === 'rows'}
 		{#key info.version}
@@ -398,13 +398,13 @@
 {#if access === 'admin' && scope.project === null}
 	<ConfirmDialog
 		bind:open={publishing}
-		title="Make {nameOf(path)} public?"
-		description="Anyone with the link will be able to see every version of this dataset. Check that none of them hold secrets."
-		confirmLabel="Make public"
+		title={t('datasets.makePublicAsk', { name: nameOf(path) })}
+		description={t('datasets.makePublicHint')}
+		confirmLabel={t('datasets.makePublic')}
 		danger
 		onconfirm={async () => {
 			await postAction('?/visibility', { public: 'true' });
-			toast.success(`${nameOf(path)} is now public`);
+			toast.success(t('datasets.nowPublic', { name: nameOf(path) }));
 		}}
 	/>
 	<form

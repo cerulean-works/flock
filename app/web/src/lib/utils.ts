@@ -28,11 +28,11 @@ export const parseTags = (s: string) => [...new Set(s.split(/[\s,]+/).filter(Boo
 
 /** Why a project name is invalid (Flock's rule, which is wandb's), or null if it is valid. */
 export function projectNameError(name: string): string | null {
-	if (!name.trim()) return 'Enter a name';
-	if (name.length > 128) return 'Use at most 128 characters';
-	if (name !== name.trim()) return 'Remove the surrounding spaces';
+	if (!name.trim()) return t('runs.enterName');
+	if (name.length > 128) return t('runs.nameLength');
+	if (name !== name.trim()) return t('runs.nameSpaces');
 	// eslint-disable-next-line no-control-regex
-	if (/[/\\#?%:\u0000-\u001f\u007f]/.test(name)) return 'Names can’t contain / \\ # ? % or :';
+	if (/[/\\#?%:\u0000-\u001f\u007f]/.test(name)) return t('runs.nameCharacters');
 	return null;
 }
 
@@ -59,17 +59,18 @@ const RESERVED = [
  * the org's name in URLs and the wandb SDK's `entity`; it can't change once the org exists.
  */
 export function orgIdError(id: string): string | null {
-	if (!id.trim()) return 'Enter an ID';
-	if (RESERVED.includes(id.toLowerCase()) || id.startsWith('_')) return `“${id}” is reserved`;
+	if (!id.trim()) return t('runs.enterId');
+	if (RESERVED.includes(id.toLowerCase()) || id.startsWith('_'))
+		return t('runs.idReserved', { id });
 	return projectNameError(id);
 }
 
 /** Why an organization's display name is invalid: any text, up to 128 characters. */
 export function orgDisplayNameError(name: string): string | null {
-	if (!name.trim()) return 'Enter a display name';
-	if (name.length > 128) return 'Use at most 128 characters';
+	if (!name.trim()) return t('runs.enterDisplayName');
+	if (name.length > 128) return t('runs.nameLength');
 	// eslint-disable-next-line no-control-regex
-	if (/[\u0000-\u001f\u007f]/.test(name)) return 'Remove the control characters';
+	if (/[\u0000-\u001f\u007f]/.test(name)) return t('runs.nameControlCharacters');
 	return null;
 }
 
@@ -93,15 +94,11 @@ export const AVATAR_MAX_BYTES = 1024 * 1024;
 
 /** Why a picked file can't be an avatar, or null if it can. */
 export function avatarFileError(file: unknown): string | null {
-	if (!(file instanceof Blob) || !file.size) return 'Choose an image';
-	if (!AVATAR_TYPES.includes(file.type)) return 'Use a PNG, JPEG, GIF or WebP image';
-	if (file.size > AVATAR_MAX_BYTES) return 'Use an image of at most 1 MB';
+	if (!(file instanceof Blob) || !file.size) return t('runs.chooseImage');
+	if (!AVATAR_TYPES.includes(file.type)) return t('runs.imageType');
+	if (file.size > AVATAR_MAX_BYTES) return t('runs.imageSize');
 	return null;
 }
-
-/** "3 runs", "1 run". */
-export const count = (n: number, one: string, many = `${one}s`) =>
-	`${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 // ----------------------------------------------------------------------------------------------
 // Bytes and files
@@ -134,7 +131,8 @@ export function saveBlob(blob: Blob, filename: string) {
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export const fileSafe = (s: string) => s.replace(/[^a-z0-9._-]+/gi, '_');
+/** A file name in any script: a chart titled in Chinese keeps its name. */
+export const fileSafe = (s: string) => s.replace(/[^\p{L}\p{N}._-]+/gu, '_');
 
 // ----------------------------------------------------------------------------------------------
 // Formatting
@@ -276,7 +274,9 @@ export function money(v: number, currency: string, { compact = false } = {}): st
 	const short = compact && Math.abs(v) >= 1e4;
 	// NCHC credits (CREDITS), whole for reading, as the wallet shows them.
 	if (currency === CREDITS)
-		return `${short ? si(v, 2) : Math.round(v).toLocaleString('en-US')} NTD credits`;
+		return t('runs.ntdCredits', {
+			amount: short ? si(v, 2) : Math.round(v).toLocaleString('en-US')
+		});
 	const digits = short || Math.abs(v) >= 100 || Number.isInteger(v) ? 0 : 2;
 	try {
 		return new Intl.NumberFormat('en-US', {
@@ -301,6 +301,18 @@ export function gpus(type: string | null, count: number | null): string | null {
 	const name = type ?? 'GPU';
 	return count === 1 ? name : `${count} × ${name}`;
 }
+
+const STATES: Record<string, (() => string) | undefined> = {
+	running: () => t('runs.stateRunning'),
+	preempting: () => t('runs.statePreempting'),
+	finished: () => t('runs.stateFinished'),
+	failed: () => t('runs.stateFailed'),
+	crashed: () => t('runs.stateCrashed')
+};
+
+/** A run's state as a word (`Finished`); one the app doesn't know, capitalised. */
+export const stateLabel = (state: string) =>
+	STATES[state]?.() ?? state.charAt(0).toUpperCase() + state.slice(1);
 
 /** `2026-10` as `October 2026`. */
 export function monthName(month: string): string {

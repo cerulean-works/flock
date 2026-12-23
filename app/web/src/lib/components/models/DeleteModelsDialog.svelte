@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { AlertDialog, Button, Icon, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { TRASH_DAYS, modelApi, modelCall, modelRef } from '#lib/models.ts';
-	import { count } from '#lib/utils.ts';
 	import ConfirmField from '../ConfirmField.svelte';
 	import ItemFailures from '../ItemFailures.svelte';
 
@@ -51,7 +51,7 @@
 		} finally {
 			pending = false;
 		}
-		if (done.length) toast.success(`Deleted ${count(done.length, 'model')}`);
+		if (done.length) toast.success(t('models.deletedMany', { n: done.length }));
 		if (!failed.length) open = false;
 	}
 </script>
@@ -62,9 +62,9 @@
 >
 	<AlertDialog.Content class="sm:max-w-md">
 		<AlertDialog.Header>
-			<AlertDialog.Title>Delete {count(names.length, 'model')}?</AlertDialog.Title>
+			<AlertDialog.Title>{t('models.deleteManyTitle', { n: names.length })}</AlertDialog.Title>
 			<AlertDialog.Description>
-				All their versions are deleted. Org admins can restore them for {TRASH_DAYS} days.
+				{t('models.deleteManyBody', { days: TRASH_DAYS })}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<form
@@ -75,12 +75,7 @@
 			}}
 		>
 			{#if failures.length}
-				<ItemFailures
-					{failures}
-					summary="{count(failures.length, 'model')} {failures.length === 1
-						? 'wasn’t'
-						: 'weren’t'} deleted."
-				/>
+				<ItemFailures {failures} summary={t('models.notDeleted', { n: failures.length })} />
 			{:else}
 				<ul class="max-h-48 overflow-y-auto border-y border-divider py-1 text-body">
 					{#each names.slice(0, LISTED) as name (name)}
@@ -91,7 +86,7 @@
 					{/each}
 					{#if names.length > LISTED}
 						<li class="py-0.5 text-muted-foreground">
-							and {(names.length - LISTED).toLocaleString('en-US')} more
+							{t('models.andMore', { n: names.length - LISTED })}
 						</li>
 					{/if}
 				</ul>
@@ -104,16 +99,18 @@
 			{/if}
 			<AlertDialog.Footer>
 				{#if failures.length}
-					<Button variant="primary" type="button" onclick={() => (open = false)}>Close</Button>
+					<Button variant="primary" type="button" onclick={() => (open = false)}
+						>{t('common.close')}</Button
+					>
 				{:else}
-					<AlertDialog.Cancel disabled={pending}>Cancel</AlertDialog.Cancel>
+					<AlertDialog.Cancel disabled={pending}>{t('common.cancel')}</AlertDialog.Cancel>
 					<Button
 						type="submit"
 						variant="destructive"
 						disabled={typed !== expected || pending}
 						{pending}
 					>
-						{`Delete ${count(names.length, 'model')}`}
+						{t('models.deleteMany', { n: names.length })}
 					</Button>
 				{/if}
 			</AlertDialog.Footer>

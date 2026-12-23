@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { t } from '#lib/i18n/index.ts';
 	import { page } from '$app/state';
 	import BarSearch from '#lib/components/BarSearch.svelte';
 	import { applyRunQuery } from '#lib/workspace/url.ts';
@@ -45,7 +46,7 @@
 <span class="contents" data-run-search>
 	<BarSearch
 		bind:value={text}
-		things="runs"
+		things={t('lists.runs')}
 		{oninput}
 		onkeydown={(e) => {
 			if (e.key === 'Enter') search(text);

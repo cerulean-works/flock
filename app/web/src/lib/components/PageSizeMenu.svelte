@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { DropdownMenu, Icon, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 
 	// The floating pager's "100 per page" control, after a divider: the runs table's and Home's.
 	interface Props {
@@ -33,7 +34,7 @@
 		aria-label={label}
 		{@attach hint(label)}
 	>
-		{size} per page
+		{t('lists.perPage', { n: size })}
 		<Icon name="chevron-down" size="sm" class="text-muted-foreground" />
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content side="top" align="end" class="w-40">

@@ -17,7 +17,8 @@
 	import { page } from '$app/state';
 	import LogoMark from '#lib/components/LogoMark.svelte';
 	import Sidebar from '#lib/components/shell/Sidebar.svelte';
-	import { SHORTCUTS, places } from '#lib/keys/registry.ts';
+	import { t } from '#lib/i18n/index.ts';
+	import { places, shortcuts } from '#lib/keys/registry.ts';
 	import { homeField, preloadPlace } from '#lib/palette/context.svelte.ts';
 	import { shellSources } from '#lib/palette/shell.svelte.ts';
 	import { warm } from '#lib/palette/warm.svelte.ts';
@@ -54,7 +55,7 @@
 		new Keymap({
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- built with resolve()
 			navigate: (href) => void goto(href),
-			shortcuts: SHORTCUTS
+			shortcuts: shortcuts()
 		})
 	);
 	// Its Go to rows come from the shell's sources, not the controller: Datasets, Models and
@@ -125,7 +126,7 @@
 <a
 	href="#content"
 	class="fixed top-2 left-2 z-50 -translate-y-16 rounded-md bg-background px-3 py-1.5 text-body font-medium shadow-popover focus-visible:translate-y-0"
-	>Skip to content</a
+	>{t('shell.skipToContent')}</a
 >
 <div class="flex h-full">
 	<Sidebar {...sidebar} />

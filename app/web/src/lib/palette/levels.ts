@@ -7,6 +7,7 @@ import type { CommandItem, Level } from '@cerulean-works/ui';
 import { datasetCall, datasetsApi, datasetsHref } from '#lib/datasets.ts';
 import { compareHref } from '#lib/evals.ts';
 import { groupHref, type GroupList } from '#lib/groups.ts';
+import { t } from '#lib/i18n/index.ts';
 import { folderApi, modelApi, modelCall, modelsHref } from '#lib/models.ts';
 import { bucketApi, nameOf, objectHref } from '#lib/storage.ts';
 import type {
@@ -83,7 +84,7 @@ export function projectLevel(o: string, name: string): Level {
 				...groups.map((g): CommandItem => ({
 					id: String(g.id),
 					label: g.name,
-					group: 'Groups',
+					group: t('common.groups'),
 					href: groupHref(o, name, g.id),
 					color: g.color
 				})),
@@ -129,14 +130,48 @@ export const runLevel = (
 			kind = (one?.data.job_type?.[0] ?? null) as string | null;
 		}
 		const href = runHref(o, project, id);
-		const pages: Omit<CommandItem, 'id' | 'group'>[] = [
-			...(kind === 'eval' ? [{ label: 'Results', href, icon: 'list-checks' as const }] : []),
-			{ label: 'Charts', href: tabHref(href, 'charts'), icon: 'chart-line' },
-			{ label: 'Logs', href: tabHref(href, 'logs'), icon: 'scroll-text' },
-			{ label: 'Files', href: tabHref(href, 'files'), icon: 'file' },
-			{ label: 'Compare with…', href: compareHref(o, project, id), icon: 'columns-2' }
+		const pages: Omit<CommandItem, 'group'>[] = [
+			...(kind === 'eval'
+				? [
+						{
+							id: 'results',
+							label: t('palette.results'),
+							keywords: ['results'],
+							href,
+							icon: 'list-checks' as const
+						}
+					]
+				: []),
+			{
+				id: 'charts',
+				label: t('common.charts'),
+				keywords: ['charts'],
+				href: tabHref(href, 'charts'),
+				icon: 'chart-line'
+			},
+			{
+				id: 'logs',
+				label: t('palette.logs'),
+				keywords: ['logs'],
+				href: tabHref(href, 'logs'),
+				icon: 'scroll-text'
+			},
+			{
+				id: 'files',
+				label: t('common.files'),
+				keywords: ['files'],
+				href: tabHref(href, 'files'),
+				icon: 'file'
+			},
+			{
+				id: 'compare',
+				label: t('palette.compareWith'),
+				keywords: ['compare', 'with'],
+				href: compareHref(o, project, id),
+				icon: 'columns-2'
+			}
 		];
-		return pages.map((page) => ({ ...page, id: page.label, group: 'Pages' }));
+		return pages.map((page) => ({ ...page, group: t('palette.pages') }));
 	}
 });
 
@@ -151,7 +186,7 @@ export const runItem = (
 ): CommandItem => ({
 	id: `${project}/${id}`,
 	label,
-	group: 'Runs',
+	group: t('common.runs'),
 	keywords: detail ? [id, detail] : [id],
 	href: runHref(o, project, id),
 	detail,
@@ -169,7 +204,7 @@ export const datasetLevel = (o: string, path: string): Level => ({
 		});
 		if (at.kind !== 'folder') return [];
 		return [
-			...at.folders.map((f) => datasetFolder(o, f.path, 'Folders')),
+			...at.folders.map((f) => datasetFolder(o, f.path, t('palette.folders'))),
 			...at.datasets.map((d) => datasetItem(o, d.path, d.name, d.version))
 		];
 	}
@@ -193,7 +228,7 @@ export const datasetItem = (
 ): CommandItem => ({
 	id: path,
 	label: name,
-	group: 'Datasets',
+	group: t('common.datasets'),
 	keywords: [path],
 	href: datasetsHref(o, path),
 	icon: 'database',
@@ -208,7 +243,7 @@ export const modelLevel = (o: string, path: string): Level => ({
 		const at = await datasetCall<ModelFolder | ModelAt>(folderApi(o, path), { signal });
 		if (at.kind !== 'folder') return [];
 		return [
-			...at.folders.map((f) => modelFolder(o, f.path, 'Folders')),
+			...at.folders.map((f) => modelFolder(o, f.path, t('palette.folders'))),
 			...at.models.map((m) => modelItem(o, m.name, m.primary))
 		];
 	}
@@ -227,7 +262,7 @@ export const modelFolder = (o: string, path: string, group: string): CommandItem
 export const modelItem = (o: string, name: string, primary: number | null): CommandItem => ({
 	id: name,
 	label: nameOf(name),
-	group: 'Models',
+	group: t('common.models'),
 	keywords: [name],
 	href: modelsHref(o, name),
 	icon: 'box',
@@ -243,9 +278,9 @@ const versionItems = (
 	versions.map((v) => ({
 		id: String(v.number),
 		label: `v${v.number}`,
-		group: 'Versions',
+		group: t('common.versions'),
 		keywords: v.tags,
-		detail: v.number === primary ? 'Primary' : v.tags.join(', ') || undefined,
+		detail: v.number === primary ? t('palette.primary') : v.tags.join(', ') || undefined,
 		href: `${href}?version=${v.number}`,
 		icon: 'git-commit-horizontal'
 	}));
@@ -260,19 +295,35 @@ const datasetItemLevel = (o: string, path: string, primary: number | null): Leve
 			signal
 		}).catch(() => null);
 		const pages: CommandItem[] = [
-			{ id: 'about', label: 'About', group: 'Pages', href, icon: 'info' },
-			{ id: 'rows', label: 'Viewer', group: 'Pages', href: tabHref(href, 'rows'), icon: 'table' },
+			{
+				id: 'about',
+				label: t('palette.about'),
+				keywords: ['about'],
+				group: t('palette.pages'),
+				href,
+				icon: 'info'
+			},
+			{
+				id: 'rows',
+				label: t('palette.viewer'),
+				keywords: ['viewer'],
+				group: t('palette.pages'),
+				href: tabHref(href, 'rows'),
+				icon: 'table'
+			},
 			{
 				id: 'schema',
-				label: 'Schema',
-				group: 'Pages',
+				label: t('palette.schema'),
+				keywords: ['schema'],
+				group: t('palette.pages'),
 				href: tabHref(href, 'schema'),
 				icon: 'list-tree'
 			},
 			{
 				id: 'versions',
-				label: 'Versions',
-				group: 'Pages',
+				label: t('common.versions'),
+				keywords: ['versions'],
+				group: t('palette.pages'),
 				href: tabHref(href, 'versions'),
 				icon: 'git-commit-horizontal'
 			}
@@ -292,22 +343,38 @@ const modelItemLevel = (o: string, name: string, primary: number | null): Level 
 			signal
 		}).catch(() => null);
 		const pages: CommandItem[] = [
-			{ id: 'overview', label: 'Overview', group: 'Pages', href, icon: 'file-text' },
+			{
+				id: 'overview',
+				label: t('palette.overview'),
+				keywords: ['overview'],
+				group: t('palette.pages'),
+				href,
+				icon: 'file-text'
+			},
 			{
 				id: 'versions',
-				label: 'Versions',
-				group: 'Pages',
+				label: t('common.versions'),
+				keywords: ['versions'],
+				group: t('palette.pages'),
 				href: tabHref(href, 'versions'),
 				icon: 'git-commit-horizontal'
 			},
 			{
 				id: 'evals',
-				label: 'Evals',
-				group: 'Pages',
+				label: t('common.evals'),
+				keywords: ['evals'],
+				group: t('palette.pages'),
 				href: tabHref(href, 'evals'),
 				icon: 'list-checks'
 			},
-			{ id: 'files', label: 'Files', group: 'Pages', href: tabHref(href, 'files'), icon: 'file' }
+			{
+				id: 'files',
+				label: t('common.files'),
+				keywords: ['files'],
+				group: t('palette.pages'),
+				href: tabHref(href, 'files'),
+				icon: 'file'
+			}
 		];
 		return [...pages, ...versionItems(href, list?.versions ?? [], primary)];
 	}
@@ -326,7 +393,7 @@ const bucketLevel = (o: string, bucket: string, prefix: string): Level => ({
 			...at.folders.map((key): CommandItem => ({
 				id: key,
 				label: nameOf(key),
-				group: 'Folders',
+				group: t('palette.folders'),
 				keywords: [key],
 				href: objectHref(o, bucket, key),
 				icon: 'folder',
@@ -335,7 +402,7 @@ const bucketLevel = (o: string, bucket: string, prefix: string): Level => ({
 			...at.objects.map((obj): CommandItem => ({
 				id: obj.key,
 				label: nameOf(obj.key),
-				group: 'Files',
+				group: t('common.files'),
 				keywords: [obj.key],
 				href: objectHref(o, bucket, obj.key),
 				icon: 'file'
@@ -347,7 +414,7 @@ const bucketLevel = (o: string, bucket: string, prefix: string): Level => ({
 export const bucketItem = (o: string, name: string): CommandItem => ({
 	id: name,
 	label: name,
-	group: 'Buckets',
+	group: t('palette.buckets'),
 	href: objectHref(o, name),
 	icon: 'hard-drive',
 	level: () => bucketLevel(o, name, '')
@@ -356,7 +423,7 @@ export const bucketItem = (o: string, name: string): CommandItem => ({
 /** The org's buckets. */
 export const storageLevel = (o: string): Level => ({
 	id: `storage:${o}`,
-	label: 'Storage',
+	label: t('common.storage'),
 	async load(_, signal) {
 		const b = await getJson<{ buckets: Bucket[] }>(`/api/storage/${encodeURIComponent(o)}`, signal);
 		return b.buckets

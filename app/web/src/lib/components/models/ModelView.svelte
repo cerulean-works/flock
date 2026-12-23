@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, DropdownMenu } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -36,10 +37,10 @@
 
 	type Tab = 'overview' | 'versions' | 'evals' | 'files';
 	const TABS: { value: Tab; label: string }[] = [
-		{ value: 'overview', label: 'Overview' },
-		{ value: 'versions', label: 'Versions' },
-		{ value: 'evals', label: 'Evals' },
-		{ value: 'files', label: 'Files' }
+		{ value: 'overview', label: t('models.overview') },
+		{ value: 'versions', label: t('common.versions') },
+		{ value: 'evals', label: t('common.evals') },
+		{ value: 'files', label: t('common.files') }
 	];
 	// In the URL, so a tab can be linked to; switching never re-runs the page's load.
 	let tabOverride = $state<Tab | null>(null);
@@ -92,7 +93,7 @@
 			version={version.number}
 			{requested}
 			primary={info.primary}
-			mark={version.primary ? 'Primary' : null}
+			mark={version.primary ? t('models.primary') : null}
 			tags={sortTags(info.tags)}
 			read={readVersions}
 			{versionHref}
@@ -103,7 +104,7 @@
 {#snippet controls()}
 	{#if version}
 		<Button variant="quiet" size="bar" onclick={() => (loading = true)} icon="download">
-			<span class="max-sm:sr-only">Load</span>
+			<span class="max-sm:sr-only">{t('models.load')}</span>
 		</Button>
 	{/if}
 	<!-- Renaming, the files and deletion: less often, so tucked away, as a run's and a
@@ -112,7 +113,7 @@
 		<DropdownMenu.Trigger
 			variant="quiet"
 			size="icon-bar"
-			aria-label="More model actions"
+			aria-label={t('models.moreActions')}
 			icon="ellipsis"
 		/>
 		<DropdownMenu.Content align="end" class="w-48">
@@ -123,14 +124,16 @@
 				}}
 				icon="pencil"
 			>
-				Rename…
+				{t('common.renameMore')}
 			</DropdownMenu.Item>
 			{#if filesHref}
-				<DropdownMenu.Item href={filesHref} icon="folder-open">Browse files</DropdownMenu.Item>
+				<DropdownMenu.Item href={filesHref} icon="folder-open"
+					>{t('models.browseFiles')}</DropdownMenu.Item
+				>
 				<DropdownMenu.Separator />
 			{/if}
 			<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
-				Delete…
+				{t('common.deleteMore')}
 			</DropdownMenu.Item>
 		</DropdownMenu.Content>
 	</DropdownMenu.Root>
@@ -147,7 +150,7 @@
 	tabs={TABS}
 	{tab}
 	ontab={setTab}
-	tabsLabel="Model"
+	tabsLabel={t('models.model')}
 	{controls}
 	properties={tab === 'overview' && version ? properties : undefined}
 	flush={tab === 'versions' || (tab === 'files' && !!version)}
@@ -163,7 +166,7 @@
 		/>
 	{:else if !version}
 		<p class="text-body text-muted-foreground">
-			No versions yet. A version appears once its upload finishes.
+			{t('models.noVersion')}
 		</p>
 	{:else if tab === 'overview'}
 		{#key version.number}

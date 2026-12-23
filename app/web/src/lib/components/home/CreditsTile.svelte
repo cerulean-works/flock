@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { StatTile } from '@cerulean-works/ui';
 	import { credits as fmt, type Credits } from '#lib/home/credits.ts';
+	import { t } from '#lib/i18n/index.ts';
 
 	interface Props {
 		credits: Credits | null;
@@ -20,7 +21,7 @@
      (amber once a fifth is left, red once it's gone). Opens Canopy's Burn page. -->
 {#if credits}
 	<StatTile
-		title="Credits"
+		title={t('home.credits')}
 		value={fmt(credits.balance)}
 		unit="NTD"
 		meter={left}
@@ -28,5 +29,5 @@
 		href={credits.url}
 	/>
 {:else}
-	<StatTile title="Credits" value={null} failed={down && 'Credits not reachable'} />
+	<StatTile title={t('home.credits')} value={null} failed={down && t('home.creditsDown')} />
 {/if}

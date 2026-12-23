@@ -1,5 +1,6 @@
 import type { ColumnKind, Owner } from '#lib/types.ts';
-import { duration, formatNumber } from '#lib/utils.ts';
+import { locale, t } from '#lib/i18n/index.ts';
+import { duration, formatNumber, stateLabel } from '#lib/utils.ts';
 import { compact, parseSearch, spaces } from '#lib/search.ts';
 
 // Run filters: what the workspace's Filter popover edits, how they travel in its URL
@@ -48,16 +49,16 @@ const NOBODY: People = new Map();
 /** Operators that compare against no value. */
 export const UNARY: ReadonlySet<FilterOp> = new Set(['exists', 'missing']);
 
-const LABELS: Record<FilterOp, string> = {
-	eq: 'is',
-	ne: 'is not',
-	gt: '>',
-	gte: '≥',
-	lt: '<',
-	lte: '≤',
-	contains: 'contains',
-	exists: 'is set',
-	missing: 'is not set'
+const LABELS: Record<FilterOp, () => string> = {
+	eq: () => t('filters.is'),
+	ne: () => t('filters.isNot'),
+	gt: () => '>',
+	gte: () => '≥',
+	lt: () => '<',
+	lte: () => '≤',
+	contains: () => t('filters.contains'),
+	exists: () => t('filters.isSet'),
+	missing: () => t('filters.isNotSet')
 };
 
 /**
@@ -76,10 +77,13 @@ export function opsFor(kind: ColumnKind | undefined): { op: FilterOp; label: str
 					: kind === 'json' || kind === 'user'
 						? ['eq', 'ne', 'exists', 'missing']
 						: ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'contains', 'exists', 'missing'];
-	return ops.map((op) => ({ op, label: kind === 'json' && op === 'eq' ? 'includes' : LABELS[op] }));
+	return ops.map((op) => ({
+		op,
+		label: kind === 'json' && op === 'eq' ? t('filters.includes') : opLabel(op)
+	}));
 }
 
-export const opLabel = (op: FilterOp) => LABELS[op];
+export const opLabel = (op: FilterOp) => LABELS[op]();
 
 /**
  * A typed value from what was typed, for a column of `kind`; an error message when it doesn't
@@ -92,16 +96,20 @@ export function parseValue(
 	people: People = NOBODY
 ): { value: FilterValue } | { error: string } {
 	const raw = text.trim();
-	if (!raw) return { error: 'Enter a value' };
+	if (!raw) return { error: t('filters.enterValue') };
 	const number = Number(raw);
 	switch (kind) {
 		case 'num':
 		case 'duration':
-			return Number.isFinite(number) ? { value: number } : { error: `${raw} isn’t a number` };
+			return Number.isFinite(number)
+				? { value: number }
+				: { error: t('filters.notNumber', { text: raw }) };
 		case 'time': {
 			if (Number.isFinite(number)) return { value: number };
 			const ms = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00Z` : raw);
-			return Number.isFinite(ms) ? { value: ms / 1000 } : { error: `${raw} isn’t a date` };
+			return Number.isFinite(ms)
+				? { value: ms / 1000 }
+				: { error: t('filters.notDate', { text: raw }) };
 		}
 		case 'user': {
 			if (Number.isInteger(number)) return { value: number };
@@ -113,14 +121,14 @@ export function parseValue(
 			if (named.length === 1) return { value: named[0].id };
 			return {
 				error: named.length
-					? `${named.length} members are named ${raw}: use an email`
-					: `No member is ${raw}`
+					? t('filters.manyNamed', { n: named.length, name: raw })
+					: t('filters.noMember', { name: raw })
 			};
 		}
 		case 'bool':
 			return raw === 'true' || raw === 'false'
 				? { value: raw === 'true' }
-				: { error: 'Use true or false' };
+				: { error: t('filters.trueOrFalse') };
 		case 'str':
 		case 'state':
 			return { value: raw };
@@ -230,19 +238,18 @@ export function describeFilters(
 	lines = false,
 	people: People = NOBODY
 ): string {
+	const joiner = (match: FilterMatch) => t(match === 'any' ? 'filters.or' : 'filters.and');
 	const one = (f: RunFilter, nested: boolean): string => {
 		if (!isGroup(f))
 			return `${f.key} ${opLabel(f.op)}${UNARY.has(f.op) ? '' : ` ${valueText(f.value, kindOf(f.key), people)}`}`;
-		const text = f.filters.map((g) => one(g, true)).join(f.match === 'any' ? ' or ' : ' and ');
+		const text = f.filters.map((g) => one(g, true)).join(` ${joiner(f.match)} `);
 		return nested && f.filters.length > 1 ? `(${text})` : text;
 	};
 	// A lone group is the top level: its own conditions, joined by its own word.
 	const [only] = filters;
 	const top = filters.length === 1 && isGroup(only) ? only : { match: 'all' as const, filters };
 	const sep = lines ? '\n' : ' ';
-	return top.filters
-		.map((f) => one(f, top.filters.length > 1))
-		.join(`${sep}${top.match === 'any' ? 'or' : 'and'} `);
+	return top.filters.map((f) => one(f, top.filters.length > 1)).join(`${sep}${joiner(top.match)} `);
 }
 
 /** A filter chip's three parts, Linear's way: `State` `is any of` `Finished, Failed`. */
@@ -263,39 +270,45 @@ export interface ChipNames {
 	me?: number;
 }
 
-const CHIP_OPS: Record<FilterOp, string> = {
-	eq: 'is',
-	ne: 'is not',
-	gt: 'above',
-	gte: 'at least',
-	lt: 'below',
-	lte: 'at most',
-	contains: 'contains',
-	exists: 'is set',
-	missing: 'is not set'
+const CHIP_OPS: Record<FilterOp, () => string> = {
+	eq: LABELS.eq,
+	ne: LABELS.ne,
+	gt: () => t('filters.above'),
+	gte: () => t('filters.atLeast'),
+	lt: () => t('filters.below'),
+	lte: () => t('filters.atMost'),
+	contains: LABELS.contains,
+	exists: LABELS.exists,
+	missing: LABELS.missing
 };
 
 /** A chip's comparison: dates are after and before, lists include. */
 function chipOp(op: FilterOp, kind: ColumnKind | undefined): string {
-	if (kind === 'time' && (op === 'gt' || op === 'gte')) return 'after';
-	if (kind === 'time' && (op === 'lt' || op === 'lte')) return 'before';
-	if (kind === 'json' && op === 'eq') return 'includes';
-	if (kind === 'json' && op === 'ne') return 'does not include';
-	return CHIP_OPS[op];
+	if (kind === 'time' && (op === 'gt' || op === 'gte')) return t('filters.after');
+	if (kind === 'time' && (op === 'lt' || op === 'lte')) return t('filters.before');
+	if (kind === 'json' && op === 'eq') return t('filters.includes');
+	if (kind === 'json' && op === 'ne') return t('filters.doesNotInclude');
+	return CHIP_OPS[op]();
 }
 
-/** A date in local time, `Nov 20`, with the year when it isn't this one and the time when set. */
+/**
+ * A date in local time (`Nov 20`, `11月20日`), with the year when it isn't this one and the time
+ * when set.
+ */
 function chipDate(seconds: number): string {
 	const d = new Date(seconds * 1000);
 	const year = d.getFullYear() !== new Date().getFullYear();
-	const date = d.toLocaleDateString('en-US', {
+	const date = new Intl.DateTimeFormat(locale(), {
 		month: 'short',
 		day: 'numeric',
 		...(year ? { year: 'numeric' } : {})
-	});
+	}).format(d);
 	if (!d.getHours() && !d.getMinutes()) return date;
 	const pad = (n: number) => String(n).padStart(2, '0');
-	return `${date}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+	return t('filters.dateAndTime', {
+		date,
+		time: `${pad(d.getHours())}:${pad(d.getMinutes())}`
+	});
 }
 
 /** A value as the table writes it: states capitalised, people by name (Me), numbers rounded. */
@@ -306,10 +319,11 @@ export function chipValue(
 	me?: number
 ): string {
 	if (value == null) return '';
-	if (kind === 'state' && typeof value === 'string')
-		return value.charAt(0).toUpperCase() + value.slice(1);
+	if (kind === 'state' && typeof value === 'string') return stateLabel(value);
 	if (kind === 'user' && typeof value === 'number')
-		return value === me ? 'Me' : (people.get(value)?.name ?? `user ${value}`);
+		return value === me
+			? t('filters.me')
+			: (people.get(value)?.name ?? t('filters.userId', { id: value }));
 	if (kind === 'time' && typeof value === 'number') return chipDate(value);
 	if (kind === 'duration' && typeof value === 'number') return duration(value);
 	if (typeof value === 'number') return formatNumber(value);
@@ -318,8 +332,11 @@ export function chipValue(
 
 /** One column's chosen values: `is A`, or `is any of A, B`. */
 export function valuesChip(label: string, values: readonly string[], list = false): ChipParts {
-	const op = list ? 'includes' : 'is';
-	return { label, op: values.length > 1 ? `${op} any of` : op, value: values.join(', ') };
+	const op =
+		values.length > 1
+			? t(list ? 'filters.includesAnyOf' : 'filters.isAnyOf')
+			: t(list ? 'filters.includes' : 'filters.is');
+	return { label, op, value: t('filters.valueList', { values }) };
 }
 
 /**

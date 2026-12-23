@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { Input, toast } from '@cerulean-works/ui';
+	import Message from '#lib/components/Message.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import {
 		ModelError,
@@ -53,7 +55,9 @@
 				method: 'PUT',
 				body: { version, move }
 			});
-			toast.success(move ? `Moved ${tag} to version ${version}` : `Tagged version ${version}`);
+			toast.success(
+				move ? t('models.tagMoved', { tag, version }) : t('models.tagged', { version })
+			);
 			open = false;
 			ontagged();
 		} catch (e) {
@@ -70,8 +74,8 @@
 <AnchoredForm
 	bind:open
 	{anchor}
-	title="Tag version {version}"
-	submit={taken !== null ? 'Move tag' : 'Add tag'}
+	title={t('models.tagTitle', { version })}
+	submit={taken !== null ? t('models.moveTag') : t('models.addTag')}
 	{pending}
 	{error}
 	onsubmit={() => submit(taken !== null)}
@@ -83,8 +87,8 @@
 			taken = fixed = null;
 			error = null;
 		}}
-		aria-label="Name"
-		placeholder="e.g., release"
+		aria-label={t('common.name')}
+		placeholder={t('models.tagExample')}
 		autocomplete="off"
 		spellcheck="false"
 		aria-invalid={!!error}
@@ -92,15 +96,17 @@
 	{#snippet note()}
 		{#if taken !== null}
 			<p class="text-foreground" role="status">
-				{tag} is on version {taken}. Move it to version {version}?
+				{t('models.tagTaken', { tag, taken, version })}
 			</p>
 		{:else if fixed !== null}
 			<p class="text-destructive" role="alert">
-				{tag} is on version {fixed}. Checkpoint tags don’t move.
+				{t('models.tagFixed', { tag, version: fixed })}
 			</p>
 		{:else}
 			<p>
-				Load it as <span class="font-mono">{modelRef(scope, name)}@{tag || 'tag'}</span> once it’s tagged.
+				<Message text={t('models.tagNote', { ref: `${modelRef(scope, name)}@${tag || 'tag'}` })}>
+					{#snippet ref(inner)}<span class="font-mono">{inner}</span>{/snippet}
+				</Message>
 			</p>
 		{/if}
 	{/snippet}
