@@ -39,7 +39,7 @@
 	let newest = $state<'reading' | 'read' | 'failed'>('reading');
 	let unreadVerdicts = $state(false);
 
-	async function read(text: string, whole: boolean, signal: AbortSignal) {
+	async function read(text: string, indexed_only: boolean, signal: AbortSignal) {
 		const id = await traceIdOf(text);
 		const find = (query: { path: string; version?: number }) =>
 			datasetCall<FoundRows>(
@@ -47,7 +47,7 @@
 					...query,
 					column: 'trace_id',
 					value: id,
-					indexed_only: String(!whole)
+					indexed_only: String(indexed_only)
 				}),
 				{ signal }
 			);
@@ -59,8 +59,7 @@
 				return null;
 			})
 		]);
-		if (!signal.aborted) unreadVerdicts = !scores;
-		return traceOf(id, calls, scores, whole);
+		return { id, calls, scores };
 	}
 
 	$effect(() => {
@@ -69,17 +68,22 @@
 		const controller = new AbortController();
 		const { signal } = controller;
 		// The index answers in a second or two; the rows it doesn't cover yet can take twenty.
-		const known = read(search, false, signal)
-			.then((got) => {
-				if (!signal.aborted && newest !== 'read' && (got.calls.length || got.scores.length))
-					trace = got;
+		const known = read(search, true, signal)
+			.then(({ id, calls, scores }) => {
+				const found = calls.rows.length || scores?.rows.length;
+				if (!signal.aborted && newest !== 'read' && found)
+					trace = traceOf(id, calls, scores, false);
+				return scores;
 			})
-			.catch(() => {}); // the whole read says what is wrong
-		read(search, true, signal)
-			.then((got) => {
+			.catch(() => null); // the whole read says what is wrong
+		read(search, false, signal)
+			.then(async ({ id, calls, scores }) => {
+				// Verdicts the index knew stay when the whole read of them fails.
+				const verdicts = scores ?? (await known);
 				if (signal.aborted) return;
 				newest = 'read';
-				trace = got;
+				unreadVerdicts = !scores;
+				trace = traceOf(id, calls, verdicts, !!scores);
 			})
 			.catch(async (e: Error) => {
 				await known;
@@ -200,7 +204,11 @@
 				{/if}
 			{/each}
 			{#if !groups.some((g) => !g.missing)}
-				<StateMark class="text-large font-medium" state="idle" label="No verdict recorded" />
+				<StateMark
+					class="text-large font-medium"
+					state="idle"
+					label={unreadVerdicts ? 'Verdicts not read' : 'No verdict recorded'}
+				/>
 			{/if}
 			{#if reasons.length}
 				<p class="text-body text-muted-foreground">
@@ -218,7 +226,7 @@
 				</p>
 			{/if}
 			{#if unreadVerdicts}
-				<p class="text-small text-muted-foreground">The verdicts couldn’t be read.</p>
+				<p class="text-small text-muted-foreground">The newest verdicts couldn’t be read.</p>
 			{/if}
 			{#if trace.more}
 				<p class="text-small text-muted-foreground">This trace has more rows than are shown.</p>

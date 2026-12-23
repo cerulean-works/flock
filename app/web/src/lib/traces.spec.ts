@@ -115,6 +115,31 @@ describe('traceOf', () => {
 		expect(got.calls.map((c) => c.output)).toEqual([[{ role: '', content: '42' }]]);
 	});
 
+	it('counts no check made before the text it is on, nor asks one of the whole trace', () => {
+		const at = (call: string, first: string | null) => {
+			const cell = (v: string | null): Cell => (v === null ? { k: 'null' } : { k: 'str', v });
+			const found = (rows: Record<string, string | null>[]): FoundRows => ({
+				version: 1,
+				columns: Object.keys(rows[0]).map((name) => ({ name, type: 'string' })),
+				more: false,
+				rows: rows.map((row) => Object.values(row).map(cell))
+			});
+			const scored_at = '2026-12-21T07:00:00Z';
+			return traceOf(
+				't',
+				found([{ call_id: 'doc', started_at: call }]),
+				found([
+					{ score_id: 'screen', call_id: 'doc', scored_at, details: '{"exam_hits": []}' },
+					{ score_id: 'rank', call_id: first, scored_at, details: '{"rank": 1}' }
+				]),
+				true
+			).checked;
+		};
+		expect(at('2026-12-21T06:00:00Z', 'doc')).toBe(true);
+		expect(at('2026-12-21T06:00:00Z', null)).toBe(true);
+		expect(at('2026-12-21T08:00:00Z', 'doc')).toBe(false);
+	});
+
 	it('reads a message in parts', () => {
 		const calls = (output: unknown): FoundRows => ({
 			version: 1,
@@ -158,6 +183,10 @@ describe('traceOf', () => {
 		expect(checked([['a', hits]], true, false, calls('', 'a'))).toBe(true);
 		expect(checked([['a', hits]], true, false, calls('a', 'b'))).toBe(false); // b has no verdict
 		expect(checked([['a', hits]], true, false, { ...calls('a'), more: true })).toBe(false);
+		// Two calls for one document, each with a verdict: both must have been looked over.
+		expect(checked([['call/a', hits], ['a', '{}']], true, false, calls('a'))).toBe(false); // prettier-ignore
+		// The verdict names its call alone, which names the document.
+		expect(checked([['call/a', hits]], true, false, calls('a'))).toBe(true);
 		// One verdict that can't be read may have found an item.
 		expect(checked([['a', hits], ['a', '{"rank": NaN, "exam_hits": [4]}']])).toBe(false); // prettier-ignore
 	});

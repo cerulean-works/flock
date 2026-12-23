@@ -53,7 +53,7 @@ The search takes a trace id, or a run and a seed: Lyrebird's ids are a hash of t
 
 ### D321. Text shows at once only when every row says it is open and the exam check was read
 
-A trace is kept back when a row names another licence, when a row names none, or when a check found an exam item in it. It is also kept back until every document in it has a verdict that says which exam items it matched, and every row was read: rows that are missing, refused, left out or unreadable count as not checked. The page then shows ids, counts, verdicts and numbers, with a notice in place of each text, until the reader asks. If a later read brings another reason, it asks again. This keeps a reader from meeting such text by accident. It is not an access rule: a member of the org may read these rows, in the row viewer too.
+A trace is kept back when a row names another licence, when a row names none, or when a check found an exam item in it. It is also kept back until every document in it has a verdict that says which exam items it matched, and every row was read: rows that are missing, refused, left out or unreadable count as not checked, and so does a check older than the text it is on. A call that names no document, such as the one that labels the seed, needs no check of its own: every trace has one, so nothing would ever show. The page then shows ids, counts, verdicts and numbers, with a notice in place of each text, until the reader asks. If a later read brings another reason, it asks again. This keeps a reader from meeting such text by accident. It is not an access rule: a member of the org may read these rows, in the row viewer too.
 
 ### D322. Only admission is red
 

@@ -143,19 +143,29 @@ function inOrder<T extends { id: string }>(rows: T[], at: (row: T) => string): T
 }
 
 /**
- * Whether every document of the trace has a verdict that says which exam items it matched, and no
- * verdict is unreadable. A document is named by its rows' `doc_id`, or by the call a verdict is on.
+ * Whether every document of the trace, and every call a verdict is on, has a verdict that says
+ * which exam items it matched, made since the call. A document is its rows' `doc_id`, as one may be
+ * written over several calls; a call that names none, such as one that labels the seed, is no
+ * document. A verdict that can't be read may have found an item.
  */
 function examined(calls: Call[], scores: Score[]): boolean {
-	const document = (row: Call | Score) => row.provenance.doc_id as string | undefined;
-	const wanted = [
-		...calls.map(document).filter((d) => d !== undefined),
-		...scores.map((s) => document(s) ?? s.callId)
-	];
-	const seen = new Set(
-		scores.filter((s) => Array.isArray(s.details?.exam_hits)).map((s) => document(s) ?? s.callId)
+	const byId = new Map(calls.map((call) => [call.id, call]));
+	const onCalls = scores.filter((s) => s.callId !== null);
+	const documentOf = (s: Score) =>
+		s.provenance.doc_id ?? byId.get(s.callId!)?.provenance.doc_id ?? s.callId;
+	const exams = onCalls.filter((s) => {
+		const call = byId.get(s.callId!);
+		const older = call && Date.parse(s.at) < Date.parse(call.startedAt);
+		return Array.isArray(s.details?.exam_hits) && !older;
+	});
+	const examinedCalls = new Set(exams.map((s) => s.callId));
+	const examinedDocuments = new Set(exams.map(documentOf));
+	return (
+		exams.length > 0 &&
+		scores.every((s) => s.details) &&
+		onCalls.every((s) => examinedCalls.has(s.callId)) &&
+		calls.every((c) => !c.provenance.doc_id || examinedDocuments.has(c.provenance.doc_id))
 	);
-	return seen.size > 0 && scores.every((s) => s.details) && wanted.every((d) => seen.has(d));
 }
 
 /** A trace from its rows; `whole` when they include the ones the index doesn't cover. */

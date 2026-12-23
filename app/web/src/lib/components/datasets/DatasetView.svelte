@@ -116,12 +116,13 @@
 	const traceHref = (named: string | null) =>
 		withParam(new URL(withParam(page.url, 'tab', 'trace'), page.url.origin), 'trace', named);
 
-	/** Counts the searches, so that the same one asked again is read again. */
+	/** Counts the times the trace shown was asked for again, to read it again. */
 	let asked = $state(0);
 	function openTrace(e: KeyboardEvent) {
 		if (e.key !== 'Enter') return;
-		asked += 1;
-		void goto(traceHref(search.trim() || null), { reset: false });
+		const named = search.trim() || null;
+		if (named === traceNamed) asked += 1;
+		else void goto(traceHref(named), { reset: false });
 	}
 
 	/** Where to see another version: `?version=`, the tab kept. */

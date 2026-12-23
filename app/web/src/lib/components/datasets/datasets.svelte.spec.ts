@@ -526,6 +526,21 @@ describe('DatasetView', () => {
 			expect(screen.getByText('the rewrite').query()).toBeNull();
 		});
 
+		it('keeps the verdicts the index knew when the whole read of them fails', async () => {
+			serve({
+				'/api/datasets/acme/find?path=eval%2Fmmlu': () => found([call('open')]),
+				'/api/datasets/acme/find?path=eval%2Fscores': (_init?: RequestInit, url?: string) =>
+					url?.includes('indexed_only=true')
+						? found([verdict('open')])
+						: Response.json({ message: 'too many lookups' }, { status: 502 })
+			});
+			view('http://flock.test/datasets/acme/eval/mmlu?tab=trace&trace=t1', traces);
+			await expect.element(screen.getByText(/newest verdicts couldn/)).toBeVisible();
+			await expect.element(screen.getByText('Refused: near duplicate').first()).toBeVisible();
+			await expect.element(screen.getByText('Text not checked for exam items')).toBeVisible();
+			expect(screen.getByText('the rewrite').query()).toBeNull();
+		});
+
 		it('looks a run and seed up by their hash, and keeps them in the search', async () => {
 			const none = { version: 3, columns: [], rows: [], more: false };
 			const calls = serve({ '/api/datasets/acme/find': () => none });
