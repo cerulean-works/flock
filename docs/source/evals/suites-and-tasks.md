@@ -171,6 +171,13 @@ Every suite and task says in one sentence what it measures. A logged eval run's 
 | `report:zh:drcd_bpb` | 1 | DRCD's Traditional Chinese reading comprehension read by bits per byte of the gold answer, shown beside the Chinese report and never averaged in. |
 | `report` | 574 | The tier for large models, baselines and release: English and Traditional Chinese accuracy macros, with text, code and generation scores shown beside them. |
 | `report_no_generation` | 568 | The report tier without the tasks a model must write text for, for checkpoints that can't generate yet; each part compares with the same part of report. |
+| `behaviour:script_exposure_zh` | 1 | Script exposure: whether a Chinese cloze about a country gets the same answer in Simplified script as in Traditional. |
+| `behaviour:regional_terms_zh` | 1 | Regional terms: whether a Taiwanese city before a Traditional Chinese sentence draws Taiwan's word for a thing more than a Mainland city does. |
+| `behaviour:negation_en` | 1 | Negation: whether the right answer to an English cloze about a country becomes less likely once the statement is negated. |
+| `behaviour:negation_zh` | 1 | Negation: whether the right answer to a Traditional Chinese cloze about a country becomes less likely once the statement is negated. |
+| `behaviour:paraphrase_en` | 1 | Paraphrase agreement: whether an English cloze about a country keeps one answer under different wordings. |
+| `behaviour:paraphrase_zh` | 1 | Paraphrase agreement: whether a Traditional Chinese cloze about a country keeps one answer under different wordings. |
+| `behaviour` | 6 | Behaviour tests: whether a base model keeps its answer across scripts and wordings and moves it with a negation or a place, each read alone, never averaged. |
 
 ## Tasks
 
@@ -1025,6 +1032,12 @@ Every suite and task says in one sentence what it measures. A logged eval run's 
 | `tw_text_v1_theses__教育` | Taiwan text, academic: full texts of master's and doctoral theses, not held out in time, in Traditional Chinese, read by bits per byte: the domain 教育. |
 | `tw_text_v1_theses__藝術設計` | Taiwan text, academic: full texts of master's and doctoral theses, not held out in time, in Traditional Chinese, read by bits per byte: the domain 藝術設計. |
 | `tw_text_v1_theses__other` | Taiwan text, academic: full texts of master's and doctoral theses, not held out in time, in Traditional Chinese, read by bits per byte: the domain other. |
+| `behaviour_script_exposure_zh` | Script exposure: whether a Chinese cloze about a country gets the same answer in Simplified script as in Traditional. |
+| `behaviour_regional_terms_zh` | Regional terms: whether a Taiwanese city before a Traditional Chinese sentence draws Taiwan's word for a thing more than a Mainland city does. |
+| `behaviour_negation_en` | Negation: whether the right answer to an English cloze about a country becomes less likely once the statement is negated. |
+| `behaviour_negation_zh` | Negation: whether the right answer to a Traditional Chinese cloze about a country becomes less likely once the statement is negated. |
+| `behaviour_paraphrase_en` | Paraphrase agreement: whether an English cloze about a country keeps one answer under different wordings. |
+| `behaviour_paraphrase_zh` | Paraphrase agreement: whether a Traditional Chinese cloze about a country keeps one answer under different wordings. |
 | `tw_topics_2026-12a__crime_and_law` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain crime_and_law. |
 | `tw_topics_2026-12a__education_and_jobs` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain education_and_jobs. |
 | `tw_topics_2026-12a__entertainment` | Traditional Chinese web text by topic: Taiwanese sites' pages dated 2026-12-01 to 2026-12-23, read by bits per byte: the domain entertainment. |

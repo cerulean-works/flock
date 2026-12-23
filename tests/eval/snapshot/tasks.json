@@ -134,6 +134,8 @@
       "scored": true
     },
     "behaviour": {
+      "about": "Behaviour tests: whether a base model keeps its answer across scripts and wordings and moves it with a negation or a place, each read alone, never averaged.",
+      "flat": false,
       "members": [
         "behaviour:script_exposure_zh",
         "behaviour:regional_terms_zh",
@@ -147,6 +149,8 @@
       "scored": false
     },
     "behaviour:negation_en": {
+      "about": "Negation: whether the right answer to an English cloze about a country becomes less likely once the statement is negated.",
+      "flat": false,
       "members": [
         "behaviour_negation_en"
       ],
@@ -155,6 +159,8 @@
       "scored": true
     },
     "behaviour:negation_zh": {
+      "about": "Negation: whether the right answer to a Traditional Chinese cloze about a country becomes less likely once the statement is negated.",
+      "flat": false,
       "members": [
         "behaviour_negation_zh"
       ],
@@ -163,6 +169,8 @@
       "scored": true
     },
     "behaviour:paraphrase_en": {
+      "about": "Paraphrase agreement: whether an English cloze about a country keeps one answer under different wordings.",
+      "flat": false,
       "members": [
         "behaviour_paraphrase_en"
       ],
@@ -171,6 +179,8 @@
       "scored": true
     },
     "behaviour:paraphrase_zh": {
+      "about": "Paraphrase agreement: whether a Traditional Chinese cloze about a country keeps one answer under different wordings.",
+      "flat": false,
       "members": [
         "behaviour_paraphrase_zh"
       ],
@@ -179,6 +189,8 @@
       "scored": true
     },
     "behaviour:regional_terms_zh": {
+      "about": "Regional terms: whether a Taiwanese city before a Traditional Chinese sentence draws Taiwan's word for a thing more than a Mainland city does.",
+      "flat": false,
       "members": [
         "behaviour_regional_terms_zh"
       ],
@@ -187,6 +199,8 @@
       "scored": true
     },
     "behaviour:script_exposure_zh": {
+      "about": "Script exposure: whether a Chinese cloze about a country gets the same answer in Simplified script as in Traditional.",
+      "flat": false,
       "members": [
         "behaviour_script_exposure_zh"
       ],
@@ -4919,6 +4933,7 @@
       "unconditional_context": null
     },
     "behaviour_negation_en": {
+      "about": "Negation: whether the right answer to an English cloze about a country becomes less likely once the statement is negated.",
       "contexts": 4,
       "dataset": {
         "private": false,
@@ -4946,6 +4961,7 @@
       "unconditional_context": null
     },
     "behaviour_negation_zh": {
+      "about": "Negation: whether the right answer to a Traditional Chinese cloze about a country becomes less likely once the statement is negated.",
       "contexts": 4,
       "dataset": {
         "private": false,
@@ -4973,6 +4989,7 @@
       "unconditional_context": null
     },
     "behaviour_paraphrase_en": {
+      "about": "Paraphrase agreement: whether an English cloze about a country keeps one answer under different wordings.",
       "contexts": 6,
       "dataset": {
         "private": false,
@@ -5000,6 +5017,7 @@
       "unconditional_context": null
     },
     "behaviour_paraphrase_zh": {
+      "about": "Paraphrase agreement: whether a Traditional Chinese cloze about a country keeps one answer under different wordings.",
       "contexts": 6,
       "dataset": {
         "private": false,
@@ -5027,6 +5045,7 @@
       "unconditional_context": null
     },
     "behaviour_regional_terms_zh": {
+      "about": "Regional terms: whether a Taiwanese city before a Traditional Chinese sentence draws Taiwan's word for a thing more than a Mainland city does.",
       "contexts": 8,
       "dataset": {
         "private": false,
@@ -5054,6 +5073,7 @@
       "unconditional_context": null
     },
     "behaviour_script_exposure_zh": {
+      "about": "Script exposure: whether a Chinese cloze about a country gets the same answer in Simplified script as in Traditional.",
       "contexts": 12,
       "dataset": {
         "private": false,
