@@ -16,4 +16,8 @@ FINEWEB_EDU = PerplexityTask(
     ),
     window=8192,
     primary_metric="perplexity",
+    about=(
+        "Web text: FineWeb-Edu's held-out dev documents, in English, by perplexity of whole "
+        "documents in long windows, the number a training run logs."
+    ),
 )

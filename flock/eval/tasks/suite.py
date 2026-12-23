@@ -55,6 +55,8 @@ class Suite:
             Whether the score weighs each member task by the docs it scored, so that it is the mean over all their docs, as OLMES scores BBH, MMLU-Pro and DeepMind Math. Its members are tasks only.
         flat (`bool`, *optional*, defaults to `False`):
             Whether the score is the unweighted mean of `metric` over every task under the suite, at any depth, so each task counts once and a member suite with many tasks counts for more than one with few. Paloma's macro average lets "all marked domains have equal say" (sec. 4.1) this way, and `paloma` is scored so over its 309 domains. Member suites keep their own scores. It sets `metric`.
+        about (`str`, *optional*, defaults to `""`):
+            One plain sentence for a reader who doesn't know the suite: what it measures and what decision it serves. A run's notes, the eval workflow's log and the docs print it beside its task count, which it never states itself. Not in the suite hash. Every registered suite has one.
 
     Raises:
         `ValueError`: if `members` is empty or repeats a name, a member task doesn't report the metric read from it, members mix scales, `metric` is set next to a member suite with another `metric`, `scored` is `False` with a `metric` or a direct member task, `micro` is set on an unscored suite or one holding a suite, or `flat` is set with `micro` or without a `metric`. Also if a scored suite holds an unscored one, or two different tasks, or two different suites, under it share a name.
@@ -66,6 +68,7 @@ class Suite:
     scored: bool = True
     micro: bool = False
     flat: bool = False
+    about: str = ""
 
     def __post_init__(self) -> None:
         names = [member.name for member in self.members]
@@ -196,7 +199,9 @@ class Suite:
         return sum(s * w for s, w in zip(member_scores, weights, strict=True)) / sum(weights)
 
 
-def source_suite(benchmark: str, dataset: Dataset, domains: tuple[str, ...]) -> Suite:
+def source_suite(
+    benchmark: str, dataset: Dataset, domains: tuple[str, ...], about: str = ""
+) -> Suite:
     """
     Returns one source of a Paloma-style benchmark as a suite of one task per domain, scored as the unweighted mean of their `bits_per_byte`.
 
@@ -209,6 +214,8 @@ def source_suite(benchmark: str, dataset: Dataset, domains: tuple[str, ...]) -> 
             The source's split, with the source as its `subset`.
         domains (`tuple[str, ...]`):
             The `subdomain` values of the source's rows, one task each.
+        about (`str`, *optional*, defaults to `""`):
+            The source's plain sentence, the suite's `about`. A task of one domain among several gets it with the domain named after it.
 
     Raises:
         `ValueError`: if the dataset has no `subset`.
@@ -219,11 +226,16 @@ def source_suite(benchmark: str, dataset: Dataset, domains: tuple[str, ...]) -> 
 
     if len(domains) > 1:
         tasks = tuple(
-            PerplexityTask(f"{benchmark}_{source}__{domain}", dataset, domain=domain)
+            PerplexityTask(
+                f"{benchmark}_{source}__{domain}",
+                dataset,
+                domain=domain,
+                about=f"{about.removesuffix('.')}: the domain {domain}." if about else "",
+            )
             for domain in domains
         )
     else:
         domain = domains[0] if domains else None
-        tasks = (PerplexityTask(f"{benchmark}_{source}", dataset, domain=domain),)
+        tasks = (PerplexityTask(f"{benchmark}_{source}", dataset, domain=domain, about=about),)
 
-    return Suite(f"{benchmark}:{source}", tasks, metric="bits_per_byte")
+    return Suite(f"{benchmark}:{source}", tasks, metric="bits_per_byte", about=about)
