@@ -351,6 +351,8 @@ def score_suites(suites: Iterable[Suite], tasks: Iterable[TaskResult]) -> list[S
         # Only where it is set, so the hashes of suites defined before it stay.
         if suite.micro:
             definition["micro"] = True
+        if suite.flat:
+            definition["flat"] = True
         hashes[suite.name] = hashlib.sha256(
             json.dumps(definition, sort_keys=True).encode()
         ).hexdigest()
