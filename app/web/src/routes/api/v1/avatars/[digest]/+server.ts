@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { FLOCK_API_URL } from '$app/env/private';
+import { call } from '#lib/server/telemetry.ts';
 import type { RequestHandler } from './$types';
 
 /** Headers of Flock's answer that go on to the browser. */
@@ -21,7 +22,7 @@ export const GET: RequestHandler = async ({ params, request }) => {
 	const etag = request.headers.get('if-none-match');
 	let res: Response;
 	try {
-		res = await fetch(`${FLOCK_API_URL}/api/v1/avatars/${params.digest}`, {
+		res = await call('flock-api', `${FLOCK_API_URL}/api/v1/avatars/${params.digest}`, {
 			headers: etag ? { 'if-none-match': etag } : {}
 		});
 	} catch {

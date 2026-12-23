@@ -1,11 +1,28 @@
+import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
+import type { Plugin } from 'vite';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 
+/**
+ * SvelteKit leaves this package out of the server's bundle, but the Docker image has no
+ * node_modules. Its state is on `globalThis`, so bundling it is safe.
+ */
+const bundleTracingApi: Plugin = {
+	name: 'bundle-tracing-api',
+	apply: 'build',
+	enforce: 'pre',
+	resolveId: {
+		filter: { id: /^@opentelemetry\/api$/ },
+		handler: () => fileURLToPath(import.meta.resolve('@opentelemetry/api'))
+	}
+};
+
 export default defineConfig({
 	plugins: [
+		bundleTracingApi,
 		tailwindcss(),
 		sveltekit({
 			compilerOptions: {
@@ -24,7 +41,9 @@ export default defineConfig({
 			paths: {
 				origin: process.env.FLOCK_WEB_URL?.replace(/\/+$/, '') || undefined,
 				relative: false
-			}
+			},
+			// SvelteKit's own spans for requests, loads and actions (src/lib/server/traces.ts).
+			tracing: { server: true }
 		})
 	],
 	test: {

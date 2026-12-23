@@ -1,8 +1,17 @@
 import { json } from '@sveltejs/kit';
-import type { Handle } from '@sveltejs/kit/hooks';
+import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
+import { FLOCK_API_URL, FLOCK_LOG_FORMAT, FLOCK_LOG_LEVEL } from '$app/env/private';
 import { getRequestEvent } from '$app/server';
 import { immutable } from '$app/manifest';
+import { canopyConfigured } from '#lib/server/canopy.ts';
 import { loginHref, resolveSession } from '#lib/server/session.ts';
+import {
+	configureLogging,
+	exportsTraces,
+	handling,
+	logger,
+	unexpected
+} from '#lib/server/telemetry.ts';
 import { parseTheme, setWords, WORDS } from '@cerulean-works/ui';
 import { THEME_COOKIE } from '#lib/appearance.svelte.ts';
 import en from '#lib/i18n/en/index.ts';
@@ -17,6 +26,18 @@ const TABLES: Record<Locale, Table> = {
 };
 useMessages(() => TABLES[getRequestEvent().locals.locale]);
 setWords(() => (locale() === 'zh-TW' ? zhTWWords : WORDS));
+
+const log = logger('flock-ui.server');
+
+export const init: ServerInit = () => {
+	configureLogging(FLOCK_LOG_LEVEL, FLOCK_LOG_FORMAT);
+	log.info('server started', {
+		api: FLOCK_API_URL,
+		canopy: canopyConfigured(),
+		traces: exportsTraces()
+	});
+	process.once('sveltekit:shutdown', () => log.info('server stopped'));
+};
 
 // SvelteKit's client start awaits the root error component (node 1) alongside the root layout,
 // but only modulepreloads the nodes of the rendered route. Without this, that chunk is fetched
@@ -70,7 +91,7 @@ function isReadable(path: string, method: string) {
 	return !!first && !SIGNED_IN_PAGES.has(first);
 }
 
-export const handle: Handle = async ({ event, resolve }) => {
+const respond: Handle = async ({ event, resolve }) => {
 	// Browsers probe for it whatever the page links (ours is an SVG); without this it would
 	// match `/[entity]` and look up an organization called "favicon.ico".
 	if (event.url.pathname === '/favicon.ico') return new Response(null, { status: 404 });
@@ -135,4 +156,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (!path.startsWith('/api/v1/avatars/'))
 		response.headers.set('cache-control', 'private, no-store');
 	return response;
+};
+
+export const handle: Handle = (input) => handling(input.event, async () => respond(input));
+
+/** Every other kind is an answer the app chose, which the request's own line has. */
+export const handleError: HandleServerError = ({ kind, error, event }) => {
+	if (kind === 'unknown') unexpected(event, error);
 };
