@@ -2,15 +2,13 @@
 fork and blend them."""
 
 import math
-from collections.abc import Generator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import click
 
 from flock.hub import datasets
-from flock.hub.datasets import DatasetError
+from flock.hub.cli import HubGroup
 from flock.hub.datasets._convert import MODES, ConvertedSplit, Mode, human
 from flock.hub.s3 import S3Error
 
@@ -28,15 +26,6 @@ PROJECT_HELP = (
 )
 
 
-@contextmanager
-def _failing() -> Generator[None]:
-    """Refusals and failures as the command's error (exit code 1)."""
-    try:
-        yield
-    except (S3Error, DatasetError) as error:
-        raise click.ClickException(str(error)) from None
-
-
 def _report(converted: list[ConvertedSplit]) -> None:
     for split in converted:
         click.echo(
@@ -45,7 +34,7 @@ def _report(converted: list[ConvertedSplit]) -> None:
         )
 
 
-@click.group("datasets")
+@click.group("datasets", cls=HubGroup)
 def datasets_group() -> None:
     """Import Hugging Face datasets to Flock, and list Flock's datasets."""
 
@@ -86,19 +75,18 @@ def import_command(
     it needs both the Hub and Flock. On a cluster whose compute nodes have no internet, run
     flock datasets download on a login node and flock datasets convert on a compute node.
     """
-    with _failing():
-        converted = datasets.import_from_hf(
-            repo,
-            dest,
-            config=configs or None,
-            splits=splits or None,
-            revision=revision,
-            to=keep,
-            org=org,
-            workers=workers,
-            mode=mode,
-            project=project,
-        )
+    converted = datasets.import_from_hf(
+        repo,
+        dest,
+        config=configs or None,
+        splits=splits or None,
+        revision=revision,
+        to=keep,
+        org=org,
+        workers=workers,
+        mode=mode,
+        project=project,
+    )
     _report(converted)
 
 
@@ -121,11 +109,10 @@ def download_command(
     This only needs the Hub, so it runs on a login node without a Flock sign-in. Running it
     again resumes the download.
     """
-    with _failing():
-        folder = datasets.download_from_hf(
-            repo, to, config=configs or None, splits=splits or None, revision=revision
-        )
-        manifest = datasets.Manifest.read(folder)
+    folder = datasets.download_from_hf(
+        repo, to, config=configs or None, splits=splits or None, revision=revision
+    )
+    manifest = datasets.Manifest.read(folder)
     for config, found in manifest.splits.items():
         for split, files in found.items():
             size = sum((folder / f.path).stat().st_size for f in files)
@@ -155,10 +142,7 @@ def convert_command(
 
     This only needs Flock, so it runs on a compute node without internet.
     """
-    with _failing():
-        converted = datasets.convert(
-            folder, dest, org=org, workers=workers, mode=mode, project=project
-        )
+    converted = datasets.convert(folder, dest, org=org, workers=workers, mode=mode, project=project)
     _report(converted)
 
 
@@ -169,11 +153,10 @@ def convert_command(
 def list_command(path: str, org: str | None, project: str | None) -> None:
     """List the datasets and folders at PATH in flock-datasets (default: the root), or in a
     project's datasets with --project."""
-    with _failing():
-        try:
-            found = datasets.list_datasets(path, project=project, org=org)
-        except ValueError as error:
-            raise click.BadParameter(str(error)) from None
+    try:
+        found = datasets.list_datasets(path, project=project, org=org)
+    except ValueError as error:
+        raise click.BadParameter(str(error)) from None
     if found["kind"] == "dataset":
         click.echo(f"{found['path']} is a dataset, at version {found['version']}.")
         return
@@ -209,8 +192,7 @@ def _amount(text: str) -> int | float:
 @click.option("--org", help="The org (default: your default org).")
 def fork_command(src: str, dest: str, version: str | None, org: str | None) -> None:
     """Fork the dataset SRC to DEST: a copy-on-write dataset reading SRC's files in place."""
-    with _failing():
-        made = datasets.fork(src, dest, version=version, org=org)
+    made = datasets.fork(src, dest, version=version, org=org)
     click.echo(f"✓ Forked {src} at version {made['source']['version']} to {made['path']}")
 
 
@@ -265,11 +247,10 @@ def blend_command(
         "replace": replace,
         "org": org,
     }
-    with _failing():
-        if preview:
-            found = datasets.blend_preview(amounts, dest, **options)
-        else:
-            made = datasets.blend(amounts, dest, **options)
+    if preview:
+        found = datasets.blend_preview(amounts, dest, **options)
+    else:
+        made = datasets.blend(amounts, dest, **options)
     if not preview:
         click.echo(f"✓ Blended {made['rows']:,} rows to {made['path']}, version {made['version']}")
         return
@@ -289,8 +270,7 @@ def blend_command(
 @click.option("--org", help="The org (default: your default org).")
 def independent_command(path: str, org: str | None) -> None:
     """Rewrite the fork or blend PATH into its own files, releasing its sources."""
-    with _failing():
-        made = datasets.make_independent(path, org=org)
+    made = datasets.make_independent(path, org=org)
     click.echo(f"✓ {made['path']} is independent, at version {made['version']}")
 
 
