@@ -1,5 +1,5 @@
 allowBuilds:
   esbuild: true
-  '@cerulean-works/ui@https://codeload.github.com/cerulean-works/ui/tar.gz/591d3deb07629a31435daf67147ed14d04558109': true
+  '@cerulean-works/ui@https://codeload.github.com/cerulean-works/ui/tar.gz/dc8d564429c4b2ad48f57bced936838c0f1bdbd7': true
 minimumReleaseAgeExclude:
   - '@cerulean-works/*'
