@@ -325,11 +325,15 @@ fn scope(api: &mut Api, args: &Args) -> Result<(String, Option<String>), Stop> {
     Ok((api.org(org.as_deref())?, project))
 }
 
-/// Every page of a folder joined into the first, under each of `keys`.
-fn pages(api: &mut Api, route: &str, params: &[(&str, &str)], keys: &[&str]) -> Result<Value, Failure> {
+/// Every page of a folder joined into the first, under each of `keys`. With `ask_org`, the default org is
+/// asked for again before each page, as Python does for datasets.
+fn pages(api: &mut Api, route: &str, params: &[(&str, &str)], keys: &[&str], ask_org: bool) -> Result<Value, Failure> {
     let mut found = api.call("GET", route, params, None, &[200])?;
     while found.get("kind").is_none_or(|kind| kind == "folder") && found.get("cursor").is_some_and(|c| !c.is_null()) {
         let cursor = shown(&found, "cursor")?;
+        if ask_org {
+            api.org(None)?;
+        }
         let mut page = api.call("GET", route, &[params, &[("cursor", &cursor)]].concat(), None, &[200])?;
         for key in keys {
             let more = items(&page, key)?.clone();
@@ -346,7 +350,8 @@ fn list_datasets(api: &mut Api, args: &Args) -> Ended {
     let route = format!("orgs/{}/datasets/at", segment(&org).ok_or(PYTHON)?);
     let mut params = vec![("path", path)];
     params.extend(project.as_deref().map(|project| ("project", project)));
-    let found = pages(api, &route, &params, &["datasets", "folders"])?;
+    let names_org = args.value("--org").is_some() || args.value("--project").is_some_and(|p| p.contains('/'));
+    let found = pages(api, &route, &params, &["datasets", "folders"], !names_org)?;
     if field(&found, "kind")? == "dataset" {
         say!("{} is a dataset, at version {}.", shown(&found, "path")?, shown(&found, "version")?);
         return Ok(());
@@ -418,7 +423,7 @@ fn move_datasets(api: &mut Api, args: &Args) -> Ended {
         (None, true) => body["to_project"] = Value::Null,
         (None, false) => {}
     }
-    let org = api.org(org.as_deref())?;
+    let org = api.org(org.as_deref()).map_err(|failure| with_command(failure, ""))?;
     let route = format!("orgs/{}/datasets/move", segment(&org).ok_or(PYTHON)?);
     let params: Vec<_> = project.as_deref().map(|project| ("project", project)).into_iter().collect();
     let answer = api.call("POST", &route, &params, Some(&body), &[200]).map_err(|failure| with_command(failure, ""))?;
@@ -501,7 +506,7 @@ fn list_models(api: &mut Api, args: &Args) -> Ended {
     let mut params = vec![("folder", folder.name.as_str())];
     params.extend(folder.project.as_deref().map(|project| ("project", project)));
     let route = format!("orgs/{}/models", segment(&folder.org).ok_or(PYTHON)?);
-    let found = pages(api, &route, &params, &["models", "folders"])?;
+    let found = pages(api, &route, &params, &["models", "folders"], false)?;
     let place = match &folder.project {
         None => format!("{}/", folder.org),
         Some(project) => format!("{project}:"),

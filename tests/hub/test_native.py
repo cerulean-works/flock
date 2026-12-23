@@ -295,6 +295,21 @@ COMMANDS: dict[str, tuple[st.SearchStrategy[list[str]], st.SearchStrategy[list[A
 }
 
 
+ACME = {"default_org": "acme"}
+EMPTY = {"kind": "folder", "datasets": [], "folders": [], "cursor": None}
+
+# Where the two once differed: a command, the answers and the profile, tried every time.
+KNOWN: dict[str, list[Any]] = {
+    "buckets": [(["s3", "buckets", "list"], [(401, {"error": ""})], ACME)],
+    "datasets": [
+        (["datasets", "list"], [(200, {**EMPTY, "cursor": "1"}), (200, EMPTY)], ACME),
+    ],
+    "move datasets": [
+        (["datasets", "move", "a", "b", "--project", "a/b/c"], [(200, {"results": []})], ACME),
+    ],
+}
+
+
 @pytest.mark.parametrize("name", COMMANDS)
 def test_the_front_does_what_python_does(binary: str, flock: Flock, name: str) -> None:
     commands, answers = COMMANDS[name]
@@ -311,6 +326,8 @@ def test_the_front_does_what_python_does(binary: str, flock: Flock, name: str) -
             or any(parts != ["me"] or name == "whoami" for _, parts, *_ in flock.requests)
         )
 
+    for known in KNOWN.get(name, []):
+        check = example(*known)(check)
     check()
     assert handled > 10  # with a request sent, except for those that send none but `me`
 
@@ -370,6 +387,29 @@ def test_a_reader_that_stops_early_ends_it_quietly(binary: str, flock: Flock) ->
 def test_a_refused_whoami(binary: str, flock: Flock, refusal: tuple[int, Any]) -> None:
     flock.answers = {"me": refusal, "pages": []}
     compare(binary, flock, ["whoami"])
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["s3", "buckets", "create", "a"],
+        ["datasets", "list"],
+        ["datasets", "fork", "a", "b"],
+        ["datasets", "move", "a", "b"],
+        ["models", "list"],
+        ["models", "untag", "p:m", "v"],
+    ],
+    ids=" ".join,
+)
+@settings(max_examples=20)
+@given(refusal=refusals)
+@example(refusal=(403, {"error": "no", "command": "aws s3 mv"}))
+def test_a_refused_profile_ends_a_command(
+    binary: str, flock: Flock, command: list[str], refusal: tuple[int, Any]
+) -> None:
+    flock.answers = {"me": refusal, "pages": []}
+    assert compare(binary, flock, command)
+    assert [method for method, *_ in flock.requests] == ["GET"]
 
 
 HANDED = [
