@@ -41,7 +41,7 @@ class Settings:
     )
     web_url: str | None = field(
         default=None,
-        doc="public dashboard origin for setup, invitation, reset and Google sign-in links",
+        doc="public dashboard origin for setup, invitation, reset, Google and GitHub sign-in links",
     )
     jwt_secret: str | None = field(
         default=None, doc="key signing access tokens (default: one generated in the database)"
@@ -65,6 +65,16 @@ class Settings:
     google_redirect_url: str | None = field(
         default=None,
         doc="Google callback URL (default: <web_url, else api_public_url>/api/v1/auth/google/callback)",
+    )
+    github_client_id: str | None = field(
+        default=None,
+        doc="OAuth app client id enabling Sign in with GitHub, which anyone may use: a new "
+        "account belongs to no organization, and can read and comment on public projects",
+    )
+    github_client_secret: str | None = field(default=None, doc="that OAuth app's secret")
+    github_redirect_url: str | None = field(
+        default=None,
+        doc="GitHub callback URL (default: <web_url, else api_public_url>/api/v1/auth/github/callback)",
     )
     group_suggestions: bool = field(
         default=False,

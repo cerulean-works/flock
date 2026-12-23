@@ -6,8 +6,9 @@ import string
 import time
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
+import asyncpg
 import jwt
 import orjson
 from argon2 import PasswordHasher
@@ -17,8 +18,6 @@ from app.api.src.core.errors import Conflict, Forbidden, NotFound, TooManyAttemp
 from app.api.src.core.live import close_message, publish
 
 if TYPE_CHECKING:
-    import asyncpg
-
     from app.api.src.core.store import Org, Project, Store
 
 log = logging.getLogger(__name__)
@@ -39,6 +38,7 @@ class User:
     # The digest of the avatar image (see Avatars), and "gravatar" or "upload".
     avatar: bytes | None = None
     avatar_source: str | None = None
+    github_id: str | None = None
 
 
 @dataclass(eq=False)
@@ -113,9 +113,12 @@ class Accounts:
     USER_COLUMNS: ClassVar[str] = (
         "u.pk, u.email, u.name, u.password_hash, u.google_sub, u.is_superadmin, "
         "u.default_org_pk, extract(epoch FROM u.created_at)::float8, u.avatar, u.avatar_source, "
+        "u.github_id, "
         "(SELECT coalesce(jsonb_object_agg(m.org_pk, m.role), '{}') FROM memberships m "
         "JOIN orgs o ON o.pk = m.org_pk AND o.deleted_at IS NULL WHERE m.user_pk = u.pk)::text"
     )
+    # The column of ``users`` holding each provider's id for them.
+    LINKS: ClassVar[dict[str, str]] = {"google": "google_sub", "github": "github_id"}
     SESSION_COLUMNS: ClassVar[str] = (
         "pk, user_pk, extract(epoch FROM expires_at)::float8, kind, name, "
         "extract(epoch FROM created_at)::float8, extract(epoch FROM last_used_at)::float8"
@@ -214,9 +217,9 @@ class Accounts:
 
     @staticmethod
     def _user(record: asyncpg.Record) -> User:
-        *fields, avatar, avatar_source, roles = record
+        *fields, avatar, avatar_source, github_id, roles = record
         user = User(*fields, avatar=bytes(avatar) if avatar else None)
-        user.avatar_source = avatar_source
+        user.avatar_source, user.github_id = avatar_source, github_id
         user.roles = {int(org): role for org, role in orjson.loads(roles).items()}
         return user
 
@@ -285,6 +288,7 @@ class Accounts:
             "is_superadmin": user.is_superadmin,
             "has_password": user.password_hash is not None,
             "google": user.google_sub is not None,
+            "github": user.github_id is not None,
             "default_org": default.name if default else None,
             "orgs": [
                 {"name": name, "display_name": display_name, "role": user.roles[pk]}
@@ -706,21 +710,32 @@ class Accounts:
         email: str,
         name: str,
         password_hash: str | None = None,
-        google_sub: str | None = None,
+        link: tuple[str, str] | None = None,
         is_superadmin: bool = False,
     ) -> User:
+        ids = dict([link] if link is not None else [])
+        google_sub, github_id = ids.get("google_sub"), ids.get("github_id")
         pk, created_at = await conn.fetchrow(
-            "INSERT INTO users (email, name, password_hash, google_sub, is_superadmin, "
-            "created_at) VALUES ($1, $2, $3, $4, $5, now()) "
+            "INSERT INTO users (email, name, password_hash, google_sub, github_id, "
+            "is_superadmin, created_at) VALUES ($1, $2, $3, $4, $5, $6, now()) "
             "RETURNING pk, extract(epoch FROM created_at)::float8",
             email.lower(),
             name,
             password_hash,
             google_sub,
+            github_id,
             is_superadmin,
         )
         return User(
-            pk, email.lower(), name, password_hash, google_sub, is_superadmin, None, created_at
+            pk,
+            email.lower(),
+            name,
+            password_hash,
+            google_sub,
+            is_superadmin,
+            None,
+            created_at,
+            github_id=github_id,
         )
 
     async def signup(
@@ -728,7 +743,7 @@ class Accounts:
         email: str,
         name: str,
         password: str | None = None,
-        google_sub: str | None = None,
+        link: tuple[str, str] | None = None,
     ) -> User:
         """Create the first account: the super admin, an admin of every existing org.
         On a fresh server, setup asks them to name and create the first organization next."""
@@ -737,7 +752,7 @@ class Accounts:
             await conn.execute("SELECT pg_advisory_xact_lock($1)", self.SUPERADMIN_LOCK)
             if await conn.fetchval("SELECT EXISTS (SELECT FROM users)"):
                 raise Forbidden("signup is closed: ask an admin for an invitation")
-            user = await self._insert_user(conn, email, name, password_hash, google_sub, True)
+            user = await self._insert_user(conn, email, name, password_hash, link, True)
             orgs = await conn.fetch(
                 "INSERT INTO memberships (user_pk, org_pk, role, created_at) "
                 "SELECT $1, pk, 'admin', now() FROM orgs WHERE deleted_at IS NULL "
@@ -809,32 +824,55 @@ class Accounts:
             await conn.execute("DELETE FROM users WHERE pk = $1", user.pk)
         await self.store.avatars.release(user.avatar)
 
-    async def google_user(
-        self, google_sub: str, email: str, name: str, invite: Invite | None = None
+    async def provider_user(
+        self,
+        provider: Literal["google", "github"],
+        sub: str,
+        email: str,
+        name: str,
+        invite: Invite | None = None,
     ) -> User:
-        """The account for a Google sign-in (Google verified ``email``): found by Google id,
-        else linked by email, else created from ``invite`` or as the first account."""
+        """The account for a sign-in with a provider, which verified ``email``: found by the
+        provider's id, else linked by email, else created: from ``invite``, as the first account
+        (Google only), or in no organization (GitHub only, 051)."""
         email = email.lower()
-        found = await self._users("u.google_sub = $1", google_sub)
+        column = self.LINKS[provider]
+        found = await self._users(f"u.{column} = $1", sub)
         user = found[0] if found else None
         if user is None and (user := await self.user_by_email(email)) is not None:
-            if user.google_sub is not None:
-                raise Forbidden(f"{email} is linked to another Google account")
+            if getattr(user, column) is not None:
+                raise Forbidden(f"{email} is linked to another {provider.title()} account")
             await self.store.db.execute(
-                "UPDATE users SET google_sub = $2 WHERE pk = $1", user.pk, google_sub
+                f"UPDATE users SET {column} = $2 WHERE pk = $1", user.pk, sub
             )
-            user.google_sub = google_sub
+            setattr(user, column, sub)
         if user is not None:
             if invite is not None:
                 await self.accept_invite(invite, user)
             return user
+        link = (column, sub)
         if invite is not None:
             if invite.email != email:
                 raise Forbidden(f"this invitation is for {invite.email}")
-            return await self.register(invite, name, google_sub=google_sub)
+            return await self.register(invite, name, link=link)
+        if provider == "github":
+            return await self._join(email, name, link)
         if await self.signup_open():
-            return await self.signup(email, name, google_sub=google_sub)
+            return await self.signup(email, name, link=link)
         raise Forbidden(f"there is no account for {email}: ask an admin for an invitation")
+
+    async def _join(self, email: str, name: str, link: tuple[str, str]) -> User:
+        """Create an account in no organization: it sees what an anonymous visitor does (D111),
+        and can comment there. Never the first account, which runs the server."""
+        if await self.signup_open():
+            raise Forbidden("this server isn't set up yet")
+        try:
+            async with self.store.db.pool.acquire() as conn:
+                user = await self._insert_user(conn, email, name, link=link)
+        except asyncpg.UniqueViolationError:  # signed in twice at once
+            raise Conflict("this account was just created: sign in again") from None
+        self.store.avatars.gravatar_later(user)
+        return user
 
     # ------------------------------------------------------------------ memberships
 
@@ -980,7 +1018,7 @@ class Accounts:
         invite: Invite,
         name: str,
         password: str | None = None,
-        google_sub: str | None = None,
+        link: tuple[str, str] | None = None,
     ) -> User:
         """Create the account an invite is for, as a member of its org."""
         if await self.user_by_email(invite.email) is not None:
@@ -988,7 +1026,7 @@ class Accounts:
         password_hash = await self.hash_password(password) if password is not None else None
         async with self.store.db.pool.acquire() as conn, conn.transaction():
             await self._claim(conn, invite)
-            user = await self._insert_user(conn, invite.email, name, password_hash, google_sub)
+            user = await self._insert_user(conn, invite.email, name, password_hash, link)
             await conn.execute(
                 "INSERT INTO memberships (user_pk, org_pk, role, created_at) "
                 "VALUES ($1, $2, $3, now())",

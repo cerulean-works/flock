@@ -15,6 +15,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from app.api.src.api import (
     auth,
     avatars,
+    comments,
     dashboard,
     datasets,
     evals,
@@ -22,6 +23,7 @@ from app.api.src.api import (
     hf_imports,
     home,
     models,
+    oauth,
     orgs,
     projects,
     runs,
@@ -207,6 +209,7 @@ def create_app(store: Store) -> FastAPI:
     app.include_router(wandb_protocol.router)
     app.include_router(wandb_protocol.public)
     app.include_router(auth.public)  # before auth.router: auth/device/token is public
+    app.include_router(oauth.router)
     app.include_router(auth.router)
     app.include_router(orgs.public)
     app.include_router(orgs.router)
@@ -217,6 +220,8 @@ def create_app(store: Store) -> FastAPI:
     app.include_router(evals.router)
     app.include_router(groups.public)
     app.include_router(groups.router)
+    app.include_router(comments.public)
+    app.include_router(comments.router)
     app.include_router(dashboard.public)
     app.include_router(home.router)
     app.include_router(avatars.public)

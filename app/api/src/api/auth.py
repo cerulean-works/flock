@@ -1,18 +1,7 @@
-import asyncio
-import base64
-import hashlib
-import hmac
-import logging
-import secrets
-import time
-import urllib.request
-from typing import Annotated, Any, ClassVar
-from urllib.parse import quote, urlencode
+from typing import Annotated, Any
 
-import jwt
-import orjson
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.src.api.deps import (
@@ -31,11 +20,8 @@ from app.api.src.api.deps import (
     visible_org,
 )
 from app.api.src.core.accounts import DeviceGrant, User
-from app.api.src.core.errors import Conflict, Forbidden, NotFound
+from app.api.src.core.oauth import PROVIDERS
 from app.api.src.core.store import Store
-from app.api.src.settings import Settings
-
-log = logging.getLogger(__name__)
 
 # Signing in, and the links that carry their own secret, take no credential. The rest is the
 # REST API, which wandb keys can't use (D72).
@@ -139,7 +125,7 @@ async def auth_config(store: StoreDep) -> Response:
     return JSONResponse(
         {
             "signup_open": await store.accounts.signup_open(),
-            "google": Google.configured(store.settings),
+            **{name: bool(p.client(store.settings)) for name, p in PROVIDERS.items()},
             "s3": store.s3.config(),
         }
     )
@@ -268,174 +254,6 @@ async def device_decide(
     grant = await find_grant(store, user, user_code)
     await store.accounts.decide_device(user, grant, body.approve)
     return Response(status_code=204)
-
-
-class Google:
-    """Sign in with Google: the OAuth authorization-code flow (with PKCE), run by the server.
-
-    ``start`` keeps the flow's secrets in a signed cookie, so it needs no server-side state and
-    survives restarts. The callback redirects to the dashboard with a one-time code, which the
-    dashboard exchanges for tokens.
-    """
-
-    AUTHORIZE_URL: ClassVar[str] = "https://accounts.google.com/o/oauth2/v2/auth"
-    TOKEN_URL: ClassVar[str] = "https://oauth2.googleapis.com/token"
-    ISSUERS: ClassVar[tuple[str, ...]] = ("https://accounts.google.com", "accounts.google.com")
-    COOKIE: ClassVar[str] = "flock_google_signin"
-    COOKIE_PATH: ClassVar[str] = "/api/v1/auth/google"
-    COOKIE_TTL: ClassVar[int] = 600
-
-    @staticmethod
-    def configured(settings: Settings) -> bool:
-        return bool(settings.google_client_id and settings.google_client_secret)
-
-    @staticmethod
-    def redirect_uri(request: Request, settings: Settings) -> str:
-        """Where Google sends the browser back: by default through the dashboard, which proxies
-        ``/api/v1/auth/google/*`` here, so Flock itself needn't be reachable from browsers.
-        """
-        base = settings.web_url or settings.api_public_url or str(request.base_url)
-        return settings.google_redirect_url or f"{base.rstrip('/')}/api/v1/auth/google/callback"
-
-    @classmethod
-    def exchange(cls, settings: Settings, code: str, verifier: str, redirect_uri: str) -> dict:
-        """The claims of the ID token Google issues for ``code`` (blocking: run in a thread)."""
-        body = urlencode(
-            {
-                "code": code,
-                "client_id": settings.google_client_id,
-                "client_secret": settings.google_client_secret,
-                "redirect_uri": redirect_uri,
-                "grant_type": "authorization_code",
-                "code_verifier": verifier,
-            }
-        ).encode()
-        request = urllib.request.Request(
-            cls.TOKEN_URL,
-            data=body,
-            headers={
-                "content-type": "application/x-www-form-urlencoded",
-                "accept": "application/json",
-            },
-        )
-        with urllib.request.urlopen(request, timeout=10) as resp:
-            tokens = orjson.loads(resp.read())
-        # The token came straight from Google's token endpoint over TLS, which authenticates it
-        # (OpenID Connect Core 3.1.3.7): its signature needn't be checked. Claims are, below.
-        return jwt.decode(tokens["id_token"], options={"verify_signature": False})
-
-
-@public.get("/auth/google/start")
-async def google_start(request: Request, store: StoreDep, invite: str | None = None) -> Response:
-    """Redirect to Google's sign-in; ``invite`` accepts an invitation on the way."""
-    settings = store.settings
-    if not Google.configured(settings):
-        raise APIError(404, "Google sign-in is not configured")
-    state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
-    challenge = hashlib.sha256(verifier.encode()).digest()
-    redirect_uri = Google.redirect_uri(request, settings)
-    params = {
-        "client_id": settings.google_client_id,
-        "redirect_uri": redirect_uri,
-        "response_type": "code",
-        "scope": "openid email profile",
-        "state": state,
-        "nonce": nonce,
-        "code_challenge": base64.urlsafe_b64encode(challenge).rstrip(b"=").decode(),
-        "code_challenge_method": "S256",
-        "prompt": "select_account",
-    }
-    flow = {
-        "typ": "google",
-        "state": state,
-        "nonce": nonce,
-        "verifier": verifier,
-        "invite": invite,
-        "exp": int(time.time()) + Google.COOKIE_TTL,
-    }
-    response = RedirectResponse(f"{Google.AUTHORIZE_URL}?{urlencode(params)}", status_code=302)
-    response.set_cookie(
-        Google.COOKIE,
-        jwt.encode(flow, store.accounts.secret, algorithm="HS256"),
-        max_age=Google.COOKIE_TTL,
-        path=Google.COOKIE_PATH,
-        secure=redirect_uri.startswith("https:"),
-        httponly=True,
-        samesite="lax",
-    )
-    return response
-
-
-@public.get("/auth/google/callback")
-async def google_callback(
-    request: Request, store: StoreDep, code: str = "", state: str = "", error: str = ""
-) -> Response:
-    """Where Google sends the browser back. Redirects to the dashboard's ``auth/google`` page
-    with a one-time ``code``, or to its ``login`` page with an ``error``."""
-    settings = store.settings
-    accounts = store.accounts
-
-    def redirect(path: str) -> Response:
-        response = RedirectResponse(app_link(request, store, path), status_code=302)
-        response.delete_cookie(Google.COOKIE, path=Google.COOKIE_PATH)
-        return response
-
-    def fail(reason: str, message: str) -> Response:
-        return redirect(f"login?error={reason}&message={quote(message)}")
-
-    if not Google.configured(settings):
-        raise APIError(404, "Google sign-in is not configured")
-    if error:
-        return fail("google", f"Google sign-in failed: {error}")
-    try:
-        flow = jwt.decode(
-            request.cookies.get(Google.COOKIE, ""), accounts.secret, algorithms=["HS256"]
-        )
-    except jwt.InvalidTokenError:
-        return fail("expired", "the sign-in took too long or was started elsewhere")
-    if flow.get("typ") != "google" or not hmac.compare_digest(str(flow.get("state")), state):
-        return fail("state", "the sign-in was not started here")
-    redirect_uri = Google.redirect_uri(request, settings)
-    try:
-        claims = await asyncio.to_thread(
-            Google.exchange, settings, code, flow["verifier"], redirect_uri
-        )
-    except (OSError, KeyError, ValueError, jwt.PyJWTError) as exc:
-        log.warning("Google sign-in: code exchange failed: %s", exc)
-        return fail("google", "Google did not confirm the sign-in")
-    audience = claims.get("aud")
-    if (
-        claims.get("iss") not in Google.ISSUERS
-        or settings.google_client_id not in (audience if isinstance(audience, list) else [audience])
-        or float(claims.get("exp") or 0) < time.time()
-        or claims.get("nonce") != flow["nonce"]
-        or not claims.get("sub")
-        or not claims.get("email")
-    ):
-        return fail("google", "Google's answer could not be verified")
-    if claims.get("email_verified") is not True:
-        return fail("unverified", "your Google account's email address is not verified")
-    invite = None
-    if flow.get("invite"):
-        invite = await accounts.find_invite(flow["invite"])
-        if invite is None:
-            return fail("invite", "this invitation is invalid, expired or already used")
-    try:
-        user = await accounts.google_user(
-            claims["sub"], claims["email"], claims.get("name") or claims["email"], invite
-        )
-    except (Forbidden, Conflict, NotFound) as exc:
-        return fail("forbidden", str(exc))
-    return redirect(f"auth/google?code={await accounts.issue_code(user)}")
-
-
-@public.post("/auth/google/exchange")
-async def google_exchange(body: CodeBody, store: StoreDep) -> Response:
-    """Tokens for the one-time code a Google sign-in ended with (valid for a minute)."""
-    user = await store.accounts.redeem_code(body.code)
-    if user is None:
-        raise APIError(401, "invalid or expired sign-in code")
-    return await signed_in(store, user)
 
 
 # ---------------------------------------------------------------------- the signed-in user

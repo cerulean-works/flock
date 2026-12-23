@@ -11,7 +11,7 @@ import jwt
 import orjson
 import pytest
 
-from app.api.src.api.auth import Google
+from app.api.src.core.oauth import Google
 
 if TYPE_CHECKING:
     from tests.app.conftest import Flocks, FlockServer

@@ -1,8 +1,9 @@
+import re
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict
 
 from app.api.src.api.deps import (
     AdminProjectDep,
@@ -33,14 +34,24 @@ class ProjectCreate(BaseModel):
     visibility: Literal["private", "public"] = "private"
 
 
+def check_repo(value: str) -> str:
+    """A GitHub repository as ``owner/name``, or its URL."""
+    value = value.strip().removeprefix("https://github.com/").rstrip("/").removesuffix(".git")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}", value):
+        raise ValueError("must be a GitHub repository, as owner/name")
+    return value
+
+
 class ProjectUpdate(BaseModel):
-    """Fields to change; ``description: null`` clears the description."""
+    """Fields to change; ``null`` clears the ``description`` or the ``issue_repo``, the GitHub
+    repository comments can be opened as issues in."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: Name | None = None
     description: str | None = None
     visibility: Literal["private", "public"] | None = None
+    issue_repo: Annotated[str, AfterValidator(check_repo)] | None = None
 
 
 @public.get("/projects")
@@ -124,8 +135,8 @@ async def project_storage(project: MemberProjectDep, store: StoreDep) -> Respons
 async def update_project(
     project: MemberProjectDep, body: ProjectUpdate, store: StoreDep, user: UserDep
 ) -> Response:
-    """Rename a project, change its description (org admins only), or its ``visibility`` (org
-    admins and the member who created it, D118).
+    """Rename a project, change its description or ``issue_repo`` (org admins only), or its
+    ``visibility`` (org admins and the member who created it, D118).
 
     Renaming is refused (409) while the project has active runs, since their clients address
     them by the old name. Dashboards streaming the project get a ``project`` event.

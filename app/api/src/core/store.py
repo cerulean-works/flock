@@ -56,7 +56,8 @@ ORG_COLUMNS = """
 # The columns ``Project.load`` reads, of ``projects`` aliased ``p`` (and its org's).
 PROJECT_COLUMNS = f"""
     p.pk, p.name, p.description, extract(epoch FROM p.created_at)::float8,
-    extract(epoch FROM p.updated_at)::float8, {ORG_COLUMNS}, p.visibility, p.created_by
+    extract(epoch FROM p.updated_at)::float8, {ORG_COLUMNS}, p.visibility, p.created_by,
+    p.issue_repo
 """
 # The columns ``Run.load`` reads, of ``runs`` aliased ``r``.
 RUN_COLUMNS = """
@@ -285,6 +286,7 @@ class Project:
         updated_at: float = 0.0,
         visibility: str = "private",
         created_by: int | None = None,
+        issue_repo: str | None = None,
     ) -> None:
         self.pk = pk
         self.org = org
@@ -294,14 +296,16 @@ class Project:
         self.updated_at = updated_at
         self.visibility = visibility  # "private" or "public" (D110)
         self.created_by = created_by  # the creator's user pk, who may change visibility (D118)
+        self.issue_repo = issue_repo  # where comments open as GitHub issues: "owner/name" (051)
 
     @classmethod
     def load(cls, record: Any, offset: int = 0) -> Self:
         """A project from ``PROJECT_COLUMNS`` at ``offset`` in ``record``."""
         pk, name, description, created_at, updated_at = record[offset : offset + 5]
         org = Org.load(record, offset + 5)
-        visibility, created_by = record[offset + 15 : offset + 17]
-        return cls(pk, org, name, description, created_at, updated_at, visibility, created_by)
+        return cls(
+            pk, org, name, description, created_at, updated_at, *record[offset + 15 : offset + 18]
+        )
 
     @property
     def public(self) -> bool:
@@ -669,6 +673,7 @@ class Store:
                     "column_count": columns.get(project.pk, 0),
                     "visibility": project.visibility,
                     "created_by": project.created_by,
+                    "issue_repo": project.issue_repo,
                     "pinned_at": pins.get(project.pk),
                 }
             )
@@ -1685,7 +1690,8 @@ class Store:
     async def update_project(
         self, project: Project, fields: dict[str, Any], user: User | None = None
     ) -> Project:
-        """Rename a project, change its description or its visibility (D110, by ``user``);
+        """Rename a project, change its description, issue repository or visibility (D110, by
+        ``user``);
         returns it as it now is."""
         now = time.time()
         async with self.db.pool.acquire() as conn, conn.transaction():
@@ -1694,13 +1700,15 @@ class Store:
             # The locked row's: another admin may have changed it since the request read it,
             # and a field this request leaves alone must keep that change.
             row = await conn.fetchrow(
-                "SELECT name, description, visibility FROM projects WHERE pk = $1", project.pk
+                "SELECT name, description, visibility, issue_repo FROM projects WHERE pk = $1",
+                project.pk,
             )
             old = row["visibility"]
             name = fields.get("name") or row["name"]
             renamed = name != row["name"]
             description = fields.get("description", row["description"])
             visibility = fields.get("visibility") or old
+            issue_repo = fields.get("issue_repo", row["issue_repo"])
             if renamed:
                 active = await self.active_runs(project)
                 if active:
@@ -1709,12 +1717,13 @@ class Store:
             try:
                 await conn.execute(
                     "UPDATE projects SET name = $2, description = $3, visibility = $5, "
-                    "updated_at = to_timestamp($4) WHERE pk = $1",
+                    "issue_repo = $6, updated_at = to_timestamp($4) WHERE pk = $1",
                     project.pk,
                     name,
                     description,
                     now,
                     visibility,
+                    issue_repo,
                 )
             except asyncpg.UniqueViolationError:
                 raise Conflict(f"project {project.entity}/{name} already exists") from None
@@ -1750,6 +1759,7 @@ class Store:
             now,
             visibility,
             project.created_by,
+            issue_repo,
         )
 
     async def delete_project(self, project: Project, force: bool = False) -> None:

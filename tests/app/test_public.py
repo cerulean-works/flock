@@ -39,6 +39,7 @@ READABLE = [
     ("GET", "/p/groups", None),
     ("GET", "/p/groups/compare", None),
     ("GET", "/p/groups/suggestions", None),
+    ("GET", "/p/comments?page=runs", None),
 ]
 # The routes only members reach, even on a public project.
 MEMBERS_ONLY = [
