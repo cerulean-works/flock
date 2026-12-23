@@ -28,6 +28,18 @@ Storage transfers use the browser's signed-in session to obtain scoped access; y
 
 Writers can append to the dataset from Lance, producing new versions. A `README.md` object in the dataset folder supplies its card. The [dataset reference](s3-behavior#datasets) describes discovery and version metadata.
 
+## Look at one trace
+
+A dataset of model calls, one row per call with an index on `trace_id`, has a **Trace** tab. It shows one trace: its calls in time order, then the verdicts kept in the dataset called `scores` in the same folder.
+
+1. Open the dataset and click **Trace**.
+2. Type a trace id, or a Lyrebird run and seed as `run / seed`, and press Enter. In **Viewer**, clicking a `trace_id` opens its trace too.
+3. Click **Prompt** beside a call to see what it was asked, or a check to see what it read.
+
+The rows the index covers show first. While newer rows are being read, the page says so, and calls or verdicts may still be added.
+
+Text that isn't marked open, or that a check matched to an exam item, stays hidden until you click **Show**.
+
 ## Select datasets and folders
 
 In a folder of **Datasets**, members and admins can act on several datasets and folders at once. Loose files can't be selected. Manage them in **Storage**.
