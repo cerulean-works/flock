@@ -159,9 +159,10 @@ The S3 proxy's own database, `flock_s3`, needs no backup: the API fills it again
 
    If the dump is from before contracts `0036` and `0037`, [end TimescaleDB curve storage](operations#migrating-metric-curves) next. Then [drop the extension](operations#drop-timescaledb) and [upgrade to PostgreSQL 19](operations#postgresql-19). See [TimescaleDB logical backup and restore](https://www.tigerdata.com/docs/deploy/self-hosted/backup-and-restore/logical-backup).
 
-3. Restore the included S3 server's volume:
+3. Restore the included S3 server's volume. Compose creates it first, so that it belongs to the project:
 
    ```bash
+   docker compose create flock-s3-store
    docker run --rm -i -v flock-app_s3-data:/data alpine tar -C /data -xzf - < /path/to/backup/s3-data.tar.gz
    ```
 

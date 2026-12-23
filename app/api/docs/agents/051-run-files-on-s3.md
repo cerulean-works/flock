@@ -22,7 +22,7 @@ An hourly sweep deleted the files of every run the database didn't know. With a 
 
 The key is `<run id>/<file name>`. Flock creates and protects the bucket as it does `flock-datasets` and `flock-models`, so it is counted, listed and deleted with its organization. Members read it. Nobody writes to it but the API: the proxy refuses with a guard on the whole bucket, and the Storage tab offers no change.
 
-The `local` backend, the `FLOCK_FILES_*` settings and the files volume are gone, and so is reading a directory for files the bucket lacks. S3 is required since D311, and a second place would need its own tests and its own rules for several replicas.
+The `local` backend, its settings and the files volume are gone (the Swarm stack still mounts the volume for one release, so that a deploy of the new stack file with the old image loses no upload), and so is reading a directory for files the bucket lacks. S3 is required since D311, and a second place would need its own tests and its own rules for several replicas.
 
 An upload that S3 refuses answers 502 and records nothing, so the SDK tries again.
 

@@ -70,7 +70,7 @@ Use a separate demo deployment and database. These accounts share a known passwo
    docker compose stop api ui flock-s3 flock-s3-admin
    ```
 
-2. Run the seeder in a temporary API container using the deployment's database and files configuration:
+2. Run the seeder in a temporary API container using the deployment's database:
 
    ```bash
    docker compose run --rm --no-deps --entrypoint python api -m app.api.scripts.seed_demo --scale 0.1

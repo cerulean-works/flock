@@ -193,7 +193,7 @@ def test_swarm_s3_proxies_run_the_rust_image() -> None:
         pytest.skip("Docker Compose is needed to validate deployment configuration")
     root = Path(__file__).resolve().parents[2]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("FLOCK_", "POSTGRES_"))}
-    env |= {"FLOCK_POSTGRES_VOLUME": "postgres-data"}
+    env |= {"FLOCK_POSTGRES_VOLUME": "postgres-data", "FLOCK_FILES_VOLUME": "files"}
     env |= {"FLOCK_S3_DB_PASSWORD": "pw", "FLOCK_S3_ADMIN_TOKEN": "token"}
     config = [
         "docker",

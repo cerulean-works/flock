@@ -4,7 +4,7 @@ Cerulean's service is already configured for normal users. This guide is for ope
 
 Use Compose for local development and for trying Flock out. For production, a Docker Swarm stack is recommended, because a redeploy then never interrupts running experiments. See [Deploy on Docker Swarm](#deploy-on-docker-swarm).
 
-A deployment has an API, a dashboard, PostgreSQL and S3 storage, plus durable run-file storage. The dashboard's public origin, the API's public address and its internal service address are different network routes. Set them consistently before creating accounts.
+A deployment has an API, a dashboard, PostgreSQL and S3 storage. The dashboard's public origin, the API's public address and its internal service address are different network routes. Set them consistently before creating accounts.
 
 ## Deploy with Compose
 

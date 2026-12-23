@@ -576,9 +576,10 @@ class S3:
 
     async def ensure_managed(self, org: Org, kind: str = "datasets") -> Bucket:
         """The org's managed bucket of ``kind`` (``flock-datasets``, D85, ``flock-models``, D97,
-        or ``flock-runs``, D324), created if it has none: by Flock, with no user, its event saying ``via: flock``. A
-        bucket of that name the org already has is marked managed instead. The S3 service is
-        told, but not waited for if it's down. Raises as ``create_bucket`` does otherwise."""
+        or ``flock-runs``, D324), created if it has none: by Flock, with no user, its event saying
+        ``via: flock``. A bucket of that name the org already has is marked managed instead. The S3
+        service is told, but not waited for if it's down. Raises as ``create_bucket`` does
+        otherwise."""
         if (found := await self.managed_bucket(org, kind)) is not None:
             return found
         name = self.MANAGED[kind]

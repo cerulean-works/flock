@@ -95,7 +95,7 @@ Some migrations leave work to Python that SQL can't do, such as reading wandb's 
 backfilling the run table and series of 10000 runs
 ```
 
-Concurrent replicas starting at once are safe: they take turns on a migration lock, and the second finds nothing left to do. Each migration waits at most 5 seconds for a table lock (`lock_timeout`). If the lock isn't free by then, for example behind a long query, Flock waits a few seconds and tries again, up to 10 times, and then fails to start. Without the timeout, a migration waiting for its lock would hold up every query behind it. To upgrade, back up the database and the files, update your checkout, and rebuild:
+Concurrent replicas starting at once are safe: they take turns on a migration lock, and the second finds nothing left to do. Each migration waits at most 5 seconds for a table lock (`lock_timeout`). If the lock isn't free by then, for example behind a long query, Flock waits a few seconds and tries again, up to 10 times, and then fails to start. Without the timeout, a migration waiting for its lock would hold up every query behind it. To upgrade, back up the database and the buckets, update your checkout, and rebuild:
 
 ```bash
 git pull
@@ -367,15 +367,15 @@ Older releases kept run files in a directory (`FLOCK_FILES_DIR`, the volume `fil
    JOIN s3_buckets b ON b.org_pk = p.org_pk AND b.managed = 'runs' AND b.deleted_at IS NULL;
    ```
 
-3. Copy each run's folder to `<bucket>/<run>/`, with the S3 server's own credentials. With a single organization, that's one command for the whole directory:
+3. Copy each run's folder to `<bucket>/<run>/`, with the S3 server's own credentials. With a single organization, that's one command for the whole directory, here with [rclone](https://rclone.org/s3/):
 
    ```bash
-   aws s3 sync /path/to/files s3://00001-flock-runs/ --endpoint-url https://s3.example.com
+   rclone copy --ignore-existing --exclude '*.tmp' /path/to/files flock-upstream:00001-flock-runs
    ```
 
-4. Check a few downloads, then delete the directory or volume.
+   Keep `--ignore-existing`: what the bucket already has was written since the upgrade and is newer. For the same reason, don't use `aws s3 sync`, which replaces any object whose size differs.
 
-To keep the gap short, copy the files once before the upgrade as well. Flock refuses to use a bucket it doesn't know, so if you create one yourself for that, add it to `s3_buckets` before you upgrade.
+4. Check a few downloads, then delete the directory or volume.
 
 
 ## Storage and backups

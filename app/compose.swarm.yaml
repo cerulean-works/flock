@@ -143,6 +143,10 @@ services:
       FLOCK_WRITE_CONNECTIONS: ${FLOCK_WRITE_CONNECTIONS:-}
       FLOCK_CORS_ORIGINS: ${FLOCK_CORS_ORIGINS:-}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
+    # Unused since run files are on S3 (D324). Mounted for one more release, so that the release
+    # before, if it ever runs with this file, doesn't write run files into its container.
+    volumes:
+      - files:/data/files
     # The image's check, with a 15 minute start period: the API migrates and backfills before it
     # serves, and a failed check during a long backfill would roll the deploy back (D139).
     # Failures in the start period don't count, and the first pass makes the task healthy.
@@ -424,13 +428,16 @@ networks:
     driver: overlay
     name: flock-s3-edge
 
-# A stack prefixes volume names with its own name, which isn't the Compose project's. So
-# PostgreSQL's volume is external, named after the one the Compose deployment created, such as
+# A stack prefixes volume names with its own name, which isn't the Compose project's. So both
+# volumes are external, named after the ones the Compose deployment created, such as
 # flock-app_postgres-data, and the stack keeps the data already there (D144).
 volumes:
   postgres-data:
     external: true
     name: ${FLOCK_POSTGRES_VOLUME:?set FLOCK_POSTGRES_VOLUME to the existing PostgreSQL volume}
+  files:
+    external: true
+    name: ${FLOCK_FILES_VOLUME:?set FLOCK_FILES_VOLUME to the existing run files volume}
   # Each edge node's certificates, kept on that node, so a restarted Traefik doesn't ask Let's
   # Encrypt again.
   edge-acme:
