@@ -19,6 +19,7 @@
 	import RunPicker from '#lib/components/run/RunPicker.svelte';
 	import { ROW_MENU_TRIGGER } from '#lib/components/RowMenu.svelte';
 	import { shownSuites, sortSuiteRows, type SuiteSort } from '#lib/eval-table.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import {
 		evalsCompareHref,
 		evalsHref,
@@ -171,8 +172,8 @@
 			`/api/orgs/${encodeURIComponent(org)}/leaderboard/boards/${encodeURIComponent(name)}`,
 			{ method: 'DELETE' }
 		);
-		if (!res.ok) throw new Error(`Flock responded ${res.status}`);
-		toast.success(`${name} deleted`);
+		if (!res.ok) throw new Error(t('evals.flockResponded', { status: res.status }));
+		toast.success(t('leaderboard.deleted', { name }));
 		await goto(evalsHref(org), { invalidateAll: true });
 	}
 
@@ -194,11 +195,10 @@
 				.map(keyOf)
 		)
 	);
-	const meanOver = $derived(board.mean_over.length);
 </script>
 
 <svelte:head>
-	<title>{named ? `${named.name} · ` : ''}Leaderboard · Evals</title>
+	<title>{named ? `${named.name} · ` : ''}{t('evals.leaderboard')} · {t('common.evals')}</title>
 </svelte:head>
 
 {#snippet items(row: Row)}
@@ -207,21 +207,21 @@
 		<!-- A heading needs its group: outside one the menu doesn't render. -->
 		<DropdownMenu.Group>
 			<DropdownMenu.GroupHeading class="text-small font-normal text-muted-foreground">
-				{entries.length} selected
+				{t('leaderboard.selected', { n: entries.length })}
 			</DropdownMenu.GroupHeading>
 		</DropdownMenu.Group>
 	{/if}
 	{#if entries.length === 2}
 		<DropdownMenu.Item onSelect={() => compare(entries[0], entries[1])} icon="git-compare-arrows">
-			Compare
+			{t('evals.compare')}
 		</DropdownMenu.Item>
 	{:else if entries.length === 1}
 		<DropdownMenu.Item onSelect={() => compare(row.entry, null)} icon="git-compare-arrows">
-			Compare with…
+			{t('leaderboard.compareWith')}
 		</DropdownMenu.Item>
 		{#if leader && keyOf(leader) !== keyOf(row.entry)}
 			<DropdownMenu.Item onSelect={() => compare(row.entry, leader)} icon="trophy">
-				Compare with leader
+				{t('leaderboard.compareWithLeader')}
 			</DropdownMenu.Item>
 		{/if}
 	{/if}
@@ -229,10 +229,10 @@
 	<DropdownMenu.Separator />
 	{#if added}
 		<DropdownMenu.Item variant="destructive" onSelect={() => void remove(entries)} icon="x">
-			Remove {added > 1 ? `${added} ` : ''}from {named?.name ?? 'leaderboard'}
+			{t('leaderboard.removeFrom', { n: added, board: named?.name ?? null })}
 		</DropdownMenu.Item>
 	{:else}
-		<DropdownMenu.Item disabled icon="file-cog">Named by the run’s config</DropdownMenu.Item>
+		<DropdownMenu.Item disabled icon="file-cog">{t('leaderboard.namedByConfig')}</DropdownMenu.Item>
 	{/if}
 {/snippet}
 
@@ -245,14 +245,14 @@
 				checked={selected.has(row.key)}
 				onCheckedChange={() =>
 					selected.has(row.key) ? selected.delete(row.key) : selected.add(row.key)}
-				aria-label="Select {modelName(e)}"
+				aria-label={t('evals.select', { name: modelName(e) })}
 			/>
 		{/if}
 		<!-- A model's older runs open under it (E27): a chevron only where there are some. -->
 		{#if !row.sub && row.model.older.length}
-			{@const older = `${expanded.has(row.key) ? 'Hide' : 'Show'} ${row.model.older.length} older run${
-				row.model.older.length === 1 ? '' : 's'
-			}`}
+			{@const older = expanded.has(row.key)
+				? t('leaderboard.hideOlder', { n: row.model.older.length })
+				: t('leaderboard.showOlder', { n: row.model.older.length })}
 			<Button
 				variant="quiet"
 				size="icon-xs"
@@ -282,9 +282,9 @@
 		{#if row.other}
 			<span
 				class="inline-flex flex-none"
-				{@attach hint(`Scored with another ${e.differs.join(', ')} than most runs: not ranked`)}
+				{@attach hint(t('evals.otherSettingsHint', { settings: e.differs.join(', ') }))}
 			>
-				<Chip label="Other settings" dot="var(--state-preempting)" />
+				<Chip label={t('evals.otherSettings')} dot="var(--state-preempting)" />
 			</span>
 		{/if}
 		{#if !row.sub}
@@ -294,7 +294,7 @@
 						variant="quiet"
 						size="icon-sm"
 						class={ROW_MENU_TRIGGER}
-						aria-label="Actions for {modelName(e)}"
+						aria-label={t('common.actionsFor', { name: modelName(e) })}
 						icon="ellipsis"
 					/>
 					<DropdownMenu.Content align="end" class="w-56">
@@ -314,7 +314,7 @@
 		project=""
 		run=""
 		stay
-		label="Search runs to add"
+		label={t('leaderboard.searchRunsToAdd')}
 		ticked={(c) => pinnedKeys.has(`${c.project}/${c.id}`)}
 		onpick={(_, project, run) =>
 			void pins.set(
@@ -332,13 +332,11 @@
 
 {#snippet empty()}
 	<EmptyState
-		title={named ? `No runs on ${named.name}` : 'No runs pinned'}
-		description={named
-			? `A run joins by naming it in its config, as leaderboards: [${named.name}].`
-			: undefined}
+		title={named ? t('leaderboard.noRunsOn', { board: named.name }) : t('leaderboard.noRunsPinned')}
+		description={named ? t('leaderboard.howToJoin', { board: named.name }) : undefined}
 	>
 		{#snippet actions()}
-			{@render addRuns('Add runs…', 'primary')}
+			{@render addRuns(t('leaderboard.addRuns'), 'primary')}
 		{/snippet}
 	</EmptyState>
 {/snippet}
@@ -349,14 +347,14 @@
 			<!-- The org's boards (041): its own, of pinned runs, then the named ones. -->
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger variant="quiet" size="bar" icon="trophy">
-					{named?.name ?? 'All runs'}
+					{named?.name ?? t('leaderboard.allRuns')}
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end" class="w-64">
 					<DropdownMenu.Item
 						onSelect={() => void goto(evalsHref(org))}
 						icon={named ? undefined : 'check'}
 					>
-						All runs
+						{t('leaderboard.allRuns')}
 					</DropdownMenu.Item>
 					{#each board.boards as b (b.name)}
 						<DropdownMenu.Item
@@ -372,18 +370,18 @@
 					{/each}
 					<DropdownMenu.Separator />
 					<DropdownMenu.Item onSelect={() => (creating = true)} icon="plus">
-						New leaderboard…
+						{t('leaderboard.newMore')}
 					</DropdownMenu.Item>
 					{#if named}
 						<DropdownMenu.Item onSelect={() => (editing = true)} icon="pencil">
-							Edit {named.name}…
+							{t('leaderboard.editMore', { name: named.name })}
 						</DropdownMenu.Item>
 						<DropdownMenu.Item
 							variant="destructive"
 							onSelect={() => (deleting = true)}
 							icon="trash"
 						>
-							Delete {named.name}
+							{t('leaderboard.delete', { name: named.name })}
 						</DropdownMenu.Item>
 					{/if}
 				</DropdownMenu.Content>
@@ -393,7 +391,7 @@
 					variant={allColumns ? 'quiet-on' : 'quiet'}
 					size="bar"
 					onclick={() => (allColumns = !allColumns)}
-					{@attach hint('Every run on every column, in one table')}>All columns</Button
+					{@attach hint(t('leaderboard.allColumnsHint'))}>{t('leaderboard.allColumns')}</Button
 				>
 			{/if}
 			{#if board.other_settings.length && !overview}
@@ -401,12 +399,14 @@
 					variant={showOther ? 'quiet-on' : 'quiet'}
 					size="bar"
 					onclick={() => (showOther = !showOther)}
-					{@attach hint('Eval runs scored with other settings than most: never ranked')}
-					>{showOther ? 'Hide' : 'Show'} {board.other_settings.length} on other settings</Button
+					{@attach hint(t('leaderboard.otherHint'))}
+					>{showOther
+						? t('leaderboard.hideOther', { n: board.other_settings.length })
+						: t('leaderboard.showOther', { n: board.other_settings.length })}</Button
 				>
 			{/if}
 			{#if board.rows.length || board.other_settings.length}
-				{@render addRuns('Add runs…', 'quiet')}
+				{@render addRuns(t('leaderboard.addRuns'), 'quiet')}
 				<!-- A named board's columns are its suite's; the org's own are the shared headline. -->
 				{#if !named && !overview}
 					<HeadlineMenu {org} {board} />
@@ -424,8 +424,10 @@
 					<h2 class="flex items-baseline gap-2 text-body font-medium">
 						<a class="hover:underline" href={evalsHref(org, its.name)}>{its.name}</a>
 						<span class="text-small font-normal text-muted-foreground">
-							{its.suite === its.name ? '' : `${its.suite}, `}ordered by {group.ordered_by ??
-								'mean rank'}
+							{t('leaderboard.orderedBy', {
+								suite: its.suite === its.name ? null : its.suite,
+								by: group.ordered_by
+							})}
 						</span>
 					</h2>
 					<BoardGrid board={group} suite={its.suite} key={group.ordered_by} />
@@ -433,8 +435,10 @@
 			{/each}
 			<section class="grid gap-6">
 				<h2 class="flex items-baseline gap-2 text-body font-medium">
-					All runs
-					<span class="text-small font-normal text-muted-foreground">ordered by mean rank</span>
+					{t('leaderboard.allRuns')}
+					<span class="text-small font-normal text-muted-foreground"
+						>{t('leaderboard.orderedBy', { suite: null, by: null })}</span
+					>
 				</h2>
 				<BoardGrid {board} suite="report" key={null} />
 			</section>
@@ -448,10 +452,9 @@
 				{open}
 				{sort}
 				onsort={sortBy}
-				nameHeader="Model"
-				meanCaption="{meanOver} column{meanOver === 1 ? '' : 's'}"
-				meanHelp="A reading order: the mean of a model's ranks over {board.mean_over.join(', ') ||
-					'no column'}, the columns eval runs are ranked in; 1 is best. In-loop rows from training runs rank beside them, scored on fewer docs. No result rests on it."
+				nameHeader={t('evals.model')}
+				meanCaption={t('leaderboard.columnCount', { n: board.mean_over.length })}
+				meanHelp={t('leaderboard.meanOfColumns', { columns: board.mean_over.join(', ') })}
 				{name}
 				{onrowmenu}
 				{empty}
@@ -465,9 +468,9 @@
 	<BoardDialog bind:open={editing} {org} {board} edit />
 	<ConfirmDialog
 		bind:open={deleting}
-		title="Delete {named.name}?"
-		description="Runs added to it by hand are forgotten. Runs that name it in their config show again if it is made again."
-		confirmLabel="Delete"
+		title={t('leaderboard.deleteTitle', { name: named.name })}
+		description={t('leaderboard.deleteHelp')}
+		confirmLabel={t('common.delete')}
 		danger
 		onconfirm={() => deleteBoard(named.name)}
 	/>
@@ -479,7 +482,7 @@
 			class="pointer-events-none fixed size-px opacity-0"
 			style="left: {menuAt.x}px; top: {menuAt.y}px"
 			tabindex={-1}
-			aria-label="Actions for {modelName(menuAt.row.entry)}"
+			aria-label={t('common.actionsFor', { name: modelName(menuAt.row.entry) })}
 		/>
 		<DropdownMenu.Content align="start" sideOffset={2} class="w-56">
 			{@render items(menuAt.row)}

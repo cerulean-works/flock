@@ -238,6 +238,10 @@ GENQA_TASKS = (
         samples=1,
         grade=drop_grade,
         row_fields=RowFields(native_id="query_id"),
+        about=(
+            "Passage QA: DROP's questions needing counting, sorting or arithmetic over a passage, "
+            "in English, a greedy answer scored by word overlap."
+        ),
     ),
     GenerativeTask(
         name="jeopardy_gen",
@@ -263,6 +267,10 @@ GENQA_TASKS = (
         samples=1,
         grade=squad_f1,
         row_fields=RowFields(subject="category"),
+        about=(
+            "Trivia QA: Jeopardy! quiz clues, in English, a greedy answer scored by word overlap "
+            "with the show's answer."
+        ),
     ),
     GenerativeTask(
         name="naturalqs_gen",
@@ -287,6 +295,10 @@ GENQA_TASKS = (
         ),
         samples=1,
         grade=drop_f1,
+        about=(
+            "General QA: Natural Questions' real Google search queries, in English, a greedy "
+            "answer scored by word overlap with the short answers."
+        ),
     ),
     GenerativeTask(
         name="squad_gen",
@@ -313,6 +325,10 @@ GENQA_TASKS = (
         ),
         samples=1,
         grade=squad_f1,
+        about=(
+            "General QA: SQuAD's crowdsourced questions on Wikipedia passages, in English, a "
+            "greedy answer scored by word overlap."
+        ),
     ),
     GenerativeTask(
         name="coqa_gen",
@@ -342,9 +358,20 @@ GENQA_TASKS = (
         samples=1,
         grade=squad_f1,
         row_fields=RowFields(subject="source"),
+        about=(
+            "Conversation QA: CoQA's questions in a conversation about a passage, in English, a "
+            "greedy answer scored by word overlap."
+        ),
     ),
 )
 
 # OLMo 3's GenQA group (2512.13961, Table 46), the mean F1 of its five tasks. OLMES has no suite of
 # these alone: its `olmo3:base:gen` adds four ranked-choice tasks.
-GENQA = Suite("genqa", GENQA_TASKS)
+GENQA = Suite(
+    "genqa",
+    GENQA_TASKS,
+    about=(
+        "OLMo 3's GenQA: short answers the model writes to English QA, scored by word overlap, "
+        "beside the multiple-choice versions of the same data."
+    ),
+)

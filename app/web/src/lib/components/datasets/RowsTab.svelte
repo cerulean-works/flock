@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { SCROLL_FADE, scrollFade } from '#lib/scroll-fade.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -8,6 +9,7 @@
 	import PageNumbers from '#lib/components/PageNumbers.svelte';
 	import { DialogSubject } from '#lib/data/dialog-subject.svelte.ts';
 	import { cellCut, cellText, datasetCall, datasetsApi } from '#lib/datasets.ts';
+	import type { ResolvedPathname } from '$app/types';
 	import type { Cell, DatasetInfo, FullCell, RowsPage } from '#lib/types.ts';
 	import { withParam } from '#lib/workspace/url.ts';
 	import CellView from './CellView.svelte';
@@ -21,9 +23,11 @@
 		info: DatasetInfo;
 		/** Columns the viewer hid (the Columns picker beside the tabs); they aren't read. */
 		hidden: SvelteSet<string>;
+		/** Where a trace opens, in a dataset of traces: its ids then link there. */
+		traceHref?: (id: string) => ResolvedPathname;
 	}
 
-	let { scope, path, info, hidden }: Props = $props();
+	let { scope, path, info, hidden, traceHref }: Props = $props();
 
 	// Pages by offset, kept in the URL (D90): 50 rows, or 10 with binary columns.
 	// Rows to a page: fewer for rows of images and audio. The pager's menu changes it.
@@ -198,14 +202,14 @@
 <!-- The list tables' look (Gate 2): 12px muted labels, rows and rules to the page's edges. -->
 <div class="grid gap-3">
 	{#if !shown.length}
-		<p class="px-5 pt-5 text-body text-muted-foreground">Pick a column to show.</p>
+		<p class="px-5 pt-5 text-body text-muted-foreground">{t('datasets.pickColumn')}</p>
 	{:else if failed}
 		<p class="px-5 pt-5 text-body text-destructive" role="alert">{failed}</p>
 	{:else if !rows}
 		<div class="px-5 pt-5"><Skeleton count={10} /></div>
 	{:else if !rows.rows.length}
 		<p class="px-5 pt-5 text-body text-muted-foreground">
-			{rows.total ? 'No rows on this page.' : 'This version has no rows.'}
+			{rows.total ? t('datasets.noRowsOnPage') : t('datasets.noRows')}
 		</p>
 	{:else}
 		<!-- Its right edge fades while more columns run on past it. -->
@@ -260,7 +264,7 @@
 								<button
 									class="block w-full py-1.5 pr-2 pl-5 text-left hover:text-foreground"
 									aria-expanded={open}
-									aria-label="{open ? 'Close' : 'Open'} row {n}"
+									aria-label={open ? t('datasets.closeRow', { n }) : t('datasets.openRow', { n })}
 									onclick={() => toggle(n, row)}
 								>
 									{n.toLocaleString('en-US')}
@@ -281,15 +285,25 @@
 									style:min-width={cap === null ? undefined : `${cap + PAD}px`}
 									style:max-width={cap === null ? undefined : `${cap + PAD}px`}
 								>
-									<CellView
-										cell={got && !(got instanceof Error) ? got : cell}
-										full={open}
-										wrap={wraps[j] || cap !== null}
-										onopen={() => {
-											if (cell.k === 'image')
-												image.show({ cell, row: n, column: rows!.columns[j].name });
-										}}
-									/>
+									{#if traceHref && rows.columns[j].name === 'trace_id' && cell.k === 'str'}
+										<!-- eslint-disable svelte/no-navigation-without-resolve -- this page, other params -->
+										<a
+											class="text-link underline-offset-3 hover:underline"
+											href={traceHref(cell.v)}
+											{@attach hint(t('datasets.openTrace'))}>{cell.v}</a
+										>
+										<!-- eslint-enable svelte/no-navigation-without-resolve -->
+									{:else}
+										<CellView
+											cell={got && !(got instanceof Error) ? got : cell}
+											full={open}
+											wrap={wraps[j] || cap !== null}
+											onopen={() => {
+												if (cell.k === 'image')
+													image.show({ cell, row: n, column: rows!.columns[j].name });
+											}}
+										/>
+									{/if}
 									{#if got instanceof Error}
 										<p class="mt-1 text-small text-destructive">{got.message}</p>
 									{/if}
@@ -308,7 +322,7 @@
 				first={offset + 1}
 				{last}
 				{total}
-				label="Row pages"
+				label={t('datasets.rowPages')}
 				ongo={(p) => go((p - 1) * size)}
 				onstep={(step) => go(Math.max(0, offset + step * size))}
 				{size}

@@ -4,6 +4,7 @@
 	import Tile from '#lib/components/home/Tile.svelte';
 	import { runCurves, type Curve } from '#lib/home/curves.ts';
 	import { cycleMetrics, pins, type Pin } from '#lib/home/pins.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { runHref } from '#lib/workspace/url.ts';
 
 	interface Props {
@@ -77,7 +78,7 @@
 								? 'bg-foreground/70 hover:bg-foreground/70'
 								: 'bg-foreground/15 hover:bg-foreground/40'
 						]}
-						aria-label="Show {c.metric}"
+						aria-label={t('home.showMetric', { metric: c.metric })}
 						{@attach hint(c.metric)}
 						onclick={() => (at = i)}
 					/>
@@ -89,8 +90,8 @@
 			size="icon-xs"
 			icon="x"
 			class="-mr-1 size-5 opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100"
-			aria-label="Unpin"
-			{@attach hint('Unpin')}
+			aria-label={t('shell.unpin')}
+			{@attach hint(t('shell.unpin'))}
 			onclick={() => pins.remove(pin)}
 		/>
 	{/snippet}
@@ -101,6 +102,6 @@
 			<CurveFace metric={shown.metric} curve={shown.curve} />
 		</Swap>
 	{:else if missing}
-		<p class="text-small text-muted-foreground">Not logged</p>
+		<p class="text-small text-muted-foreground">{t('home.notLogged')}</p>
 	{/if}
 </Tile>

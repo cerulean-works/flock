@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Dialog, FormError, Input, Label, Select } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { enhance } from '$app/forms';
 	import type { ResolvedPathname } from '$app/types';
 	import { Mutation, refusal } from '#lib/data/mutation.svelte.ts';
@@ -49,7 +50,7 @@
 					.toSorted((a, b) => b.updated_at - a.updated_at);
 			})
 			.catch((err: Error) => {
-				if (err.name !== 'AbortError') listError = 'Couldn’t load projects';
+				if (err.name !== 'AbortError') listError = t('runs.projectsFailed');
 			});
 		return () => controller.abort();
 	});
@@ -59,16 +60,15 @@
 		!creating && projects?.find((p) => p.name === target)?.visibility === 'public'
 	);
 
-	const runs = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'run' : 'runs'}`;
 	const nameOf = (id: string) => ws.page.runs.find((r) => r.id === id)?.name ?? id;
 
 	const mutation = new Mutation<{ count: number; to: string }>({
 		runs: true,
 		validate: (form) =>
-			formText(form, 'to') ? projectNameError(formText(form, 'to')) : 'Choose a project',
+			formText(form, 'to') ? projectNameError(formText(form, 'to')) : t('runs.chooseProject'),
 		submit: () => ids.forEach((id) => ws.removing.add(id)),
 		leave: ({ to }) => leave?.(to),
-		success: ({ count, to }) => `Moved ${runs(count)} to ${to}`,
+		success: ({ count, to }) => t('runs.moved', { n: count, to }),
 		done: () => {
 			for (const id of ids) ws.selected.delete(id);
 			open = false;
@@ -87,7 +87,7 @@
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
 			<Dialog.Title>
-				Move {ids.length === 1 ? nameOf(ids[0]) : runs(ids.length)}
+				{t('runs.moveTitle', { n: ids.length, name: nameOf(ids[0]) })}
 			</Dialog.Title>
 		</Dialog.Header>
 		<form method="POST" action="?/move" class="grid gap-4" use:enhance={mutation.enhance}>
@@ -97,16 +97,16 @@
 			<input type="hidden" name="to" value={to} />
 			{#if creating}<input type="hidden" name="create" value="on" />{/if}
 			<div class="grid gap-2">
-				<Label for="move-target">Project</Label>
+				<Label for="move-target">{t('common.project')}</Label>
 				<Select.Root type="single" value={target} onValueChange={(v) => (target = v)}>
 					<Select.Trigger id="move-target" class="w-full">
 						{#if creating}
-							New project
+							{t('runs.newProject')}
 						{:else if target}
 							{target}
 						{:else}
 							<span class="text-muted-foreground">
-								{projects || listError ? 'Choose a project' : 'Loading projects…'}
+								{t(projects || listError ? 'runs.chooseProject' : 'runs.loadingProjects')}
 							</span>
 						{/if}
 					</Select.Trigger>
@@ -115,22 +115,24 @@
 							<Select.Item value={p.name} label={p.name}>
 								{p.name}
 								<span class="ml-auto text-small text-muted-foreground tabular-nums">
-									{runs(p.run_count)}
+									{t('runs.nRuns', { n: p.run_count })}
 								</span>
 							</Select.Item>
 						{/each}
 						{#if projects?.length}<Select.Separator />{/if}
-						<Select.Item value={NEW} label="New project">New project…</Select.Item>
+						<Select.Item value={NEW} label={t('runs.newProject')}
+							>{t('runs.newProjectMore')}</Select.Item
+						>
 					</Select.Content>
 				</Select.Root>
 			</div>
 			{#if creating}
 				<div class="grid gap-2">
-					<Label for="move-new-name">New project name</Label>
+					<Label for="move-new-name">{t('runs.newProjectName')}</Label>
 					<Input
 						id="move-new-name"
 						bind:value={newName}
-						placeholder="e.g., lr-sweep"
+						placeholder={t('runs.newProjectExample')}
 						autocomplete="off"
 						spellcheck="false"
 					/>
@@ -138,27 +140,24 @@
 			{/if}
 			{#if publishes}
 				<p class="bg-card px-3 py-2.5 text-body" role="status">
-					{target} is public. The runs you move will be public.
+					{t('runs.movePublishes', { project: target })}
 				</p>
 			{/if}
 			{#if live}
 				<p class="text-body text-muted-foreground">
-					{live === ids.length && ids.length === 1
-						? 'This run is still running.'
-						: `${runs(live)} of these ${live === 1 ? 'is' : 'are'} still running.`}
-					Runs can move once they finish.
+					{t('runs.moveLive', { live, total: ids.length })}
 				</p>
 			{/if}
 			<FormError error={refusal(mutation.error ?? listError, mutation.ids, nameOf)} />
 			<Dialog.Footer>
-				<Dialog.Close>Cancel</Dialog.Close>
+				<Dialog.Close>{t('common.cancel')}</Dialog.Close>
 				<Button
 					variant="primary"
 					type="submit"
 					disabled={!to || live > 0 || mutation.pending}
 					pending={mutation.pending}
 				>
-					{ids.length === 1 ? 'Move run' : `Move ${runs(ids.length)}`}
+					{t('runs.move', { n: ids.length })}
 				</Button>
 			</Dialog.Footer>
 		</form>

@@ -5,9 +5,10 @@
 	import MetaRow from '#lib/components/MetaRow.svelte';
 	import { DialogSubject } from '#lib/data/dialog-subject.svelte.ts';
 	import { daysLeft } from '#lib/datasets.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { TRASH_DAYS } from '#lib/models.ts';
 	import type { ModelTrashEntry } from '#lib/types.ts';
-	import { bytes, count, dateTime } from '#lib/utils.ts';
+	import { bytes, dateTime } from '#lib/utils.ts';
 	import PurgeModelDialog from './PurgeModelDialog.svelte';
 	import RestoreModelDialog from './RestoreModelDialog.svelte';
 
@@ -19,26 +20,27 @@
 
 	const left = (entry: ModelTrashEntry) => {
 		const days = daysLeft(entry.expires_at, now);
-		return days ? `${count(days, 'day')} left` : 'Removed within a day';
+		return days ? t('models.daysLeft', { n: days }) : t('models.lastDay');
 	};
 	const label = (entry: ModelTrashEntry) =>
 		entry.kind === 'model' ? entry.model : `${entry.model}@${entry.number}`;
 	const what = (entry: ModelTrashEntry) =>
-		entry.kind === 'model' ? `Model with ${count(entry.versions, 'version')}` : 'Version';
+		entry.kind === 'model'
+			? t('models.modelWithVersions', { n: entry.versions })
+			: t('common.version');
 </script>
 
 <p class="mt-2 text-muted-foreground">
-	Models and versions deleted from the Models tab stay here for {TRASH_DAYS} days, then they’re removed
-	for good.
+	{t('models.trashIntro', { days: TRASH_DAYS })}
 </p>
 
 {#if entries.length}
 	<table class="mt-4 w-full table-fixed border-collapse text-body">
 		<thead>
 			<tr class="h-10 border-b text-left text-small font-medium text-muted-foreground">
-				<th class="px-2 font-medium">Name</th>
-				<th class="hidden w-32 px-2 font-medium sm:table-cell">Project</th>
-				<th class="w-44 px-2 sm:w-64"><span class="sr-only">Actions</span></th>
+				<th class="px-2 font-medium">{t('common.name')}</th>
+				<th class="hidden w-32 px-2 font-medium sm:table-cell">{t('common.project')}</th>
+				<th class="w-44 px-2 sm:w-64"><span class="sr-only">{t('models.actions')}</span></th>
 			</tr>
 		</thead>
 		<tbody>
@@ -58,9 +60,12 @@
 									{what(entry)}
 								</MetaItem>
 							{/if}
-							<MetaItem icon="hard-drive" title="Size">{bytes(entry.bytes)}</MetaItem>
-							<MetaItem icon="trash" title="Deleted">
-								{dateTime(entry.deleted_at)}{entry.deleted_by ? ` by ${entry.deleted_by.name}` : ''}
+							<MetaItem icon="hard-drive" title={t('common.size')}>{bytes(entry.bytes)}</MetaItem>
+							<MetaItem icon="trash" title={t('models.deletedTime')}>
+								{t('models.deletedAtBy', {
+									when: dateTime(entry.deleted_at),
+									who: entry.deleted_by?.name ?? null
+								})}
 							</MetaItem>
 						</MetaRow>
 					</td>
@@ -73,12 +78,12 @@
 					<td class="px-2">
 						<div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
 							{#if !entry.moved}
-								<span class="text-body text-muted-foreground">Still being moved</span>
+								<span class="text-body text-muted-foreground">{t('models.stillMoving')}</span>
 							{:else}
 								<span class="text-body text-muted-foreground tabular-nums">{left(entry)}</span>
 								<div class="flex gap-1">
 									<Button variant="outline" size="sm" onclick={() => restoring.show(entry)}
-										>Restore</Button
+										>{t('common.restore')}</Button
 									>
 									<Button
 										variant="ghost"
@@ -86,7 +91,7 @@
 										class="text-muted-foreground hover:text-destructive"
 										onclick={() => purging.show(entry)}
 									>
-										Delete for good…
+										{t('models.deleteForGoodMore')}
 									</Button>
 								</div>
 							{/if}
@@ -97,7 +102,7 @@
 		</tbody>
 	</table>
 {:else}
-	<p class="mt-4 text-body text-muted-foreground">No deleted models.</p>
+	<p class="mt-4 text-body text-muted-foreground">{t('models.trashEmpty')}</p>
 {/if}
 
 <RestoreModelDialog bind:open={restoring.open} {org} entry={restoring.value} />

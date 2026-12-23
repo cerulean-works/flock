@@ -18,7 +18,7 @@ import os
 import threading
 import time
 from collections.abc import Collection
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from flock.cli import credentials as flock_credentials
@@ -77,24 +77,21 @@ def segment(name: str) -> str:
 
 
 class _Api:
-    """The few Flock API calls this module makes, as the resolved user."""
+    """Flock's API as the resolved user, for the calls `flock.hub` makes."""
 
-    def __init__(self, host: str | None, token: str | None) -> None:
+    Error: type[S3Error] = S3Error
+    """What a refusal or a failed call raises."""
+
+    def __init__(self, host: str | None = None, token: str | None = None) -> None:
         try:
             found = flock_credentials.resolve(host, token)
         except ValueError as error:
-            raise S3Error(str(error)) from None
+            raise self.Error(str(error)) from None
         if found is None:
             where = f" to {flock_credentials.normalize_host(host)}" if host else ""
-            raise S3Error(f"Not logged in{where}: run flock login, or set FLOCK_TOKEN.")
+            raise self.Error(f"Not logged in{where}: run flock login, or set FLOCK_TOKEN.")
         self.host = found.host
         self.client = _client(os.getpid(), found.host, found.token)
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        """The client stays open for the next call: it drops a connection idle for 2 s."""
 
     def call(
         self,
@@ -109,7 +106,7 @@ class _Api:
         try:
             response = self.client.request(method, f"/api/v1/{path}", json=body, params=params)
         except httpx.HTTPError as error:
-            raise S3Error(f"Couldn't reach {self.host}: {error}") from None
+            raise self.Error(f"Couldn't reach {self.host}: {error}") from None
         if response.status_code not in ((ok,) if isinstance(ok, int) else ok):
             try:
                 answer = response.json()
@@ -118,7 +115,7 @@ class _Api:
             reason = answer.get("error") if isinstance(answer, dict) else None
             if response.status_code == 401:
                 reason = f"{self.host} refused your credential ({reason}): run flock login"
-            raise S3Error(
+            raise self.Error(
                 reason or f"{self.host} answered {response.status_code}",
                 response.status_code,
                 answer,
@@ -130,7 +127,7 @@ class _Api:
             return org
         found = self.call("GET", "me").get("default_org")
         if found is None:
-            raise S3Error("You don't belong to any organization.")
+            raise self.Error("You don't belong to any organization.")
         return found
 
 
@@ -201,9 +198,9 @@ class S3Credentials:
             body["org"] = self.org
         if self.ttl is not None:
             body["ttl"] = self.ttl
-        with _Api(self.host, self.token) as api:
-            issued_at = time.time()
-            current = api.call("POST", "s3/credentials", body)
+        api = _Api(self.host, self.token)
+        issued_at = time.time()
+        current = api.call("POST", "s3/credentials", body)
         self.org = current["org"]
         self._current, self._issued_at = current, issued_at
         return current
@@ -445,28 +442,28 @@ def endpoint(
     Raises:
         `S3Error`: without a sign-in, or on an older server without S3.
     """
-    with _Api(host, token) as api:
-        config = api.call("GET", "auth/config").get("s3")
-        if config is None:
-            raise S3Error(f"S3 isn't enabled on {api.host}")
-        return {**config, "org": api.default_org(org)}
+    api = _Api(host, token)
+    config = api.call("GET", "auth/config").get("s3")
+    if config is None:
+        raise S3Error(f"S3 isn't enabled on {api.host}")
+    return {**config, "org": api.default_org(org)}
 
 
 def list_buckets(
     org: str | None = None, *, host: str | None = None, token: str | None = None
 ) -> list[dict[str, Any]]:
     """The buckets of `org` (default: yours), as `GET /api/v1/orgs/{org}/buckets` lists them."""
-    with _Api(host, token) as api:
-        return api.call("GET", f"orgs/{segment(api.default_org(org))}/buckets")["buckets"]
+    api = _Api(host, token)
+    return api.call("GET", f"orgs/{segment(api.default_org(org))}/buckets")["buckets"]
 
 
 def create_bucket(
     name: str, org: str | None = None, *, host: str | None = None, token: str | None = None
 ) -> dict[str, Any]:
     """Create the bucket `name` in `org` (default: yours). Any member can."""
-    with _Api(host, token) as api:
-        route = f"orgs/{segment(api.default_org(org))}/buckets"
-        return api.call("POST", route, {"name": name}, ok=201)
+    api = _Api(host, token)
+    route = f"orgs/{segment(api.default_org(org))}/buckets"
+    return api.call("POST", route, {"name": name}, ok=201)
 
 
 def delete_bucket(
@@ -474,6 +471,6 @@ def delete_bucket(
 ) -> None:
     """Delete the bucket `name` of `org` (default: yours) and everything in it. Only admins
     can. It's emptied and removed in the background; the name is free again after that."""
-    with _Api(host, token) as api:
-        route = f"orgs/{segment(api.default_org(org))}/buckets/{segment(name)}"
-        api.call("DELETE", route, ok=204)
+    api = _Api(host, token)
+    route = f"orgs/{segment(api.default_org(org))}/buckets/{segment(name)}"
+    api.call("DELETE", route, ok=204)

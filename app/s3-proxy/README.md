@@ -114,7 +114,7 @@ docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/cargo -v $HOME/.cargo-docker
 the directory, the admin API, the migrations and the binary:
 
 ```sh
-docker run -d --name s3-test-pg -e POSTGRES_PASSWORD=t -p 127.0.0.1:55600:5432 postgres:18
+docker run -d --name s3-test-pg -e POSTGRES_PASSWORD=t -p 127.0.0.1:55600:5432 postgres:19
 FLOCK_S3_TEST_DATABASE_URL=postgresql://postgres:t@127.0.0.1:55600/postgres cargo test --release
 ```
 

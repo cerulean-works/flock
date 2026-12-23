@@ -8,6 +8,7 @@
 		Label,
 		Textarea
 	} from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { Mutation, refusal } from '#lib/data/mutation.svelte.ts';
@@ -35,7 +36,7 @@
 	let open = $derived(ws.dialog?.kind === 'edit');
 	const mutation = new Mutation({
 		runs: true,
-		success: () => 'Run saved',
+		success: () => t('runs.saved'),
 		done: () => (open = false)
 	});
 
@@ -72,14 +73,14 @@
 		{#if run}
 			<Dialog.Header>
 				<div class="flex items-center gap-1">
-					<Dialog.Title>Edit run</Dialog.Title>
-					<CopyButton text={run.id} label="Copy run ID" size="icon-xs" />
+					<Dialog.Title>{t('runs.edit')}</Dialog.Title>
+					<CopyButton text={run.id} label={t('runs.copyId')} size="icon-xs" />
 				</div>
 			</Dialog.Header>
 			<form method="POST" action="?/edit" class="grid gap-4" use:enhance={mutation.enhance}>
 				<input type="hidden" name="run" value={run.id} />
 				<div class="grid gap-2">
-					<Label for="run-name">Name</Label>
+					<Label for="run-name">{t('common.name')}</Label>
 					<Input
 						id="run-name"
 						name="display_name"
@@ -90,11 +91,11 @@
 				</div>
 				<div class="grid grid-cols-2 gap-3">
 					<div class="grid gap-2">
-						<Label for="run-group">Group</Label>
+						<Label for="run-group">{t('common.group')}</Label>
 						<Input id="run-group" name="group" value={run.group} autocomplete="off" />
 					</div>
 					<div class="grid gap-2">
-						<Label for="run-job-type">Job type</Label>
+						<Label for="run-job-type">{t('runs.columnJobType')}</Label>
 						<Input id="run-job-type" name="job_type" value={run.jobType} autocomplete="off" />
 					</div>
 				</div>
@@ -102,17 +103,17 @@
 					{@const detected = gpus(gpu.detected.type, gpu.detected.count)}
 					<div class="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
 						<div class="grid gap-2">
-							<Label for="run-gpu-type">GPU type</Label>
+							<Label for="run-gpu-type">{t('runs.gpuType')}</Label>
 							<Input
 								id="run-gpu-type"
 								name="gpu_type"
 								value={gpu.type !== gpu.detected.type ? (gpu.type ?? '') : ''}
-								placeholder={gpu.detected.type ?? 'e.g., H100'}
+								placeholder={gpu.detected.type ?? t('runs.gpuTypeExample')}
 								autocomplete="off"
 							/>
 						</div>
 						<div class="grid gap-2">
-							<Label for="run-gpu-count">GPUs</Label>
+							<Label for="run-gpu-count">{t('runs.gpuCount')}</Label>
 							<Input
 								id="run-gpu-count"
 								name="gpu_count"
@@ -125,19 +126,19 @@
 						</div>
 					</div>
 					<p class="-mt-2 text-small text-muted-foreground">
-						Prices the run. Leave blank to use what wandb detected{detected
-							? ` (${detected})`
-							: ''}.
+						{t('runs.gpuNote', { detected })}
 					</p>
 				{/if}
 				<div class="grid gap-2">
-					<Label for="run-notes">Notes</Label>
+					<Label for="run-notes">{t('runs.columnNotes')}</Label>
 					<Textarea id="run-notes" name="notes" value={run.notes} rows={3} />
 				</div>
 				<FormError error={refusal(mutation.error, mutation.ids)} />
 				<Dialog.Footer>
-					<Dialog.Close>Cancel</Dialog.Close>
-					<Button variant="primary" type="submit" pending={mutation.pending}>Save</Button>
+					<Dialog.Close>{t('common.cancel')}</Dialog.Close>
+					<Button variant="primary" type="submit" pending={mutation.pending}
+						>{t('common.save')}</Button
+					>
 				</Dialog.Footer>
 			</form>
 		{/if}

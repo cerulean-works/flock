@@ -33,6 +33,7 @@ def submit(
 
     Raises:
         `ValueError`: If a run to retry is not planned, an arm is not built, another submit holds the workdir, or the budget would be passed.
+        `subprocess.CalledProcessError`: If the `submit` command fails; what it printed is logged, and the jobs before it stay in the ledger.
     """
     plan = Plan.load(config)
     workdir = Path(config.workdir)
@@ -134,8 +135,12 @@ def submit(
                     spent += cost
                     continue
                 answer = subprocess.run(
-                    command, shell=True, capture_output=True, text=True, check=True
+                    command, shell=True, capture_output=True, text=True, check=False
                 )
+                if answer.returncode:
+                    # The error raised names only the command and its exit code.
+                    logger.error(f"{job} was not submitted:\n{answer.stderr}{answer.stdout}")
+                    answer.check_returncode()
                 entry = {
                     "job": job,
                     "runs": names,

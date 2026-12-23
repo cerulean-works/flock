@@ -13,9 +13,19 @@
 	import { tick } from 'svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
 	import { flatten } from '#lib/data/run.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { RunDetail, RunModels } from '#lib/types.ts';
 	import RunModelsList from './RunModels.svelte';
-	import { dateTime, duration, formatValue, gpus, hours, money, relativeTime } from '#lib/utils.ts';
+	import {
+		dateTime,
+		duration,
+		formatValue,
+		gpus,
+		hours,
+		money,
+		relativeTime,
+		stateLabel
+	} from '#lib/utils.ts';
 
 	interface Props {
 		run: RunDetail;
@@ -57,26 +67,38 @@
 	const GROUP = 'mt-2 border-t border-divider pt-2';
 
 	// Each list's search: an icon on its row that opens a field in the title's place.
-	const queries = $state<Record<string, string | null>>({ Config: null, Summary: null });
+	type ListId = 'config' | 'summary';
+	const queries = $state<Record<ListId, string | null>>({ config: null, summary: null });
+	/** Each list's name, its keys as the search names them, and the search itself. */
+	const LISTS: Record<ListId, { title: string; keys: string; search: string }> = {
+		config: {
+			title: t('run.config'),
+			keys: t('run.configKeys'),
+			search: t('run.searchConfig')
+		},
+		summary: {
+			title: t('run.summary'),
+			keys: t('run.summaryKeys'),
+			search: t('run.searchSummary')
+		}
+	};
 	const match = (rows: [string, unknown][], q: string | null) => {
 		const t = q?.trim().toLowerCase();
 		return t ? rows.filter(([k]) => k.toLowerCase().includes(t)) : rows;
 	};
 
 	/** Closed, the focus goes back to the icon that opened it. */
-	async function closeSearch(title: string) {
-		queries[title] = null;
+	async function closeSearch(id: ListId) {
+		queries[id] = null;
 		await tick();
-		document
-			.querySelector<HTMLElement>(`button[aria-label="Search ${title.toLowerCase()} keys"]`)
-			?.focus();
+		document.querySelector<HTMLElement>(`button[aria-label="${LISTS[id].search}"]`)?.focus();
 	}
 
-	async function openSearch(title: string, details: HTMLDetailsElement | null) {
-		queries[title] = '';
+	async function openSearch(id: ListId, details: HTMLDetailsElement | null) {
+		queries[id] = '';
 		if (details) details.open = true;
 		await tick();
-		document.querySelector<HTMLInputElement>(`#find-${title} input`)?.focus();
+		document.querySelector<HTMLInputElement>(`#find-${id} input`)?.focus();
 	}
 </script>
 
@@ -90,8 +112,9 @@
 	/>
 {/snippet}
 
-{#snippet list(title: string, all: [string, unknown][])}
-	{@const q = queries[title]}
+{#snippet list(id: ListId, all: [string, unknown][])}
+	{@const { title, keys, search } = LISTS[id]}
+	{@const q = queries[id]}
 	{@const rows = match(all, q)}
 	{#if all.length}
 		<section class={GROUP} aria-label={title}>
@@ -112,24 +135,24 @@
 							size="icon-xs"
 							icon="search"
 							class="-mr-1 ml-auto"
-							aria-label="Search {title.toLowerCase()} keys"
-							{@attach hint(`Search ${title.toLowerCase()} keys`)}
+							aria-label={search}
+							{@attach hint(search)}
 							onclick={(e) => {
 								e.preventDefault();
-								void openSearch(title, e.currentTarget.closest('details'));
+								void openSearch(id, e.currentTarget.closest('details'));
 							}}
 						/>
 					{/if}
 				</summary>
 				<!-- Under the list's name, which stays: what's searched and how many keys it holds. -->
 				{#if q != null}
-					<div class="pt-1" id="find-{title}">
+					<div class="pt-1" id="find-{id}">
 						<BarSearch
-							bind:value={() => queries[title] ?? '', (v) => (queries[title] = v)}
-							things="{title.toLowerCase()} keys"
+							bind:value={() => queries[id] ?? '', (v) => (queries[id] = v)}
+							things={keys}
 							open
 							slash={false}
-							onclose={() => closeSearch(title)}
+							onclose={() => closeSearch(id)}
 						>
 							{#snippet trailing()}
 								<span class="flex-none pr-1.5 text-small text-muted-foreground tabular-nums"
@@ -162,13 +185,15 @@
 									<span
 										class="absolute inset-y-0 right-0 flex items-center bg-muted pl-1 opacity-0 group-hover/prop:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
 									>
-										{@render copy(exact(value), `Copy ${key}`)}
+										{@render copy(exact(value), t('run.copyValue', { key }))}
 									</span>
 								{/if}
 							</dd>
 						</div>
 					{:else}
-						<p class="col-span-2 py-1 font-sans text-body text-muted-foreground">No keys match.</p>
+						<p class="col-span-2 py-1 font-sans text-body text-muted-foreground">
+							{t('run.noKeys')}
+						</p>
 					{/each}
 				</dl>
 			</details>
@@ -177,44 +202,44 @@
 {/snippet}
 
 <!-- The run's state first: a failed one leads with its exit code and the way to its error. -->
-<Properties label="Run">
-	<Property label="State">
+<Properties label={t('common.run')}>
+	<Property label={t('run.state')}>
 		<span class="flex flex-wrap items-baseline gap-x-2">
 			<span class="flex items-baseline gap-1.5">
-				<StateMark state={runState} />
+				<StateMark state={runState} label={stateLabel(runState)} />
 				{#if run.exitcode != null && run.exitcode !== 0}
-					<span class="text-muted-foreground">· exit {run.exitcode}</span>
+					<span class="text-muted-foreground">· {t('run.exitCode', { code: run.exitcode })}</span>
 				{/if}
 			</span>
 			{#if failed && onlogs}
-				<Button variant="link" class="font-normal" onclick={onlogs}>See logs</Button>
+				<Button variant="link" class="font-normal" onclick={onlogs}>{t('run.seeLogs')}</Button>
 			{/if}
 		</span>
 	</Property>
 	{#if run.notes}
-		<Property label="Notes" stack>
+		<Property label={t('run.notes')} stack>
 			<p class="whitespace-pre-line">{run.notes}</p>
 		</Property>
 	{/if}
 	{#if run.description}
-		<Property label="Description" stack>
+		<Property label={t('common.description')} stack>
 			<p class="whitespace-pre-line text-muted-foreground">{run.description}</p>
 		</Property>
 	{/if}
 </Properties>
 
-<Properties label="Details">
-	<Property label="ID" mono class="group/prop">
+<Properties label={t('run.details')}>
+	<Property label={t('run.id')} mono class="group/prop">
 		<span class="flex min-w-0 items-center gap-1">
 			<span class="run-id truncate">{run.id}</span>
-			{@render copy(run.id, 'Copy the run id')}
+			{@render copy(run.id, t('run.copyId'))}
 		</span>
 	</Property>
-	<Property label="Started">
+	<Property label={t('run.started')}>
 		<span {@attach hint(relativeTime(run.created_at, now))}>{dateTime(run.created_at)}</span>
 	</Property>
-	{#if run.runtime}<Property label="Runtime">{duration(run.runtime)}</Property>{/if}
-	<Property label="Logged by">
+	{#if run.runtime}<Property label={t('run.runtime')}>{duration(run.runtime)}</Property>{/if}
+	<Property label={t('run.loggedBy')}>
 		{#if owner}
 			<!-- On the name's baseline, as every row: the avatar centres itself beside it. -->
 			<span class="flex min-w-0 items-baseline gap-2">
@@ -226,25 +251,25 @@
 		{/if}
 	</Property>
 	{#if gpu}
-		<Property label="GPUs">
+		<Property label={t('run.gpus')}>
 			{gpu}
-			{#if gpuSetByHand}<span class="text-muted-foreground">· set by hand</span>{/if}
+			{#if gpuSetByHand}<span class="text-muted-foreground">· {t('run.setByHand')}</span>{/if}
 		</Property>
 	{/if}
 	{#if run.gpu_hours}
-		<Property label="GPU hours">
+		<Property label={t('run.gpuHours')}>
 			{hours(run.gpu_hours)}{#if currency && run.cost != null}<span class="text-muted-foreground"
 					>· {money(run.cost, currency)}</span
 				>{/if}
 		</Property>
 	{/if}
-	{#if run.host}<Property label="Host">{run.host}</Property>{/if}
-	{#if run.group}<Property label="Group">{run.group}</Property>{/if}
-	{#if run.job_type}<Property label="Job type">{run.job_type}</Property>{/if}
-	{#if run.sweep}<Property label="Sweep">{run.sweep}</Property>{/if}
+	{#if run.host}<Property label={t('run.host')}>{run.host}</Property>{/if}
+	{#if run.group}<Property label={t('common.group')}>{run.group}</Property>{/if}
+	{#if run.job_type}<Property label={t('run.jobType')}>{run.job_type}</Property>{/if}
+	{#if run.sweep}<Property label={t('run.sweep')}>{run.sweep}</Property>{/if}
 	{#if run.tags.length}
-		<Property label={run.tags.length === 1 ? 'Tag' : 'Tags'}>
-			<ul class="flex flex-wrap gap-1" aria-label="Tags">
+		<Property label={run.tags.length === 1 ? t('run.tag') : t('common.tags')}>
+			<ul class="flex flex-wrap gap-1" aria-label={t('common.tags')}>
 				{#each run.tags as tag (tag)}
 					<li class="flex min-w-0"><Chip label={tag} dot /></li>
 				{/each}
@@ -252,19 +277,19 @@
 		</Property>
 	{/if}
 	{#if run.program}
-		<Property label="Command" mono class="group/prop">
+		<Property label={t('run.command')} mono class="group/prop">
 			<span class="flex min-w-0 items-center gap-1">
 				<!-- One line, as every other property; the whole command is in the hint and the copy. -->
 				<span class="min-w-0 truncate" {@attach hint(run.program)}>{run.program}</span>
-				{@render copy(run.program, 'Copy the command')}
+				{@render copy(run.program, t('run.copyCommand'))}
 			</span>
 		</Property>
 	{/if}
 	{#if run.commit}
-		<Property label="Commit" mono class="group/prop">
+		<Property label={t('run.commit')} mono class="group/prop">
 			<span class="flex min-w-0 items-center gap-1">
 				<span class="truncate" {@attach hint(run.commit)}>{run.commit.slice(0, 12)}</span>
-				{@render copy(run.commit, 'Copy the commit')}
+				{@render copy(run.commit, t('run.copyCommit'))}
 			</span>
 		</Property>
 	{/if}
@@ -272,15 +297,15 @@
 
 {#if models?.made.length}
 	<div class={GROUP}>
-		<RunModelsList title="Checkpoints" versions={models.made} />
+		<RunModelsList title={t('run.checkpoints')} versions={models.made} />
 	</div>
 {/if}
 <!-- An API from before 025 answers no `scored`. -->
 {#if models?.scored?.length}
 	<div class={GROUP}>
-		<RunModelsList title="Models scored" versions={models.scored} />
+		<RunModelsList title={t('run.modelsScored')} versions={models.scored} />
 	</div>
 {/if}
 
-{@render list('Config', config)}
-{@render list('Summary', summary)}
+{@render list('config', config)}
+{@render list('summary', summary)}

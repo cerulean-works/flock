@@ -13,6 +13,7 @@
 
 <script lang="ts">
 	import { Popover, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import FunnelIcon from '@lucide/svelte/icons/funnel';
 	import type { ComponentProps } from 'svelte';
 	import ColumnFilterPanel from './ColumnFilterPanel.svelte';
@@ -45,8 +46,8 @@
 				? 'w-5 text-primary'
 				: 'w-0 opacity-0 group-focus-within/h:w-5 group-focus-within/h:opacity-100 group-hover/h:w-5 group-hover/h:opacity-100 focus-visible:w-5 focus-visible:opacity-100 data-[state=open]:w-5 data-[state=open]:opacity-100 pointer-coarse:w-5 pointer-coarse:opacity-100'
 		]}
-		aria-label="Filter {props.label.toLowerCase()}"
-		{@attach hint(`Filter ${props.label.toLowerCase()}`)}
+		aria-label={t('filters.filterBy', { label: props.label })}
+		{@attach hint(t('filters.filterBy', { label: props.label }))}
 		onpointerdown={(e: PointerEvent) => e.stopPropagation()}
 	>
 		<FunnelIcon size={12} strokeWidth={2} class={props.active ? 'fill-current' : undefined} />

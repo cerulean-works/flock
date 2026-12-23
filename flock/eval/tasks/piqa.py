@@ -31,4 +31,8 @@ PIQA = MultipleChoiceTask(
     # The first 5 of OLMES's curated `FEWSHOT_SOURCES["OLMES:piqa"]`, found among the train rows
     # by content.
     fewshot=Fewshot(split="train", ids=("9", "3", "4", "5", "6")),
+    about=(
+        "Physical QA: PIQA's choice of the right way to reach an everyday physical goal, in "
+        "English, as multiple choice."
+    ),
 )

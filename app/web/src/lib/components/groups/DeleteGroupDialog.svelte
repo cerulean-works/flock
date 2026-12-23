@@ -3,6 +3,7 @@
 	import { goto, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { GROUPS, GroupsError, groupsApi, groupsCall, groupsHref } from '#lib/groups.ts';
+	import { t } from '#lib/i18n/index.ts';
 
 	/**
 	 * Deleting a group, confirmed: the group goes, its runs stay. From the group's own pages,
@@ -25,11 +26,11 @@
 		try {
 			await groupsCall(groupsApi(entity, project, String(group.id)), { method: 'DELETE' });
 		} catch (err) {
-			throw new Error(err instanceof GroupsError ? err.message : 'Couldn’t delete the group', {
+			throw new Error(err instanceof GroupsError ? err.message : t('groups.couldntDelete'), {
 				cause: err
 			});
 		}
-		toast.success(`Deleted ${group.name}`);
+		toast.success(t('common.deleted', { name: group.name }));
 		ondeleted?.();
 		if (page.params.group === String(group.id))
 			await goto(groupsHref(entity, project), { replaceState: true });
@@ -39,9 +40,9 @@
 
 <ConfirmDialog
 	bind:open
-	title="Delete {group.name}?"
-	description="The group goes; its runs stay in the project, and in any other group they’re in."
-	confirmLabel="Delete group"
+	title={t('groups.deleteTitle', { name: group.name })}
+	description={t('groups.deleteAbout')}
+	confirmLabel={t('groups.deleteGroup')}
 	danger
 	onconfirm={remove}
 />

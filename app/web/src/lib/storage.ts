@@ -2,6 +2,7 @@
 
 import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
+import { t } from './i18n/index.ts';
 import type { StorageObject } from './types.ts';
 
 /** Entries per page of a folder, as the API serves them. */
@@ -55,7 +56,7 @@ export function headerTrail(crumbs: Crumb[], fallback: string): { title: string;
 /** Storage › org › bucket › folders… (the last one is the page itself). */
 export function crumbs(org: string, orgLabel: string, bucket?: string, key = ''): Crumb[] {
 	const out: Crumb[] = [
-		{ label: 'Storage', href: storageHref(org) },
+		{ label: t('common.storage'), href: storageHref(org) },
 		{ label: orgLabel, href: storageHref(org) }
 	];
 	if (bucket === undefined) return out;
@@ -67,7 +68,7 @@ export function crumbs(org: string, orgLabel: string, bucket?: string, key = '')
 		const last = i === parts.length - 1;
 		if (last && !part) break; // after a folder's final /
 		prefix += last ? part : `${part}/`;
-		out.push({ label: part || '(empty)', href: objectHref(org, bucket, prefix) });
+		out.push({ label: part || t('storage.unnamed'), href: objectHref(org, bucket, prefix) });
 	}
 	return out;
 }
@@ -123,7 +124,7 @@ const TEXT = new Set(
 	)
 );
 
-/** Types known by a name of their own; acronyms stay in capitals, as people write them. */
+/** Formats, by the names every language has for them; acronyms stay in capitals. */
 const NAMED: Record<string, string> = {
 	json: 'JSON',
 	jsonl: 'JSON Lines',
@@ -131,10 +132,6 @@ const NAMED: Record<string, string> = {
 	pdf: 'PDF',
 	md: 'Markdown',
 	markdown: 'Markdown',
-	txt: 'Text',
-	log: 'Log',
-	out: 'Log',
-	err: 'Log',
 	csv: 'CSV',
 	tsv: 'TSV',
 	yaml: 'YAML',
@@ -142,9 +139,6 @@ const NAMED: Record<string, string> = {
 	toml: 'TOML',
 	py: 'Python',
 	ipynb: 'Notebook',
-	sh: 'Shell script',
-	bash: 'Shell script',
-	zsh: 'Shell script',
 	html: 'HTML',
 	htm: 'HTML',
 	parquet: 'Parquet',
@@ -153,11 +147,21 @@ const NAMED: Record<string, string> = {
 	pt: 'PyTorch',
 	pth: 'PyTorch',
 	ckpt: 'Checkpoint',
-	bin: 'Binary',
 	gz: 'Gzip',
 	tar: 'Tar',
 	zip: 'Zip',
 	zst: 'Zstandard'
+};
+/** Types each language has its own word for. */
+const WORDS: Record<string, () => string> = {
+	txt: () => t('storage.typeText'),
+	log: () => t('storage.typeLog'),
+	out: () => t('storage.typeLog'),
+	err: () => t('storage.typeLog'),
+	sh: () => t('storage.typeShell'),
+	bash: () => t('storage.typeShell'),
+	zsh: () => t('storage.typeShell'),
+	bin: () => t('storage.typeBinary')
 };
 
 /**
@@ -165,13 +169,14 @@ const NAMED: Record<string, string> = {
  * (`Python`, `PNG image`), otherwise the extension as written, in lower case (`.npy`).
  */
 export function typeLabel(key: string): string {
-	if (key.endsWith('/')) return 'Folder';
+	if (key.endsWith('/')) return t('storage.typeFolder');
 	const ext = extension(key);
-	if (!ext) return 'File';
+	if (!ext) return t('storage.typeFile');
 	if (ext in NAMED) return NAMED[ext];
-	if (ext in IMAGES) return `${ext.toUpperCase()} image`;
-	if (ext in VIDEO) return `${ext.toUpperCase()} video`;
-	if (ext in AUDIO) return `${ext.toUpperCase()} audio`;
+	if (ext in WORDS) return WORDS[ext]();
+	if (ext in IMAGES) return t('storage.typeImage', { format: ext.toUpperCase() });
+	if (ext in VIDEO) return t('storage.typeVideo', { format: ext.toUpperCase() });
+	if (ext in AUDIO) return t('storage.typeAudio', { format: ext.toUpperCase() });
 	return `.${ext}`;
 }
 
@@ -255,11 +260,11 @@ export function clickSelect(
 
 /** Why a folder name can't be used, or null. */
 export function folderNameError(name: string): string | null {
-	if (!name.trim()) return 'Enter a name';
-	if (name.includes('/')) return 'Folder names can’t contain /. Create one folder at a time.';
+	if (!name.trim()) return t('models.enterName');
+	if (name.includes('/')) return t('storage.folderSlash');
 	// eslint-disable-next-line no-control-regex
-	if (/[\u0000-\u001f\u007f]/.test(name)) return 'Remove the control characters';
-	if (new TextEncoder().encode(name).length > 512) return 'Use a shorter name';
+	if (/[\u0000-\u001f\u007f]/.test(name)) return t('storage.controlCharacters');
+	if (new TextEncoder().encode(name).length > 512) return t('storage.shorterName');
 	return null;
 }
 
@@ -280,6 +285,6 @@ export async function bucketCall<T>(
 				};
 	const res = await fetch(bucketApi(org, bucket, op), init);
 	const json = await res.json().catch(() => null);
-	if (!res.ok) throw new Error(json?.message ?? `Flock answered ${res.status}`);
+	if (!res.ok) throw new Error(json?.message ?? t('models.flockAnswered', { status: res.status }));
 	return json as T;
 }

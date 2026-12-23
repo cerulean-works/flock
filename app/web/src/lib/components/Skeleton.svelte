@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { cn } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 
 	/**
 	 * What's loading, sketched as faint bars in the shape it will take, so nothing jumps when it
@@ -28,7 +29,7 @@
 
 <div
 	role="status"
-	aria-label="Loading"
+	aria-label={t('lists.loading')}
 	class={cn(!shown && 'invisible', shape === 'lines' && 'grid gap-2.5 py-1.5', className)}
 >
 	{#if shape === 'rows'}

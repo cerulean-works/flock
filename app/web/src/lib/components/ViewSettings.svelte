@@ -15,6 +15,7 @@
 
 <script lang="ts">
 	import { DropdownMenu, Icon, Popover, Tabs, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { LOCKED_COLUMNS } from '#lib/workspace/columns.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import ColumnsMenu from './ColumnsMenu.svelte';
@@ -34,7 +35,7 @@
 	/** Radio items take strings: null travels as the empty string. */
 	const NONE = '';
 	const shown = (d: DisplaySetting) =>
-		d.options.find((o) => o.value === d.value)?.label ?? d.value ?? 'none';
+		d.options.find((o) => o.value === d.value)?.label ?? d.value ?? t('runs.displayNone');
 
 	const ws = getWorkspace();
 	let open = $state(false);
@@ -48,7 +49,7 @@
 		return keys.filter((k) => ws.hiddenColumns.has(k) && !LOCKED_COLUMNS.has(k)).length;
 	});
 	const label = $derived(
-		both ? 'Columns and line plots' : columns ? 'Columns' : 'Line plot settings'
+		t(both ? 'runs.columnsAndPlots' : columns ? 'common.columns' : 'runs.plotSettings')
 	);
 </script>
 
@@ -59,8 +60,8 @@
 		variant={hiddenCount ? 'quiet-on' : 'quiet'}
 		size="icon-bar"
 		icon="sliders-horizontal"
-		aria-label={hiddenCount ? `${label}, ${hiddenCount} columns hidden` : label}
-		{@attach hint(hiddenCount ? `${label}: ${hiddenCount} columns hidden` : label)}
+		aria-label={hiddenCount ? t('runs.settingsHidden', { label, n: hiddenCount }) : label}
+		{@attach hint(hiddenCount ? t('runs.settingsHiddenHint', { label, n: hiddenCount }) : label)}
 	/>
 	<Popover.Content
 		align="end"
@@ -72,7 +73,7 @@
 			<div
 				class="flex flex-col gap-0.5 border-b border-divider p-1.5"
 				role="group"
-				aria-label="Display"
+				aria-label={t('runs.display')}
 			>
 				{#each display as d (d.label)}
 					<div class="flex h-8 items-center gap-2 pl-1.5 text-body">
@@ -116,9 +117,9 @@
 				onValueChange={(v: string) => (tab = v as typeof tab)}
 				class="flex-none border-b border-divider px-3"
 			>
-				<Tabs.List aria-label="Settings">
-					<Tabs.Trigger value="columns">Columns</Tabs.Trigger>
-					<Tabs.Trigger value="charts">Line plots</Tabs.Trigger>
+				<Tabs.List aria-label={t('common.settings')}>
+					<Tabs.Trigger value="columns">{t('common.columns')}</Tabs.Trigger>
+					<Tabs.Trigger value="charts">{t('runs.linePlots')}</Tabs.Trigger>
 				</Tabs.List>
 			</Tabs.Root>
 		{/if}

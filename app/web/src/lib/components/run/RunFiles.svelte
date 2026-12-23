@@ -10,6 +10,7 @@
 	import { pageKeymap } from '#lib/palette/context.svelte.ts';
 	import { onMount } from 'svelte';
 	import type { ResolvedPathname } from '$app/types';
+	import { t } from '#lib/i18n/index.ts';
 	import type { RunFile } from '#lib/types.ts';
 	import { bytes, dateTime, relativeTime } from '#lib/utils.ts';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -39,11 +40,17 @@
 		`${url}/${name.split('/').map(encodeURIComponent).join('/')}` as ResolvedPathname;
 
 	const columns: DataTableColumn<RunFile>[] = [
-		{ id: 'name', label: 'Name', value: (f) => f.name, cell: name, hideable: false },
-		{ id: 'size', label: 'Size', value: (f) => f.size, format: (f) => bytes(f.size), align: 'end' },
+		{ id: 'name', label: t('common.name'), value: (f) => f.name, cell: name, hideable: false },
+		{
+			id: 'size',
+			label: t('common.size'),
+			value: (f) => f.size,
+			format: (f) => bytes(f.size),
+			align: 'end'
+		},
 		{
 			id: 'updated',
-			label: 'Updated',
+			label: t('common.updated'),
 			value: (f) => f.updated_at,
 			cell: updated,
 			align: 'end',
@@ -72,11 +79,11 @@
 -->
 <div class="@container absolute inset-0 overflow-y-auto pb-16">
 	{#if failed}
-		<EmptyState tone="error" title="Couldn’t load the run’s files" />
+		<EmptyState tone="error" title={t('run.filesFailed')} />
 	{:else if !files}
 		<Skeleton count={8} />
 	{:else if !files.length}
-		<EmptyState title="No files uploaded" />
+		<EmptyState title={t('run.noFiles')} />
 	{:else}
 		<DataTable
 			{@attach listKeys({ keymap })}
@@ -90,7 +97,7 @@
 			}}
 			{lead}
 			dense
-			label="Files"
+			label={t('common.files')}
 		/>
 	{/if}
 </div>

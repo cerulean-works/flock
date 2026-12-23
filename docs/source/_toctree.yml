@@ -129,6 +129,8 @@ reference:
     title: Python API
   - local: evals/tasks
     title: Tasks
+  - local: evals/suites-and-tasks
+    title: What each suite and task measures
   - local: evals/task-definitions
     title: Task definitions
   - local: evals/metrics

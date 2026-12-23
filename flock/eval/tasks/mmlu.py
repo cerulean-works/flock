@@ -95,11 +95,30 @@ MMLU_TASKS = tuple(
             f"{subject.replace('_', ' ')}.\n\n"
         ),
         row_fields=RowFields(subject="subject"),
+        about=(
+            f"General QA: MMLU's exam questions on {subject.replace('_', ' ')}, in English, as "
+            "multiple choice."
+        ),
     )
     for subject in SUBJECTS
 )
 
 # OLMES's `mmlu:rc::olmes` and `mmlu:rc:bpb::olmes` (`oe_eval/configs/task_suites.py`): MMLU
 # counts as one member of the Base Easy suites, its subjects averaged first.
-MMLU = Suite("mmlu", MMLU_TASKS)
-MMLU_BPB = Suite("mmlu:bpb", MMLU_TASKS, metric="bpb")
+MMLU = Suite(
+    "mmlu",
+    MMLU_TASKS,
+    about=(
+        "General QA: MMLU's exam questions by accuracy, averaged over subjects, as one member of "
+        "Base Easy's accuracy suite for larger models."
+    ),
+)
+MMLU_BPB = Suite(
+    "mmlu:bpb",
+    MMLU_TASKS,
+    metric="bpb",
+    about=(
+        "General QA: MMLU's exam questions by bits per byte of the gold answer, averaged over "
+        "subjects, as one member of Base Easy's suite for small models."
+    ),
+)

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Avatar, Button } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { onDestroy } from 'svelte';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
 	import type { FilterValue } from './ColumnFilter.svelte';
@@ -111,30 +112,34 @@
 			<Button
 				variant="quiet"
 				size="icon-bar"
-				aria-label="Back to the columns"
+				aria-label={t('filters.backToColumns')}
 				onclick={onback}
 				icon="arrow-left"
 			/>
 		{/if}
-		<span class="truncate font-medium">Filter: {label}</span>
+		<span class="truncate font-medium">{t('filters.title', { label })}</span>
 	</span>
 	{#if active}
-		<Button variant="quiet" size="bar" onclick={clear}>Clear</Button>
+		<Button variant="quiet" size="bar" onclick={clear}>{t('common.clear')}</Button>
 	{/if}
 </div>
 {#if kind === 'values'}
 	{#if options.length > 8}
 		<MenuSearch
 			class="border-t"
-			placeholder="Search values…"
-			label="Search {label.toLowerCase()} values"
+			placeholder={t('filters.searchValues')}
+			label={t('filters.searchValuesOf', { label })}
 			bind:value={query}
 			{onback}
 			autofocus
 		/>
 	{/if}
 	<div class={['px-1.5 pb-1.5', options.length > 8 && 'pt-1.5']}>
-		<div class="max-h-64 overflow-y-auto" role="group" aria-label="{label} values">
+		<div
+			class="max-h-64 overflow-y-auto"
+			role="group"
+			aria-label={t('filters.valuesOf', { label })}
+		>
 			{#each shown as o (o.value)}
 				<label class="flex h-8 cursor-pointer items-center gap-2 rounded-md px-1.5 hover:bg-muted">
 					<input
@@ -155,7 +160,9 @@
 					{/if}
 				</label>
 			{:else}
-				<p class="px-1.5 py-2 text-center text-small text-muted-foreground">No values</p>
+				<p class="px-1.5 py-2 text-center text-small text-muted-foreground">
+					{t('filters.noValues')}
+				</p>
 			{/each}
 		</div>
 	</div>
@@ -166,10 +173,10 @@
 			disabled={!shown.length}
 			onclick={() => (draft = [...new Set([...draft, ...shown.map((o) => o.value)])])}
 		>
-			Select {q ? 'matching' : 'all'}
+			{q ? t('filters.selectMatching') : t('filters.selectAll')}
 		</Button>
 		<Button variant="quiet" size="bar" disabled={!draft.length} onclick={() => (draft = [])}>
-			Clear
+			{t('common.clear')}
 		</Button>
 	</div>
 {:else if kind === 'range'}
@@ -177,7 +184,9 @@
 	<div class={['grid gap-2 px-3 pb-3', !date && 'grid-cols-2']}>
 		{#each ['min', 'max'] as const as k, i (k)}
 			<label class="grid gap-1 text-small text-muted-foreground">
-				{k === 'min' ? (date ? 'From' : 'At least') : date ? 'To' : 'At most'}
+				{k === 'min'
+					? t(date ? 'filters.from' : 'filters.min')
+					: t(date ? 'filters.to' : 'filters.max')}
 				<!-- svelte-ignore a11y_autofocus -->
 				<input
 					class={FIELD}
@@ -195,8 +204,8 @@
 		<!-- svelte-ignore a11y_autofocus -->
 		<input
 			class={FIELD}
-			placeholder="Contains…"
-			aria-label="{label} contains"
+			placeholder={t('filters.containsMore')}
+			aria-label={t('filters.labelContains', { label })}
 			bind:value={draftText}
 			autofocus
 			onkeydown={enter}

@@ -4,6 +4,8 @@ import { resolveSession } from '#lib/server/session.ts';
 import { handle } from './hooks.server.ts';
 
 vi.mock('$app/env/private', () => ({ FLOCK_API_URL: 'http://api.flock.test' }));
+const current = vi.hoisted(() => ({ event: undefined as unknown }));
+vi.mock('$app/server', () => ({ getRequestEvent: () => current.event }));
 vi.mock('$app/manifest', () => ({ immutable: [] }));
 vi.mock('#lib/server/session.ts', async (original) => ({
 	...(await original<typeof import('#lib/server/session.ts')>()),
@@ -13,7 +15,13 @@ vi.mock('#lib/server/session.ts', async (original) => ({
 /** A request for `path`, signed in or not, that the app answers with `status`. */
 async function request(
 	path: string,
-	{ token = null as string | null, status = 200, method = 'GET', cacheControl = '' } = {}
+	{
+		token = null as string | null,
+		status = 200,
+		method = 'GET',
+		cacheControl = '',
+		language = ''
+	} = {}
 ) {
 	vi.mocked(resolveSession).mockResolvedValue({ token, user: null });
 	const resolve = vi.fn(
@@ -24,8 +32,12 @@ async function request(
 		cookies: { get: () => undefined },
 		locals: {},
 		isDataRequest: false,
-		request: new Request(`https://flock.test${path}`, { method })
+		request: new Request(`https://flock.test${path}`, {
+			method,
+			headers: { 'accept-language': language }
+		})
 	} as unknown as RequestEvent;
+	current.event = event;
 	const res = await handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
 	return { res, resolved: resolve.mock.calls.length > 0 };
 }
@@ -98,4 +110,13 @@ it('keeps digest avatar caching', async () => {
 	const policy = 'public, max-age=31536000, immutable';
 	const { res } = await request('/api/v1/avatars/digest', { cacheControl: policy });
 	expect(res.headers.get('cache-control')).toBe(policy);
+});
+
+describe('the language of a request', () => {
+	it('is the browser’s, down to the messages this server writes', async () => {
+		const chinese = await request('/api/orgs/acme/members', { language: 'zh-TW' });
+		const english = await request('/api/orgs/acme/members', { language: 'fr' });
+		expect(await chinese.res.json()).toEqual({ message: '請先登入再繼續' });
+		expect(await english.res.json()).toEqual({ message: 'Sign in to continue' });
+	});
 });

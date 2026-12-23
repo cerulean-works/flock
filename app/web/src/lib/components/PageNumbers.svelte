@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import PageSizeMenu from './PageSizeMenu.svelte';
 	import { PAGER_PILL } from './InlinePager.svelte';
 	import PagerRange from './PagerRange.svelte';
@@ -44,7 +45,7 @@
 		onstep,
 		size,
 		sizes = [],
-		sizeLabel = 'Rows per page',
+		sizeLabel = t('lists.rowsPerPage'),
 		onsize
 	}: Props = $props();
 
@@ -54,13 +55,13 @@
 <div class="sticky bottom-3.5 z-5 w-fit">
 	<nav class={PAGER_PILL} aria-label={label}>
 		<PagerRange from={first} to={last} />
-		<span class="mr-1 text-muted-foreground">of {total.toLocaleString('en-US')}</span>
+		<span class="mr-1 text-muted-foreground">{t('lists.ofTotal', { total })}</span>
 		<Button
 			variant="ghost"
 			size="icon-sm"
 			class="disabled:opacity-40"
-			aria-label="Previous page"
-			{@attach hint('Previous page')}
+			aria-label={t('lists.previousPage')}
+			{@attach hint(t('lists.previousPage'))}
 			disabled={first <= 1}
 			onclick={() => step(-1)}
 			icon="chevron-left"
@@ -69,8 +70,8 @@
 			variant="ghost"
 			size="icon-sm"
 			class="disabled:opacity-40"
-			aria-label="Next page"
-			{@attach hint('Next page')}
+			aria-label={t('lists.nextPage')}
+			{@attach hint(t('lists.nextPage'))}
 			disabled={last >= total || current >= pages}
 			onclick={() => step(1)}
 			icon="chevron-right"

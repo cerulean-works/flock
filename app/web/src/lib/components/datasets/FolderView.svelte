@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { Button, EmptyState, Icon, hint, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
+	import Message from '#lib/components/Message.svelte';
 	import { accountHref } from '#lib/settings.ts';
 	import OriginMark from './OriginMark.svelte';
 	import type { Scope } from '#lib/scope.ts';
@@ -19,7 +21,7 @@
 	import { datasetSnippet } from '#lib/snippets.ts';
 	import type { Selection } from '#lib/selection.svelte.ts';
 	import type { DatasetFolder, DeleteResult, MoveResult, Presigned } from '#lib/types.ts';
-	import { bytes, count, dateTime, relativeTime } from '#lib/utils.ts';
+	import { bytes, dateTime, relativeTime } from '#lib/utils.ts';
 	import CodeSample from '../CodeSample.svelte';
 	import DataTable, { type Column, ROW_LINK } from '../DataTable.svelte';
 	import RowMenuItems from '../RowMenuItems.svelte';
@@ -114,10 +116,10 @@
 	// Version and size show from small windows up. A level of folders alone (the root) has none of
 	// them to show, so it lists names only rather than three empty columns.
 	const ALL_COLUMNS: Column[] = [
-		{ id: 'name', label: 'Name' },
-		{ id: 'version', label: 'Version', from: 'sm', align: 'end' },
-		{ id: 'size', label: 'Size', from: 'sm', align: 'end' },
-		{ id: 'updated', label: 'Updated', align: 'end' }
+		{ id: 'name', label: t('common.name') },
+		{ id: 'version', label: t('common.version'), from: 'sm', align: 'end' },
+		{ id: 'size', label: t('common.size'), from: 'sm', align: 'end' },
+		{ id: 'updated', label: t('common.updated'), align: 'end' }
 	];
 	const COLUMNS = $derived(datasets.length || files.length ? ALL_COLUMNS : ALL_COLUMNS.slice(0, 1));
 
@@ -202,25 +204,31 @@
 
 {#if empty && !path}
 	<EmptyState
-		title={scope.project === null ? 'No datasets yet' : `No datasets in ${scope.project} yet`}
+		title={scope.project === null
+			? t('datasets.none')
+			: t('datasets.noneInProject', { project: scope.project })}
 	>
 		<!-- Not the description: that is a plain string, and these name a bucket or a variable. -->
 		<p class="mb-4 text-center text-body text-balance text-muted-foreground">
-			{#if scope.project === null}
-				Write a Lance dataset into <code class="font-mono">{DATASETS_BUCKET}</code> and it shows up here.
-			{:else}
-				Write a Lance dataset where <code class="font-mono">location</code> says.
-			{/if}
+			<Message
+				text={scope.project === null
+					? t('datasets.writeInto', { bucket: DATASETS_BUCKET })
+					: t('datasets.writeWhere')}
+			>
+				{#snippet code(inner)}<code class="font-mono">{inner}</code>{/snippet}
+			</Message>
 		</p>
 		<!-- Wider than the library's 28rem column, which cuts the longest lines. -->
 		<CodeSample lang="python" code={datasetSnippet(scope)} class="lg:-mx-16" />
 		{#snippet actions()}
 			<span class="text-body text-balance text-muted-foreground">
-				Tools that can’t run <code class="font-mono">flock</code> can use a long-lived key from your
-				<a
-					class="text-link underline-offset-3 hover:underline"
-					href={accountHref('keys', { keys: 's3' })}>account page</a
-				>.
+				<Message text={t('datasets.longLivedKey')}>
+					{#snippet code(inner)}<code class="font-mono">{inner}</code>{/snippet}
+					{#snippet link(inner)}<a
+							class="text-link underline-offset-3 hover:underline"
+							href={accountHref('keys', { keys: 's3' })}>{inner}</a
+						>{/snippet}
+				</Message>
 			</span>
 		{/snippet}
 	</EmptyState>
@@ -229,7 +237,7 @@
 		columns={COLUMNS}
 		{rows}
 		key={(row) => row.key}
-		label="Datasets"
+		label={t('common.datasets')}
 		dense
 		{selection}
 		selectable={(row) => row.kind !== 'file'}
@@ -254,7 +262,11 @@
 				</span>
 			{:else if column === 'version'}
 				<span class="text-muted-foreground">
-					{row.version === undefined ? '' : row.version === null ? 'Unknown' : `v${row.version}`}
+					{row.version === undefined
+						? ''
+						: row.version === null
+							? t('datasets.unknown')
+							: `v${row.version}`}
 				</span>
 			{:else if column === 'size'}
 				<span class="text-muted-foreground">{row.size == null ? '' : bytes(row.size)}</span>
@@ -270,7 +282,7 @@
 	</DataTable>
 {/if}
 
-{#snippet nothing()}This folder is empty.{/snippet}
+{#snippet nothing()}{t('datasets.folderEmpty')}{/snippet}
 
 {#snippet rowMenu(row: Row)}
 	{#if row.kind === 'file'}
@@ -283,10 +295,10 @@
 			many={on.length < 2
 				? null
 				: sets.length === on.length
-					? count(on.length, 'dataset')
+					? t('datasets.nDatasets', { n: on.length })
 					: sets.length
-						? count(on.length, 'item')
-						: count(on.length, 'folder')}
+						? t('datasets.nItems', { n: on.length })
+						: t('datasets.nFolders', { n: on.length })}
 			onfork={row.kind === 'dataset' ? () => selection.act('fork', [row.key]) : undefined}
 			onrename={() => {
 				renameAnchor = openMenuTrigger();
@@ -301,7 +313,7 @@
 
 {#snippet pager()}
 	{#if cursor}
-		<Button variant="outline" onclick={more} pending={loading}>Load more</Button>
+		<Button variant="outline" onclick={more} pending={loading}>{t('common.loadMore')}</Button>
 	{/if}
 	{#if failed}
 		<span class="text-body text-destructive" role="alert">{failed}</span>

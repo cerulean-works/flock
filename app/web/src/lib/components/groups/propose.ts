@@ -17,6 +17,8 @@ import {
 	type ProposalGrid,
 	type RunRow
 } from '#lib/groups.ts';
+import { t } from '#lib/i18n/index.ts';
+import type { Prompt } from './editor.ts';
 
 /** A cell of the laid-out grid: its runs, and how good its best is (0 worst, 1 best). */
 export interface GridCell extends ProposalCell {
@@ -163,38 +165,41 @@ export function ungroupedCount(
 export function repeatText(p: Pick<Proposal, 'repeat_key' | 'grid'>): string | null {
 	if (!p.repeat_key) return null;
 	const key = displayKey(p.repeat_key);
-	const label = key.endsWith('s') ? key : `${key}s`;
 	const counts = (p.grid?.cells ?? []).map((c) => c.runs).filter((n) => n > 0);
-	if (!counts.length) return `averaged over ${label}`;
+	if (!counts.length) return t('groups.averagedOver', { key });
 	const lo = Math.min(...counts);
 	const hi = Math.max(...counts);
 	if (hi <= 1) return null;
-	return lo === hi ? `${lo} ${label} each` : `${lo}–${hi} ${label} each`;
+	return t('groups.repeatsEach', { lo, hi, key });
 }
 
 /** What the empty conversation offers to ask, from the project's own runs where they say enough. */
-export function autoPrompts(rows: readonly RunRow[]): string[] {
+export function autoPrompts(rows: readonly RunRow[]): Prompt[] {
 	const varies = keysOf(classifyColumns(rows.map(configOf)), 'varies');
 	const named = varies.find((k) => /optim|sched|model|arch|data|token|loss/i.test(k)) ?? varies[0];
 	const failed = rows.some((r) => r.state === 'crashed' || r.state === 'failed');
+	const key = named ? displayKey(named) : 'optimizer';
 	return [
-		named ? `Split by ${displayKey(named)}` : 'Split by optimizer',
-		failed ? 'Leave out crashed runs' : 'Only finished runs',
-		'Only runs from this week'
+		{ value: `Split by ${key}`, label: t('groups.splitBy', { key }) },
+		failed
+			? { value: 'Leave out crashed runs', label: t('groups.leaveOutCrashed') }
+			: { value: 'Only finished runs', label: t('groups.onlyFinished') },
+		{ value: 'Only runs from this week', label: t('groups.onlyThisWeek') }
 	];
 }
 
 /** What the thinking line says after `seconds`, so a long wait reads as progress. */
 export function thinkingText(seconds: number, runs: number, keys: number, revising: boolean) {
 	if (revising) {
-		if (seconds < 6) return 'Reading your request…';
-		if (seconds < 20) return 'Regrouping the runs…';
-		return 'Checking each group’s best run…';
+		if (seconds < 6) return t('groups.readingRequest');
+		if (seconds < 20) return t('groups.regrouping');
+		return t('groups.checkingBest');
 	}
-	if (seconds < 5) return `Reading ${runs} runs…`;
-	if (seconds < 14) return keys ? `Comparing ${keys} config keys that vary…` : 'Comparing configs…';
-	if (seconds < 28) return 'Drafting groups that each compare one change…';
-	return 'Checking each group’s best run…';
+	if (seconds < 5) return t('groups.readingRuns', { n: runs });
+	if (seconds < 14)
+		return keys ? t('groups.comparingKeys', { n: keys }) : t('groups.comparingConfigs');
+	if (seconds < 28) return t('groups.drafting');
+	return t('groups.checkingBest');
 }
 
 /** How an axis's values show: as chips, or (many numbers) as a range with a strip of dots. */

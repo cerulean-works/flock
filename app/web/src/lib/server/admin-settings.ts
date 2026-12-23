@@ -1,4 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { t } from '#lib/i18n/index.ts';
 import { refreshUser } from '#lib/server/auth.ts';
 import { change, refused, flock } from '#lib/server/flock.ts';
 import type { OrgInfo, UserInfo } from '#lib/types.ts';
@@ -50,7 +51,7 @@ export const adminActions: Actions = {
 	superadmin: async ({ locals, request }) => {
 		const form = await request.formData();
 		const user = userId(form);
-		if (user === null) return fail(400, { error: 'No such user' });
+		if (user === null) return fail(400, { error: t('settings.noSuchUser') });
 		const is_superadmin = form.get('value') === 'true';
 		const res = await change<UserInfo>('PATCH', `/api/v1/users/${user}`, { is_superadmin });
 		if (refused(res)) return res;
@@ -64,7 +65,7 @@ export const adminActions: Actions = {
 
 	reset: async ({ request }) => {
 		const user = userId(await request.formData());
-		if (user === null) return fail(400, { error: 'No such user' });
+		if (user === null) return fail(400, { error: t('settings.noSuchUser') });
 		const res = await change<{ url: string; expires_at: number }>(
 			'POST',
 			`/api/v1/users/${user}/password-reset`
@@ -75,7 +76,7 @@ export const adminActions: Actions = {
 
 	deleteUser: async ({ request }) => {
 		const user = userId(await request.formData());
-		if (user === null) return fail(400, { error: 'No such user' });
+		if (user === null) return fail(400, { error: t('settings.noSuchUser') });
 		const res = await change('DELETE', `/api/v1/users/${user}`);
 		if (refused(res)) return res;
 		return { deleted: user };

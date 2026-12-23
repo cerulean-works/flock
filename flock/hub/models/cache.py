@@ -24,6 +24,7 @@ from flock.hub.models._common import (
     ModelFile,
     ModelVersion,
     Progress,
+    Ref,
     Registry,
     TransferPool,
     cache_root,
@@ -206,11 +207,11 @@ def fetch(
     return folder
 
 
-def resolve(ref: str, *, project: str | None = None, org: str | None = None) -> ModelVersion:
+def resolve(ref: str | Ref, *, project: str | None = None, org: str | None = None) -> ModelVersion:
     """The version `ref` names, with its files."""
     parsed = parse_ref(ref, project=project, org=org)
-    with Registry() as registry:
-        return registry.resolve(parsed)
+    registry = Registry()
+    return registry.resolve(parsed)
 
 
 def download(

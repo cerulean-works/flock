@@ -73,9 +73,22 @@ def test_a_command_s_calls_share_one_connection(server: Server) -> None:
 
 
 def test_the_client_works_after_a_session_ends(server: Server) -> None:
-    with _Session(None) as session:
-        assert session.org == "acme"
+    assert _Session(None).org == "acme"
     assert _Api(None, None).default_org(None) == "acme"
+
+
+def test_a_session_keeps_the_sign_in_it_began_with(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _Session(None)
+    monkeypatch.setenv("FLOCK_HOST", "http://127.0.0.1:1")  # signed in elsewhere meanwhile
+    assert session.call("GET", "at")["kind"] == "folder"
+
+
+def test_a_name_that_isnt_an_org_s_is_a_dataset_error(server: Server) -> None:
+    for call in (lambda: datasets.list_datasets(org=".."), lambda: datasets.fork("a", "b", org="")):
+        with pytest.raises(datasets.DatasetError, match="isn't a name"):
+            call()
 
 
 def test_an_idle_connection_goes_before_the_server_drops_it(server: Server) -> None:

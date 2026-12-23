@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { AlertDialog, Button, FormError, Icon, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import {
 		DatasetError,
@@ -11,7 +12,6 @@
 		itemPath
 	} from '#lib/datasets.ts';
 	import type { DeleteResult } from '#lib/types.ts';
-	import { count } from '#lib/utils.ts';
 	import ConfirmField from '../ConfirmField.svelte';
 	import CodeSample from '../CodeSample.svelte';
 	import ItemFailures from '../ItemFailures.svelte';
@@ -45,7 +45,8 @@
 		failures = [];
 	}
 
-	const name = $derived(items.length === 1 ? itemName(items[0]) : count(items.length, 'item'));
+	/** The one item's name; several are counted. */
+	const name = $derived(items.length === 1 ? itemName(items[0]) : undefined);
 
 	async function remove() {
 		pending = true;
@@ -59,8 +60,7 @@
 			const deleted = results.filter((r) => r.deleted).length;
 			failures = results.filter((r) => !r.deleted);
 			await ondeleted(results);
-			if (deleted)
-				toast.success(`Deleted ${deleted === items.length ? name : count(deleted, 'item')}`);
+			if (deleted) toast.success(t('datasets.deletedItems', { n: deleted, name }));
 			if (!failures.length) open = false;
 		} catch (e) {
 			error = (e as Error).message;
@@ -78,12 +78,14 @@
 >
 	<AlertDialog.Content class="sm:max-w-md">
 		<AlertDialog.Header>
-			<AlertDialog.Title class="break-all">Delete {name}?</AlertDialog.Title>
+			<AlertDialog.Title class="break-all"
+				>{t('datasets.deleteAsk', { n: items.length, name })}</AlertDialog.Title
+			>
 			<AlertDialog.Description>
 				{#if items.some((i) => i.folder)}
-					Folders are deleted with everything in them.
+					{t('datasets.foldersWhole')}
 				{/if}
-				Org admins can restore {items.length === 1 ? 'it' : 'them'} for {TRASH_DAYS} days.
+				{t('datasets.restorable', { n: items.length, days: TRASH_DAYS })}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<form
@@ -94,12 +96,7 @@
 			}}
 		>
 			{#if failures.length}
-				<ItemFailures
-					{failures}
-					summary="{count(failures.length, 'item')} {failures.length === 1
-						? 'wasn’t'
-						: 'weren’t'} deleted."
-				/>
+				<ItemFailures {failures} summary={t('datasets.notDeleted', { n: failures.length })} />
 			{:else}
 				{#if items.length > 1}
 					<ul class="max-h-48 overflow-y-auto border-y border-divider py-1 text-body">
@@ -115,7 +112,7 @@
 						{/each}
 						{#if items.length > LISTED}
 							<li class="py-0.5 text-muted-foreground">
-								and {(items.length - LISTED).toLocaleString('en-US')} more
+								{t('datasets.andMore', { n: items.length - LISTED })}
 							</li>
 						{/if}
 					</ul>
@@ -131,16 +128,22 @@
 			{#if command}<CodeSample code={command} lang="bash" />{/if}
 			<AlertDialog.Footer>
 				{#if failures.length}
-					<Button variant="primary" type="button" onclick={() => (open = false)}>Close</Button>
+					<Button variant="primary" type="button" onclick={() => (open = false)}
+						>{t('common.close')}</Button
+					>
 				{:else}
-					<AlertDialog.Cancel disabled={pending}>Cancel</AlertDialog.Cancel>
+					<AlertDialog.Cancel disabled={pending}>{t('common.cancel')}</AlertDialog.Cancel>
 					<Button
 						type="submit"
 						variant="destructive"
 						disabled={typed !== expected || pending}
 						{pending}
 					>
-						{`Delete ${items.length === 1 ? (items[0].folder ? 'folder' : 'dataset') : count(items.length, 'item')}`}
+						{items.length !== 1
+							? t('datasets.deleteItems', { n: items.length })
+							: items[0].folder
+								? t('datasets.deleteFolder')
+								: t('datasets.deleteDataset')}
 					</Button>
 				{/if}
 			</AlertDialog.Footer>

@@ -6,8 +6,7 @@ import shutil
 import sys
 import threading
 import time
-from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -38,15 +37,21 @@ class Duration(click.ParamType):
         return value if isinstance(value, float) else parse_duration(str(value))
 
 
-def _fail(error: S3Error) -> click.ClickException:
-    return click.ClickException(str(error))
+class HubGroup(click.Group):
+    """A group whose commands fail with Flock's reason when it refuses a call (exit code 1)."""
+
+    def invoke(self, ctx: click.Context) -> Any:
+        try:
+            return super().invoke(ctx)
+        except S3Error as error:
+            raise click.ClickException(str(error)) from None
 
 
 ORG_HELP = "The org whose buckets the key covers (default: your default org)."
 HOST_HELP = "The Flock API (default: FLOCK_HOST, else your sign-in's)."
 
 
-@click.group("s3")
+@click.group("s3", cls=HubGroup)
 def s3_group() -> None:
     """S3 access to your org's buckets, through Flock."""
 
@@ -73,11 +78,8 @@ def credentials_command(
     eval "$(flock s3 credentials)"     # in a shell or job script
     aws s3 ls
     """
-    try:
-        creds = s3.credentials(org, host=host, ttl=ttl, read_only=read_only)
-        current = creds.current()
-    except S3Error as error:
-        raise _fail(error) from None
+    creds = s3.credentials(org, host=host, ttl=ttl, read_only=read_only)
+    current = creds.current()
     if output == "json":
         click.echo(json.dumps(current, indent=2))
     elif output == "process":
@@ -145,10 +147,7 @@ def configure(org: str | None, profile: str, read_only: bool, host: str | None) 
     The profile runs `flock s3 credentials --format process` (credential_process), so the AWS
     CLI, boto3, Lance and DuckDB can renew keys, and no S3 key is stored in the profile.
     """
-    try:
-        current = s3.endpoint(org, host=host)
-    except S3Error as error:
-        raise _fail(error) from None
+    current = s3.endpoint(org, host=host)
     command = [_flock_executable(), "s3", "credentials", "--org", current["org"]]
     command += ["--format", "process"]
     if read_only:
@@ -186,10 +185,7 @@ def buckets() -> None:
 @click.option("--json", "as_json", is_flag=True, help="Print the API's answer as JSON.")
 def list_command(org: str | None, host: str | None, as_json: bool) -> None:
     """List an org's buckets."""
-    try:
-        found = s3.list_buckets(org, host=host)
-    except S3Error as error:
-        raise _fail(error) from None
+    found = s3.list_buckets(org, host=host)
     if as_json:
         click.echo(json.dumps(found, indent=2))
         return
@@ -239,15 +235,6 @@ def delete_command(names: tuple[str, ...], org: str | None, host: str | None, ye
 # ---------------------------------------------------------------------- flock models (D105)
 
 
-@contextmanager
-def _failing() -> Generator[None]:
-    """Refusals and failures as the command's error (exit code 1)."""
-    try:
-        yield
-    except S3Error as error:
-        raise click.ClickException(str(error)) from None
-
-
 def _scope_options[F: Callable[..., Any]](command: F) -> F:
     """`--project` and `--org`, which every `flock models` command takes (D164)."""
     command = click.option(
@@ -264,20 +251,10 @@ def _ref(
     text: str, version: bool = True, *, project: str | None = None, org: str | None = None
 ) -> Ref:
     """`text` as a reference, asking Flock for your default org if a project's ref needs it."""
-    with _failing():
-        try:
-            return parse_ref(text, version, project=project, org=org)
-        except ValueError as error:
-            raise click.BadParameter(str(error)) from None
-
-
-def _scoped(ref: Ref) -> tuple[str, dict[str, Any]]:
-    """A parsed reference as the text and keywords `flock.hub.models` takes again, with the org
-    already found, and a project named as `project=` (its name may hold a `:`)."""
-    if ref.project is None:
-        return str(ref), {}
-    text = ref.name if ref.version is None else f"{ref.name}@{ref.version}"
-    return text, {"project": ref.project, "org": ref.org}
+    try:
+        return parse_ref(text, version, project=project, org=org)
+    except ValueError as error:
+        raise click.BadParameter(str(error)) from None
 
 
 class _Progress:
@@ -311,7 +288,7 @@ class _Progress:
             click.echo(f"{self.line()} in {time.monotonic() - self.started:.1f}s", err=True)
 
 
-@click.group("models")
+@click.group("models", cls=HubGroup)
 def models_group() -> None:
     """Push, pull, tag, move and list models stored in Flock.
 
@@ -345,8 +322,7 @@ def push_command(
     ref = _ref(name, version=False, project=project, org=org)
     options = {"metadata": {}, "tags": list(tags), "primary": primary}
     progress = _Progress("Sent")
-    with _failing():
-        version = upload.push(folder.resolve(), ref, options, progress=progress)
+    version = upload.push(folder.resolve(), ref, options, progress=progress)
     progress.end()
     click.echo(str(version))
 
@@ -375,21 +351,19 @@ def import_command(
     against the architecture before anything is uploaded. Running the same import again after
     it stopped resumes it.
     """
-    text, scope = _scoped(_ref(name, version=False, project=project, org=org))
+    ref = _ref(name, version=False, project=project, org=org)
     progress = _Progress("Sent")
-    with _failing():
-        try:
-            version = hf.import_model(
-                repo,
-                text,
-                revision=revision,
-                tags=tags,
-                primary=primary,
-                progress=progress,
-                **scope,
-            )
-        except ValueError as error:
-            raise click.ClickException(str(error)) from None
+    try:
+        version = hf.import_model(
+            repo,
+            ref,
+            revision=revision,
+            tags=tags,
+            primary=primary,
+            progress=progress,
+        )
+    except ValueError as error:
+        raise click.ClickException(str(error)) from None
     progress.end()
     click.echo(str(version))
 
@@ -409,13 +383,11 @@ def pull_command(
 
     Prints the folder the files are in: the cache's, or --to's.
     """
-    text, scope = _scoped(_ref(ref, project=project, org=org))
     progress = _Progress("Received")
-    with _failing():
-        version = cache.resolve(text, **scope)
-        assert version.files is not None
-        files = cache.select(version.files, None, None, include_training_state)
-        folder = cache.fetch(version, files, progress)
+    version = cache.resolve(_ref(ref, project=project, org=org))
+    assert version.files is not None
+    files = cache.select(version.files, None, None, include_training_state)
+    folder = cache.fetch(version, files, progress)
     progress.end()
     if to is not None:
         cache.copy(folder, files, to)
@@ -433,15 +405,11 @@ def list_models_command(folder: str | None, project: str | None, org: str | None
     FOLDER is ORG or ORG/PATH for the org's global models, PROJECT:PATH for a project's, or a
     path with --project. Without it, the root of --project, or of your org's global models.
     """
-    with _failing():
-        try:
-            where = registry.folder_ref(folder, project=project, org=org)
-        except ValueError as error:
-            raise click.BadParameter(str(error)) from None
-        if where.project is None:  # as `org` or `org/folder`
-            found = models.list_models(where.model.rstrip("/"))
-        else:
-            found = models.list_models(where.name, project=where.project, org=where.org)
+    try:
+        where = registry.folder_ref(folder, project=project, org=org)
+    except ValueError as error:
+        raise click.BadParameter(str(error)) from None
+    found = models.list_models(where)
     shown = f"{where.org}/" if where.project is None else f"{where.project}:"
     if found["kind"] == "model":
         click.echo(f"{shown}{found['name']} is a model. Its versions: flock models versions REF")
@@ -468,9 +436,7 @@ def versions_command(name: str, project: str | None, org: str | None) -> None:
     """List the versions of NAME (org/path, project:path, or a path with --project), newest
     first."""
     ref = _ref(name, version=False, project=project, org=org)
-    text, scope = _scoped(ref)
-    with _failing():
-        found = models.versions(text, **scope)
+    found = models.versions(ref)
     if not found:
         click.echo(f"{ref.model} has no versions.")
     for version in found:
@@ -494,9 +460,7 @@ def primary_command(ref: str, project: str | None, org: str | None) -> None:
     parsed = _ref(ref, project=project, org=org)
     if parsed.version is None:
         raise click.BadParameter(f"name the version, such as {ref}@12")
-    text, scope = _scoped(parsed)
-    with _failing():
-        version = models.set_primary(text, **scope)
+    version = models.set_primary(parsed)
     click.echo(f"✓ {version} is the primary version of {version.model}.")
 
 
@@ -507,9 +471,7 @@ def primary_command(ref: str, project: str | None, org: str | None) -> None:
 @_scope_options
 def tag_command(ref: str, tag: str, move: bool, project: str | None, org: str | None) -> None:
     """Tag the version REF (a model with @number, @tag, or the primary without @)."""
-    text, scope = _scoped(_ref(ref, project=project, org=org))
-    with _failing():
-        version = models.tag(text, tag, move=move, **scope)
+    version = models.tag(_ref(ref, project=project, org=org), tag, move=move)
     click.echo(f"✓ Tagged {version} {tag}.")
 
 
@@ -521,9 +483,7 @@ def untag_command(name: str, tag: str, project: str | None, org: str | None) -> 
     """Remove TAG from NAME (org/path, project:path, or a path with --project). The version
     stays."""
     ref = _ref(name, version=False, project=project, org=org)
-    text, scope = _scoped(ref)
-    with _failing():
-        models.untag(text, tag, **scope)
+    models.untag(ref, tag)
     click.echo(f"✓ Removed the tag {tag} from {ref.model}.")
 
 
@@ -553,12 +513,10 @@ def move_command(
     if to_project is not None and to_global:
         raise click.UsageError("give --to-project or --to-global, not both")
     parsed = _ref(ref, version=False, project=project, org=org)
-    text, scope = _scoped(parsed)
-    with _failing():
-        try:
-            moved = models.move(text, new_path, to_project=to_project, to_global=to_global, **scope)
-        except ValueError as error:
-            raise click.BadParameter(str(error)) from None
+    try:
+        moved = models.move(parsed, new_path, to_project=to_project, to_global=to_global)
+    except ValueError as error:
+        raise click.BadParameter(str(error)) from None
     click.echo(f"✓ Moved {parsed.model} to {moved['model']}.")
 
 
@@ -570,8 +528,7 @@ def uploads_group() -> None:
 @uploads_group.command("list")
 def uploads_list_command() -> None:
     """List interrupted uploads, with how much of each was sent."""
-    with _failing():
-        found = upload.interrupted_uploads()
+    found = upload.interrupted_uploads()
     if not found:
         click.echo("No interrupted uploads on this machine.")
     for journal, state in found:
@@ -588,8 +545,7 @@ def uploads_list_command() -> None:
 def uploads_resume_command(ulid: str) -> None:
     """Resume the upload ULID (or a unique start of it) from its local files."""
     progress = _Progress("Sent")
-    with _failing():
-        version = upload.resume_journal(upload.find_journal(ulid), progress)
+    version = upload.resume_journal(upload.find_journal(ulid), progress)
     progress.end()
     click.echo(str(version))
 
@@ -606,11 +562,8 @@ def uploads_abort_command(
     ulid: str, model: str | None, project: str | None, org: str | None
 ) -> None:
     """Abort the upload ULID, deleting what it sent and its local folder."""
-    scope: dict[str, Any] = {}
-    if model is not None:
-        model, scope = _scoped(_ref(model, version=False, project=project, org=org))
-    elif project is not None:
+    ref = None if model is None else _ref(model, version=False, project=project, org=org)
+    if ref is None and project is not None:
         raise click.UsageError("--project names the scope of --model")
-    with _failing():
-        upload.abort(ulid, model, **scope)
+    upload.abort(ulid, ref)
     click.echo(f"✓ Aborted the upload {ulid}.")

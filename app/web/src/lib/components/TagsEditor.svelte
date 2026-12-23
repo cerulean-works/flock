@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Icon, typeInto } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { untrack } from 'svelte';
 	import { runValues } from '#lib/data/run-values.svelte.ts';
 	import { changeTags } from '#lib/workspace/run-edits.ts';
@@ -113,10 +114,13 @@
 					<Button
 						variant="ghost"
 						class="h-6 min-w-0 rounded-r-none pr-1 pl-2 text-small font-normal text-inherit hover:bg-transparent hover:text-foreground"
-						aria-label="Add {tag} to every run"
+						aria-label={t('runs.tagEveryRun', { tag })}
 						onclick={() => addTag(tag)}
 					>
-						<span class="truncate">{tag} <span class="tabular-nums">{n} of {ids.length}</span></span
+						<span class="truncate"
+							>{tag}
+							<span class="tabular-nums">{t('runs.tagOnSome', { n, total: ids.length })}</span
+							></span
 						>
 					</Button>
 				{:else}
@@ -127,7 +131,7 @@
 					size="icon-xs"
 					icon="x"
 					class="w-5 flex-none rounded-l-none rounded-r-md hover:bg-transparent"
-					aria-label="Remove {tag}"
+					aria-label={t('runs.removeTag', { tag })}
 					onclick={() => removeTag(tag)}
 				/>
 			</span>
@@ -137,8 +141,8 @@
 			bind:value={query}
 			{@attach typeInto}
 			class="h-6 min-w-16 flex-1 bg-transparent px-1 outline-none placeholder:text-faint"
-			placeholder={tags.length ? '' : 'Add a tag…'}
-			aria-label="Add a tag"
+			placeholder={tags.length ? '' : t('runs.addTagMore')}
+			aria-label={t('runs.addTag')}
 			role="combobox"
 			aria-expanded="true"
 			aria-controls="tag-options"
@@ -148,7 +152,12 @@
 			{onkeydown}
 		/>
 	</div>
-	<ul id="tag-options" role="listbox" class="max-h-60 overflow-y-auto p-1" aria-label="Tags">
+	<ul
+		id="tag-options"
+		role="listbox"
+		class="max-h-60 overflow-y-auto p-1"
+		aria-label={t('common.tags')}
+	>
 		{#each options as o, i (o.tag)}
 			<li role="option" aria-selected={i === active}>
 				<Button
@@ -159,7 +168,7 @@
 				>
 					{#if o.runs < 0}
 						<Icon name="plus" size="sm" class="flex-none text-muted-foreground" />
-						<span class="min-w-0 flex-1 truncate">Create “{o.tag}”</span>
+						<span class="min-w-0 flex-1 truncate">{t('runs.createTag', { tag: o.tag })}</span>
 					{:else}
 						<span class="min-w-0 flex-1 truncate">{o.tag}</span>
 						<span class="text-small text-muted-foreground tabular-nums">{o.runs}</span>
@@ -168,7 +177,7 @@
 			</li>
 		{:else}
 			<li class="px-2 py-2 text-small text-muted-foreground">
-				{known.length ? 'No other tags' : 'Type a tag, then Enter'}
+				{t(known.length ? 'runs.noOtherTags' : 'runs.typeTag')}
 			</li>
 		{/each}
 	</ul>

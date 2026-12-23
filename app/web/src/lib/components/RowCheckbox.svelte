@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Checkbox } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { onMount } from 'svelte';
 	import type { Selection } from '#lib/selection.svelte.ts';
 
@@ -38,13 +39,13 @@
 		indeterminate={selection.some}
 		disabled={mounted && !selection.keys.length}
 		onCheckedChange={selection.toggleAll}
-		aria-label={selection.all ? 'Deselect all' : 'Select all'}
+		aria-label={t(selection.all ? 'lists.deselectAll' : 'lists.selectAll')}
 	/>
 {:else}
 	<Checkbox
 		class={hidden}
 		bind:checked={() => selection.has(key), () => {}}
 		onclick={(e: MouseEvent) => selection.click(key, e.shiftKey)}
-		aria-label="Select {name ?? key}"
+		aria-label={t('lists.select', { name: name ?? key })}
 	/>
 {/if}

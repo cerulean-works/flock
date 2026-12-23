@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { ConfirmDialog, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { goto } from '$app/navigation';
 	import { TRASH_DAYS, modelApi, modelCall, modelsHref } from '#lib/models.ts';
 	import type { ModelInfo } from '#lib/types.ts';
-	import { count } from '#lib/utils.ts';
 
 	interface Props {
 		open: boolean;
@@ -17,15 +17,9 @@
 
 	let { open = $bindable(), scope, info, ondeleted }: Props = $props();
 
-	const versions = $derived(
-		!info.versions
-			? ''
-			: `This deletes ${info.versions === 1 ? 'its only version' : `all ${count(info.versions, 'version')}`}. `
-	);
-
 	async function remove() {
 		await modelCall(modelApi(scope, info.name), { method: 'DELETE' });
-		toast.success(`Deleted ${info.model}`);
+		toast.success(t('common.deleted', { name: info.model }));
 		if (ondeleted) await ondeleted();
 		else await goto(modelsHref(scope), { replace: true });
 	}
@@ -34,9 +28,9 @@
 <!-- Typing the name is the confirmation. -->
 <ConfirmDialog
 	bind:open
-	title="Delete {info.name}?"
-	description="{versions}Org admins can restore it for {TRASH_DAYS} days."
-	confirmLabel="Delete model"
+	title={t('models.deleteTitle', { name: info.name })}
+	description={t('models.deleteBody', { versions: info.versions, days: TRASH_DAYS })}
+	confirmLabel={t('models.deleteModel')}
 	confirmText={info.model}
 	danger
 	onconfirm={remove}

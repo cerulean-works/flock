@@ -57,8 +57,9 @@
 		type RunRow,
 		type RunsResult
 	} from '#lib/groups.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Owner } from '#lib/types.ts';
-	import { count, formatNumber, formatValue } from '#lib/utils.ts';
+	import { formatNumber, formatValue, stateLabel } from '#lib/utils.ts';
 	import { chipParts, isGroup, type RunFilter } from '#lib/workspace/filters.ts';
 	import { runHref } from '#lib/workspace/url.ts';
 	import AssistantPanel, { type Entry } from './AssistantPanel.svelte';
@@ -176,7 +177,7 @@
 			if (n === asked) matched = new Set(res.all_ids ?? res.ids);
 			return res.total;
 		} catch (err) {
-			toast.error(err instanceof GroupsError ? err.message : 'Couldn’t match the filters');
+			toast.error(err instanceof GroupsError ? err.message : t('groups.couldntMatch'));
 			return null;
 		}
 	}
@@ -201,7 +202,10 @@
 		removed = next.removed;
 		if (log && assistant) {
 			const name = byId.get(id)?.name ?? id;
-			entries.push({ kind: 'manual', text: on ? `You added ${name}` : `You left out ${name}` });
+			entries.push({
+				kind: 'manual',
+				text: on ? t('groups.youAdded', { run: name }) : t('groups.youLeftOut', { run: name })
+			});
 		}
 	}
 
@@ -295,8 +299,8 @@
 	const undos = new Map<number, () => void>();
 	let asking = $state(false);
 
-	async function ask(request: string) {
-		entries.push({ kind: 'request', text: request });
+	async function ask(request: string, shown = request) {
+		entries.push({ kind: 'request', text: shown });
 		asking = true;
 		try {
 			const action = await groupsCall<AssistAction>(groupsApi(entity, project, 'assist'), {
@@ -311,10 +315,10 @@
 				kind: 'error',
 				text:
 					err instanceof GroupsError && err.status === 404
-						? 'The assistant is off for this organization.'
+						? t('groups.assistantOffForOrg')
 						: err instanceof GroupsError
 							? err.message
-							: 'The assistant didn’t answer. Try again.'
+							: t('groups.assistantNoAnswer')
 			});
 		} finally {
 			asking = false;
@@ -333,7 +337,7 @@
 				const before = filters;
 				const beforeRaw = rawFilter;
 				const n = await setFilters(setConditions(filters, action.conditions));
-				if (n != null) setResult(index, `${count(n, 'run')} match`);
+				if (n != null) setResult(index, t('groups.runsMatch', { n }));
 				return () => {
 					filters = before;
 					rawFilter = beforeRaw;
@@ -394,7 +398,7 @@
 			...old.alternatives.filter((a) => a !== reading)
 		].sort((a, b) => b.probability - a.probability);
 		e.action.conditions[k] = { ...reading, alternatives: others };
-		if (n != null) setResult(index, `${count(n, 'run')} match`);
+		if (n != null) setResult(index, t('groups.runsMatch', { n }));
 	}
 
 	// ------------------------------------------------------------------------------------------
@@ -406,7 +410,7 @@
 	async function save() {
 		const trimmed = name.trim();
 		if (!trimmed) {
-			toast.error('Name the group');
+			toast.error(t('groups.nameTheGroup'));
 			return;
 		}
 		saving = true;
@@ -424,7 +428,7 @@
 					}
 				});
 				await invalidate(GROUPS);
-				toast.success(`Created ${created.name}`);
+				toast.success(t('groups.created', { name: created.name }));
 				await goto(groupHref(entity, project, created.id));
 			} else {
 				const { add, drop } = changes(draft);
@@ -442,11 +446,11 @@
 					}
 				});
 				await invalidate(GROUPS);
-				toast.success(`Saved ${trimmed}`);
+				toast.success(t('groups.saved', { name: trimmed }));
 				await goto(groupHref(entity, project, group.id));
 			}
 		} catch (err) {
-			toast.error(err instanceof GroupsError ? err.message : 'Couldn’t save the group');
+			toast.error(err instanceof GroupsError ? err.message : t('groups.couldntSave'));
 		} finally {
 			saving = false;
 		}
@@ -465,28 +469,40 @@
 	const tallies = $derived(
 		(editing
 			? [
-					{ n: total, label: count(total, 'run'), swatch: '' },
-					{ n: kept, label: `${kept} already in`, swatch: 'bg-state-running/40' },
-					{ n: toAdd, label: `${toAdd} to add`, swatch: 'bg-state-finished/50' },
-					{ n: counts.out, label: `${counts.out} to drop`, swatch: 'bg-muted-foreground/30' },
+					{ n: total, label: t('groups.runs', { n: total }), swatch: '' },
+					{ n: kept, label: t('groups.alreadyIn', { n: kept }), swatch: 'bg-state-running/40' },
+					{ n: toAdd, label: t('groups.toAdd', { n: toAdd }), swatch: 'bg-state-finished/50' },
+					{
+						n: counts.out,
+						label: t('groups.toDrop', { n: counts.out }),
+						swatch: 'bg-muted-foreground/30'
+					},
 					{
 						n: newMatches.length,
-						label: count(newMatches.length, 'new match', 'new matches'),
+						label: t('groups.newMatches', { n: newMatches.length }),
 						swatch: 'bg-state-preempting/60'
 					},
-					{ n: counts.dropped, label: `${counts.dropped} dropped`, swatch: '' },
-					{ n: unseen, label: `${count(unseen, 'older member')} not listed`, swatch: '' }
+					{ n: counts.dropped, label: t('groups.droppedCount', { n: counts.dropped }), swatch: '' },
+					{ n: unseen, label: t('groups.notListed', { n: unseen }), swatch: '' }
 				]
 			: [
 					{
 						n: counts.filter,
-						label: `${counts.filter} match filters`,
+						label: t('groups.matchFilters', { n: counts.filter }),
 						swatch: 'bg-state-running/40'
 					},
-					{ n: counts.hand, label: `${counts.hand} by hand`, swatch: 'bg-state-finished/50' },
-					{ n: counts.out, label: `${counts.out} left out`, swatch: 'bg-muted-foreground/30' }
+					{
+						n: counts.hand,
+						label: t('groups.byHand', { n: counts.hand }),
+						swatch: 'bg-state-finished/50'
+					},
+					{
+						n: counts.out,
+						label: t('groups.leftOut', { n: counts.out }),
+						swatch: 'bg-muted-foreground/30'
+					}
 				]
-		).filter((t) => t.n > 0)
+		).filter((tally) => tally.n > 0)
 	);
 
 	const LOOK_ROW: Record<Look, string> = {
@@ -526,7 +542,14 @@
 		})),
 		// Best by (D217): its column, or an empty one to pick it from while it's unset.
 		...(bestKey || summaryKeys.length
-			? [{ key: '$best', label: bestKey ? metricLabel(bestKey) : 'Best by', w: 128, num: true }]
+			? [
+					{
+						key: '$best',
+						label: bestKey ? metricLabel(bestKey) : t('groups.bestBy'),
+						w: 128,
+						num: true
+					}
+				]
 			: [])
 	]);
 	// The table fills its pane: each column's width is its least, and they share what's left,
@@ -554,8 +577,8 @@
 		<div class="flex h-11 items-center gap-2 px-5">
 			{#if !bar.shown}<span class="-ml-1.5 flex-none"><SidebarToggle /></span>{/if}
 			<Breadcrumbs
-				items={trailTo(name.trim() || 'New group', {
-					steps: [{ label: 'Groups', href: groupsHref(entity, project) }]
+				items={trailTo(name.trim() || t('groups.newGroup'), {
+					steps: [{ label: t('common.groups'), href: groupsHref(entity, project) }]
 				})}
 				class="flex-initial max-sm:flex-1"
 			>
@@ -566,13 +589,13 @@
 						aria-hidden="true"
 					></span>
 					<label class="flex min-w-0 max-sm:flex-1">
-						<span class="sr-only">Group name</span>
+						<span class="sr-only">{t('groups.groupName')}</span>
 						<input
 							class="-mx-1 field-sizing-content h-6 max-w-80 min-w-24 truncate rounded-sm px-1 text-body font-medium text-foreground shadow-[inset_0_-1px_0_var(--border)] placeholder:text-faint hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:shadow-none"
-							aria-label="Group name"
+							aria-label={t('groups.groupName')}
 							value={name}
 							oninput={(e) => (typed = e.currentTarget.value)}
-							placeholder="New group"
+							placeholder={t('groups.newGroup')}
 							maxlength={200}
 						/>
 					</label>
@@ -585,14 +608,16 @@
 					class="flex min-w-0 items-center gap-x-3 truncate text-body text-muted-foreground tabular-nums max-md:hidden"
 					role="status"
 				>
-					{#each tallies as t (t.label)}
+					{#each tallies as tally (tally.label)}
 						<span class="flex flex-none items-center gap-1.5">
-							{#if t.swatch}<span class="size-2 rounded-[2px] {t.swatch}"></span>{/if}
-							{t.label}
+							{#if tally.swatch}<span class="size-2 rounded-[2px] {tally.swatch}"></span>{/if}
+							{tally.label}
 						</span>
 					{/each}
 					{#if newMatches.length}
-						<Button variant="link" class="flex-none font-normal" onclick={addAll}>Add all</Button>
+						<Button variant="link" class="flex-none font-normal" onclick={addAll}
+							>{t('groups.addAll')}</Button
+						>
 					{/if}
 				</p>
 				{#if group}
@@ -600,8 +625,8 @@
 						variant="quiet"
 						size="icon-bar"
 						class="hover:text-destructive"
-						aria-label="Delete group"
-						{@attach hint('Delete group (its runs stay)')}
+						aria-label={t('groups.deleteGroup')}
+						{@attach hint(t('groups.deleteGroupHint'))}
 						onclick={() => (confirmDelete = true)}
 						icon="trash"
 					/>
@@ -611,7 +636,7 @@
 					size="bar"
 					href={group ? groupHref(entity, project, group.id) : groupsHref(entity, project)}
 				>
-					Cancel
+					{t('common.cancel')}
 				</Button>
 				<Button
 					variant="primary"
@@ -619,7 +644,7 @@
 					disabled={saving || !name.trim() || (!group && total === 0)}
 					onclick={save}
 				>
-					{group ? 'Save' : `Create · ${count(total, 'run')}`}
+					{group ? t('common.save') : t('groups.createRuns', { n: total })}
 				</Button>
 			</div>
 		</div>
@@ -630,13 +655,13 @@
 				<span class="mx-2 h-4 w-px bg-divider" aria-hidden="true"></span>
 			{/if}
 			<Tabs.Root value={view} onValueChange={(v) => (view = v as 'all' | 'in')}>
-				<Tabs.List aria-label="Show">
-					<Tabs.Trigger value="all">All runs · {rows.length}</Tabs.Trigger>
-					<Tabs.Trigger value="in">In group · {counts.in}</Tabs.Trigger>
+				<Tabs.List aria-label={t('common.show')}>
+					<Tabs.Trigger value="all">{t('groups.allRunsCount', { n: rows.length })}</Tabs.Trigger>
+					<Tabs.Trigger value="in">{t('groups.inGroupCount', { n: counts.in })}</Tabs.Trigger>
 				</Tabs.List>
 			</Tabs.Root>
 			<span class="flex-1"></span>
-			<BarSearch bind:value={search} things="runs" />
+			<BarSearch bind:value={search} things={t('lists.runs')} />
 			<RunFilters
 				{filters}
 				columns={filterColumns}
@@ -650,18 +675,16 @@
 		     list below: All runs lists every run, ticked or not. -->
 		<div
 			class="flex min-h-9 flex-none flex-wrap items-center gap-1.5 border-b border-divider py-1 pr-4 pl-5"
-			aria-label="The group’s rule"
+			aria-label={t('groups.groupRule')}
 			role="group"
 		>
-			<span
-				class="mr-1 text-small text-muted-foreground"
-				{@attach hint('Runs matching this join the group; All runs still lists every run')}
-				>Rule</span
+			<span class="mr-1 text-small text-muted-foreground" {@attach hint(t('groups.ruleHint'))}
+				>{t('groups.rule')}</span
 			>
 			{#if rawFilter}
 				<span
 					class="h-6 truncate rounded-md bg-muted px-2 py-0.5 font-mono text-small leading-5"
-					{@attach hint('This filter can’t be edited here; setting filters replaces it')}
+					{@attach hint(t('groups.rawFilterHint'))}
 				>
 					{JSON.stringify(rawFilter)}
 				</span>
@@ -693,9 +716,9 @@
 								checked={allShownIn}
 								indeterminate={someShownIn && !allShownIn}
 								onCheckedChange={() => tickShown(!allShownIn)}
-								aria-label={allShownIn ? 'Leave out every shown run' : 'Add every shown run'}
+								aria-label={allShownIn ? t('groups.leaveOutShown') : t('groups.addShown')}
 							/>
-							<span class="text-foreground">Name</span>
+							<span class="text-foreground">{t('common.name')}</span>
 							<span class="ml-auto font-normal text-faint">{shown.length}</span>
 						</div>
 						{#each columns as c (c.key)}
@@ -712,7 +735,7 @@
 									{#if bestKey}
 										<BestMark
 											{order}
-											source={best ? 'this group’s own setting' : 'the project’s setting'}
+											source={best ? t('groups.ownSetting') : t('groups.projectSetting')}
 										/>
 									{/if}
 									<HeaderMenu
@@ -749,7 +772,7 @@
 									class="relative"
 									checked={ticked}
 									onCheckedChange={(on) => setTick(r.id, on)}
-									aria-label="In group: {r.name}"
+									aria-label={t('groups.inGroupRun', { run: r.name })}
 								/>
 								<a
 									class={[
@@ -764,7 +787,7 @@
 							{#each columns as c (c.key)}
 								<div class={[CELL, c.num && 'justify-end']} style:flex="{c.num ? 1 : 3} 0 {c.w}px">
 									{#if c.key === 'state'}
-										<StateMark state={r.state} />
+										<StateMark state={r.state} label={stateLabel(r.state)} />
 									{:else}
 										{@const text = c.key === 'group' ? formatValue(r.group) : cellText(r, c.key)}
 										<span
@@ -784,15 +807,16 @@
 								class="sticky left-4 text-small font-normal"
 								onclick={() => (limit += PAGE)}
 							>
-								Show {Math.min(PAGE, shown.length - limit)} more of {shown.length - limit}
+								{t('groups.showMoreOf', {
+									n: Math.min(PAGE, shown.length - limit),
+									of: shown.length - limit
+								})}
 							</Button>
 						</div>
 					{/if}
 					{#if !shown.length}
 						<p class="px-5 py-6 text-muted-foreground">
-							{view === 'in'
-								? 'No run is in the group yet. Set filters, or tick runs in All runs.'
-								: 'No run matches the search.'}
+							{view === 'in' ? t('groups.noRunInGroup') : t('groups.noRunMatches')}
 						</p>
 					{/if}
 				</div>

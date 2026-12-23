@@ -35,6 +35,7 @@
 		type GroupList,
 		type Suggestion
 	} from '#lib/groups.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { modelsHref } from '#lib/models.ts';
 	import FolderPinIcon from '#lib/components/shell/FolderPinIcon.svelte';
 	import { pinnedAt, pinnedFirst, setPinned } from '#lib/project-pins.svelte.ts';
@@ -142,7 +143,7 @@
 			});
 			await invalidate(GROUPS);
 		} catch (err) {
-			toast.error(err instanceof GroupsError ? err.message : 'Couldn’t dismiss the suggestion');
+			toast.error(err instanceof GroupsError ? err.message : t('shell.dismissFailed'));
 		}
 	}
 
@@ -205,9 +206,9 @@
 			items: () => [
 				{
 					id: 'new-project',
-					label: 'New project…',
-					group: 'This page',
-					keywords: ['create', 'add'],
+					label: t('palette.newProject'),
+					group: t('palette.thisPage'),
+					keywords: ['create', 'add', 'new', 'project'],
 					icon: 'plus',
 					run: () => (creating = true)
 				}
@@ -234,7 +235,11 @@
 	<!-- A kept project's rows stay as they were; only the one in view is marked. -->
 	{@const here = project === page.params.project}
 	{@const list = here ? groupList : seen[project]}
-	<div class="ml-6 grid gap-px py-px" role="group" aria-label="Project {project}">
+	<div
+		class="ml-6 grid gap-px py-px"
+		role="group"
+		aria-label={t('shell.projectNamed', { project })}
+	>
 		<a
 			class={ITEM}
 			href={projectHref(org, project)}
@@ -242,7 +247,8 @@
 				? 'page'
 				: undefined}
 		>
-			<Icon name="activity" /> Runs
+			<Icon name="activity" />
+			{t('common.runs')}
 		</a>
 		{#if list}
 			<!-- Groups and its children, always expanded (D215). -->
@@ -253,7 +259,7 @@
 					aria-current={here && route === groupRoute ? 'page' : undefined}
 				>
 					<Icon name="layers" />
-					<span class="min-w-0 flex-1 truncate">Groups</span>
+					<span class="min-w-0 flex-1 truncate">{t('common.groups')}</span>
 				</a>
 				{#if !outside}
 					<Button
@@ -261,7 +267,7 @@
 						size="icon-xs"
 						class="absolute top-0.5 right-0.5 text-muted-foreground opacity-0 group-focus-within/groups:opacity-100 group-hover/groups:opacity-100 hover:bg-background/60"
 						href={newGroupHref(org, project)}
-						aria-label="New group"
+						aria-label={t('shell.newGroup')}
 						aria-current={here && route === `${groupRoute}/new` ? 'page' : undefined}
 						icon="plus"
 					/>
@@ -284,9 +290,9 @@
 							{#if g.new_count > 0 && !outside}
 								<span
 									class="size-1.5 flex-none rounded-full bg-state-preempting"
-									{@attach hint(`${g.new_count} new ${g.new_count === 1 ? 'match' : 'matches'}`)}
+									{@attach hint(t('shell.newMatches', { n: g.new_count }))}
 								></span>
-								<span class="sr-only">, {g.new_count} new</span>
+								<span class="sr-only">{t('shell.newAside', { n: g.new_count })}</span>
 							{/if}
 							<span
 								class={[
@@ -315,7 +321,7 @@
 					<li>
 						<a class={cn(ITEM, 'text-muted-foreground')} href={ungroupedHref(org, project)}>
 							<span class={cn(SQUARE, 'border-[1.5px] border-faint')} aria-hidden="true"></span>
-							<span class="min-w-0 flex-1 truncate">Ungrouped runs</span>
+							<span class="min-w-0 flex-1 truncate">{t('shell.ungroupedRuns')}</span>
 							<span class={END}>{list.ungrouped_count}</span>
 						</a>
 					</li>
@@ -332,13 +338,13 @@
 									'w-fit justify-start pr-2 font-normal text-muted-foreground aria-expanded:bg-sidebar-accent'
 								)}
 								icon="sparkles"
-								aria-label="Suggested groups, {suggestions.length}"
-								{@attach hint('Suggested groups')}
+								aria-label={t('shell.suggestedGroupsCount', { n: suggestions.length })}
+								{@attach hint(t('shell.suggestedGroups'))}
 							>
 								<span class="text-small tabular-nums">{suggestions.length}</span>
 							</Popover.Trigger>
 							<Popover.Content side="right" align="start" class="w-72 gap-0 p-1">
-								<ul class="grid gap-px" aria-label="Suggested groups">
+								<ul class="grid gap-px" aria-label={t('shell.suggestedGroups')}>
 									{#each suggestions as s (s.signature)}
 										<li class="group/suggestion relative">
 											<a
@@ -347,8 +353,8 @@
 												onclick={() => (suggesting = false)}
 												{@attach hint(
 													s.source === 'wandb_group'
-														? 'From a W&B group'
-														: 'Runs whose configs differ in a few keys'
+														? t('shell.fromWandbGroup')
+														: t('shell.fromConfigs')
 												)}
 											>
 												<span
@@ -361,8 +367,8 @@
 												variant="ghost"
 												size="icon-xs"
 												class="absolute top-1 right-1 text-muted-foreground opacity-0 group-focus-within/suggestion:opacity-100 group-hover/suggestion:opacity-100"
-												aria-label="Dismiss suggestion {s.name}"
-												{@attach hint('Dismiss')}
+												aria-label={t('shell.dismissSuggestion', { name: s.name })}
+												{@attach hint(t('shell.dismiss'))}
 												onclick={() => dismiss(org, s)}
 												icon="x"
 											/>
@@ -382,14 +388,16 @@
 				href={datasetsHref(scope)}
 				aria-current={here && route?.startsWith(`${projectRoute}/datasets`) ? 'page' : undefined}
 			>
-				<Icon name="database" /> Datasets
+				<Icon name="database" />
+				{t('common.datasets')}
 			</a>
 			<a
 				class={ITEM}
 				href={modelsHref(scope)}
 				aria-current={here && route?.startsWith(`${projectRoute}/models`) ? 'page' : undefined}
 			>
-				<Icon name="box" /> Models
+				<Icon name="box" />
+				{t('common.models')}
 			</a>
 		{/if}
 	</div>
@@ -439,15 +447,15 @@
 			<!-- Its actions show while the section is hovered or focused, as Linear's do. -->
 			<div class="group/section mt-5 flex h-7 items-center gap-0.5 pr-0.5 pl-2">
 				<h2 class="flex-1 text-small font-medium text-muted-foreground">
-					{outside ? 'Public projects' : 'Projects'}
+					{outside ? t('shell.publicProjects') : t('common.projects')}
 				</h2>
 				<Picker
 					bind:open={searching}
 					value={project ?? null}
 					items={ordered.map((p) => ({ value: p.name, label: p.name, icon: 'folder' as const }))}
-					label="Search projects"
-					placeholder="Search projects…"
-					empty="No projects match."
+					label={t('shell.searchProjects')}
+					placeholder={t('shell.searchProjectsMore')}
+					empty={t('shell.noProjectsMatch')}
 					onchange={(name) => {
 						if (name) void goto(projectHref(org!, name));
 					}}
@@ -462,8 +470,8 @@
 								'text-muted-foreground opacity-0 group-focus-within/section:opacity-100 group-hover/section:opacity-100 hover:bg-sidebar-accent',
 								searching && 'bg-sidebar-accent opacity-100'
 							)}
-							aria-label="Search projects"
-							{@attach hint('Search projects')}
+							aria-label={t('shell.searchProjects')}
+							{@attach hint(t('shell.searchProjects'))}
 						/>
 					{/snippet}
 				</Picker>
@@ -472,8 +480,8 @@
 						variant="ghost"
 						size="icon-xs"
 						class="text-muted-foreground opacity-0 group-focus-within/section:opacity-100 group-hover/section:opacity-100 hover:bg-sidebar-accent"
-						aria-label="New project"
-						{@attach hint('New project')}
+						aria-label={t('shell.newProject')}
+						{@attach hint(t('shell.newProject'))}
 						onclick={() => (creating = true)}
 						icon="plus"
 					/>
@@ -513,7 +521,7 @@
 											'gap-1.5 group-focus-within/project:invisible group-hover/project:invisible',
 											!outside && 'group-has-aria-expanded/project:invisible'
 										)}
-										{@attach hint(`${p.active_run_count} running`)}
+										{@attach hint(t('shell.running', { n: p.active_run_count }))}
 									>
 										<span class="flex items-center gap-1.5">
 											<span class="size-1.5 rounded-full bg-state-running" aria-hidden="true"
@@ -521,7 +529,7 @@
 											{p.active_run_count}
 										</span>
 									</span>
-									<span class="sr-only">, {p.active_run_count} running</span>
+									<span class="sr-only">{t('shell.runningAside', { n: p.active_run_count })}</span>
 								{/if}
 							</a>
 							{#if !outside}
@@ -529,9 +537,9 @@
 									variant="ghost"
 									size="icon-xs"
 									class="absolute inset-y-0 left-1 my-auto text-muted-foreground opacity-0 group-hover/project:opacity-100 hover:bg-transparent hover:text-foreground focus-visible:opacity-100 [&_svg]:size-4 [&_svg]:stroke-[1.75]"
-									aria-label={pinned ? `Unpin ${p.name}` : `Pin ${p.name}`}
+									aria-label={t(pinned ? 'shell.unpinNamed' : 'shell.pinNamed', { name: p.name })}
 									aria-pressed={pinned}
-									{@attach hint(pinned ? 'Unpin' : 'Pin to top')}
+									{@attach hint(pinned ? t('shell.unpin') : t('shell.pinToTop'))}
 									onclick={() => setPinned(org, p.name, !pinned)}
 								>
 									<FolderPinIcon filled={pinned} />
@@ -554,7 +562,7 @@
 					</li>
 				{:else}
 					<li class="px-2 py-1 text-body text-muted-foreground">
-						{outside ? 'No public projects' : 'No projects yet'}
+						{outside ? t('shell.noPublicProjects') : t('shell.noProjects')}
 					</li>
 				{/each}
 			</ul>
@@ -565,7 +573,7 @@
 					class="mt-1 text-muted-foreground"
 					onclick={() => (showAll = true)}
 				>
-					Show {ordered.length - shown.length} more
+					{t('shell.showMore', { n: ordered.length - shown.length })}
 				</Button>
 			{/if}
 			{#if project && !shown.some((p) => p.name === project) && (!page.error || projects.some((p) => p.name === project))}
@@ -597,7 +605,7 @@
 				data-sveltekit-reload
 				icon="log-in"
 			>
-				Sign in
+				{t('shell.signIn')}
 			</Button>
 		{/if}
 	{/snippet}

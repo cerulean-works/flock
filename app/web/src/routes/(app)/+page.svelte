@@ -20,6 +20,7 @@
 	import { pins } from '#lib/home/pins.svelte.ts';
 	import { greeting } from '#lib/home/greeting.ts';
 	import { homeStatus } from '#lib/home/status.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { homeField, preloadPlace } from '#lib/palette/context.svelte.ts';
 	import { runsSource } from '#lib/palette/runs.svelte.ts';
 	import { shellSources } from '#lib/palette/shell.svelte.ts';
@@ -233,8 +234,8 @@
 				size="icon-xs"
 				icon="x"
 				class="ml-auto size-5 flex-none hover:bg-background/60"
-				aria-label="Dismiss"
-				{@attach hint('Dismiss')}
+				aria-label={t('shell.dismiss')}
+				{@attach hint(t('shell.dismiss'))}
 				onclick={() => dismiss(s.id)}
 			/>
 		</div>
@@ -246,8 +247,8 @@
 		{#if !bar.shown}<span class="absolute top-2 left-3 z-30"><SidebarToggle /></span>{/if}
 		<EmptyState
 			class="pt-[12vh]"
-			title="No organization yet"
-			description="Ask an admin to invite you."
+			title={t('shell.noOrganization')}
+			description={t('home.askInvite')}
 		/>
 	</main>
 {:else}
@@ -278,7 +279,7 @@
 					aria-hidden={showing}
 				>
 					{#if runs.length}
-						<Tile kind="runs" title="Runs" bare scroll>
+						<Tile kind="runs" title={t('common.runs')} bare scroll>
 							<RunRows
 								{runs}
 								{now}
