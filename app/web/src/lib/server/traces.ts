@@ -120,10 +120,9 @@ export function configureTracing() {
 	process.once('SIGTERM', () => void provider.forceFlush().catch(() => {}));
 	// Emitted by adapter-node when every connection is closed.
 	process.once('sveltekit:shutdown', async () => {
-		await Promise.race([
-			provider.shutdown().catch(() => {}),
-			new Promise((done) => setTimeout(done, FLUSH_MS))
-		]);
-		process.exit();
+		// Only a collector that hangs is cut off: otherwise the last lines are written first.
+		const late = setTimeout(() => process.exit(), FLUSH_MS);
+		await provider.shutdown().catch(() => {});
+		clearTimeout(late);
 	});
 }

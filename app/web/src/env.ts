@@ -45,6 +45,6 @@ export const variables = defineEnvVars({
 	FLOCK_LOG_FORMAT: {
 		description:
 			'How: json, text, or auto for text on a terminal and JSON elsewhere (the default).',
-		schema: (value) => value || 'auto'
+		schema: (value) => value?.toLowerCase() || 'auto'
 	}
 });

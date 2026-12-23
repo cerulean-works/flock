@@ -95,17 +95,20 @@ function refresh(token: string) {
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ refresh_token: token })
 		})
-			.then((res) => {
-				if (res.ok) return res.json() as Promise<Tokens>;
-				log.info('session refresh refused', { status: res.status });
-				return null;
-			})
+			.then(
+				(res) => {
+					if (res.ok) return res.json() as Promise<Tokens>;
+					log.info('session refresh refused', { status: res.status });
+					return null;
+				},
+				() => 'unreachable' as const // which `call` logged
+			)
 			.catch((error: Error) => {
 				log.warning('could not refresh a session', { error });
 				return 'unreachable' as const;
 			});
 		refreshing.set(token, pending);
-		setTimeout(() => refreshing.delete(token), 60_000);
+		setTimeout(() => refreshing.delete(token), 60_000).unref();
 	}
 	return pending;
 }

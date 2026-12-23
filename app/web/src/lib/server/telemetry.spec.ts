@@ -174,7 +174,10 @@ describe('a request', () => {
 
 	it('that fails unexpectedly has one ERROR line, with the stacks', async () => {
 		await visit('/acme', (event) => {
-			unexpected(event, new TypeError('no such thing', { cause: new Error('the reason') }));
+			const reason = new Error('no answer from https://me:hunter1@s3.test/hunter2?t=hunter3 yet');
+			const error = new TypeError('no such thing', { cause: reason });
+			reason.cause = error; // a circle ends
+			unexpected(event, error);
 			return new Response(null, { status: 500 });
 		});
 		const failure = lines().filter((line) => line.level === 'error');
@@ -182,7 +185,7 @@ describe('a request', () => {
 			expect.objectContaining({ message: 'unexpected error', error_type: 'TypeError' })
 		]);
 		expect(failure[0].traceback).toMatch(
-			/^TypeError: no such thing\n\s+at [^]*\nCaused by Error: the reason\n\s+at /
+			/^TypeError: no such thing\n\s+at [^]*\nCaused by Error: no answer from https:\/\/s3\.test yet\n\s+at /
 		);
 	});
 });

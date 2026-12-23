@@ -192,6 +192,7 @@ class Formatter(logging.Formatter):
 def configure_logging(level: str, form: str = "auto") -> None:
     """Send every logger's lines, uvicorn's included, to standard output in one format:
     ``json``, ``text``, or for ``auto`` text on a terminal and JSON elsewhere."""
+    form = form.lower()
     if form not in ("auto", "json", "text"):
         raise ValueError(f"log_format must be auto, json or text, got {form!r}")
     handler = logging.StreamHandler(sys.stdout)
@@ -222,9 +223,13 @@ def configure_tracing(service: str = "flock-api") -> None:
     """Export spans as the standard ``OTEL_*`` variables say, once per process."""
     for name in [n for n, value in os.environ.items() if n.startswith("OTEL_") and not value]:
         del os.environ[name]  # Compose passes the ones that aren't set as ""
-    exports = any(
-        os.environ.get(name)
-        for name in ("OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+    exports = (
+        any(
+            os.environ.get(name)
+            for name in ("OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+        )
+        and os.environ.get("OTEL_SDK_DISABLED", "").lower() != "true"
+        and os.environ.get("OTEL_TRACES_EXPORTER") != "none"
     )
     # OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES win over the name given here.
     resource = Resource({SERVICE_NAME: service}).merge(Resource.create())

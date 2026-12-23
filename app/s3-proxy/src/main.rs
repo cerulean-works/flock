@@ -11,6 +11,13 @@ use flock_s3_proxy::{logs, server, telemetry, traces};
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
+    // Empty is unset, which the OpenTelemetry crates don't always take it for.
+    for (name, _) in std::env::vars_os()
+        .filter(|(name, value)| value.is_empty() && name.to_str().is_some_and(|name| name.starts_with("OTEL_")))
+    {
+        // SAFETY: there is no other thread yet.
+        unsafe { std::env::remove_var(name) };
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("healthcheck") => server::healthcheck(&args[1..]),
@@ -47,13 +54,6 @@ fn run(service: &'static str, workers: Option<usize>, serve: impl Future<Output 
         ),
         Some((before, fd_limit, hard)) => tracing::info!(fd_limit, before, hard, "the open-file limit"),
         None => tracing::warn!("could not read the open-file limit"),
-    }
-    // Empty is unset, which the OpenTelemetry crates don't always take it for.
-    for (name, _) in std::env::vars_os()
-        .filter(|(name, value)| value.is_empty() && name.to_str().is_some_and(|name| name.starts_with("OTEL_")))
-    {
-        // SAFETY: there is no other thread yet.
-        unsafe { std::env::remove_var(name) };
     }
     let mut runtime = tokio::runtime::Builder::new_multi_thread();
     if let Some(workers) = workers {

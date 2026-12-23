@@ -48,22 +48,38 @@ export function configureLogging(level: string, form: string) {
 }
 
 /** The innermost cause: Node's `fetch failed` says nothing, and what's under it does. */
-function causeOf(error: Error): Error {
-	return error.cause instanceof Error ? causeOf(error.cause) : error;
+const causeOf = (error: Error) => chainOf(error).at(-1)!;
+
+/** An error and its causes, outermost first. */
+function chainOf(error: Error): Error[] {
+	const chain = new Set<Error>();
+	let next: unknown = error;
+	while (next instanceof Error && !chain.has(next)) {
+		chain.add(next);
+		next = next.cause;
+	}
+	return [...chain];
 }
 
-/** An error in a line. A syntax error quotes the text it couldn't read, which may be secret. */
+/**
+ * An error in a line. A syntax error quotes the text it couldn't read, which may be secret, and
+ * so may what follows the host of a URL.
+ */
 function textOf(error: Error) {
 	const { name, message, code } = error as NodeJS.ErrnoException;
-	const text = error instanceof SyntaxError ? '' : message || code;
+	const said = error instanceof SyntaxError ? '' : message || code;
+	const text = said?.replace(/(\w+:\/\/)(?:[^\s/@]*@)?([^\s/?#'"]*)[^\s'"]*/g, '$1$2');
 	return text ? `${name}: ${text}` : name;
 }
 
 /** An error's stack, and those of its causes. */
 function tracebackOf(error: Error): string {
-	const frames = error.stack?.split('\n').filter((line) => /^\s+at /.test(line)) ?? [];
-	const own = [textOf(error), ...frames].join('\n');
-	return error.cause instanceof Error ? `${own}\nCaused by ${tracebackOf(error.cause)}` : own;
+	return chainOf(error)
+		.map((e) => {
+			const frames = e.stack?.split('\n').filter((line) => /^\s+at /.test(line)) ?? [];
+			return [textOf(e), ...frames].join('\n');
+		})
+		.join('\nCaused by ');
 }
 
 function requestFields(): Fields {

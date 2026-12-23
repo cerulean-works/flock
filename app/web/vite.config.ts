@@ -13,6 +13,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 const bundleTracingApi: Plugin = {
 	name: 'bundle-tracing-api',
 	apply: 'build',
+	applyToEnvironment: ({ name }) => name === 'ssr',
 	enforce: 'pre',
 	resolveId: {
 		filter: { id: /^@opentelemetry\/api$/ },

@@ -29,6 +29,10 @@ pub fn start(service: &'static str, runtime: &Handle) -> Option<SdkTracerProvide
     if !set("OTEL_EXPORTER_OTLP_ENDPOINT") && !set("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") {
         return None;
     }
+    let is = |name: &str, value: &str| std::env::var(name).is_ok_and(|given| given.eq_ignore_ascii_case(value));
+    if is("OTEL_SDK_DISABLED", "true") || is("OTEL_TRACES_EXPORTER", "none") {
+        return None;
+    }
     let collector = reqwest::Client::builder().timeout(TIMEOUT).build().map_err(anyhow::Error::from);
     let exporter = collector.and_then(|http| {
         let collector = Collector { http, runtime: runtime.clone(), trouble: Mutex::default() };
@@ -84,7 +88,8 @@ impl HttpClient for Collector {
             while response.chunk().await?.is_some() {}
             Ok::<_, reqwest::Error>(answer)
         });
-        let sent = sent.await?;
+        // Without the collector's URL, which may hold its token.
+        let sent = sent.await?.map_err(reqwest::Error::without_url);
         let error = match &sent {
             Ok(answer) if answer.status().is_success() => None,
             Ok(answer) => Some(format!("it answered {}", answer.status())),
