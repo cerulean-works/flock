@@ -68,7 +68,7 @@ So compare runs only when they used the same:
 
 NVFP4 keeps one FP32 scale per tensor, one E4M3 scale per block of 16 values and each value on the E2M1 grid, rounded to the nearest with ties to the even code. `w4_flip256` follows FlipQuant ([arXiv 2611.18769](https://arxiv.org/abs/2611.18769)): before scoring, the run learns which tiles read better on the uniform E0M3 grid, by matching the BF16 model's next-token distribution on 1,024 pinned texts of web mathematics and Python, which adds a few minutes and one backward pass per step. The 256 x 64 tile is the one a GB200 runs at about NVFP4's speed.
 
-Every task and suite of a quantized run is named `<name>@<format>`, such as `tw_text@w4_nvfp4`, and so has its own hash. A comparison with an unquantized run finds no shared names, so a 4-bit score can't stand in for a BF16 one in any table. Weights load in BF16, where every 4-bit value is exact, and a quantized run isn't sharded.
+Every task and suite of a quantized run is named `<name>@<format>`, such as `tw_text@w4_nvfp4`, and so has its own hash. A comparison with an unquantized run finds no shared names, so a 4-bit score can't stand in for a BF16 one in any table. Weights load in BF16, where every 4-bit value is exact, and a quantized run isn't sharded, logged to the tracker or, for `w4_flip256`, resumed.
 
 ## The request store
 

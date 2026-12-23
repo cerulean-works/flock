@@ -17,7 +17,7 @@ from typing import get_args
 import torch
 
 from flock.eval import hub, store
-from flock.eval.defaults import DEFAULT_BATCH_TOKENS, LEARNED_QUANTS, Dtype, Quant
+from flock.eval.defaults import DEFAULT_BATCH_TOKENS, Dtype, Quant
 from flock.eval.metrics import (
     best_choice,
     bits_per_byte,
@@ -169,7 +169,7 @@ class EvalConfig:
         if self.quant is not None and self.wandb_project is not None:
             raise ValueError("a quantized run isn't logged to the tracker")
         # A resumed process learns the tile map again, and it may not be the killed one's.
-        if self.quant in LEARNED_QUANTS and self.resume:
+        if self.quant == "w4_flip256" and self.resume:
             raise ValueError(f"a {self.quant} run can't be resumed: its map is learned per process")
 
 
