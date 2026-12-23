@@ -504,6 +504,10 @@ class S3:
                 if taken
                 else f"bucket {name} already exists"
             )
+        if not await conn.fetchval(
+            "SELECT true FROM orgs WHERE pk = $1 AND deleted_at IS NULL", org.pk
+        ):
+            raise NotFound(f"organization {org.name} not found")
         outside = Conflict(f"a bucket {upstream_name} exists on the S3 server, outside Flock")
         try:
             # Some servers answer creating a bucket that exists with a 200: look first, so a
