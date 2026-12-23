@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ConfirmDialog, toast } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
+	import { t } from '#lib/i18n/index.ts';
 	import { modelCall, modelsApi } from '#lib/models.ts';
 	import type { ModelTrashEntry } from '#lib/types.ts';
 
@@ -18,7 +19,7 @@
 		if (!entry) return;
 		const kind = entry.kind === 'model' ? 'models' : 'versions';
 		await modelCall(modelsApi(org, `-/trash/${kind}/${entry.id}`), { method: 'DELETE' });
-		toast.success(`Deleted ${label} for good`);
+		toast.success(t('models.purged', { name: label }));
 		await invalidateAll();
 	}
 </script>
@@ -26,11 +27,9 @@
 <!-- Typing the name is the confirmation. -->
 <ConfirmDialog
 	bind:open
-	title="Delete {label} for good?"
-	description={entry?.kind === 'model'
-		? 'It’s removed from the trash with all its versions. There is no undo.'
-		: 'It’s removed from the trash. Its number is never used again. There is no undo.'}
-	confirmLabel="Delete for good"
+	title={t('models.purgeTitle', { name: label })}
+	description={entry?.kind === 'model' ? t('models.purgeModelBody') : t('models.purgeVersionBody')}
+	confirmLabel={t('models.deleteForGood')}
 	confirmText={label}
 	danger
 	onconfirm={purge}

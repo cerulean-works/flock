@@ -2,7 +2,9 @@
 	import { AutoSave, FormError, Input, Label, SavedTick, Select, Switch } from '@cerulean-works/ui';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
+	import Message from '#lib/components/Message.svelte';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { AssistantTier, OrgInfo } from '#lib/types.ts';
 
 	/**
@@ -12,9 +14,17 @@
 	let { org }: { org: OrgInfo } = $props();
 
 	const TIERS: { value: AssistantTier; label: string; hint: string }[] = [
-		{ value: 'standard', label: 'Standard', hint: 'OpenAI’s standard speed and price' },
-		{ value: 'fast', label: 'Fast', hint: 'Faster, at a premium per token' },
-		{ value: 'ultrafast', label: 'Ultrafast', hint: 'Fastest, for the models that offer it' }
+		{
+			value: 'standard',
+			label: t('groups.tierStandard'),
+			hint: t('groups.tierStandardHint')
+		},
+		{ value: 'fast', label: t('groups.tierFast'), hint: t('groups.tierFastHint') },
+		{
+			value: 'ultrafast',
+			label: t('groups.tierUltrafast'),
+			hint: t('groups.tierUltrafastHint')
+		}
 	];
 
 	/** Without an OpenAI key on the server, nothing here does anything: the form is disabled. */
@@ -26,7 +36,7 @@
 	let model = $derived(savedModel);
 	let tier = $derived<string>(savedTier);
 	const changed = $derived(on !== savedOn || model.trim() !== savedModel || tier !== savedTier);
-	const tierLabel = $derived(TIERS.find((t) => t.value === tier)?.label ?? tier);
+	const tierLabel = $derived(TIERS.find((o) => o.value === tier)?.label ?? tier);
 	// The switch and the speed save as they change, the model on Enter or when it's left (G4).
 	const saving = new AutoSave();
 	const mutation = new Mutation({ done: saving.saved });
@@ -35,13 +45,13 @@
 </script>
 
 <p class="mt-2 text-muted-foreground">
-	The assistant proposes groups on the Auto tab of New group, picks filters in Manual, and suggests
-	a group’s columns. It sends requests, column names, values and run names to OpenAI.
+	{t('groups.assistantAbout')}
 </p>
 {#if org.assistant_available === false}
 	<p class="mt-2 text-body text-muted-foreground" role="status">
-		This server has no OpenAI API key (<code>FLOCK_OPENAI_API_KEY</code>), so the assistant stays
-		off until one is set.
+		<Message text={t('groups.noOpenAIKey')}>
+			{#snippet code(inner)}<code>{inner}</code>{/snippet}
+		</Message>
 	</p>
 {/if}
 <form
@@ -55,11 +65,11 @@
 	<input type="hidden" name="tier" value={tier} />
 	<div class="flex items-center gap-3">
 		<Switch id="assistant-enabled" bind:checked={on} disabled={noKey} onCheckedChange={save} />
-		<label for="assistant-enabled" class="text-body">Turn on the assistant</label>
+		<label for="assistant-enabled" class="text-body">{t('groups.turnOnAssistant')}</label>
 	</div>
 	<div class="flex flex-wrap items-end gap-2">
 		<div class="grid gap-2">
-			<Label for="assistant-model">Proposal model</Label>
+			<Label for="assistant-model">{t('groups.proposalModel')}</Label>
 			<Input
 				id="assistant-model"
 				name="model"
@@ -74,15 +84,15 @@
 			/>
 		</div>
 		<div class="grid gap-2">
-			<Label for="assistant-tier">Speed</Label>
+			<Label for="assistant-tier">{t('groups.speed')}</Label>
 			<Select.Root type="single" bind:value={tier} disabled={noKey} onValueChange={save}>
 				<Select.Trigger id="assistant-tier" class="w-36">{tierLabel}</Select.Trigger>
 				<Select.Content>
-					{#each TIERS as t (t.value)}
-						<Select.Item value={t.value} label={t.label}>
+					{#each TIERS as o (o.value)}
+						<Select.Item value={o.value} label={o.label}>
 							<span class="grid">
-								<span>{t.label}</span>
-								<span class="text-small text-muted-foreground">{t.hint}</span>
+								<span>{o.label}</span>
+								<span class="text-small text-muted-foreground">{o.hint}</span>
 							</span>
 						</Select.Item>
 					{/each}
@@ -92,8 +102,7 @@
 		<div class="flex h-9 items-center"><SavedTick {saving} pending={mutation.pending} /></div>
 	</div>
 	<p class="-mt-2 text-small text-muted-foreground">
-		Leave the model empty to use the server’s default, {org.assistant_default_model ??
-			'gpt-6.2-sol'}. Fast and Ultrafast cost more per token, and Ultrafast runs on fewer models.
+		{t('groups.modelHelp', { model: org.assistant_default_model ?? 'gpt-6.2-sol' })}
 	</p>
 	<FormError error={mutation.error} />
 </form>

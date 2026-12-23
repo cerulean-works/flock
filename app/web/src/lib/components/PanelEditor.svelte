@@ -12,7 +12,12 @@
 	} from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { SYSTEM_X_AXES, axisChoiceLabel, resolveAxis, type AxisKind } from '#lib/chart/axes.ts';
-	import { CUSTOM_SECTION, LINE_WIDTH_MAX, LINE_WIDTH_MIN } from '#lib/workspace/layout.ts';
+	import {
+		CUSTOM_SECTION,
+		LINE_WIDTH_MAX,
+		LINE_WIDTH_MIN,
+		sectionLabel
+	} from '#lib/workspace/layout.ts';
 	import {
 		configOf,
 		draftOf,
@@ -23,6 +28,7 @@
 		type Tristate
 	} from '#lib/workspace/panels.ts';
 	import { NEW_PANEL, getWorkspace, metricColor } from '#lib/workspace/workspace.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { PanelDef } from '#lib/types.ts';
 	import Autocomplete, { type AutocompleteOption } from './Autocomplete.svelte';
 	import LinePlot from './LinePlot.svelte';
@@ -80,10 +86,10 @@
 		return resolveAxis(draft.xAxis ?? ws.xAxis, def.stream, step);
 	});
 	const UNITS: Record<AxisKind, string> = {
-		step: 'steps',
+		step: t('charts.unitSteps'),
 		number: '',
-		duration: 'seconds',
-		time: 'seconds since 1970'
+		duration: t('charts.unitSeconds'),
+		time: t('charts.unitEpoch')
 	};
 
 	/** What following the workspace means for this panel. */
@@ -95,8 +101,8 @@
 
 	/** The choices of how a forecast's end is given; an x value is named after the axis. */
 	const FORECAST_BY = $derived<Record<ForecastBy, string>>({
-		times: 'Multiple of the longest run',
-		step: axis?.kind === 'step' || !axis ? 'Step' : axis.label
+		times: t('charts.forecastTimes'),
+		step: axis?.kind === 'step' || !axis ? t('charts.axisStep') : axis.label
 	});
 
 	/** The number typed means something else now, so it starts over. */
@@ -170,8 +176,16 @@
 		draft = draftOf(ws.isCustom(panel) || creating ? { metrics: draft?.metrics } : {}, own);
 	}
 
-	const onOff = (on: boolean) => (on ? 'on' : 'off');
-	const TRI: Record<Exclude<Tristate, 'inherit'>, string> = { on: 'On', off: 'Off' };
+	const defaultIs = (on: boolean) => t(on ? 'charts.defaultOn' : 'charts.defaultOff');
+	const TRI: Record<Exclude<Tristate, 'inherit'>, string> = {
+		on: t('charts.on'),
+		off: t('charts.off')
+	};
+	const LEGEND: Record<Tristate, string> = {
+		inherit: t('charts.auto'),
+		on: t('common.show'),
+		off: t('common.hide')
+	};
 </script>
 
 {#snippet tristate(
@@ -189,8 +203,8 @@
 			</Select.Trigger>
 			<Select.Content>
 				<Select.Item value="inherit">{inherit}</Select.Item>
-				<Select.Item value="on">On</Select.Item>
-				<Select.Item value="off">Off</Select.Item>
+				<Select.Item value="on">{TRI.on}</Select.Item>
+				<Select.Item value="off">{TRI.off}</Select.Item>
 			</Select.Content>
 		</Select.Root>
 	</div>
@@ -206,25 +220,30 @@
 )}
 	{@const minError = errors[`${axis}Min`]}
 	{@const maxError = errors[`${axis}Max`]}
+	{@const name = axis.toUpperCase()}
 	<div class="grid gap-2">
-		<Label for="panel-{axis}-min">{axis.toUpperCase()} range{unit ? ` (${unit})` : ''}</Label>
+		<Label for="panel-{axis}-min"
+			>{unit
+				? t('charts.axisRangeIn', { axis: name, unit })
+				: t('charts.axisRange', { axis: name })}</Label
+		>
 		<div class="grid grid-cols-2 gap-2">
 			<Input
 				id="panel-{axis}-min"
 				value={min}
-				placeholder="Min (auto)"
+				placeholder={t('charts.minAuto')}
 				inputmode="decimal"
 				autocomplete="off"
-				aria-label="{axis.toUpperCase()} minimum"
+				aria-label={t('charts.axisMin', { axis: name })}
 				aria-invalid={!!minError}
 				oninput={(e) => onmin(e.currentTarget.value)}
 			/>
 			<Input
 				value={max}
-				placeholder="Max (auto)"
+				placeholder={t('charts.maxAuto')}
 				inputmode="decimal"
 				autocomplete="off"
-				aria-label="{axis.toUpperCase()} maximum"
+				aria-label={t('charts.axisMax', { axis: name })}
 				aria-invalid={!!maxError}
 				oninput={(e) => onmax(e.currentTarget.value)}
 			/>
@@ -246,9 +265,9 @@
 	>
 		{#if def && draft && preview && axis}
 			<Dialog.Header class="border-b border-divider px-5 pt-4 pb-3.5">
-				<Dialog.Title>{creating ? 'Add panel' : 'Edit panel'}</Dialog.Title>
+				<Dialog.Title>{t(creating ? 'charts.addPanel' : 'charts.editPanel')}</Dialog.Title>
 				<Dialog.Description class="truncate">
-					{def.section}{#if preview.title}<Icon
+					{sectionLabel(def.section)}{#if preview.title}<Icon
 							name="chevron-right"
 							size="sm"
 							class="mx-1 inline align-[-2px] text-faint"
@@ -259,7 +278,7 @@
 				<!-- The preview: the panel as it would be, with the workspace's runs. -->
 				<section
 					class="flex min-h-72 min-w-0 flex-1 flex-col gap-3 px-5 pt-4 pb-3"
-					aria-label="Preview"
+					aria-label={t('charts.preview')}
 				>
 					<div class="flex min-h-8 items-center gap-2">
 						<h3 class="min-w-0 flex-1 truncate font-medium" {@attach hint(preview.title)}>
@@ -269,7 +288,7 @@
 						</h3>
 						{#if zoomed}
 							<Button variant="link" size="xs" onclick={() => ws.setZoom(panel, null)}>
-								Reset zoom
+								{t('charts.resetZoom')}
 							</Button>
 						{/if}
 					</div>
@@ -280,25 +299,29 @@
 				</section>
 				<aside
 					class="flex w-[380px] flex-none flex-col border-l border-divider max-md:w-full max-md:border-t max-md:border-l-0"
-					aria-label="Settings"
+					aria-label={t('common.settings')}
 				>
 					<div class="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-6">
 						<div
 							class="grid gap-6 [&>section+section]:border-t [&>section+section]:border-divider [&>section+section]:pt-6"
 						>
 							<section class="grid gap-5" aria-labelledby="panel-data">
-								<h3 id="panel-data" class="text-small font-medium text-muted-foreground">Data</h3>
+								<h3 id="panel-data" class="text-small font-medium text-muted-foreground">
+									{t('charts.data')}
+								</h3>
 								<div class="grid gap-2">
 									<Label
 										for="panel-add-metric"
 										class="w-fit"
 										{@attach hint(
-											`Plot several metrics on one chart. Only ${
-												def.stream === 'system' ? 'system metrics' : 'logged metrics'
-											} share this x axis.`
-										)}>Metrics</Label
+											t(
+												def.stream === 'system'
+													? 'charts.metricsHelpSystem'
+													: 'charts.metricsHelpLogged'
+											)
+										)}>{t('charts.metrics')}</Label
 									>
-									<ul class="flex flex-wrap gap-1.5" aria-label="Metrics plotted">
+									<ul class="flex flex-wrap gap-1.5" aria-label={t('charts.metricsPlotted')}>
 										{#each draft.metrics as key, k (key)}
 											<li
 												class="flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md bg-muted pr-0.5 pl-2 text-body"
@@ -314,7 +337,7 @@
 												<Button
 													variant="ghost"
 													size="icon-xs"
-													aria-label="Remove {labelOf(key)}"
+													aria-label={t('charts.removeMetric', { name: labelOf(key) })}
 													onclick={() =>
 														set(
 															'metrics',
@@ -329,8 +352,8 @@
 										bind:value={adding}
 										{options}
 										mono
-										placeholder="Add a metric"
-										aria-label="Add a metric"
+										placeholder={t('charts.addMetric')}
+										aria-label={t('charts.addMetric')}
 										onPick={(o) => addMetric(o.value)}
 									/>
 									{#if errors.metrics}
@@ -340,16 +363,13 @@
 								<div class="grid gap-2">
 									<Label
 										class="w-fit"
-										{@attach hint(
-											def.stream === 'system'
-												? 'System metrics are sampled on a timer, so they plot against time.'
-												: undefined
-										)}>X axis</Label
+										{@attach hint(def.stream === 'system' ? t('charts.xAxisSystem') : undefined)}
+										>{t('charts.xAxis')}</Label
 									>
 									<XAxisPicker
 										value={draft.xAxis}
 										stream={def.stream}
-										inherit="Default ({workspaceAxis})"
+										inherit={t('charts.defaultIs', { value: workspaceAxis })}
 										onchange={setAxis}
 									/>
 								</div>
@@ -371,9 +391,9 @@
 								)}
 								{@render tristate(
 									'panel-outliers',
-									'Ignore outliers',
+									t('charts.ignoreOutliers'),
 									draft.ignoreOutliers,
-									`Default (${onOff(ws.ignoreOutliers)})`,
+									defaultIs(ws.ignoreOutliers),
 									(v) => set('ignoreOutliers', v)
 								)}
 							</section>
@@ -383,7 +403,7 @@
 									id="panel-smoothing-heading"
 									class="text-small font-medium text-muted-foreground"
 								>
-									Smoothing
+									{t('charts.smoothing')}
 								</h3>
 								<SmoothingPicker
 									id="panel-smoothing"
@@ -393,9 +413,9 @@
 								/>
 								{@render tristate(
 									'panel-original',
-									'Show original lines',
+									t('charts.showOriginal'),
 									draft.showOriginal,
-									`Default (${onOff(ws.showOriginal)})`,
+									defaultIs(ws.showOriginal),
 									(v) => set('showOriginal', v)
 								)}
 							</section>
@@ -406,24 +426,28 @@
 										id="panel-forecast-heading"
 										class="text-small font-medium text-muted-foreground"
 									>
-										Forecast
+										{t('charts.forecast')}
 									</h3>
 									{@render tristate(
 										'panel-forecast',
-										'Forecast',
+										t('charts.forecast'),
 										draft.forecast,
-										`Default (${onOff(ws.forecast)})`,
+										defaultIs(ws.forecast),
 										(v) => set('forecast', v)
 									)}
 									<div class="grid gap-2">
-										<Label for="panel-forecast-to">Forecast to</Label>
+										<Label for="panel-forecast-to">{t('charts.forecastTo')}</Label>
 										<div class="flex gap-2">
 											<Select.Root
 												type="single"
 												value={draft.forecastBy}
 												onValueChange={(v) => setForecastBy(v as ForecastBy)}
 											>
-												<Select.Trigger size="sm" class="min-w-0 flex-1" aria-label="Forecast end">
+												<Select.Trigger
+													size="sm"
+													class="min-w-0 flex-1"
+													aria-label={t('charts.forecastEnd')}
+												>
 													{FORECAST_BY[draft.forecastBy]}
 												</Select.Trigger>
 												<Select.Content>
@@ -452,10 +476,10 @@
 
 							<section class="grid gap-5" aria-labelledby="panel-display">
 								<h3 id="panel-display" class="text-small font-medium text-muted-foreground">
-									Display
+									{t('charts.display')}
 								</h3>
 								<div class="grid gap-2">
-									<Label for="panel-title">Chart title</Label>
+									<Label for="panel-title">{t('charts.chartTitle')}</Label>
 									<Input
 										id="panel-title"
 										value={draft.title}
@@ -465,7 +489,7 @@
 									/>
 								</div>
 								<div class="grid gap-2">
-									<Label for="panel-x-label">X axis label</Label>
+									<Label for="panel-x-label">{t('charts.xAxisLabel')}</Label>
 									<Input
 										id="panel-x-label"
 										value={draft.xLabel}
@@ -475,40 +499,40 @@
 									/>
 								</div>
 								<div class="grid gap-2">
-									<Label for="panel-y-label">Y axis label</Label>
+									<Label for="panel-y-label">{t('charts.yAxisLabel')}</Label>
 									<Input
 										id="panel-y-label"
 										value={draft.yLabel}
-										placeholder="None"
+										placeholder={t('common.none')}
 										autocomplete="off"
 										oninput={(e) => set('yLabel', e.currentTarget.value)}
 									/>
 								</div>
 
 								<div class="flex items-center justify-between gap-4">
-									<Label for="panel-legend">Legend</Label>
+									<Label for="panel-legend">{t('charts.legend')}</Label>
 									<Select.Root
 										type="single"
 										value={draft.legend}
 										onValueChange={(v) => set('legend', v as Tristate)}
 									>
 										<Select.Trigger id="panel-legend" size="sm" class="w-40">
-											{{ inherit: 'Auto', on: 'Show', off: 'Hide' }[draft.legend]}
+											{LEGEND[draft.legend]}
 										</Select.Trigger>
 										<Select.Content>
-											<Select.Item value="inherit">Auto</Select.Item>
-											<Select.Item value="on">Show</Select.Item>
-											<Select.Item value="off">Hide</Select.Item>
+											<Select.Item value="inherit">{LEGEND.inherit}</Select.Item>
+											<Select.Item value="on">{LEGEND.on}</Select.Item>
+											<Select.Item value="off">{LEGEND.off}</Select.Item>
 										</Select.Content>
 									</Select.Root>
 								</div>
 
 								<div class="grid gap-3">
 									<div class="flex items-center justify-between gap-4">
-										<Label>Line width</Label>
+										<Label>{t('charts.lineWidth')}</Label>
 										{#if draft.lineWidth != null}
 											<Button variant="link" size="xs" onclick={() => set('lineWidth', null)}>
-												Default
+												{t('charts.defaultWidth')}
 											</Button>
 										{/if}
 									</div>
@@ -520,16 +544,16 @@
 											min={LINE_WIDTH_MIN}
 											max={LINE_WIDTH_MAX}
 											step={0.25}
-											aria-label="Line width"
+											aria-label={t('charts.lineWidth')}
 										/>
 										<output class="w-9 text-right text-muted-foreground tabular-nums">
-											{draft.lineWidth == null ? 'Auto' : `${draft.lineWidth}px`}
+											{draft.lineWidth == null ? t('charts.auto') : `${draft.lineWidth}px`}
 										</output>
 									</div>
 								</div>
 
 								<div class="flex items-center justify-between gap-4">
-									<Label for="panel-log">Log scale (y)</Label>
+									<Label for="panel-log">{t('charts.logScaleY')}</Label>
 									<Switch
 										id="panel-log"
 										checked={draft.log}
@@ -542,11 +566,13 @@
 				</aside>
 			</div>
 			<Dialog.Footer class="m-0 items-center rounded-b-xl sm:justify-between">
-				<Button variant="ghost" onclick={reset} icon="rotate-ccw">Reset to defaults</Button>
+				<Button variant="ghost" onclick={reset} icon="rotate-ccw"
+					>{t('charts.resetDefaults')}</Button
+				>
 				<div class="flex flex-col-reverse gap-2 sm:flex-row">
-					<Dialog.Close>Cancel</Dialog.Close>
+					<Dialog.Close>{t('common.cancel')}</Dialog.Close>
 					<Button variant="primary" disabled={!valid} onclick={apply}
-						>{creating ? 'Create' : 'Apply'}</Button
+						>{creating ? t('common.create') : t('charts.apply')}</Button
 					>
 				</div>
 			</Dialog.Footer>

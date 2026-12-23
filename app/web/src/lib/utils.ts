@@ -1,3 +1,4 @@
+import { locale, t } from './i18n/index.ts';
 import type { ByteFormat, MetricFormat } from './types.ts';
 
 // ----------------------------------------------------------------------------------------------
@@ -27,11 +28,11 @@ export const parseTags = (s: string) => [...new Set(s.split(/[\s,]+/).filter(Boo
 
 /** Why a project name is invalid (Flock's rule, which is wandb's), or null if it is valid. */
 export function projectNameError(name: string): string | null {
-	if (!name.trim()) return 'Enter a name';
-	if (name.length > 128) return 'Use at most 128 characters';
-	if (name !== name.trim()) return 'Remove the surrounding spaces';
+	if (!name.trim()) return t('runs.enterName');
+	if (name.length > 128) return t('runs.nameLength');
+	if (name !== name.trim()) return t('runs.nameSpaces');
 	// eslint-disable-next-line no-control-regex
-	if (/[/\\#?%:\u0000-\u001f\u007f]/.test(name)) return 'Names can’t contain / \\ # ? % or :';
+	if (/[/\\#?%:\u0000-\u001f\u007f]/.test(name)) return t('runs.nameCharacters');
 	return null;
 }
 
@@ -58,17 +59,18 @@ const RESERVED = [
  * the org's name in URLs and the wandb SDK's `entity`; it can't change once the org exists.
  */
 export function orgIdError(id: string): string | null {
-	if (!id.trim()) return 'Enter an ID';
-	if (RESERVED.includes(id.toLowerCase()) || id.startsWith('_')) return `“${id}” is reserved`;
+	if (!id.trim()) return t('runs.enterId');
+	if (RESERVED.includes(id.toLowerCase()) || id.startsWith('_'))
+		return t('runs.idReserved', { id });
 	return projectNameError(id);
 }
 
 /** Why an organization's display name is invalid: any text, up to 128 characters. */
 export function orgDisplayNameError(name: string): string | null {
-	if (!name.trim()) return 'Enter a display name';
-	if (name.length > 128) return 'Use at most 128 characters';
+	if (!name.trim()) return t('runs.enterDisplayName');
+	if (name.length > 128) return t('runs.nameLength');
 	// eslint-disable-next-line no-control-regex
-	if (/[\u0000-\u001f\u007f]/.test(name)) return 'Remove the control characters';
+	if (/[\u0000-\u001f\u007f]/.test(name)) return t('runs.nameControlCharacters');
 	return null;
 }
 
@@ -92,15 +94,11 @@ export const AVATAR_MAX_BYTES = 1024 * 1024;
 
 /** Why a picked file can't be an avatar, or null if it can. */
 export function avatarFileError(file: unknown): string | null {
-	if (!(file instanceof Blob) || !file.size) return 'Choose an image';
-	if (!AVATAR_TYPES.includes(file.type)) return 'Use a PNG, JPEG, GIF or WebP image';
-	if (file.size > AVATAR_MAX_BYTES) return 'Use an image of at most 1 MB';
+	if (!(file instanceof Blob) || !file.size) return t('runs.chooseImage');
+	if (!AVATAR_TYPES.includes(file.type)) return t('runs.imageType');
+	if (file.size > AVATAR_MAX_BYTES) return t('runs.imageSize');
 	return null;
 }
-
-/** "3 runs", "1 run". */
-export const count = (n: number, one: string, many = `${one}s`) =>
-	`${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 // ----------------------------------------------------------------------------------------------
 // Bytes and files
@@ -133,13 +131,14 @@ export function saveBlob(blob: Blob, filename: string) {
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export const fileSafe = (s: string) => s.replace(/[^a-z0-9._-]+/gi, '_');
+/** A file name in any script: a chart titled in Chinese keeps its name. */
+export const fileSafe = (s: string) => s.replace(/[^\p{L}\p{N}._-]+/gu, '_');
 
 // ----------------------------------------------------------------------------------------------
 // Formatting
 //
-// Every formatter is locale-independent and pure, so server-rendered HTML and the hydrated
-// client always produce identical strings.
+// Numbers read the same in every language. Dates and ages follow the page's, which the server and
+// the browser agree on, so server-rendered HTML and the hydrated client produce the same strings.
 
 const group = (s: string) => s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
@@ -275,7 +274,9 @@ export function money(v: number, currency: string, { compact = false } = {}): st
 	const short = compact && Math.abs(v) >= 1e4;
 	// NCHC credits (CREDITS), whole for reading, as the wallet shows them.
 	if (currency === CREDITS)
-		return `${short ? si(v, 2) : Math.round(v).toLocaleString('en-US')} NTD credits`;
+		return t('runs.ntdCredits', {
+			amount: short ? si(v, 2) : Math.round(v).toLocaleString('en-US')
+		});
 	const digits = short || Math.abs(v) >= 100 || Number.isInteger(v) ? 0 : 2;
 	try {
 		return new Intl.NumberFormat('en-US', {
@@ -301,25 +302,23 @@ export function gpus(type: string | null, count: number | null): string | null {
 	return count === 1 ? name : `${count} × ${name}`;
 }
 
-const MONTH_NAMES = [
-	'January',
-	'February',
-	'March',
-	'April',
-	'May',
-	'June',
-	'July',
-	'August',
-	'September',
-	'October',
-	'November',
-	'December'
-];
+const STATES: Record<string, (() => string) | undefined> = {
+	running: () => t('runs.stateRunning'),
+	preempting: () => t('runs.statePreempting'),
+	finished: () => t('runs.stateFinished'),
+	failed: () => t('runs.stateFailed'),
+	crashed: () => t('runs.stateCrashed')
+};
+
+/** A run's state as a word (`Finished`); one the app doesn't know, capitalised. */
+export const stateLabel = (state: string) =>
+	STATES[state]?.() ?? state.charAt(0).toUpperCase() + state.slice(1);
 
 /** `2026-10` as `October 2026`. */
 export function monthName(month: string): string {
 	const [y, m] = month.split('-').map(Number);
-	return `${MONTH_NAMES[m - 1] ?? month} ${y}`;
+	const options = { month: 'long', year: 'numeric', timeZone: 'UTC' } as const;
+	return new Intl.DateTimeFormat(locale(), options).format(Date.UTC(y, m - 1));
 }
 
 /** The UTC month (`YYYY-MM`) `delta` months from `month`. */
@@ -339,12 +338,12 @@ export function monthOf(ts: number): string {
 export function relativeTime(ts: number, now: number): string {
 	if (!Number.isFinite(ts)) return '–';
 	const s = Math.max(0, now - ts);
-	if (s < 60) return 'just now';
-	if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-	if (s < 86_400) return `${Math.floor(s / 3600)}h ago`;
-	if (s < 7 * 86_400) return `${Math.floor(s / 86_400)}d ago`;
-	if (s < 30 * 86_400) return `${Math.floor(s / (7 * 86_400))}w ago`;
-	return `${Math.floor(s / (30 * 86_400))}mo ago`;
+	if (s < 60) return t('time.justNow');
+	if (s < 3600) return t('time.minutesAgo', { n: Math.floor(s / 60) });
+	if (s < 86_400) return t('time.hoursAgo', { n: Math.floor(s / 3600) });
+	if (s < 7 * 86_400) return t('time.daysAgo', { n: Math.floor(s / 86_400) });
+	if (s < 30 * 86_400) return t('time.weeksAgo', { n: Math.floor(s / (7 * 86_400)) });
+	return t('time.monthsAgo', { n: Math.floor(s / (30 * 86_400)) });
 }
 
 export function duration(sec: number): string {
@@ -381,14 +380,23 @@ export function formatRuntime(sec: number, step = 1): string {
 	return (sec < 0 ? '-' : '') + parts.join(' ');
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** Whether a time in epoch seconds is one a date can hold: `Intl` throws on any other. */
+export const isTime = (ts: number) => !Number.isNaN(new Date(ts * 1000).getTime());
 
-/** `Sep 05 '26 10:37`, in UTC; `ts` in seconds since the epoch. */
+/** `Sep 05`, `9月5日`; in the viewer's time zone unless one is given. */
+export function monthDay(d: Date, timeZone?: string) {
+	const day = locale() === 'en' ? '2-digit' : 'numeric';
+	return new Intl.DateTimeFormat(locale(), { month: 'short', day, timeZone }).format(d);
+}
+
+/** `Sep 05 '26 10:37`, `2026/09/05 10:37`, in UTC; `ts` in seconds since the epoch. */
 export function dateTime(ts: number): string {
-	if (!Number.isFinite(ts)) return '–';
+	if (!isTime(ts)) return '–';
 	const d = new Date(ts * 1000);
-	const p = (n: number) => String(n).padStart(2, '0');
-	return `${MONTHS[d.getUTCMonth()]} ${p(d.getUTCDate())} '${p(d.getUTCFullYear() % 100)} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+	const [date, time] = d.toISOString().split('T');
+	const at = time.slice(0, 5);
+	if (locale() === 'zh-TW') return `${date.replaceAll('-', '/')} ${at}`;
+	return `${monthDay(d, 'UTC')} '${date.slice(2, 4)} ${at}`;
 }
 
 // Wall-clock axes read in the viewer's time zone. They are only drawn in the browser (an x axis
@@ -398,7 +406,7 @@ const local = (ts: number) => {
 	const d = new Date(ts * 1000);
 	const p = (n: number) => String(n).padStart(2, '0');
 	return {
-		day: `${MONTHS[d.getMonth()]} ${p(d.getDate())}`,
+		day: monthDay(d),
 		time: `${p(d.getHours())}:${p(d.getMinutes())}`,
 		seconds: p(d.getSeconds()),
 		midnight: !d.getHours() && !d.getMinutes() && !d.getSeconds()
@@ -407,7 +415,7 @@ const local = (ts: number) => {
 
 /** Axis label for a wall time in epoch seconds: the date at midnights and for days apart. */
 export function formatWallTick(ts: number, step: number): string {
-	if (!Number.isFinite(ts)) return '–';
+	if (!isTime(ts)) return '–';
 	const t = local(ts);
 	if (step >= 86_400 || t.midnight) return t.day;
 	return step < 60 ? `${t.time}:${t.seconds}` : t.time;
@@ -415,7 +423,7 @@ export function formatWallTick(ts: number, step: number): string {
 
 /** A wall time in epoch seconds for readouts: `Oct 20 14:03:05`. */
 export function formatWallTime(ts: number): string {
-	if (!Number.isFinite(ts)) return '–';
+	if (!isTime(ts)) return '–';
 	const t = local(ts);
 	return `${t.day} ${t.time}:${t.seconds}`;
 }

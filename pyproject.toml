@@ -40,7 +40,7 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-root = ""
 module-name = ["flock.cli", "flock.eval", "flock.hub", "flock.training"]
-wheel-exclude = ["pyproject.toml"]
+wheel-exclude = ["pyproject.toml", "flock/cli/native"]
 
 [tool.uv]
 default-groups = ["dev", "gpu"]

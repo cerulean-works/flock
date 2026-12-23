@@ -40,13 +40,13 @@ REQUIRED = {
 }
 
 
-def test_flock_does_not_start_without_s3(tmp_path: Path) -> None:
+def test_flock_does_not_start_without_s3() -> None:
     """The error names every setting that's missing (047, D311), before anything else happens:
     there's no database at this URL."""
 
     def start(**environ: str) -> str:
         environ["FLOCK_DATABASE_URL"] = "postgresql://flock@127.0.0.1:1/flock"
-        settings = dataclasses.replace(Settings.load(environ=environ), files_dir=tmp_path)
+        settings = Settings.load(environ=environ)
         with pytest.raises(Exception) as failed:
             asyncio.run(Store(settings).open())
         return str(failed.value)
@@ -103,13 +103,9 @@ def test_compose_configuration(compose: str, configured: bool) -> None:
     assert "flock-api" in services["api"]["networks"]["default"]["aliases"]
     api_env = services["api"]["environment"]
     settings = Settings.load(environ=api_env)
-    # Every API option is configurable; DB and files are provided by the stack/image. The
+    # Every API option is configurable; the DB is provided by the stack. The
     # S3 proxy's pool is the proxy's alone (D143).
-    assert set(api_env) == {
-        f"FLOCK_{field.name.upper()}"
-        for field in dataclasses.fields(Settings)
-        if field.name != "files_dir"
-    }
+    assert set(api_env) == {f"FLOCK_{field.name.upper()}" for field in dataclasses.fields(Settings)}
     assert settings.pool_size == (8 if configured else Settings.pool_size)
     assert settings.gravatar is (not configured)
     password = "test-database-password" if configured else "flock"
@@ -197,7 +193,7 @@ def test_swarm_s3_proxies_run_the_rust_image() -> None:
         pytest.skip("Docker Compose is needed to validate deployment configuration")
     root = Path(__file__).resolve().parents[2]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("FLOCK_", "POSTGRES_"))}
-    env |= {"FLOCK_POSTGRES_VOLUME": "postgres-data", "FLOCK_FILES_VOLUME": "files"}
+    env |= {"FLOCK_POSTGRES_VOLUME": "postgres-data"}
     env |= {"FLOCK_S3_DB_PASSWORD": "pw", "FLOCK_S3_ADMIN_TOKEN": "token"}
     config = [
         "docker",

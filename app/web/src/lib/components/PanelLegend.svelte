@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { getWorkspace, metricColor, type PanelView } from '#lib/workspace/workspace.svelte.ts';
 
 	interface Props {
@@ -92,7 +93,7 @@
 			</li>
 		{/each}
 		{#if legend.more > 0}
-			<li class="text-faint">{legend.more} more</li>
+			<li class="text-faint">{t('charts.legendMore', { n: legend.more })}</li>
 		{/if}
 	</ul>
 {/if}

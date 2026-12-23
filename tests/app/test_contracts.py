@@ -232,7 +232,7 @@ def test_server_refuses_a_contract_newer_than_its_release(postgres: Any, tmp_pat
             await conn.close()
 
     async def start() -> None:
-        store = make_store(url, tmp_path)
+        store = make_store(url)
         await store.open()
         await store.close()
 
@@ -257,7 +257,7 @@ def test_the_api_registers_and_applies_due_contracts(
     monkeypatch.setattr(Store, "CONTRACT_INTERVAL", 0.05)
 
     async def scenario(pool: asyncpg.Pool) -> None:
-        store = make_store(url, tmp_path / "files", Migrations(directory), contract_delay=0)
+        store = make_store(url, Migrations(directory), contract_delay=0)
         await store.open()
         try:
             row = await pool.fetchrow("SELECT service, knows FROM flock_instances")

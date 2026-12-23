@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import GroupEditor from '#lib/components/groups/GroupEditor.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -10,7 +11,10 @@
 </script>
 
 <svelte:head>
-	<title>Edit {data.group.name} · {project} · {data.shell.orgName ?? entity}</title>
+	<title
+		>{t('groups.editTitle', { name: data.group.name })} · {project} · {data.shell.orgName ??
+			entity}</title
+	>
 </svelte:head>
 
 {#key data.group.id}

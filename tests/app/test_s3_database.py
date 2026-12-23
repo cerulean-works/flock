@@ -156,7 +156,7 @@ def test_flock_makes_it_at_startup_if_given_the_password(
     url = postgres.create()
 
     async def start() -> None:
-        store = make_store(url, tmp_path, s3_db_password=password)
+        store = make_store(url, s3_db_password=password)
         await store.open()
         await store.close()
 

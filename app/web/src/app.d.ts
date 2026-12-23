@@ -1,6 +1,7 @@
 // See https://svelte.dev/docs/kit/types#app.d.ts
 // for information about these interfaces
 import type { SessionUser } from '#lib/server/session.ts';
+import type { Locale } from '#lib/i18n/locale.ts';
 import type { Theme } from '@cerulean-works/ui';
 
 declare module 'svelte/elements' {
@@ -21,6 +22,8 @@ declare global {
 			user: SessionUser | null;
 			/** The appearance from the theme cookie. */
 			theme: Theme;
+			/** The interface's language: the one picked, else the browser's. */
+			locale: Locale;
 		}
 		// interface PageData {}
 		// interface PageState {}

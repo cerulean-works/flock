@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Checkbox, Dialog, FormError, Input, Label } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { pathError } from '#lib/datasets.ts';
 	import {
@@ -142,7 +143,7 @@
 <Dialog.Root bind:open onOpenChangeComplete={(o) => !o && reset()}>
 	<Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
 		<Dialog.Header>
-			<Dialog.Title>Import a dataset from Hugging Face</Dialog.Title>
+			<Dialog.Title>{t('imports.dataset')}</Dialog.Title>
 		</Dialog.Header>
 		<form
 			class="grid gap-4"
@@ -152,12 +153,12 @@
 			}}
 		>
 			<div class="grid gap-2">
-				<Label for="hf-dataset-repo">Repository</Label>
+				<Label for="hf-dataset-repo">{t('imports.repository')}</Label>
 				<div class="flex gap-2">
 					<Input
 						id="hf-dataset-repo"
 						class="font-mono text-body"
-						placeholder="e.g., HuggingFaceFW/fineweb-edu"
+						placeholder={t('datasets.example', { example: 'HuggingFaceFW/fineweb-edu' })}
 						bind:value={repo}
 						disabled={pending || !!preview}
 						autocomplete="off"
@@ -165,30 +166,30 @@
 					/>
 					{#if preview}
 						<Button type="button" variant="outline" disabled={pending} onclick={() => reset()}>
-							Change
+							{t('imports.change')}
 						</Button>
 					{/if}
 				</div>
 			</div>
 			{#if !preview}
 				<div class="grid gap-2">
-					<Label for="hf-dataset-token">Access token</Label>
+					<Label for="hf-dataset-token">{t('imports.accessToken')}</Label>
 					<Input
 						id="hf-dataset-token"
 						type="password"
-						placeholder="e.g., hf_…"
+						placeholder={t('datasets.example', { example: 'hf_…' })}
 						bind:value={token}
 						disabled={pending}
 						autocomplete="off"
 					/>
 					<p class="text-small text-muted-foreground">
-						Only for gated and private datasets. Flock doesn’t keep it.
+						{t('imports.datasetTokenHint')}
 					</p>
 				</div>
 			{:else}
 				<fieldset class="grid gap-2">
 					<legend class="mb-2 text-body font-medium"
-						>{several ? 'Configs and splits' : 'Splits'}</legend
+						>{several ? t('imports.configsAndSplits') : t('imports.splits')}</legend
 					>
 					<div class="-mr-2 grid max-h-72 gap-2 overflow-y-auto overscroll-contain pr-2">
 						{#each configs as config (config.name)}
@@ -210,7 +211,9 @@
 								<div class={['flex items-center gap-2.5', several && 'pl-6.5']}>
 									<Checkbox
 										id="hf-split-{config.name}-{split.name}"
-										aria-label={several ? `${split.name} of ${config.name}` : undefined}
+										aria-label={several
+											? t('imports.splitOf', { split: split.name, config: config.name })
+											: undefined}
 										checked={picked(config).includes(split.name)}
 										onCheckedChange={(on) => setSplit(config, split.name, on)}
 									/>
@@ -226,11 +229,11 @@
 					</div>
 				</fieldset>
 				<div class="grid gap-2">
-					<Label for="hf-dataset-dest">Folder</Label>
+					<Label for="hf-dataset-dest">{t('datasets.folder')}</Label>
 					<Input
 						id="hf-dataset-dest"
 						class="font-mono text-body"
-						placeholder="e.g., web/fineweb-edu"
+						placeholder={t('datasets.example', { example: 'web/fineweb-edu' })}
 						bind:value={dest}
 						disabled={pending}
 						autocomplete="off"
@@ -239,8 +242,7 @@
 				</div>
 				{#if tooLarge && !command}
 					<p class="text-body">
-						This is {bytes(size)}, more than the {bytes(preview.max_bytes)} this server imports. Run it
-						with flock instead.
+						{t('imports.tooLarge', { size: bytes(size), max: bytes(preview.max_bytes) })}
 					</p>
 				{/if}
 			{/if}
@@ -248,7 +250,7 @@
 			{#if shownCommand}<CodeSample lang="bash" code={shownCommand} />{/if}
 			<Dialog.Footer>
 				<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
-					Cancel
+					{t('common.cancel')}
 				</Button>
 				<Button
 					variant="primary"
@@ -256,7 +258,7 @@
 					disabled={pending || (!!preview && (tooLarge || empty))}
 					{pending}
 				>
-					{preview ? 'Import' : 'Continue'}
+					{preview ? t('imports.import') : t('imports.continue')}
 				</Button>
 			</Dialog.Footer>
 		</form>

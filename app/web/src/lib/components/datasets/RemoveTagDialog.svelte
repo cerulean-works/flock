@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { ConfirmDialog, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { datasetCall, datasetsApi } from '#lib/datasets.ts';
 
@@ -19,16 +20,16 @@
 		await datasetCall(datasetsApi(scope, `tags/${encodeURIComponent(tag)}`, { path }), {
 			method: 'DELETE'
 		});
-		toast.success(`Removed ${tag}`);
+		toast.success(t('datasets.tagRemoved', { tag }));
 		onremoved();
 	}
 </script>
 
 <ConfirmDialog
 	bind:open
-	title="Remove the tag {tag}?"
-	description="Scripts and jobs that load this dataset by {tag} will stop working. Version {version} stays, and only the tag is removed."
-	confirmLabel="Remove tag"
+	title={t('datasets.removeTagAsk', { tag })}
+	description={t('datasets.removeTagHint', { tag, version })}
+	confirmLabel={t('datasets.removeTag')}
 	danger
 	onconfirm={remove}
 />

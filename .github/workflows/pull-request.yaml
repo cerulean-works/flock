@@ -16,7 +16,7 @@ jobs:
     name: See what changed
     runs-on: blacksmith-2vcpu-ubuntu-2604
     outputs:
-      proxy: ${{ steps.changes.outputs.proxy }}
+      rust: ${{ steps.changes.outputs.rust }}
       gpu: ${{ steps.changes.outputs.gpu }}
 
     steps:
@@ -28,7 +28,7 @@ jobs:
         run: |
           changed() { if git diff --quiet HEAD^1 -- "$@"; then echo false; else echo true; fi; }
           {
-            echo "proxy=$(changed app/s3-proxy .github/workflows/pull-request.yaml)"
+            echo "rust=$(changed app/s3-proxy flock/cli/native .github/workflows/pull-request.yaml)"
             echo "gpu=$(changed flock/training/core flock/eval/model.py uv.lock tests/modal_gpu.py \
               'tests/training/*gpu*' tests/training/{conftest,_reference,test_olmo2}.py)"
           } | tee -a "$GITHUB_OUTPUT"
@@ -141,7 +141,7 @@ jobs:
   Rust:
     name: Rust Linting and Testing
     needs: Changes
-    if: ${{ !cancelled() && needs.Changes.outputs.proxy != 'false' }}
+    if: ${{ !cancelled() && needs.Changes.outputs.rust != 'false' }}
     runs-on: blacksmith-8vcpu-ubuntu-2604
     timeout-minutes: 30
     defaults:
@@ -173,7 +173,9 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app/s3-proxy
+          workspaces: |
+            app/s3-proxy
+            flock/cli/native
 
       - name: Check formatting
         run: cargo fmt --check
@@ -185,6 +187,19 @@ jobs:
         env:
           FLOCK_S3_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
         run: cargo test --release --locked
+
+      # The `flock` command's Rust front. tests/hub/test_native.py compares it with Python's.
+      - name: Check the front's formatting
+        working-directory: flock/cli/native
+        run: cargo fmt --check
+
+      - name: Run clippy on the front
+        working-directory: flock/cli/native
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Run the front's unit tests
+        working-directory: flock/cli/native
+        run: cargo test --locked
 
   GPU:
     name: Run GPU tests on Modal

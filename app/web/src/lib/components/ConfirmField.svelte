@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { CopyButton, Input } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 
 	interface Props {
 		/** The input's id. */
@@ -14,13 +15,16 @@
 		after?: string;
 	}
 
+	// One message, so each language words both sides of the text.
+	const [start, end] = t('settings.typeToConfirm').split(' <text>');
+
 	let {
 		id,
 		text,
 		value = $bindable(),
 		disabled = false,
-		before = 'Type',
-		after = ' to confirm'
+		before = start,
+		after = end
 	}: Props = $props();
 
 	let input = $state<HTMLInputElement | null>(null);

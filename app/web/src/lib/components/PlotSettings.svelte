@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Label, Popover, Select, Switch, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { ROWS_MAX } from '#lib/workspace/layout.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import { NO_SMOOTHING, smooths } from '#lib/chart/series.ts';
@@ -16,50 +17,44 @@
 <!-- X axis, smoothing, outliers and rows of panels for every line plot of the workspace. -->
 {#snippet body()}
 	<div class="grid gap-2">
-		<Label
-			class="w-fit"
-			{@attach hint(
-				'For panels without their own. Step plots each metric against its step metric, when ' +
-					'its run defined one. System metrics stay on time.'
-			)}>X axis</Label
-		>
+		<Label class="w-fit" {@attach hint(t('charts.xAxisHelp'))}>{t('charts.xAxis')}</Label>
 		<XAxisPicker value={ws.xAxis} onchange={(v) => (ws.xAxis = v ?? '_step')} />
 	</div>
 	<SmoothingPicker
 		id="ws-smoothing"
-		label="Smoothing"
+		label={t('charts.smoothing')}
 		value={ws.smoothing}
 		onchange={(v) => (ws.smoothing = v ?? NO_SMOOTHING)}
 	/>
 	<div class="flex items-center justify-between gap-4">
 		<Label for="show-original" class={[!smooths(ws.smoothing) && 'opacity-50']}>
-			Show original lines
+			{t('charts.showOriginal')}
 		</Label>
 		<Switch id="show-original" bind:checked={ws.showOriginal} disabled={!smooths(ws.smoothing)} />
 	</div>
 	<div class="flex items-center justify-between gap-4">
-		<Label for="forecast">Forecast</Label>
+		<Label for="forecast">{t('charts.forecast')}</Label>
 		<Switch id="forecast" bind:checked={ws.forecast} />
 	</div>
 	<div class="flex items-center justify-between gap-4">
-		<Label for="ignore-outliers">Ignore outliers when scaling</Label>
+		<Label for="ignore-outliers">{t('charts.ignoreOutliersScaling')}</Label>
 		<Switch id="ignore-outliers" bind:checked={ws.ignoreOutliers} />
 	</div>
 	<div class="flex items-center justify-between gap-4">
-		<Label {@attach hint('Drag a section’s bottom edge to show more or fewer rows of it.')}>
-			Default rows per section
+		<Label {@attach hint(t('charts.defaultRowsHelp'))}>
+			{t('charts.defaultRows')}
 		</Label>
 		<Select.Root
 			type="single"
 			value={String(ws.defaultRows)}
 			onValueChange={(v) => (ws.defaultRows = Number(v))}
 		>
-			<Select.Trigger size="sm" class="w-20" aria-label="Default rows per section">
-				{ws.defaultRows === ROWS_MAX ? 'All' : ws.defaultRows}
+			<Select.Trigger size="sm" class="w-20" aria-label={t('charts.defaultRows')}>
+				{ws.defaultRows === ROWS_MAX ? t('charts.allRows') : ws.defaultRows}
 			</Select.Trigger>
 			<Select.Content>
 				{#each [1, 2, 3, 4, 6, ROWS_MAX] as n (n)}
-					<Select.Item value={String(n)}>{n === ROWS_MAX ? 'All' : n}</Select.Item>
+					<Select.Item value={String(n)}>{n === ROWS_MAX ? t('charts.allRows') : n}</Select.Item>
 				{/each}
 			</Select.Content>
 		</Select.Root>
@@ -74,8 +69,8 @@
 			variant="quiet"
 			size="icon-bar"
 			icon="sliders-horizontal"
-			aria-label="Line plot settings"
-			{@attach hint('Line plot settings')}
+			aria-label={t('charts.plotSettings')}
+			{@attach hint(t('charts.plotSettings'))}
 		/>
 		<Popover.Content
 			bind:ref={content}

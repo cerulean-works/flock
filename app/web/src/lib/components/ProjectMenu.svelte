@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { DropdownMenu } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { pinnedAt, setPinned } from '#lib/project-pins.svelte.ts';
 	import type { ProjectInfo } from '#lib/types.ts';
 	import DeleteProjectDialog from './DeleteProjectDialog.svelte';
@@ -26,21 +27,21 @@
 		size="icon-xs"
 		icon="ellipsis"
 		class={className}
-		aria-label="{project.name} actions"
+		aria-label={t('shell.projectActions', { name: project.name })}
 	/>
 	<DropdownMenu.Content align="end" class="w-44">
 		<DropdownMenu.Item
 			onSelect={() => setPinned(entity, project.name, !pinned)}
 			icon={pinned ? 'star-off' : 'star'}
 		>
-			{pinned ? 'Unpin' : 'Pin'}
+			{pinned ? t('shell.unpin') : t('shell.pin')}
 		</DropdownMenu.Item>
 		<DropdownMenu.Item onSelect={() => (editing = true)} icon="pencil">
-			Edit project…
+			{t('shell.editProjectMore')}
 		</DropdownMenu.Item>
 		<DropdownMenu.Separator />
 		<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
-			Delete project…
+			{t('shell.deleteProjectMore')}
 		</DropdownMenu.Item>
 	</DropdownMenu.Content>
 </DropdownMenu.Root>

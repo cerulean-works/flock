@@ -1,9 +1,22 @@
 import { json } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
+import { getRequestEvent } from '$app/server';
 import { immutable } from '$app/manifest';
 import { loginHref, resolveSession } from '#lib/server/session.ts';
-import { parseTheme } from '@cerulean-works/ui';
+import { parseTheme, setWords, WORDS } from '@cerulean-works/ui';
 import { THEME_COOKIE } from '#lib/appearance.svelte.ts';
+import en from '#lib/i18n/en/index.ts';
+import { locale, t, useMessages, type Table } from '#lib/i18n/index.ts';
+import { LOCALE_COOKIE, pickLocale, type Locale } from '#lib/i18n/locale.ts';
+import zhTW from '#lib/i18n/zh-TW/index.ts';
+import zhTWWords from '#lib/i18n/zh-TW/ui.ts';
+
+const TABLES: Record<Locale, Table> = {
+	en: { locale: 'en', messages: en },
+	'zh-TW': { locale: 'zh-TW', messages: zhTW }
+};
+useMessages(() => TABLES[getRequestEvent().locals.locale]);
+setWords(() => (locale() === 'zh-TW' ? zhTWWords : WORDS));
 
 // SvelteKit's client start awaits the root error component (node 1) alongside the root layout,
 // but only modulepreloads the nodes of the rendered route. Without this, that chunk is fetched
@@ -62,6 +75,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// match `/[entity]` and look up an organization called "favicon.ico".
 	if (event.url.pathname === '/favicon.ico') return new Response(null, { status: 404 });
 
+	// First: the session's own errors are messages too.
+	event.locals.locale = pickLocale(
+		event.cookies.get(LOCALE_COOKIE),
+		event.request.headers.get('accept-language')
+	);
 	const session = await resolveSession(event.cookies);
 	event.locals.token = session.token;
 	event.locals.user = session.user;
@@ -79,7 +97,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 		!isReadable(path, event.request.method) &&
 		!event.isDataRequest
 	) {
-		if (path.startsWith('/api/')) return json({ message: 'Sign in to continue' }, { status: 401 });
+		if (path.startsWith('/api/'))
+			return json({ message: t('shell.signInToContinue') }, { status: 401 });
 		const location = loginHref(event.url);
 		// A form action sent with `use:enhance` expects an action result, not an HTML redirect.
 		if (event.request.headers.get('x-sveltekit-action') === 'true')
@@ -96,6 +115,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		preload: ({ type }) => type === 'js' || type === 'css',
 		transformPageChunk: ({ html }) =>
 			html
+				.replace('%flock.locale%', event.locals.locale)
 				.replace('%flock.theme%', theme)
 				.replace('%flock.dark%', theme === 'dark' ? 'dark' : '')
 				.replace('</head>', `${errorPreload}</head>`)

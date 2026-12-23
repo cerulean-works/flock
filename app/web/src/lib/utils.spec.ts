@@ -63,6 +63,8 @@ describe('time', () => {
 		expect(duration(6 * 3600 + 12 * 60)).toBe('6h 12m');
 		expect(duration(45)).toBe('45s');
 		expect(dateTime(Date.UTC(2026, 8, 5, 10, 37) / 1000)).toBe("Sep 05 '26 10:37");
+		// Microseconds logged as seconds: past what a date holds.
+		expect(dateTime(1.7e15)).toBe('–');
 	});
 });
 

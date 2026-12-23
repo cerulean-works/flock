@@ -2,6 +2,7 @@
 	import { Button, Dialog, FormError, Input, Label } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { UserInfo } from '#lib/types.ts';
 
 	interface Props {
@@ -15,7 +16,7 @@
 	let had = false;
 	const saving = new Mutation({
 		submit: () => (had = profile.has_password),
-		success: () => (had ? 'Password changed' : 'Password set'),
+		success: () => (had ? t('settings.passwordChanged') : t('settings.passwordSet')),
 		done: () => (open = false)
 	});
 </script>
@@ -25,14 +26,18 @@
 <Dialog.Root bind:open onOpenChangeComplete={(o) => o || saving.reset()}>
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>{profile.has_password ? 'Change password' : 'Set password'}</Dialog.Title>
+			<Dialog.Title
+				>{profile.has_password
+					? t('settings.changePassword')
+					: t('settings.setPassword')}</Dialog.Title
+			>
 			<Dialog.Description>
 				{#if profile.has_password}
-					Changing it signs you out everywhere else.
+					{t('settings.changeSignsOut')}
 				{:else if profile.google}
-					You sign in with Google. Set a password to sign in with your email too.
+					{t('settings.setPasswordGoogle')}
 				{:else}
-					Set a password to sign in with your email.
+					{t('settings.setPasswordEmail')}
 				{/if}
 			</Dialog.Description>
 		</Dialog.Header>
@@ -48,7 +53,7 @@
 			/>
 			{#if profile.has_password}
 				<div class="grid gap-2">
-					<Label for="current-password">Current password</Label>
+					<Label for="current-password">{t('settings.currentPassword')}</Label>
 					<Input
 						id="current-password"
 						name="current"
@@ -59,7 +64,7 @@
 				</div>
 			{/if}
 			<div class="grid gap-2">
-				<Label for="new-password">New password</Label>
+				<Label for="new-password">{t('settings.newPassword')}</Label>
 				<Input
 					id="new-password"
 					name="new"
@@ -68,10 +73,10 @@
 					minlength={8}
 					required
 				/>
-				<p class="text-small text-muted-foreground">At least 8 characters.</p>
+				<p class="text-small text-muted-foreground">{t('settings.passwordRule')}</p>
 			</div>
 			<div class="grid gap-2">
-				<Label for="confirm-password">Confirm new password</Label>
+				<Label for="confirm-password">{t('settings.confirmPassword')}</Label>
 				<Input
 					id="confirm-password"
 					name="confirm"
@@ -82,9 +87,9 @@
 			</div>
 			<FormError error={saving.error} />
 			<Dialog.Footer>
-				<Dialog.Close>Cancel</Dialog.Close>
+				<Dialog.Close>{t('common.cancel')}</Dialog.Close>
 				<Button variant="primary" type="submit" pending={saving.pending}>
-					{profile.has_password ? 'Change password' : 'Set password'}
+					{profile.has_password ? t('settings.changePassword') : t('settings.setPassword')}
 				</Button>
 			</Dialog.Footer>
 		</form>

@@ -1,6 +1,7 @@
 import { toast } from '@cerulean-works/ui';
 import { SvelteMap } from 'svelte/reactivity';
 import { invalidateAll } from '$app/navigation';
+import { t } from '#lib/i18n/index.ts';
 import type { ProjectInfo } from '#lib/types.ts';
 
 /**
@@ -38,7 +39,7 @@ export async function setPinned(entity: string, name: string, on: boolean) {
 		if (!res.ok) throw new Error();
 		await invalidateAll();
 	} catch {
-		toast.error(on ? `Couldn’t pin ${name}` : `Couldn’t unpin ${name}`);
+		toast.error(on ? t('shell.pinFailed', { name }) : t('shell.unpinFailed', { name }));
 	} finally {
 		pending.delete(key);
 	}

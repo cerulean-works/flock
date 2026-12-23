@@ -35,8 +35,6 @@ services:
     environment:
       FLOCK_DATABASE_URL: postgresql://flock:${POSTGRES_PASSWORD:-flock}@postgres:5432/flock
       FLOCK_LISTEN_DATABASE_URL: ${FLOCK_LISTEN_DATABASE_URL:-}
-      FLOCK_FILES_BACKEND: ${FLOCK_FILES_BACKEND:-}
-      FLOCK_FILES_BUCKET: ${FLOCK_FILES_BUCKET:-}
       FLOCK_WEB_URL: ${FLOCK_WEB_URL:-http://localhost:3000}
       FLOCK_API_PUBLIC_URL: ${FLOCK_API_PUBLIC_URL:-http://localhost:8080}
       FLOCK_MIGRATE_ON_STARTUP: ${FLOCK_MIGRATE_ON_STARTUP:-}
@@ -80,10 +78,6 @@ services:
       FLOCK_SAMPLED_CACHE_MB: ${FLOCK_SAMPLED_CACHE_MB:-}
       FLOCK_CORS_ORIGINS: ${FLOCK_CORS_ORIGINS:-}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
-    # Run files, with the default local files backend. With FLOCK_FILES_BACKEND=s3 they go to
-    # FLOCK_FILES_BUCKET instead and the volume only holds files not migrated yet.
-    volumes:
-      - files:/data/files
     depends_on:
       postgres:
         condition: service_healthy
@@ -92,7 +86,7 @@ services:
         condition: service_healthy
         required: false
     # One replica by default. Replicas keep no state (012), so more can run against the same
-    # database, given a files volume they all mount or the s3 files backend.
+    # database.
     restart: unless-stopped
     stop_grace_period: 15s
 
@@ -239,5 +233,4 @@ services:
 
 volumes:
   postgres-data:
-  files:
   s3-data:

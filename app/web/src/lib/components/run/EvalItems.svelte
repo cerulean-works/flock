@@ -9,6 +9,7 @@
 	import ItemChoiceRow from './ItemChoiceRow.svelte';
 	import ItemsMap from './ItemsMap.svelte';
 	import { docIdParts, shownQuestion, signedMargin, tokenNote, typedIn } from '#lib/evals.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type {
 		EvalItem,
 		ItemKeep,
@@ -71,13 +72,13 @@
 	// Items to a page; the pager's menu changes it.
 	let perPage = $state(20);
 	const HEATS: { heat: TokenHeat; label: string; hint: string }[] = [
-		{ heat: 'surprisal', label: 'Surprisal', hint: 'Darker: the run found the token less likely' },
-		{ heat: 'rank', label: 'Rank', hint: 'Darker: more tokens the run found likelier' },
-		{ heat: 'entropy', label: 'Entropy', hint: 'Darker: the run was less sure what came next' },
+		{ heat: 'surprisal', label: t('evals.surprisal'), hint: t('evals.surprisalHint') },
+		{ heat: 'rank', label: t('evals.rank'), hint: t('evals.rankHint') },
+		{ heat: 'entropy', label: t('evals.entropy'), hint: t('evals.entropyHint') },
 		{
 			heat: 'versus',
-			label: 'A vs B',
-			hint: 'Green: this run found the token likelier than the other; only where both cut the choice into the same tokens'
+			label: t('evals.versus'),
+			hint: t('evals.versusHint')
 		}
 	];
 	// It starts where the link left it, else on the first keep and the first task with docs in it;
@@ -118,12 +119,10 @@
 	const ORDERS = $derived([
 		{
 			sort: 'margin' as const,
-			label: 'Margin',
-			hint: other
-				? 'The biggest gap between the runs’ margins first'
-				: 'The surest first, right or wrong'
+			label: t('evals.margin'),
+			hint: other ? t('evals.marginHintTwo') : t('evals.marginHintOne')
 		},
-		{ sort: 'doc' as const, label: 'Doc order', hint: 'The dataset’s order' }
+		{ sort: 'doc' as const, label: t('evals.docOrder'), hint: t('evals.docOrderHint') }
 	]);
 	function setSort(to: 'margin' | 'doc') {
 		if (to === sort) return;
@@ -394,7 +393,7 @@
 		const { right = 0, all = 0 } = counts;
 		// Two runs' scores and flips are the counts table's, under the list (D202).
 		if (other || !all) return null;
-		return `${(100 * (right / all)).toFixed(1)}% · ${right} of ${all} right`;
+		return t('evals.itemsSummary', { percent: (100 * (right / all)).toFixed(1), right, all });
 	});
 
 	// The tint's full strength: the page's largest margin.
@@ -418,7 +417,7 @@
 				{edge}
 				value={widths[column]}
 				bounds={ITEM_W[column]}
-				label="Resize the {text} column"
+				label={t('evals.resizeColumn', { column: text })}
 				onresize={(px) => (widths[column] = px)}
 				oncommit={(px) => saveWidth(ITEM_W[column], px)}
 			/>
@@ -458,7 +457,7 @@
 		>
 			<Tabs.List
 				class="flex h-full min-w-0 shrink [scrollbar-width:none] overflow-x-auto max-sm:h-9 max-sm:w-full max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)] max-sm:pr-4"
-				aria-label="Docs shown"
+				aria-label={t('evals.docsShown')}
 			>
 				{#each keeps as k (k.keep)}
 					<Tabs.Trigger
@@ -481,9 +480,9 @@
 			<Picker
 				value={task}
 				items={taskItems}
-				label="Task"
-				placeholder="Search tasks…"
-				empty="No tasks match."
+				label={t('evals.task')}
+				placeholder={t('evals.searchTasks')}
+				empty={t('evals.noTasksMatch')}
 				onchange={(next) => {
 					if (next === null || next === task) return;
 					task = next;
@@ -498,7 +497,7 @@
 						{...props}
 						variant="quiet"
 						size="bar"
-						aria-label="Task: {task}"
+						aria-label={t('evals.taskIs', { task })}
 						class="max-w-60 max-sm:max-w-28"
 					>
 						<span class="min-w-0 truncate">{task}</span>
@@ -513,16 +512,16 @@
 					variant="quiet"
 					size="bar"
 					icon="flame"
-					aria-label="Tint: {tint.label}"
+					aria-label={t('evals.tintIs', { by: tint.label })}
 				>
 					<span class="max-sm:sr-only"
-						><span class="text-muted-foreground">Tint</span> {tint.label}</span
+						><span class="text-muted-foreground">{t('evals.tint')}</span> {tint.label}</span
 					>
 					<Icon name="chevron-down" size="sm" />
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end" class="w-72">
 					<DropdownMenu.Group>
-						<DropdownMenu.GroupHeading>Tint an opened doc's tokens by</DropdownMenu.GroupHeading>
+						<DropdownMenu.GroupHeading>{t('evals.tintBy')}</DropdownMenu.GroupHeading>
 						<DropdownMenu.RadioGroup
 							value={heat}
 							onValueChange={(v: string) => (heat = v as TokenHeat)}
@@ -538,7 +537,11 @@
 			</DropdownMenu.Root>
 			<DropdownMenu.Root>
 				{@const order = ORDERS.find((o) => o.sort === sort) ?? ORDERS[0]}
-				<DropdownMenu.Trigger variant="quiet" size="bar" aria-label="Order: {order.label}">
+				<DropdownMenu.Trigger
+					variant="quiet"
+					size="bar"
+					aria-label={t('evals.orderIs', { by: order.label })}
+				>
 					<!-- The library has no arrow-down-wide-narrow, so this icon is Lucide's own. -->
 					{#if sort === 'margin'}
 						<ArrowDownWideNarrowIcon size={14} strokeWidth={1.75} />
@@ -546,13 +549,13 @@
 						<Icon name="arrow-down-up" size="sm" />
 					{/if}
 					<span class="max-sm:sr-only"
-						><span class="text-muted-foreground">Order</span> {order.label}</span
+						><span class="text-muted-foreground">{t('evals.order')}</span> {order.label}</span
 					>
 					<Icon name="chevron-down" size="sm" />
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end" class="w-60">
 					<DropdownMenu.Group>
-						<DropdownMenu.GroupHeading>Order the docs by</DropdownMenu.GroupHeading>
+						<DropdownMenu.GroupHeading>{t('evals.orderBy')}</DropdownMenu.GroupHeading>
 						<DropdownMenu.RadioGroup
 							value={sort}
 							onValueChange={(v: string) => setSort(v as 'margin' | 'doc')}
@@ -583,10 +586,12 @@
 	{/if}
 
 	{#if refusal}
-		<p class="bg-card px-3 py-2.5" role="alert">No item text for {task}: {refusal}</p>
+		<p class="bg-card px-3 py-2.5" role="alert">
+			{t('evals.noItemText', { task, reason: refusal })}
+		</p>
 		{@render fallback?.(task, keep)}
 	{:else if found && !found.items.length}
-		<p class="px-1 text-muted-foreground">No docs of {task} here.</p>
+		<p class="px-1 text-muted-foreground">{t('evals.noDocsHere', { task })}</p>
 	{:else if found}
 		<!-- As wide as its box, the Question column taking what the others leave; never narrower
 		     than the columns as the reader dragged them, past which it scrolls sideways. With
@@ -611,9 +616,9 @@
 				</colgroup>
 				<thead class="border-b text-small text-muted-foreground">
 					<tr>
-						{@render head('Doc', 'doc')}
-						{@render head('Question', null)}
-						{@render head('Gold', 'gold', 'left')}
+						{@render head(t('evals.doc'), 'doc')}
+						{@render head(t('evals.question'), null)}
+						{@render head(t('evals.gold'), 'gold', 'left')}
 						<!-- The runs share one width: only the first has a handle, so an edge moves
 						     with the pointer. -->
 						{#each sides as side, i (side)}{@render head(
@@ -677,7 +682,7 @@
 								<td
 									class="px-3 py-1.5"
 									{@attach hint(
-										`Gold choice’s probability ${(100 * answer.gold_prob).toFixed(1)}%`
+										t('evals.goldProbability', { percent: (100 * answer.gold_prob).toFixed(1) })
 									)}
 								>
 									<!-- Right or wrong by the icon's shape, then what the run picked. -->
@@ -687,7 +692,9 @@
 										{:else}
 											<Icon name="x" size="sm" class="mt-0.5 flex-none text-destructive" />
 										{/if}
-										<span class="sr-only">{answer.correct ? 'right:' : 'wrong:'}</span>
+										<span class="sr-only"
+											>{answer.correct ? t('evals.rightIs') : t('evals.wrongIs')}</span
+										>
 										<span class="line-clamp-2 min-w-0 flex-1">{answer.pick_text ?? '–'}</span>
 										{#if answer.margin != null}
 											<!-- A tint per sign, as strong as the margin is wide on this page. -->
@@ -731,7 +738,7 @@
 								<td></td>
 								<td colspan={columns - 1} class="px-3 py-1.5 text-muted-foreground">
 									{#if detailRefusal}
-										<span role="alert">No text for this doc: {detailRefusal}</span>
+										<span role="alert">{t('evals.noDocText', { reason: detailRefusal })}</span>
 									{:else}
 										<Skeleton shape="lines" />
 									{/if}
@@ -753,7 +760,7 @@
 			first={(at - 1) * perPage + 1}
 			last={Math.min(at * perPage, total)}
 			{total}
-			label="Item pages"
+			label={t('evals.itemPages')}
 			ongo={(p) => {
 				at = p;
 				open = null;
@@ -761,7 +768,7 @@
 			}}
 			size={perPage}
 			sizes={[20, 50, 100]}
-			sizeLabel="Items per page"
+			sizeLabel={t('evals.itemsPerPage')}
 			onsize={(n) => {
 				// The page holding the first item shown.
 				at = Math.floor(((at - 1) * perPage) / n) + 1;

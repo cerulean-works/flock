@@ -289,8 +289,8 @@ def run(count: int, rows: int, rounds: int, batches: int, output: Path, profile:
     def record(row: dict[str, Any]) -> None:
         emit(output, {"layout": "chunks", "runs": count, "profile": profile, **row})
 
-    with database() as dsn, tempfile.TemporaryDirectory() as directory:
-        server = FlockServer(dsn, Path(directory))
+    with database() as dsn:
+        server = FlockServer(dsn)
         names = [f"run{i}" for i in range(count)]
         try:
             with closing(server.client()) as api:

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Picker, Popover } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { SvelteSet } from 'svelte/reactivity';
 
 	interface Props {
@@ -24,7 +25,7 @@
 
 <Popover.Root>
 	<Popover.Trigger variant={hidden.size ? 'quiet-on' : 'quiet'} size="bar" icon="columns-3">
-		<span class="max-sm:sr-only">Columns</span>
+		<span class="max-sm:sr-only">{t('common.columns')}</span>
 		{#if hidden.size}
 			<span class="text-muted-foreground tabular-nums">{shown.length}/{names.length}</span>
 		{/if}
@@ -33,13 +34,15 @@
 		<Picker
 			bind:value={() => shown, show}
 			items={names.map((name) => ({ value: name, label: name }))}
-			label="Columns"
+			label={t('common.columns')}
 			inline
 			class="rounded-none border-0"
 		/>
 		{#if hidden.size}
 			<div class="border-t border-divider p-1">
-				<Button variant="quiet" size="sm" onclick={() => hidden.clear()}>Show all</Button>
+				<Button variant="quiet" size="sm" onclick={() => hidden.clear()}
+					>{t('datasets.showAll')}</Button
+				>
 			</div>
 		{/if}
 	</Popover.Content>

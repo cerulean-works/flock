@@ -323,7 +323,7 @@ def test_set_profile_keeps_what_follows() -> None:
 def test_buckets_commands(
     flock: S3Flock, alice: User, signed_in: str, flock_cli: Callable[..., Result]
 ) -> None:
-    # Every org has flock-datasets and flock-models, which Flock manages (013, 014).
+    # Every org has flock-datasets, flock-models and flock-runs, which Flock manages.
     managed = flock_cli("s3", "buckets", "list")
     assert managed.exit_code == 0
     assert managed.output.startswith("flock-datasets\t") and "managed by Flock" in managed.output
@@ -335,6 +335,7 @@ def test_buckets_commands(
         "checkpoints",
         "flock-datasets",
         "flock-models",
+        "flock-runs",
         "shards",
     ]
     assert "by alice@lab.test" in listed.output
@@ -356,6 +357,7 @@ def test_buckets_commands(
         "checkpoints",
         "flock-datasets",
         "flock-models",
+        "flock-runs",
     ]
 
 
@@ -414,7 +416,7 @@ def test_boto3_clients_renew_their_key(
     assert len({k["access_key_id"] for k in keys_of(flock, alice)} - used) == 1
     assert s3.create_bucket("more")["name"] == "more"
     names = [b["Name"] for b in client.list_buckets()["Buckets"]]
-    assert names == ["data", "flock-datasets", "flock-models", "more"]
+    assert names == ["data", "flock-datasets", "flock-models", "flock-runs", "more"]
 
 
 def test_lance_native_profile_renews_after_expiry(

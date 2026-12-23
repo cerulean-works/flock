@@ -41,8 +41,8 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def make_flock(postgres: Postgres, tmp_path: Path) -> Iterator[Flocks]:
-    flocks = Flocks(postgres, tmp_path)
+def make_flock(postgres: Postgres) -> Iterator[Flocks]:
+    flocks = Flocks(postgres)
     yield flocks
     flocks.stop()
 

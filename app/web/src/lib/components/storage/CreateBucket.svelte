@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button, Input } from '@cerulean-works/ui';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { bucketNameError } from '#lib/s3.ts';
 	import AnchoredForm from '../AnchoredForm.svelte';
 
@@ -14,7 +15,7 @@
 	const invalid = $derived(name ? bucketNameError(name, nameLimit) : null);
 	const creating = new Mutation<{ bucket: string }>({
 		validate: () => bucketNameError(name, nameLimit),
-		success: ({ bucket }) => `Created bucket ${bucket}`,
+		success: ({ bucket }) => t('storage.bucketCreated', { bucket }),
 		done: () => (open = false)
 	});
 </script>
@@ -27,13 +28,13 @@
 	onclick={() => (open = !open)}
 	icon="plus"
 >
-	Create bucket
+	{t('storage.createBucket')}
 </Button>
 <AnchoredForm
 	bind:open
 	anchor={button}
-	title="Create bucket"
-	submit="Create bucket"
+	title={t('storage.createBucket')}
+	submit={t('storage.createBucket')}
 	action="?/createBucket"
 	enhance={creating.enhance}
 	pending={creating.pending}
@@ -48,8 +49,8 @@
 	<Input
 		name="name"
 		bind:value={name}
-		aria-label="Name"
-		placeholder="e.g., checkpoints"
+		aria-label={t('common.name')}
+		placeholder={t('storage.bucketExample')}
 		aria-invalid={!!(invalid ?? creating.error)}
 		autocomplete="off"
 		spellcheck="false"
@@ -57,7 +58,6 @@
 		class="font-mono text-large placeholder:font-sans sm:text-body"
 	/>
 	{#snippet note()}
-		Lowercase letters, digits, hyphens and dots, up to {nameLimit} characters. Names can’t be changed
-		later.
+		{t('storage.bucketNote', { limit: nameLimit })}
 	{/snippet}
 </AnchoredForm>

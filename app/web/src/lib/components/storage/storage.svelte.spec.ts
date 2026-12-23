@@ -183,6 +183,24 @@ describe('ObjectBrowser in flock-models', () => {
 	});
 });
 
+describe('ObjectBrowser in flock-runs', () => {
+	it('reads files but offers no change', async () => {
+		serve({});
+		const listing: Listing = {
+			prefix: '7/',
+			folders: [],
+			objects: [object('7/config.yaml')],
+			cursor: null
+		};
+		render(ObjectBrowser, { org: 'acme', bucket: 'flock-runs', prefix: '7/', listing, now: 0 });
+		await expect.element(page.getByText(/only through the runs/)).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Upload' })).not.toBeInTheDocument();
+		await page.getByRole('button', { name: 'Actions for config.yaml' }).click();
+		await expect.element(page.getByRole('menuitem', { name: 'Download' })).toBeVisible();
+		await expect.element(page.getByRole('menuitem', { name: /Delete/ })).not.toBeInTheDocument();
+	});
+});
+
 describe('ObjectBrowser in -projects/ (D169)', () => {
 	const projects = [
 		{ id: 412, name: 'pretrain' },

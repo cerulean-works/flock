@@ -10,6 +10,8 @@
 		hint,
 		toast
 	} from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
+	import Message from '#lib/components/Message.svelte';
 	import DicesIcon from '@lucide/svelte/icons/dices';
 	import { untrack } from 'svelte';
 	import { datasetCall, datasetRef, datasetsApi, pathError, refScope } from '#lib/datasets.ts';
@@ -137,15 +139,16 @@
 	const ready = $derived(
 		paths.filter(Boolean).length >= 2 && paths.every((p) => p && !pathError(p))
 	);
+	const pathProblem = $derived(pathError(toPath));
 	const localProblems = $derived([
-		...(body.seed === null ? ['The seed is a whole number.'] : []),
+		...(body.seed === null ? [t('datasets.seedWhole')] : []),
 		...(!toName.trim()
-			? ['Name the blend.']
-			: pathError(toPath)
-				? [`Name: ${pathError(toPath)}`]
+			? [t('datasets.nameBlend')]
+			: pathProblem
+				? [t('datasets.nameProblem', { problem: pathProblem })]
 				: []),
 		...(body.sources.some((s) => Number.isNaN(s.rows ?? 0) || Number.isNaN(s.fraction ?? 0))
-			? ['Amounts are numbers, such as 100000, 100k or 66%.']
+			? [t('datasets.amountsNumbers')]
 			: [])
 	]);
 	/** The column map's problems, for step 2; the rest belong to step 1. */
@@ -204,7 +207,7 @@
 				method: 'POST',
 				body: { ...body, columns: columns ?? preview.columns }
 			});
-			toast.success(`Blending into ${job.dest}`);
+			toast.success(t('datasets.blendStarted', { dest: job.dest }));
 			open = false;
 			onstarted(job);
 		} catch (e) {
@@ -215,7 +218,7 @@
 	}
 
 	const fmt = (n: number) => n.toLocaleString('en-US');
-	const STEPS = ['Sources', 'Columns', 'Confirm'];
+	const STEPS = [t('datasets.sources'), t('common.columns'), t('datasets.confirm')];
 	const pct = (n: number | null) =>
 		n === null ? '—' : n < 0.001 ? '<0.1%' : `${(n * 100).toFixed(n < 0.1 ? 1 : 0)}%`;
 </script>
@@ -223,12 +226,12 @@
 <Dialog.Root bind:open={() => open, (o) => (open = pending ? true : o)}>
 	<Dialog.Content class="max-h-[92vh] overflow-y-auto sm:max-w-4xl" showCloseButton={!pending}>
 		<Dialog.Header>
-			<Dialog.Title>New blend</Dialog.Title>
+			<Dialog.Title>{t('datasets.newBlend')}</Dialog.Title>
 			<Dialog.Description>
-				No rows are copied; the same seed always picks the same rows.
+				{t('datasets.newBlendHint')}
 			</Dialog.Description>
 		</Dialog.Header>
-		<ol class="flex gap-4 text-body" aria-label="Steps">
+		<ol class="flex gap-4 text-body" aria-label={t('datasets.steps')}>
 			{#each STEPS as name, i (name)}
 				<li
 					class={[
@@ -259,15 +262,15 @@
 			{#if step === 1}
 				<section class="grid gap-2" aria-labelledby="blend-sources">
 					<div class="flex flex-wrap items-center gap-3">
-						<h3 id="blend-sources" class="text-body font-medium">Sources</h3>
+						<h3 id="blend-sources" class="text-body font-medium">{t('datasets.sources')}</h3>
 						<Segmented
 							bind:value={mode}
-							label="Amounts as"
+							label={t('datasets.amountsAs')}
 							size="sm"
 							class="ml-auto"
 							options={[
-								{ value: 'rows', label: 'Row counts' },
-								{ value: 'fraction', label: 'Percentages of a total' }
+								{ value: 'rows', label: t('datasets.rowCounts') },
+								{ value: 'fraction', label: t('datasets.percentages') }
 							]}
 						/>
 					</div>
@@ -280,7 +283,7 @@
 								<DatasetPicker
 									{scope}
 									{folder}
-									aria-label="Source {i + 1}"
+									aria-label={t('datasets.sourceN', { n: i + 1 })}
 									bind:value={row.path}
 									disabled={pending}
 								/>
@@ -289,7 +292,7 @@
 								<VersionSelect
 									{scope}
 									path={paths[i]}
-									aria-label="Version of source {i + 1}"
+									aria-label={t('datasets.versionOfSource', { n: i + 1 })}
 									bind:value={row.version}
 									disabled={pending}
 								/>
@@ -298,8 +301,8 @@
 								class="h-8 text-right tabular-nums"
 								placeholder={mode === 'rows' ? '100k' : '50%'}
 								aria-label={mode === 'rows'
-									? `Rows from source ${i + 1}`
-									: `Percentage from source ${i + 1}`}
+									? t('datasets.rowsFromSource', { n: i + 1 })
+									: t('datasets.percentageFromSource', { n: i + 1 })}
 								bind:value={row.amount}
 								disabled={pending}
 							/>
@@ -308,7 +311,7 @@
 								variant="ghost"
 								size="icon-sm"
 								tabindex={-1}
-								aria-label="Remove source {i + 1}"
+								aria-label={t('datasets.removeSource', { n: i + 1 })}
 								disabled={pending || rows.length <= 2}
 								onclick={() => (rows = rows.filter((_, j) => j !== i))}
 								icon="x"
@@ -322,11 +325,13 @@
 								onclick={() => (rows = [...rows, blank()])}
 								icon="plus"
 							>
-								Add a source
+								{t('datasets.addSource')}
 							</Button>
 						</div>
 						{#if mode === 'fraction'}
-							<Label for="blend-total" class="justify-self-end text-body">Total rows</Label>
+							<Label for="blend-total" class="justify-self-end text-body"
+								>{t('datasets.totalRows')}</Label
+							>
 							<Input
 								id="blend-total"
 								class="h-8 text-right tabular-nums"
@@ -345,17 +350,17 @@
 
 				<section class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_14rem]">
 					<div class="grid gap-2">
-						<Label>In folder</Label>
+						<Label>{t('datasets.inFolder')}</Label>
 						<DatasetPicker
 							{scope}
 							pick="folder"
-							aria-label="In folder"
+							aria-label={t('datasets.inFolder')}
 							bind:value={toFolder}
 							disabled={pending}
 						/>
 					</div>
 					<div class="grid gap-2">
-						<Label for="blend-name">Name</Label>
+						<Label for="blend-name">{t('common.name')}</Label>
 						<Input
 							id="blend-name"
 							class="h-8 font-mono text-small"
@@ -366,14 +371,14 @@
 					</div>
 					<div class="grid gap-2">
 						<div class="flex items-center gap-1">
-							<Label for="blend-seed">Seed</Label>
+							<Label for="blend-seed">{t('datasets.seed')}</Label>
 							<span class="group relative inline-flex">
 								<Button
 									variant="ghost"
 									size="icon-xs"
 									class="size-5 rounded-full text-muted-foreground hover:text-foreground"
 									icon="circle-question-mark"
-									aria-label="What the seed does"
+									aria-label={t('datasets.seedWhat')}
 									aria-describedby="blend-seed-help"
 								/>
 								<span
@@ -381,9 +386,7 @@
 									role="tooltip"
 									class="pointer-events-none invisible absolute right-0 bottom-full z-50 mb-1.5 w-72 rounded-md bg-popover px-2.5 py-2 text-small leading-relaxed text-popover-foreground opacity-0 shadow-popover ring-1 ring-foreground/10 transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
 								>
-									The seed decides which rows are taken from each source. The same sources, amounts
-									and seed always give the same blend, so it can be made again exactly; another seed
-									gives another sample of the same mix.
+									{t('datasets.seedHelp')}
 								</span>
 							</span>
 						</div>
@@ -399,8 +402,8 @@
 								variant="outline"
 								size="icon-sm"
 								class="size-8"
-								aria-label="Use a random seed"
-								{@attach hint('Use a random seed')}
+								aria-label={t('datasets.randomSeed')}
+								{@attach hint(t('datasets.randomSeed'))}
 								disabled={pending}
 								onclick={() => (seed = String(randomSeed()))}
 							>
@@ -411,20 +414,23 @@
 					</div>
 					<label class="flex items-center gap-2 text-body sm:col-span-3">
 						<Checkbox bind:checked={replace} disabled={pending} />
-						Allow taking a source more than once, when it has fewer rows than asked
+						{t('datasets.oversample')}
 					</label>
 				</section>
 			{:else if step === 2 && preview}
 				<section class="grid gap-2" aria-labelledby="blend-columns">
 					<p class="flex items-center gap-2 text-body">
-						<span id="blend-columns" class="font-medium">Columns</span>
+						<span id="blend-columns" class="font-medium">{t('common.columns')}</span>
 						<span class="text-muted-foreground">
 							{#if matches}
-								{shownColumns.length}, all sources match
+								{t('datasets.columnsMatch', { total: shownColumns.length })}
+							{:else if columnProblems.length}
+								{t('datasets.columnsUndecided', {
+									total: shownColumns.length,
+									n: columnProblems.length
+								})}
 							{:else}
-								{shownColumns.length} · {columnProblems.length
-									? `${columnProblems.length} need${columnProblems.length === 1 ? 's' : ''} a decision`
-									: 'some renamed, cast or filled'}
+								{t('datasets.columnsChanged', { total: shownColumns.length })}
 							{/if}
 						</span>
 					</p>
@@ -442,19 +448,27 @@
 				</section>
 			{:else if step === 3 && preview}
 				{@const written = [...new Set(preview.writes.map((w) => w.column))]}
-				<section class="grid gap-4 text-body" aria-label="Confirm">
+				<section class="grid gap-4 text-body" aria-label={t('datasets.confirm')}>
 					<p>
-						Blend <span class="tabular-nums">{fmt(preview.total)}</span> rows into
-						<span class="font-mono text-small">{body.to}</span> with seed
-						<span class="tabular-nums">{body.seed}</span>{replace ? ', oversampled' : ''}.
+						<Message
+							text={t('datasets.blendSummary', {
+								rows: preview.total,
+								to: body.to,
+								seed: body.seed,
+								oversampled: replace
+							})}
+						>
+							{#snippet num(inner)}<span class="tabular-nums">{inner}</span>{/snippet}
+							{#snippet code(inner)}<span class="font-mono text-small">{inner}</span>{/snippet}
+						</Message>
 					</p>
 					<table class="w-full tabular-nums">
 						<thead class="text-left text-small text-muted-foreground">
 							<tr class="border-b">
-								<th class="py-1.5 font-normal">Source</th>
-								<th class="py-1.5 font-normal">Version</th>
-								<th class="py-1.5 text-right font-normal">Rows taken</th>
-								<th class="py-1.5 text-right font-normal">Of its rows</th>
+								<th class="py-1.5 font-normal">{t('datasets.source')}</th>
+								<th class="py-1.5 font-normal">{t('common.version')}</th>
+								<th class="py-1.5 text-right font-normal">{t('datasets.rowsTaken')}</th>
+								<th class="py-1.5 text-right font-normal">{t('datasets.ofItsRows')}</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -463,24 +477,30 @@
 								<tr class="border-b last:border-0">
 									<td class="py-1.5 font-mono text-small">{s.path}</td>
 									<td class="py-1.5">
-										v{s.version}{!asked ? ' · latest' : /^\d+$/.test(asked) ? '' : ` · ${asked}`}
+										{!asked
+											? t('datasets.sourceVersionLatest', { version: s.version })
+											: `v${s.version}${/^\d+$/.test(asked) ? '' : ` · ${asked}`}`}
 									</td>
 									<td class="py-1.5 text-right">{fmt(s.rows)}</td>
-									<td class="py-1.5 text-right">{pct(s.share)} of {fmt(s.live)}</td>
+									<td class="py-1.5 text-right"
+										>{t('datasets.shareOf', { share: pct(s.share), total: s.live })}</td
+									>
 								</tr>
 							{/each}
 						</tbody>
 					</table>
 					<p>
-						{shownColumns.length} column{shownColumns.length === 1 ? '' : 's'}:
-						<span class="font-mono text-small">{shownColumns.map((c) => c.name).join(', ')}</span>.
-						{#if written.length}
-							Writes only the {written.join(', ')} column{written.length === 1 ? '' : 's'} for the sources
-							that fill or cast {written.length === 1 ? 'it' : 'them'}; every other value is read
-							from the sources in place.
-						{:else}
-							No row data is written: every value is read from the sources in place.
-						{/if}
+						<Message
+							text={t('datasets.columnsNamed', {
+								n: shownColumns.length,
+								names: shownColumns.map((c) => c.name).join(', ')
+							})}
+						>
+							{#snippet code(inner)}<span class="font-mono text-small">{inner}</span>{/snippet}
+						</Message>
+						{written.length
+							? t('datasets.writesColumns', { n: written.length, names: written.join(', ') })
+							: t('datasets.writesNothing')}
 					</p>
 					{#if problems.length}
 						<ul class="grid gap-1 text-destructive" role="alert">
@@ -493,19 +513,19 @@
 			<Dialog.Footer>
 				{#if step === 1}
 					<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}
-						>Cancel</Button
+						>{t('common.cancel')}</Button
 					>
 				{:else}
 					<Button
 						type="button"
 						variant="outline"
 						disabled={pending}
-						onclick={() => (step = (step - 1) as 1 | 2)}>Back</Button
+						onclick={() => (step = (step - 1) as 1 | 2)}>{t('common.back')}</Button
 					>
 				{/if}
 				{#if step < 3}
 					<Button variant="primary" type="submit" disabled={!canNext} pending={checking}
-						>Next</Button
+						>{t('datasets.next')}</Button
 					>
 				{:else}
 					<Button
@@ -514,7 +534,7 @@
 						disabled={pending || checking || !preview || problems.length > 0}
 						pending={pending || checking}
 					>
-						Create blend
+						{t('datasets.createBlend')}
 					</Button>
 				{/if}
 			</Dialog.Footer>

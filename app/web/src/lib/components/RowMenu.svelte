@@ -6,6 +6,7 @@
 
 <script lang="ts">
 	import { DropdownMenu } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Snippet } from 'svelte';
 
 	interface Props {
@@ -25,7 +26,7 @@
 		size="icon-sm"
 		icon="ellipsis"
 		class={ROW_MENU_TRIGGER}
-		aria-label="Actions for {name}"
+		aria-label={t('common.actionsFor', { name })}
 	/>
 	<DropdownMenu.Content align="end" class="w-48">
 		{@render children()}

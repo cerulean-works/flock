@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Dialog, FormError, Input, Label, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { goto } from '$app/navigation';
 	import {
 		datasetCall,
@@ -47,9 +48,9 @@
 			.join('/')
 			.replace(/^\/+|\/+$/g, '');
 		const invalid = !name
-			? 'Name the fork'
+			? t('datasets.nameFork')
 			: toProject === scope.project && target === path
-				? 'Choose a new name or folder for the fork'
+				? t('datasets.forkElsewhere')
 				: pathError(target);
 		if (invalid) {
 			error = invalid;
@@ -67,7 +68,7 @@
 					to: datasetRef({ org: scope.org, project: toProject }, target)
 				}
 			});
-			toast.success(`Forked to ${made.path}`);
+			toast.success(t('datasets.forkedTo', { path: made.path }));
 			open = false;
 			await goto(refHref(scope.org, made.path));
 		} catch (e) {
@@ -91,9 +92,9 @@
 >
 	<Dialog.Content class="sm:max-w-lg" showCloseButton={!pending}>
 		<Dialog.Header>
-			<Dialog.Title class="break-all">Fork {path}</Dialog.Title>
+			<Dialog.Title class="break-all">{t('datasets.forkPath', { path })}</Dialog.Title>
 			<Dialog.Description>
-				Edits to the fork leave {path} as it is.
+				{t('datasets.forkHint', { path })}
 			</Dialog.Description>
 		</Dialog.Header>
 		<form
@@ -104,28 +105,28 @@
 			}}
 		>
 			<div class="grid gap-2">
-				<Label for="fork-version">Version</Label>
+				<Label for="fork-version">{t('common.version')}</Label>
 				<VersionSelect id="fork-version" {scope} {path} bind:value={at} disabled={pending} />
 			</div>
 			{#if picking}
 				<div class="grid gap-2">
-					<Label for="fork-scope">Project</Label>
+					<Label for="fork-scope">{t('common.project')}</Label>
 					<ScopePicker id="fork-scope" bind:value={toProject} {projects} disabled={pending} />
 				</div>
 			{/if}
 			<div class="grid gap-4 sm:grid-cols-2">
 				<div class="grid gap-2">
-					<Label>In folder</Label>
+					<Label>{t('datasets.inFolder')}</Label>
 					<DatasetPicker
 						scope={dest}
 						pick="folder"
-						aria-label="In folder"
+						aria-label={t('datasets.inFolder')}
 						bind:value={toFolder}
 						disabled={pending}
 					/>
 				</div>
 				<div class="grid gap-2">
-					<Label for="fork-name">Name</Label>
+					<Label for="fork-name">{t('common.name')}</Label>
 					<Input
 						id="fork-name"
 						class="font-mono text-body"
@@ -139,9 +140,9 @@
 			<FormError {error} />
 			<Dialog.Footer>
 				<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
-					Cancel
+					{t('common.cancel')}
 				</Button>
-				<Button variant="primary" type="submit" {pending}>Fork</Button>
+				<Button variant="primary" type="submit" {pending}>{t('datasets.fork')}</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

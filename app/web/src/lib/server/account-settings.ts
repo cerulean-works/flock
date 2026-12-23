@@ -1,4 +1,5 @@
 import { fail } from '@sveltejs/kit';
+import { t } from '#lib/i18n/index.ts';
 import { authConfig, refreshUser } from '#lib/server/auth.ts';
 import { removeAvatar, setAvatar } from '#lib/server/avatar.ts';
 import { change, refused, flock } from '#lib/server/flock.ts';
@@ -57,8 +58,8 @@ export const accountActions: Actions = {
 	/** The name others see on runs, feeds and member lists. */
 	profile: async ({ request }) => {
 		const name = formText(await request.formData(), 'name');
-		if (!name) return fail(400, { error: 'Enter your name' });
-		if (name.length > 128) return fail(400, { error: 'Use at most 128 characters' });
+		if (!name) return fail(400, { error: t('settings.enterYourName') });
+		if (name.length > 128) return fail(400, { error: t('settings.max128') });
 		const res = await change('PATCH', '/api/v1/me', { name });
 		if (refused(res)) return res;
 		await refreshUser();
@@ -73,9 +74,9 @@ export const accountActions: Actions = {
 		const form = await request.formData();
 		const current = String(form.get('current') ?? '');
 		const next = String(form.get('new') ?? '');
-		if (next.length < 8) return fail(400, { error: 'Use at least 8 characters' });
+		if (next.length < 8) return fail(400, { error: t('settings.min8') });
 		if (next !== String(form.get('confirm') ?? ''))
-			return fail(400, { error: 'The new passwords don’t match' });
+			return fail(400, { error: t('settings.passwordsDiffer') });
 		const res = await change('POST', '/api/v1/me/password', {
 			new: next,
 			...(current && { current })
@@ -87,7 +88,7 @@ export const accountActions: Actions = {
 	/** The organization `wandb.init` logs to when it names no entity. */
 	defaultOrg: async ({ request }) => {
 		const org = formText(await request.formData(), 'org');
-		if (!org) return fail(400, { error: 'Choose an organization' });
+		if (!org) return fail(400, { error: t('settings.chooseOrg') });
 		const res = await change('PATCH', '/api/v1/me', { default_org: org });
 		if (refused(res)) return res;
 		await refreshUser();
@@ -106,7 +107,7 @@ export const accountActions: Actions = {
 	deleteKey: async ({ request }) => {
 		const form = await request.formData();
 		const id = Number(form.get('id'));
-		if (!Number.isInteger(id)) return fail(400, { error: 'No such key' });
+		if (!Number.isInteger(id)) return fail(400, { error: t('settings.noSuchKey') });
 		const res = await change('DELETE', `/api/v1/me/wandb-keys/${id}`);
 		if (refused(res)) return res;
 		return { deleted: id };
@@ -121,10 +122,10 @@ export const accountActions: Actions = {
 		const name = formText(form, 'name');
 		const org = formText(form, 'org');
 		const ttl = formText(form, 'ttl');
-		if (!name) return fail(400, { error: 'Name the key' });
-		if (!org) return fail(400, { error: 'Choose an organization' });
+		if (!name) return fail(400, { error: t('settings.nameTheKey') });
+		if (!org) return fail(400, { error: t('settings.chooseOrg') });
 		const seconds = ttl === 'never' ? null : Number(ttl);
-		if (seconds !== null && !(seconds > 0)) return fail(400, { error: 'Choose when it expires' });
+		if (seconds !== null && !(seconds > 0)) return fail(400, { error: t('settings.chooseExpiry') });
 		const res = await change<S3KeyCreated>('POST', '/api/v1/me/s3-keys', {
 			name,
 			org,
@@ -138,7 +139,8 @@ export const accountActions: Actions = {
 	/** Revoke S3 keys (all of a machine's ephemeral keys at once, or one). */
 	deleteS3Keys: async ({ request }) => {
 		const ids = (await request.formData()).getAll('id').map(Number);
-		if (!ids.length || !ids.every(Number.isInteger)) return fail(400, { error: 'No such key' });
+		if (!ids.length || !ids.every(Number.isInteger))
+			return fail(400, { error: t('settings.noSuchKey') });
 		for (const id of ids) {
 			const res = await change('DELETE', `/api/v1/me/s3-keys/${id}`);
 			// Already gone (expired and swept meanwhile) is as good as revoked.
@@ -151,7 +153,7 @@ export const accountActions: Actions = {
 	revokeCli: async ({ request }) => {
 		const form = await request.formData();
 		const id = Number(form.get('id'));
-		if (!Number.isInteger(id)) return fail(400, { error: 'No such sign-in' });
+		if (!Number.isInteger(id)) return fail(400, { error: t('settings.noSuchSignIn') });
 		const res = await change('DELETE', `/api/v1/me/cli-sessions/${id}`);
 		if (refused(res)) return res;
 		return { revoked: id };

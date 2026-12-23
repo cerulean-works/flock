@@ -70,7 +70,7 @@ Use a separate demo deployment and database. These accounts share a known passwo
    docker compose stop api ui flock-s3 flock-s3-admin
    ```
 
-2. Run the seeder in a temporary API container using the deployment's database and files configuration:
+2. Run the seeder in a temporary API container using the deployment's database:
 
    ```bash
    docker compose run --rm --no-deps --entrypoint python api -m app.api.scripts.seed_demo --scale 0.1
@@ -95,7 +95,6 @@ Without `--reset`, a nonempty database is refused. Avoid using `--reset` unless 
 | `--seed` | `0` | Random seed for a repeatable simulated workload. |
 | `--keep-running` | off | Leaves some runs active; without clients, crash detection eventually marks them crashed. |
 | `--database-url` | `FLOCK_DATABASE_URL`, else the API default | Database to populate. |
-| `--files-dir` | `FLOCK_FILES_DIR`, else unset | Destination for simulated metadata files. |
 | `--reset` | off | Clears the target database before seeding. |
 
 The full workload spans the preceding 30 days and includes several organizations, users, projects, histories and a usage ledger. It writes directly to PostgreSQL and backfills the query structures. See [Architecture](architecture) for the storage model and [Health checks](operate#check-health) if startup fails.

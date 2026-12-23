@@ -662,6 +662,17 @@ def test_run_passes_add_bos_to_the_model(
     assert asked == [False, True]  # no BOS unless asked
 
 
+def test_a_name_registered_after_the_choices_were_read_is_a_choice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    names = cli.LazyChoice(lambda: run.TASKS)
+    assert TASK.name not in names.choices
+
+    monkeypatch.setitem(run.TASKS, TASK.name, TASK)
+
+    assert TASK.name in names.choices
+
+
 def test_cli_needs_a_task_or_suite() -> None:
     result = CliRunner().invoke(cli.main, ["run", "--model", "m@0", "--out", "o"])
 

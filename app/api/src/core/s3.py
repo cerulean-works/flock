@@ -143,7 +143,8 @@ class S3:
     # new bucket names can't start with, so Flock can add more of its own later.
     DATASETS: ClassVar[str] = "flock-datasets"
     MODELS: ClassVar[str] = "flock-models"
-    MANAGED: ClassVar[dict[str, str]] = {"datasets": DATASETS, "models": MODELS}
+    RUNS: ClassVar[str] = "flock-runs"
+    MANAGED: ClassVar[dict[str, str]] = {"datasets": DATASETS, "models": MODELS, "runs": RUNS}
     RESERVED_PREFIX: ClassVar[str] = "flock-"
 
     def __init__(self, store: Store, provider: KeyProvider) -> None:
@@ -503,6 +504,10 @@ class S3:
                 if taken
                 else f"bucket {name} already exists"
             )
+        if not await conn.fetchval(
+            "SELECT true FROM orgs WHERE pk = $1 AND deleted_at IS NULL", org.pk
+        ):
+            raise NotFound(f"organization {org.name} not found")
         outside = Conflict(f"a bucket {upstream_name} exists on the S3 server, outside Flock")
         try:
             # Some servers answer creating a bucket that exists with a 200: look first, so a
@@ -518,6 +523,8 @@ class S3:
             raise BadGateway(f"the S3 server couldn't be reached: {e}") from None
         try:
             async with conn.transaction():
+                # An org deleted meanwhile gets no bucket: its row couldn't go then.
+                await self.store._lock_org(conn, org)
                 record = await conn.fetchrow(
                     "INSERT INTO s3_buckets (org_pk, name, upstream_name, created_at, "
                     "created_by, managed) VALUES ($1, $2, $3, now(), $4, $5) "
@@ -574,10 +581,11 @@ class S3:
         return Bucket(*record) if record is not None else None
 
     async def ensure_managed(self, org: Org, kind: str = "datasets") -> Bucket:
-        """The org's managed bucket of ``kind`` (``flock-datasets``, D85, or ``flock-models``,
-        D97), created if it has none: by Flock, with no user, its event saying ``via: flock``. A
-        bucket of that name the org already has is marked managed instead. The S3 service is
-        told, but not waited for if it's down. Raises as ``create_bucket`` does otherwise."""
+        """The org's managed bucket of ``kind`` (``flock-datasets``, D85, ``flock-models``, D97,
+        or ``flock-runs``, D324), created if it has none: by Flock, with no user, its event saying
+        ``via: flock``. A bucket of that name the org already has is marked managed instead. The S3
+        service is told, but not waited for if it's down. Raises as ``create_bucket`` does
+        otherwise."""
         if (found := await self.managed_bucket(org, kind)) is not None:
             return found
         name = self.MANAGED[kind]
@@ -604,7 +612,7 @@ class S3:
         return created
 
     async def ensure_every_managed(self, org: Org) -> None:
-        """Both of the org's managed buckets (at its creation). A failure is logged and leaves
+        """All of the org's managed buckets (at its creation). A failure is logged and leaves
         the org be: startup and the tabs try again."""
         for kind, name in self.MANAGED.items():
             try:
@@ -800,7 +808,7 @@ class S3:
             raise Invalid("object keys can't hold control characters")
 
     @staticmethod
-    async def _call[T](call: Awaitable[T]) -> T:
+    async def call[T](call: Awaitable[T]) -> T:
         """An upstream call, its failures as ``BadGateway`` (and a missing bucket as 404)."""
         try:
             return await call
@@ -818,7 +826,7 @@ class S3:
         the cursor of the next page. A folder's own marker (``prefix`` itself) isn't listed."""
         upstream = self.upstream
         bucket = await self.bucket(org, name)
-        listing = await self._call(
+        listing = await self.call(
             upstream.list_objects(bucket.upstream_name, prefix, "/", cursor, limit)
         )
         return {
@@ -842,7 +850,7 @@ class S3:
         upstream = self.upstream
         self.check_key(key)
         bucket = await self.bucket(org, name)
-        response = await self._call(upstream.head(bucket.upstream_name, key))
+        response = await self.call(upstream.head(bucket.upstream_name, key))
         if response is None:
             raise NotFound(f"object {key} not found")
         headers = response.headers
@@ -862,11 +870,13 @@ class S3:
 
     @staticmethod
     def _check_writable(bucket: Bucket) -> None:
-        """Refuse generic writes to the managed model bucket (D97, D109)."""
+        """Refuse generic writes to the managed buckets of models (D97, D109) and run files."""
         if bucket.managed == "models":
             raise Forbidden(
                 "Files in flock-models change only through flock models push and the Models tab."
             )
+        if bucket.managed == "runs":
+            raise Forbidden("Files in flock-runs change only through the runs they belong to.")
 
     async def create_folder(self, org: Org, name: str, prefix: str) -> None:
         """The empty ``prefix`` object (ending in ``/``) that makes a folder show up."""
@@ -874,7 +884,7 @@ class S3:
         self.check_key(prefix, folder=True)
         bucket = await self.bucket(org, name)
         self._check_writable(bucket)
-        await self._call(upstream.put_empty(bucket.upstream_name, prefix))
+        await self.call(upstream.put_empty(bucket.upstream_name, prefix))
 
     async def delete_objects(
         self, org: Org, name: str, keys: list[str], prefixes: list[str]
@@ -894,7 +904,7 @@ class S3:
         for prefix in prefixes:
             cursor = None
             while True:
-                page = await self._call(
+                page = await self.call(
                     upstream.list_objects(bucket.upstream_name, prefix, None, cursor)
                 )
                 doomed.update(dict.fromkeys(o.key for o in page.objects))
@@ -912,7 +922,7 @@ class S3:
         listed = list(doomed)
         for start in range(0, len(listed), DELETE_BATCH):
             batch = listed[start : start + DELETE_BATCH]
-            await self._call(upstream.delete_keys(bucket.upstream_name, batch))
+            await self.call(upstream.delete_keys(bucket.upstream_name, batch))
         return len(listed)
 
     # ------------------------------------------------------------------ presigned URLs (D69)
@@ -996,8 +1006,10 @@ class S3:
         method, object_key = body["method"], body["key"]
         self.check_key(object_key)
         bucket = await self.bucket(org, name)
+        if method != "get":
+            self._check_writable(bucket)
         if method == "abort":
-            await self._call(
+            await self.call(
                 upstream.abort_upload(bucket.upstream_name, object_key, body["upload_id"])
             )
             return {}
@@ -1010,7 +1022,7 @@ class S3:
                     f"files over {self.UPLOAD_LIMIT // (1024 * MIB)} GiB can't be uploaded "
                     "here: use the command line (aws s3 cp)"
                 )
-            upload_id = await self._call(
+            upload_id = await self.call(
                 upstream.create_upload(bucket.upstream_name, object_key, body.get("content_type"))
             )
             return {

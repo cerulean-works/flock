@@ -5,7 +5,6 @@
 # and transformers, so the commands that need them import them, and `--task` and `--suite` read
 # their choices only when click checks a value or prints `flock eval run --help`.
 
-import functools
 import json
 import shlex
 import sys
@@ -25,14 +24,14 @@ from flock.eval.results import Results, read_results
 
 
 class LazyChoice(click.Choice[str]):
-    """A `click.Choice` whose choices `load` gives the first time click reads them."""
+    """A `click.Choice` whose choices `load` gives each time click reads them."""
 
     def __init__(self, load: Callable[[], Iterable[str]]) -> None:
         self._load = load
         self.case_sensitive = True
 
-    @functools.cached_property
-    def choices(self) -> tuple[str, ...]:
+    @property
+    def choices(self) -> tuple[str, ...]:  # ty: ignore[invalid-property-type-override]
         return tuple(self._load())
 
 

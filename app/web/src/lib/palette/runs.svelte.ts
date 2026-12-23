@@ -14,6 +14,7 @@ import type {
 import { page } from '$app/state';
 import { compareHref } from '#lib/evals.ts';
 import type { GroupList } from '#lib/groups.ts';
+import { t } from '#lib/i18n/index.ts';
 import type { ItemSuites, RunChoice } from '#lib/types.ts';
 import { ORDER } from './context.svelte.ts';
 import { getJson, runItem, stateColor } from './levels.ts';
@@ -75,7 +76,7 @@ export interface PaletteView {
 	set: () => void;
 	on?: boolean;
 	/** Ways the view lays out (Visualize: side by side or stacked), each a row of its own. */
-	layouts?: { label: string; set: () => void; on: boolean }[];
+	layouts?: { label: string; stacked: boolean; set: () => void; on: boolean }[];
 }
 
 /**
@@ -98,7 +99,7 @@ export function runsSource(
 					: {
 							id: r.href,
 							label: r.label,
-							group: 'Runs',
+							group: t('common.runs'),
 							href: r.href,
 							keywords: [r.project],
 							detail: r.project,
@@ -110,34 +111,38 @@ export function runsSource(
 }
 
 const VIEW_ICONS: Record<string, IconName> = { t: 'table', v: 'columns-2', c: 'chart-line' };
+/** The views' English names, and their layouts', which find them in every language. */
+const VIEW_WORDS: Record<string, string> = { t: 'table', v: 'visualize', c: 'charts' };
+const layoutWords = (stacked: boolean) => (stacked ? ['stacked'] : ['side', 'by']);
 
 /** The page's views as one row, View…, which opens them: typing a view's name finds it. */
 export function viewSource(views: PaletteView[]): PaletteSource {
 	const level: Level = {
 		id: 'view',
-		label: 'View',
+		label: t('common.view'),
 		items: () =>
 			views.flatMap((v): CommandItem[] =>
 				v.layouts
 					? v.layouts.map((l, i) => ({
-							id: `${v.key}/${l.label}`,
+							id: `${v.key}/${l.stacked ? 'stacked' : 'side'}`,
 							label: `${v.label} · ${l.label}`,
-							group: 'View',
-							keywords: [v.label, l.label],
+							group: t('common.view'),
+							keywords: [v.label, l.label, VIEW_WORDS[v.key], ...layoutWords(l.stacked)],
 							run: l.set,
 							keys: i === 0 ? v.key.toUpperCase() : undefined,
-							icon: l.label === 'stacked' ? 'rows-2' : VIEW_ICONS[v.key],
-							detail: l.on ? 'Now' : undefined
+							icon: l.stacked ? 'rows-2' : VIEW_ICONS[v.key],
+							detail: l.on ? t('palette.now') : undefined
 						}))
 					: [
 							{
 								id: v.key,
 								label: v.label,
-								group: 'View',
+								group: t('common.view'),
+								keywords: [VIEW_WORDS[v.key]],
 								run: v.set,
 								keys: v.key.toUpperCase(),
 								icon: VIEW_ICONS[v.key],
-								detail: v.on ? 'Now' : undefined
+								detail: v.on ? t('palette.now') : undefined
 							}
 						]
 			)
@@ -149,13 +154,17 @@ export function viewSource(views: PaletteView[]): PaletteSource {
 		items: () => [
 			{
 				id: 'view',
-				label: 'View…',
-				group: 'This page',
+				label: t('palette.viewMore'),
+				group: t('palette.thisPage'),
 				keywords: [
 					'view',
 					'show',
 					'layout',
-					...views.flatMap((v) => [v.label.toLowerCase(), ...(v.layouts ?? []).map((l) => l.label)])
+					...views.flatMap((v) => [
+						v.label.toLowerCase(),
+						VIEW_WORDS[v.key],
+						...(v.layouts ?? []).flatMap((l) => [l.label, ...layoutWords(l.stacked)])
+					])
 				],
 				icon: VIEW_ICONS[now?.key ?? 't'] ?? 'table',
 				detail: now?.label,
@@ -177,7 +186,7 @@ let deleting = $state<string | null>(null);
 /** The selection's tags: every tag of the project, ticked where all the runs have it. */
 const tagLevel = (): Level => ({
 	id: 'tags',
-	label: 'Tags',
+	label: t('common.tags'),
 	checklist: true,
 	opened: () => (tagged = {}),
 	items: (query) => {
@@ -197,7 +206,7 @@ const tagLevel = (): Level => ({
 			return {
 				id: tag,
 				label: tag,
-				group: 'Tags',
+				group: t('common.tags'),
 				checked,
 				// ⌃X deletes the tag from the whole project (Enter only unticks): asked once,
 				// as the row, then a second ⌃X does it.
@@ -207,13 +216,13 @@ const tagLevel = (): Level => ({
 					delete tagged[tag];
 					sel.deleteTag(tag);
 				},
-				removeLabel: deleting === tag ? 'Delete' : 'Delete tag',
+				removeLabel: deleting === tag ? t('common.delete') : t('palette.deleteTag'),
 				danger: deleting === tag,
 				detail:
 					deleting === tag
-						? `Delete from ${runs === 1 ? '1 run' : `${runs} runs`}? ⌃X again`
+						? t('palette.deleteTagAgain', { n: runs })
 						: tagged[tag] === undefined && on > 0 && on < sel.count
-							? `${on} of ${sel.count}`
+							? t('palette.someOf', { n: on, total: sel.count })
 							: undefined,
 				toggle: () => set(tag, !checked)
 			};
@@ -223,8 +232,8 @@ const tagLevel = (): Level => ({
 		if (typed && !/[\s,]/.test(typed) && !names.has(typed))
 			rows.push({
 				id: 'create',
-				label: `Create “${typed}”`,
-				group: 'Tags',
+				label: t('palette.createTag', { name: typed }),
+				group: t('common.tags'),
 				create: true,
 				checked: false,
 				toggle: () => set(typed, true)
@@ -236,7 +245,7 @@ const tagLevel = (): Level => ({
 /** The project's groups, to add the selection to; New group… names one. */
 const groupLevel = (): Level => ({
 	id: 'group',
-	label: 'Group',
+	label: t('common.group'),
 	items: (query) => {
 		const sel = selection;
 		if (!sel) return [];
@@ -245,7 +254,7 @@ const groupLevel = (): Level => ({
 		const rows = list.map((g): CommandItem => ({
 			id: String(g.id),
 			label: g.name,
-			group: 'Groups',
+			group: t('common.groups'),
 			color: g.color,
 			run: () => sel.addToGroup(g.id)
 		}));
@@ -253,16 +262,17 @@ const groupLevel = (): Level => ({
 		if (typed && !list.some((g) => g.name.toLowerCase() === typed.toLowerCase()))
 			rows.push({
 				id: 'create',
-				label: `Create “${typed}”…`,
-				group: 'Groups',
+				label: t('palette.createGroup', { name: typed }),
+				group: t('common.groups'),
 				icon: 'plus',
 				create: true,
 				run: () => sel.newGroup(typed)
 			});
 		rows.push({
 			id: 'new',
-			label: 'New group…',
-			group: 'More',
+			label: t('palette.newGroup'),
+			group: t('palette.more'),
+			keywords: ['new', 'group'],
 			icon: 'plus',
 			run: () => sel.newGroup()
 		});
@@ -276,7 +286,7 @@ const groupLevel = (): Level => ({
  */
 export function selectionCommands(palette: PaletteController, sel: PaletteSelection): () => void {
 	selection = sel;
-	const what = sel.count === 1 ? 'run' : `${sel.count} runs`;
+	const n = sel.count;
 	const pair = sel.pair;
 	const end = pair && pairEnd(pair.a, pair.b);
 	const stop = palette.source({
@@ -289,15 +299,15 @@ export function selectionCommands(palette: PaletteController, sel: PaletteSelect
 				? [
 						{
 							id: 'compare',
-							label: `Compare ${what}…`,
-							group: 'Selected',
+							label: t('palette.compareSelected', { n }),
+							group: t('palette.selected'),
 							keywords: ['compare', 'diff', 'vs'],
 							icon: 'git-compare-arrows',
 							href: end.href,
 							level: end.level
 								? () => ({
 										...benchmarkLevel(pair.a, pair.b),
-										label: `${pair.a.label} vs ${pair.b.label}`
+										label: t('palette.versus', { a: pair.a.label, b: pair.b.label })
 									})
 								: undefined
 						} satisfies CommandItem
@@ -305,9 +315,9 @@ export function selectionCommands(palette: PaletteController, sel: PaletteSelect
 				: []),
 			{
 				id: 'tag',
-				label: `Tag ${what}…`,
-				group: 'Selected',
-				keywords: ['tags', 'label'],
+				label: t('palette.tagSelected', { n }),
+				group: t('palette.selected'),
+				keywords: ['tags', 'label', 'tag', 'runs'],
 				icon: 'tag',
 				level: tagLevel
 			},
@@ -315,9 +325,9 @@ export function selectionCommands(palette: PaletteController, sel: PaletteSelect
 				? [
 						{
 							id: 'group',
-							label: `Add ${what} to group…`,
-							group: 'Selected',
-							keywords: ['group'],
+							label: t('palette.groupSelected', { n }),
+							group: t('palette.selected'),
+							keywords: ['group', 'add', 'runs'],
 							icon: 'layers',
 							level: groupLevel
 						} satisfies CommandItem
@@ -327,17 +337,19 @@ export function selectionCommands(palette: PaletteController, sel: PaletteSelect
 				? [
 						{
 							id: 'leaderboard',
-							label: sel.leaderboard.pinned
-								? `Remove ${what} from leaderboard`
-								: `Add ${what} to leaderboard`,
-							group: 'Selected',
-							keywords: ['leaderboard', 'pin', 'evals'],
+							label: t(sel.leaderboard.pinned ? 'palette.boardRemove' : 'palette.boardAdd', { n }),
+							group: t('palette.selected'),
+							keywords: ['leaderboard', 'pin', 'evals', 'add', 'remove'],
 							icon: 'trophy',
 							run: sel.leaderboard.run
 						} satisfies CommandItem
 					]
 				: []),
-			...sel.actions.map((a): CommandItem => ({ ...a, group: 'Selected', keywords: [a.id] }))
+			...sel.actions.map((a): CommandItem => ({
+				...a,
+				group: t('palette.selected'),
+				keywords: [a.id]
+			}))
 		]
 	});
 	// Any key but ⌃X (and the modifiers on their way to it) lets a pending delete go. The
@@ -360,28 +372,27 @@ export function selectionCommands(palette: PaletteController, sel: PaletteSelect
  */
 const pickLevel = (pick: PalettePick, then: 'tag' | 'group'): Level => ({
 	id: `pick:${then}`,
-	label: then === 'tag' ? 'Tag runs' : 'Add to group',
+	label: then === 'tag' ? t('palette.tagRuns') : t('palette.addToGroup'),
 	checklist: true,
 	items: () => {
 		const runs = pick.runs();
 		const n = runs.filter((r) => r.on).length;
-		const what = n === 1 ? 'run' : `${n} runs`;
 		return [
 			{
 				id: 'next',
 				label: n
 					? then === 'tag'
-						? `Tag ${what}…`
-						: `Add ${what} to group…`
-					: 'Tick the runs first',
-				group: 'Next',
+						? t('palette.tagSelected', { n })
+						: t('palette.groupSelected', { n })
+					: t('palette.tickRunsFirst'),
+				group: t('palette.next'),
 				icon: then === 'tag' ? 'tag' : 'layers',
 				level: n ? (then === 'tag' ? tagLevel : groupLevel) : undefined
 			},
 			...runs.map((r): CommandItem => ({
 				id: r.id,
 				label: r.label,
-				group: 'Runs',
+				group: t('common.runs'),
 				keywords: [r.id],
 				checked: r.on,
 				toggle: () => pick.toggle(r.id)
@@ -401,9 +412,9 @@ export function pickSource(pick: PalettePick): PaletteSource {
 			return [
 				{
 					id: 'tag',
-					label: 'Tag runs…',
-					group: 'This page',
-					keywords: ['tags', 'label'],
+					label: t('palette.tagRunsMore'),
+					group: t('palette.thisPage'),
+					keywords: ['tags', 'label', 'tag', 'runs'],
 					icon: 'tag',
 					level: () => pickLevel(pick, 'tag')
 				},
@@ -411,9 +422,9 @@ export function pickSource(pick: PalettePick): PaletteSource {
 					? [
 							{
 								id: 'group',
-								label: 'Add runs to group…',
-								group: 'This page',
-								keywords: ['group'],
+								label: t('palette.addRunsToGroupMore'),
+								group: t('palette.thisPage'),
+								keywords: ['group', 'add', 'runs'],
 								icon: 'layers',
 								level: () => pickLevel(pick, 'group')
 							} satisfies CommandItem
@@ -444,7 +455,7 @@ const pairEnd = (a: PaletteRun, b: PaletteRun): Pick<CommandItem, 'href' | 'leve
  */
 const compareLevel = (c: PaletteCompare, a?: PaletteRun): Level => ({
 	id: `compare:${c.entity}/${c.project}/${a ? sidePath(a) : ''}`,
-	label: a ? `${a.label} vs` : 'Compare',
+	label: a ? t('palette.versusNext', { a: a.label }) : t('palette.compare'),
 	searched: true,
 	async load(q, signal) {
 		const base = `/api/projects/${encodeURIComponent(c.entity)}/${encodeURIComponent(c.project)}`;
@@ -467,7 +478,7 @@ const compareLevel = (c: PaletteCompare, a?: PaletteRun): Level => ({
 			.map(({ side, state }): CommandItem => ({
 				id: sidePath(side),
 				label: side.label,
-				group: a ? 'Run B' : 'Run A',
+				group: a ? t('palette.runB') : t('palette.runA'),
 				keywords: [side.id, side.project],
 				color: stateColor(state),
 				detail: side.entity !== c.entity || side.project !== c.project ? side.project : undefined,
@@ -494,8 +505,9 @@ function benchmarkLevel(a: PaletteRun, b: PaletteRun): Level {
 			return [
 				{
 					id: 'all',
-					label: 'All benchmarks',
-					group: 'Compare',
+					label: t('palette.allBenchmarks'),
+					group: t('palette.compare'),
+					keywords: ['all', 'benchmarks'],
 					href,
 					icon: 'git-compare-arrows'
 				},
@@ -522,8 +534,8 @@ export function compareSource(c: PaletteCompare): PaletteSource {
 		items: () => [
 			{
 				id: 'compare',
-				label: 'Compare…',
-				group: 'This page',
+				label: t('palette.compareMore'),
+				group: t('palette.thisPage'),
 				keywords: ['compare', 'diff', 'versus', 'vs', 'evals'],
 				icon: 'git-compare-arrows',
 				level: () => compareLevel(c)

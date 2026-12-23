@@ -1,5 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { FEED } from '#lib/data/feed.svelte.ts';
+import { t } from '#lib/i18n/index.ts';
 import { refreshUser } from '#lib/server/auth.ts';
 import { change, flock, refused } from '#lib/server/flock.ts';
 import { runsOf } from '#lib/home/runs.ts';
@@ -82,7 +83,7 @@ export const actions: Actions = {
 	workspace: async ({ request }) => {
 		const form = await request.formData();
 		const org = formText(form, 'org');
-		if (!org) return fail(400, { error: 'Choose an organization' });
+		if (!org) return fail(400, { error: t('shell.chooseOrganization') });
 		const res = await change('PATCH', '/api/v1/me', { default_org: org });
 		if (refused(res)) return res;
 		await refreshUser();

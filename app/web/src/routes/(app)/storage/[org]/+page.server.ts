@@ -1,4 +1,5 @@
 import { fail } from '@sveltejs/kit';
+import { t } from '#lib/i18n/index.ts';
 import { authConfig } from '#lib/server/auth.ts';
 import { change, flock, refused } from '#lib/server/flock.ts';
 import { bucketNameError } from '#lib/s3.ts';
@@ -39,7 +40,7 @@ export const actions: Actions = {
 	/** Delete a bucket and everything in it (admins). Flock empties it in the background. */
 	deleteBucket: async ({ params, request }) => {
 		const name = formText(await request.formData(), 'bucket');
-		if (!name) return fail(400, { error: 'No such bucket' });
+		if (!name) return fail(400, { error: t('storage.noSuchBucket') });
 		const res = await change('DELETE', `${bucketsPath(params.org)}/${encodeURIComponent(name)}`);
 		if (refused(res)) return res;
 		return { deletedBucket: name };

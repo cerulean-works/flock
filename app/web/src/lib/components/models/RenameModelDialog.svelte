@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Input, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { goto } from '$app/navigation';
 	import { modelApi, modelCall, modelNameError, modelsHref } from '#lib/models.ts';
@@ -39,7 +40,7 @@
 		pending = true;
 		try {
 			await modelCall(modelApi(scope, name), { method: 'PATCH', body: { name: target } });
-			toast.success(`Renamed to ${target}`);
+			toast.success(t('models.renamedTo', { name: target }));
 			open = false;
 			if (onrenamed) await onrenamed(target);
 			else await goto(modelsHref(scope, target), { replace: true });
@@ -54,8 +55,8 @@
 <AnchoredForm
 	bind:open
 	{anchor}
-	title="Rename {name}"
-	submit="Rename"
+	title={t('models.renameNamed', { name })}
+	submit={t('common.rename')}
 	{pending}
 	{error}
 	onsubmit={submit}
@@ -65,8 +66,8 @@
 	}}
 >
 	<Input
-		aria-label="New name"
-		placeholder="e.g., olmo2-1b-sft"
+		aria-label={t('models.newName')}
+		placeholder={t('models.nameExample')}
 		class="font-mono text-large sm:text-body"
 		bind:value={to}
 		disabled={pending}
@@ -75,6 +76,6 @@
 		aria-invalid={!!error}
 	/>
 	{#snippet note()}
-		Code that loads it by its old name stops working. Its files stay where they are.
+		{t('models.renameNote')}
 	{/snippet}
 </AnchoredForm>

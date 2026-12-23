@@ -2,6 +2,8 @@
 	import { Button, EmptyState, PageHeader } from '@cerulean-works/ui';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import Message from '#lib/components/Message.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import { TABS, missingHeading, missingTrail } from '#lib/not-found.ts';
 	import { headerTrail } from '#lib/storage.ts';
 	import { trailTo } from '#lib/trail.ts';
@@ -9,7 +11,7 @@
 	// A 404 says what kind of thing isn't there, one way ("No folder at this address").
 	const message = $derived.by(() => {
 		if (page.status === 404) return missingHeading(page.error?.message);
-		const m = page.error?.message || 'Something went wrong';
+		const m = page.error?.message || t('common.somethingWrong');
 		return m.charAt(0).toUpperCase() + m.slice(1);
 	});
 	// The header: the trail up to the last part of the address that exists, which is also the
@@ -28,7 +30,11 @@
 	const trail = $derived(missingTrail(page.url.pathname) ?? []);
 	// Where nothing on the way is real, the header names the error itself: a 403 isn't a 404.
 	const fallback = $derived(
-		page.status === 404 ? 'Not found' : page.status === 403 ? 'No access' : 'Error'
+		page.status === 404
+			? t('shell.notFound')
+			: page.status === 403
+				? t('shell.noAccess')
+				: t('shell.error')
 	);
 	const header = $derived(
 		headerTrail(trail, realProject ?? (withOrg ? (shell?.orgName ?? fallback) : fallback))
@@ -44,8 +50,10 @@
 <!-- A string description would break the command across lines. -->
 {#snippet start()}
 	<p class="text-center text-body text-balance text-muted-foreground">
-		Start Flock with <code class="font-mono whitespace-nowrap">docker compose up -d --build</code>
-		in <code class="font-mono">app</code>, or set <code class="font-mono">FLOCK_API_URL</code>.
+		<Message text={t('shell.startFlock')}>
+			{#snippet cmd(inner)}<code class="font-mono whitespace-nowrap">{inner}</code>{/snippet}
+			{#snippet code(inner)}<code class="font-mono">{inner}</code>{/snippet}
+		</Message>
 	</p>
 {/snippet}
 
@@ -67,23 +75,25 @@
 		description={page.status === 502
 			? undefined
 			: page.status === 404
-				? 'It may have moved, or it isn’t yours to see.'
+				? t('shell.maybeMoved')
 				: page.status === 403
-					? 'An admin can give you access.'
-					: `Error ${page.status}.`}
+					? t('shell.askAdminAccess')
+					: t('shell.errorStatus', { status: page.status })}
 		children={page.status === 502 ? start : undefined}
 	>
 		{#snippet actions()}
 			{#if page.status === 401}
 				<Button size="sm" href="/login?{new URLSearchParams({ next })}" data-sveltekit-reload>
-					Sign in
+					{t('shell.signIn')}
 				</Button>
 			{:else}
 				{#if parent}
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- this address's parent -->
-					<Button size="sm" href={parent.href}>Open {parent.label}</Button>
+					<Button size="sm" href={parent.href}
+						>{t('shell.openPlace', { place: parent.label })}</Button
+					>
 				{/if}
-				<Button size="sm" href={resolve('/(app)')}>Go home</Button>
+				<Button size="sm" href={resolve('/(app)')}>{t('shell.goHome')}</Button>
 			{/if}
 		{/snippet}
 	</EmptyState>

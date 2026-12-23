@@ -2,6 +2,7 @@
 	import { Button, FormError, Input, Label } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Billing } from '#lib/types.ts';
 	import { hours } from '#lib/utils.ts';
 
@@ -20,7 +21,7 @@
 	// Every GPU type the org's runs used, and any priced ahead of use.
 	const types = $derived.by(() => {
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local to this computation
-		const seen = new Map(billing.gpu_types.map((t) => [t.gpu_type.toLowerCase(), t]));
+		const seen = new Map(billing.gpu_types.map((g) => [g.gpu_type.toLowerCase(), g]));
 		for (const r of billing.rates)
 			if (!seen.has(r.gpu_type.toLowerCase()))
 				seen.set(r.gpu_type.toLowerCase(), { ...r, gpu_hours: 0, runs: 0 });
@@ -30,7 +31,7 @@
 	let newType = $state('');
 	let newRate = $state<number | null>(null);
 	const saving = new Mutation({
-		success: () => (credits ? 'GPU rates saved' : 'Budget saved'),
+		success: () => (credits ? t('settings.ratesSaved') : t('settings.budgetSaved')),
 		done: () => {
 			newType = '';
 			newRate = null;
@@ -50,7 +51,7 @@
 	{:else}
 		<fieldset class="flex flex-wrap items-end gap-3" disabled={!admin}>
 			<div class="grid gap-2">
-				<Label for="monthly-budget">Monthly budget</Label>
+				<Label for="monthly-budget">{t('settings.monthlyBudget')}</Label>
 				<Input
 					id="monthly-budget"
 					name="monthly_budget"
@@ -58,12 +59,12 @@
 					min="0"
 					step="any"
 					class="w-44"
-					placeholder="No budget"
+					placeholder={t('settings.noBudget')}
 					value={billing.monthly_budget ?? ''}
 				/>
 			</div>
 			<div class="grid gap-2">
-				<Label for="currency">Currency</Label>
+				<Label for="currency">{t('settings.currency')}</Label>
 				<Input
 					id="currency"
 					name="currency"
@@ -79,45 +80,47 @@
 
 	<div>
 		<h3 class="text-body font-medium text-muted-foreground">
-			{credits ? 'NTD credits per GPU hour' : 'Price per GPU hour'}
+			{credits ? t('settings.creditsPerHour') : t('settings.pricePerHour')}
 		</h3>
 		<div class="mt-2 border-t border-divider">
 			<div
 				class={[GRID, 'h-9 border-b border-divider text-small font-medium text-muted-foreground']}
 			>
-				<span>GPU</span>
-				<span class="hidden text-right sm:block">GPU hours</span>
-				<span class="hidden text-right sm:block">Runs</span>
-				<span>Price</span>
+				<span>{t('settings.gpu')}</span>
+				<span class="hidden text-right sm:block">{t('settings.gpuHours')}</span>
+				<span class="hidden text-right sm:block">{t('common.runs')}</span>
+				<span>{t('settings.price')}</span>
 			</div>
 			<fieldset disabled={!admin}>
 				<ul>
-					{#each types as t (t.gpu_type)}
+					{#each types as gpu (gpu.gpu_type)}
 						<li class={[GRID, 'min-h-11 border-b border-divider py-1.5']}>
-							<label for="rate-{t.gpu_type}" class="truncate font-medium max-sm:col-span-2">
-								{t.gpu_type}
+							<label for="rate-{gpu.gpu_type}" class="truncate font-medium max-sm:col-span-2">
+								{gpu.gpu_type}
 							</label>
 							<span class="text-muted-foreground tabular-nums sm:text-right">
-								{hours(t.gpu_hours)}<span class="ml-1 sm:hidden">GPU hours</span>
+								{hours(gpu.gpu_hours)}<span class="ml-1 sm:hidden">{t('settings.gpuHours')}</span>
 							</span>
 							<span class="hidden text-right text-muted-foreground tabular-nums sm:block">
-								{t.runs.toLocaleString('en-US')}
+								{gpu.runs.toLocaleString('en-US')}
 							</span>
 							<Input
-								id="rate-{t.gpu_type}"
-								name="rate:{t.gpu_type}"
-								aria-label="{t.gpu_type} {credits ? 'credits' : 'price'} per GPU hour"
+								id="rate-{gpu.gpu_type}"
+								name="rate:{gpu.gpu_type}"
+								aria-label={credits
+									? t('settings.creditsOf', { type: gpu.gpu_type })
+									: t('settings.priceOf', { type: gpu.gpu_type })}
 								type="number"
 								min="0"
 								step="any"
 								class="h-8"
-								placeholder={credits ? 'No rate' : 'No price'}
-								value={t.hourly_cost ?? ''}
+								placeholder={credits ? t('settings.noRate') : t('settings.noPrice')}
+								value={gpu.hourly_cost ?? ''}
 							/>
 						</li>
 					{:else}
 						<li class="border-b border-divider py-3 text-body text-muted-foreground">
-							No GPUs seen yet.
+							{t('settings.noGpus')}
 						</li>
 					{/each}
 					{#if admin}
@@ -125,8 +128,8 @@
 							<Input
 								name="new_type"
 								class="h-8"
-								placeholder="Add a GPU, e.g., H200"
-								aria-label="GPU type to price"
+								placeholder={t('settings.addGpu')}
+								aria-label={t('settings.gpuToPrice')}
 								autocomplete="off"
 								spellcheck="false"
 								maxlength={64}
@@ -141,8 +144,8 @@
 								min="0"
 								step="any"
 								class="h-8"
-								placeholder={credits ? 'e.g., 160' : 'e.g., 2.50'}
-								aria-label="Its price per GPU hour"
+								placeholder={t('settings.example', { value: credits ? '160' : '2.50' })}
+								aria-label={t('settings.itsPrice')}
 								bind:value={newRate}
 							/>
 						</li>
@@ -151,9 +154,7 @@
 			</fieldset>
 		</div>
 		<p class="mt-2 text-body text-muted-foreground">
-			{credits
-				? 'A rate change also re-prices past runs.'
-				: 'Budgets reset each UTC month. A price change also re-prices past months.'}
+			{credits ? t('settings.ratesNote') : t('settings.pricesNote')}
 		</p>
 	</div>
 
@@ -161,7 +162,7 @@
 		<div class="grid gap-2">
 			<FormError error={saving.error} />
 			<div>
-				<Button type="submit" variant="outline" pending={saving.pending}>Save</Button>
+				<Button type="submit" variant="outline" pending={saving.pending}>{t('common.save')}</Button>
 			</div>
 		</div>
 	{/if}

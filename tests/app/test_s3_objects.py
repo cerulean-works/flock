@@ -271,7 +271,7 @@ def test_deleting_buckets_are_listed_until_purged(
     assert api.delete(f"{BUCKETS}/data").status == 204
     # Only the buckets Flock manages (013, 014) are left.
     names = [b["name"] for b in api.get(BUCKETS).json()["buckets"]]
-    assert names == ["flock-datasets", "flock-models"]
+    assert names == ["flock-datasets", "flock-models", "flock-runs"]
     (listed,) = [
         b for b in api.get(BUCKETS, deleting="true").json()["buckets"] if b["name"] == "data"
     ]

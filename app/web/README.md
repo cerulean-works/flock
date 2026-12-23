@@ -116,6 +116,25 @@ Google Fonts in `app.html`) everywhere; there is no serif. All styling is Tailwi
 pnpm dlx shadcn-svelte@latest add <component>   # aliases already point at #lib
 ```
 
+## Languages
+
+The interface is in English and Traditional Chinese. A page opens in the language picked on the
+account page, on the sign-in card or in ⌘K (kept in the `flock-locale` cookie), else in the
+browser's, else in English. A page loads one language and keeps it; picking another reloads.
+
+Every string lives in `src/lib/i18n/en/<area>.ts`, with its translation under the same key in
+`src/lib/i18n/zh-TW/<area>.ts`, and is drawn with `t('runs.empty')`:
+
+- A message with values is a function of them (`({ n }) => …`), so each language orders the whole
+  sentence. Never join translated parts. `Message.svelte` draws one with links or code inside.
+- Call `t` where the text is drawn, never as a module loads: the server answers readers of both.
+- Never compare, store or send a translated string; keep an id beside it.
+- What the shared components say themselves is in `zh-TW/ui.ts`.
+
+A key missing from either language fails `pnpm check`. `src/lib/i18n/messages.spec.ts` fails on text
+written outside the message files; what isn't a message (code samples, product names) is listed in
+`src/lib/testing/not-words.ts`. Errors from Flock's API stay in English.
+
 ## What is implemented
 
 - **Sidebar**: every signed-in page has it. It shows the organization's projects (most recently

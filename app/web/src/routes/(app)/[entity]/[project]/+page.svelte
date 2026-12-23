@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { Chip, EmptyState, Icon, StateMark, hint, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { accountHref } from '#lib/settings.ts';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { isHttpError } from '@sveltejs/kit';
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import CodeSample from '#lib/components/CodeSample.svelte';
+	import Message from '#lib/components/Message.svelte';
 	import RunView from '#lib/components/RunView.svelte';
 	import { clearRunPages, forgetProject, loadRunPage } from '#lib/data/cache.ts';
 	import type { ProjectEvent } from '#lib/data/live.ts';
@@ -110,19 +112,19 @@
 		if (e.visibility === 'private') {
 			// Made private while an outsider watched: reading it again sends them to sign in, or
 			// to the 404 page.
-			toast(`${project} is no longer public`, { id: 'project' });
+			toast(t('runs.noLongerPublic', { project }), { id: 'project' });
 			forgetProject(entity, project);
 			void refreshAll();
 			return;
 		}
 		if (e.deleted) {
 			forgetProject(entity, project);
-			toast(`${project} was deleted`, { id: 'project' });
+			toast(t('runs.projectDeleted', { project }), { id: 'project' });
 			void goto(entityHref(entity), { replaceState: true });
 			return;
 		}
 		const to = e.renamed_to ?? project;
-		toast(`Project renamed to ${to}`, { id: 'project' });
+		toast(t('runs.projectRenamed', { to }), { id: 'project' });
 		clearRunPages();
 		void goto(workspaceHrefWith(entity, to, page.url.search, {}), {
 			replaceState: true
@@ -144,8 +146,8 @@
 	{/if}
 	{#if visibility === 'public'}
 		<!-- Beside a public project's name, for members and outsiders alike (D116). -->
-		<span class="inline-flex" {@attach hint('Anyone with the link can see its runs')}>
-			<Chip label="Public" />
+		<span class="inline-flex" {@attach hint(t('runs.publicHint'))}>
+			<Chip label={t('runs.public')} />
 		</span>
 	{/if}
 {/snippet}
@@ -157,7 +159,7 @@
 <RunView
 	chartUI={current?.ui ?? data.chartUI}
 	{prepareCatalog}
-	title="Runs"
+	title={t('common.runs')}
 	badges={description || visibility === 'public' ? marks : undefined}
 	initialView={lastView(data.shell.projectView)}
 	remember
@@ -173,7 +175,11 @@
 		<!-- The live stream says nothing while it's connected: only a lost connection is news. -->
 		{#if ws.connection === 'offline'}
 			<span class="connection flex" role="status">
-				<StateMark state="preempting" label="Reconnecting…" class="text-muted-foreground" />
+				<StateMark
+					state="preempting"
+					label={t('runs.reconnecting')}
+					class="text-muted-foreground"
+				/>
 			</span>
 		{/if}
 	{/snippet}
@@ -181,14 +187,14 @@
 		{#if readonly}
 			<EmptyState
 				class="empty absolute inset-0 z-4 overflow-y-auto bg-background"
-				title="No runs yet"
-				description="Nothing has been logged to this project."
+				title={t('runs.none')}
+				description={t('runs.noneReadonly')}
 			/>
 		{:else}
 			<EmptyState
 				class="empty absolute inset-0 z-4 overflow-y-auto bg-background"
-				title="No runs yet"
-				description="Log one from Python with the wandb SDK and it shows up here."
+				title={t('runs.none')}
+				description={t('runs.noneDescription')}
 			>
 				<!-- Wider than the library's 28rem column, which cuts the snippet's longest line. -->
 				<CodeSample
@@ -198,10 +204,13 @@
 				/>
 				{#snippet actions()}
 					<span class="text-body text-balance text-muted-foreground">
-						Sign in with your wandb key, or
-						<a class="text-link underline-offset-3 hover:underline" href={accountHref('keys')}
-							>create one</a
-						>.
+						<Message text={t('runs.signInWithKey')}>
+							{#snippet link(inner)}
+								<a class="text-link underline-offset-3 hover:underline" href={accountHref('keys')}
+									>{inner}</a
+								>
+							{/snippet}
+						</Message>
 					</span>
 				{/snippet}
 			</EmptyState>
