@@ -487,8 +487,10 @@ class Datasets:
     PAGE_BYTES: ClassVar[int] = 64 * MIB  # binary cell data per page
     VECTOR_HEAD: ClassVar[int] = 8
     FOUND_ROWS: ClassVar[int] = 200  # rows a lookup answers with
-    FOUND_TEXT: ClassVar[int] = 16 * MIB  # characters it sends in full, then CELL_TEXT a cell
+    FOUND_BYTES: ClassVar[int] = 16 * MIB  # it reads no more rows once those read hold this much
+    FOUND_BATCH: ClassVar[int] = 10  # rows it reads at a time
     FIND_AT_ONCE: ClassVar[int] = 4  # lookups that go past the index
+    FIND_WAIT: ClassVar[float] = 20.0  # seconds one waits for its turn
     VERSION_PAGE: ClassVar[int] = 50
     README_BYTES: ClassVar[int] = MIB
     CACHE: ClassVar[int] = 32  # opened datasets (D94)
@@ -993,7 +995,8 @@ class Datasets:
         """The rows whose ``column`` is ``value``, their cells in full. Only a column of text or
         whole numbers with an index can be looked up: any other would read the whole dataset.
         ``indexed_only`` leaves out rows written since the index was last brought up to date,
-        which take seconds to go through when there are millions."""
+        which take seconds to go through when there are millions. ``more`` says rows were left
+        out: past ``FOUND_ROWS``, or past ``FOUND_BYTES`` of them."""
         bucket = await self.bucket(org)
         name = bucket.upstream_name
         scope.check(path)
@@ -1031,33 +1034,38 @@ class Datasets:
                 limit=self.FOUND_ROWS + 1,
                 fast_search=indexed_only,
             ).to_table()["_rowid"]
-            wanted = ids.to_pylist()[: self.FOUND_ROWS]
+            wanted = [str(i) for i in ids.to_pylist()[: self.FOUND_ROWS]]
             features = hf_features(schema)
             renderer = Renderer(self.CELL_FULL, self.IMAGE_LIMIT, self.PAGE_BYTES, self.VECTOR_HEAD)
             out: list[list[dict[str, Any]]] = []
-            sent = 0
-            if wanted:
-                matching = f"_rowid IN ({', '.join(map(str, wanted))})"
-                for batch in ds.scanner(filter=matching, batch_size=1).to_batches():
-                    for row in batch.to_pylist():
-                        cells = [
-                            renderer.cell(f, row[f.name], features.get(f.name)) for f in schema
-                        ]
-                        sent += sum(len(c["v"]) for c in cells if c["k"] in ("str", "json"))
-                        if sent > self.FOUND_TEXT:
-                            renderer.text = self.CELL_TEXT
-                        out.append(cells)
+            held = 0
+            for start in range(0, len(wanted), self.FOUND_BATCH):
+                if held > self.FOUND_BYTES:
+                    break
+                some = ", ".join(wanted[start : start + self.FOUND_BATCH])
+                found = ds.scanner(filter=f"_rowid IN ({some})").to_table()
+                held += found.nbytes
+                out += [
+                    [renderer.cell(f, row[f.name], features.get(f.name)) for f in schema]
+                    for row in found.to_pylist()
+                ]
             return {
                 "version": resolved.number,
                 "columns": column_heads(list(schema), features),
                 "rows": out,
-                "more": len(ids) > self.FOUND_ROWS,
+                "more": len(ids) > len(out),
             }
 
         if indexed_only:
             return await self._lance(read)
-        async with self._finding:
+        try:
+            await asyncio.wait_for(self._finding.acquire(), self.FIND_WAIT)
+        except TimeoutError as e:
+            raise BadGateway("too many lookups are running: try again in a moment") from e
+        try:
             return await self._lance(read)
+        finally:
+            self._finding.release()
 
     async def cell(
         self,

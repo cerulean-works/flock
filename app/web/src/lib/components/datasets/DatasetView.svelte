@@ -40,7 +40,7 @@
 	import TraceTab from './TraceTab.svelte';
 	import VersionsTab from './VersionsTab.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
-	import { type Trace, holdsTraces, traceIdOf } from '#lib/traces.ts';
+	import { type Trace, holdsTraces } from '#lib/traces.ts';
 
 	interface Props {
 		scope: Scope;
@@ -109,16 +109,16 @@
 		void goto(to, { replace: true, reset: false }).finally(() => (tabOverride = null));
 	}
 
-	// The trace shown, in the URL as the tab is. The search box names one by its run and seed too.
-	const traceId = $derived(page.url.searchParams.get('trace'));
+	// The trace shown, in the URL as it was typed: its id, or its run and seed.
+	const traceNamed = $derived(page.url.searchParams.get('trace'));
 	let trace = $state<Trace | null>(null);
-	let search = $derived(traceId ?? '');
-	const traceHref = (id: string) =>
-		withParam(new URL(withParam(page.url, 'tab', 'trace'), page.url.origin), 'trace', id);
+	let search = $derived(traceNamed ?? '');
+	const traceHref = (named: string) =>
+		withParam(new URL(withParam(page.url, 'tab', 'trace'), page.url.origin), 'trace', named);
 
-	async function openTrace(e: KeyboardEvent) {
+	function openTrace(e: KeyboardEvent) {
 		if (e.key !== 'Enter' || !search.trim()) return;
-		void goto(traceHref(await traceIdOf(search)), { reset: false });
+		void goto(traceHref(search.trim()), { reset: false });
 	}
 
 	/** Where to see another version: `?version=`, the tab kept. */
@@ -352,8 +352,8 @@
 	{:else if tab === 'trace'}
 		<!-- A phone's view bar has room for the tabs alone. -->
 		<div class="px-5 pt-3 sm:hidden">{@render traceSearch(false)}</div>
-		{#key `${info.version} ${traceId}`}
-			<TraceTab {scope} {path} version={info.version} id={traceId} bind:trace />
+		{#key `${info.version} ${traceNamed}`}
+			<TraceTab {scope} {path} version={info.version} search={traceNamed} bind:trace />
 		{/key}
 	{:else if tab === 'schema'}
 		<SchemaTab {info} />

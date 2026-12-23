@@ -47,13 +47,21 @@ export interface Trace {
 	scores: Score[];
 	/** There are more rows than were sent. */
 	more: boolean;
+	/** Every verdict there is was read: none is newer than the index, left out or cut short. */
+	checked: boolean;
 }
 
-/** Whether a dataset holds traces' calls and can find one: the columns read here, and the index. */
+export type Reason = 'Held text' | 'Exam text' | 'Text of unknown licence' | 'Text not checked yet';
+
+/** Whether a dataset holds traces' calls and can find one: the columns read here, and an index the
+ * API looks rows up by. */
 export const holdsTraces = (info: DatasetInfo) =>
 	['trace_id', 'call_id', 'input', 'output', 'provenance'].every((name) =>
 		info.schema.some((field) => field.name === name)
-	) && info.details.indices.some((i) => i.columns.length === 1 && i.columns[0] === 'trace_id');
+	) &&
+	info.details.indices.some(
+		(i) => ['BTree', 'Bitmap'].includes(i.type) && i.columns.join() === 'trace_id'
+	);
 
 /** The dataset of verdicts beside a dataset of calls. */
 export const scoresPath = (calls: string) => [parentOf(calls), 'scores'].filter(Boolean).join('/');
@@ -87,24 +95,41 @@ function parsed<T>(cell: Cell | undefined, otherwise: T): T {
 	}
 }
 
-/** Messages, or what there is of their JSON when it was too long to send whole. */
+const cut = (cell: Cell | undefined) => !!cell && 'len' in cell && cell.len !== undefined;
+
+/** Messages, or the cell's text when it holds something else or was too long to send whole. */
 function messages(cell: Cell | undefined): Message[] {
-	const all = parsed<{ role: string; content: string | null; parts: string | null }[] | null>(
-		cell,
-		null
-	);
-	if (!all) return text(cell) ? [{ role: '', content: `${text(cell)}…` }] : [];
-	return all.map((m) => ({ role: m.role, content: m.parts ?? m.content ?? '' }));
+	const all = parsed<unknown>(cell, null);
+	if (!Array.isArray(all))
+		return text(cell) ? [{ role: '', content: text(cell) + (cut(cell) ? '…' : '') }] : [];
+	return all.map((m) => ({
+		role: String(m?.role ?? ''),
+		content: String(m?.parts ?? m?.content ?? '')
+	}));
 }
 
 const records = (found: FoundRows) =>
 	found.rows.map((row) => Object.fromEntries(found.columns.map((c, j) => [c.name, row[j]])));
 
-export function traceOf(id: string, calls: FoundRows, scores: FoundRows | null): Trace {
+/** In time order, each id once: a row written twice counts by its newest. */
+function inOrder<T extends { id: string }>(rows: T[], at: (row: T) => string): T[] {
+	const sorted = rows.sort((a, b) => Date.parse(at(a)) - Date.parse(at(b)));
+	const newest = new Map(sorted.map((row) => [row.id, row]));
+	return sorted.filter((row) => newest.get(row.id) === row);
+}
+
+/** A trace from its rows; `whole` when they include the ones the index doesn't cover. */
+export function traceOf(
+	id: string,
+	calls: FoundRows,
+	scores: FoundRows | null,
+	whole: boolean
+): Trace {
+	const verdicts = scores ? records(scores) : [];
 	return {
 		id,
-		calls: records(calls)
-			.map((r) => ({
+		calls: inOrder(
+			records(calls).map((r) => ({
 				id: text(r.call_id),
 				name: text(r.name),
 				model: text(r.model),
@@ -115,10 +140,11 @@ export function traceOf(id: string, calls: FoundRows, scores: FoundRows | null):
 				outputTokens: number(r.output_tokens),
 				finish: text(r.finish_reason),
 				provenance: parsed<Provenance>(r.provenance, {})
-			}))
-			.sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)),
-		scores: (scores ? records(scores) : [])
-			.map((r) => ({
+			})),
+			(call) => call.startedAt
+		),
+		scores: inOrder(
+			verdicts.map((r) => ({
 				id: text(r.score_id),
 				callId: plain(r.call_id) === null ? null : text(r.call_id),
 				name: text(r.name),
@@ -128,24 +154,26 @@ export function traceOf(id: string, calls: FoundRows, scores: FoundRows | null):
 				details: parsed<Record<string, unknown>>(r.details, {}),
 				at: text(r.scored_at),
 				provenance: parsed<Provenance>(r.provenance, {})
-			}))
-			.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
-		more: calls.more || !!scores?.more
+			})),
+			(score) => score.at
+		),
+		more: calls.more || !!scores?.more,
+		checked: whole && !!scores && !scores.more && !verdicts.some((r) => cut(r.details))
 	};
 }
 
 /**
  * Why a trace's text waits for the reader to ask for it, or null when it is open: only a trace
- * whose every row says its licence is `open`, and which holds no exam item, shows at once.
+ * whose every row says its licence is `open`, and in which no check found an exam item, shows at
+ * once. So it waits while a check may still be unread.
  */
-export function withheld(
-	trace: Trace
-): 'Held text' | 'Exam text' | 'Text of unknown licence' | null {
+export function withheld(trace: Trace): Reason | null {
 	if (trace.scores.some((s) => Array.isArray(s.details.exam_hits) && s.details.exam_hits.length))
 		return 'Exam text';
 	const licences = [...trace.calls, ...trace.scores].map((row) => row.provenance.licence);
 	if (licences.some((l) => l !== undefined && l !== 'open')) return 'Held text';
-	return licences.every((l) => l === 'open') ? null : 'Text of unknown licence';
+	if (!licences.every((l) => l === 'open')) return 'Text of unknown licence';
+	return trace.checked ? null : 'Text not checked yet';
 }
 
 /** `write-document` as `Write document`, `judge_added` as `Judge added`. */
@@ -173,6 +201,9 @@ export function outcome(score: Score): string {
 	return read.map(([name, v]) => `${words(name).toLowerCase()} ${v}`).join(', ') || 'Recorded';
 }
 
-/** The state colour of a verdict. */
-export const tone = (score: Score) =>
-	score.passed === null ? 'idle' : score.passed ? 'finished' : 'failed';
+/** The state colour of a verdict. Only admission refuses: a check that wasn't passed may stand
+ * beside an admitted output, so it raises no alarm of its own. */
+export const tone = (score: Score) => {
+	if (score.passed) return 'finished';
+	return score.passed === false && score.name === 'admit' ? 'failed' : 'idle';
+};

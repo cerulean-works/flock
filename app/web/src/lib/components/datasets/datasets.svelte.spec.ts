@@ -493,7 +493,7 @@ describe('DatasetView', () => {
 			const none = { version: 3, columns: [], rows: [], more: false };
 			serve({ '/api/datasets/acme/find': () => none });
 			view('http://flock.test/datasets/acme/eval/mmlu?tab=trace&trace=t1', traces);
-			await expect.element(screen.getByText('No trace t1 in this version.')).toBeVisible();
+			await expect.element(screen.getByText(/No trace for t1 in this version/)).toBeVisible();
 			await expect.element(screen.getByRole('tab', { name: 'Trace' })).toBeVisible();
 		});
 
@@ -504,6 +504,36 @@ describe('DatasetView', () => {
 			});
 			await expect.element(screen.getByRole('tab', { name: 'Schema' })).toBeVisible();
 			expect(screen.getByRole('tab', { name: 'Trace' }).query()).toBeNull();
+		});
+
+		it('keeps open text back until every check is read, and the trace when that fails', async () => {
+			const one = (rows: Record<string, unknown>[]) => (_init?: RequestInit, url?: string) => {
+				if (url?.includes('indexed_only=true')) return found(rows);
+				throw new Error('gone');
+			};
+			serve({
+				'/api/datasets/acme/find?path=eval%2Fmmlu': one([call('open')]),
+				'/api/datasets/acme/find?path=eval%2Fscores': one([verdict('open')])
+			});
+			view('http://flock.test/datasets/acme/eval/mmlu?tab=trace&trace=t1', traces);
+			await expect.element(screen.getByText(/newest rows couldn/)).toBeVisible();
+			await expect.element(screen.getByText('Refused: near duplicate').first()).toBeVisible();
+			expect(screen.getByText('the rewrite').query()).toBeNull();
+			await screen.getByRole('button', { name: 'Show', exact: true }).click();
+			await expect.element(screen.getByText('the rewrite')).toBeVisible();
+			await screen.getByRole('button', { name: 'Hide', exact: true }).click();
+			expect(screen.getByText('the rewrite').query()).toBeNull();
+		});
+
+		it('looks a run and seed up by their hash, and keeps them in the search', async () => {
+			const none = { version: 3, columns: [], rows: [], more: false };
+			const calls = serve({ '/api/datasets/acme/find': () => none });
+			view(
+				'http://flock.test/datasets/acme/eval/mmlu?tab=trace&trace=demo-1+%2F+seed%2F42',
+				traces
+			);
+			await expect.element(screen.getByText(/No trace for demo-1 \/ seed\/42/)).toBeVisible();
+			expect(calls[0].url).toContain('value=b3641903155f92ffe4a90b88dcb4547e');
 		});
 
 		it('says when a trace has no verdict yet', async () => {

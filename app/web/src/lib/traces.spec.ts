@@ -8,7 +8,7 @@ import {
 	traceOf,
 	withheld
 } from './traces.ts';
-import type { FoundRows } from './types.ts';
+import type { Cell, FoundRows } from './types.ts';
 
 const score = (over: Partial<Score> = {}): Score => ({
 	id: 's',
@@ -22,7 +22,13 @@ const score = (over: Partial<Score> = {}): Score => ({
 	provenance: { licence: 'open' },
 	...over
 });
-const trace = (...scores: Score[]): Trace => ({ id: 't', calls: [], scores, more: false });
+const trace = (...scores: Score[]): Trace => ({
+	id: 't',
+	calls: [],
+	scores,
+	more: false,
+	checked: true
+});
 
 describe('traceIdOf', () => {
 	it('takes an id as it is, and hashes a run and a seed as Lyrebird does', async () => {
@@ -42,6 +48,10 @@ describe('withheld', () => {
 		expect(withheld(trace(score(), score({ provenance: {} })))).toBe('Text of unknown licence');
 		expect(withheld(trace(score({ details: { exam_hits: [] } })))).toBeNull();
 		expect(withheld(trace(score({ details: { exam_hits: [4] } })))).toBe('Exam text');
+	});
+
+	it('keeps text back while a check may be unread', () => {
+		expect(withheld({ ...trace(score()), checked: false })).toBe('Text not checked yet');
 	});
 });
 
@@ -70,13 +80,33 @@ describe('traceOf', () => {
 				]
 			]
 		};
-		const got = traceOf('t', calls, null);
+		const got = traceOf('t', calls, null, true);
 		expect(got.calls.map((c) => c.id)).toEqual(['early', 'late']);
 		expect(got.calls[0].input).toEqual([{ role: 'user', content: 'hi' }]);
 		expect(got.calls[0].inputTokens).toBe(12);
 		expect(got.calls[1].input[0].content).toBe('[{"role":"user","con…');
 		expect(got.calls[1].inputTokens).toBeNull();
 		expect(got.more).toBe(true);
+		expect(got.checked).toBe(false); // no verdicts were read
+	});
+
+	it('takes a row written twice once, and an output that is no list of messages', () => {
+		const names = ['call_id', 'started_at', 'output'];
+		const row = (at: string, output: string): Cell[] => [
+			{ k: 'str', v: 'doc' },
+			{ k: 'time', v: at },
+			{ k: 'str', v: output }
+		];
+		const calls: FoundRows = {
+			version: 1,
+			columns: names.map((name) => ({ name, type: 'string' })),
+			more: false,
+			rows: [row('2026-12-21T06:03:00Z', '42'), row('2026-12-21T06:02:00Z', 'older')]
+		};
+		const got = traceOf('t', calls, { ...calls, rows: [] }, true);
+		expect(got.calls.map((c) => c.output)).toEqual([[{ role: '', content: '42' }]]);
+		expect(got.checked).toBe(true);
+		expect(traceOf('t', calls, { ...calls, rows: [] }, false).checked).toBe(false);
 	});
 });
 

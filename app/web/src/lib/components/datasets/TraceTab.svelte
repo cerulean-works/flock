@@ -7,10 +7,13 @@
 	import {
 		type Call,
 		type Message,
+		type Reason,
+		type Score,
 		type Trace,
 		outcome,
 		scoresPath,
 		tone,
+		traceIdOf,
 		traceOf,
 		withheld,
 		words
@@ -22,86 +25,135 @@
 		/** The dataset of calls, and the version of it shown. */
 		path: string;
 		version: number;
-		/** The trace to show; null before one is asked for. */
-		id: string | null;
+		/** The trace to show, as it was typed: its id, or its run and seed; null before one is. */
+		search: string | null;
 		/** The trace once read (bindable), for the page's properties pane. */
 		trace: Trace | null;
 	}
 
-	let { scope, path, version, id, trace = $bindable() }: Props = $props();
+	let { scope, path, version, search, trace = $bindable() }: Props = $props();
 
 	let failed = $state<string | null>(null);
-	/** Rows newer than the index are still being read: the trace may gain some. */
-	let completing = $state(true);
+	/** Whether rows newer than the index are in: the trace may gain some until they are. */
+	let newest = $state<'reading' | 'read' | 'failed'>('reading');
+	let unreadVerdicts = $state(false);
 
-	async function read(trace_id: string, indexed_only: boolean, signal: AbortSignal) {
+	async function read(text: string, whole: boolean, signal: AbortSignal) {
+		const id = await traceIdOf(text);
 		const find = (query: { path: string; version?: number }) =>
 			datasetCall<FoundRows>(
 				datasetsApi(scope, 'find', {
 					...query,
 					column: 'trace_id',
-					value: trace_id,
-					indexed_only: String(indexed_only)
+					value: id,
+					indexed_only: String(!whole)
 				}),
 				{ signal }
 			);
 		const [calls, scores] = await Promise.all([
 			find({ path, version }),
-			// Calls kept with no verdicts beside them still show.
+			// Calls whose verdicts are missing, private or not indexed still show.
 			find({ path: scoresPath(path) }).catch((e: unknown) => {
-				if (e instanceof DatasetError && e.status === 404) return null;
+				if (e instanceof DatasetError && e.status < 500) return null;
 				throw e;
 			})
 		]);
-		return traceOf(trace_id, calls, scores);
+		if (!signal.aborted) unreadVerdicts = !scores;
+		return traceOf(id, calls, scores, whole);
 	}
 
 	$effect(() => {
 		trace = null;
-		if (!id) return;
+		if (!search) return;
 		const controller = new AbortController();
 		const { signal } = controller;
 		// The index answers in a second or two; the rows it doesn't cover yet can take twenty.
-		const known = read(id, true, signal).then((got) => {
-			if (!signal.aborted && completing && (got.calls.length || got.scores.length)) trace = got;
-		});
-		const whole = read(id, false, signal).then((got) => {
-			if (signal.aborted) return;
-			completing = false;
-			trace = got;
-		});
-		Promise.all([known, whole]).catch((e: Error) => {
-			if (!signal.aborted) failed = e.message;
-		});
+		const known = read(search, false, signal)
+			.then((got) => {
+				if (!signal.aborted && newest !== 'read' && (got.calls.length || got.scores.length))
+					trace = got;
+			})
+			.catch(() => {}); // the whole read says what is wrong
+		read(search, true, signal)
+			.then((got) => {
+				if (signal.aborted) return;
+				newest = 'read';
+				trace = got;
+			})
+			.catch(async (e: Error) => {
+				await known;
+				if (signal.aborted) return;
+				newest = 'failed';
+				if (!trace) failed = e.message;
+			});
 		return () => controller.abort();
 	});
 
+	interface Group {
+		/** The output's format, when the trace has more than one. */
+		title: string | null;
+		admission: Score | undefined;
+		scores: Score[];
+	}
+
+	const formatOf = (call: Call) => String(call.provenance.format ?? words(call.name));
 	/** The calls whose output has a verdict: what the trace was for. */
 	const outputs = $derived(
 		trace?.calls.filter((call) => trace!.scores.some((s) => s.callId === call.id)) ?? []
 	);
-	const formatOf = (call: Call) => String(call.provenance.format ?? words(call.name));
-	const admission = (call: Call) =>
-		trace?.scores.findLast((s) => s.callId === call.id && s.name === 'admit');
+	/** The verdicts by the output they are on; those on no call shown are the whole trace's. */
+	const groups = $derived.by(() => {
+		const group = (title: string | null, scores: Score[]): Group => ({
+			title,
+			admission: scores.findLast((s) => s.name === 'admit'),
+			scores
+		});
+		const rest = trace?.scores.filter((s) => !outputs.some((c) => c.id === s.callId)) ?? [];
+		const several = outputs.length + (rest.length ? 1 : 0) > 1;
+		const all = outputs.map((call) =>
+			group(
+				several ? formatOf(call) : null,
+				trace!.scores.filter((s) => s.callId === call.id)
+			)
+		);
+		if (rest.length) all.push(group(several ? 'Whole trace' : null, rest));
+		return all;
+	});
 
 	const reason = $derived(trace ? withheld(trace) : null);
-	let asked = $state(false);
-	const hidden = $derived(reason !== null && !asked);
+	/** The notice the reader opened: another one asks again. */
+	let agreed = $state<Reason | null>(null);
+	const hidden = $derived(reason !== null && agreed !== reason);
 	/** Prompts and verdicts opened, by id; an output's prompt shows from the start. */
 	const opened = new SvelteSet<string>();
 	const tokens = (n: number | null) => (n === null ? '?' : n.toLocaleString('en-US'));
-	const LINK = 'text-link underline-offset-3 hover:underline';
+
+	/** JSON laid out to read, or null for prose. */
+	function json(content: string): string | null {
+		if (!/^\s*[[{]/.test(content)) return null;
+		try {
+			return JSON.stringify(JSON.parse(content), null, 2);
+		} catch {
+			return null;
+		}
+	}
 </script>
+
+{#snippet code(text: string)}
+	<pre class="max-w-190 font-mono text-small wrap-anywhere whitespace-pre-wrap">{text}</pre>
+{/snippet}
 
 {#snippet body(messages: Message[])}
 	{#if hidden}
-		<p class="text-body text-muted-foreground">
-			{reason}
-			<Button variant="link" class="ml-2 font-normal" onclick={() => (asked = true)}>Show</Button>
-		</p>
+		<p class="text-body text-faint">{reason}</p>
 	{:else}
 		{#each messages as message, i (i)}
-			<p class="max-w-190 text-large wrap-anywhere whitespace-pre-wrap">{message.content}</p>
+			{@const laid = json(message.content)}
+			{#if laid}
+				{@render code(laid)}
+			{:else}
+				<p class="max-w-190 text-large wrap-anywhere whitespace-pre-wrap">{message.content}</p>
+			{/if}
 		{/each}
 	{/if}
 {/snippet}
@@ -110,36 +162,58 @@
 	<h3 class="pt-3 pb-1 text-small font-medium text-muted-foreground">{text}</h3>
 {/snippet}
 
+{#snippet chevron(open: boolean)}
+	<Icon name={open ? 'chevron-down' : 'chevron-right'} size="xs" class="flex-none" />
+{/snippet}
+
 {#if failed}
 	<p class="px-5 pt-5 text-body text-destructive" role="alert">{failed}</p>
-{:else if !id}
+{:else if !search}
 	<p class="px-5 pt-5 text-body text-muted-foreground">
 		Search for a trace by its id, or by its run and seed.
 	</p>
 {:else if !trace}
 	<div class="px-5 pt-5"><Skeleton count={10} /></div>
 {:else if !trace.calls.length && !trace.scores.length}
-	<p class="px-5 pt-5 text-body text-muted-foreground">No trace {id} in this version.</p>
+	<p class="px-5 pt-5 text-body text-muted-foreground">
+		No trace for {search} in this version. To find one by its seed, type its run too: run / seed.
+	</p>
 {:else}
 	<div class="divide-y divide-divider">
 		<div class="grid gap-1 px-5 py-3">
-			{#each outputs as call (call.id)}
-				{@const score = admission(call)}
-				<div class="flex items-baseline gap-3 text-large font-medium">
-					<StateMark
-						class="text-large"
-						state={score ? tone(score) : 'idle'}
-						label={score ? outcome(score) : 'No admission recorded'}
-					/>
-					{#if outputs.length > 1}
-						<span class="text-body font-normal text-muted-foreground">{formatOf(call)}</span>
-					{/if}
-				</div>
+			{#each groups as group, i (i)}
+				{#if group.admission || group.title !== 'Whole trace'}
+					<div class="flex items-baseline gap-3 text-large font-medium">
+						<StateMark
+							class="text-large"
+							state={group.admission ? tone(group.admission) : 'idle'}
+							label={group.admission ? outcome(group.admission) : 'No admission recorded'}
+						/>
+						{#if group.title}
+							<span class="text-body font-normal text-muted-foreground">{group.title}</span>
+						{/if}
+					</div>
+				{/if}
 			{:else}
 				<StateMark class="text-large font-medium" state="idle" label="No verdict recorded" />
 			{/each}
-			{#if completing}
-				<p class="text-small text-muted-foreground" role="status">Reading the newest rows…</p>
+			{#if reason}
+				<p class="text-body text-muted-foreground">
+					{reason}
+					<Button
+						variant="link"
+						class="ml-2 font-normal"
+						onclick={() => (agreed = hidden ? reason : null)}>{hidden ? 'Show' : 'Hide'}</Button
+					>
+				</p>
+			{/if}
+			{#if newest !== 'read'}
+				<p class="text-small text-muted-foreground" role="status">
+					{newest === 'reading' ? 'Reading the newest rows…' : 'The newest rows couldn’t be read.'}
+				</p>
+			{/if}
+			{#if unreadVerdicts}
+				<p class="text-small text-muted-foreground">The verdicts couldn’t be read.</p>
 			{/if}
 			{#if trace.more}
 				<p class="text-small text-muted-foreground">This trace has more rows than are shown.</p>
@@ -149,21 +223,28 @@
 		{#each trace.calls as call (call.id)}
 			{@const shown = outputs.includes(call) || opened.has(call.id)}
 			<section class="px-5 pb-4" aria-label={words(call.name)}>
-				<div class="flex flex-wrap items-baseline gap-x-2 pt-3">
-					<h2 class="text-body font-medium">{words(call.name)}</h2>
-					<p class="text-small text-muted-foreground tabular-nums">
-						{call.model}, {tokens(call.inputTokens)} in, {tokens(call.outputTokens)} out{call.finish ===
-						'stop'
-							? ''
-							: `, finish ${call.finish}`}
+				<div class="flex items-baseline gap-x-2 pt-3">
+					<h2 class="flex-none text-body font-medium">
+						{words(call.name)}{outputs.length > 1 && call.provenance.format
+							? `, ${call.provenance.format}`
+							: ''}
+					</h2>
+					<p class="flex min-w-0 text-small text-muted-foreground tabular-nums">
+						<span class="truncate">{call.model}</span>
+						<span class="flex-none">
+							, {tokens(call.inputTokens)} in, {tokens(call.outputTokens)} out{call.finish ===
+							'stop'
+								? ''
+								: `, finish ${call.finish}`}
+						</span>
 					</p>
 					{#if !outputs.includes(call)}
 						<button
-							class={['text-small', LINK]}
+							class="flex flex-none items-center gap-1 text-small text-muted-foreground hover:text-foreground"
 							aria-expanded={shown}
 							onclick={() => opened.delete(call.id) || opened.add(call.id)}
 						>
-							Prompt
+							Prompt {@render chevron(shown)}
 						</button>
 					{/if}
 				</div>
@@ -182,39 +263,32 @@
 			<section class="px-5 pb-4" aria-label="Checks">
 				<h2 class="pt-3 pb-1 text-body font-medium">Checks</h2>
 				<div class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-7">
-					{#each trace.scores as score (score.id)}
-						{@const call = outputs.find((c) => c.id === score.callId)}
-						<button
-							class="col-span-full grid grid-cols-subgrid py-1 text-left text-body hover:bg-muted/60"
-							aria-expanded={opened.has(score.id)}
-							onclick={() => opened.delete(score.id) || opened.add(score.id)}
-						>
-							<StateMark state={tone(score)} label={words(score.name)} />
-							<span class="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-								<span class="truncate">
-									{outputs.length > 1 && call ? `${formatOf(call)}: ` : ''}{outcome(score)}
-								</span>
-								<Icon
-									name={opened.has(score.id) ? 'chevron-down' : 'chevron-right'}
-									size="xs"
-									class="flex-none"
-								/>
-							</span>
-						</button>
-						{#if opened.has(score.id)}
-							<div class="col-span-full pb-2 pl-3.5">
-								{#if hidden}
-									{@render body([])}
-								{:else}
-									<pre
-										class="font-mono text-small wrap-anywhere whitespace-pre-wrap">{JSON.stringify(
-											score.details,
-											null,
-											2
-										)}</pre>
-								{/if}
-							</div>
+					{#each groups as group, i (i)}
+						{#if group.title}
+							<div class="col-span-full">{@render heading(group.title)}</div>
 						{/if}
+						{#each group.scores as score (score.id)}
+							<button
+								class="col-span-full grid grid-cols-subgrid py-1 text-left text-body hover:bg-muted/60"
+								aria-expanded={opened.has(score.id)}
+								onclick={() => opened.delete(score.id) || opened.add(score.id)}
+							>
+								<StateMark state={tone(score)} label={words(score.name)} />
+								<span class="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+									<span class="truncate">{outcome(score)}</span>
+									{@render chevron(opened.has(score.id))}
+								</span>
+							</button>
+							{#if opened.has(score.id)}
+								<div class="col-span-full pb-2 pl-3.5">
+									{#if hidden}
+										{@render body([])}
+									{:else}
+										{@render code(JSON.stringify(score.details, null, 2))}
+									{/if}
+								</div>
+							{/if}
+						{/each}
 					{/each}
 				</div>
 			</section>

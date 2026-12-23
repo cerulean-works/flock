@@ -584,12 +584,16 @@ def test_rows_are_found_by_an_indexed_column(
     tune(monkeypatch, flock, FOUND_ROWS=1)
     one = get(api, f"{DATASETS}/find", path=path, column="key", value="it's").json()
     assert len(one["rows"]) == 1 and one["more"] is True
-    tune(monkeypatch, flock, FOUND_ROWS=200, FOUND_TEXT=100)
-    long = pa.Table.from_pylist([{"key": "it's", "n": 10, "text": text}])
-    writer.write(path, long, mode="append")
-    cut = get(api, f"{DATASETS}/find", path=path, column="key", value="it's").json()
-    assert cut["rows"][0][2] == {"k": "str", "v": text}
-    assert cut["rows"][2][2] == {"k": "str", "v": "é" * 500, "len": 600}
+    # A row at a time, and none after the first has passed what a lookup may hold.
+    tune(monkeypatch, flock, FOUND_ROWS=200, FOUND_BATCH=1, FOUND_BYTES=100)
+    held = get(api, f"{DATASETS}/find", path=path, column="key", value="it's").json()
+    assert [r[1]["v"] for r in held["rows"]] == [7] and held["more"] is True
+
+    # With every turn taken, a lookup past the index gives up; one within it needs none.
+    tune(monkeypatch, flock, _finding=asyncio.Semaphore(0), FIND_WAIT=0.01)
+    query = {"path": path, "column": "key", "value": "b"}
+    assert get(api, f"{DATASETS}/find", **query).status == 502
+    assert get(api, f"{DATASETS}/find", indexed_only="true", **query).status == 200
 
 
 def test_cells_render_each_type(
