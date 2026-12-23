@@ -30,7 +30,10 @@
 	// A link to a thread opens it, and the list, which has it when no plot shows its place.
 	onMount(() => {
 		const id = Number(page.url.searchParams.get('thread'));
-		if (id) [comments.open, comments.shown] = [id, true];
+		if (id) {
+			comments.show(id);
+			comments.shown = true;
+		}
 	});
 	const keymap = pageKeymap();
 	$effect(() =>
@@ -47,7 +50,16 @@
 				})
 			: undefined
 	);
+	// The app's keys rest signed out and under the full-screen panel; this one works there too.
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key !== 'C' || e.metaKey || e.ctrlKey || e.altKey || !comments.page) return;
+		if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
+		if (page.data.shell?.me && !document.querySelector('.fullscreen')) return;
+		comments.toggle();
+	}
 </script>
+
+<svelte:window {onkeydown} />
 
 <div class="relative flex min-h-0 flex-1">
 	<div class="flex min-w-0 flex-1 flex-col">{@render children()}</div>

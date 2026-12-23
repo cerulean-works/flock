@@ -9,6 +9,7 @@ export default {
 	'common.copy': 'Copy',
 	'common.create': 'Create',
 	'common.created': 'Created',
+	'common.showProperties': 'Show properties',
 	'common.delete': 'Delete',
 	'common.deleteMore': 'Delete…',
 	'common.deleted': ({ name }: { name: string }) => `Deleted ${name}`,

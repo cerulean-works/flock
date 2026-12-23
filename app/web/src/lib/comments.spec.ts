@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { issueUrl, panelElement, samePoint, whereOf, type CommentThread } from './comments.ts';
+import {
+	clusters,
+	issueUrl,
+	panelElement,
+	samePoint,
+	whereOf,
+	type CommentThread
+} from './comments.ts';
 
 const LINK = 'https://flock.test/lab/p?thread=3';
 
@@ -54,6 +61,14 @@ describe('samePoint', () => {
 		expect(samePoint(row, { run: 'r2', kind: 'run' })).toBe(false);
 		expect(samePoint(row, null)).toBe(false);
 		expect(samePoint(null, null)).toBe(true);
+	});
+});
+
+describe('clusters', () => {
+	it('joins pins that would cover each other', () => {
+		const at = (x: number, y: number) => ({ x, y });
+		const pins = [at(0, 0), at(10, 5), at(23, 0), at(30, 0), at(0, 40)];
+		expect(clusters(pins, 24)).toEqual([[pins[0], pins[1], pins[2]], [pins[3]], [pins[4]]]);
 	});
 });
 

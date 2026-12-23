@@ -1,8 +1,16 @@
 <script lang="ts" generics="T extends string">
-	import { DetailPaneToggle, DetailSplit, PageHeader, Tabs } from '@cerulean-works/ui';
+	import {
+		Button,
+		DetailPaneToggle,
+		DetailSplit,
+		PageHeader,
+		Tabs,
+		hint
+	} from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';
 	import { getComments } from '#lib/comments.svelte.ts';
 	import type { Crumb } from '#lib/storage.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { trailTo } from '#lib/trail.ts';
 
 	interface Props {
@@ -64,15 +72,29 @@
 	at the right.
 -->
 {#snippet toggle()}
-	{#if properties}<DetailPaneToggle />{/if}
+	{#if properties && comments?.active}
+		<!-- Comments have the pane's place: a press gives it back. -->
+		<Button
+			variant="quiet"
+			size="icon-bar"
+			icon="panel-right"
+			class="max-md:hidden"
+			aria-label={t('common.showProperties')}
+			{@attach hint(t('common.showProperties'))}
+			onclick={() => {
+				comments.toggle();
+				detailPane.open = true;
+			}}
+		/>
+	{:else if properties}<DetailPaneToggle />{/if}
 {/snippet}
 
 <!-- With tabs, the view bar holds them and the actions; without, the actions join the title row. -->
 {#snippet bar()}
 	<Tabs.Root value={tab} onValueChange={(v) => ontab?.(v as T)} class="min-w-0">
 		<Tabs.List aria-label={tabsLabel}>
-			{#each tabs ?? [] as t (t.value)}
-				<Tabs.Trigger value={t.value}>{t.label}</Tabs.Trigger>
+			{#each tabs ?? [] as { value, label } (value)}
+				<Tabs.Trigger {value}>{label}</Tabs.Trigger>
 			{/each}
 		</Tabs.List>
 	</Tabs.Root>

@@ -10,6 +10,7 @@ export default {
 	'common.copy': '複製',
 	'common.create': '建立',
 	'common.created': '建立時間',
+	'common.showProperties': '顯示屬性',
 	'common.delete': '刪除',
 	'common.deleteMore': '刪除…',
 	'common.deleted': ({ name }) => `已刪除 ${name}`,

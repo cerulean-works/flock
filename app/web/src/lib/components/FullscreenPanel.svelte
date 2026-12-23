@@ -38,7 +38,7 @@
 	<Dialog.Content
 		portalProps={{ disabled: true }}
 		showCloseButton={false}
-		class="fullscreen fixed inset-0 top-0 left-0 flex max-w-none translate-0 flex-col gap-0 rounded-none bg-background p-0 ring-0 sm:max-w-none"
+		class="fullscreen fixed inset-0 top-0 left-0 flex max-h-none w-full max-w-none translate-0 flex-col gap-0 rounded-none bg-background p-0 ring-0 sm:max-w-none"
 	>
 		<header class="flex items-end gap-4 border-b border-divider px-7 pt-5 pb-4">
 			<div class="group/card flex min-w-0 flex-1 items-center gap-2">
@@ -112,7 +112,7 @@
 					<LinePlot bind:this={plot} {panel} surface="fullscreen" active={true} />
 				</div>
 				<p class="mt-2.5 ml-16 text-small text-faint">
-					{t('charts.fullScreenHelp')}
+					{t(comments?.active && element ? 'charts.fullScreenComment' : 'charts.fullScreenHelp')}
 				</p>
 			</div>
 			<!-- As wide as a run's overview, its text on the same 16px inset as its heading. Open

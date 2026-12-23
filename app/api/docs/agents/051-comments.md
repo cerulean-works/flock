@@ -21,7 +21,7 @@ People look at a curve in Flock and talk about it somewhere else, where the curv
 
 ### D323. A comment is anchored to data, never to a place on the screen
 
-Figma pins a comment at x and y, because a canvas doesn't move. A Flock page does: panels are reordered, curves are zoomed and filtered, and a run's row changes page as others finish. So an anchor names a page, an element of it by id, and a point in the data: a run's metric at a step, a range of the x axis, a run's row, or a row by its key. The pin is drawn where that data is now. When the data isn't drawn, the thread is still in the page's list.
+Figma pins a comment at x and y, because a canvas doesn't move. A Flock page does: panels are reordered, curves are zoomed and filtered, and a run's row changes page as others finish. So an anchor names a page, an element of it by id, and a point in the data: a run's metric at a step, a range of the x axis, a run's row, or a row by its key. The pin is drawn where that data is now. Pins that would cover each other are drawn as one, with their number. When the data isn't drawn, the thread is still in the page's list.
 
 The point is checked by shape alone. The server doesn't check that a step or a metric exists, since the page that drew it is the only one that knows.
 

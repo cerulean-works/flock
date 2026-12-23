@@ -20,6 +20,8 @@ export class Comments {
 	/** The thread open: its id, or `draft` for the one being written. */
 	open = $state<number | 'draft' | null>(null);
 	draft = $state.raw<CommentAnchor | null>(null);
+	/** What is typed in the open thread: kept here, since it moves from the list to its pin. */
+	typed = $state('');
 	/** Threads with a pin on screen; the others open in the list. */
 	readonly pinned = new SvelteSet<number>();
 	/** The latest read: an earlier one that answers late is dropped. */
@@ -59,15 +61,26 @@ export class Comments {
 		return this.draft?.element === element && samePoint(this.draft.point, point);
 	}
 
+	/** The thread open, unless it is the one being written. */
+	get thread() {
+		return this.data.threads.find((th) => th.id === this.open);
+	}
+
+	show(id: number | 'draft') {
+		if (id !== this.open) this.typed = '';
+		this.open = id;
+	}
+
 	compose(element: string, point: CommentPoint | null) {
 		if (!this.page) return;
 		this.draft = { page: this.page, element, point };
-		this.open = 'draft';
+		this.show('draft');
 	}
 
 	close() {
 		this.open = null;
 		this.draft = null;
+		this.typed = '';
 	}
 
 	/** Another page is in view: nothing of the last one stays. */

@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { Avatar, Button, EmptyState, Segmented, hint } from '@cerulean-works/ui';
+	import { tick } from 'svelte';
+	import { Button, EmptyState, Segmented, hint } from '@cerulean-works/ui';
 	import { whereOf } from '#lib/comments.ts';
 	import { getComments } from '#lib/comments.svelte.ts';
 	import { t } from '#lib/i18n/index.ts';
-	import { relativeTime } from '#lib/utils.ts';
+	import CommentItem from './CommentItem.svelte';
 	import Thread from './CommentThread.svelte';
 
 	/** The page's threads, beside it: a click opens one at its pin, or here when it has none. */
@@ -14,10 +15,43 @@
 			.filter((th) => th.resolved === (list === 'resolved'))
 			.toSorted((a, b) => b.comments.at(-1)!.created_at - a.comments.at(-1)!.created_at)
 	);
-	const now = Date.now() / 1000;
+	let aside = $state<HTMLElement>();
+	const items = () => [...aside!.querySelectorAll<HTMLElement>('[data-comment-item]')];
+
+	/** Folds the open thread, and leaves the cursor on its line. */
+	async function fold() {
+		const id = comments.open;
+		comments.close();
+		await tick();
+		items()
+			.find((el) => el.dataset.commentItem === String(id))
+			?.focus();
+	}
+
+	const STEP: Record<string, number> = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 };
+	/** The list's own keys: the page behind has a cursor on the same ones. */
+	function onkeydown(e: KeyboardEvent) {
+		if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+		if (e.key === 'Escape' && comments.open != null) {
+			e.stopPropagation();
+			void fold();
+			return;
+		}
+		const all = items();
+		const at = all.indexOf(e.target as HTMLElement);
+		if (at < 0) return;
+		if (e.key === 'Enter') e.stopPropagation();
+		if (!(e.key in STEP)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		all[at + STEP[e.key]]?.focus();
+	}
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <aside
+	bind:this={aside}
+	{onkeydown}
 	class="flex w-80 flex-none flex-col border-l border-divider bg-background max-md:absolute max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:h-1/2 max-md:w-auto max-md:border-t max-md:border-l-0"
 	aria-label={t('comments.title')}
 >
@@ -44,44 +78,13 @@
 	{#if threads.length}
 		<ul class="min-h-0 flex-1 overflow-y-auto">
 			{#each threads as th (th.id)}
-				{@const first = th.comments[0]}
-				{@const name = first.author?.name ?? t('comments.deletedUser')}
 				{@const where = whereOf(th.anchor.element, th.anchor.point, th.run_name)}
 				{@const here = comments.open === th.id && !comments.pinned.has(th.id)}
 				<li class="border-b border-divider">
 					{#if here}
-						<div class="p-4"><Thread thread={th} {where} /></div>
+						<div class="p-4"><Thread thread={th} {where} onfold={fold} /></div>
 					{:else}
-						<button
-							type="button"
-							class={[
-								'flex w-full gap-2 px-4 py-3 text-left hover:bg-muted',
-								comments.open === th.id && 'bg-muted'
-							]}
-							onclick={() => (comments.open = th.id)}
-						>
-							<Avatar {name} src={first.author?.avatar_url} decorative />
-							<span class="min-w-0 flex-1">
-								<span class="flex items-center gap-1.5">
-									<span class="truncate font-medium">{name}</span>
-									<span class="flex-none text-small text-muted-foreground"
-										>{relativeTime(first.created_at, now)}</span
-									>
-									{#if th.comments.length > 1}
-										<span class="ml-auto flex-none text-small text-muted-foreground"
-											>{t('comments.replies', { n: th.comments.length - 1 })}</span
-										>
-									{/if}
-								</span>
-								<span class="line-clamp-2 wrap-anywhere">{first.body}</span>
-								<span class="block truncate text-small text-muted-foreground">{where}</span>
-								{#if th.detached}
-									<span class="block text-small text-muted-foreground"
-										>{t('comments.detached')}</span
-									>
-								{/if}
-							</span>
-						</button>
+						<CommentItem thread={th} />
 					{/if}
 				</li>
 			{/each}

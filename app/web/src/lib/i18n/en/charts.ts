@@ -79,6 +79,8 @@ export default {
 	'charts.closeKey': 'Close (Esc)',
 	'charts.fullScreenHelp':
 		'Drag to zoom, double-click to reset, Shift-drag to comment, or click a line to pin its run',
+	'charts.fullScreenComment':
+		'Drag to zoom, double-click to reset, Shift-drag to comment on a range, or click a line to comment on it',
 	'charts.runsPlotted': ({ shown, total }: { shown: number; total: number }) =>
 		`${shown} of ${total} runs plotted`,
 	'charts.hideRun': ({ name }: { name: string }) => `Hide ${name}`,

@@ -20,9 +20,6 @@
 </script>
 
 {#if comments?.page}
-	{#each comments.at(element, point) as thread (thread.id)}
-		<CommentPin {thread} {where} class="relative z-1" />
-	{/each}
 	{#if comments.draftAt(element, point)}
 		<CommentPin {where} class="relative z-1" />
 	{:else if comments.active}
@@ -37,4 +34,7 @@
 			onclick={() => comments.compose(element, point)}
 		/>
 	{/if}
+	{#each comments.at(element, point) as thread (thread.id)}
+		<CommentPin {thread} {where} class="relative z-1" />
+	{/each}
 {/if}

@@ -7,10 +7,20 @@
 	import { relativeTime } from '#lib/utils.ts';
 
 	/** A thread and its reply field; without a thread, the one being written. */
-	let { thread, where }: { thread?: CommentThread; where: string } = $props();
+	let {
+		thread,
+		where,
+		onfold
+	}: {
+		thread?: CommentThread;
+		where: string;
+		/** In the list: folds the thread back to its line. */
+		onfold?: () => void;
+	} = $props();
 
 	const comments = getComments()!;
-	let body = $state('');
+	/** The comment about to be deleted, once its reader says so. */
+	let deleting = $state<number | null>(null);
 	let pending = $state(false);
 	let refused = $state<string | null>(null);
 	const now = Date.now() / 1000;
@@ -22,8 +32,10 @@
 		return !refused;
 	}
 	async function send() {
+		const body = comments.typed;
 		if (!body.trim() || pending) return;
-		if (await run(thread ? comments.reply(thread.id, body) : comments.create(body))) body = '';
+		if (await run(thread ? comments.reply(thread.id, body) : comments.create(body)))
+			comments.typed = '';
 	}
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return;
@@ -82,7 +94,20 @@
 				</DropdownMenu.Content>
 			</DropdownMenu.Root>
 		{/if}
+		{#if onfold}
+			<Button
+				variant="quiet"
+				size="icon-sm"
+				icon="chevron-up"
+				aria-label={t('comments.fold')}
+				{@attach hint(`${t('comments.fold')}  Esc`)}
+				onclick={onfold}
+			/>
+		{/if}
 	</div>
+	{#if thread?.detached}
+		<p class="-mt-3 text-small text-muted-foreground">{t('comments.detached')}</p>
+	{/if}
 	{#each thread?.comments ?? [] as c (c.id)}
 		{@const name = c.author?.name ?? t('comments.deletedUser')}
 		<article class="group/comment flex gap-2" aria-label={t('comments.by', { name })}>
@@ -102,11 +127,25 @@
 							aria-label={t('comments.delete')}
 							{@attach hint(t('comments.delete'))}
 							disabled={pending}
-							onclick={() => run(comments.remove(thread!.id, c.id))}
+							onclick={() => (deleting = c.id)}
 						/>
 					{/if}
 				</p>
 				<p class="wrap-anywhere whitespace-pre-wrap">{c.body}</p>
+				{#if deleting === c.id}
+					<div class="mt-1.5 flex items-center gap-1.5" role="alert">
+						<span class="flex-1 text-small text-muted-foreground">{t('comments.deleteAsk')}</span>
+						<Button variant="ghost" size="sm" onclick={() => (deleting = null)}
+							>{t('common.cancel')}</Button
+						>
+						<Button
+							variant="destructive"
+							size="sm"
+							{pending}
+							onclick={() => run(comments.remove(thread!.id, c.id))}>{t('common.delete')}</Button
+						>
+					</div>
+				{/if}
 			</div>
 		</article>
 	{/each}
@@ -119,7 +158,7 @@
 			}}
 		>
 			<Textarea
-				bind:value={body}
+				bind:value={comments.typed}
 				class={thread ? 'min-h-8' : undefined}
 				rows={1}
 				maxlength={10000}
@@ -128,14 +167,14 @@
 				{onkeydown}
 			/>
 			{#if refused}<p class="text-small text-destructive" role="alert">{refused}</p>{/if}
-			{#if !thread || body.trim()}
+			{#if !thread || comments.typed.trim()}
 				<Button
 					variant="primary"
 					size="sm"
 					type="submit"
 					class="self-end"
 					{pending}
-					disabled={!body.trim()}>{t(thread ? 'comments.reply' : 'comments.send')}</Button
+					disabled={!comments.typed.trim()}>{t(thread ? 'comments.reply' : 'comments.send')}</Button
 				>
 			{/if}
 		</form>

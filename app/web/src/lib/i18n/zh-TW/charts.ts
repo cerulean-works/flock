@@ -70,6 +70,8 @@ export default {
 	'charts.closeKey': '關閉 (Esc)',
 	'charts.fullScreenHelp':
 		'拖曳可放大，按兩下重設，按住 Shift 拖曳可留言，點一下曲線可釘選它的 run',
+	'charts.fullScreenComment':
+		'拖曳可放大，按兩下重設，按住 Shift 拖曳可對一段範圍留言，點一下曲線可對它留言',
 	'charts.runsPlotted': ({ shown, total }) => `共 ${total} 個 run，已畫出 ${shown} 個`,
 	'charts.hideRun': ({ name }) => `隱藏 ${name}`,
 	'charts.showRun': ({ name }) => `顯示 ${name}`,

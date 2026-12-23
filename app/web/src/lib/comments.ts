@@ -87,6 +87,19 @@ export function samePoint(a: CommentPoint | null, b: CommentPoint | null) {
 	return fields.length === other.size && fields.every(([k, v]) => other.get(k) === v);
 }
 
+/** Groups pins that would cover each other: each joins the first group within `size` of it. */
+export function clusters<T extends { x: number; y: number }>(pins: readonly T[], size: number) {
+	const groups: T[][] = [];
+	for (const pin of pins) {
+		const near = groups.find(
+			([first]) => Math.abs(first.x - pin.x) < size && Math.abs(first.y - pin.y) < size
+		);
+		if (near) near.push(pin);
+		else groups.push([pin]);
+	}
+	return groups;
+}
+
 /** What a table's id reads as; a table added later without one here shows its id. */
 const TABLES = {
 	runs: 'comments.runsTable',

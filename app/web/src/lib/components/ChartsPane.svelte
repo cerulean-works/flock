@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { Button, ConfirmDialog, Icon, hint } from '@cerulean-works/ui';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { panelElement } from '#lib/comments.ts';
+	import { getComments } from '#lib/comments.svelte.ts';
 	import { showPanelCurves, warmPanels } from '#lib/data/page-reads.ts';
 	import { t } from '#lib/i18n/index.ts';
 	import type { RunPage } from '#lib/types.ts';
@@ -51,6 +53,19 @@
 	let root = $state<HTMLDivElement | null>(null);
 	let paneHeight = $state(0);
 	let paintedPage = $state.raw<RunPage>();
+
+	// A comment opened from the list: its plot comes into view, where its pin then opens it.
+	const comments = getComments();
+	const commented = $derived(comments?.thread?.anchor.element);
+	$effect(() => {
+		const id = comments?.open;
+		if (typeof id !== 'number' || !commented || !active) return;
+		untrack(() => {
+			if (comments?.pinned.has(id)) return;
+			const panel = ws.panelDefs.findIndex((def) => panelElement(def.id) === commented);
+			root?.querySelector(`[data-panel="${panel}"]`)?.scrollIntoView({ block: 'nearest' });
+		});
+	});
 
 	const mounted = new SvelteSet<string>();
 
