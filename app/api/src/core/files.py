@@ -8,6 +8,8 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar
 
+import httpx
+
 from app.api.src.core.errors import BadGateway, Conflict, Invalid, NotFound
 
 if TYPE_CHECKING:
@@ -63,12 +65,19 @@ class RunFiles:
 
         async def chunks() -> AsyncGenerator[bytes]:
             try:
+                yield b""
                 async for chunk in response.aiter_bytes(self.CHUNK):
                     yield chunk
+            except httpx.HTTPError as e:
+                raise BadGateway(f"the S3 server stopped answering: {e}") from None
             finally:
                 await response.aclose()
 
-        return chunks(), int(response.headers.get("content-length", 0))
+        # Started here, as only a started generator runs its `finally`: whoever closes or drops
+        # it unread still gives the connection back.
+        started = chunks()
+        await anext(started)
+        return started, int(response.headers.get("content-length", 0))
 
     async def delete(self, org_pk: int, run_pk: int) -> None:
         """Remove every file of a run. Nothing to do once the bucket is gone, as when its org is
@@ -80,8 +89,8 @@ class RunFiles:
         while True:  # listed from the start each time: the page before is gone
             try:
                 page = await s3.call(s3.upstream.list_objects(bucket, f"{run_pk}/"))
+                if not page.objects:
+                    return
+                await s3.call(s3.upstream.delete_keys(bucket, [o.key for o in page.objects]))
             except NotFound:
                 return
-            if not page.objects:
-                return
-            await s3.call(s3.upstream.delete_keys(bucket, [o.key for o in page.objects]))

@@ -28,7 +28,7 @@ An upload that S3 refuses answers 502 and records nothing, so the SDK tries agai
 
 ### D325. A queue in PostgreSQL says which files to remove, and nothing else is ever removed
 
-The purge adds each run to `run_file_purges` in the transaction that deletes its rows. Its files are removed right after, and the queue row goes once they have. If S3 can't be reached, the run stays queued for the next round, on any replica, across restarts. An import that dies has its reserved id queued after a day (D298).
+The purge adds each run to `run_file_purges` in the transaction that deletes its rows. Its files are removed right after, and the queue row goes once they have. If S3 can't be reached, the run goes to the back of the queue for a later round, on any replica, across restarts, so one that keeps failing doesn't hold up the rest. An import that dies has its reserved id queued after a day (D298).
 
 This replaces the sweep. A copy of the database can now only remove the files of runs that are deleted in that copy.
 
@@ -37,3 +37,4 @@ This replaces the sweep. A copy of the database can now only remove the files of
 - An object in the bucket that no run owns and nothing queued stays until its organization is deleted. Only something written past Flock leaves one.
 - During the deploy of this release, a replica of the release before can tell the proxy about `flock-runs` without its guard. The next comparison puts it back, within 10 minutes.
 - Files that a replica of the release before writes to its disk during the deploy answer 404 until they're copied.
+- A run that such a replica purges during the deploy isn't queued, so what the new release had stored for it stays.

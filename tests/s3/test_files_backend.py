@@ -63,6 +63,10 @@ def test_members_read_run_files_but_dont_change_them(
     api = env.api("alice")
     assert api.post(f"{BUCKET}/objects/delete", {"keys": [key], "prefixes": []}).status == 403
     assert api.post(f"{BUCKET}/folders", {"prefix": "x/"}).status == 403
+    for method in ("put", "multipart", "abort", "complete"):
+        body = {"method": method, "key": key, "size": 1, "upload_id": "x"}
+        assert api.post(f"{BUCKET}/presign", body).status == 403
+    assert api.post(f"{BUCKET}/presign", {"method": "get", "key": key}).status == 200
     assert env.api("admin").delete(BUCKET).status == 409
     assert flock.run_files(run.pk) == ["config.yaml"]
 

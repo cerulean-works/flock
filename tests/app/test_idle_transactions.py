@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import asyncpg
 import pytest
 
-from app.api.src.core.errors import NotFound
+from app.api.src.core.errors import BadGateway, NotFound
 from app.api.src.core.store import ImportedRun
 from app.api.src.db.timeouts import lift_idle_timeout
 from tests.app.conftest import HELD_TRANSACTIONS
@@ -100,6 +100,97 @@ def test_a_run_file_of_a_run_purged_meanwhile_is_removed(make_flock: Flocks) -> 
     with pytest.raises(NotFound):
         server.call(store.save_file(run, "new.txt", b"new"))
     assert server.run_files(run.pk) == []
+
+
+def test_a_run_file_landing_as_the_run_s_purge_ends_is_removed(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The purge has emptied the folder but not left the queue when the file lands and is
+    queued itself: the purge must not take that off as done."""
+    server = make_flock()
+    store = server.store
+    server.client().create_run("p", "r")
+    run = server.call(store.get_run("flock", "p", "r"))
+    org = server.call(store.org("flock"))
+    delete = store.files.delete
+    landed = []
+
+    async def late(org_pk: int, run_pk: int) -> None:
+        await delete(org_pk, run_pk)
+        if not landed:
+            landed.append(run_pk)
+            await store.files.put(org, run_pk, "late.txt", b"late")
+            monkeypatch.setattr(
+                store.files, "delete", down
+            )  # the upload's own removal fails, so only the queue is left
+            await store._discard_files(org, run_pk)
+            monkeypatch.setattr(store.files, "delete", late)
+
+    async def down(org_pk: int, run_pk: int) -> None:
+        raise BadGateway("down")
+
+    monkeypatch.setattr(store.files, "delete", late)
+    server.call(store.delete_runs(run.project, [run], force=True))
+    server.call(store.work())
+    assert landed == [run.pk]
+    assert server.run_files(run.pk) == []
+
+
+def test_a_run_whose_files_can_t_be_removed_holds_up_no_other(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = make_flock()
+    store = server.store
+    org = server.call(store.org("flock"))
+    for pk in (101, 102, 103):
+        server.call(store.files.put(org, pk, "a", b"a"))
+        server.call(
+            store.db.execute("INSERT INTO run_file_purges (run_pk, org_pk) VALUES ($1, 1)", pk)
+        )
+    delete = store.files.delete
+
+    async def broken(org_pk: int, run_pk: int) -> None:
+        if run_pk == 101:
+            raise BadGateway("refused")
+        await delete(org_pk, run_pk)
+
+    monkeypatch.setattr(store.files, "delete", broken)
+    server.call(store.work())
+    server.call(store.work())
+    assert [server.run_files(pk) for pk in (101, 102, 103)] == [["a"], [], []]
+    left = server.call(store.db.fetch("SELECT run_pk FROM run_file_purges"))
+    assert [row[0] for row in left] == [101]
+
+
+def test_a_deleted_org_gets_no_bucket_back(
+    make_flock: Flocks, wait_for: Callable[..., Any]
+) -> None:
+    """An upload that was under way when the org went finds no bucket, and must not make one:
+    the org's row couldn't be deleted then."""
+    server = make_flock()
+    store = server.store
+    api = server.client()
+    assert api.post("/api/v1/orgs", {"name": "lab"}).status == 201
+    org = server.call(store.org("lab"))
+    server.call(store.delete_org(org, force=True))
+    unpurged = "SELECT count(*) FROM s3_buckets WHERE deleted_at IS NOT NULL AND purged_at IS NULL"
+    wait_for(lambda: server.call(store.db.fetchval(unpurged)) == 0)
+    with pytest.raises(NotFound):
+        server.call(store.files.put(org, 7, "a.txt", b"a"))
+    assert server.run_files(7, org.pk) == []
+    server.call(store.work())
+    assert not server.call(store.db.fetch("SELECT * FROM orgs WHERE pk = $1", org.pk))
+
+
+def test_a_run_file_the_s3_server_refuses_is_a_502(make_flock: Flocks) -> None:
+    server = make_flock()
+    store = server.store
+    server.client().create_run("p", "r")
+    run = server.call(store.get_run("flock", "p", "r"))
+    server.s3.client().delete_bucket(Bucket=f"{server.bucket_prefix}00001-flock-runs")
+    with pytest.raises(BadGateway):  # not NotFound: the client would give up on the run
+        server.call(store.save_file(run, "a.txt", b"a"))
+    assert not server.call(store.db.fetch("SELECT * FROM run_files WHERE run_pk = $1", run.pk))
 
 
 def test_a_run_file_of_a_deleted_run_is_refused(make_flock: Flocks) -> None:

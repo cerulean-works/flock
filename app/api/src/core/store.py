@@ -818,9 +818,6 @@ class Store:
         received, parts = 0, []
         try:
             if limit >= 0 and size > limit:
-                # Only a started generator runs the `finally` that releases its S3 response, so
-                # one refused unread is started (one chunk) before it is closed.
-                await anext(chunks, None)
                 raise too_big
             async for chunk in chunks:
                 received += len(chunk)
@@ -2403,8 +2400,11 @@ class Store:
         async with self.db.pool.acquire() as conn, conn.transaction():
             await conn.execute("DELETE FROM run_pk_reservations WHERE pk = $1", pk)
             await conn.execute(
-                "INSERT INTO run_file_purges (run_pk, org_pk) VALUES ($1, $2) "
-                "ON CONFLICT DO NOTHING",
+                # Queued already: again, or a purge that has just emptied the folder would take
+                # this off the queue as done (its delete compares `queued_at`).
+                "INSERT INTO run_file_purges (run_pk, org_pk, queued_at) "
+                "VALUES ($1, $2, clock_timestamp()) "
+                "ON CONFLICT (run_pk) DO UPDATE SET queued_at = EXCLUDED.queued_at",
                 pk,
                 org.pk,
             )
@@ -2412,21 +2412,32 @@ class Store:
 
     async def _purge_files(self, pks: Sequence[int] | None = None) -> None:
         """Remove the files of the runs queued for it (D325; ``pks``: only of these). Replicas
-        may do one run at once, which is harmless. What fails stays queued for a later round."""
+        may do one run at once, which is harmless. A run that fails goes to the back of the
+        queue and ends the round, so it neither blocks the others nor waits out an S3 server
+        that is down once per run."""
         while True:
             rows = await self.db.fetch(
-                "SELECT run_pk, org_pk FROM run_file_purges "
+                "SELECT run_pk, org_pk, queued_at FROM run_file_purges "
                 "WHERE $1::bigint[] IS NULL OR run_pk = ANY($1) ORDER BY queued_at LIMIT $2",
                 None if pks is None else list(pks),
                 self.PURGE_BATCH,
             )
-            for run_pk, org_pk in rows:
+            for run_pk, org_pk, queued_at in rows:
                 try:
                     await self.files.delete(org_pk, run_pk)
                 except BadGateway as e:
                     log.warning("the files of deleted run %d are removed later: %s", run_pk, e)
+                    await self.db.execute(
+                        "UPDATE run_file_purges SET queued_at = clock_timestamp() "
+                        "WHERE run_pk = $1",
+                        run_pk,
+                    )
                     return
-                await self.db.execute("DELETE FROM run_file_purges WHERE run_pk = $1", run_pk)
+                await self.db.execute(
+                    "DELETE FROM run_file_purges WHERE run_pk = $1 AND queued_at = $2",
+                    run_pk,
+                    queued_at,
+                )
             if len(rows) < self.PURGE_BATCH:
                 return
 

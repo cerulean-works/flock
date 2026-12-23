@@ -519,6 +519,8 @@ class S3:
             raise BadGateway(f"the S3 server couldn't be reached: {e}") from None
         try:
             async with conn.transaction():
+                # An org deleted meanwhile gets no bucket: its row couldn't go then.
+                await self.store._lock_org(conn, org)
                 record = await conn.fetchrow(
                     "INSERT INTO s3_buckets (org_pk, name, upstream_name, created_at, "
                     "created_by, managed) VALUES ($1, $2, $3, now(), $4, $5) "
@@ -1000,6 +1002,8 @@ class S3:
         method, object_key = body["method"], body["key"]
         self.check_key(object_key)
         bucket = await self.bucket(org, name)
+        if method != "get":
+            self._check_writable(bucket)
         if method == "abort":
             await self.call(
                 upstream.abort_upload(bucket.upstream_name, object_key, body["upload_id"])
