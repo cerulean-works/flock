@@ -26,7 +26,7 @@ cargo install --locked --path flock/cli/native
 
 This puts `flock` in `~/.cargo/bin`. An activated environment comes before that folder on `PATH`, so `flock` is then Python's as before.
 
-Linux has another `flock`, which locks files. Arguments that are for that one (an option such as `-n`, a path with a `/`, a number, or the name of a file in this folder) go to `/usr/bin/flock`. A lock file that doesn't exist yet and is named without a `/` doesn't, so write `./name.lock` or call `/usr/bin/flock`.
+Linux has another `flock`, which locks files. Arguments that are for that one (an option such as `-n`, a path with a `/`, a number, or the name of a file in this folder) go to `/usr/bin/flock`. A lock file that doesn't exist yet and is named without a `/` doesn't, so write `./name.lock` or call `/usr/bin/flock`. If yours is somewhere else, as Homebrew's is, call it by its path.
 
 | It answers | Python answers |
 |---|---|

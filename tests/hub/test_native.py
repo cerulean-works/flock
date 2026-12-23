@@ -442,6 +442,15 @@ def test_a_lock_file_here_is_for_that_flock_too(binary: str, tmp_path: Path) -> 
     assert (run.returncode, run.stdout) == (0, "locked\n")
 
 
+def test_a_mistyped_command_that_names_a_folder_is_for_python(
+    binary: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "dataset").mkdir()
+    monkeypatch.setenv("FLOCK_PYTHON", str(python_flock(tmp_path / "chosen", "python")))
+    run = execute([binary, "dataset", "echo", "locked"], cwd=tmp_path)
+    assert (run.returncode, run.stdout) == (0, "python\n")
+
+
 def python_flock(folder: Path, says: str) -> Path:
     script = folder / "bin/flock"
     script.parent.mkdir(parents=True)

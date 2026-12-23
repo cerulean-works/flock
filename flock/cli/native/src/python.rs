@@ -46,11 +46,12 @@ pub fn hand_over(given: &[OsString]) -> i32 {
 }
 
 /// Whether the arguments are for the `flock` that locks files: its options, a file's path, a number, or
-/// the name of a file that's here and a command. No command of Flock's looks like one.
+/// the name of a file that's here and a command. No command of Flock's looks like one, but a mistyped one
+/// may be the name of a folder, so a folder isn't taken for a lock.
 fn locks_a_file(given: &[OsString]) -> bool {
     let first = given.first().map(|arg| arg.to_string_lossy()).unwrap_or_default();
     let number = !first.is_empty() && first.bytes().all(|b| b.is_ascii_digit());
-    let file = given.len() > 1 && !FLOCK_COMMANDS.contains(&&*first) && Path::new(&*first).exists();
+    let file = given.len() > 1 && !FLOCK_COMMANDS.contains(&&*first) && Path::new(&*first).is_file();
     number || file || first.contains('/') || (first.starts_with('-') && first != "--help")
 }
 
