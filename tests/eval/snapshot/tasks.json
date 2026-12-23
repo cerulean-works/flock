@@ -936,31 +936,33 @@
       "micro": false,
       "scored": true
     },
-    "en_topics:v0": {
+    "en_topics:v1": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte.",
+      "flat": false,
       "members": [
-        "en_topics_v0__art_and_design",
-        "en_topics_v0__crime_and_law",
-        "en_topics_v0__education_and_jobs",
-        "en_topics_v0__entertainment",
-        "en_topics_v0__fashion_and_beauty",
-        "en_topics_v0__finance_and_business",
-        "en_topics_v0__food_and_dining",
-        "en_topics_v0__games",
-        "en_topics_v0__hardware",
-        "en_topics_v0__health",
-        "en_topics_v0__history",
-        "en_topics_v0__home_and_hobbies",
-        "en_topics_v0__industrial",
-        "en_topics_v0__literature",
-        "en_topics_v0__politics",
-        "en_topics_v0__religion",
-        "en_topics_v0__science_and_technology",
-        "en_topics_v0__social_life",
-        "en_topics_v0__software",
-        "en_topics_v0__software_development",
-        "en_topics_v0__sports_and_fitness",
-        "en_topics_v0__transportation",
-        "en_topics_v0__travel"
+        "en_topics_v1__art_and_design",
+        "en_topics_v1__crime_and_law",
+        "en_topics_v1__education_and_jobs",
+        "en_topics_v1__entertainment",
+        "en_topics_v1__fashion_and_beauty",
+        "en_topics_v1__finance_and_business",
+        "en_topics_v1__food_and_dining",
+        "en_topics_v1__games",
+        "en_topics_v1__hardware",
+        "en_topics_v1__health",
+        "en_topics_v1__history",
+        "en_topics_v1__home_and_hobbies",
+        "en_topics_v1__industrial",
+        "en_topics_v1__literature",
+        "en_topics_v1__politics",
+        "en_topics_v1__religion",
+        "en_topics_v1__science_and_technology",
+        "en_topics_v1__social_life",
+        "en_topics_v1__software",
+        "en_topics_v1__software_development",
+        "en_topics_v1__sports_and_fitness",
+        "en_topics_v1__transportation",
+        "en_topics_v1__travel"
       ],
       "metric": "bits_per_byte",
       "micro": false,
@@ -2330,6 +2332,422 @@
       "micro": false,
       "scored": true
     },
+    "topics": {
+      "about": "Decide by topic: English and Traditional Chinese web text read one topic at a time, each named against each rival to choose a proxy run, never averaged.",
+      "flat": false,
+      "members": [
+        "topics:en_topics_v1__art_and_design",
+        "topics:en_topics_v1__crime_and_law",
+        "topics:en_topics_v1__education_and_jobs",
+        "topics:en_topics_v1__entertainment",
+        "topics:en_topics_v1__fashion_and_beauty",
+        "topics:en_topics_v1__finance_and_business",
+        "topics:en_topics_v1__food_and_dining",
+        "topics:en_topics_v1__games",
+        "topics:en_topics_v1__hardware",
+        "topics:en_topics_v1__health",
+        "topics:en_topics_v1__history",
+        "topics:en_topics_v1__home_and_hobbies",
+        "topics:en_topics_v1__literature",
+        "topics:en_topics_v1__politics",
+        "topics:en_topics_v1__religion",
+        "topics:en_topics_v1__science_and_technology",
+        "topics:en_topics_v1__social_life",
+        "topics:en_topics_v1__software",
+        "topics:en_topics_v1__software_development",
+        "topics:en_topics_v1__sports_and_fitness",
+        "topics:en_topics_v1__transportation",
+        "topics:en_topics_v1__travel",
+        "topics:tw_topics_2026-12a__crime_and_law",
+        "topics:tw_topics_2026-12a__education_and_jobs",
+        "topics:tw_topics_2026-12a__entertainment",
+        "topics:tw_topics_2026-12a__finance_and_business",
+        "topics:tw_topics_2026-12a__food_and_dining",
+        "topics:tw_topics_2026-12a__health",
+        "topics:tw_topics_2026-12a__home_and_hobbies",
+        "topics:tw_topics_2026-12a__industrial",
+        "topics:tw_topics_2026-12a__politics",
+        "topics:tw_topics_2026-12a__science_and_technology",
+        "topics:tw_topics_2026-12a__social_life",
+        "topics:tw_topics_2026-12a__software",
+        "topics:tw_topics_2026-12a__sports_and_fitness",
+        "topics:tw_topics_2026-12a__transportation",
+        "topics:tw_topics_2026-12a__travel"
+      ],
+      "metric": null,
+      "micro": false,
+      "scored": false
+    },
+    "topics:en_topics_v1__art_and_design": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain art_and_design.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__art_and_design"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__crime_and_law": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain crime_and_law.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__crime_and_law"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__education_and_jobs": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain education_and_jobs.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__education_and_jobs"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__entertainment": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain entertainment.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__entertainment"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__fashion_and_beauty": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain fashion_and_beauty.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__fashion_and_beauty"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__finance_and_business": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain finance_and_business.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__finance_and_business"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__food_and_dining": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain food_and_dining.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__food_and_dining"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__games": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain games.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__games"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__hardware": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain hardware.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__hardware"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__health": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain health.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__health"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__history": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain history.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__history"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__home_and_hobbies": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain home_and_hobbies.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__home_and_hobbies"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__literature": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain literature.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__literature"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__politics": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain politics.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__politics"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__religion": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain religion.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__religion"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__science_and_technology": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain science_and_technology.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__science_and_technology"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__social_life": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain social_life.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__social_life"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__software": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain software.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__software"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__software_development": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain software_development.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__software_development"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__sports_and_fitness": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain sports_and_fitness.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__sports_and_fitness"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__transportation": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain transportation.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__transportation"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:en_topics_v1__travel": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain travel.",
+      "flat": false,
+      "members": [
+        "en_topics_v1__travel"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__crime_and_law": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain crime_and_law.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__crime_and_law"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__education_and_jobs": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain education_and_jobs.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__education_and_jobs"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__entertainment": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain entertainment.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__entertainment"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__finance_and_business": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain finance_and_business.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__finance_and_business"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__food_and_dining": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain food_and_dining.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__food_and_dining"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__health": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain health.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__health"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__home_and_hobbies": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain home_and_hobbies.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__home_and_hobbies"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__industrial": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain industrial.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__industrial"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__politics": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain politics.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__politics"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__science_and_technology": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain science_and_technology.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__science_and_technology"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__social_life": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain social_life.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__social_life"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__software": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain software.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__software"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__sports_and_fitness": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain sports_and_fitness.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__sports_and_fitness"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__transportation": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain transportation.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__transportation"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
+    "topics:tw_topics_2026-12a__travel": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain travel.",
+      "flat": false,
+      "members": [
+        "tw_topics_2026-12a__travel"
+      ],
+      "metric": "bits_per_byte",
+      "micro": false,
+      "scored": true
+    },
     "tw_mock_exams": {
       "about": "Taiwanese senior-high mock exams for 學測, 指考 and 分科, as multiple choice, averaged over subjects, compared as part of zh_tw.",
       "flat": false,
@@ -2704,20 +3122,25 @@
       "micro": false,
       "scored": true
     },
-    "tw_topics:dry-2026-12": {
+    "tw_topics:2026-12a": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte.",
+      "flat": false,
       "members": [
-        "tw_topics_dry-2026-12__crime_and_law",
-        "tw_topics_dry-2026-12__education_and_jobs",
-        "tw_topics_dry-2026-12__entertainment",
-        "tw_topics_dry-2026-12__finance_and_business",
-        "tw_topics_dry-2026-12__food_and_dining",
-        "tw_topics_dry-2026-12__health",
-        "tw_topics_dry-2026-12__industrial",
-        "tw_topics_dry-2026-12__politics",
-        "tw_topics_dry-2026-12__science_and_technology",
-        "tw_topics_dry-2026-12__software",
-        "tw_topics_dry-2026-12__transportation",
-        "tw_topics_dry-2026-12__travel"
+        "tw_topics_2026-12a__crime_and_law",
+        "tw_topics_2026-12a__education_and_jobs",
+        "tw_topics_2026-12a__entertainment",
+        "tw_topics_2026-12a__finance_and_business",
+        "tw_topics_2026-12a__food_and_dining",
+        "tw_topics_2026-12a__health",
+        "tw_topics_2026-12a__home_and_hobbies",
+        "tw_topics_2026-12a__industrial",
+        "tw_topics_2026-12a__politics",
+        "tw_topics_2026-12a__science_and_technology",
+        "tw_topics_2026-12a__social_life",
+        "tw_topics_2026-12a__software",
+        "tw_topics_2026-12a__sports_and_fitness",
+        "tw_topics_2026-12a__transportation",
+        "tw_topics_2026-12a__travel"
       ],
       "metric": "bits_per_byte",
       "micro": false,
@@ -12068,322 +12491,345 @@
       "type": "flock.eval.tasks.generative.GenerativeTask",
       "unconditional_context": null
     },
-    "en_topics_v0__art_and_design": {
+    "en_topics_v1__art_and_design": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain art_and_design.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "art_and_design",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__crime_and_law": {
+    "en_topics_v1__crime_and_law": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain crime_and_law.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "crime_and_law",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__education_and_jobs": {
+    "en_topics_v1__education_and_jobs": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain education_and_jobs.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "education_and_jobs",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__entertainment": {
+    "en_topics_v1__entertainment": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain entertainment.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "entertainment",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__fashion_and_beauty": {
+    "en_topics_v1__fashion_and_beauty": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain fashion_and_beauty.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "fashion_and_beauty",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__finance_and_business": {
+    "en_topics_v1__finance_and_business": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain finance_and_business.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "finance_and_business",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__food_and_dining": {
+    "en_topics_v1__food_and_dining": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain food_and_dining.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "food_and_dining",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__games": {
+    "en_topics_v1__games": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain games.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "games",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__hardware": {
+    "en_topics_v1__hardware": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain hardware.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "hardware",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__health": {
+    "en_topics_v1__health": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain health.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "health",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__history": {
+    "en_topics_v1__history": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain history.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "history",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__home_and_hobbies": {
+    "en_topics_v1__home_and_hobbies": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain home_and_hobbies.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "home_and_hobbies",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__industrial": {
+    "en_topics_v1__industrial": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain industrial.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "industrial",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__literature": {
+    "en_topics_v1__literature": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain literature.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "literature",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__politics": {
+    "en_topics_v1__politics": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain politics.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "politics",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__religion": {
+    "en_topics_v1__religion": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain religion.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "religion",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__science_and_technology": {
+    "en_topics_v1__science_and_technology": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain science_and_technology.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "science_and_technology",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__social_life": {
+    "en_topics_v1__social_life": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain social_life.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "social_life",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__software": {
+    "en_topics_v1__software": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain software.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "software",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__software_development": {
+    "en_topics_v1__software_development": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain software_development.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "software_development",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__sports_and_fitness": {
+    "en_topics_v1__sports_and_fitness": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain sports_and_fitness.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "sports_and_fitness",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__transportation": {
+    "en_topics_v1__transportation": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain transportation.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "transportation",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "en_topics_v0__travel": {
+    "en_topics_v1__travel": {
+      "about": "English web text by topic: FineWeb's CC-MAIN-2025-26 pages that FineWeb-Edu drops, read by bits per byte: the domain travel.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/en-topics",
-        "revision": "423e26c5756ca886589158b6a1c219c5c6a592d1",
+        "revision": "554c0c5c87085e8c64a1ad10f83838e3fb55cd67",
         "row_index": false,
         "split": "test",
-        "subset": "v0"
+        "subset": "v1"
       },
       "domain": "travel",
       "primary_metric": "bits_per_byte",
@@ -27137,168 +27583,225 @@
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "tw_topics_dry-2026-12__crime_and_law": {
+    "tw_topics_2026-12a__crime_and_law": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain crime_and_law.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/tw-topics",
-        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
         "row_index": false,
         "split": "test",
-        "subset": "dry-2026-12"
+        "subset": "2026-12a"
       },
       "domain": "crime_and_law",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "tw_topics_dry-2026-12__education_and_jobs": {
+    "tw_topics_2026-12a__education_and_jobs": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain education_and_jobs.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/tw-topics",
-        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
         "row_index": false,
         "split": "test",
-        "subset": "dry-2026-12"
+        "subset": "2026-12a"
       },
       "domain": "education_and_jobs",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "tw_topics_dry-2026-12__entertainment": {
+    "tw_topics_2026-12a__entertainment": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain entertainment.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/tw-topics",
-        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
         "row_index": false,
         "split": "test",
-        "subset": "dry-2026-12"
+        "subset": "2026-12a"
       },
       "domain": "entertainment",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "tw_topics_dry-2026-12__finance_and_business": {
+    "tw_topics_2026-12a__finance_and_business": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain finance_and_business.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/tw-topics",
-        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
         "row_index": false,
         "split": "test",
-        "subset": "dry-2026-12"
+        "subset": "2026-12a"
       },
       "domain": "finance_and_business",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "tw_topics_dry-2026-12__food_and_dining": {
+    "tw_topics_2026-12a__food_and_dining": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain food_and_dining.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/tw-topics",
-        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
         "row_index": false,
         "split": "test",
-        "subset": "dry-2026-12"
+        "subset": "2026-12a"
       },
       "domain": "food_and_dining",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "tw_topics_dry-2026-12__health": {
+    "tw_topics_2026-12a__health": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain health.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/tw-topics",
-        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
         "row_index": false,
         "split": "test",
-        "subset": "dry-2026-12"
+        "subset": "2026-12a"
       },
       "domain": "health",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "tw_topics_dry-2026-12__industrial": {
+    "tw_topics_2026-12a__home_and_hobbies": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain home_and_hobbies.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/tw-topics",
-        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
         "row_index": false,
         "split": "test",
-        "subset": "dry-2026-12"
+        "subset": "2026-12a"
+      },
+      "domain": "home_and_hobbies",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_2026-12a__industrial": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain industrial.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
+        "row_index": false,
+        "split": "test",
+        "subset": "2026-12a"
       },
       "domain": "industrial",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "tw_topics_dry-2026-12__politics": {
+    "tw_topics_2026-12a__politics": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain politics.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/tw-topics",
-        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
         "row_index": false,
         "split": "test",
-        "subset": "dry-2026-12"
+        "subset": "2026-12a"
       },
       "domain": "politics",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "tw_topics_dry-2026-12__science_and_technology": {
+    "tw_topics_2026-12a__science_and_technology": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain science_and_technology.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/tw-topics",
-        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
         "row_index": false,
         "split": "test",
-        "subset": "dry-2026-12"
+        "subset": "2026-12a"
       },
       "domain": "science_and_technology",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "tw_topics_dry-2026-12__software": {
+    "tw_topics_2026-12a__social_life": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain social_life.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/tw-topics",
-        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
         "row_index": false,
         "split": "test",
-        "subset": "dry-2026-12"
+        "subset": "2026-12a"
+      },
+      "domain": "social_life",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_2026-12a__software": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain software.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
+        "row_index": false,
+        "split": "test",
+        "subset": "2026-12a"
       },
       "domain": "software",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "tw_topics_dry-2026-12__transportation": {
+    "tw_topics_2026-12a__sports_and_fitness": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain sports_and_fitness.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/tw-topics",
-        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
         "row_index": false,
         "split": "test",
-        "subset": "dry-2026-12"
+        "subset": "2026-12a"
+      },
+      "domain": "sports_and_fitness",
+      "primary_metric": "bits_per_byte",
+      "type": "flock.eval.tasks.perplexity.PerplexityTask",
+      "window": 2048
+    },
+    "tw_topics_2026-12a__transportation": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain transportation.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/tw-topics",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
+        "row_index": false,
+        "split": "test",
+        "subset": "2026-12a"
       },
       "domain": "transportation",
       "primary_metric": "bits_per_byte",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
     },
-    "tw_topics_dry-2026-12__travel": {
+    "tw_topics_2026-12a__travel": {
+      "about": "Traditional Chinese web text by topic: pages of registry sites dated 2026-12-01 to 2026-12-23, after every model's training data, read by bits per byte: the domain travel.",
       "dataset": {
         "private": true,
         "repo": "cerulean-works/tw-topics",
-        "revision": "89377214766b6f064fa95dd17fa183e3e14a46c3",
+        "revision": "a5c897ffb756f262d552a46fbd42016eb429a686",
         "row_index": false,
         "split": "test",
-        "subset": "dry-2026-12"
+        "subset": "2026-12a"
       },
       "domain": "travel",
       "primary_metric": "bits_per_byte",
