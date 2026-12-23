@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, StateMark } from '@cerulean-works/ui';
+	import { Button, Icon, StateMark } from '@cerulean-works/ui';
 	import { SvelteSet } from 'svelte/reactivity';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { DatasetError, datasetCall, datasetsApi } from '#lib/datasets.ts';
@@ -135,6 +135,8 @@
 						<span class="text-body font-normal text-muted-foreground">{formatOf(call)}</span>
 					{/if}
 				</div>
+			{:else}
+				<StateMark class="text-large font-medium" state="idle" label="No verdict recorded" />
 			{/each}
 			{#if completing}
 				<p class="text-small text-muted-foreground" role="status">Reading the newest rows…</p>
@@ -179,7 +181,7 @@
 		{#if trace.scores.length}
 			<section class="px-5 pb-4" aria-label="Checks">
 				<h2 class="pt-3 pb-1 text-body font-medium">Checks</h2>
-				<div class="grid gap-x-7 sm:grid-cols-[max-content_1fr]">
+				<div class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-7">
 					{#each trace.scores as score (score.id)}
 						{@const call = outputs.find((c) => c.id === score.callId)}
 						<button
@@ -188,8 +190,15 @@
 							onclick={() => opened.delete(score.id) || opened.add(score.id)}
 						>
 							<StateMark state={tone(score)} label={words(score.name)} />
-							<span class="text-muted-foreground">
-								{outcome(score)}{outputs.length > 1 && call ? `, ${formatOf(call)}` : ''}
+							<span class="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+								<span class="truncate">
+									{outputs.length > 1 && call ? `${formatOf(call)}: ` : ''}{outcome(score)}
+								</span>
+								<Icon
+									name={opened.has(score.id) ? 'chevron-down' : 'chevron-right'}
+									size="xs"
+									class="flex-none"
+								/>
 							</span>
 						</button>
 						{#if opened.has(score.id)}

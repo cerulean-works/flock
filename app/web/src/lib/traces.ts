@@ -154,14 +154,23 @@ export function words(name: string): string {
 	return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-/** What a verdict came to: `Passed`, `Refused: copy`; the label or number of one that isn't yes or no. */
+/**
+ * What a verdict came to: `Passed`, `Refused: copy`. One that isn't yes or no gives its label, its
+ * number, or the numbers and flags it read.
+ */
 export function outcome(score: Score): string {
 	if (score.passed !== null) {
 		const yes = score.name === 'admit' ? 'Admitted' : 'Passed';
 		const no = score.name === 'admit' ? 'Refused' : 'Not passed';
 		return score.passed ? yes : score.label ? `${no}: ${words(score.label).toLowerCase()}` : no;
 	}
-	return score.label ? words(score.label) : score.value !== null ? String(score.value) : 'Recorded';
+	if (score.label) return words(score.label);
+	if (score.value !== null) return String(score.value);
+	// Numbers and flags quote no text, so they show for a held trace too.
+	const read = Object.entries(score.details).filter(
+		([, v]) => typeof v === 'number' || typeof v === 'boolean'
+	);
+	return read.map(([name, v]) => `${words(name).toLowerCase()} ${v}`).join(', ') || 'Recorded';
 }
 
 /** The state colour of a verdict. */

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Properties, Property } from '@cerulean-works/ui';
-	import type { Trace } from '#lib/traces.ts';
+	import { type Trace, words } from '#lib/traces.ts';
 	import { dateTime } from '#lib/utils.ts';
 
 	let { trace }: { trace: Trace } = $props();
@@ -33,11 +33,15 @@
 	{#each FIELDS as [label, name] (name)}
 		{@const found = values(name)}
 		{#if found.length}
-			<Property {label}><span class="wrap-anywhere">{found.join(', ')}</span></Property>
+			<Property {label}
+				><span class="wrap-break-word"
+					>{(name === 'domain' ? found.map(words) : found).join(', ')}</span
+				></Property
+			>
 		{/if}
 	{/each}
-	<Property label="Tokens">{total('inputTokens')} in, {total('outputTokens')} out</Property>
 	{#if trace.calls.length}
+		<Property label="Tokens">{total('inputTokens')} in, {total('outputTokens')} out</Property>
 		<Property label="Started">{dateTime(Date.parse(trace.calls[0].startedAt) / 1000)}</Property>
 	{/if}
 </Properties>

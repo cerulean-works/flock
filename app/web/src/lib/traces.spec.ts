@@ -92,5 +92,8 @@ it('words a verdict by what it came to', () => {
 	);
 	expect(outcome(score({ name: 'judge', passed: false }))).toBe('Not passed');
 	expect(outcome(score({ value: 0.5 }))).toBe('0.5');
+	expect(outcome(score({ details: { rank_embed: 1, quoted: 'text', near: null } }))).toBe(
+		'rank embed 1'
+	);
 	expect(outcome(score())).toBe('Recorded');
 });

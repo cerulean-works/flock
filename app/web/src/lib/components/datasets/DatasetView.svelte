@@ -229,16 +229,20 @@
 	{/if}
 {/snippet}
 
+{#snippet traceSearch(slash: boolean)}
+	<BarSearch
+		bind:value={search}
+		things="traces"
+		placeholder="Trace id, or run / seed"
+		open
+		{slash}
+		onkeydown={openTrace}
+	/>
+{/snippet}
+
 {#snippet controls()}
 	{#if tab === 'trace'}
-		<BarSearch
-			bind:value={search}
-			things="traces"
-			placeholder="Trace id, or run / seed"
-			open
-			class="w-80 max-sm:w-44"
-			onkeydown={openTrace}
-		/>
+		<div class="w-80 max-sm:hidden">{@render traceSearch(true)}</div>
 	{/if}
 	{#if tab === 'rows' && info}
 		<ColumnsPicker names={info.schema.map((f) => f.name)} {hidden} />
@@ -330,7 +334,9 @@
 	ontab={setTab}
 	tabsLabel="Dataset"
 	{controls}
-	properties={(tab === 'about' && info) || (tab === 'trace' && trace) ? properties : undefined}
+	properties={(tab === 'about' && info) || (tab === 'trace' && trace?.calls.length)
+		? properties
+		: undefined}
 	flush={tab !== 'about' && !!info && !failed}
 >
 	{#if tab === 'about'}
@@ -344,6 +350,8 @@
 			<RowsTab {scope} {path} {info} {hidden} traceHref={traced ? traceHref : undefined} />
 		{/key}
 	{:else if tab === 'trace'}
+		<!-- A phone's view bar has room for the tabs alone. -->
+		<div class="px-5 pt-3 sm:hidden">{@render traceSearch(false)}</div>
 		{#key `${info.version} ${traceId}`}
 			<TraceTab {scope} {path} version={info.version} id={traceId} bind:trace />
 		{/key}

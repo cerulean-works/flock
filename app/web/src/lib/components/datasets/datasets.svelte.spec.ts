@@ -489,11 +489,32 @@ describe('DatasetView', () => {
 			await expect.element(screen.getByText(/other-doc/)).toBeVisible();
 		});
 
-		it('says when there is no such trace, and offers no tab without an index', async () => {
+		it('says when there is no such trace', async () => {
 			const none = { version: 3, columns: [], rows: [], more: false };
 			serve({ '/api/datasets/acme/find': () => none });
 			view('http://flock.test/datasets/acme/eval/mmlu?tab=trace&trace=t1', traces);
 			await expect.element(screen.getByText('No trace t1 in this version.')).toBeVisible();
+			await expect.element(screen.getByRole('tab', { name: 'Trace' })).toBeVisible();
+		});
+
+		it('offers no tab without an index on the trace', async () => {
+			view('http://flock.test/datasets/acme/eval/mmlu?tab=schema', {
+				...traces,
+				details: { ...traces.details, indices: [] }
+			});
+			await expect.element(screen.getByRole('tab', { name: 'Schema' })).toBeVisible();
+			expect(screen.getByRole('tab', { name: 'Trace' }).query()).toBeNull();
+		});
+
+		it('says when a trace has no verdict yet', async () => {
+			const none = { version: 3, columns: [], rows: [], more: false };
+			serve({
+				'/api/datasets/acme/find?path=eval%2Fmmlu': () => found([call('open')]),
+				'/api/datasets/acme/find?path=eval%2Fscores': () => none
+			});
+			view('http://flock.test/datasets/acme/eval/mmlu?tab=trace&trace=t1', traces);
+			await expect.element(screen.getByText('No verdict recorded')).toBeVisible();
+			await expect.element(screen.getByText('the rewrite')).toBeVisible();
 		});
 	});
 
