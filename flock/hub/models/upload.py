@@ -36,6 +36,7 @@ from flock.hub.models._upload_journal import (
     uploads_root,
 )
 from flock.hub.models._upload_transfer import UploadTransfer
+from flock.hub.s3.client import segment
 
 if TYPE_CHECKING:
     import wandb
@@ -354,25 +355,25 @@ def push(
     with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
         files = dict(zip(paths, pool.map(describe_file, paths), strict=True))
 
-    with Registry() as registry:
-        opened = _open_upload(registry, ref, files, options)
-        if isinstance(opened, ModelVersion):
-            if staged and not keep_local:
-                shutil.rmtree(source, ignore_errors=True)
-            return opened
+    registry = Registry()
+    opened = _open_upload(registry, ref, files, options)
+    if isinstance(opened, ModelVersion):
+        if staged and not keep_local:
+            shutil.rmtree(source, ignore_errors=True)
+        return opened
 
-        journal = Journal.create(
-            ref,
-            opened.ulid,
-            opened.part_size,
-            opened.prefix,
-            source,
-            files,
-            options,
-            staged=staged,
-            keep_local=keep_local,
-        )
-        return _send_and_commit(registry, journal, progress, resume=False)
+    journal = Journal.create(
+        ref,
+        opened.ulid,
+        opened.part_size,
+        opened.prefix,
+        source,
+        files,
+        options,
+        staged=staged,
+        keep_local=keep_local,
+    )
+    return _send_and_commit(registry, journal, progress, resume=False)
 
 
 def resume_uploads(
@@ -418,41 +419,41 @@ def _resume_upload(
     journal: Journal, progress: Progress | None, *, discard_stale: bool
 ) -> ModelVersion | None:
     ref = journal.ref
-    with Registry() as registry:
-        state = _upload_state(registry, journal)
-        if state == "committed":
-            # The server committed before the client could remove the journal.
-            version = _commit(registry, journal)
-            journal.cleanup(committed=True)
-            return version
+    registry = Registry()
+    state = _upload_state(registry, journal)
+    if state == "committed":
+        # The server committed before the client could remove the journal.
+        version = _commit(registry, journal)
+        journal.cleanup(committed=True)
+        return version
 
-        changed = journal.changed_file()
-        if changed is not None:
-            if discard_stale and state != "open":
-                log.info(
-                    "Discarding upload %s of %s (%s): %s changed", journal.ulid, ref, state, changed
-                )
-                journal.cleanup()
-                return None
-            raise ModelError(
-                f"{changed} in {journal.source} changed or is gone since upload {journal.ulid} "
-                f"started, so it can't be resumed. Abort it with flock models uploads abort "
-                f"{journal.ulid}, and push again."
+    changed = journal.changed_file()
+    if changed is not None:
+        if discard_stale and state != "open":
+            log.info(
+                "Discarding upload %s of %s (%s): %s changed", journal.ulid, ref, state, changed
             )
-        if state == "open":
-            return _send_and_commit(registry, journal, progress, resume=True)
+            journal.cleanup()
+            return None
+        raise ModelError(
+            f"{changed} in {journal.source} changed or is gone since upload {journal.ulid} "
+            f"started, so it can't be resumed. Abort it with flock models uploads abort "
+            f"{journal.ulid}, and push again."
+        )
+    if state == "open":
+        return _send_and_commit(registry, journal, progress, resume=True)
 
-        log.info("Upload %s of %s is %s: pushing it again from the start", journal.ulid, ref, state)
-        opened = _open_upload(registry, ref, journal.files, journal.options)
-        if isinstance(opened, ModelVersion):
-            journal.cleanup(committed=True)
-            return opened
-        journal.restart(opened.ulid, opened.part_size, opened.prefix)
-        return _send_and_commit(registry, journal, progress, resume=False)
+    log.info("Upload %s of %s is %s: pushing it again from the start", journal.ulid, ref, state)
+    opened = _open_upload(registry, ref, journal.files, journal.options)
+    if isinstance(opened, ModelVersion):
+        journal.cleanup(committed=True)
+        return opened
+    journal.restart(opened.ulid, opened.part_size, opened.prefix)
+    return _send_and_commit(registry, journal, progress, resume=False)
 
 
 def abort(
-    ulid: str, model: str | None = None, *, project: str | None = None, org: str | None = None
+    ulid: str, model: str | Ref | None = None, *, project: str | None = None, org: str | None = None
 ) -> None:
     """Abort an upload and delete its local journal, if it was found by upload ID."""
     if model is None:
@@ -461,9 +462,12 @@ def abort(
         ref, route = journal.ref, journal.upload_route
     else:
         journal = None
-        ref, route = parse_ref(model, version=False, project=project, org=org), f"uploads/{ulid}"
-    with Registry() as registry:
-        registry.model_call("DELETE", ref, route, ok=204)
+        ref, route = (
+            parse_ref(model, version=False, project=project, org=org),
+            f"uploads/{segment(ulid)}",
+        )
+    registry = Registry()
+    registry.model_call("DELETE", ref, route, ok=204)
     if journal is not None:
         journal.cleanup()
 
@@ -471,13 +475,13 @@ def abort(
 def interrupted_uploads() -> list[tuple[Journal, str]]:
     """List resumable local uploads and clean up journals whose versions already exist."""
     found = []
-    with Registry() as registry:
-        for journal in journals():
-            state = _upload_state(registry, journal)
-            if state == "committed":
-                journal.cleanup(committed=True)
-            else:
-                found.append((journal, state))
+    registry = Registry()
+    for journal in journals():
+        state = _upload_state(registry, journal)
+        if state == "committed":
+            journal.cleanup(committed=True)
+        else:
+            found.append((journal, state))
     return found
 
 
@@ -524,6 +528,21 @@ def _send_and_commit(
 ) -> ModelVersion:
     transfer = UploadTransfer(journal, s3_client(journal.ref.org), progress)
     transfer.send_files(resume=resume)
+    # The registry takes each file's hash from the client, so a file that changed after it was
+    # hashed would make a version whose bytes no download accepts.
+    changed = journal.changed_file()
+    if changed is not None and journal.staged:  # what's left of the model is kept
+        raise ModelError(
+            f"{changed} in {journal.source} changed while it was being uploaded, so no version "
+            f"was made. The files are kept until: flock models uploads abort {journal.ulid}"
+        )
+    if changed is not None:
+        registry.model_call("DELETE", journal.ref, journal.upload_route, ok=204)
+        journal.cleanup()
+        raise ModelError(
+            f"{changed} in {journal.source} changed while it was being uploaded, so no version "
+            "was made. Push it again."
+        )
     version = _commit(registry, journal)
     journal.cleanup(committed=True)
     return version

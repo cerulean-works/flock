@@ -1,9 +1,12 @@
 import asyncio
 import dataclasses
 import hashlib
+import itertools
+import json
 import math
 import mimetypes
 import os
+import time
 from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -16,7 +19,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.api.src.api.deps import (
     APIError,
@@ -41,7 +44,7 @@ from app.api.src.core.accounts import User
 from app.api.src.core.errors import NotFound
 from app.api.src.core.evals import PairFiles, token_texts
 from app.api.src.core.history import History
-from app.api.src.core.store import RUN_COLUMNS, Project, Run, Store
+from app.api.src.core.store import RUN_COLUMNS, ImportedRun, Project, Run, Store
 from flock.eval.diff import check_instrument, diff
 from flock.eval.items import CELLS, RANKED, Item, items
 from flock.eval.results import WrittenResults, tokens_name
@@ -201,6 +204,56 @@ class RunUpdate(Selection):
     set: RunFields = Field(default_factory=RunFields, description="attributes to set")
     add_tags: list[str] = Field(default_factory=list)
     remove_tags: list[str] = Field(default_factory=list)
+
+
+class RunImport(BaseModel):
+    """A finished run logged without the SDK, as ``POST .../runs/import`` takes it.
+
+    Times are epoch seconds: the run's GPU hours are its ``heartbeat_at`` minus ``created_at``, times ``gpu_count``. ``history`` is its logged rows, each with its ``_step``; ``config`` is its bare values."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Name
+    display_name: str | None = None
+    state: Literal["finished", "failed", "crashed"] = "finished"
+    created_at: float = Field(ge=0, allow_inf_nan=False)
+    heartbeat_at: float = Field(ge=0, allow_inf_nan=False)
+    config: dict[str, Any] = Field(default_factory=dict)
+    summary: dict[str, Any] = Field(default_factory=dict)
+    tags: list[str] = Field(default_factory=list)
+    history: list[dict[str, Any]] = Field(default_factory=list)
+    gpu_type: GpuType | None = None
+    gpu_count: int | None = Field(None, ge=0, le=1024, description="0 for a run with no GPU")
+
+    @model_validator(mode="after")
+    def check_run(self) -> RunImport:
+        # A minute of clock skew; a later end would bill months that haven't happened.
+        if not self.created_at <= self.heartbeat_at <= time.time() + 60:
+            raise ValueError("need created_at <= heartbeat_at <= now")
+        if self.gpu_type is not None and not self.gpu_count:
+            raise ValueError("a gpu_type needs a gpu_count of at least 1")
+        steps: list[Any] = [row.get("_step") for row in self.history]
+        if any(type(step) is not int for step in steps) or any(
+            later < earlier for earlier, later in itertools.pairwise(steps)
+        ):
+            raise ValueError("every history row needs an integer _step, in step order")
+        # Keys at any depth become column and metric names.
+        text, nested = [self.display_name or "", *self.tags], [self.config, self.summary]
+        nested += self.history
+        while nested:
+            values = nested.pop()
+            text += values
+            nested += [value for value in values.values() if isinstance(value, dict)]
+        if any("\x00" in value for value in text):
+            raise ValueError("names, tags and keys cannot hold a NUL")
+        try:
+            # What the store writes with orjson: 64-bit integers and valid UTF-8 only.
+            orjson.dumps([self.config, self.summary, self.history])
+        except TypeError as error:
+            raise ValueError(f"a value cannot be stored: {error}") from error
+        self.display_name = self.display_name or None
+        self.tags = list(dict.fromkeys(self.tags))
+        return self
 
 
 class RunDelete(Selection):
@@ -455,6 +508,46 @@ async def delete_run(
     check_owner(store, user, run.project, [run])
     await store.delete_runs(run.project, [run], force)
     return Response(status_code=204)
+
+
+@router.post("/projects/{entity}/{project}/runs/import", status_code=201)
+async def import_run(
+    project: MemberProjectDep, body: RunImport, store: StoreDep, user: UserDep
+) -> Response:
+    """Add a finished run with its own times, so its GPU hours are those it ran; 409 if the project already has a run of that id."""
+    if await store.discarding(project.entity, project.name, body.name):
+        # Not stored: the import is refused until the deleted run's client stops.
+        raise APIError(
+            409, f"run {body.name} was deleted and its client is still sending; retry later"
+        )
+    # The GPUs go in as the metadata the SDK writes, for the same detection as a logged run.
+    metadata = {"gpu": body.gpu_type, "gpu_count": body.gpu_count}
+    # The summary the SDK keeps: each metric's last value, then what the body gives.
+    summary: dict[str, Any] = {}
+    for row in body.history:
+        summary |= {key: value for key, value in row.items() if value is not None}
+    run = await store.import_run(
+        project,
+        ImportedRun(
+            name=body.name,
+            display_name=body.display_name,
+            state=body.state,
+            created_at=body.created_at,
+            heartbeat_at=body.heartbeat_at,
+            config={key: {"value": value} for key, value in body.config.items()},
+            summary=summary | body.summary,
+            tags=body.tags,
+            owner=user.pk,
+            # json, not orjson: it keeps NaN and Infinity as the SDK writes them.
+            history=[json.dumps(row) for row in body.history],
+            files={} if body.gpu_count is None else {store.METADATA_FILE: orjson.dumps(metadata)},
+        ),
+    )
+    if run is None:
+        raise APIError(409, f"run {body.name} already exists")
+    created = await get_run(run, store, user)
+    created.status_code = 201
+    return created
 
 
 def changed(runs: list[str], dry_run: bool = False) -> Response:

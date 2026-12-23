@@ -66,8 +66,11 @@ def import_path(cls: type) -> str:
     return f"{cls.__module__}:{cls.__qualname__}"
 
 
-def _tensors_for_safetensors(tensors: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
-    """Save identical tensor views once and give overlapping views independent storage."""
+def _tensors_for_safetensors(
+    tensors: dict[str, torch.Tensor], *, every_name: bool = False
+) -> dict[str, torch.Tensor]:
+    """Give overlapping views independent storage, and save identical views once: the first name
+    alone for a model, which ties the others again as it loads, or a copy for `every_name`."""
     seen_views: set[tuple[Any, ...]] = set()
     storages: set[tuple[Any, ...]] = set()
     kept: dict[str, torch.Tensor] = {}
@@ -77,7 +80,7 @@ def _tensors_for_safetensors(tensors: dict[str, torch.Tensor]) -> dict[str, torc
             raise ValueError(f"{name} is on the meta device and has no values to save")
         storage = (tensor.device, tensor.untyped_storage().data_ptr())
         view = (*storage, tensor.storage_offset(), tensor.shape, tensor.stride(), tensor.dtype)
-        if view in seen_views:
+        if view in seen_views and not every_name:
             continue
         seen_views.add(view)
         if storage in storages and tensor.untyped_storage().nbytes():
@@ -196,7 +199,8 @@ def write_training_state(state: Mapping[str, Any], folder: Path) -> list[str]:
         else:
             metadata[STRUCTURE] = json.dumps(_encode_state(value, "", tensors, torch.Tensor))
         path = f"{TRAINING_STATE}{name}.safetensors"
-        _write_safetensors(_tensors_for_safetensors(tensors), folder / path, metadata)
+        saved = _tensors_for_safetensors(tensors, every_name=True)
+        _write_safetensors(saved, folder / path, metadata)
         written.append(path)
     return written
 

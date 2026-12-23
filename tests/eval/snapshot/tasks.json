@@ -2,6 +2,7 @@
   "suites": {
     "base_easy": {
       "about": "OLMo 3's Base Easy: its QA, math and code groups under one name, the suite OLMo 3 uses to make decisions at small scale.",
+      "flat": false,
       "members": [
         "base_easy:qa_rc",
         "base_easy:qa_bpb",
@@ -14,6 +15,7 @@
     },
     "base_easy:code_bpb": {
       "about": "Base Easy's code: Python and translated programs by bits per byte of the gold code, as OLMo 3 compares small models whose code does not run yet.",
+      "flat": false,
       "members": [
         "humaneval",
         "mbpp",
@@ -25,6 +27,7 @@
     },
     "base_easy:math_bpb": {
       "about": "Base Easy's math: MATH's competition problems by bits per byte of the gold solution, as OLMo 3 compares small models that cannot solve them yet.",
+      "flat": false,
       "members": [
         "minerva_math_algebra",
         "minerva_math_counting_and_probability",
@@ -40,6 +43,7 @@
     },
     "base_easy:qa_bpb": {
       "about": "Base Easy's English QA tasks read by bits per byte of the gold answer, as OLMo 3 reads them to compare small models where accuracy has no signal yet.",
+      "flat": false,
       "members": [
         "arc_easy",
         "arc_challenge",
@@ -70,6 +74,7 @@
     },
     "base_easy:qa_rc": {
       "about": "Base Easy's English QA tasks read by accuracy over ranked choices, as OLMo 3 reads them for larger models where accuracy has signal.",
+      "flat": false,
       "members": [
         "arc_easy",
         "arc_challenge",
@@ -100,6 +105,7 @@
     },
     "basic_skills": {
       "about": "Basic QA: whether core skills are being acquired in pretraining, by accuracy averaged over skills, as one member of Base Easy's accuracy suite.",
+      "flat": false,
       "members": [
         "basic_skills_arithmetic",
         "basic_skills_coding",
@@ -114,6 +120,7 @@
     },
     "basic_skills:bpb": {
       "about": "Basic QA: whether core skills are being acquired in pretraining, by bits per byte of the gold answer, as one member of Base Easy's suite for small models.",
+      "flat": false,
       "members": [
         "basic_skills_arithmetic",
         "basic_skills_coding",
@@ -128,6 +135,7 @@
     },
     "ceval": {
       "about": "C-Eval: native Simplified Chinese exam questions from middle school to professional level, as multiple choice, reported beside zh_tw but not compared.",
+      "flat": false,
       "members": [
         "ceval_advanced_mathematics",
         "ceval_college_chemistry",
@@ -188,6 +196,7 @@
     },
     "ceval:all": {
       "about": "Every suite of C-Eval's Simplified Chinese exam questions, by accuracy and by bits per byte, run under one name.",
+      "flat": false,
       "members": [
         "ceval",
         "ceval:stem",
@@ -206,6 +215,7 @@
     },
     "ceval:bpb": {
       "about": "C-Eval's Simplified Chinese exam questions, by bits per byte of the gold answer, for models whose accuracy is still near chance.",
+      "flat": false,
       "members": [
         "ceval_advanced_mathematics",
         "ceval_college_chemistry",
@@ -266,6 +276,7 @@
     },
     "ceval:humanities": {
       "about": "C-Eval's Simplified Chinese exam questions in the humanities category, as multiple choice, to read that part on its own.",
+      "flat": false,
       "members": [
         "ceval_art_studies",
         "ceval_chinese_language_and_literature",
@@ -285,6 +296,7 @@
     },
     "ceval:humanities:bpb": {
       "about": "C-Eval's Simplified Chinese exam questions in the humanities category, by bits per byte of the gold answer, to read that part on its own.",
+      "flat": false,
       "members": [
         "ceval_art_studies",
         "ceval_chinese_language_and_literature",
@@ -304,6 +316,7 @@
     },
     "ceval:other": {
       "about": "C-Eval's Simplified Chinese exam questions in the other category, as multiple choice, to read that part on its own.",
+      "flat": false,
       "members": [
         "ceval_accountant",
         "ceval_basic_medicine",
@@ -323,6 +336,7 @@
     },
     "ceval:other:bpb": {
       "about": "C-Eval's Simplified Chinese exam questions in the other category, by bits per byte of the gold answer, to read that part on its own.",
+      "flat": false,
       "members": [
         "ceval_accountant",
         "ceval_basic_medicine",
@@ -342,6 +356,7 @@
     },
     "ceval:social_science": {
       "about": "C-Eval's Simplified Chinese exam questions in the social science category, as multiple choice, to read that part on its own.",
+      "flat": false,
       "members": [
         "ceval_business_administration",
         "ceval_college_economics",
@@ -360,6 +375,7 @@
     },
     "ceval:social_science:bpb": {
       "about": "C-Eval's Simplified Chinese exam questions in the social science category, by bits per byte of the gold answer, to read that part on its own.",
+      "flat": false,
       "members": [
         "ceval_business_administration",
         "ceval_college_economics",
@@ -378,6 +394,7 @@
     },
     "ceval:stem": {
       "about": "C-Eval's Simplified Chinese exam questions in the stem category, as multiple choice, to read that part on its own.",
+      "flat": false,
       "members": [
         "ceval_advanced_mathematics",
         "ceval_college_chemistry",
@@ -406,6 +423,7 @@
     },
     "ceval:stem:bpb": {
       "about": "C-Eval's Simplified Chinese exam questions in the stem category, by bits per byte of the gold answer, to read that part on its own.",
+      "flat": false,
       "members": [
         "ceval_advanced_mathematics",
         "ceval_college_chemistry",
@@ -434,6 +452,7 @@
     },
     "cmmlu": {
       "about": "CMMLU: Simplified Chinese questions from natural science to the humanities, many specific to China, as multiple choice, reported beside zh_tw but not compared.",
+      "flat": false,
       "members": [
         "cmmlu_anatomy",
         "cmmlu_astronomy",
@@ -509,6 +528,7 @@
     },
     "cmmlu:all": {
       "about": "Every suite of CMMLU's Simplified Chinese exam questions, by accuracy and by bits per byte, run under one name.",
+      "flat": false,
       "members": [
         "cmmlu",
         "cmmlu:stem",
@@ -529,6 +549,7 @@
     },
     "cmmlu:bpb": {
       "about": "CMMLU's Simplified Chinese exam questions, by bits per byte of the gold answer, for models whose accuracy is still near chance.",
+      "flat": false,
       "members": [
         "cmmlu_anatomy",
         "cmmlu_astronomy",
@@ -604,6 +625,7 @@
     },
     "cmmlu:china_specific": {
       "about": "CMMLU's Simplified Chinese exam questions on the subjects tagged China specific, as multiple choice, to read that part on its own.",
+      "flat": false,
       "members": [
         "cmmlu_ancient_chinese",
         "cmmlu_chinese_civil_service_exam",
@@ -627,6 +649,7 @@
     },
     "cmmlu:china_specific:bpb": {
       "about": "CMMLU's Simplified Chinese exam questions on the subjects tagged China specific, by bits per byte of the gold answer, to read that part on its own.",
+      "flat": false,
       "members": [
         "cmmlu_ancient_chinese",
         "cmmlu_chinese_civil_service_exam",
@@ -650,6 +673,7 @@
     },
     "cmmlu:humanities": {
       "about": "CMMLU's Simplified Chinese exam questions in the humanities category, as multiple choice, to read that part on its own.",
+      "flat": false,
       "members": [
         "cmmlu_arts",
         "cmmlu_chinese_history",
@@ -671,6 +695,7 @@
     },
     "cmmlu:humanities:bpb": {
       "about": "CMMLU's Simplified Chinese exam questions in the humanities category, by bits per byte of the gold answer, to read that part on its own.",
+      "flat": false,
       "members": [
         "cmmlu_arts",
         "cmmlu_chinese_history",
@@ -692,6 +717,7 @@
     },
     "cmmlu:other": {
       "about": "CMMLU's Simplified Chinese exam questions in the other category, as multiple choice, to read that part on its own.",
+      "flat": false,
       "members": [
         "cmmlu_agronomy",
         "cmmlu_chinese_driving_rule",
@@ -715,6 +741,7 @@
     },
     "cmmlu:other:bpb": {
       "about": "CMMLU's Simplified Chinese exam questions in the other category, by bits per byte of the gold answer, to read that part on its own.",
+      "flat": false,
       "members": [
         "cmmlu_agronomy",
         "cmmlu_chinese_driving_rule",
@@ -738,6 +765,7 @@
     },
     "cmmlu:social_science": {
       "about": "CMMLU's Simplified Chinese exam questions in the social science category, as multiple choice, to read that part on its own.",
+      "flat": false,
       "members": [
         "cmmlu_ancient_chinese",
         "cmmlu_business_ethics",
@@ -768,6 +796,7 @@
     },
     "cmmlu:social_science:bpb": {
       "about": "CMMLU's Simplified Chinese exam questions in the social science category, by bits per byte of the gold answer, to read that part on its own.",
+      "flat": false,
       "members": [
         "cmmlu_ancient_chinese",
         "cmmlu_business_ethics",
@@ -798,6 +827,7 @@
     },
     "cmmlu:stem": {
       "about": "CMMLU's Simplified Chinese exam questions in the stem category, as multiple choice, to read that part on its own.",
+      "flat": false,
       "members": [
         "cmmlu_anatomy",
         "cmmlu_astronomy",
@@ -823,6 +853,7 @@
     },
     "cmmlu:stem:bpb": {
       "about": "CMMLU's Simplified Chinese exam questions in the stem category, by bits per byte of the gold answer, to read that part on its own.",
+      "flat": false,
       "members": [
         "cmmlu_anatomy",
         "cmmlu_astronomy",
@@ -848,6 +879,7 @@
     },
     "decide": {
       "about": "The proxy tier: bits-per-byte reads that have signal at proxy scale, each named against each rival to choose a proxy run, never averaged.",
+      "flat": false,
       "members": [
         "base_easy:qa_bpb",
         "decide:fineweb_en",
@@ -866,6 +898,7 @@
     },
     "decide:belebele_zho_hant": {
       "about": "Belebele's Traditional Chinese reading questions read by bits per byte of the gold answer, so proxies compare where accuracy sits near chance.",
+      "flat": false,
       "members": [
         "belebele_zho_hant"
       ],
@@ -875,6 +908,7 @@
     },
     "decide:fineweb_en": {
       "about": "FineWeb-Edu's English web text read by bits per byte, so proxies with different tokenizers compare on it when a proxy run is chosen.",
+      "flat": false,
       "members": [
         "fineweb_en"
       ],
@@ -884,6 +918,7 @@
     },
     "decide:fineweb_zh_hant": {
       "about": "FineWeb-2's Traditional Chinese web text read by bits per byte, so proxies with different tokenizers compare on it when a proxy run is chosen.",
+      "flat": false,
       "members": [
         "fineweb_zh_hant"
       ],
@@ -893,6 +928,7 @@
     },
     "decide:gsm8k_bpb": {
       "about": "GSM8K's human-written math solutions read by bits per byte, so proxies compare on math while their accuracy has no signal yet.",
+      "flat": false,
       "members": [
         "gsm8k_bpb"
       ],
@@ -902,6 +938,7 @@
     },
     "fineweb": {
       "about": "Held-out web text in English, Traditional and Simplified Chinese, the mean bits per byte of its members, to rank models across tokenizers.",
+      "flat": false,
       "members": [
         "fineweb_en",
         "fineweb_zh_hant",
@@ -913,6 +950,7 @@
     },
     "genqa": {
       "about": "OLMo 3's GenQA: short answers the model writes to English QA, scored by word overlap, beside the multiple-choice versions of the same data.",
+      "flat": false,
       "members": [
         "drop_gen",
         "jeopardy_gen",
@@ -926,6 +964,7 @@
     },
     "heldout": {
       "about": "OLMo 3's held-out benchmarks and our real 會考 papers, reported at milestones to check that development did not overfit, never used for a decision.",
+      "flat": false,
       "members": [
         "heldout:bbh",
         "heldout:mmlu_pro",
@@ -939,6 +978,7 @@
     },
     "heldout:bbh": {
       "about": "BIG-Bench Hard: OLMo 3's held-out check of reasoning on unseen kinds of task, the pass rate of sampled chains of thought over all subtasks.",
+      "flat": false,
       "members": [
         "bbh_boolean_expressions",
         "bbh_causal_judgement",
@@ -974,6 +1014,7 @@
     },
     "heldout:cap": {
       "about": "Real 會考 papers, Taiwan's junior-high exit exam, in tc_edu:cap's prompt: held out, reported only and never used for a decision.",
+      "flat": false,
       "members": [
         "cap_chinese",
         "cap_english",
@@ -987,6 +1028,7 @@
     },
     "heldout:deepmind_math": {
       "about": "DeepMind Mathematics: OLMo 3's held-out math check, the pass rate of sampled answers to school math questions over all categories.",
+      "flat": false,
       "members": [
         "deepmind_math_algebra__linear_1d",
         "deepmind_math_algebra__linear_1d_composed",
@@ -1051,6 +1093,7 @@
     },
     "heldout:lbpp": {
       "about": "LBPP: OLMo 3's held-out code check, the pass rate of sampled Python programs on problems harder than MBPP's.",
+      "flat": false,
       "members": [
         "lbpp"
       ],
@@ -1060,6 +1103,7 @@
     },
     "heldout:mmlu_pro": {
       "about": "MMLU-Pro: OLMo 3's held-out QA check, harder exam questions with more options than MMLU's, accuracy over all categories.",
+      "flat": false,
       "members": [
         "mmlu_pro_math",
         "mmlu_pro_health",
@@ -1082,6 +1126,7 @@
     },
     "minerva_math_gen": {
       "about": "Math: MATH's competition problems solved by the model, averaged over subjects, as OLMo 3's Base Main suite compares models that can already solve some.",
+      "flat": false,
       "members": [
         "minerva_math_algebra_gen",
         "minerva_math_counting_and_probability_gen",
@@ -1097,6 +1142,7 @@
     },
     "mmlu": {
       "about": "General QA: MMLU's exam questions by accuracy, averaged over subjects, as one member of Base Easy's accuracy suite for larger models.",
+      "flat": false,
       "members": [
         "mmlu_abstract_algebra",
         "mmlu_anatomy",
@@ -1162,6 +1208,7 @@
     },
     "mmlu:bpb": {
       "about": "General QA: MMLU's exam questions by bits per byte of the gold answer, averaged over subjects, as one member of Base Easy's suite for small models.",
+      "flat": false,
       "members": [
         "mmlu_abstract_algebra",
         "mmlu_anatomy",
@@ -1227,6 +1274,7 @@
     },
     "mt_mbpp": {
       "about": "Code: MBPP translated into many programming languages, by bits per byte of the gold code, averaged over languages as one member of Base Easy's code suite.",
+      "flat": false,
       "members": [
         "mt_mbpp_bash",
         "mt_mbpp_c",
@@ -1252,6 +1300,7 @@
     },
     "paloma": {
       "about": "Paloma's English and code text, one bits-per-byte read per source and none over all, to see where a large model fits text well or badly.",
+      "flat": true,
       "members": [
         "paloma:c4_en",
         "paloma:mc4",
@@ -1263,12 +1312,13 @@
         "paloma:dolma_100_subreddits",
         "paloma:dolma_100_programing_languages"
       ],
-      "metric": null,
+      "metric": "bits_per_byte",
       "micro": false,
-      "scored": false
+      "scored": true
     },
     "paloma:c4_100_domains": {
       "about": "Paloma's C4 websites: English pages from the sites with the most pages in C4, read by bits per byte.",
+      "flat": false,
       "members": [
         "paloma_c4_100_domains__1_www.nytimes.com",
         "paloma_c4_100_domains__2_en.wikipedia.org",
@@ -1376,6 +1426,7 @@
     },
     "paloma:c4_en": {
       "about": "Paloma's C4: Common Crawl pages filtered to natural English, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "paloma_c4_en"
       ],
@@ -1385,6 +1436,7 @@
     },
     "paloma:dolma-v1_5": {
       "about": "Paloma's Dolma: web, academic, Reddit, code and Wikipedia text held out of OLMo's training corpus, read by bits per byte.",
+      "flat": false,
       "members": [
         "paloma_dolma-v1_5__common-crawl",
         "paloma_dolma-v1_5__pes2o",
@@ -1398,6 +1450,7 @@
     },
     "paloma:dolma_100_programing_languages": {
       "about": "Paloma's Dolma code: files held out of Dolma in The Stack's most common programming languages, read by bits per byte.",
+      "flat": false,
       "members": [
         "paloma_dolma_100_programing_languages__00_text",
         "paloma_dolma_100_programing_languages__01_markdown",
@@ -1506,6 +1559,7 @@
     },
     "paloma:dolma_100_subreddits": {
       "about": "Paloma's Dolma subreddits: posts held out of Dolma from its most active subreddits, in English, read by bits per byte.",
+      "flat": false,
       "members": [
         "paloma_dolma_100_subreddits__00_AskReddit",
         "paloma_dolma_100_subreddits__01_politics",
@@ -1614,6 +1668,7 @@
     },
     "paloma:falcon-refinedweb": {
       "about": "Paloma's Falcon RefinedWeb: English Common Crawl text under interpretable filters, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "paloma_falcon-refinedweb"
       ],
@@ -1623,6 +1678,7 @@
     },
     "paloma:mc4": {
       "about": "Paloma's mC4: the English part of a multilingual Common Crawl corpus, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "paloma_mc4"
       ],
@@ -1632,6 +1688,7 @@
     },
     "paloma:ptb": {
       "about": "Paloma's Penn Treebank: pretokenized Wall Street Journal articles, in English, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "paloma_ptb"
       ],
@@ -1641,6 +1698,7 @@
     },
     "paloma:wikitext_103": {
       "about": "Paloma's WikiText-103: English Wikipedia articles, a classic perplexity benchmark, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "paloma_wikitext_103"
       ],
@@ -1650,6 +1708,7 @@
     },
     "report": {
       "about": "The tier for large models, baselines and release: English and Traditional Chinese accuracy macros, with text, code and generation scores shown beside them.",
+      "flat": false,
       "members": [
         "report:en",
         "report:en:mathematics",
@@ -1667,6 +1726,7 @@
     },
     "report:en": {
       "about": "English accuracy in the report tier: the unweighted mean of the commonsense, reading and knowledge domains, to say how good a large model is.",
+      "flat": false,
       "members": [
         "report:en:commonsense",
         "report:en:reading",
@@ -1678,6 +1738,7 @@
     },
     "report:en:commonsense": {
       "about": "English commonsense accuracy in the report tier: the unweighted mean of benchmarks OLMo 3 labels Commonsense, Social, Physical QA or Language Modeling.",
+      "flat": false,
       "members": [
         "csqa",
         "hellaswag",
@@ -1691,6 +1752,7 @@
     },
     "report:en:knowledge": {
       "about": "English knowledge accuracy in the report tier: the unweighted mean of science, medical, trivia and general QA benchmarks.",
+      "flat": false,
       "members": [
         "arc_easy",
         "arc_challenge",
@@ -1710,6 +1772,7 @@
     },
     "report:en:mathematics": {
       "about": "English mathematics in the report tier: GSM8K's sampled solutions graded, shown beside report:en until its pass rate joins the accuracy scale.",
+      "flat": false,
       "members": [
         "gsm8k"
       ],
@@ -1719,6 +1782,7 @@
     },
     "report:en:reading": {
       "about": "English reading accuracy in the report tier: the unweighted mean of benchmarks answered from a passage or paper in front of the model.",
+      "flat": false,
       "members": [
         "coqa",
         "drop",
@@ -1732,6 +1796,7 @@
     },
     "report:zh": {
       "about": "Traditional Chinese accuracy in the report tier: the unweighted mean of the reading, knowledge and mathematics domains, to say how good a large model is.",
+      "flat": false,
       "members": [
         "report:zh:reading",
         "report:zh:knowledge",
@@ -1743,6 +1808,7 @@
     },
     "report:zh:drcd_bpb": {
       "about": "DRCD's Traditional Chinese reading comprehension read by bits per byte of the gold answer, shown beside the Chinese report and never averaged in.",
+      "flat": false,
       "members": [
         "drcd_bpb"
       ],
@@ -1752,6 +1818,7 @@
     },
     "report:zh:knowledge": {
       "about": "Traditional Chinese knowledge accuracy in the report tier: TMMLU+ and the school-subject parts of tc-edu and the 學測 mocks, unweighted.",
+      "flat": false,
       "members": [
         "tmmluplus",
         "report:zh:knowledge:tc_edu",
@@ -1763,6 +1830,7 @@
     },
     "report:zh:knowledge:tc_edu": {
       "about": "tc-edu's junior-high science, social studies, arts, health and PE, and integrative activities items, one knowledge benchmark of the Chinese report.",
+      "flat": false,
       "members": [
         "tc_edu_jh_science",
         "tc_edu_jh_social",
@@ -1776,6 +1844,7 @@
     },
     "report:zh:knowledge:tw_mock_exams": {
       "about": "The 學測 mocks' social studies and science papers, one knowledge benchmark of the Traditional Chinese report, the mean of its subjects.",
+      "flat": false,
       "members": [
         "tw_mock_exams_social",
         "tw_mock_exams_science",
@@ -1792,6 +1861,7 @@
     },
     "report:zh:mathematics": {
       "about": "Traditional Chinese mathematics in the report tier: tc-edu's junior-high mathematics question-bank items, as multiple choice.",
+      "flat": false,
       "members": [
         "tc_edu_jh_math"
       ],
@@ -1801,6 +1871,7 @@
     },
     "report:zh:reading": {
       "about": "Traditional Chinese reading accuracy in the report tier: Belebele and the 國文 and English parts of tc-edu and the 學測 mocks, unweighted.",
+      "flat": false,
       "members": [
         "belebele_zho_hant",
         "report:zh:reading:tc_edu",
@@ -1812,6 +1883,7 @@
     },
     "report:zh:reading:tc_edu": {
       "about": "tc-edu's 國文 and English question-bank items, one reading benchmark of the Traditional Chinese report, the mean of its subjects.",
+      "flat": false,
       "members": [
         "tc_edu_hs_chinese",
         "tc_edu_jh_chinese",
@@ -1823,6 +1895,7 @@
     },
     "report:zh:reading:tw_mock_exams": {
       "about": "The 學測 mocks' 國文 and English papers, one reading benchmark of the Traditional Chinese report, the mean of its subjects.",
+      "flat": false,
       "members": [
         "tw_mock_exams_chinese",
         "tw_mock_exams_english"
@@ -1833,6 +1906,7 @@
     },
     "report_no_generation": {
       "about": "The report tier without the tasks a model must write text for, for checkpoints that can't generate yet; each part compares with the same part of report.",
+      "flat": false,
       "members": [
         "report:en",
         "report:zh",
@@ -1848,6 +1922,7 @@
     },
     "tc_edu": {
       "about": "Publishers' question-bank items for Taiwan's junior-high subjects and senior-high 國文, as multiple choice, to compare models on Taiwanese school knowledge.",
+      "flat": false,
       "members": [
         "tc_edu_hs_chinese",
         "tc_edu_jh_chinese",
@@ -1865,6 +1940,7 @@
     },
     "tc_edu:all": {
       "about": "Every suite of the Taiwanese question-bank items, by accuracy and by bits per byte, run under one name.",
+      "flat": false,
       "members": [
         "tc_edu",
         "tc_edu:jh",
@@ -1879,6 +1955,7 @@
     },
     "tc_edu:bpb": {
       "about": "Publishers' question-bank items for Taiwan's junior-high subjects and senior-high 國文, by bits per byte of the gold answer, for models near chance accuracy.",
+      "flat": false,
       "members": [
         "tc_edu_hs_chinese",
         "tc_edu_jh_chinese",
@@ -1896,6 +1973,7 @@
     },
     "tc_edu:cap": {
       "about": "Question-bank items on the 會考's subjects, mostly publishers' items rather than 會考 papers, as multiple choice, to compare models on junior-high knowledge.",
+      "flat": false,
       "members": [
         "tc_edu_jh_chinese",
         "tc_edu_jh_english",
@@ -1909,6 +1987,7 @@
     },
     "tc_edu:cap:bpb": {
       "about": "Question-bank items on the 會考's subjects, mostly publishers' items rather than 會考 papers, by bits per byte of the gold answer, so proxies can compare on them.",
+      "flat": false,
       "members": [
         "tc_edu_jh_chinese",
         "tc_edu_jh_english",
@@ -1922,6 +2001,7 @@
     },
     "tc_edu:jh": {
       "about": "Publishers' question-bank items for Taiwan's junior-high subjects, as multiple choice, to compare models on Taiwanese junior-high knowledge.",
+      "flat": false,
       "members": [
         "tc_edu_jh_chinese",
         "tc_edu_jh_english",
@@ -1938,6 +2018,7 @@
     },
     "tc_edu:jh:bpb": {
       "about": "Publishers' question-bank items for Taiwan's junior-high subjects, by bits per byte of the gold answer, for models whose accuracy is still near chance.",
+      "flat": false,
       "members": [
         "tc_edu_jh_chinese",
         "tc_edu_jh_english",
@@ -1954,6 +2035,7 @@
     },
     "tmmluplus": {
       "about": "TMMLU+: Traditional Chinese exam questions from elementary to professional level, as multiple choice, averaged by category, compared as part of zh_tw.",
+      "flat": false,
       "members": [
         "tmmluplus:stem",
         "tmmluplus:social_sciences",
@@ -1966,6 +2048,7 @@
     },
     "tmmluplus:all": {
       "about": "Every suite of TMMLU+'s Traditional Chinese exam questions, by accuracy and by bits per byte, run under one name.",
+      "flat": false,
       "members": [
         "tmmluplus",
         "tmmluplus:bpb",
@@ -1978,6 +2061,7 @@
     },
     "tmmluplus:bpb": {
       "about": "TMMLU+'s Traditional Chinese exam questions, by bits per byte of the gold answer, for models whose accuracy is still near chance.",
+      "flat": false,
       "members": [
         "tmmluplus:stem:bpb",
         "tmmluplus:social_sciences:bpb",
@@ -1990,6 +2074,7 @@
     },
     "tmmluplus:humanities": {
       "about": "TMMLU+'s Traditional Chinese exam questions in the humanities category, as multiple choice, to read that part on its own.",
+      "flat": false,
       "members": [
         "tmmluplus_administrative_law",
         "tmmluplus_anti_money_laundering",
@@ -2005,6 +2090,7 @@
     },
     "tmmluplus:humanities:bpb": {
       "about": "TMMLU+'s Traditional Chinese exam questions in the humanities category, by bits per byte of the gold answer, to read that part on its own.",
+      "flat": false,
       "members": [
         "tmmluplus_administrative_law",
         "tmmluplus_anti_money_laundering",
@@ -2020,6 +2106,7 @@
     },
     "tmmluplus:other": {
       "about": "TMMLU+'s Traditional Chinese exam questions in the other category, as multiple choice, to read that part on its own.",
+      "flat": false,
       "members": [
         "tmmluplus_accounting",
         "tmmluplus_agriculture",
@@ -2055,6 +2142,7 @@
     },
     "tmmluplus:other:bpb": {
       "about": "TMMLU+'s Traditional Chinese exam questions in the other category, by bits per byte of the gold answer, to read that part on its own.",
+      "flat": false,
       "members": [
         "tmmluplus_accounting",
         "tmmluplus_agriculture",
@@ -2090,6 +2178,7 @@
     },
     "tmmluplus:social_sciences": {
       "about": "TMMLU+'s Traditional Chinese exam questions in the social sciences category, as multiple choice, to read that part on its own.",
+      "flat": false,
       "members": [
         "tmmluplus_chinese_language_and_literature",
         "tmmluplus_clinical_psychology",
@@ -2116,6 +2205,7 @@
     },
     "tmmluplus:social_sciences:bpb": {
       "about": "TMMLU+'s Traditional Chinese exam questions in the social sciences category, by bits per byte of the gold answer, to read that part on its own.",
+      "flat": false,
       "members": [
         "tmmluplus_chinese_language_and_literature",
         "tmmluplus_clinical_psychology",
@@ -2142,6 +2232,7 @@
     },
     "tmmluplus:stem": {
       "about": "TMMLU+'s Traditional Chinese exam questions in the stem category, as multiple choice, to read that part on its own.",
+      "flat": false,
       "members": [
         "tmmluplus_advance_chemistry",
         "tmmluplus_basic_medical_science",
@@ -2164,6 +2255,7 @@
     },
     "tmmluplus:stem:bpb": {
       "about": "TMMLU+'s Traditional Chinese exam questions in the stem category, by bits per byte of the gold answer, to read that part on its own.",
+      "flat": false,
       "members": [
         "tmmluplus_advance_chemistry",
         "tmmluplus_basic_medical_science",
@@ -2186,6 +2278,7 @@
     },
     "tmmluplus:taiwan": {
       "about": "TMMLU+'s subjects on Taiwan (台灣地理, 台灣在地用語, 閩南語), as multiple choice, the Taiwan columns of the Gemma-3-TAIDE model cards.",
+      "flat": false,
       "members": [
         "tmmluplus_geography_of_taiwan",
         "tmmluplus_ttqav2",
@@ -2197,6 +2290,7 @@
     },
     "tmmluplus:taiwan:bpb": {
       "about": "TMMLU+'s subjects on Taiwan (台灣地理, 台灣在地用語, 閩南語), by bits per byte of the gold answer, for models whose accuracy is still near chance.",
+      "flat": false,
       "members": [
         "tmmluplus_geography_of_taiwan",
         "tmmluplus_ttqav2",
@@ -2208,6 +2302,7 @@
     },
     "tw_mock_exams": {
       "about": "Taiwanese senior-high mock exams for 學測, 指考 and 分科, as multiple choice, averaged over subjects, compared as part of zh_tw.",
+      "flat": false,
       "members": [
         "tw_mock_exams_english",
         "tw_mock_exams_social",
@@ -2226,6 +2321,7 @@
     },
     "tw_mock_exams:all": {
       "about": "Every mock exam suite, by accuracy and by bits per byte, run under one name.",
+      "flat": false,
       "members": [
         "tw_mock_exams",
         "tw_mock_exams:bpb"
@@ -2236,6 +2332,7 @@
     },
     "tw_mock_exams:bpb": {
       "about": "Taiwanese senior-high mock exams for 學測, 指考 and 分科, by bits per byte of the gold answer, for models whose accuracy is still near chance.",
+      "flat": false,
       "members": [
         "tw_mock_exams_english",
         "tw_mock_exams_social",
@@ -2254,6 +2351,7 @@
     },
     "tw_text": {
       "about": "Taiwan Traditional Chinese text newer than the compared models' data, frozen original revision, the mean bits per byte of its sources, for decide and report.",
+      "flat": false,
       "members": [
         "tw_text:judicial",
         "tw_text:ly",
@@ -2273,6 +2371,7 @@
     },
     "tw_text:cna": {
       "about": "Taiwan text, news: Central News Agency articles, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_cna"
       ],
@@ -2282,6 +2381,7 @@
     },
     "tw_text:cnyes": {
       "about": "Taiwan text, news: finance articles from Anue (鉅亨網), in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_cnyes"
       ],
@@ -2291,6 +2391,7 @@
     },
     "tw_text:gov_press": {
       "about": "Taiwan text, formal: Executive Yuan and ministry press releases, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_gov_press__文化部",
         "tw_text_gov_press__行政院",
@@ -2303,6 +2404,7 @@
     },
     "tw_text:judicial": {
       "about": "Taiwan text, formal: court judgments, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_judicial__地方",
         "tw_text_judicial__高等"
@@ -2313,6 +2415,7 @@
     },
     "tw_text:ltn": {
       "about": "Taiwan text, news: Liberty Times articles, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_ltn"
       ],
@@ -2322,6 +2425,7 @@
     },
     "tw_text:ly": {
       "about": "Taiwan text, formal: Legislative Yuan records, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_ly__院會紀錄",
         "tw_text_ly__委員會紀錄"
@@ -2332,6 +2436,7 @@
     },
     "tw_text:pts": {
       "about": "Taiwan text, news: Public Television Service articles, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_pts"
       ],
@@ -2341,6 +2446,7 @@
     },
     "tw_text:ptt": {
       "about": "Taiwan text, forum: posts on PTT boards, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_ptt__Stock",
         "tw_text_ptt__movie",
@@ -2357,6 +2463,7 @@
     },
     "tw_text:theses": {
       "about": "Taiwan text, academic: full texts of master's and doctoral theses, not held out in time, in Traditional Chinese, read by bits per byte.",
+      "flat": false,
       "members": [
         "tw_text_theses__NYCU",
         "tw_text_theses__NTNU"
@@ -2367,6 +2474,7 @@
     },
     "tw_text:twreporter": {
       "about": "Taiwan text, news: long-form reporting from The Reporter, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_twreporter"
       ],
@@ -2376,6 +2484,7 @@
     },
     "tw_text:zhwiki": {
       "about": "Taiwan text, encyclopedic: zh-Wikipedia pages new in the set's window, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_zhwiki"
       ],
@@ -2385,6 +2494,7 @@
     },
     "tw_text_v1": {
       "about": "The newer revision of the Taiwan text set, with domains from each source's metadata sampled equally, the mean bits per byte of its sources.",
+      "flat": false,
       "members": [
         "tw_text_v1:judicial",
         "tw_text_v1:ly",
@@ -2404,6 +2514,7 @@
     },
     "tw_text_v1:cna": {
       "about": "Taiwan text, news: Central News Agency articles, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_v1_cna__地方",
         "tw_text_v1_cna__other",
@@ -2421,6 +2532,7 @@
     },
     "tw_text_v1:cnyes": {
       "about": "Taiwan text, news: finance articles from Anue (鉅亨網), in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_v1_cnyes__announcement",
         "tw_text_v1_cnyes__other",
@@ -2434,6 +2546,7 @@
     },
     "tw_text_v1:gov_press": {
       "about": "Taiwan text, formal: Executive Yuan and ministry press releases, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_v1_gov_press__文化部",
         "tw_text_v1_gov_press__行政院",
@@ -2446,6 +2559,7 @@
     },
     "tw_text_v1:judicial": {
       "about": "Taiwan text, formal: court judgments, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_v1_judicial__地方民事",
         "tw_text_v1_judicial__最高民事",
@@ -2463,6 +2577,7 @@
     },
     "tw_text_v1:ltn": {
       "about": "Taiwan text, news: Liberty Times articles, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_v1_ltn__other",
         "tw_text_v1_ltn__生活",
@@ -2478,6 +2593,7 @@
     },
     "tw_text_v1:ly": {
       "about": "Taiwan text, formal: Legislative Yuan records, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_v1_ly__質詢",
         "tw_text_v1_ly__院會紀錄",
@@ -2489,6 +2605,7 @@
     },
     "tw_text_v1:pts": {
       "about": "Taiwan text, news: Public Television Service articles, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_v1_pts__生活",
         "tw_text_v1_pts__全球",
@@ -2505,6 +2622,7 @@
     },
     "tw_text_v1:ptt": {
       "about": "Taiwan text, forum: posts on PTT boards, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_v1_ptt__WomenTalk",
         "tw_text_v1_ptt__MobileComm",
@@ -2521,6 +2639,7 @@
     },
     "tw_text_v1:theses": {
       "about": "Taiwan text, academic: full texts of master's and doctoral theses, not held out in time, in Traditional Chinese, read by bits per byte.",
+      "flat": false,
       "members": [
         "tw_text_v1_theses__理學",
         "tw_text_v1_theses__醫護",
@@ -2537,6 +2656,7 @@
     },
     "tw_text_v1:twreporter": {
       "about": "Taiwan text, news: long-form reporting from The Reporter, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_v1_twreporter"
       ],
@@ -2546,6 +2666,7 @@
     },
     "tw_text_v1:zhwiki": {
       "about": "Taiwan text, encyclopedic: zh-Wikipedia pages new in the set's window, in Traditional Chinese, read by bits per byte of whole documents.",
+      "flat": false,
       "members": [
         "tw_text_v1_zhwiki"
       ],
@@ -2555,6 +2676,7 @@
     },
     "zh_cn": {
       "about": "C-Eval and CMMLU, Simplified Chinese exam questions by accuracy, each counted once, reported beside zh_tw but not compared.",
+      "flat": false,
       "members": [
         "ceval",
         "cmmlu"
@@ -2565,6 +2687,7 @@
     },
     "zh_cn:bpb": {
       "about": "C-Eval and CMMLU by bits per byte of the gold answer, each counted once, reported beside zh_tw:bpb but not compared.",
+      "flat": false,
       "members": [
         "ceval:bpb",
         "cmmlu:bpb"
@@ -2575,6 +2698,7 @@
     },
     "zh_tw": {
       "about": "TMMLU+ and the Taiwanese mock exams by accuracy, each counted once: the Traditional Chinese number beside Base Easy, for models past chance.",
+      "flat": false,
       "members": [
         "tmmluplus",
         "tw_mock_exams"
@@ -2585,6 +2709,7 @@
     },
     "zh_tw:bpb": {
       "about": "TMMLU+, DRCD and the Taiwanese mock exams by bits per byte of the gold answer, each counted once, so proxies can compare their Traditional Chinese.",
+      "flat": false,
       "members": [
         "tmmluplus:bpb",
         "drcd_bpb",

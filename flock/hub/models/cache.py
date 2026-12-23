@@ -24,6 +24,7 @@ from flock.hub.models._common import (
     ModelFile,
     ModelVersion,
     Progress,
+    Ref,
     Registry,
     TransferPool,
     cache_root,
@@ -126,8 +127,15 @@ class _DownloadTransfer:
 
     def _download_file(self, file: ModelFile) -> None:
         target = self.folder / file.path
-        partial = target.with_name(target.name + PARTIAL)
+        # In a folder of their own, so a version may hold both `a` and `a.partial`.
+        partial = self.folder / PARTIAL / file.path
         target.parent.mkdir(parents=True, exist_ok=True)
+        partial.parent.mkdir(parents=True, exist_ok=True)
+        # Where an older client left it, unless that's a file of this version.
+        old = target.with_name(target.name + PARTIAL)
+        paths = {self.folder / known.path for known in self.version.files or ()}
+        if old.is_file() and old not in paths and not partial.exists():
+            os.replace(old, partial)
         offset = partial.stat().st_size if partial.exists() else 0
         if offset > file.size:
             partial.unlink()
@@ -199,11 +207,11 @@ def fetch(
     return folder
 
 
-def resolve(ref: str, *, project: str | None = None, org: str | None = None) -> ModelVersion:
+def resolve(ref: str | Ref, *, project: str | None = None, org: str | None = None) -> ModelVersion:
     """The version `ref` names, with its files."""
     parsed = parse_ref(ref, project=project, org=org)
-    with Registry() as registry:
-        return registry.resolve(parsed)
+    registry = Registry()
+    return registry.resolve(parsed)
 
 
 def download(

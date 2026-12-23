@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from flock.hub._scope import scope_params, split_project, split_shorthand
-from flock.hub.s3.client import S3Credentials, S3Error, _Api
+from flock.hub.s3.client import S3Credentials, S3Error, _Api, segment
 
 PART_SIZE = 64 * 2**20
 """What files are uploaded in when the API doesn't say (D101), and the size of each ranged GET
@@ -159,7 +159,8 @@ class Ref:
     @property
     def path(self) -> str:
         """The model's route under `/api/v1/` (D163), with [`params`] beside it."""
-        return f"orgs/{self.org}/models/{self.name}/-"
+        name = "/".join(segment(part) for part in self.name.split("/"))
+        return f"orgs/{segment(self.org)}/models/{name}/-"
 
     @property
     def params(self) -> dict[str, str]:
@@ -269,25 +270,24 @@ class ModelVersion:
 
 def default_org() -> str:
     """Your default org, from Flock."""
-    with Registry() as registry:
-        return registry.default_org(None)
+    registry = Registry()
+    return registry.default_org(None)
 
 
 def parse_ref(
-    ref: str, version: bool = True, *, project: str | None = None, org: str | None = None
+    ref: str | Ref, version: bool = True, *, project: str | None = None, org: str | None = None
 ) -> Ref:
-    """[`Ref.parse`], asking Flock for your default org only when a project's ref needs it."""
+    """[`Ref.parse`], asking Flock for your default org only when a project's ref needs it. A
+    `Ref` is already parsed."""
+    if isinstance(ref, Ref):
+        return ref
     return Ref.parse(ref, version, project=project, org=org, default_org=default_org)
 
 
 class Registry(_Api):
     """The model registry's routes, as the signed-in user. Refusals raise [`~hub.models.ModelError`]."""
 
-    def __init__(self) -> None:
-        try:
-            super().__init__(None, None)
-        except S3Error as error:
-            raise ModelError(str(error)) from None
+    Error = ModelError
 
     def model_call(
         self,
@@ -302,19 +302,6 @@ class Registry(_Api):
         in its scope."""
         route = f"{ref.path}/{operation}" if operation else ref.path
         return self.call(method, route, body, ok, {**ref.params, **(params or {})} or None)
-
-    def call(
-        self,
-        method: str,
-        path: str,
-        body: Any = None,
-        ok: int | Collection[int] = 200,
-        params: dict[str, Any] | None = None,
-    ) -> Any:
-        try:
-            return super().call(method, path, body, ok, params)
-        except S3Error as error:
-            raise ModelError(str(error), error.status, error.body) from None
 
     def resolve(self, ref: Ref) -> ModelVersion:
         """The version `ref` names, with its files."""

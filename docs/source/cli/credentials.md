@@ -7,7 +7,7 @@ Every Flock client finds its server and credential the same way, through [`~cli.
 The first of these that exists wins:
 
 1. **Arguments.** A token passed to `resolve(token=...)` by the calling code.
-2. **`FLOCK_TOKEN`.** A CLI token, from `flock token`, sent as `Authorization: Bearer <token>`.
+2. **`FLOCK_TOKEN`.** A CLI token, from `flock token`, sent as `Authorization: Bearer <token>`. Whitespace around it, such as a final newline, is dropped.
 3. **The saved sign-in** from `flock login`, in `credentials.json`.
 
 The server comes from the `host` argument, else `FLOCK_HOST`. With an argument or `FLOCK_TOKEN` and neither of those, it is `https://flock-api.cerulean.works`. The saved sign-in brings its own server, and is only used when `host` and `FLOCK_HOST` are unset or name that same server, so its token is never sent anywhere else.

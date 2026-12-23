@@ -66,7 +66,7 @@ Nested `training_state` values such as optimizer state keep their structure in t
 
 ## Download cache
 
-Downloads resume from the size of each `.partial` file. Ranges are fetched concurrently and appended in order. The client verifies the complete file's SHA-256 before renaming it into place, then records verified paths in `.complete`. A hash mismatch removes the partial file and reports its path.
+Downloads resume from the size of each file in `.partial/`. Ranges are fetched concurrently and appended in order. The client verifies the complete file's SHA-256 before renaming it into place, then records verified paths in `.complete`. A hash mismatch removes the partial file and reports its path.
 
 Each cached version has a lock so processes sharing the cache can reuse the same download. Downloads use read-only keys. [Credential resolution](../cli/credentials)
 
@@ -75,7 +75,7 @@ Each cached version has a lock so processes sharing the cache can reuse the same
 | Path | Holds |
 |---|---|
 | `~/.cache/flock/models/{org}/{name}/{digest}/` | Downloaded versions, by digest. A file is renamed into place only after its sha256 matches. |
-| `…/{digest}/{path}.partial` | A file being downloaded. The next download continues from its size. |
+| `…/{digest}/.partial/{path}` | A file being downloaded. The next download continues from its size. |
 | `…/{digest}/.complete` | The files already checked, which later loads don't ask the server for. |
 | `…/{digest}/.lock` | The lock that processes downloading the same version share. |
 | `~/.cache/flock/uploads/.staging-*/` | A model snapshot while its upload is being prepared. |
