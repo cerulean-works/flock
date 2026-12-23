@@ -17,7 +17,7 @@ from typing import get_args
 import torch
 
 from flock.eval import hub, store
-from flock.eval.defaults import DEFAULT_BATCH_TOKENS, Dtype, Quant
+from flock.eval.defaults import DEFAULT_BATCH_TOKENS, LEARNED_QUANTS, Dtype, Quant
 from flock.eval.metrics import (
     best_choice,
     bits_per_byte,
@@ -106,7 +106,7 @@ class EvalConfig:
             Finish the run a killed process left in `out`: keep the tasks its `partial.json` holds and score the rest. Those must be the first tasks of this run, with the same settings, flock commit, GPU type and library versions. The tasks still to score and the suites are this run's. A new or empty `out` starts a run as usual, so a job that may be restarted before it finishes can always set it. A finished run is refused. Only one process may use `out` at a time.
 
     Raises:
-        `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, `dtype` is not `"bfloat16"` or `"float32"`, `shard` is not `(i, n)` with `1 <= i <= n`, `seconds` is given without `shard` or holds a value that isn't a number of at least 0, `resume` is set without `out`, a shard would log to the tracker, or `quant` isn't a format, is given with `"float32"` or with `shard`, before any model loads.
+        `ValueError`: if no task or suite is given, a task or suite repeats, `limit` or `batch_tokens` is less than 1, `dtype` is not `"bfloat16"` or `"float32"`, `shard` is not `(i, n)` with `1 <= i <= n`, `seconds` is given without `shard` or holds a value that isn't a number of at least 0, `resume` is set without `out`, a shard would log to the tracker, or `quant` isn't a format, is given with `"float32"`, with `shard` or with `wandb_project`, or `resume` is set with a learned format (`w4_flip256`), before any model loads.
     """
 
     model: str
@@ -165,6 +165,12 @@ class EvalConfig:
         # `merge_shards` plans the run's names again, without the format.
         if self.quant is not None and self.shard is not None:
             raise ValueError("a quantized run isn't sharded")
+        # 4-bit scores never sit beside BF16 ones, and the tracker's notes and boards read BF16.
+        if self.quant is not None and self.wandb_project is not None:
+            raise ValueError("a quantized run isn't logged to the tracker")
+        # A resumed process learns the tile map again, and it may not be the killed one's.
+        if self.quant in LEARNED_QUANTS and self.resume:
+            raise ValueError(f"a {self.quant} run can't be resumed: its map is learned per process")
 
 
 def evaluate(config: EvalConfig) -> Results:
@@ -986,7 +992,8 @@ def _score_generative(
     # doc's id and prompt, and the sample's index: not the task hash, which covers every doc
     # scored, so a run with `limit` draws what the full run draws for the same docs.
     contexts, seeds = [], []
-    setting = [task.name, dataclasses.asdict(task.sampling)]
+    # A 4-bit run's task is named `<name>@<format>`: it draws what the BF16 run draws.
+    setting = [task.name.partition("@")[0], dataclasses.asdict(task.sampling)]
     for doc, prompt, context in zip(
         requests.docs, prepared.prompts, prepared.contexts, strict=True
     ):

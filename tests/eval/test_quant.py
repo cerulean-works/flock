@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gzip
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pyarrow as pa
@@ -15,12 +16,11 @@ from flock.eval.model import ScoringModel
 from flock.eval.quant import E0M3, E2M1, FORMATS, QuantizedLinear, quantize, quantize_model
 from flock.eval.run import EvalConfig, evaluate
 from flock.eval.tasks import Suite
+from flock.eval.tracking import log_to_tracker
 
 from .toy import TASK
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from transformers import PreTrainedTokenizerFast
 
 
@@ -174,6 +174,23 @@ def test_quantize_model_refuses_an_input_size_off_the_mma_operand(
         quantize_model(ScoringModel(lm, tokenizer, name="tiny@0"), FORMATS["w4_nvfp4"])
 
 
+def test_quantize_model_refuses_a_network_with_no_linear_layer_but_its_head(
+    tokenizer: PreTrainedTokenizerFast,
+) -> None:
+    lm = tiny(len(tokenizer))
+    lm.model.layers = torch.nn.ModuleList()
+
+    with pytest.raises(ValueError, match="no linear layer"):
+        quantize_model(ScoringModel(lm, tokenizer, name="tiny@0"), FORMATS["w4_nvfp4"])
+
+
+def test_a_quantized_run_is_never_logged_to_the_tracker() -> None:
+    results = {"provenance": {}, "tasks": [{"task": "toy@w4_nvfp4"}], "suites": []}
+
+    with pytest.raises(ValueError, match="isn't logged"):
+        log_to_tracker(results, "p")
+
+
 def test_a_quantized_run_names_and_hashes_every_task_and_suite_apart(
     monkeypatch: pytest.MonkeyPatch, tokenizer: PreTrainedTokenizerFast, tmp_path: Path
 ) -> None:
@@ -209,6 +226,8 @@ def test_a_quantized_run_names_and_hashes_every_task_and_suite_apart(
         ({"quant": "w8"}, "quant must be one of"),
         ({"quant": "w4_nvfp4", "dtype": "float32"}, "bfloat16"),
         ({"quant": "w4_nvfp4", "shard": (1, 2)}, "isn't sharded"),
+        ({"quant": "w4_nvfp4", "wandb_project": "p"}, "isn't logged"),
+        ({"quant": "w4_flip256", "resume": True, "out": Path("run")}, "can't be resumed"),
     ],
 )
 def test_eval_config_refuses_a_quantized_run_it_cannot_score(

@@ -159,7 +159,7 @@ def quantize_model(model: ScoringModel, fmt: Format) -> None:
 
     Raises:
         `TypeError`: if the network is a Flock model.
-        `ValueError`: if a linear layer has a bias or an input size that isn't a multiple of 64.
+        `ValueError`: if the network has no linear layer but its head, or a linear layer has a bias or an input size that isn't a multiple of 64.
     """
     network = model.model
     if not isinstance(network, PreTrainedModel):
@@ -170,6 +170,8 @@ def quantize_model(model: ScoringModel, fmt: Format) -> None:
         for name, module in network.named_modules()
         if isinstance(module, nn.Linear) and module is not head
     }
+    if not layers:
+        raise ValueError(f"{model.name} has no linear layer to quantize")
     for name, layer in layers.items():
         if layer.bias is not None:
             raise ValueError(f"{name} has a bias, which the 4-bit GEMM doesn't add")

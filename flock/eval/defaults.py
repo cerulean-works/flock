@@ -12,3 +12,5 @@ DEFAULT_BATCH_TOKENS = 32768
 Dtype = Literal["bfloat16", "float32"]
 # The 4-bit formats a run can score in, as `flock.eval.quant.FORMATS` names them.
 Quant = Literal["w4_nvfp4", "w4a4_nvfp4", "w4_flip256"]
+# The formats whose weights a run learns from calibration text, so two processes may differ.
+LEARNED_QUANTS = ("w4_flip256",)
