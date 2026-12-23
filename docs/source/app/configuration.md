@@ -40,6 +40,7 @@ Flock reads its settings from environment variables when it starts. Each setting
 | `FLOCK_SAMPLED_CACHE_MB` | `256` | Memory, in MB, each API replica keeps finished runs' sampled curves in, so a Runs page shown again doesn't read their series from the database. `0` turns it off. |
 | `FLOCK_CORS_ORIGINS` | none | Origins allowed to call the API from browsers, comma-separated, such as `https://flock.example.com`. |
 | `FLOCK_LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warning` or `error`. |
+| `FLOCK_LOG_FORMAT` | `auto` | `json`, `text`, or `auto` for text on a terminal and JSON elsewhere. See [Logs](operations#logs). |
 
 ## S3 settings
 
