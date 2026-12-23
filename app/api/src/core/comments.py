@@ -39,7 +39,7 @@ _THREADS = f"""
         NOT {_PAGE_EXISTS} OR (t.run_pk IS NOT NULL AND r.pk IS NULL)
     FROM comment_threads t
     LEFT JOIN runs r ON r.project_pk = t.project_pk AND r.pk = t.run_pk AND r.deleted_at IS NULL
-    WHERE t.project_pk = $1 AND (t.page = $2 OR ($2 = 'runs' AND NOT {_PAGE_EXISTS}))
+    WHERE t.project_pk = $1 AND CASE WHEN {_PAGE_EXISTS} THEN t.page ELSE 'runs' END = $2
     ORDER BY t.resolved_at IS NOT NULL, t.pk DESC LIMIT {MAX_THREADS}
 """
 
