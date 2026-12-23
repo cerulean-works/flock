@@ -6,7 +6,7 @@ import string
 import time
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple
 
 import asyncpg
 import jwt
@@ -91,6 +91,13 @@ class Invite:
     created_by: int | None
     created_at: float
     expires_at: float
+
+
+class ProviderLink(NamedTuple):
+    """A new account's id with the provider it signed in with, and the column that holds it."""
+
+    column: str
+    sub: str
 
 
 class Accounts:
@@ -710,11 +717,11 @@ class Accounts:
         email: str,
         name: str,
         password_hash: str | None = None,
-        link: tuple[str, str] | None = None,
+        link: ProviderLink | None = None,
         is_superadmin: bool = False,
     ) -> User:
-        ids = dict([link] if link is not None else [])
-        google_sub, github_id = ids.get("google_sub"), ids.get("github_id")
+        google_sub = link.sub if link and link.column == "google_sub" else None
+        github_id = link.sub if link and link.column == "github_id" else None
         pk, created_at = await conn.fetchrow(
             "INSERT INTO users (email, name, password_hash, google_sub, github_id, "
             "is_superadmin, created_at) VALUES ($1, $2, $3, $4, $5, $6, now()) "
@@ -743,7 +750,7 @@ class Accounts:
         email: str,
         name: str,
         password: str | None = None,
-        link: tuple[str, str] | None = None,
+        link: ProviderLink | None = None,
     ) -> User:
         """Create the first account: the super admin, an admin of every existing org.
         On a fresh server, setup asks them to name and create the first organization next."""
@@ -851,7 +858,7 @@ class Accounts:
             if invite is not None:
                 await self.accept_invite(invite, user)
             return user
-        link = (column, sub)
+        link = ProviderLink(column, sub)
         if invite is not None:
             if invite.email != email:
                 raise Forbidden(f"this invitation is for {invite.email}")
@@ -862,7 +869,7 @@ class Accounts:
             return await self.signup(email, name, link=link)
         raise Forbidden(f"there is no account for {email}: ask an admin for an invitation")
 
-    async def _join(self, email: str, name: str, link: tuple[str, str]) -> User:
+    async def _join(self, email: str, name: str, link: ProviderLink) -> User:
         """Create an account in no organization: it sees what an anonymous visitor does (D111),
         and can comment there. Never the first account, which runs the server."""
         if await self.signup_open():
@@ -1019,7 +1026,7 @@ class Accounts:
         invite: Invite,
         name: str,
         password: str | None = None,
-        link: tuple[str, str] | None = None,
+        link: ProviderLink | None = None,
     ) -> User:
         """Create the account an invite is for, as a member of its org."""
         if await self.user_by_email(invite.email) is not None:

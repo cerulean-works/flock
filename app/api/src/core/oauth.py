@@ -4,13 +4,20 @@ The flow around them is in ``api/oauth.py``."""
 import time
 import urllib.request
 from dataclasses import dataclass
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, NamedTuple
 from urllib.parse import urlencode
 
 import jwt
 import orjson
 
 from app.api.src.settings import Settings
+
+
+class Client(NamedTuple):
+    """Flock's own registration with a provider."""
+
+    id: str
+    secret: str
 
 
 @dataclass(frozen=True)
@@ -41,11 +48,11 @@ class Provider:
     COOKIE_TTL: ClassVar[int] = 600
 
     @classmethod
-    def client(cls, settings: Settings) -> tuple[str, str] | None:
-        """The OAuth client's id and secret, or None when it isn't configured."""
+    def client(cls, settings: Settings) -> Client | None:
+        """The OAuth client, or None when it isn't configured."""
         client_id = getattr(settings, f"{cls.NAME}_client_id")
         secret = getattr(settings, f"{cls.NAME}_client_secret")
-        return (client_id, secret) if client_id and secret else None
+        return Client(client_id, secret) if client_id and secret else None
 
     @classmethod
     def cookie(cls) -> tuple[str, str]:
@@ -62,13 +69,13 @@ class Provider:
         return getattr(settings, f"{cls.NAME}_redirect_url") or default
 
     @classmethod
-    def tokens(cls, client: tuple[str, str], code: str, verifier: str, redirect_uri: str) -> dict:
+    def tokens(cls, client: Client, code: str, verifier: str, redirect_uri: str) -> dict:
         """What the token endpoint gives for ``code``."""
         body = urlencode(
             {
                 "code": code,
-                "client_id": client[0],
-                "client_secret": client[1],
+                "client_id": client.id,
+                "client_secret": client.secret,
                 "redirect_uri": redirect_uri,
                 "grant_type": "authorization_code",
                 "code_verifier": verifier,
@@ -81,7 +88,7 @@ class Provider:
         return fetch(urllib.request.Request(cls.TOKEN_URL, data=body, headers=headers))
 
     @classmethod
-    def identity(cls, client: tuple[str, str], tokens: dict, nonce: str) -> Identity:
+    def identity(cls, client: Client, tokens: dict, nonce: str) -> Identity:
         """Who ``tokens`` belong to; ``Refused`` when the provider's answer won't do."""
         raise NotImplementedError
 
@@ -100,14 +107,14 @@ class Google(Provider):
     ISSUERS: ClassVar[tuple[str, ...]] = ("https://accounts.google.com", "accounts.google.com")
 
     @classmethod
-    def identity(cls, client: tuple[str, str], tokens: dict, nonce: str) -> Identity:
+    def identity(cls, client: Client, tokens: dict, nonce: str) -> Identity:
         # The token came straight from Google's token endpoint over TLS, which authenticates it
         # (OpenID Connect Core 3.1.3.7): its signature needn't be checked. Claims are, below.
         claims = jwt.decode(tokens["id_token"], options={"verify_signature": False})
         audience = claims.get("aud")
         if (
             claims.get("iss") not in cls.ISSUERS
-            or client[0] not in (audience if isinstance(audience, list) else [audience])
+            or client.id not in (audience if isinstance(audience, list) else [audience])
             or float(claims.get("exp") or 0) < time.time()
             or claims.get("nonce") != nonce
             or not claims.get("sub")
@@ -131,7 +138,7 @@ class GitHub(Provider):
     SCOPE = "user:email"
 
     @classmethod
-    def identity(cls, client: tuple[str, str], tokens: dict, nonce: str) -> Identity:
+    def identity(cls, client: Client, tokens: dict, nonce: str) -> Identity:
         # A refused code is answered 200 with an ``error`` and no token: a KeyError here.
         headers = {
             "authorization": f"Bearer {tokens['access_token']}",

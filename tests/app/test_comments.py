@@ -3,6 +3,7 @@ hold, and threads that outlive what they are about."""
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -266,14 +267,17 @@ def test_anchors_and_bodies_come_back_as_written(people: People, point: Any) -> 
     ],
 )
 def test_anchors_hold_nothing_else(people: People, bad: dict) -> None:
-    resp = people.member.post(f"{P}/p/comments", {"anchor": anchor() | bad, "body": "x"})
+    # The standard library's: it sends a NaN and half a surrogate pair as they are.
+    sent = json.dumps({"anchor": anchor() | bad, "body": "x"}).encode()
+    resp = people.member.post(f"{P}/p/comments", sent)
     assert resp.status == 422, resp.body
     assert page(people.member)["threads"] == []
 
 
 @pytest.mark.parametrize("body", ["", "  \n ", "x" * 10_001, "a\x00b", "\ud800", None, 3])
 def test_bodies_are_short_text(people: People, body: Any) -> None:
-    assert post(people.member, body=body).status == 422
+    sent = json.dumps({"anchor": anchor(), "body": body}).encode()
+    assert people.member.post(f"{P}/p/comments", sent).status == 422
 
 
 def test_ids_out_of_range_are_refused(people: People) -> None:

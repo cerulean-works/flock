@@ -23,7 +23,7 @@ from fastapi.responses import RedirectResponse, Response
 from app.api.src.api.auth import CodeBody, signed_in
 from app.api.src.api.deps import APIError, StoreDep, app_link
 from app.api.src.core.errors import Conflict, Forbidden, NotFound
-from app.api.src.core.oauth import PROVIDERS, Identity, Provider, Refused
+from app.api.src.core.oauth import PROVIDERS, Client, Identity, Provider, Refused
 from app.api.src.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -33,7 +33,7 @@ router = APIRouter(prefix="/api/v1", tags=["auth"])
 ProviderName = Literal["google", "github"]
 
 
-def configured(name: ProviderName, settings: Settings) -> tuple[type[Provider], tuple[str, str]]:
+def configured(name: ProviderName, settings: Settings) -> tuple[type[Provider], Client]:
     provider = PROVIDERS[name]
     client = provider.client(settings)
     if client is None:
@@ -52,7 +52,7 @@ async def oauth_start(
     challenge = hashlib.sha256(verifier.encode()).digest()
     redirect_uri = chosen.redirect_uri(settings, str(request.base_url))
     params = {
-        "client_id": client[0],
+        "client_id": client.id,
         "redirect_uri": redirect_uri,
         "response_type": "code",
         "scope": chosen.SCOPE,
@@ -111,7 +111,7 @@ async def oauth_callback(
 
 async def finish(
     provider: type[Provider],
-    client: tuple[str, str],
+    client: Client,
     request: Request,
     store: StoreDep,
     code: str,
