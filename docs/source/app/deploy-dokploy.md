@@ -36,7 +36,7 @@ It should print `overlay attachable=true`.
 
 A stack can't build images, so GitHub Actions builds them. The `Publish images` workflow (`.github/workflows/publish-images.yaml`) runs on every push to `main`:
 
-1. It publishes the pinned PostgreSQL/TimescaleDB image to `ghcr.io/<owner>/flock-postgres` if that version is missing. It builds `flock-api`, `flock-ui` and the S3 proxy's `flock-s3` from the latest commit. A new push cancels a run that's still building an older commit, so only the newest one is published.
+1. It builds `flock-api`, `flock-ui` and the S3 proxy's `flock-s3` from the latest commit. A new push cancels a run that's still building an older commit, so only the newest one is published.
 2. It pushes them to GHCR as `ghcr.io/<owner>/flock-api`, `ghcr.io/<owner>/flock-ui` and `ghcr.io/<owner>/flock-s3`, tagged with the commit SHA.
 3. Once all three are pushed, it moves their `main` tag to them, so the stack never runs an API, a dashboard and a proxy from different commits.
 4. It calls Dokploy's deploy webhook, if it's set ([step 6](#6-turn-on-deploys-from-github)).
@@ -146,7 +146,7 @@ Open the dashboard, [create the first account](deploy#create-the-first-account),
 
 From now on, every merge to `main` publishes new images and redeploys the stack. Each deploy resolves `main` to the image it points at, so Swarm sees a moved tag as a change and updates only the services whose image changed. A rollback returns to the image that ran before.
 
-If the service takes its Compose file from GitHub, Dokploy also deploys on the push itself, before the images are built. The application tags still point to the previous release during that deploy. If that release can't run with the new stack file, its new tasks never become healthy, and the old ones keep serving. A database service whose image tag changed may wait for the new tag to be published. The workflow deploys again once the images are available.
+If the service takes its Compose file from GitHub, Dokploy also deploys on the push itself, before the images are built. The application tags still point to the previous release during that deploy. If that release can't run with the new stack file, its new tasks never become healthy, and the old ones keep serving. The workflow deploys again once the images are available.
 
 ## 7. Test a redeploy
 

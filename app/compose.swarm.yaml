@@ -338,10 +338,10 @@ services:
         condition: any
 
   # One replica, stopped before a new one starts, since two PostgreSQL processes must never share
-  # a data directory. Pinned to the manager node so its volume never moves (D144). Its tag is
-  # fixed, so a redeploy leaves it running unless this spec changes.
+  # a data directory. Pinned to the manager node so its volume never moves (D144). Its image is
+  # pinned by digest, so a redeploy leaves it running unless this spec changes.
   postgres:
-    image: ${FLOCK_IMAGE_PREFIX:-ghcr.io/cerulean-works}/flock-postgres:18.7-ts2.32.1
+    image: postgres:19.0-trixie@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
     networks:
       - internal
     environment:
@@ -353,7 +353,7 @@ services:
     command:
       - postgres
       - -c
-      - shared_preload_libraries=timescaledb,pg_stat_statements
+      - shared_preload_libraries=pg_stat_statements
       - -c
       - shared_buffers=${POSTGRES_SHARED_BUFFERS:-8GB}
       - -c
@@ -364,9 +364,9 @@ services:
       - maintenance_work_mem=1GB
       - -c
       - max_connections=${POSTGRES_MAX_CONNECTIONS:-256}
-      # TimescaleDB's 16 background workers plus 8 parallel query workers, with headroom.
+      # Up to 8 parallel query workers, with headroom.
       - -c
-      - max_worker_processes=32
+      - max_worker_processes=16
       # Network block storage, not spinning disks: at the default of 4 the runs table's cell
       # query scans all of run_values instead of reading its primary key.
       - -c
@@ -400,11 +400,15 @@ services:
         target: /dev/shm
         tmpfs:
           size: 1073741824
+    # Stopping writes a last checkpoint. Killed before it ends, PostgreSQL recovers on its next
+    # start, and answers its health check only after that.
+    stop_grace_period: 2m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U flock -d flock"]
       interval: 2s
       timeout: 3s
       retries: 30
+      start_period: 5m
     deploy:
       replicas: 1
       update_config:

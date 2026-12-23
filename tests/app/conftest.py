@@ -388,7 +388,7 @@ class Postgres:
         self.created: list[str] = []
 
     @staticmethod
-    def start_container(image: str = "postgres:18.4") -> tuple[str, str]:
+    def start_container(image: str = "postgres:19.0") -> tuple[str, str]:
         """Start a throwaway PostgreSQL container; returns (container name, admin URL)."""
         image = os.environ.get("FLOCK_TEST_POSTGRES_IMAGE", image)
         name = f"flock-test-{os.getpid()}"
@@ -449,8 +449,6 @@ class Postgres:
         asyncio.run(run())
 
     def prepare_template(self) -> None:
-        # The Timescale image installs its extension in template1. Its scheduler would
-        # connect to our migrated template and race CREATE DATABASE copying it.
         self._admin(
             f"DROP DATABASE IF EXISTS {self.template}",
             f"CREATE DATABASE {self.template} TEMPLATE template0",
@@ -460,8 +458,7 @@ class Postgres:
         self._freeze(self.template)
 
     def _freeze(self, template: str) -> None:
-        # Timescale's launcher still visits every database that takes connections, and
-        # CREATE DATABASE fails while anything is connected to its template.
+        # CREATE DATABASE fails while anything, such as autovacuum, is connected to its template.
         self._admin(
             f"ALTER DATABASE {template} WITH ALLOW_CONNECTIONS false",
             f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{template}'",

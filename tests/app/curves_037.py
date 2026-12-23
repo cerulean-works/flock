@@ -1,10 +1,7 @@
-"""Design 037's TimescaleDB curve storage, as releases before 044 installed it, for tests of
-the contract that drops it (design 044, D294). The SQL is frozen from those releases'
-``metric_points``, ``metric_rollups`` and ``curve_migration`` modules.
-
-Without the TimescaleDB extension, ``install`` makes ``metric_points`` an ordinary table and
-leaves out the hypertable settings and continuous aggregates, so the contract's tests also run
-on CI's stock PostgreSQL."""
+"""Design 037's curve storage, as releases before 044 installed it, for tests of the contract
+that drops it (design 044, D294). The SQL is frozen from those releases' ``metric_points``,
+``metric_rollups`` and ``curve_migration`` modules. ``metric_points`` is an ordinary table here,
+without its hypertable and continuous aggregates: nothing runs TimescaleDB any more (048)."""
 
 from pathlib import Path
 
@@ -20,10 +17,6 @@ POINTS = """
         series_id bigint NOT NULL,
         line int NOT NULL, value float8 NOT NULL, PRIMARY KEY (series_id, line)
     );
-"""
-HYPERTABLE = """
-    SELECT create_hypertable('metric_points', by_range('line', 65536),
-        create_default_indexes => false);
 """
 POINT_TRIGGERS = """
     CREATE FUNCTION delete_metric_points() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -41,14 +34,6 @@ POINT_TRIGGERS = """
     END $$;
     CREATE TRIGGER truncate_points AFTER TRUNCATE ON run_metrics
         FOR EACH STATEMENT EXECUTE FUNCTION truncate_metric_points();
-"""
-COLUMNSTORE = """
-    ALTER TABLE metric_points SET (timescaledb.enable_columnstore,
-        timescaledb.segmentby='series_id', timescaledb.orderby='line');
-    CREATE FUNCTION metric_line_now() RETURNS integer LANGUAGE sql STABLE AS $$
-        SELECT coalesce(max(greatest(history_line_count, events_line_count)), 0)::int FROM runs
-    $$;
-    SELECT set_integer_now_func('metric_points', 'metric_line_now');
 """
 ROLLUP_TABLES = """
     CREATE TABLE metric_rollup_progress (
@@ -85,19 +70,6 @@ ROLLUP_TABLES = """
         RETURN array_send(v);
     END $$;
 """
-BLOCKS = """
-    CREATE MATERIALIZED VIEW metric_blocks WITH (
-        timescaledb.continuous, timescaledb.materialized_only=true
-    ) AS SELECT time_bucket(1024, line) AS bucket, series_id, min(line) AS first_line,
-        count(*)::int AS n,
-        CASE WHEN max(line)-min(line)+1 <> count(*)
-            THEN array_send(array_agg(line ORDER BY line)) END AS locations,
-        pack_metric_block(array_agg(value ORDER BY line)) AS samples,
-        min(value) FILTER (WHERE value <> 'NaN'::float8) AS low,
-        max(value) FILTER (WHERE value <> 'NaN'::float8) AS high
-    FROM metric_points GROUP BY 1,2 WITH NO DATA;
-    SELECT install_metric_overviews();
-"""
 JOURNAL = """
     INSERT INTO curve_migration_pending
     SELECT run_pk,stream,key FROM run_metrics UNION SELECT run_pk,stream,key FROM series_chunks;
@@ -132,32 +104,16 @@ JOURNAL = """
 """
 
 
-async def timescale(conn: asyncpg.Connection) -> bool:
-    return await conn.fetchval(
-        "SELECT EXISTS (SELECT FROM pg_available_extensions WHERE name = 'timescaledb')"
-    )
-
-
-async def install(url: str, state: str = "active") -> bool:
+async def install(url: str, state: str = "active") -> None:
     """Install 037's curve storage on the migrated database ``url`` in ``state``: ``active``
     with every packed point copied to ``metric_points``, or ``copying`` with nothing copied.
-    Then apply migration 0035 again, as an upgrade from 0034 would after it.
-    Returns whether TimescaleDB is installed."""
+    Then apply migration 0035 again, as an upgrade from 0034 would after it."""
     conn = await asyncpg.connect(url)
     try:
-        hyper = await timescale(conn)
         async with conn.transaction():
-            if hyper:
-                await conn.execute("CREATE EXTENSION IF NOT EXISTS timescaledb")
             await conn.execute(POINTS)
-            if hyper:
-                await conn.execute(HYPERTABLE)
             await conn.execute(POINT_TRIGGERS)
-            if hyper:
-                await conn.execute(COLUMNSTORE)
             await conn.execute(ROLLUP_TABLES)
-            if hyper:
-                await conn.execute(BLOCKS)
             await conn.execute("INSERT INTO meta (key, value) VALUES ('curve_storage', 'copying')")
             await conn.execute(JOURNAL)
             if state == "active":
@@ -165,7 +121,6 @@ async def install(url: str, state: str = "active") -> bool:
                 await conn.execute("DELETE FROM curve_migration_pending")
                 await conn.execute("UPDATE meta SET value = 'active' WHERE key = 'curve_storage'")
             await conn.execute((MIGRATIONS / "0035_packed_curves.sql").read_text())
-        return hyper
     finally:
         await conn.close()
 
