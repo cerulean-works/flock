@@ -1,0 +1,21 @@
+[package]
+name = "flock-cli"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "A fast front for the `flock` command: answers the hub's commands and hands the rest to Python"
+
+[[bin]]
+name = "flock"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
