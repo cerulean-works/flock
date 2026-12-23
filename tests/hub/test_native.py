@@ -194,7 +194,7 @@ versions = record(
 )
 moved = record(path=names, to=names, moved=st.booleans(), error=words)
 refusals = st.tuples(
-    st.sampled_from([400, 401, 403, 404, 409, 500]),
+    st.sampled_from([206, 400, 401, 403, 404, 409, 500]),
     st.fixed_dictionaries({}, optional={"error": words, "command": words}),
 )
 
@@ -401,7 +401,12 @@ def test_what_python_should_explain_is_handed_over(
 
 @pytest.mark.parametrize(
     ("name", "value"),
-    [("FLOCK_TOKEN", "secret\n"), ("HTTPS_PROXY", "http://proxy"), ("FLOCK_NATIVE", "0")],
+    [
+        ("FLOCK_TOKEN", "secret\n"),
+        ("HTTPS_PROXY", "http://proxy"),
+        ("SSL_CERT_FILE", "/certificates.pem"),
+        ("FLOCK_NATIVE", "0"),
+    ],
 )
 def test_an_environment_python_should_read_is_handed_over(
     binary: str, flock: Flock, monkeypatch: pytest.MonkeyPatch, name: str, value: str
