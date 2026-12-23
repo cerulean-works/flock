@@ -189,7 +189,10 @@ def _log_in_wandb(host: str, token: str, choice: bool | None) -> dict[str, str] 
 @click.option("--host", help="Log out of this server only.")
 def logout(host: str | None) -> None:
     """Log out of Flock on this machine, ending its sign-in on the server."""
-    found = credentials.resolve(host)
+    try:
+        found = credentials.resolve(host)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from None
     if found is None:
         click.echo("Not logged in.")
         return

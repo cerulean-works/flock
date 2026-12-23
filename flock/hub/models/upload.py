@@ -36,6 +36,7 @@ from flock.hub.models._upload_journal import (
     uploads_root,
 )
 from flock.hub.models._upload_transfer import UploadTransfer
+from flock.hub.s3.client import segment
 
 if TYPE_CHECKING:
     import wandb
@@ -461,7 +462,10 @@ def abort(
         ref, route = journal.ref, journal.upload_route
     else:
         journal = None
-        ref, route = parse_ref(model, version=False, project=project, org=org), f"uploads/{ulid}"
+        ref, route = (
+            parse_ref(model, version=False, project=project, org=org),
+            f"uploads/{segment(ulid)}",
+        )
     with Registry() as registry:
         registry.model_call("DELETE", ref, route, ok=204)
     if journal is not None:
@@ -524,6 +528,21 @@ def _send_and_commit(
 ) -> ModelVersion:
     transfer = UploadTransfer(journal, s3_client(journal.ref.org), progress)
     transfer.send_files(resume=resume)
+    # The registry takes each file's hash from the client, so a file that changed after it was
+    # hashed would make a version whose bytes no download accepts.
+    changed = journal.changed_file()
+    if changed is not None and journal.staged:  # what's left of the model is kept
+        raise ModelError(
+            f"{changed} in {journal.source} changed while it was being uploaded, so no version "
+            f"was made. The files are kept until: flock models uploads abort {journal.ulid}"
+        )
+    if changed is not None:
+        registry.model_call("DELETE", journal.ref, journal.upload_route, ok=204)
+        journal.cleanup()
+        raise ModelError(
+            f"{changed} in {journal.source} changed while it was being uploaded, so no version "
+            "was made. Push it again."
+        )
     version = _commit(registry, journal)
     journal.cleanup(committed=True)
     return version

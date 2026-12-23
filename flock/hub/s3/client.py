@@ -19,6 +19,7 @@ import threading
 import time
 from collections.abc import Collection
 from typing import TYPE_CHECKING, Any, Self
+from urllib.parse import quote
 
 from flock.cli import credentials as flock_credentials
 
@@ -67,11 +68,22 @@ def _client(pid: int, host: str, token: str) -> httpx.Client:
     )
 
 
+def segment(name: str) -> str:
+    """`name` as one segment of a route. Its `?`, `#` and `/` are escaped, and `.` and `..` are
+    refused, since each would call another route: `tags/..` is the model itself."""
+    if name in ("", ".", ".."):
+        raise S3Error(f"{name!r} isn't a name.")
+    return quote(name, safe="")
+
+
 class _Api:
     """The few Flock API calls this module makes, as the resolved user."""
 
     def __init__(self, host: str | None, token: str | None) -> None:
-        found = flock_credentials.resolve(host, token)
+        try:
+            found = flock_credentials.resolve(host, token)
+        except ValueError as error:
+            raise S3Error(str(error)) from None
         if found is None:
             where = f" to {flock_credentials.normalize_host(host)}" if host else ""
             raise S3Error(f"Not logged in{where}: run flock login, or set FLOCK_TOKEN.")
@@ -445,7 +457,7 @@ def list_buckets(
 ) -> list[dict[str, Any]]:
     """The buckets of `org` (default: yours), as `GET /api/v1/orgs/{org}/buckets` lists them."""
     with _Api(host, token) as api:
-        return api.call("GET", f"orgs/{api.default_org(org)}/buckets")["buckets"]
+        return api.call("GET", f"orgs/{segment(api.default_org(org))}/buckets")["buckets"]
 
 
 def create_bucket(
@@ -453,7 +465,8 @@ def create_bucket(
 ) -> dict[str, Any]:
     """Create the bucket `name` in `org` (default: yours). Any member can."""
     with _Api(host, token) as api:
-        return api.call("POST", f"orgs/{api.default_org(org)}/buckets", {"name": name}, ok=201)
+        route = f"orgs/{segment(api.default_org(org))}/buckets"
+        return api.call("POST", route, {"name": name}, ok=201)
 
 
 def delete_bucket(
@@ -462,4 +475,5 @@ def delete_bucket(
     """Delete the bucket `name` of `org` (default: yours) and everything in it. Only admins
     can. It's emptied and removed in the background; the name is free again after that."""
     with _Api(host, token) as api:
-        api.call("DELETE", f"orgs/{api.default_org(org)}/buckets/{name}", ok=204)
+        route = f"orgs/{segment(api.default_org(org))}/buckets/{segment(name)}"
+        api.call("DELETE", route, ok=204)

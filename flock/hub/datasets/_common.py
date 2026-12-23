@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from flock.hub._scope import PROJECTS, scope_params, split_project
-from flock.hub.s3.client import S3Error, _Api
+from flock.hub.s3.client import S3Error, _Api, segment
 
 MANIFEST = "flock-import.json"
 """The file [`~hub.datasets.download_from_hf`] writes next to the files it downloads."""
@@ -145,7 +145,7 @@ def call(
                 org, project = split_project(project, org)
             owner = api.default_org(org)
             query = {**scope_params(project), **(params or {})}
-            return api.call(method, f"orgs/{owner}/datasets/{route}", body, ok, query)
+            return api.call(method, f"orgs/{segment(owner)}/datasets/{route}", body, ok, query)
     except S3Error as error:
         raise DatasetError(str(error), error.status, error.body) from None
 

@@ -1,6 +1,7 @@
 """`flock datasets` (D122, 022, 023): import Hugging Face datasets to Flock, list, move,
 fork and blend them."""
 
+import math
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -191,10 +192,14 @@ def _amount(text: str) -> int | float:
     """`100000` is rows; `66%` or `0.66` is a fraction."""
     try:
         if text.endswith("%"):
-            return float(text[:-1]) / 100
-        return float(text) if "." in text else int(text.replace("_", ""))
+            amount: int | float = float(text[:-1]) / 100
+        else:
+            amount = float(text) if "." in text else int(text.replace("_", ""))
     except ValueError:
-        raise click.BadParameter(f"{text} isn't a row count or a fraction.") from None
+        amount = 0
+    if not 0 < amount < math.inf:
+        raise click.BadParameter(f"{text} isn't a row count or a fraction.")
+    return amount
 
 
 @datasets_group.command("fork")
@@ -249,6 +254,8 @@ def blend_command(
         path, sep, amount = spec.rpartition("=")
         if not sep or not path:
             raise click.BadParameter(f"{spec}: use PATH[@VERSION]=AMOUNT.", param_hint="--source")
+        if path in amounts:
+            raise click.BadParameter(f"{path} is given twice.", param_hint="--source")
         amounts[path] = _amount(amount)
     mapping = json.loads(columns.read_text()) if columns is not None else None
     options: dict[str, Any] = {
