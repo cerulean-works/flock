@@ -290,7 +290,7 @@ The commands are for Swarm. Use your stack's name in place of the `flock` in `fl
 
    Skip the first `docker exec` if the extension isn't installed.
 
-PostgreSQL 18's data stays on the volume as `before-19`. A release with PostgreSQL 18 refuses to start next to the upgraded data, so it can't serve the old data by accident. To go back, stop PostgreSQL, move `19` out of the volume, rename `before-19` to `18`, and deploy the release before. **Everything written since the upgrade is lost then.** Once you're sure you won't go back, delete `before-19`.
+PostgreSQL 18's data stays on the volume as `before-19`. A release with PostgreSQL 18 refuses to start next to the upgraded data, so it can't serve the old data by accident. To go back, stop PostgreSQL, move `19` out of the volume, remove `18` if an older release left an empty one, rename `before-19` to `18`, and deploy the release before. **Everything written since the upgrade is lost then.** Once you're sure you won't go back, delete `before-19`.
 
 ### The S3 proxy's own database[[s3-database-upgrade]]
 

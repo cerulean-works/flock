@@ -14,6 +14,8 @@ fail() {
 }
 [ -s "$old/PG_VERSION" ] || fail "There is no PostgreSQL 18 data in $old"
 [ ! -e "$old/postmaster.pid" ] || fail "PostgreSQL 18 is running, or wasn't stopped cleanly"
+# The image makes this directory before it refuses to start on another version's data.
+rmdir "$new" "$root/19" 2>/dev/null || true
 [ ! -e "$root/19" ] || fail "$root/19 exists already"
 [ ! -e "$kept" ] || fail "$kept exists already"
 need=$(du -sk "$old" | cut -f1)
