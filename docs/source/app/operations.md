@@ -375,7 +375,7 @@ Older releases kept run files in a directory (`FLOCK_FILES_DIR`, the volume `fil
 
    Keep `--ignore-existing`: what the bucket already has was written since the upgrade and is newer. For the same reason, don't use `aws s3 sync`, which replaces any object whose size differs.
 
-4. Check a few downloads, then delete the directory or volume. The [Swarm stack](deploy-dokploy) still mounts its volume in this release, so keep that one until a release drops `FLOCK_FILES_VOLUME`.
+4. Check a few downloads, then delete the directory or volume.
 
 
 ## Storage and backups
