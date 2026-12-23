@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
+import shutil
+import stat
 from typing import TYPE_CHECKING
 
 import pytest
@@ -82,6 +85,37 @@ def test_merged_shards_are_the_run_on_one_device_value_for_value(
     for name in serial:
         merged_bytes = (tmp_path / "merged" / "predictions" / name).read_bytes()
         assert merged_bytes == (tmp_path / "serial" / "predictions" / name).read_bytes(), name
+
+
+def test_plain_runs_of_a_suites_tasks_merge_into_the_suite(tmp_path: Path) -> None:
+    evaluate(EvalConfig(model="tiny@0", suites=("toys",), out=tmp_path / "whole"))
+    names = [task.name for task in TASKS]
+    evaluate(EvalConfig(model="tiny@0", tasks=(names[3],), out=tmp_path / "long"))
+    rest = tuple(name for name in names if name != names[3])
+    evaluate(EvalConfig(model="tiny@0", tasks=rest, out=tmp_path / "rest"))
+
+    merge_shards([tmp_path / "rest", tmp_path / "long"], tmp_path / "merged", suites=("toys",))
+
+    assert comparable(tmp_path / "merged") == comparable(tmp_path / "whole")
+
+
+def test_a_private_tasks_rows_are_never_open_to_others_while_merging(
+    two_shards: list[Path], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for folder in two_shards:
+        for path in (folder / "predictions").iterdir():
+            path.chmod(0o600)
+    modes = []
+    copy = shutil.copyfileobj
+
+    def record(source: Any, target: Any) -> None:
+        modes.append(stat.S_IMODE(os.fstat(target.fileno()).st_mode))
+        copy(source, target)
+
+    monkeypatch.setattr(shutil, "copyfileobj", record)
+    merge_shards(two_shards, tmp_path / "merged", suites=("toys",))
+
+    assert modes and set(modes) == {0o600}
 
 
 def test_suite_members_land_on_different_shards() -> None:

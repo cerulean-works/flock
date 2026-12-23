@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from types import NoneType
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any
 
 from flock.eval.dataset import Dataset
 from flock.eval.provenance import Provenance
@@ -31,6 +31,9 @@ if TYPE_CHECKING:
 # The layouts `WrittenResults.read` accepts. The Flock app's dashboard reads the same ones, and a
 # test holds its list to this one.
 READ_SCHEMAS = (8, 9, 10, 11, 12, 13)
+
+# The file an unfinished run keeps its finished tasks in, beside where `results.json` will be.
+PARTIAL = "partial.json"
 
 
 def scale(metric: str) -> str:
@@ -161,8 +164,20 @@ class Results:
         Writes `results.json` into `out`, creating it if needed, and returns its path.
 
         Raises:
-            `FileExistsError`: if `out` already holds a `results.json`, so two runs never write one file.
+            `FileExistsError`: if `out` already holds a `results.json`.
         """
+        path = out / "results.json"
+        if path.exists():
+            raise FileExistsError(f"{path} exists")
+        self._write_whole(path)
+        return path
+
+    def write_partial(self, out: Path) -> None:
+        """Writes the tasks finished so far to `out/partial.json`, in the layout of `results.json`, replacing the file whole: a run killed at any time leaves the old one or the new one."""
+        self._write_whole(out / PARTIAL)
+
+    def _write_whole(self, path: Path) -> None:
+        """Writes the results to a temporary file beside `path`, then renames it, so `path` never holds half a file."""
         # JSON has no Infinity or NaN (RFC 8259 sec. 6), so a non-finite metric, such as a
         # diverged checkpoint's perplexity, is written as null and stays non-finite in memory.
         data = self.to_dict()
@@ -174,13 +189,19 @@ class Results:
             if entry["score"] is not None and not math.isfinite(entry["score"]):
                 entry["score"] = None
 
-        # Serialized before the file is created, so a failure leaves no empty file to block a rerun.
         text = json.dumps(data, indent=2, allow_nan=False) + "\n"
-        out.mkdir(parents=True, exist_ok=True)
-        path = out / "results.json"
-        with path.open("x") as f:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(f"{path.name}.tmp")
+        with temporary.open("w") as f:
             f.write(text)
-        return path
+            _to_disk(f)
+        temporary.replace(path)
+
+
+def _to_disk(file: IO[Any]) -> None:
+    """Waits until what was written to `file` is on disk. `partial.json` names a task only after its predictions, so a node that dies can't leave a finished task with half a file."""
+    file.flush()
+    os.fsync(file.fileno())
 
 
 def write_predictions(
@@ -278,6 +299,7 @@ def write_tokens(
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if private else 0o666)
     with open(descriptor, "wb") as f:
         pq.write_table(table, f, compression="zstd")
+        _to_disk(f)
 
 
 def write_perplexity_predictions(
@@ -309,6 +331,7 @@ def _write_rows(path: Path, rows: Sequence[dict[str, Any]], mode: int = 0o666) -
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
     with open(descriptor, "w", encoding="utf-8") as f:
         f.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+        _to_disk(f)
 
 
 def prediction_rows(
