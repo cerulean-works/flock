@@ -2,7 +2,7 @@
 	import { Button, Icon, StateMark } from '@cerulean-works/ui';
 	import { SvelteSet } from 'svelte/reactivity';
 	import Skeleton from '#lib/components/Skeleton.svelte';
-	import { DatasetError, datasetCall, datasetsApi } from '#lib/datasets.ts';
+	import { datasetCall, datasetsApi } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import {
 		type Call,
@@ -53,10 +53,10 @@
 			);
 		const [calls, scores] = await Promise.all([
 			find({ path, version }),
-			// Calls whose verdicts are missing, private or not indexed still show.
+			// Calls whose verdicts can't be read, whatever the reason, still show.
 			find({ path: scoresPath(path) }).catch((e: unknown) => {
-				if (e instanceof DatasetError && e.status < 500) return null;
-				throw e;
+				if (signal.aborted) throw e;
+				return null;
 			})
 		]);
 		if (!signal.aborted) unreadVerdicts = !scores;
@@ -130,10 +130,10 @@
 		return all;
 	});
 
-	const reason = $derived(trace ? withheld(trace) : null);
-	/** The notice the reader opened: another one asks again. */
-	let agreed = $state<Reason | null>(null);
-	const hidden = $derived(reason !== null && agreed !== reason);
+	const reasons = $derived(trace ? withheld(trace) : []);
+	/** The reasons the reader opened the text over: another one asks again. */
+	let agreed = $state<Reason[]>([]);
+	const hidden = $derived(reasons.some((r) => !agreed.includes(r)));
 	/** Prompts and verdicts turned over, by id: an output's prompt starts open, the rest closed. */
 	const turned = new SvelteSet<string>();
 	const turn = (id: string) => turned.delete(id) || turned.add(id);
@@ -202,13 +202,13 @@
 			{#if !groups.some((g) => !g.missing)}
 				<StateMark class="text-large font-medium" state="idle" label="No verdict recorded" />
 			{/if}
-			{#if reason}
+			{#if reasons.length}
 				<p class="text-body text-muted-foreground">
-					{reason}
+					{reasons.join('. ')}
 					<Button
 						variant="link"
 						class="ml-2 font-normal"
-						onclick={() => (agreed = hidden ? reason : null)}>{hidden ? 'Show' : 'Hide'}</Button
+						onclick={() => (agreed = hidden ? reasons : [])}>{hidden ? 'Show' : 'Hide'}</Button
 					>
 				</p>
 			{/if}

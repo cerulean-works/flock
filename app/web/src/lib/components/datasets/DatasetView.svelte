@@ -113,12 +113,15 @@
 	const traceNamed = $derived(page.url.searchParams.get('trace'));
 	let trace = $state<Trace | null>(null);
 	let search = $derived(traceNamed ?? '');
-	const traceHref = (named: string) =>
+	const traceHref = (named: string | null) =>
 		withParam(new URL(withParam(page.url, 'tab', 'trace'), page.url.origin), 'trace', named);
 
+	/** Counts the searches, so that the same one asked again is read again. */
+	let asked = $state(0);
 	function openTrace(e: KeyboardEvent) {
-		if (e.key !== 'Enter' || !search.trim()) return;
-		void goto(traceHref(search.trim()), { reset: false });
+		if (e.key !== 'Enter') return;
+		asked += 1;
+		void goto(traceHref(search.trim() || null), { reset: false });
 	}
 
 	/** Where to see another version: `?version=`, the tab kept. */
@@ -352,7 +355,7 @@
 	{:else if tab === 'trace'}
 		<!-- A phone's view bar has room for the tabs alone. -->
 		<div class="px-5 pt-3 sm:hidden">{@render traceSearch(false)}</div>
-		{#key `${info.version} ${traceNamed}`}
+		{#key `${info.version} ${asked} ${traceNamed}`}
 			<TraceTab {scope} {path} version={info.version} search={traceNamed} bind:trace />
 		{/key}
 	{:else if tab === 'schema'}

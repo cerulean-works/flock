@@ -393,6 +393,30 @@ def column_heads(fields: list[Any], features: dict[str, Any]) -> list[dict[str, 
 LOOKUP_INDEXES = ("BTree", "Bitmap")
 
 
+def lookup_filter(ds: Any, column: str, value: str) -> str:
+    """The Lance filter for the rows of ``ds`` whose ``column`` is ``value``. Raises ``Invalid``
+    unless the column has an index for it and holds text or whole numbers."""
+    import pyarrow as pa
+
+    indexed = any(
+        list(i.field_names) == [column] and index_type(i.type_url) in LOOKUP_INDEXES
+        for i in ds.describe_indices()
+    )
+    if not indexed or "`" in column:
+        raise Invalid(f"{column} has no index to look rows up by")
+    typ = ds.schema.field(column).type
+    if pa.types.is_string(typ) or pa.types.is_large_string(typ):
+        literal = "'" + value.replace("'", "''") + "'"
+    elif pa.types.is_integer(typ):
+        try:
+            literal = str(int(value))
+        except ValueError as e:
+            raise Invalid(f"{column} holds whole numbers") from e
+    else:
+        raise Invalid(f"{column} holds neither text nor whole numbers")
+    return f"`{column}` = {literal}"
+
+
 class Renderer:
     """Turns Arrow cells into the plain JSON the row viewer shows (D90). ``budget`` is how many
     bytes of binary cells a page may still send; past it they show only their size."""
@@ -990,14 +1014,12 @@ class Datasets:
         value: str,
         indexed_only: bool,
         scope: Scope = GLOBAL,
-        left: Callable[[], Awaitable[bool]] | None = None,
     ) -> dict[str, Any]:
         """The rows whose ``column`` is ``value``, their cells in full. Only a column of text or
         whole numbers with an index can be looked up: any other would read the whole dataset.
         ``indexed_only`` leaves out rows written since the index was last brought up to date,
         which take seconds to go through when there are millions. ``more`` says rows were left
-        out: past ``FOUND_ROWS``, or past ``FOUND_BYTES`` of them. ``left`` says whether the
-        reader is gone, asked when its turn comes."""
+        out: past ``FOUND_ROWS``, or past ``FOUND_BYTES`` of them."""
         bucket = await self.bucket(org)
         name = bucket.upstream_name
         scope.check(path)
@@ -1005,32 +1027,13 @@ class Datasets:
         resolved = await self.resolve(name, path, version)
 
         def read() -> dict[str, Any]:
-            import pyarrow as pa
-
             ds = self._open(name, path, resolved)
             schema = ds.schema
-            indexed = any(
-                list(i.field_names) == [column] and index_type(i.type_url) in LOOKUP_INDEXES
-                for i in ds.describe_indices()
-            )
-            if not indexed or "`" in column:
-                raise Invalid(f"{column} has no index to look rows up by")
-            typ = schema.field(column).type
-            if pa.types.is_integer(typ):
-                try:
-                    literal = str(int(value))
-                except ValueError as e:
-                    raise Invalid(f"{column} holds whole numbers") from e
-            elif pa.types.is_string(typ) or pa.types.is_large_string(typ):
-                literal = "'" + value.replace("'", "''") + "'"
-            else:
-                raise Invalid(f"{column} holds neither text nor whole numbers")
-
             # The column alone first: rows the index doesn't cover are read one by one, and their
             # other columns may be large.
             ids = ds.scanner(
                 columns=[column],
-                filter=f"`{column}` = {literal}",
+                filter=lookup_filter(ds, column, value),
                 with_row_id=True,
                 limit=self.FOUND_ROWS + 1,
                 fast_search=indexed_only,
@@ -1070,8 +1073,6 @@ class Datasets:
         except TimeoutError as e:
             raise BadGateway("too many lookups are running: try again in a moment") from e
         try:
-            if left is not None and await left():
-                raise BadGateway("the reader left before the lookup's turn")
             return await self._lance(read)
         finally:
             self._finding.release()

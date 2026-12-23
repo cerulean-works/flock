@@ -535,6 +535,15 @@ describe('DatasetView', () => {
 			);
 			await expect.element(screen.getByText(/No trace for demo-1 \/ seed\/42/)).toBeVisible();
 			expect(calls[0].url).toContain('value=b3641903155f92ffe4a90b88dcb4547e');
+			// The same search again reads again; an empty one closes the trace.
+			const before = calls.length;
+			const box = screen.getByRole('searchbox').first();
+			await box.click();
+			await userEvent.keyboard('{Enter}');
+			await vi.waitFor(() => expect(calls.length).toBe(2 * before));
+			await box.fill('');
+			await userEvent.keyboard('{Enter}');
+			expect(goto).toHaveBeenLastCalledWith('/datasets/acme/eval/mmlu?tab=trace', { reset: false });
 		});
 
 		it('says when a trace has no verdict yet', async () => {
@@ -546,7 +555,7 @@ describe('DatasetView', () => {
 			view('http://flock.test/datasets/acme/eval/mmlu?tab=trace&trace=t1', traces);
 			await expect.element(screen.getByText('No verdict recorded')).toBeVisible();
 			// Nobody has looked for exam items in it yet.
-			await expect.element(screen.getByText('Text not checked yet')).toBeVisible();
+			await expect.element(screen.getByText('Text not checked for exam items')).toBeVisible();
 			expect(screen.getByText('the rewrite').query()).toBeNull();
 		});
 

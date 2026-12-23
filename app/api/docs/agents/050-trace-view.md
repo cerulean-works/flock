@@ -43,7 +43,7 @@ It reads the column first and then the rows it found, by row id. It stands besid
 
 ### D319. The page asks twice: the index alone, then every row
 
-`indexed_only` leaves out rows newer than the index. The tab shows that answer in a second or two, says it is reading the newest rows, and replaces it with the whole one. Showing only the first would call a new trace missing; waiting for the second would make every trace take ten seconds. At most four lookups past the index run at once in one API process, one that waits 20 seconds for its turn is refused, and one whose reader has left by then is dropped (the web server now ends a read when the browser does). If only the second read fails, the first stays on the page with a line saying so.
+`indexed_only` leaves out rows newer than the index. The tab shows that answer in a second or two, says it is reading the newest rows, and replaces it with the whole one. Showing only the first would call a new trace missing; waiting for the second would make every trace take ten seconds. At most four lookups past the index run at once in one API process, and one that waits 20 seconds for its turn is refused. If only the second read fails, the first stays on the page with a line saying so.
 
 ### D320. The tab shows on any dataset with a trace's columns and an index on `trace_id`
 
@@ -53,7 +53,7 @@ The search takes a trace id, or a run and a seed: Lyrebird's ids are a hash of t
 
 ### D321. Text shows at once only when every row says it is open and the exam check was read
 
-A trace is kept back when a row names another licence, when a row names none, or when a check found an exam item in it. It is also kept back until each output with a verdict has one that says which exam items it matched, and the second read has ended: verdicts that are missing, refused, left out or unreadable count as not checked. The page then shows ids, counts, verdicts and numbers, with a notice in place of each text, until the reader asks. If a later read brings another reason, it asks again. This keeps a reader from meeting such text by accident. It is not an access rule: a member of the org may read these rows, in the row viewer too.
+A trace is kept back when a row names another licence, when a row names none, or when a check found an exam item in it. It is also kept back until every document in it has a verdict that says which exam items it matched, and every row was read: rows that are missing, refused, left out or unreadable count as not checked. The page then shows ids, counts, verdicts and numbers, with a notice in place of each text, until the reader asks. If a later read brings another reason, it asks again. This keeps a reader from meeting such text by accident. It is not an access rule: a member of the org may read these rows, in the row viewer too.
 
 ### D322. Only admission is red
 
@@ -64,5 +64,5 @@ A judge can find an output unfaithful and admission can still take it, since adm
 ## 4. Known gaps
 
 - The pages of a public dataset can be looked up by anyone, as its rows can be read by anyone.
-- A lookup already running when its reader leaves runs to its end and keeps its turn, since a read in Lance can't be stopped. There is no limit per org.
+- A lookup whose reader has left still takes its turn and runs to its end. The API can't see that a reader left: behind an `@app.middleware("http")`, `request.is_disconnected()` is always false. So a reader who opens many traces in a few seconds can make the rest wait, or be refused, until those end. There is no limit per org.
 - A verdict of a trace is found by the trace's id in `scores` at its latest version, while `calls` is read at the version shown.

@@ -43,15 +43,23 @@ describe('traceIdOf', () => {
 
 describe('withheld', () => {
 	it('shows only a trace whose every row is open and holds no exam item', () => {
-		expect(withheld(trace(score()))).toBeNull();
-		expect(withheld(trace(score(), score({ provenance: { licence: 'held' } })))).toBe('Held text');
-		expect(withheld(trace(score(), score({ provenance: {} })))).toBe('Text of unknown licence');
-		expect(withheld(trace(score({ details: { exam_hits: [] } })))).toBeNull();
-		expect(withheld(trace(score({ details: { exam_hits: [4] } })))).toBe('Exam text');
+		expect(withheld(trace(score()))).toEqual([]);
+		expect(withheld(trace(score(), score({ provenance: { licence: 'held' } })))).toEqual([
+			'Held text'
+		]);
+		expect(withheld(trace(score(), score({ provenance: {} })))).toEqual([
+			'Text of unknown licence'
+		]);
+		expect(withheld(trace(score({ details: { exam_hits: [] } })))).toEqual([]);
+		const both = score({ details: { exam_hits: [4] }, provenance: { licence: 'held' } });
+		expect(withheld(trace(both))).toEqual(['Exam text', 'Held text']);
+		expect(withheld(trace(score({ details: { exam_hits: [4] } })))).toEqual(['Exam text']);
 	});
 
 	it('keeps text back while a check may be unread', () => {
-		expect(withheld({ ...trace(score()), checked: false })).toBe('Text not checked yet');
+		expect(withheld({ ...trace(score()), checked: false })).toEqual([
+			'Text not checked for exam items'
+		]);
 	});
 });
 
@@ -107,16 +115,38 @@ describe('traceOf', () => {
 		expect(got.calls.map((c) => c.output)).toEqual([[{ role: '', content: '42' }]]);
 	});
 
-	it('is checked once every output was looked over for exam items', () => {
-		const none: FoundRows = { version: 1, columns: [], rows: [], more: false };
+	it('reads a message in parts', () => {
+		const calls = (output: unknown): FoundRows => ({
+			version: 1,
+			columns: [{ name: 'output', type: 'string' }],
+			more: false,
+			rows: [[{ k: 'json', v: JSON.stringify([output]) }]]
+		});
+		const said = (output: unknown) =>
+			traceOf('t', calls(output), null, true).calls[0].output[0].content;
+		expect(said({ content: [{ type: 'text', text: 'hi' }] })).toBe('hi');
+		expect(said({ content: 'the answer', parts: [] })).toBe('the answer');
+		expect(said({ content: [{ type: 'image' }] })).toBe('[{"type":"image"}]');
+	});
+
+	it('is checked once every document was looked over for exam items', () => {
+		const calls = (...docs: string[]): FoundRows => ({
+			version: 1,
+			columns: ['call_id', 'provenance'].map((name) => ({ name, type: 'string' })),
+			more: false,
+			rows: docs.map((doc) => [
+				{ k: 'str', v: `call/${doc}` },
+				{ k: 'str', v: JSON.stringify(doc ? { doc_id: doc } : {}) }
+			])
+		});
 		const columns = ['score_id', 'call_id', 'details'].map((name) => ({ name, type: 'string' }));
-		const checked = (verdicts: [string, string][], whole = true, more = false) => {
+		const checked = (verdicts: [string, string][], whole = true, more = false, of = calls('')) => {
 			const rows = verdicts.map(([call, details], i): Cell[] => [
 				{ k: 'str', v: `s${i}` },
 				{ k: 'str', v: call },
 				{ k: 'str', v: details }
 			]);
-			return traceOf('t', none, { version: 1, columns, rows, more }, whole).checked;
+			return traceOf('t', of, { version: 1, columns, rows, more }, whole).checked;
 		};
 		const hits = '{"exam_hits": []}';
 		expect(checked([['a', hits]])).toBe(true);
@@ -125,7 +155,11 @@ describe('traceOf', () => {
 		expect(checked([['a', hits]], true, true)).toBe(false); // rows were left out
 		expect(checked([])).toBe(false);
 		expect(checked([['a', hits], ['b', '{}']])).toBe(false); // prettier-ignore
-		expect(checked([['a', '{"rank": NaN, "exam_hits": [4]}']])).toBe(false);
+		expect(checked([['a', hits]], true, false, calls('', 'a'))).toBe(true);
+		expect(checked([['a', hits]], true, false, calls('a', 'b'))).toBe(false); // b has no verdict
+		expect(checked([['a', hits]], true, false, { ...calls('a'), more: true })).toBe(false);
+		// One verdict that can't be read may have found an item.
+		expect(checked([['a', hits], ['a', '{"rank": NaN, "exam_hits": [4]}']])).toBe(false); // prettier-ignore
 	});
 });
 

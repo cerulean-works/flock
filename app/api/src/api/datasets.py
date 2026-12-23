@@ -6,7 +6,7 @@ from collections.abc import AsyncGenerator
 from typing import Annotated, Any
 
 import orjson
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -259,7 +259,6 @@ async def rows(
 async def find(
     org: ReadableOrgDep,
     store: StoreDep,
-    request: Request,
     path: DatasetPath,
     column: Annotated[str, Query(description="a column with an index")],
     value: Annotated[str, Query(max_length=1024)],
@@ -271,9 +270,7 @@ async def find(
 ) -> Response:
     """The rows whose indexed column is ``value`` (up to 200), their cells in full."""
     scope = await scope_of(store, org, project)
-    found = await store.datasets.find(
-        org, path, version, column, value, indexed_only, scope, request.is_disconnected
-    )
+    found = await store.datasets.find(org, path, version, column, value, indexed_only, scope)
     return JSONResponse(found)
 
 

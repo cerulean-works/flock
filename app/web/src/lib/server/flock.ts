@@ -86,7 +86,7 @@ export async function flockAnswer(path: string, init: RequestInit = {}): Promise
 	try {
 		res = await fetch(`${FLOCK_API_URL}${path}`, authorized(init));
 	} catch (cause) {
-		if (!init.signal?.aborted) console.error(`flock unreachable at ${FLOCK_API_URL}`, cause);
+		console.error(`flock unreachable at ${FLOCK_API_URL}`, cause);
 		return Response.json({ error: `Flock at ${FLOCK_API_URL} is not reachable` }, { status: 502 });
 	}
 	if (res.status === 401 && !path.startsWith('/api/v1/auth/')) signedOut();

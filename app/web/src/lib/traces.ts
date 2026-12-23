@@ -35,7 +35,8 @@ export interface Score {
 	value: number | null;
 	passed: boolean | null;
 	label: string | null;
-	details: Record<string, unknown>;
+	/** What the check read; null when that can't be read back. */
+	details: Record<string, unknown> | null;
 	at: string;
 	provenance: Provenance;
 }
@@ -47,11 +48,12 @@ export interface Trace {
 	scores: Score[];
 	/** There are more rows than were sent. */
 	more: boolean;
-	/** Each output scored was looked over for exam items, and every verdict was read whole. */
+	/** Every row was read, and every document was looked over for exam items. */
 	checked: boolean;
 }
 
-export type Reason = 'Held text' | 'Exam text' | 'Text of unknown licence' | 'Text not checked yet';
+export type Reason =
+	'Held text' | 'Exam text' | 'Text of unknown licence' | 'Text not checked for exam items';
 
 /** Whether a dataset holds traces' calls and can find one: the columns read here, and an index the
  * API looks rows up by. */
@@ -100,6 +102,23 @@ function parsed<T>(cell: Cell | undefined, otherwise: T): T {
 	}
 }
 
+/** A message's content as text: as it is, or the texts of its parts, or their JSON. */
+function said(content: unknown): string {
+	if (typeof content === 'string') return content;
+	if (!content || (Array.isArray(content) && !content.length)) return '';
+	const texts = Array.isArray(content) ? content.map((part) => part?.text) : [];
+	return texts.length && texts.every((t) => typeof t === 'string')
+		? texts.join('\n\n')
+		: JSON.stringify(content);
+}
+
+/** A JSON object's fields, none for an empty cell, or null when they can't be read. */
+function fields(cell: Cell | undefined): Record<string, unknown> | null {
+	if (!text(cell)) return {};
+	const v = parsed<unknown>(cell, null);
+	return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
 const cut = (cell: Cell | undefined) => !!cell && 'len' in cell && cell.len !== undefined;
 
 /** Messages, or the cell's text when it holds something else or was too long to send whole. */
@@ -109,7 +128,7 @@ function messages(cell: Cell | undefined): Message[] {
 		return text(cell) ? [{ role: '', content: text(cell) + (cut(cell) ? '…' : '') }] : [];
 	return all.map((m) => ({
 		role: String(m?.role ?? ''),
-		content: String(m?.parts ?? m?.content ?? '')
+		content: said(m?.parts) || said(m?.content)
 	}));
 }
 
@@ -123,14 +142,20 @@ function inOrder<T extends { id: string }>(rows: T[], at: (row: T) => string): T
 	return sorted.filter((row) => newest.get(row.id) === row);
 }
 
-/** Whether each output with a verdict has one that says which exam items it matched. */
-function examined(verdicts: Record<string, Cell>[]): boolean {
+/**
+ * Whether every document of the trace has a verdict that says which exam items it matched, and no
+ * verdict is unreadable. A document is named by its rows' `doc_id`, or by the call a verdict is on.
+ */
+function examined(calls: Call[], scores: Score[]): boolean {
+	const document = (row: Call | Score) => row.provenance.doc_id as string | undefined;
+	const wanted = [
+		...calls.map(document).filter((d) => d !== undefined),
+		...scores.map((s) => document(s) ?? s.callId)
+	];
 	const seen = new Set(
-		verdicts
-			.filter((r) => Array.isArray(parsed<Record<string, unknown>>(r.details, {}).exam_hits))
-			.map((r) => text(r.call_id))
+		scores.filter((s) => Array.isArray(s.details?.exam_hits)).map((s) => document(s) ?? s.callId)
 	);
-	return seen.size > 0 && verdicts.every((r) => seen.has(text(r.call_id)));
+	return seen.size > 0 && scores.every((s) => s.details) && wanted.every((d) => seen.has(d));
 }
 
 /** A trace from its rows; `whole` when they include the ones the index doesn't cover. */
@@ -140,55 +165,59 @@ export function traceOf(
 	scores: FoundRows | null,
 	whole: boolean
 ): Trace {
-	const verdicts = scores ? records(scores) : [];
+	const read = inOrder(
+		records(calls).map((r) => ({
+			id: text(r.call_id),
+			name: text(r.name),
+			model: text(r.model),
+			startedAt: text(r.started_at),
+			input: messages(r.input),
+			output: messages(r.output),
+			inputTokens: number(r.input_tokens),
+			outputTokens: number(r.output_tokens),
+			finish: text(r.finish_reason),
+			provenance: parsed<Provenance>(r.provenance, {})
+		})),
+		(call) => call.startedAt
+	);
+	const verdicts = inOrder(
+		(scores ? records(scores) : []).map((r) => ({
+			id: text(r.score_id),
+			callId: plain(r.call_id) === null ? null : text(r.call_id),
+			name: text(r.name),
+			value: number(r.value),
+			passed: plain(r.passed) as boolean | null,
+			label: plain(r.label) === null ? null : text(r.label),
+			details: fields(r.details),
+			at: text(r.scored_at),
+			provenance: parsed<Provenance>(r.provenance, {})
+		})),
+		(score) => score.at
+	);
+	const more = calls.more || !!scores?.more;
 	return {
 		id,
-		calls: inOrder(
-			records(calls).map((r) => ({
-				id: text(r.call_id),
-				name: text(r.name),
-				model: text(r.model),
-				startedAt: text(r.started_at),
-				input: messages(r.input),
-				output: messages(r.output),
-				inputTokens: number(r.input_tokens),
-				outputTokens: number(r.output_tokens),
-				finish: text(r.finish_reason),
-				provenance: parsed<Provenance>(r.provenance, {})
-			})),
-			(call) => call.startedAt
-		),
-		scores: inOrder(
-			verdicts.map((r) => ({
-				id: text(r.score_id),
-				callId: plain(r.call_id) === null ? null : text(r.call_id),
-				name: text(r.name),
-				value: number(r.value),
-				passed: plain(r.passed) as boolean | null,
-				label: plain(r.label) === null ? null : text(r.label),
-				details: parsed<Record<string, unknown>>(r.details, {}),
-				at: text(r.scored_at),
-				provenance: parsed<Provenance>(r.provenance, {})
-			})),
-			(score) => score.at
-		),
-		more: calls.more || !!scores?.more,
-		checked: whole && !!scores && !scores.more && examined(verdicts)
+		calls: read,
+		scores: verdicts,
+		more,
+		checked: whole && !!scores && !more && examined(read, verdicts)
 	};
 }
 
 /**
- * Why a trace's text waits for the reader to ask for it, or null when it is open: only a trace
- * whose every row says its licence is `open`, and in which no check found an exam item, shows at
- * once. So it waits while that check is unread, or was never made.
+ * Why a trace's text waits for the reader to ask for it; nothing when it is open. Only a trace
+ * whose every row says its licence is `open`, and whose every document was looked over for exam
+ * items and holds none, shows at once.
  */
-export function withheld(trace: Trace): Reason | null {
-	if (trace.scores.some((s) => Array.isArray(s.details.exam_hits) && s.details.exam_hits.length))
-		return 'Exam text';
+export function withheld(trace: Trace): Reason[] {
+	const reasons: Reason[] = [];
+	const hits = trace.scores.map((s) => s.details?.exam_hits);
+	if (hits.some((h) => Array.isArray(h) && h.length)) reasons.push('Exam text');
 	const licences = [...trace.calls, ...trace.scores].map((row) => row.provenance.licence);
-	if (licences.some((l) => l !== undefined && l !== 'open')) return 'Held text';
-	if (!licences.every((l) => l === 'open')) return 'Text of unknown licence';
-	return trace.checked ? null : 'Text not checked yet';
+	if (licences.some((l) => l !== undefined && l !== 'open')) reasons.push('Held text');
+	if (licences.some((l) => l === undefined)) reasons.push('Text of unknown licence');
+	if (!trace.checked) reasons.push('Text not checked for exam items');
+	return reasons;
 }
 
 /** `write-document` as `Write document`, `judge_added` as `Judge added`. */
@@ -210,7 +239,7 @@ export function outcome(score: Score): string {
 	if (score.label) return words(score.label);
 	if (score.value !== null) return String(score.value);
 	// Numbers and flags quote no text, so they show for a held trace too.
-	const read = Object.entries(score.details).filter(
+	const read = Object.entries(score.details ?? {}).filter(
 		([, v]) => typeof v === 'number' || typeof v === 'boolean'
 	);
 	return read.map(([name, v]) => `${words(name).toLowerCase()} ${v}`).join(', ') || 'Recorded';
