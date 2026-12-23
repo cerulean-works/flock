@@ -401,6 +401,9 @@ fn move_datasets(api: &mut Api, args: &Args) -> Ended {
     let mut project = None;
     if let Some(given) = args.value("--project") {
         let (owner, name) = split_project(given, org.as_deref()).ok_or(PYTHON)?;
+        if name.contains('/') {
+            return Err(PYTHON); // it refuses a name in three parts here
+        }
         (org, project) = (owner, Some(name));
     }
     let paths: Vec<&str> = paths.iter().map(|path| path.trim_matches('/')).collect();

@@ -246,7 +246,7 @@ def line(*parts: Any) -> st.SearchStrategy[list[str]]:
 
 
 org = options(org=st.just("acme"))
-scope = options(project=st.sampled_from(["p", "acme/p", "p x"]), org=st.just("acme"))
+scope = options(project=st.sampled_from(["p", "acme/p", "p x", "a/b/c"]), org=st.just("acme"))
 some_paths = st.lists(paths, min_size=1, max_size=3, unique=True)
 key_options = options(
     ttl=st.sampled_from(["90s", "8h", "7d", "15"]),
