@@ -42,6 +42,7 @@ x-s3-environment: &s3-environment
   FLOCK_WEB_URL: ${FLOCK_WEB_URL:-http://localhost:3000}
   FLOCK_S3_POOL_SIZE: ${FLOCK_S3_POOL_SIZE:-}
   FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
+  FLOCK_LOG_FORMAT: ${FLOCK_LOG_FORMAT:-}
   # What the proxy logs (D274): every request, a stats line, and when a request counts as slow.
   FLOCK_S3_ACCESS_LOG: ${FLOCK_S3_ACCESS_LOG:-}
   FLOCK_S3_STATS_SECONDS: ${FLOCK_S3_STATS_SECONDS:-}
@@ -143,6 +144,7 @@ services:
       FLOCK_WRITE_CONNECTIONS: ${FLOCK_WRITE_CONNECTIONS:-}
       FLOCK_CORS_ORIGINS: ${FLOCK_CORS_ORIGINS:-}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
+      FLOCK_LOG_FORMAT: ${FLOCK_LOG_FORMAT:-}
     # The image's check, with a 15 minute start period: the API migrates and backfills before it
     # serves, and a failed check during a long backfill would roll the deploy back (D139).
     # Failures in the start period don't count, and the first pass makes the task healthy.
@@ -176,6 +178,7 @@ services:
       FLOCK_S3_DATABASE_URL: *s3-database-url
       FLOCK_S3_ADMIN_TOKEN: ${FLOCK_S3_ADMIN_TOKEN:?set FLOCK_S3_ADMIN_TOKEN to a new secret, such as from openssl rand -hex 32}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
+      FLOCK_LOG_FORMAT: ${FLOCK_LOG_FORMAT:-}
     healthcheck:
       test: ["CMD", "/usr/local/bin/flock-s3-proxy", "healthcheck", "--admin"]
       interval: 5s

@@ -78,6 +78,7 @@ services:
       FLOCK_SAMPLED_CACHE_MB: ${FLOCK_SAMPLED_CACHE_MB:-}
       FLOCK_CORS_ORIGINS: ${FLOCK_CORS_ORIGINS:-}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
+      FLOCK_LOG_FORMAT: ${FLOCK_LOG_FORMAT:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -123,6 +124,7 @@ services:
       FLOCK_S3_DATABASE_URL: &s3-database-url postgresql://flock_s3:${FLOCK_S3_DB_PASSWORD:-flock-local-only}@postgres:5432/flock_s3
       FLOCK_S3_ADMIN_TOKEN: ${FLOCK_S3_ADMIN_TOKEN:-flock-local-only}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
+      FLOCK_LOG_FORMAT: ${FLOCK_LOG_FORMAT:-}
     healthcheck:
       test: ["CMD", "/usr/local/bin/flock-s3-proxy", "healthcheck", "--admin"]
       interval: 2s
@@ -154,6 +156,7 @@ services:
       FLOCK_WEB_URL: ${FLOCK_WEB_URL:-http://localhost:3000}
       FLOCK_S3_POOL_SIZE: ${FLOCK_S3_POOL_SIZE:-}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
+      FLOCK_LOG_FORMAT: ${FLOCK_LOG_FORMAT:-}
       FLOCK_S3_ACCESS_LOG: ${FLOCK_S3_ACCESS_LOG:-}
       FLOCK_S3_STATS_SECONDS: ${FLOCK_S3_STATS_SECONDS:-}
       FLOCK_S3_SLOW_SECONDS: ${FLOCK_S3_SLOW_SECONDS:-}

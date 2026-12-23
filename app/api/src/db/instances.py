@@ -2,14 +2,14 @@
 
 import asyncio
 import contextlib
-import logging
 import uuid
 
 import asyncpg
 
+from app.api.src import telemetry
 from app.api.src.db.migrate import Migrations
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 
 class Instance:
@@ -34,6 +34,7 @@ class Instance:
 
     async def start(self) -> None:
         await self.register()
+        log.info("instance registered", instance=self.id, service=self.service, knows=self.knows)
         self._task = asyncio.get_running_loop().create_task(self._beat())
 
     async def close(self) -> None:
@@ -45,7 +46,7 @@ class Instance:
         try:
             await self.pool.execute("DELETE FROM flock_instances WHERE id = $1", self.id)
         except Exception:
-            log.exception("could not remove this instance from flock_instances")
+            log.exception("could not remove this instance", instance=self.id)
 
     async def register(self) -> None:
         """Add this process's row (or bring it back), and refuse a database with a contract
@@ -78,6 +79,7 @@ class Instance:
             Migrations.GONE,
         )
         if not fresh:
+            log.warning("instance had counted as gone, registering again", instance=self.id)
             await self.register()
 
     async def _beat(self) -> None:
@@ -86,4 +88,4 @@ class Instance:
             try:
                 await self.beat()
             except Exception:
-                log.exception("instance heartbeat failed")
+                log.exception("instance heartbeat failed", instance=self.id)
