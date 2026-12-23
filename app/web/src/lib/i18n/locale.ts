@@ -27,7 +27,7 @@ export function pickLocale(cookie: string | undefined, acceptLanguage: string | 
 			const [tag, q] = part.trim().split(/\s*;\s*q=/);
 			return { tag, q: q === undefined ? 1 : Number(q) };
 		})
-		.filter(({ tag, q }) => q > 0)
+		.filter(({ q }) => q > 0)
 		.sort((a, b) => b.q - a.q);
 	for (const { tag } of wanted) {
 		const locale = localeOf(tag);

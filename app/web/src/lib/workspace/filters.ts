@@ -1,6 +1,6 @@
 import type { ColumnKind, Owner } from '#lib/types.ts';
 import { locale, t } from '#lib/i18n/index.ts';
-import { duration, formatNumber, stateLabel } from '#lib/utils.ts';
+import { duration, formatNumber, isTime, stateLabel } from '#lib/utils.ts';
 import { compact, parseSearch, spaces } from '#lib/search.ts';
 
 // Run filters: what the workspace's Filter popover edits, how they travel in its URL
@@ -296,6 +296,7 @@ function chipOp(op: FilterOp, kind: ColumnKind | undefined): string {
  * when set.
  */
 function chipDate(seconds: number): string {
+	if (!isTime(seconds)) return String(seconds);
 	const d = new Date(seconds * 1000);
 	const year = d.getFullYear() !== new Date().getFullYear();
 	const date = new Intl.DateTimeFormat(locale(), {

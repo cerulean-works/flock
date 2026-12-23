@@ -110,7 +110,9 @@
 		open = false;
 		// Found by a tag (or the primary), it goes by that name, so the link follows it.
 		const q = query.trim().toLowerCase();
-		const by = q ? choice.names.find((n) => n !== 'latest' && n.toLowerCase().includes(q)) : null;
+		const by = q
+			? choice.names.find((n) => n !== 'latest' && `${n} ${words([n])}`.toLowerCase().includes(q))
+			: null;
 		const value = by === 'primary' ? null : (by ?? String(choice.version));
 		void goto(versionHref(value), { reset: false });
 	}

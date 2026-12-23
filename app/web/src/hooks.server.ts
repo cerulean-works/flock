@@ -3,19 +3,20 @@ import type { Handle } from '@sveltejs/kit/hooks';
 import { getRequestEvent } from '$app/server';
 import { immutable } from '$app/manifest';
 import { loginHref, resolveSession } from '#lib/server/session.ts';
-import { parseTheme, WORDS } from '@cerulean-works/ui';
+import { parseTheme, setWords, WORDS } from '@cerulean-works/ui';
 import { THEME_COOKIE } from '#lib/appearance.svelte.ts';
 import en from '#lib/i18n/en/index.ts';
-import { t, useMessages, type Table } from '#lib/i18n/index.ts';
+import { locale, t, useMessages, type Table } from '#lib/i18n/index.ts';
 import { LOCALE_COOKIE, pickLocale, type Locale } from '#lib/i18n/locale.ts';
 import zhTW from '#lib/i18n/zh-TW/index.ts';
 import zhTWWords from '#lib/i18n/zh-TW/ui.ts';
 
 const TABLES: Record<Locale, Table> = {
-	en: { locale: 'en', messages: en, words: WORDS },
-	'zh-TW': { locale: 'zh-TW', messages: zhTW, words: zhTWWords }
+	en: { locale: 'en', messages: en },
+	'zh-TW': { locale: 'zh-TW', messages: zhTW }
 };
 useMessages(() => TABLES[getRequestEvent().locals.locale]);
+setWords(() => (locale() === 'zh-TW' ? zhTWWords : WORDS));
 
 // SvelteKit's client start awaits the root error component (node 1) alongside the root layout,
 // but only modulepreloads the nodes of the rendered route. Without this, that chunk is fetched

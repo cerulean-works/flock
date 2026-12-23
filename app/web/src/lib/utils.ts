@@ -380,6 +380,9 @@ export function formatRuntime(sec: number, step = 1): string {
 	return (sec < 0 ? '-' : '') + parts.join(' ');
 }
 
+/** Whether a time in epoch seconds is one a date can hold: `Intl` throws on any other. */
+export const isTime = (ts: number) => !Number.isNaN(new Date(ts * 1000).getTime());
+
 /** `Sep 05`, `9月5日`; in the viewer's time zone unless one is given. */
 export function monthDay(d: Date, timeZone?: string) {
 	const day = locale() === 'en' ? '2-digit' : 'numeric';
@@ -388,7 +391,7 @@ export function monthDay(d: Date, timeZone?: string) {
 
 /** `Sep 05 '26 10:37`, `2026/09/05 10:37`, in UTC; `ts` in seconds since the epoch. */
 export function dateTime(ts: number): string {
-	if (!Number.isFinite(ts)) return '–';
+	if (!isTime(ts)) return '–';
 	const d = new Date(ts * 1000);
 	const [date, time] = d.toISOString().split('T');
 	const at = time.slice(0, 5);
@@ -412,7 +415,7 @@ const local = (ts: number) => {
 
 /** Axis label for a wall time in epoch seconds: the date at midnights and for days apart. */
 export function formatWallTick(ts: number, step: number): string {
-	if (!Number.isFinite(ts)) return '–';
+	if (!isTime(ts)) return '–';
 	const t = local(ts);
 	if (step >= 86_400 || t.midnight) return t.day;
 	return step < 60 ? `${t.time}:${t.seconds}` : t.time;
@@ -420,7 +423,7 @@ export function formatWallTick(ts: number, step: number): string {
 
 /** A wall time in epoch seconds for readouts: `Oct 20 14:03:05`. */
 export function formatWallTime(ts: number): string {
-	if (!Number.isFinite(ts)) return '–';
+	if (!isTime(ts)) return '–';
 	const t = local(ts);
 	return `${t.day} ${t.time}:${t.seconds}`;
 }

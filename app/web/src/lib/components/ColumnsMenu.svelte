@@ -62,7 +62,7 @@
 	});
 	const tree = $derived(columnTree(listed));
 	const searching = $derived(query.trim() !== '');
-	const nodes = $derived(filterTree(tree, query));
+	const nodes = $derived(filterTree(tree, query, (leaf) => leafName(leaf.key, leaf.name)));
 	const hidden = $derived(ws.hiddenColumns);
 	const total = $derived(listed.length);
 	const hiddenCount = $derived(
@@ -247,7 +247,11 @@
 			await tick();
 		}
 		if (at !== from)
-			status = t('runs.columnMoved', { name: n.name, at: at + 1, total: list.length });
+			status = t('runs.columnMoved', {
+				name: n.kind === 'leaf' ? leafName(n.key, n.name) : n.name,
+				at: at + 1,
+				total: list.length
+			});
 		scroller?.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"] [data-grip]`)?.focus();
 	}
 

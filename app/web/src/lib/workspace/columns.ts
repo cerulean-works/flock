@@ -114,19 +114,23 @@ export function columnTree(columns: readonly Column[]) {
 }
 
 /**
- * The tree cut down to columns whose key contains `query` (any case), with the folders on
- * their way. An empty query keeps everything.
+ * The tree cut down to columns whose key, or name as `shown`, contains `query` (any case), with
+ * the folders on their way. An empty query keeps everything.
  */
-export function filterTree(nodes: readonly ColumnNode[], query: string): ColumnNode[] {
+export function filterTree(
+	nodes: readonly ColumnNode[],
+	query: string,
+	shown: (leaf: ColumnLeaf) => string = (leaf) => leaf.name
+): ColumnNode[] {
 	const q = query.trim().toLowerCase();
 	if (!q) return [...nodes];
 	const out: ColumnNode[] = [];
 	for (const n of nodes) {
 		if (n.kind === 'leaf') {
-			if (n.key.toLowerCase().includes(q)) out.push(n);
+			if (`${n.key}\n${shown(n)}`.toLowerCase().includes(q)) out.push(n);
 			continue;
 		}
-		const children = filterTree(n.children, q);
+		const children = filterTree(n.children, q, shown);
 		if (!children.length) continue;
 		const keys = children.flatMap((c) => (c.kind === 'folder' ? c.keys : c.locked ? [] : [c.key]));
 		out.push({ ...n, children, keys });

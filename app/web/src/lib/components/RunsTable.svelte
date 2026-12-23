@@ -932,7 +932,7 @@
 				style:left="{nameW + offsets[drag.c] + drag.dx}px"
 				style:width="{widths[drag.c]}px"
 			>
-				<span class="truncate">{col.label}</span>
+				<span class="truncate">{labels[drag.c]}</span>
 			</div>
 		{/if}
 	</div>

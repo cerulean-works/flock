@@ -1,12 +1,10 @@
-import { setWords, type Words } from '@cerulean-works/ui';
 import type { Messages } from './en/index.ts';
 import { LOCALE_COOKIE, type Locale } from './locale.ts';
 
-/** A language: the app's messages and the shared library's own words. */
+/** A language and its messages. */
 export interface Table {
 	locale: Locale;
 	messages: Messages;
-	words: Words;
 }
 
 export type MessageKey = keyof Messages;
@@ -23,7 +21,6 @@ let table: () => Table;
  */
 export function useMessages(source: () => Table) {
 	table = source;
-	setWords(() => source().words);
 }
 
 /** The language in use. */
