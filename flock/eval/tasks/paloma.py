@@ -386,7 +386,7 @@ PALOMA = Suite(
     metric="bits_per_byte",
     flat=True,
     about=(
-        "Paloma's English and code text, one bits-per-byte read per source and none over all, "
-        "to see where a large model fits text well or badly."
+        "Paloma's English and code text, read by bits per byte per source and as one mean over "
+        "every domain, to see where a large model fits text well or badly."
     ),
 )

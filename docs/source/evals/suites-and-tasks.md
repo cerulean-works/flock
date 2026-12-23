@@ -76,7 +76,7 @@ Every suite and task says in one sentence what it measures. A logged eval run's 
 | `paloma:c4_100_domains` | 99 | Paloma's C4 websites: English pages from the sites with the most pages in C4, read by bits per byte. |
 | `paloma:dolma_100_subreddits` | 100 | Paloma's Dolma subreddits: posts held out of Dolma from its most active subreddits, in English, read by bits per byte. |
 | `paloma:dolma_100_programing_languages` | 100 | Paloma's Dolma code: files held out of Dolma in The Stack's most common programming languages, read by bits per byte. |
-| `paloma` | 309 | Paloma's English and code text, one bits-per-byte read per source and none over all, to see where a large model fits text well or badly. |
+| `paloma` | 309 | Paloma's English and code text, read by bits per byte per source and as one mean over every domain, to see where a large model fits text well or badly. |
 | `fineweb` | 3 | Held-out web text in English, Traditional and Simplified Chinese, the mean bits per byte of its members, to rank models across tokenizers. |
 | `tw_text:judicial` | 2 | Taiwan text, formal: court judgments, in Traditional Chinese, read by bits per byte of whole documents. |
 | `tw_text:ly` | 2 | Taiwan text, formal: Legislative Yuan records, in Traditional Chinese, read by bits per byte of whole documents. |
