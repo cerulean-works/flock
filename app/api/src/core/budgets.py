@@ -14,6 +14,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from app.api.src import telemetry
 from app.api.src.core import gpus
 
 if TYPE_CHECKING:
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
 
     from app.api.src.core.store import Org, Run, Store
 
+log = telemetry.logger(__name__)
 
 # One row per ledger entry of an org's month: (project name, None once deleted), run pk, alive
 # (the run still exists), seconds, GPU type and count, GPU hours, hourly cost (None: unpriced),
@@ -148,6 +150,10 @@ class Budgets:
                     list(priced),
                     list(priced.values()),
                 )
+        if fields or rates:
+            log.info(
+                "budgets changed", org=org.name, changed=sorted(fields), gpu_rates=sorted(rates)
+            )
         if "currency" in fields:
             org.currency = fields["currency"]
 
@@ -423,17 +429,20 @@ class Budgets:
                 user_pk,
                 time.time(),
             )
+        log.info("budget warning dismissed", org=org.name, month=month, kind=kind)
 
     async def restore(self, org: Org, month: dt.date, kind: str) -> None:
         """Show a dismissed warning again."""
         async with self.store.db.pool.acquire() as conn, conn.transaction():
             await self._lock(conn, org)
-            await conn.execute(
+            deleted = await conn.execute(
                 "DELETE FROM budget_dismissals WHERE org_pk = $1 AND month = $2 AND kind = $3",
                 org.pk,
                 month,
                 kind,
             )
+        if deleted != "DELETE 0":
+            log.info("budget warning restored", org=org.name, month=month, kind=kind)
 
     # ------------------------------------------------------------------ deleted projects
 
@@ -494,6 +503,7 @@ class Budgets:
                 time.time() if excluded else None,
                 user_pk if excluded else None,
             )
+        log.info("budget exclusion changed", org=org.name, deleted_project_pk=pk, excluded=excluded)
 
 
 def _money(value: float) -> float:

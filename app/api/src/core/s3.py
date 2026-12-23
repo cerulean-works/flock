@@ -8,7 +8,6 @@ and ``core/s3_sync.py`` tells the provider what changed. The org's two lifetimes
 
 import asyncio
 import contextlib
-import logging
 import math
 import re
 import time
@@ -24,6 +23,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 import orjson
 
+from app.api.src import telemetry
 from app.api.src.core.errors import BadGateway, Conflict, Forbidden, Invalid, NotFound
 from app.api.src.core.key_provider import (
     Credential,
@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from app.api.src.core.accounts import User
     from app.api.src.core.store import Org, Store
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 # Lowercase letters, digits, hyphens and dots, starting and ending with a letter or digit.
 BUCKET_NAME = re.compile(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?")
@@ -160,6 +160,7 @@ class S3:
             weakref.WeakValueDictionary()
         )
         self._purge_wanted = asyncio.Event()
+        self._unpurged: set[int] = set()  # buckets whose purge failed, which was logged
         self._tasks: list[asyncio.Task] = []
         self._notifying: set[asyncio.Task] = set()
         # A bucket deleted on any replica wakes every replica's purge (D81).
@@ -228,7 +229,12 @@ class S3:
             ephemeral,
             maximum,
         )
+        changed = (ephemeral, maximum) != (org.s3_ephemeral_ttl, org.s3_key_max_ttl)
         org.s3_ephemeral_ttl, org.s3_key_max_ttl = ephemeral, maximum
+        if changed:
+            log.info(
+                "S3 key lifetimes changed", org=org.name, ephemeral_ttl=ephemeral, max_ttl=maximum
+            )
 
     # ------------------------------------------------------------------ keys (D55, D57, D60)
 
@@ -256,7 +262,7 @@ class S3:
         except ExpiryTooLong as e:
             raise Invalid(f"{org.name}'s keys can't live that long: {e}") from None
         except ProviderError as e:
-            log.warning("no S3 key for %s: %s", org.name, e)
+            log.warning("could not issue an S3 key", org=org.name, user=user.pk, error=e)
             raise BadGateway("the S3 service can't issue keys now: try again in a moment") from None
         try:
             pk = await self.store.db.fetchval(
@@ -276,6 +282,12 @@ class S3:
         except BaseException:
             # Nothing would ever revoke a key with no row (the session it's for may have just
             # ended, say). Failing that, the comparison every 10 minutes finds it.
+            log.warning(
+                "S3 key could not be recorded, revoking it",
+                org=org.name,
+                user=user.pk,
+                access_key_id=made.access_key_id,
+            )
             with contextlib.suppress(Exception):
                 await asyncio.shield(
                     asyncio.wait_for(
@@ -295,6 +307,15 @@ class S3:
             pk, made.access_key_id, user.pk, org.pk, name, read_only, made.created_at,
             made.expires_at, session, api_key, None,
         )  # fmt: skip
+        # Jobs fetch ephemeral keys all the time.
+        (log.debug if key.ephemeral else log.info)(
+            "S3 key issued",
+            org=org.name,
+            user=user.pk,
+            access_key_id=key.access_key_id,
+            read_only=read_only,
+            ttl=ttl,
+        )
         return key, made
 
     async def issue_ephemeral(
@@ -371,6 +392,7 @@ class S3:
         )
         if deleted is None:
             raise NotFound(f"S3 key {pk} not found")
+        log.info("S3 key revoked", user=user.pk, access_key_id=deleted)
         await self.sync.revoked(deleted)
 
     async def sweep(self) -> int:
@@ -384,7 +406,7 @@ class S3:
         while True:
             try:
                 if swept := await self.sweep():
-                    log.info("deleted %d expired S3 keys", swept)
+                    log.info("expired S3 keys deleted", count=swept)
                 await self._forget_browser_keys()
             except Exception:
                 log.exception("sweeping expired S3 keys failed")
@@ -543,13 +565,21 @@ class S3:
             # Flock. Nothing can write to it meanwhile, since no key reaches a bucket without
             # a row. Unless the row committed after all (the connection dropped during the
             # commit, say), or that can't be told: then the bucket stays.
-            with contextlib.suppress(Exception):
+            try:
                 if not await self.store.db.fetchval(
                     "SELECT true FROM s3_buckets WHERE upstream_name = $1 AND purged_at IS NULL",
                     upstream_name,
                 ):
                     await upstream.purge_bucket(upstream_name)
+            except Exception as e:  # noqa: BLE001 - the first error is raised
+                log.warning(
+                    "could not remove a bucket that wasn't recorded",
+                    org=org.name,
+                    bucket=upstream_name,
+                    error=e,
+                )
             raise
+        log.info("bucket created", org=org.name, bucket=name, managed=managed, user=user)
         return bucket
 
     async def delete_bucket(self, org: Org, name: str, user: User, detail: dict) -> None:
@@ -568,6 +598,7 @@ class S3:
                 raise Conflict(f"{name} is managed by Flock and can't be deleted")
             await conn.execute("UPDATE s3_buckets SET deleted_at = now() WHERE pk = $1", pk)
             await self._event(conn, pk, "deleted", user.pk, detail)
+        log.info("bucket deleted", org=org.name, bucket=name, bucket_pk=pk, user=user.pk)
         self.purge_later()
 
     async def managed_bucket(self, org: Org, kind: str = "datasets") -> Bucket | None:
@@ -599,6 +630,7 @@ class S3:
             kind,
         )
         if adopted is not None:
+            log.info("bucket became managed", org=org.name, bucket=name, managed=kind)
             await self.sync.prompt(org.pk)
             return Bucket(*adopted)
         try:
@@ -617,8 +649,10 @@ class S3:
         for kind, name in self.MANAGED.items():
             try:
                 await self.ensure_managed(org, kind)
+            except BadGateway as e:
+                log.warning("could not create a managed bucket", org=org.name, bucket=name, error=e)
             except Exception:
-                log.exception("could not create %s for %s", name, org.name)
+                log.exception("could not create a managed bucket", org=org.name, bucket=name)
 
     async def ensure_all_managed(self) -> None:
         """``ensure_managed`` for every org that lacks one of its buckets (at startup, in the
@@ -702,43 +736,49 @@ class S3:
             if not leased:
                 skipped.append(pk)
                 continue
-            try:
-                objects = await self._purge_leased(upstream, pk, upstream_name, claim)
-            except LeaseLost as e:
-                log.warning("%s", e)
-                skipped.append(pk)
-                continue
-            except asyncio.CancelledError:
-                # Stopped (a shutdown): free the bucket now rather than when the lease runs out.
-                await self._release_lease(pk, claim)
-                raise
-            except Exception as e:  # noqa: BLE001 - raised after the other buckets are tried
-                log.warning("could not purge bucket %s: %s", upstream_name, e)
-                failure = failure or e
-                skipped.append(pk)
-                await self._release_lease(pk, claim)
-                continue
-            async with self.store.db.pool.acquire() as conn, conn.transaction():
-                # Recorded only by the lease's holder: one that lost it leaves the record to
-                # the replica that took it over.
-                held = await conn.fetchval(
-                    "DELETE FROM s3_bucket_purges WHERE bucket_pk = $1 AND claim = $2 "
-                    "RETURNING true",
-                    pk,
-                    claim,
-                )
-                # A replica of the release before, which takes no lease, may have purged it.
-                if held and await conn.fetchval(
-                    "UPDATE s3_buckets SET purged_at = now() "
-                    "WHERE pk = $1 AND purged_at IS NULL RETURNING true",
-                    pk,
-                ):
-                    await self._event(
-                        conn, pk, "purged", None, {"via": "purge", "objects": objects}
+            started = time.perf_counter()
+            with telemetry.job("purge bucket", bucket=upstream_name, bucket_pk=pk) as span:
+                try:
+                    objects = await self._purge_leased(upstream, pk, upstream_name, claim)
+                except LeaseLost:
+                    log.warning("another replica took over the purge")
+                    skipped.append(pk)
+                    continue
+                except asyncio.CancelledError:
+                    # Stopped (a shutdown): free the bucket now rather than when the lease runs out.
+                    await self._release_lease(pk, claim)
+                    raise
+                except Exception as e:  # noqa: BLE001 - raised after the other buckets are tried
+                    telemetry.failed(span, e)
+                    if pk not in self._unpurged:
+                        self._unpurged.add(pk)
+                        log.warning("could not purge bucket, trying again", error=e)
+                    failure = failure or e
+                    skipped.append(pk)
+                    await self._release_lease(pk, claim)
+                    continue
+                async with self.store.db.pool.acquire() as conn, conn.transaction():
+                    # Recorded only by the lease's holder: one that lost it leaves the record to
+                    # the replica that took it over.
+                    held = await conn.fetchval(
+                        "DELETE FROM s3_bucket_purges WHERE bucket_pk = $1 AND claim = $2 "
+                        "RETURNING true",
+                        pk,
+                        claim,
                     )
-            if held:
-                log.info("purged bucket %s (%d objects)", upstream_name, objects)
-                purged += 1
+                    # A replica of the release before, which takes no lease, may have purged it.
+                    if held and await conn.fetchval(
+                        "UPDATE s3_buckets SET purged_at = now() "
+                        "WHERE pk = $1 AND purged_at IS NULL RETURNING true",
+                        pk,
+                    ):
+                        await self._event(
+                            conn, pk, "purged", None, {"via": "purge", "objects": objects}
+                        )
+                if held:
+                    log.info("bucket purged", count=objects, duration_ms=telemetry.since(started))
+                    self._unpurged.discard(pk)
+                    purged += 1
         if failure is not None:
             raise failure
         return purged
@@ -786,8 +826,9 @@ class S3:
             self._purge_wanted.clear()
             try:
                 await self.purge()
-            except Exception:
-                log.exception("purging deleted S3 buckets failed; retrying")
+            except Exception as e:
+                if not isinstance(e, UpstreamError | httpx.HTTPError):  # logged with its bucket
+                    log.exception("purging deleted S3 buckets failed, trying again")
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._purge_wanted.wait(), self.PURGE_RETRY)
                 continue
@@ -814,6 +855,7 @@ class S3:
             return await call
         except UpstreamError as e:
             if e.code == "NoSuchBucket":
+                log.warning("a bucket is missing on the S3 server", error=e)
                 raise NotFound("the bucket is missing on the S3 server") from None
             raise BadGateway(f"the S3 server refused: {e}") from None
         except httpx.HTTPError as e:
@@ -885,6 +927,7 @@ class S3:
         bucket = await self.bucket(org, name)
         self._check_writable(bucket)
         await self.call(upstream.put_empty(bucket.upstream_name, prefix))
+        log.info("folder created", org=org.name, bucket=name, path=prefix)
 
     async def delete_objects(
         self, org: Org, name: str, keys: list[str], prefixes: list[str]
@@ -920,9 +963,23 @@ class S3:
                 if cursor is None:
                     break
         listed = list(doomed)
-        for start in range(0, len(listed), DELETE_BATCH):
-            batch = listed[start : start + DELETE_BATCH]
-            await self.call(upstream.delete_keys(bucket.upstream_name, batch))
+        deleted = 0
+        try:
+            for start in range(0, len(listed), DELETE_BATCH):
+                batch = listed[start : start + DELETE_BATCH]
+                await self.call(upstream.delete_keys(bucket.upstream_name, batch))
+                deleted += len(batch)
+        finally:  # also when a later batch failed
+            if deleted:
+                log.info(
+                    "objects deleted",
+                    org=org.name,
+                    bucket=name,
+                    count=deleted,
+                    requested=len(listed),
+                    keys=keys[:10],
+                    folders=prefixes[:10],
+                )
         return len(listed)
 
     # ------------------------------------------------------------------ presigned URLs (D69)
@@ -1012,6 +1069,7 @@ class S3:
             await self.call(
                 upstream.abort_upload(bucket.upstream_name, object_key, body["upload_id"])
             )
+            log.info("object upload aborted", org=org.name, bucket=name, path=object_key)
             return {}
         if method == "multipart":
             size = body.get("size")
@@ -1024,6 +1082,9 @@ class S3:
                 )
             upload_id = await self.call(
                 upstream.create_upload(bucket.upstream_name, object_key, body.get("content_type"))
+            )
+            log.info(
+                "object upload started", org=org.name, bucket=name, path=object_key, bytes=size
             )
             return {
                 "upload_id": upload_id,
@@ -1057,8 +1118,24 @@ class S3:
                     raise Invalid(f"objects can't be shown as {content_type}")
                 params.append(("response-content-type", content_type))
             out["url"] = url("GET", params)
+            if body.get("link"):
+                log.info(
+                    "object link created",
+                    org=org.name,
+                    bucket=name,
+                    path=object_key,
+                    user=user.pk,
+                    ttl=expires,
+                )
         elif method == "put":
             out["url"] = url("PUT", [])
+            log.info(
+                "object upload started",
+                org=org.name,
+                bucket=name,
+                path=object_key,
+                bytes=body.get("size"),
+            )
         elif method == "parts":
             upload_id = body["upload_id"]
             out["parts"] = {

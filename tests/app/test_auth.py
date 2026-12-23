@@ -9,6 +9,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from contextlib import AbstractContextManager
 
+    import pytest
+
     from tests.app.conftest import Flocks, FlockServer, Response
 
 
@@ -125,6 +127,42 @@ def test_login_refresh_and_logout(
     assert api.get(ME).status == 401  # same session
     gone = anon.post("/api/v1/auth/refresh", {"refresh_token": fresh["refresh_token"]})
     assert gone.status == 401
+
+
+def test_logs_name_accounts_by_id_only(
+    flock: FlockServer, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("DEBUG")
+    alice = flock.add_user("alice@lab.test", password="alice-password")
+    invite = flock.client().post("/api/v1/orgs/flock/invites", {"email": "bob@lab.test"}).json()
+    accept = f"/api/v1/invites/{invite['token']}/accept"
+    bob = flock.anonymous().post(accept, {"name": "Bob Lee", "password": "bobs-password"}).json()
+    signed_in = login(flock, alice.email, alice.password).json()
+    assert login(flock, alice.email, "a wrong guess").status == 401
+    assert login(flock, "nobody@lab.test", "a wrong guess").status == 401
+    refresh = {"refresh_token": signed_in["refresh_token"]}
+    assert flock.anonymous().post("/api/v1/auth/refresh", refresh).status == 200
+    assert flock.anonymous().post("/api/v1/auth/refresh", refresh).status == 401
+
+    lines = [(r.getMessage(), getattr(r, "fields", {})) for r in caplog.records]
+
+    def logged(message: str, **fields: object) -> bool:
+        return any(m == message and fields.items() <= found.items() for m, found in lines)
+
+    refused = {"method": "password", "reason": "wrong password", "user": alice.id}
+    assert logged("signed in", method="password", user=alice.id)
+    assert logged("sign-in refused", **refused)
+    assert logged("sign-in refused", reason="no such account", user=None)
+    assert logged("token refresh refused")
+    assert logged("invitation created", org="flock", invite_pk=invite["id"], credential="cli")
+    accepted = {"invite_pk": invite["id"], "user": bob["user"]["id"], "new_account": True}
+    assert logged("invitation accepted", **accepted)
+    secrets = [
+        "@lab.test", "@flock.test", "Bob Lee", "alice-password", "bobs-password", "a wrong guess",
+        invite["token"], alice.api_key, alice.token,
+        *(tokens[name] for tokens in (bob, signed_in) for name in ("access_token", "refresh_token")),
+    ]  # fmt: skip
+    assert not [secret for secret in secrets if secret in caplog.text]
 
 
 def test_access_tokens_expire_and_must_be_ours(make_flock: Flocks) -> None:

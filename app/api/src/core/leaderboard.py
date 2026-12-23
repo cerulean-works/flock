@@ -6,11 +6,14 @@ from typing import Any, ClassVar, Literal
 
 import numpy as np
 
+from app.api.src import telemetry
 from app.api.src.core.history import History
 from app.api.src.core.models import display
 from app.api.src.core.store import Org, Run, Store
 from app.api.src.utils import loads_lenient
 from flock.eval.results import scale as metric_scale
+
+log = telemetry.logger(__name__)
 
 # The settings an eval run was scored under that make it one instrument with others (D212).
 INSTRUMENT = ("dtype", "attention", "sdpa_backend", "batch_tokens")
@@ -748,9 +751,11 @@ class Leaderboard:
             key,
             user_pk,
         )
+        log.info("leaderboard board saved", org=org.name, board=name, suite=suite)
 
     async def delete_board(self, board: Board) -> None:
         await self.store.db.execute("DELETE FROM leaderboard_boards WHERE pk = $1", board.pk)
+        log.info("leaderboard board deleted", board=board.name)
 
     async def pin(
         self, org: Org, run: Run, step: int | None, user_pk: int, board: Board | None = None
@@ -775,17 +780,33 @@ class Leaderboard:
                 step,
                 user_pk,
             )
+        log.info(
+            "run added to the leaderboard",
+            org=org.name,
+            project=run.project.name,
+            run=run.name,
+            board=None if board is None else board.name,
+            step=step,
+        )
 
     async def unpin(self, org: Org, run: Run, board: Board | None = None) -> None:
         if board is None:
-            await self.store.db.execute(
+            deleted = await self.store.db.execute(
                 "DELETE FROM leaderboard_pins WHERE org_pk = $1 AND run_pk = $2", org.pk, run.pk
             )
         else:
-            await self.store.db.execute(
+            deleted = await self.store.db.execute(
                 "DELETE FROM leaderboard_board_runs WHERE board_pk = $1 AND run_pk = $2",
                 board.pk,
                 run.pk,
+            )
+        if deleted != "DELETE 0":
+            log.info(
+                "run removed from the leaderboard",
+                org=org.name,
+                project=run.project.name,
+                run=run.name,
+                board=None if board is None else board.name,
             )
 
     async def pins(self, org: Org, board: Board | None = None) -> list[dict[str, Any]]:
@@ -810,6 +831,7 @@ class Leaderboard:
         await self.store.db.execute(
             "UPDATE orgs SET leaderboard_columns = $2 WHERE pk = $1", org.pk, columns or None
         )
+        log.info("leaderboard columns changed", org=org.name, columns=columns)
 
     async def scored(self, org: Org, board: Board | None = None) -> list[Scored]:
         """The runs of ``org`` still there that its board holds, as the leaderboard reads them:

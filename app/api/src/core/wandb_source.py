@@ -8,7 +8,7 @@ Only fields the SDK's own queries ask for are used: W&B's schema changes, and ol
 
 import asyncio
 import datetime as dt
-import logging
+import re
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import Any
@@ -16,11 +16,10 @@ from typing import Any
 import httpx
 import orjson
 
+from app.api.src import telemetry
 from app.api.src.utils import loads_lenient
 
-log = logging.getLogger(__name__)
-# httpx logs every request at INFO, signed file URLs included.
-logging.getLogger("httpx").setLevel(logging.WARNING)
+log = telemetry.logger(__name__)
 
 
 class WandbError(Exception):
@@ -149,7 +148,7 @@ class WandbSource:
     def __init__(self, base_url: str, api_key: str, timeout: float = 60.0) -> None:
         self.base_url = base_url.rstrip("/")
         self._auth = httpx.BasicAuth("api", api_key)
-        self._client = httpx.AsyncClient(timeout=timeout, follow_redirects=True)
+        self._client = telemetry.TracedClient("wandb", timeout=timeout, follow_redirects=True)
 
     async def close(self) -> None:
         await self._client.aclose()
@@ -167,7 +166,9 @@ class WandbSource:
                 response = await self._client.request(method, url, **kwargs)
             except httpx.TransportError as exc:
                 if last:
-                    raise WandbError(f"could not reach W&B at {self.base_url}: {exc}") from exc
+                    shown = re.sub(r"//[^/]*@", "//", self.base_url)  # without a password
+                    raise WandbError(f"could not reach W&B at {shown}: {exc}") from exc
+                log.debug("W&B can't be reached, trying again", attempt=attempt + 1, error=exc)
             else:
                 if response.status_code in (401, 403):
                     raise WandbAuthError("W&B rejected the API key")
@@ -175,6 +176,11 @@ class WandbSource:
                     return response
                 if last:
                     raise WandbError(f"W&B answered {response.status_code}")
+                log.debug(
+                    "W&B can't answer now, trying again",
+                    attempt=attempt + 1,
+                    status=response.status_code,
+                )
                 retry_after = response.headers.get("retry-after", "")
                 if retry_after.isdigit():
                     delay = max(delay, float(retry_after))
@@ -227,9 +233,17 @@ class WandbSource:
                         return b"".join(chunks)
                     if last:
                         raise WandbError(f"W&B file storage answered {status}")
+                    log.debug(
+                        "W&B can't send a run file now, trying again",
+                        attempt=attempt + 1,
+                        status=status,
+                    )
             except httpx.TransportError as exc:
                 if last:
                     raise WandbError(f"could not download a run file: {exc}") from exc
+                log.debug(
+                    "could not download a run file, trying again", attempt=attempt + 1, error=exc
+                )
             await asyncio.sleep(delay)
             delay = min(delay * 2, 60.0)
         raise AssertionError("unreachable")
@@ -247,7 +261,8 @@ class WandbSource:
             raise WandbNotFound(f"W&B entity {entity} not found")
         try:
             members = await self.query(MEMBERS, retries=1, entity=entity)
-        except WandbError:  # only shown to some (an entity's admins, say)
+        except WandbError as exc:  # only shown to some (an entity's admins, say)
+            log.debug("W&B doesn't list the entity's members", entity=entity, error=exc)
             return {}
         found = (members.get("entity") or {}).get("members") or []
         return {

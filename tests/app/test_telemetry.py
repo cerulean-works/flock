@@ -185,11 +185,49 @@ def test_requests_to_others_are_recorded_without_their_url(spans: InMemorySpanEx
             ) as client:
                 await client.get("http://s3.test/bucket/key?X-Amz-Signature=hunter2")
 
-    asyncio.run(requests())
+    with telemetry.span("request"):
+        asyncio.run(requests())
     assert "traceparent" in sent[0] and "traceparent" not in sent[1]
     span = named(spans, "s3 GET")
     assert (span.attributes or {})["http.response.status_code"] == 200
     assert "hunter2" not in span.to_json() and "bucket" not in span.to_json()
+
+
+def test_a_unique_violation_does_not_quote_the_row(postgres: Any, lines: Any) -> None:
+    log = telemetry.logger("test")
+
+    url, row = postgres.create(migrated=False), "INSERT INTO t VALUES ('a@' || 'b.c')"
+
+    async def twice() -> None:
+        conn = await asyncpg.connect(url)
+        try:
+            await conn.execute(f"CREATE TABLE t (email text UNIQUE); {row}")
+            try:
+                await conn.execute(row)
+            except asyncpg.UniqueViolationError as e:
+                log.exception("not added", error=e)
+                raise ValueError("no") from e
+        finally:
+            await conn.close()
+
+    try:
+        asyncio.run(twice())
+    except ValueError:
+        log.exception("not added")
+    ours = [line for line in lines() if line["logger"] == "test"]
+    assert len(ours) == 2 and all("UniqueViolationError" in str(line) for line in ours)
+    assert "a@b.c" not in str(ours)
+
+
+def test_an_error_does_not_quote_a_signature(lines: Any) -> None:
+    log = telemetry.logger("test")
+    request = httpx.Request("GET", "https://s3.test/bucket/key?X-Amz-Signature=hunter2")
+    try:
+        httpx.Response(403, request=request).raise_for_status()
+    except httpx.HTTPStatusError as e:
+        log.exception("not read", error=e)
+    (line,) = (line for line in lines() if line["logger"] == "test")
+    assert "https://s3.test/bucket/key" in line["error"] and "hunter2" not in str(line)
 
 
 def test_text_lines_are_for_people(capsys: pytest.CaptureFixture[str]) -> None:

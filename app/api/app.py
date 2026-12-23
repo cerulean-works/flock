@@ -68,8 +68,7 @@ def create_app(store: Store) -> FastAPI:
             while True:
                 await asyncio.sleep(interval)
                 try:
-                    for path in await store.mark_crashed_runs():
-                        log.info("run crashed", run_path=path)
+                    await store.mark_crashed_runs()
                 except Exception:
                     log.exception("crash detection failed")
 
@@ -156,6 +155,7 @@ def create_app(store: Store) -> FastAPI:
 
     @app.exception_handler(BadGateway)
     async def bad_gateway(request: Request, exc: BadGateway) -> Response:
+        log.warning("another service failed a request", error=exc)
         return JSONResponse({"error": str(exc)}, status_code=502)
 
     @app.exception_handler(FilterError)
@@ -189,10 +189,13 @@ def create_app(store: Store) -> FastAPI:
         """Liveness: touches nothing (D83)."""
         return JSONResponse({"ok": True})
 
+    database_answers = True
+
     @app.get("/readyz", include_in_schema=False)
     async def readyz() -> Response:
         """Readiness (D83): the pool answers and the listening connection is up, so this
         replica sees every replica's writes; not while shutting down."""
+        nonlocal database_answers
         ready = store.ready
         if ready:
             try:
@@ -203,8 +206,15 @@ def create_app(store: Store) -> FastAPI:
                 PoolTimeout,
                 asyncpg.PostgresError,
                 asyncpg.InterfaceError,
-            ):
+            ) as e:
                 ready = False
+                if database_answers:
+                    log.warning("not ready: the database doesn't answer", error=e)
+                database_answers = False
+            else:
+                if not database_answers:
+                    log.info("ready again: the database answers")
+                database_answers = True
         return JSONResponse({"ok": ready}, status_code=200 if ready else 503)
 
     app.include_router(wandb_protocol.router)

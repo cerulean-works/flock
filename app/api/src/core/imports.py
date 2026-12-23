@@ -8,11 +8,11 @@ import is resumed by starting it again, which skips the runs already copied.
 
 import asyncio
 import contextlib
-import logging
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from app.api.src import telemetry
 from app.api.src.core.errors import Conflict, NotFound
 from app.api.src.core.wandb_source import (
     SourceProject,
@@ -25,10 +25,12 @@ from app.api.src.core.wandb_source import (
 from app.api.src.utils import loads_lenient
 
 if TYPE_CHECKING:
+    from opentelemetry.trace import Span
+
     from app.api.src.core.accounts import User
     from app.api.src.core.store import ImportedRun, Org, Store
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 # W&B run states -> the finished state the copy gets. A run still running in W&B keeps
 # logging there, not here, so here it is over: it is copied as crashed.
@@ -107,12 +109,14 @@ class Imports:
     async def sweep(self) -> None:
         """Mark imports whose replica stopped heartbeating interrupted (D81)."""
         async with self.store.db.untimed() as conn:  # Flock doesn't start without it
-            await conn.execute(
+            done = await conn.execute(
                 "UPDATE org_imports SET state = 'interrupted', finished_at = now() "
                 "WHERE state = 'running' AND (heartbeat_at IS NULL "
                 "OR heartbeat_at < now() - make_interval(secs => $1))",
                 self.STALE_AFTER,
             )
+        if count := int(done.rpartition(" ")[2]):
+            log.info("W&B imports of stopped replicas marked interrupted", count=count)
 
     async def close(self) -> None:
         """Stop this replica's running imports (on shutdown); they are left interrupted."""
@@ -180,13 +184,16 @@ class Imports:
         An import another replica runs stops before its next run (``cancel_requested``)."""
         job = self.jobs.get(org.pk)
         if job is not None:
+            log.info("W&B import cancel requested", org=org.name)
             await self._stop(job, "cancelled")
             return job
-        await self.store.db.execute(
+        done = await self.store.db.execute(
             "UPDATE org_imports SET cancel_requested = true, state = 'cancelled', "
             "finished_at = now() WHERE org_pk = $1 AND state = 'running'",
             org.pk,
         )
+        if done != "UPDATE 0":
+            log.info("W&B import cancel requested", org=org.name)
         return await self.get(org)
 
     async def _stop(self, job: ImportJob, state: str) -> None:
@@ -242,11 +249,26 @@ class Imports:
                     job.task.cancel()  # cancelled from another replica
                 raise
             except Exception:
-                log.exception("could not save the state of the import into %s", job.org.name)
+                log.exception("could not save the state of the import")
 
     async def _run(
         self, job: ImportJob, source: WandbSource, user: User, members: dict[str, str]
     ) -> None:
+        with telemetry.job(
+            "import from W&B", org=job.org.name, entity=job.entity, user=user.pk
+        ) as span:
+            await self._import(job, span, source, user, members)
+
+    async def _import(
+        self,
+        job: ImportJob,
+        span: Span,
+        source: WandbSource,
+        user: User,
+        members: dict[str, str],
+    ) -> None:
+        started = time.perf_counter()
+        log.info("W&B import started")
         # W&B usernames -> Flock users, matched by email; other runs belong to the importer.
         by_email = {u.email: u.pk for u in await self.store.accounts.users()}
         owners = {name: by_email[email] for name, email in members.items() if email in by_email}
@@ -269,8 +291,11 @@ class Imports:
         except NotFound:  # the org was deleted
             job.state = "cancelled"
         except Exception as exc:
-            if not isinstance(exc, WandbError):
-                log.exception("import of %s into %s failed", job.entity, job.org.name)
+            telemetry.failed(span, exc)
+            if isinstance(exc, WandbError):
+                log.warning("W&B stopped the import", error=exc)
+            else:
+                log.exception("W&B import failed")
             job.state = "failed"
             job.error = str(exc)
         finally:
@@ -283,14 +308,17 @@ class Imports:
             except asyncio.CancelledError:
                 pass  # cancelled from another replica, which saved its state
             except Exception:
-                log.exception("could not save the state of the import into %s", job.org.name)
+                log.exception("could not save the state of the import")
             if self.jobs.get(job.org.pk) is job:
                 del self.jobs[job.org.pk]
             log.info(
-                "import of %s into %s %s: %d runs copied, %d skipped, %d failed",
-                job.entity, job.org.name, job.state, job.runs_done, job.runs_skipped,
-                job.runs_failed,
-            )  # fmt: skip
+                "W&B import ended",
+                state=job.state,
+                copied=job.runs_done,
+                skipped=job.runs_skipped,
+                failed=job.runs_failed,
+                duration_ms=telemetry.since(started),
+            )
 
     async def _project(
         self,
@@ -308,23 +336,32 @@ class Imports:
 
         async def copy(node: dict[str, Any]) -> None:
             async with limit:
-                if await self.store.project_run(project, node["name"]) is not None:
-                    job.runs_skipped += 1
-                    return
-                try:
-                    data = await self._fetch(job, source, project.name, node, owners, importer)
-                    if await self.store.import_run(project, data) is None:
+                # A trace of its own: an import copies thousands of runs.
+                with telemetry.job(
+                    "copy W&B run", org=job.org.name, project=project.name, run=node["name"]
+                ) as span:
+                    started = time.perf_counter()
+                    if await self.store.project_run(project, node["name"]) is not None:
                         job.runs_skipped += 1
-                    else:
-                        job.runs_done += 1
-                except WandbAuthError, NotFound:
-                    raise
-                except Exception as exc:
-                    if not isinstance(exc, WandbError):
-                        log.exception("could not import run %s/%s", project.name, node["name"])
-                    job.runs_failed += 1
-                    job.error = f"{project.name}/{node['name']}: {exc}"
-                await self._save(job)
+                        return
+                    try:
+                        data = await self._fetch(job, source, project.name, node, owners, importer)
+                        if await self.store.import_run(project, data) is None:
+                            job.runs_skipped += 1
+                        else:
+                            job.runs_done += 1
+                            log.debug("W&B run copied", duration_ms=telemetry.since(started))
+                    except WandbAuthError, NotFound:
+                        raise
+                    except Exception as exc:
+                        telemetry.failed(span, exc)
+                        if isinstance(exc, WandbError):
+                            log.warning("could not copy W&B run", error=exc)
+                        else:
+                            log.exception("could not copy W&B run")
+                        job.runs_failed += 1
+                        job.error = f"{project.name}/{node['name']}: {exc}"
+                    await self._save(job)
 
         try:
             async with asyncio.TaskGroup() as group:
@@ -365,7 +402,7 @@ class Imports:
             try:
                 content = await source.download(file.url, FILE_MAX_BYTES)
             except WandbError as exc:
-                log.warning("run %s/%s: skipped %s: %s", project, name, file_name, exc)
+                log.warning("W&B run copied without a file", path=file_name, error=exc)
                 job.error = f"{project}/{name}: skipped {file_name}: {exc}"
                 continue
             if content is not None:

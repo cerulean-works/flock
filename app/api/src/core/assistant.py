@@ -23,15 +23,19 @@ varying config key and summary metric of its runs (``predict_primary``).
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 import httpx
 import orjson
 
+from app.api.src import telemetry
 from app.api.src.core.errors import BadGateway
 from app.api.src.core.group_analysis import Kind, RunRow
+
+log = telemetry.logger(__name__)
 
 type Value = int | float | str | bool | list | None
 type Op = Literal["eq", "ne", "gt", "gte", "lt", "lte", "contains", "exists", "missing"]
@@ -84,7 +88,36 @@ REQUEST_WORDS_IGNORED = frozenset(
 
 class AssistantError(BadGateway):
     """The Decisions API couldn't be reached, refused the request, or answered in a shape
-    Flock doesn't understand (HTTP 502)."""
+    Flock doesn't understand (HTTP 502). ``detail`` is OpenAI's or the model's own words, which
+    can quote the request, so only ``reason`` is logged (D330)."""
+
+    def __init__(self, reason: str, detail: str | None = None) -> None:
+        super().__init__(reason if detail is None else f"{reason}: {detail}")
+        self.reason = reason
+
+
+async def logged[T](task: str, model: str, asked: Awaitable[tuple[T, dict[str, Any]]]) -> T:
+    """The answer of ``asked``, which gives it with the API's whole reply, logged with the time
+    and tokens it took."""
+    started = time.perf_counter()
+    try:
+        answer, reply = await asked
+    except AssistantError as e:
+        took = telemetry.since(started)
+        log.warning("assistant failed", task=task, model=model, duration_ms=took, error=e.reason)
+        raise
+    usage = reply.get("usage")
+    if not isinstance(usage, dict):
+        usage = {}
+    log.info(
+        "assistant answered",
+        task=task,
+        model=model,
+        duration_ms=telemetry.since(started),
+        input_tokens=usage.get("input_tokens"),
+        output_tokens=usage.get("output_tokens"),
+    )
+    return answer
 
 
 @dataclass(frozen=True)
@@ -168,7 +201,9 @@ class DecisionsClient:
         self.url = base_url.rstrip("/") + "/decisions"
         self.model = model
         self.own_http = http is None
-        self.http = http or httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0))
+        self.http = http or telemetry.TracedClient(
+            "openai", timeout=httpx.Timeout(30.0, connect=10.0)
+        )
 
     async def aclose(self) -> None:
         if self.own_http:
@@ -178,6 +213,11 @@ class DecisionsClient:
         """The answers to ``questions`` about ``input``, in question order. A refused question
         comes back as ``{"type": "refusal", "name": ...}``; anything else wrong is an
         ``AssistantError``."""
+        return await logged("decide", self.model, self._decide(input, questions))
+
+    async def _decide(
+        self, input: str | list, questions: list[dict]
+    ) -> tuple[list[dict], dict[str, Any]]:
         body = {"model": self.model, "input": input, "questions": questions}
         try:
             response = await self.http.post(
@@ -192,11 +232,12 @@ class DecisionsClient:
             raise AssistantError(f"the Decisions API couldn't be reached: {e}") from None
         if response.is_error:
             raise AssistantError(
-                f"the Decisions API refused the request ({response.status_code}): "
-                f"{_error_message(response)}"
+                f"the Decisions API refused the request ({response.status_code})",
+                _error_message(response),
             )
         try:
-            answers = orjson.loads(response.content)["answers"]
+            reply = orjson.loads(response.content)
+            answers = reply["answers"]
         except orjson.JSONDecodeError, KeyError, TypeError:
             raise AssistantError("the Decisions API sent an unreadable answer") from None
         if not isinstance(answers, list) or len(answers) != len(questions):
@@ -204,7 +245,7 @@ class DecisionsClient:
         for question, answer in zip(questions, answers, strict=True):
             if not isinstance(answer, dict) or answer.get("name") != question["name"]:
                 raise AssistantError("the Decisions API answered out of order")
-        return answers
+        return answers, reply
 
 
 def _error_message(response: httpx.Response) -> str:

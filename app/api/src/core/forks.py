@@ -10,7 +10,6 @@ while others read it (D177), which ``Datasets`` asks for inside its own locks.
 
 import asyncio
 import contextlib
-import logging
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -18,6 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import orjson
 
+from app.api.src import telemetry
 from app.api.src.core.errors import BadGateway, Conflict, Forbidden, Invalid, NotFound
 
 if TYPE_CHECKING:
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from app.api.src.core.datasets import Datasets
     from app.api.src.core.store import Org, Store
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 PIN = "flock-ref-"
 """The prefix of the tags Flock puts on source versions (D173). The tag routes refuse it."""
@@ -38,6 +38,9 @@ JOB_COLUMNS = (
 )
 
 MAX_SEED = 2**63 - 1
+
+# Each kind of job, as logs and traces name it.
+JOB_NAMES = {"blend": "blend datasets", "independent": "make a dataset independent"}
 
 
 class TooLarge(Exception):
@@ -119,6 +122,10 @@ class Cancelled(Exception):
     pass
 
 
+# What a job may fail with that isn't a bug.
+EXPECTED = NotFound | Invalid | Conflict | Forbidden | BadGateway
+
+
 class Forks:
     """The org's forks, blends and their jobs (``store.forks``)."""
 
@@ -151,7 +158,7 @@ class Forks:
         """Jobs whose replica stopped heartbeating are interrupted, and a blend cut short has
         what it wrote and its pins removed."""
         async with self.store.db.untimed() as conn:  # Flock doesn't start without it
-            await conn.execute(
+            interrupted = await conn.execute(
                 "UPDATE dataset_jobs SET state = 'interrupted', phase = NULL, finished_at = now() "
                 "WHERE state = 'running' AND (heartbeat_at IS NULL "
                 "OR heartbeat_at < now() - make_interval(secs => $1))",
@@ -161,18 +168,23 @@ class Forks:
                 "SELECT pk, org_pk, dest FROM dataset_jobs WHERE kind = 'blend' AND NOT cleaned "
                 "AND state IN ('interrupted', 'failed', 'cancelled')"
             )
+        if interrupted != "UPDATE 0":
+            log.warning("dataset jobs interrupted", count=int(interrupted.split()[-1]))
         for pk, org_pk, dest in records:
             if pk in self.jobs:
                 continue
-            org = await self.store.org_by_pk(org_pk)
-            try:
-                if org is not None:
-                    await self._undo_blend(org, dest, pk)
-                await self.store.db.execute(
-                    "UPDATE dataset_jobs SET cleaned = true WHERE pk = $1", pk
-                )
-            except Exception:
-                log.exception("could not clean up blend %d at %s", pk, dest)
+            with telemetry.job("clean up a blend", org_pk=org_pk, dataset=dest, job_pk=pk) as span:
+                org = await self.store.org_by_pk(org_pk)
+                try:
+                    if org is not None:
+                        await self._undo_blend(org, dest, pk)
+                    await self.store.db.execute(
+                        "UPDATE dataset_jobs SET cleaned = true WHERE pk = $1", pk
+                    )
+                    log.info("unfinished blend cleaned up")
+                except Exception as e:
+                    telemetry.failed(span, e)
+                    log.exception("could not clean up a blend")
 
     async def _stop(self, job: Job, state: str) -> None:
         """Stops a running job: a blend sees ``stop`` at its next fragment and undoes what it
@@ -426,7 +438,9 @@ class Forks:
             try:
                 await asyncio.to_thread(untag, ulid, path)
             except Exception:
-                log.warning("could not remove the pin %s%s on %s", PIN, ulid, path, exc_info=True)
+                log.warning(
+                    "could not remove a pin", dataset=path, tag=f"{PIN}{ulid}", exc_info=True
+                )
 
     async def _links(
         self,
@@ -479,6 +493,7 @@ class Forks:
         from app.api.src.core.datasets import check_path
         from flock.hub.datasets import _blend
 
+        started = time.perf_counter()
         name = await self._bucket(org)
         check_path(path)
         to = to.strip().strip("/")
@@ -510,9 +525,25 @@ class Forks:
                 made = await self.datasets._lance(clone)
             except BaseException:
                 await self._unpin_named(name, [(u, p) for u, p, _ in pins])
-                with contextlib.suppress(Exception):
+                try:
                     await self.datasets._remove_prefix(name, f"{to}/")
+                except Exception:
+                    log.warning(
+                        "could not remove an unfinished fork",
+                        org=org.name,
+                        dataset=to,
+                        exc_info=True,
+                    )
                 raise
+        log.info(
+            "dataset forked",
+            org=org.name,
+            dataset=to,
+            source=path,
+            source_version=resolved.number,
+            user=user.pk,
+            duration_ms=telemetry.since(started),
+        )
         return {"path": to, "version": made, "source": {"path": path, "version": resolved.number}}
 
     async def _insert_origin(
@@ -719,7 +750,7 @@ class Forks:
             await self._pin(name, pins)
         self.jobs[job.pk] = job
         job.task = asyncio.get_running_loop().create_task(
-            self._run(job, self._blend(job, org, name, request, lineage))
+            self._run(job, org, self._blend(job, org, name, request, lineage))
         )
         return job
 
@@ -752,7 +783,8 @@ class Forks:
             )
 
         try:
-            ds = await asyncio.to_thread(build)
+            with telemetry.span("lance blend", sources=len(sources)):
+                ds = await asyncio.to_thread(build)
         except _blend.BlendError as e:
             raise Invalid(str(e)) from None
         job.result = {"path": job.dest, "version": ds.version, "rows": ds.count_rows()}
@@ -860,7 +892,7 @@ class Forks:
         job = Job.from_record(record)
         self.jobs[job.pk] = job
         job.task = asyncio.get_running_loop().create_task(
-            self._run(job, self._independent(job, org, name))
+            self._run(job, org, self._independent(job, org, name))
         )
         return job
 
@@ -876,7 +908,8 @@ class Forks:
             def progress(rows: int) -> None:
                 job.rows_done += rows
 
-            ds = await asyncio.to_thread(_blend.make_independent, uri, options, progress)
+            with telemetry.span("lance rewrite"):
+                ds = await asyncio.to_thread(_blend.make_independent, uri, options, progress)
             records = await conn.fetch(
                 "DELETE FROM dataset_links WHERE org_pk = $1 AND dependent_path = $2 "
                 "AND trash_pk IS NULL RETURNING ulid, source_path",
@@ -924,6 +957,7 @@ class Forks:
             return job
         if job.kind == "independent":
             raise Conflict("Making a dataset independent can't be cancelled once it started.")
+        log.info("dataset job cancel requested", org=org.name, job_pk=pk, user=user.pk)
         if pk in self.jobs:
             await self._stop(self.jobs[pk], "cancelled")
             return job
@@ -961,6 +995,7 @@ class Forks:
             raise Cancelled
 
     async def _heartbeat(self, job: Job) -> None:
+        failing = False
         while True:
             await asyncio.sleep(self.SAVE_INTERVAL)
             try:
@@ -968,9 +1003,40 @@ class Forks:
             except Cancelled:
                 return  # the build sees ``job.stop`` between fragments
             except Exception:
-                log.exception("could not save the state of dataset job %d", job.pk)
+                if not failing:
+                    log.warning("could not save a dataset job's state", exc_info=True)
+                failing = True
+            else:
+                if failing:
+                    log.info("dataset job's state saved again")
+                failing = False
 
-    async def _run(self, job: Job, work: Any) -> None:
+    async def _run(self, job: Job, org: Org, work: Any) -> None:
+        with telemetry.job(
+            JOB_NAMES[job.kind],
+            org=org.name,
+            dataset=job.dest,
+            job_pk=job.pk,
+            user=job.started_by,
+        ) as span:
+            log.info("dataset job started", rows=job.rows_total)
+            started = time.perf_counter()
+            error = await self._finish(job, work)
+            if error is not None:
+                telemetry.failed(span, error)
+            said = error if isinstance(error, EXPECTED | None) else type(error).__name__
+            log.info(
+                "dataset job ended",
+                state=job.state,
+                rows=job.rows_done,
+                version=(job.result or {}).get("version"),
+                error=said,
+                duration_ms=telemetry.since(started),
+            )
+
+    async def _finish(self, job: Job, work: Any) -> Exception | None:
+        """Runs ``work`` and saves how it ended; returns the error that failed it, if any."""
+        error: Exception | None = None
         heartbeat = asyncio.get_running_loop().create_task(self._heartbeat(job))
         org = await self.store.org_by_pk(job.org_pk)
         try:
@@ -980,14 +1046,16 @@ class Forks:
             if job.state == "running":
                 job.state = "cancelled"
         except NotFound as e:
+            error = e
             job.state = "failed"
             job.error = str(e)
         except Exception as e:
             if job.stop:
                 job.state = "cancelled" if job.state == "running" else job.state
             else:
-                if not isinstance(e, (Invalid, Conflict, Forbidden, BadGateway)):
-                    log.exception("dataset job %d failed", job.pk)
+                error = e
+                if not isinstance(e, EXPECTED):
+                    log.exception("dataset job failed")
                 job.state = "failed"
                 job.error = getattr(e, "message", None) or str(e)
         finally:
@@ -1001,7 +1069,7 @@ class Forks:
                         "UPDATE dataset_jobs SET cleaned = true WHERE pk = $1", job.pk
                     )
                 except Exception:
-                    log.exception("could not clean up blend %d", job.pk)
+                    log.exception("could not clean up a blend")
             elif job.kind == "blend":
                 await self.store.db.execute(
                     "UPDATE dataset_jobs SET cleaned = true WHERE pk = $1", job.pk
@@ -1013,9 +1081,10 @@ class Forks:
             except Cancelled:
                 pass
             except Exception:
-                log.exception("could not save the state of dataset job %d", job.pk)
+                log.exception("could not save how a dataset job ended")
             if self.jobs.get(job.pk) is job:
                 del self.jobs[job.pk]
+        return error
 
 
 def request_from(body: Mapping[str, Any]) -> Request:

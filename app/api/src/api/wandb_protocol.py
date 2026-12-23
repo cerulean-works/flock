@@ -10,6 +10,7 @@ import orjson
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
+from app.api.src import telemetry
 from app.api.src.api.deps import (
     APIError,
     JSONResponse,
@@ -22,6 +23,8 @@ from app.api.src.core.accounts import User
 from app.api.src.core.errors import Discarded, Forbidden, NotFound
 from app.api.src.core.store import DEFAULT_PROJECT, Org, Store
 from app.api.src.utils import encode_id, loads_lenient
+
+log = telemetry.logger(__name__)
 
 # The calls the wandb SDK makes with its key, which take any credential (D72). Uploads to
 # signed URLs and the SDK's telemetry come without one.
@@ -96,6 +99,7 @@ class GraphQL:
         if name in self.STATIC:
             return {"data": self.STATIC[name]}
         if name not in self.OPERATIONS:
+            log.info("GraphQL operation not supported", operation=str(name)[:100])
             return {
                 "data": None,
                 "errors": [{"message": f"operation {name!r} is not supported by this server"}],
@@ -103,6 +107,7 @@ class GraphQL:
         try:
             data = await getattr(self, self.OPERATIONS[name])(payload.get("variables") or {})
         except GraphQLError as exc:
+            log.info("GraphQL operation refused", operation=name, error=exc)
             return {"data": None, "errors": [{"message": str(exc)}]}
         return {"data": data}
 
@@ -183,6 +188,7 @@ class GraphQL:
             # The run was deleted while this client was logging: answer as if it existed, so
             # the client finishes normally (its writes are dropped).
             project, name = exc.project, exc.name
+            log.debug("deleted run's client answered", org=entity, project=project, run=name)
             return {
                 "upsertBucket": {
                     "bucket": {
@@ -407,6 +413,7 @@ async def upload(
         await store.save_file(target, name, await request.body())
     except NotFound as exc:
         if await store.discarding(entity, project, run):
+            log.debug("deleted run's file dropped", path=name)
             return Response(status_code=200)  # from the client of a deleted run: dropped
         raise APIError(404, str(exc)) from exc
     except ValueError as exc:

@@ -10,7 +10,10 @@ from huggingface_hub import HfApi, constants, hf_hub_url
 from huggingface_hub.utils import build_hf_headers
 from tokenizers import Tokenizer
 
+from app.api.src import telemetry
 from app.api.src.core.store import Run, Store
+
+log = telemetry.logger(__name__)
 
 # Base Easy's biggest file is a few MiB, and a pair reads about 80 MiB in 222 files, so a
 # comparison beyond these is refused rather than held or worked through.
@@ -61,18 +64,19 @@ def _tokenizer(name: str, revision: str | None) -> Tokenizer:
     one such as Llama's, never a private one a viewer couldn't read."""
     if constants.HF_HUB_OFFLINE:
         raise ValueError("the Hub is offline here")
-    # Asked without a token: a private repo answers as if it didn't exist.
-    # Bounded, as the fetch below is (httpx's 5 s), so a stalled Hub leaves the tokens unnamed.
-    if HfApi().model_info(name, revision=revision, token=False, timeout=10).private:
-        raise ValueError(f"{name} isn't a public repo")
-    url = hf_hub_url(name, "tokenizer.json", revision=revision)
-    data = bytearray()
-    with httpx.stream("GET", url, headers=build_hf_headers(), follow_redirects=True) as answer:
-        answer.raise_for_status()
-        for chunk in answer.iter_bytes():
-            data += chunk
-            if len(data) > FILE_BYTES:
-                raise ValueError(f"{name}'s tokenizer.json is over {FILE_BYTES >> 20} MiB")
+    with telemetry.span("fetch tokenizer", tokenizer=name):
+        # Asked without a token: a private repo answers as if it didn't exist.
+        # Bounded, as the fetch below is (httpx's 5 s), so a stalled Hub leaves the tokens unnamed.
+        if HfApi().model_info(name, revision=revision, token=False, timeout=10).private:
+            raise ValueError(f"{name} isn't a public repo")
+        url = hf_hub_url(name, "tokenizer.json", revision=revision)
+        data = bytearray()
+        with httpx.stream("GET", url, headers=build_hf_headers(), follow_redirects=True) as answer:
+            answer.raise_for_status()
+            for chunk in answer.iter_bytes():
+                data += chunk
+                if len(data) > FILE_BYTES:
+                    raise ValueError(f"{name}'s tokenizer.json is over {FILE_BYTES >> 20} MiB")
     return Tokenizer.from_str(data.decode())
 
 
@@ -96,6 +100,8 @@ def token_texts(
     # Whatever stops the fetch (a local path, a gated or missing repo, no network) leaves the
     # values without text, not the doc unread.
     except Exception as exc:
+        # The type alone: the Hub redirects to signed URLs, which httpx's messages quote.
+        log.info("could not read a tokenizer", tokenizer=tokenizer, error=type(exc).__name__)
         raise ValueError(f"no tokenizer {tokenizer} to name the tokens: {exc}") from exc
     texts = []
     for choice_ids, choice in zip(ids, choices, strict=True):

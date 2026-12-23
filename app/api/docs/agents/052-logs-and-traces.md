@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | implemented, pending review |
 | Date | 2026-12-24 |
-| Builds on | [011](011-replicas.md) (health checks, D83), the S3 proxy's log lines (D274) |
+| Builds on | [012](012-postgres-only.md) (health checks, D83), the S3 proxy's log lines (D274) |
 
 ## 1. What was found
 
@@ -42,6 +42,7 @@ Every service writes the same keys: `time`, `level`, `logger`, `message`, `trace
 | `org`, `project`, `run` | names, as in URLs |
 | `run_pk`, `project_pk`, `org_pk` | database ids, where the name isn't at hand: never look one up to log it |
 | `user` | the user's database id |
+| `account` | the database id of the user something is done to, when it isn't `user` |
 | `dataset`, `model`, `version`, `bucket`, `group`, `path` | names or paths of storage |
 | `job` | the kind of background job, set by `telemetry.job` |
 | `job_pk` | the job's row |

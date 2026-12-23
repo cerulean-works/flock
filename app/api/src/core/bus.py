@@ -10,12 +10,14 @@ cached.
 
 import asyncio
 import contextlib
-import logging
+import time
 from collections.abc import Callable
 
 import asyncpg
 
-log = logging.getLogger(__name__)
+from app.api.src import telemetry
+
+log = telemetry.logger(__name__)
 
 
 class Bus:
@@ -72,12 +74,13 @@ class Bus:
             try:
                 callback(str(payload))
             except Exception:
-                log.exception("a %s listener failed", channel)
+                log.exception("a notification listener failed", channel=channel)
 
     async def _run(self, connected: asyncio.Event) -> None:
+        lost: float | None = None  # since when it hasn't been listening
         while True:
             closed = asyncio.Event()
-            conn = None
+            conn = error = None
             try:
                 conn = await asyncpg.connect(self.dsn)
                 conn.add_termination_listener(lambda _, closed=closed: closed.set())
@@ -86,6 +89,9 @@ class Bus:
                 self.listening = True
                 self._reset()  # anything derived before now may have missed a notification
                 connected.set()
+                if lost is not None:
+                    log.info("listening for notifications again", duration_ms=telemetry.since(lost))
+                    lost = None
                 while not closed.is_set():
                     with contextlib.suppress(TimeoutError):
                         await asyncio.wait_for(closed.wait(), self.KEEPALIVE)
@@ -93,8 +99,8 @@ class Bus:
                         await conn.execute("SELECT 1", timeout=self.KEEPALIVE)
             except asyncio.CancelledError:
                 raise
-            except Exception:
-                log.exception("listening on %s failed; retrying", ", ".join(self._channels))
+            except Exception as e:  # noqa: BLE001 - logged below
+                error = e
                 connected.set()
             finally:
                 if self.listening:
@@ -103,4 +109,11 @@ class Bus:
                 if conn is not None and not conn.is_closed():
                     with contextlib.suppress(Exception):
                         await asyncio.shield(conn.close(timeout=1))
+            if lost is None:
+                lost = time.perf_counter()
+                log.warning(
+                    "listening for notifications failed, retrying",
+                    channels=list(self._channels),
+                    error=error,
+                )
             await asyncio.sleep(self.RETRY)

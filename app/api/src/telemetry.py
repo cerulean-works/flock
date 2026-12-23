@@ -9,6 +9,7 @@ trace id, which their log lines and responses carry.
 import contextlib
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -105,8 +106,25 @@ def _attributes(fields: Mapping[str, Any]) -> dict[str, Any]:
 def _text(value: Any) -> str:
     """``value`` in a line. An exception with its type, since some have no message."""
     if isinstance(value, BaseException):
-        return f"{type(value).__name__}: {value}" if str(value) else type(value).__name__
+        said = _safe(str(value), value)
+        return f"{type(value).__name__}: {said}" if said else type(value).__name__
     return str(value)
+
+
+_QUERY = re.compile(r"(\w+://[^\s'\"?]*)\?[^\s'\"]*")
+
+
+def _safe(text: str, error: BaseException | None) -> str:
+    """``text``, which tells of ``error``, without what it may quote (D330): the query of a URL,
+    which may sign it, and PostgreSQL's details, such as ``Key (email)=(...) already exists``."""
+    text = _QUERY.sub(r"\1?...", text)
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, asyncpg.PostgresError) and (detail := getattr(error, "detail", None)):
+            text = text.replace(detail, "(not logged)")
+        error = error.__cause__ or error.__context__
+    return text
 
 
 class Formatter(logging.Formatter):
@@ -124,7 +142,8 @@ class Formatter(logging.Formatter):
             fields["span_id"] = trace.format_span_id(span.span_id)
         if record.exc_info and record.exc_info[0] is not None:
             fields["error_type"] = record.exc_info[0].__name__
-            fields["traceback"] = "".join(traceback.format_exception(*record.exc_info)).rstrip()
+            text = "".join(traceback.format_exception(*record.exc_info)).rstrip()
+            fields["traceback"] = _safe(text, record.exc_info[1])
         at = datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds")
         level = record.levelname.lower()
         if self.json:
@@ -157,9 +176,16 @@ def configure_logging(level: str, form: str = "auto") -> None:
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(level.upper())
-    for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "fastapi", "fastapi_cli"):
-        server = logging.getLogger(name)
-        server.handlers, server.propagate = [], True
+    for name in (
+        "uvicorn",
+        "uvicorn.error",
+        "uvicorn.access",
+        "fastapi",
+        "fastapi_cli",
+        "huggingface_hub",
+    ):
+        library = logging.getLogger(name)
+        library.handlers, library.propagate = [], True
     logging.getLogger("uvicorn.access").disabled = True  # RequestLog logs requests
     # A line per request at INFO, with URLs that may be signed.
     for name in ("httpx", "httpcore"):
@@ -315,6 +341,10 @@ class TracedClient(httpx.AsyncClient):
         self._propagates = propagate
 
     async def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+        if not trace.get_current_span().is_recording():  # such as a poll that finds nothing
+            if self._propagates:
+                propagate.inject(request.headers)
+            return await super().send(request, **kwargs)
         with TRACER.start_as_current_span(
             f"{self._peer} {request.method}",
             kind=SpanKind.CLIENT,

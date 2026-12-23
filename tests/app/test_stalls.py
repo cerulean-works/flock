@@ -26,9 +26,9 @@ def test_a_blocked_loop_is_logged_with_its_stack(caplog: pytest.LogCaptureFixtur
 
     with caplog.at_level(logging.WARNING, logger="app.api.src.core.stalls"):
         asyncio.run(main())
-    messages = [record.getMessage() for record in caplog.records]
-    assert any("is blocked" in m and "block_the_loop" in m for m in messages), messages
-    assert any("was blocked for" in m for m in messages), messages
+    text = caplog.text
+    assert "is blocked" in text and "block_the_loop" in text, text
+    assert "was blocked" in text, text
 
 
 def test_an_idle_loop_logs_nothing(caplog: pytest.LogCaptureFixture) -> None:

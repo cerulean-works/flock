@@ -18,7 +18,6 @@ import asyncio
 import contextlib
 import dataclasses
 import hashlib
-import logging
 import multiprocessing
 import os
 import shlex
@@ -26,6 +25,7 @@ import shutil
 import signal
 import tempfile
 import time
+import traceback
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,6 +35,7 @@ from urllib.parse import quote
 import httpx
 import orjson
 
+from app.api.src import telemetry
 from app.api.src.core.causal_lms import CAUSAL_LMS
 from app.api.src.core.datasets import GLOBAL, Scope
 from app.api.src.core.errors import Conflict, Forbidden, Invalid, NotFound
@@ -48,7 +49,7 @@ if TYPE_CHECKING:
     from app.api.src.core.store import Org, Store
     from flock.hub.datasets import Manifest
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 MIB = 1024 * 1024
 GIB = 1024 * MIB
@@ -173,7 +174,8 @@ class Hub:
         self.token = token
         headers = {"authorization": f"Bearer {token}"} if token else {}
         # httpx drops the authorization header when a download redirects to another host.
-        self.client = httpx.AsyncClient(
+        self.client = telemetry.TracedClient(
+            "huggingface",
             headers=headers,
             follow_redirects=True,
             timeout=httpx.Timeout(30.0, read=300.0),
@@ -280,7 +282,8 @@ class Hub:
             response = await self.client.get(
                 f"{self.datasets_server}/{route}", params={"dataset": repo}
             )
-        except httpx.HTTPError:
+        except httpx.HTTPError as e:
+            log.warning("the dataset viewer can't be reached", repo=repo, error=type(e).__name__)
             return None
         if response.status_code in (401, 403, 404) and response.headers.get("x-error-code") in (
             "GatedRepo",
@@ -462,12 +465,14 @@ class HFImports:
     async def sweep(self) -> None:
         """Mark imports whose replica stopped heartbeating interrupted (D81)."""
         async with self.store.db.untimed() as conn:  # Flock doesn't start without it
-            await conn.execute(
+            interrupted = await conn.execute(
                 "UPDATE hf_imports SET state = 'interrupted', phase = NULL, finished_at = now() "
                 "WHERE state = 'running' AND (heartbeat_at IS NULL "
                 "OR heartbeat_at < now() - make_interval(secs => $1))",
                 self.STALE_AFTER,
             )
+        if interrupted != "UPDATE 0":
+            log.warning("Hugging Face imports interrupted", count=int(interrupted.split()[-1]))
 
     async def close(self) -> None:
         """Stop this replica's running imports (on shutdown); they're left interrupted."""
@@ -740,7 +745,7 @@ class HFImports:
         job.sha = plan.sha
         job.bytes_total = plan.size
         job.task = asyncio.get_running_loop().create_task(
-            self._run(job, self._model(job, org, user, hub, plan), hub)
+            self._run(job, org, self._model(job, org, user, hub, plan), hub)
         )
         return job
 
@@ -787,7 +792,7 @@ class HFImports:
         job.bytes_total = plan.size
         job.files_total = len(manifest.files)
         job.task = asyncio.get_running_loop().create_task(
-            self._run(job, self._dataset(job, org, hub, plan, bucket), hub)
+            self._run(job, org, self._dataset(job, org, hub, plan, bucket), hub)
         )
         return job
 
@@ -852,6 +857,7 @@ class HFImports:
             raise Forbidden("Only who started an import, or an admin, can cancel it.")
         if job.state != "running":
             return job
+        log.info("Hugging Face import cancel requested", org=org.name, job_pk=pk, user=user.pk)
         if pk in self.jobs:
             await self._stop(self.jobs[pk], "cancelled")
             return job
@@ -866,11 +872,17 @@ class HFImports:
         """Stop the org's imports (when it's deleted)."""
         for job in [j for j in self.jobs.values() if j.org_pk == org.pk]:
             await self._stop(job, "cancelled")
-        await self.store.db.execute(
+        cancelled = await self.store.db.execute(
             "UPDATE hf_imports SET cancel_requested = true, state = 'cancelled', phase = NULL, "
             "finished_at = now() WHERE org_pk = $1 AND state = 'running'",
             org.pk,
         )
+        if cancelled != "UPDATE 0":
+            log.info(
+                "deleted organization's imports cancelled",
+                org=org.name,
+                count=int(cancelled.split()[-1]),
+            )
 
     # ------------------------------------------------------------------ running
 
@@ -907,6 +919,7 @@ class HFImports:
             raise Cancelled
 
     async def _heartbeat(self, job: HFImport) -> None:
+        failing = False
         while True:
             await asyncio.sleep(self.HEARTBEAT)
             try:
@@ -916,9 +929,51 @@ class HFImports:
                     job.task.cancel()  # cancelled from another replica
                 return
             except Exception:
-                log.exception("could not save the state of Hugging Face import %d", job.pk)
+                if not failing:
+                    log.warning("could not save a Hugging Face import's state", exc_info=True)
+                failing = True
+            else:
+                if failing:
+                    log.info("Hugging Face import's state saved again")
+                failing = False
 
-    async def _run(self, job: HFImport, work: Any, hub: Hub) -> None:
+    async def _run(self, job: HFImport, org: Org, work: Any, hub: Hub) -> None:
+        dest = job.scope.key(job.dest) if job.kind == "dataset" else job.dest
+        with telemetry.job(
+            "import from Hugging Face",
+            org=org.name,
+            project=job.project,
+            job_pk=job.pk,
+            user=job.started_by,
+            **{job.kind: dest},
+        ) as span:
+            log.info(
+                "Hugging Face import started",
+                repo=job.repo,
+                revision=job.sha,
+                bytes=job.bytes_total,
+            )
+            started = time.perf_counter()
+            error = await self._finish(job, work, hub)
+            if error is not None:
+                telemetry.failed(span, error)
+            said = job.error
+            if error is not None and not _expected(error):
+                said = type(error).__name__  # a conversion's message can quote rows
+            log.info(
+                "Hugging Face import ended",
+                state=job.state,
+                repo=job.repo,
+                bytes=job.bytes_done,
+                rows=job.rows_done if job.kind == "dataset" else None,
+                version=(job.result or {}).get("version"),
+                error=said,
+                duration_ms=telemetry.since(started),
+            )
+
+    async def _finish(self, job: HFImport, work: Any, hub: Hub) -> Exception | None:
+        """Runs ``work`` and saves how it ended; returns the error that failed it, if any."""
+        error: Exception | None = None
         heartbeat = asyncio.get_running_loop().create_task(self._heartbeat(job))
         try:
             await self._save(job, force=True)
@@ -928,12 +983,13 @@ class HFImports:
             if job.state == "running":
                 job.state = "cancelled"
         except NotFound as e:  # the org, or its bucket, was deleted
+            error = e
             job.state = "failed"
             job.error = str(e)
         except Exception as e:
-            known = (HubError, Conflict, Invalid, Forbidden)
-            if not isinstance(e, known) and not _is_dataset_error(e):
-                log.exception("Hugging Face import %d of %s failed", job.pk, job.repo)
+            error = e
+            if not _expected(e) and not _is_dataset_error(e):
+                log.exception("Hugging Face import failed")
             job.state = "failed"
             job.error = _message(e)
         finally:
@@ -948,12 +1004,10 @@ class HFImports:
             except Cancelled:
                 pass  # cancelled from another replica, which saved its state
             except Exception:
-                log.exception("could not save the state of Hugging Face import %d", job.pk)
+                log.exception("could not save how a Hugging Face import ended")
             if self.jobs.get(job.pk) is job:
                 del self.jobs[job.pk]
-            log.info(
-                "Hugging Face import %d of %s into %s %s", job.pk, job.repo, job.dest, job.state
-            )
+        return error
 
     # ------------------------------------------------------------------ models
 
@@ -1049,9 +1103,10 @@ class HFImports:
                             job, bucket, prefix + path, sizes[path], new, response, skip, what
                         )
 
-            async with asyncio.TaskGroup() as group:
-                for path in sizes:
-                    group.create_task(send(path))
+            with telemetry.span("copy files", files=len(sizes), bytes=job.bytes_total):
+                async with asyncio.TaskGroup() as group:
+                    for path in sizes:
+                        group.create_task(send(path))
             job.phase = "committing"
             await self._save(job, force=True)
             version = await models.commit(org, job.dest, ulid, user, hashes, job.scope, direct=True)
@@ -1059,7 +1114,7 @@ class HFImports:
             try:
                 await asyncio.shield(models.abort(org, job.dest, ulid, user, job.scope))
             except Exception:
-                log.exception("could not abort the upload of Hugging Face import %d", job.pk)
+                log.exception("could not abort a failed import's upload", upload=ulid)
             raise
         job.result = {"model": job.dest, "version": version["number"]}
 
@@ -1138,8 +1193,15 @@ class HFImports:
             raise HubError(f"The S3 server refused {key}. {e}", 502) from None
         finally:
             if upload_id is not None:
-                with contextlib.suppress(Exception):
+                try:
                     await asyncio.shield(upstream.abort_upload(bucket, key, upload_id))
+                except Exception:
+                    log.warning(
+                        "could not abort a multipart upload",
+                        bucket=bucket,
+                        path=key,
+                        exc_info=True,
+                    )
 
     # ------------------------------------------------------------------ datasets
 
@@ -1168,16 +1230,18 @@ class HFImports:
                                 job.bytes_done += len(chunk)
                                 await self._save(job)
 
-            async with asyncio.TaskGroup() as group:
-                for file in manifest.files:
-                    group.create_task(fetch(file.path, manifest.revision))
-                if manifest.card is not None:
-                    group.create_task(fetch(CARD, plan.card_revision))
+            with telemetry.span("download files", files=len(manifest.files), bytes=plan.size):
+                async with asyncio.TaskGroup() as group:
+                    for file in manifest.files:
+                        group.create_task(fetch(file.path, manifest.revision))
+                    if manifest.card is not None:
+                        group.create_task(fetch(CARD, plan.card_revision))
             await asyncio.to_thread((folder / MANIFEST).write_text, manifest.to_json())
 
             job.phase = "converting"
             await self._save(job, force=True)
-            converted = await self._convert(job, folder, bucket)
+            with telemetry.span("convert files", files=job.files_total):
+                converted = await self._convert(job, folder, bucket)
             for dataset in converted:
                 if isinstance(dataset.get("path"), str):
                     dataset["path"] = job.scope.rel(dataset["path"])
@@ -1209,7 +1273,7 @@ class HFImports:
         )
         child.start()
         send.close()
-        outcome: tuple[str, Any] | None = None
+        outcome: tuple[Any, ...] | None = None
         try:
             while outcome is None:
                 while receive.poll():
@@ -1234,14 +1298,24 @@ class HFImports:
             await asyncio.to_thread(child.join, 10)
             receive.close()
         if outcome is None:
+            log.error("a conversion's process died", exitcode=child.exitcode)
             raise HubError("The conversion stopped unexpectedly, so nothing was written.", 500)
         if outcome[0] == "error":
+            if len(outcome) > 2:
+                log.error("a conversion failed", error=outcome[2], traceback=outcome[3])
             raise ConversionFailed(outcome[1])
         return outcome[1]
 
 
 class ConversionFailed(Exception):
     """The conversion refused the files, with its message."""
+
+
+def _expected(e: Exception) -> bool:
+    """Whether an import may fail with ``e``, or with every error of a group, without a bug."""
+    if isinstance(e, ExceptionGroup):
+        return all(_expected(inner) for inner in e.exceptions)
+    return isinstance(e, (HubError, NotFound, Conflict, Invalid, Forbidden))
 
 
 def _is_dataset_error(e: Exception) -> bool:
@@ -1313,6 +1387,8 @@ def convert_child(
             )
         )
     except Exception as e:  # noqa: BLE001 - said to the parent rather than lost
-        send.send(("error", f"The conversion failed. {e}"))
+        # The frames without the message, which can quote rows, for the parent's log.
+        frames = "".join(traceback.format_tb(e.__traceback__))
+        send.send(("error", f"The conversion failed. {e}", type(e).__name__, frames))
     finally:
         send.close()
