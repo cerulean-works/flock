@@ -5,6 +5,7 @@
 		DetailSplit,
 		PageHeader,
 		Tabs,
+		detailPane,
 		hint
 	} from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';

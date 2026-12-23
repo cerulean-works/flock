@@ -48,7 +48,12 @@ export class Comments {
 	/** The open threads on an element. */
 	on(element: string): CommentThread[] {
 		return this.data.threads.filter(
-			(th) => th.anchor.element === element && (!th.resolved || th.id === this.open)
+			(th) =>
+				th.anchor.element === element &&
+				// A deleted run's or page's threads are listed here, but aren't about what is drawn.
+				th.anchor.page === this.page &&
+				!th.detached &&
+				(!th.resolved || th.id === this.open)
 		);
 	}
 
@@ -64,6 +69,11 @@ export class Comments {
 	/** The thread open, unless it is the one being written. */
 	get thread() {
 		return this.data.threads.find((th) => th.id === this.open);
+	}
+
+	/** Whether a thread is open over the page, rather than in the list. */
+	get floating() {
+		return this.open === 'draft' || (this.open != null && this.pinned.has(this.open));
 	}
 
 	show(id: number | 'draft') {
@@ -102,7 +112,9 @@ export class Comments {
 		const url = `${commentsUrl(entity, project)}?page=${encodeURIComponent(key)}`;
 		const res = await fetch(url).catch(() => null);
 		const data = res?.ok ? ((await res.json()) as PageComments) : null;
-		if (data && read === this.#read) this.data = data;
+		if (!data || read !== this.#read) return;
+		this.data = data;
+		if (typeof this.open === 'number' && !this.thread) this.close();
 	}
 
 	/** Sends a change, then reads the page's threads again. Gives why it was refused, or null. */
@@ -122,15 +134,19 @@ export class Comments {
 	}
 
 	async create(body: string) {
-		const refused = await this.#send('POST', '', { anchor: this.draft, body });
-		if (!refused) this.close();
+		const anchor = this.draft;
+		const refused = await this.#send('POST', '', { anchor, body });
+		if (!refused && this.draft === anchor) this.close();
 		return refused;
 	}
 	reply(thread: number, body: string) {
 		return this.#send('POST', String(thread), { body });
 	}
-	resolve(thread: number, resolved: boolean) {
-		return this.#send('PATCH', String(thread), { resolved });
+	async resolve(thread: number, resolved: boolean) {
+		const refused = await this.#send('PATCH', String(thread), { resolved });
+		// In the list it goes to the other tab; a pin stays while its thread is open.
+		if (!refused && this.open === thread && !this.pinned.has(thread)) this.close();
+		return refused;
 	}
 	remove(thread: number, comment: number) {
 		return this.#send('DELETE', `${thread}/${comment}`);

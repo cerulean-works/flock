@@ -32,6 +32,8 @@ router = APIRouter(prefix="/api/v1", tags=["auth"])
 
 ProviderName = Literal["google", "github"]
 
+CODE_COOKIE = "flock_code"
+
 
 def configured(name: ProviderName, settings: Settings) -> tuple[type[Provider], Client]:
     provider = PROVIDERS[name]
@@ -97,15 +99,28 @@ async def oauth_callback(
     ``auth/{provider}`` page with a one-time ``code``, or to its ``login`` page with an
     ``error``."""
     chosen, client = configured(provider, store.settings)
+    ours = None
     try:
         if error:
             raise Refused(chosen.NAME, f"{chosen.LABEL} sign-in failed: {error}")
-        page = await finish(chosen, client, request, store, code, state)
+        ours = await finish(chosen, client, request, store, code, state)
+        page = f"auth/{chosen.NAME}?code={ours}"
     except Refused as exc:
         page = f"login?error={exc.reason}&message={quote(str(exc))}"
     response = RedirectResponse(app_link(request, store, page), status_code=302)
     cookie, path = chosen.cookie()
     response.delete_cookie(cookie, path=path)
+    if ours is not None:
+        # The dashboard takes the code only from the browser that has it here too: a link with
+        # someone else's code would sign its reader in as them.
+        response.set_cookie(
+            CODE_COOKIE,
+            ours,
+            max_age=60,
+            secure=chosen.redirect_uri(store.settings, str(request.base_url)).startswith("https:"),
+            httponly=True,
+            samesite="lax",
+        )
     return response
 
 
@@ -117,7 +132,7 @@ async def finish(
     code: str,
     state: str,
 ) -> str:
-    """Check what came back and sign the account in; returns the dashboard page to go to."""
+    """Check what came back and sign the account in; returns a one-time code for it."""
     accounts = store.accounts
     try:
         flow = jwt.decode(
@@ -151,7 +166,7 @@ async def finish(
         )
     except (Forbidden, Conflict, NotFound) as exc:
         raise Refused("forbidden", str(exc)) from exc
-    return f"auth/{provider.NAME}?code={await accounts.issue_code(user)}"
+    return await accounts.issue_code(user)
 
 
 @router.post("/auth/{provider}/exchange")

@@ -3,6 +3,7 @@
 	import type { CommentPoint } from '#lib/comments.ts';
 	import { getComments } from '#lib/comments.svelte.ts';
 	import { t } from '#lib/i18n/index.ts';
+	import CommentGroup from './CommentGroup.svelte';
 	import CommentPin from './CommentPin.svelte';
 
 	/**
@@ -17,6 +18,8 @@
 	const point = $derived<CommentPoint | null>(
 		run != null ? { kind: 'run', run } : row != null ? { kind: 'row', row } : null
 	);
+	const threads = $derived(comments?.at(element, point) ?? []);
+	const closed = $derived(threads.filter((th) => th.id !== comments?.open));
 </script>
 
 {#if comments?.page}
@@ -34,7 +37,10 @@
 			onclick={() => comments.compose(element, point)}
 		/>
 	{/if}
-	{#each comments.at(element, point) as thread (thread.id)}
+	{#if closed.length > 1}
+		<CommentGroup threads={closed} class="relative z-1" />
+	{/if}
+	{#each closed.length > 1 ? threads.filter((th) => th.id === comments.open) : threads as thread (thread.id)}
 		<CommentPin {thread} {where} class="relative z-1" />
 	{/each}
 {/if}

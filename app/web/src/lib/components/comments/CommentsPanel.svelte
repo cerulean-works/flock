@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { Button, EmptyState, Segmented, hint } from '@cerulean-works/ui';
 	import { whereOf } from '#lib/comments.ts';
 	import { getComments } from '#lib/comments.svelte.ts';
@@ -15,6 +15,14 @@
 			.filter((th) => th.resolved === (list === 'resolved'))
 			.toSorted((a, b) => b.comments.at(-1)!.created_at - a.comments.at(-1)!.created_at)
 	);
+	// A thread opened by a link may be resolved: with no pin, the list has to show it.
+	const opened = $derived(comments.thread?.id);
+	$effect(() => {
+		if (opened == null) return;
+		untrack(() => {
+			if (!comments.pinned.has(opened)) list = comments.thread?.resolved ? 'resolved' : 'open';
+		});
+	});
 	let aside = $state<HTMLElement>();
 	const items = () => [...aside!.querySelectorAll<HTMLElement>('[data-comment-item]')];
 

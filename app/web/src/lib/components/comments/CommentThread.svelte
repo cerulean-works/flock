@@ -34,8 +34,10 @@
 	async function send() {
 		const body = comments.typed;
 		if (!body.trim() || pending) return;
-		if (await run(thread ? comments.reply(thread.id, body) : comments.create(body)))
-			comments.typed = '';
+		const id = comments.open;
+		if (!(await run(thread ? comments.reply(thread.id, body) : comments.create(body)))) return;
+		// Unless another thread was opened meanwhile, and written in.
+		if (comments.open === id) comments.typed = '';
 	}
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return;
@@ -161,6 +163,7 @@
 				bind:value={comments.typed}
 				class={thread ? 'min-h-8' : undefined}
 				rows={1}
+				readonly={pending}
 				maxlength={10000}
 				placeholder={t(thread ? 'comments.reply' : 'comments.add')}
 				aria-label={t(thread ? 'comments.reply' : 'comments.add')}

@@ -93,12 +93,14 @@ class FakeGitHub:
             f"{AUTH}/callback", headers=headers, code="c", state=state or query["state"]
         )
         assert back.status == 302, back.body
+        self.cookies = back.headers["set-cookie"]
         return back.headers["location"]
 
     def session(self, flock: FlockServer, invite: str | None = None) -> dict:
         location = self.sign_in(flock, invite=invite)
         assert location.startswith(f"{APP_URL}/auth/github?code="), location
         code = location.partition("code=")[2]
+        assert f"flock_code={code};" in self.cookies
         exchanged = flock.anonymous().post(f"{AUTH}/exchange", {"code": code})
         assert exchanged.status == 200, exchanged.body
         assert flock.anonymous().post(f"{AUTH}/exchange", {"code": code}).status == 401

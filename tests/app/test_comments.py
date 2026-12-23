@@ -312,6 +312,10 @@ def test_threads_outlive_their_run_and_page(people: People) -> None:
     ]
     assert all(t["detached"] for t in threads)
     assert threads[-1]["run_name"] == "first"
+    # A run that takes the deleted one's id is another run.
+    people.admin.create_run("p", "r1", display_name="second")
+    assert page(people.member)["threads"] == threads
+    assert page(people.member, "run/r1")["threads"] == []
 
 
 def test_comments_stay_when_their_author_goes(flock: FlockServer, people: People) -> None:

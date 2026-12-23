@@ -39,7 +39,7 @@ A public project's readers have no invitation, so a sign-in that asks for one wo
 
 GitHub is asked for the account's id, name and verified primary email, and its token is then forgotten. The id is the link, since a login can be given up and taken by someone else. A verified email links to an existing account, as Google's does.
 
-Since anyone can now get a one-time code, a code works only in the browser it was sent to: the dashboard keeps it in a cookie at the callback and compares. Otherwise a link with someone else's code would sign its reader in as them.
+Since anyone can now get a one-time code, a code works only in the browser it was sent to: the callback leaves it in a cookie too, and the dashboard compares. Otherwise a link with someone else's code would sign its reader in as them.
 
 ### D326. An issue is a link
 

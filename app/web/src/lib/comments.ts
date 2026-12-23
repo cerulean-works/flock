@@ -147,15 +147,17 @@ const MAX_ISSUE_URL = 7500;
  * A long thread is cut so the URL fits, always keeping the link back.
  */
 export function issueUrl(repo: string, thread: CommentThread, where: string, link: string) {
+	// Names are text here: one could hold a link of its own.
+	const plain = (name: string) => name.replace(/[\\`*_[\]<>~|]/g, '\\$&');
 	const said = thread.comments
-		.map((c) => `**${c.author?.name ?? t('comments.deletedUser')}**\n\n${c.body}`)
+		.map((c) => `**${plain(c.author?.name ?? t('comments.deletedUser'))}**\n\n${c.body}`)
 		.join('\n\n');
 	const first = [...thread.comments[0].body.split('\n', 1)[0]];
 	const title = first.length > 80 ? `${first.slice(0, 79).join('')}…` : first.join('');
 	const url = (text: string) =>
 		`https://github.com/${repo}/issues/new?${new URLSearchParams({
 			title,
-			body: `${text}\n\n[${where}](${link})`
+			body: `${text}\n\n[${plain(where)}](${link})`
 		})}`;
 	const whole = url(said);
 	if (whole.length <= MAX_ISSUE_URL) return whole;

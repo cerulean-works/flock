@@ -1,9 +1,7 @@
 <script lang="ts">
-	import { Popover } from '@cerulean-works/ui';
 	import { clusters, type CommentPoint, type CommentThread } from '#lib/comments.ts';
 	import { getComments } from '#lib/comments.svelte.ts';
-	import { t } from '#lib/i18n/index.ts';
-	import CommentItem from './CommentItem.svelte';
+	import CommentGroup from './CommentGroup.svelte';
 	import CommentPin from './CommentPin.svelte';
 
 	/** Where a point is drawn on its plot, in percent; a range has a width. */
@@ -87,30 +85,7 @@
 			{#if group.length === 1}
 				<CommentPin {thread} where={where(point)} {below} />
 			{:else}
-				<Popover.Root>
-					<Popover.Trigger>
-						{#snippet child({ props })}
-							<button
-								{...props}
-								type="button"
-								data-comment-group
-								class={[
-									'pointer-events-auto grid h-6 min-w-6 place-items-center rounded-full bg-popover px-1.5 text-small font-medium tabular-nums ring-1 ring-foreground/30 outline-none focus-visible:ring-2 focus-visible:ring-ring',
-									below ? 'rounded-tl-none' : 'rounded-bl-none'
-								]}
-								aria-label={t('comments.here', { n: group.length })}
-								onpointerdown={(e) => e.stopPropagation()}>{group.length}</button
-							>
-						{/snippet}
-					</Popover.Trigger>
-					<Popover.Content
-						align="start"
-						collisionPadding={16}
-						class="max-h-80 w-80 gap-0 overflow-y-auto p-0"
-					>
-						{#each group as { thread } (thread!.id)}<CommentItem thread={thread!} />{/each}
-					</Popover.Content>
-				</Popover.Root>
+				<CommentGroup threads={group.map((p) => p.thread!)} {below} />
 			{/if}
 		</div>
 	{/each}

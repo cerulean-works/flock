@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { FLOCK_API_URL } from '$app/env/private';
 import { t } from '#lib/i18n/index.ts';
-import { keepCode, keepNext } from '#lib/server/session.ts';
+import { keepNext } from '#lib/server/session.ts';
 import { PROVIDER_NAMES } from '#lib/types.ts';
 import type { RequestHandler } from './$types';
 
@@ -26,11 +26,7 @@ export const GET: RequestHandler = async ({ params, url, request, cookies }) => 
 	}).catch(() => error(502, t('settings.notReachable')));
 	const headers = new Headers({ 'cache-control': 'no-store' });
 	const location = res.headers.get('location');
-	if (location) {
-		headers.set('location', location.replace(FLOCK_API_URL, url.origin));
-		const code = new URL(location, url).searchParams.get('code');
-		if (step === 'callback' && code) keepCode(cookies, code);
-	}
+	if (location) headers.set('location', location.replace(FLOCK_API_URL, url.origin));
 	for (const cookie of res.headers.getSetCookie()) headers.append('set-cookie', cookie);
 	if (res.status >= 400) {
 		const body = (await res.json().catch(() => null)) as { error?: string } | null;

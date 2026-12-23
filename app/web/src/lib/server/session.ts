@@ -72,14 +72,11 @@ export function takeNext(cookies: Cookies) {
 }
 
 /**
- * The one-time code of a sign-in that came back to this browser. Only it may use the code: a link
- * holding someone else's would sign its reader in as them.
+ * Whether this browser was given `code`, which it can say once: Flock's callback leaves the
+ * one-time code of a sign-in in a cookie too. A link holding someone else's would otherwise sign
+ * its reader in as them.
  */
 const CODE = 'flock_code';
-export function keepCode(cookies: Cookies, code: string) {
-	cookies.set(CODE, code, { ...OPTIONS, maxAge: 60 });
-}
-/** Whether this browser was given `code`, which it can say once. */
 export function takeCode(cookies: Cookies, code: string) {
 	const kept = cookies.get(CODE);
 	cookies.delete(CODE, OPTIONS);

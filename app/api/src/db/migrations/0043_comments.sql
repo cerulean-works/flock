@@ -8,7 +8,7 @@ CREATE UNIQUE INDEX users_github_id ON users (github_id);
 ALTER TABLE projects ADD COLUMN issue_repo text;
 
 -- A thread is about an element of a page (`element`, an id the dashboard keeps) and a point on it
--- (`point`; null: the element as a whole). Runs are named by id and not referenced: a thread
+-- (`point`; null: the element as a whole). Its run isn't referenced: a thread
 -- outlives its run, whose name when it was written is kept.
 CREATE TABLE comment_threads (
     pk bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -16,7 +16,7 @@ CREATE TABLE comment_threads (
     page text NOT NULL,  -- `runs`, `run/<id>` or `group/<id>`
     element text NOT NULL,
     point jsonb,
-    run text,  -- the run it is about, if one
+    run_pk bigint,  -- the run it is about, if one: a later run may take its id
     run_name text,
     created_by bigint REFERENCES users ON DELETE SET NULL,
     created_at timestamptz NOT NULL DEFAULT now(),

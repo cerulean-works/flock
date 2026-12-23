@@ -28,7 +28,7 @@ MAX_COMMENTS = 200
 _PAGE_EXISTS = """(
     t.page = 'runs'
     OR EXISTS (SELECT FROM runs r WHERE r.project_pk = t.project_pk
-        AND r.name = substr(t.page, 5) AND t.page LIKE 'run/%' AND r.deleted_at IS NULL)
+        AND r.pk = t.run_pk AND t.page LIKE 'run/%' AND r.deleted_at IS NULL)
     OR EXISTS (SELECT FROM run_groups g WHERE g.project_pk = t.project_pk
         AND t.page = 'group/' || g.pk)
 )"""
@@ -36,9 +36,9 @@ _PAGE_EXISTS = """(
 _THREADS = f"""
     SELECT t.pk, t.page, t.element, t.point::text, t.created_by, t.resolved_at IS NOT NULL,
         coalesce(r.display_name, r.name, t.run_name),
-        NOT {_PAGE_EXISTS} OR (t.run IS NOT NULL AND r.pk IS NULL)
+        NOT {_PAGE_EXISTS} OR (t.run_pk IS NOT NULL AND r.pk IS NULL)
     FROM comment_threads t
-    LEFT JOIN runs r ON r.project_pk = t.project_pk AND r.name = t.run AND r.deleted_at IS NULL
+    LEFT JOIN runs r ON r.project_pk = t.project_pk AND r.pk = t.run_pk AND r.deleted_at IS NULL
     WHERE t.project_pk = $1 AND (t.page = $2 OR ($2 = 'runs' AND NOT {_PAGE_EXISTS}))
     ORDER BY t.resolved_at IS NOT NULL, t.pk DESC LIMIT {MAX_THREADS}
 """
@@ -101,29 +101,30 @@ class Comments:
         body: str,
     ) -> int:
         """Start a thread; returns its id."""
-        run = (point or {}).get("run") or (page[4:] if page.startswith("run/") else None)
+        run = page[4:] if page.startswith("run/") else (point or {}).get("run")
         async with self.store.db.pool.acquire() as conn, conn.transaction():
             await self._check_rate(conn, project, author)
-            run_name = None
+            run_pk = run_name = None
             if run is not None:
-                run_name = await conn.fetchval(
-                    "SELECT coalesce(display_name, name) FROM runs "
+                found = await conn.fetchrow(
+                    "SELECT pk, coalesce(display_name, name) FROM runs "
                     "WHERE project_pk = $1 AND name = $2 AND deleted_at IS NULL",
                     project.pk,
                     run,
                 )
-                if run_name is None:
+                if found is None:
                     raise NotFound(f"run {run} not found")
+                run_pk, run_name = found
             thread = await conn.fetchval(
                 "INSERT INTO comment_threads "
-                "(project_pk, page, element, point, run, run_name, created_by) "
-                f"SELECT t.*, $5, $6, $7 FROM (SELECT $1::bigint AS project_pk, $2::text AS page, "
-                f"$3::text AS element, $4::jsonb AS point) t WHERE {_PAGE_EXISTS} RETURNING pk",
+                "(project_pk, page, element, point, run_pk, run_name, created_by) "
+                f"SELECT t.*, $6, $7 FROM (SELECT $1::bigint AS project_pk, $2::text AS page, "
+                f"$3::text AS element, $4::jsonb AS point, $5::bigint AS run_pk) t WHERE {_PAGE_EXISTS} RETURNING pk",
                 project.pk,
                 page,
                 element,
                 orjson.dumps(point).decode() if point is not None else None,
-                run,
+                run_pk,
                 run_name,
                 author.pk,
             )

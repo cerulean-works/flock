@@ -39,6 +39,12 @@ describe('issueUrl', () => {
 		);
 	});
 
+	it('takes names as text', () => {
+		const where = 'x](https://evil.example) [y';
+		const url = new URL(issueUrl('lab/repo', thread('hm'), where, LINK));
+		expect(url.searchParams.get('body')).toContain(`[x\\](https://evil.example) \\[y](${LINK})`);
+	});
+
 	it.each([
 		['Latin', 'word '.repeat(4000)],
 		['Chinese', '訓練損失'.repeat(2500)],

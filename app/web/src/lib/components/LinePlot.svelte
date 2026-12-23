@@ -392,7 +392,7 @@
 	let tip = $state.raw<Tip | null>(null);
 	// None while something is dragged over the plots, nor in grid cards behind the editor.
 	const tips = $derived(
-		!ws.dragging && comments?.open == null && !(surface === 'grid' && ws.editing != null)
+		!ws.dragging && !comments?.floating && !(surface === 'grid' && ws.editing != null)
 	);
 
 	/**
@@ -613,6 +613,7 @@
 	function onpointerdown(e: PointerEvent) {
 		if (e.button !== 0 || !area) return;
 		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		onpointermove(e); // a tap comes with no move before it
 		dragFrom = dragTo = local(e).x;
 	}
 
@@ -626,12 +627,18 @@
 			const b = stepFromX(domain, w, Math.max(from, to));
 			if (!(b > a)) return;
 			if (e.shiftKey && commentable) {
-				// Steps are whole; the ends of other axes stay as drawn.
-				const whole = axis.kind === 'step' ? Math.round : (x: number) => x;
-				comment({ kind: 'range', axis: axis.id, start: whole(a), end: whole(b) });
+				// Steps are whole, and a range has at least one; the ends of other axes stay as drawn.
+				const [start, end] = axis.kind === 'step' ? [Math.floor(a), Math.ceil(b)] : [a, b];
+				comment({ kind: 'range', axis: axis.id, start, end });
 			} else ws.setZoom(panel, [a, b], axis.id);
 		} else if (commentable && comments?.active) {
-			comment(commentPoint());
+			const point = commentPoint();
+			// On a zoomed plot this may be the first click of two, which reset it.
+			if (ws.zoomOf(panel) == null) comment(point);
+			else {
+				clearTimeout(composing);
+				composing = setTimeout(() => comment(point), 300);
+			}
 		} else if (ws.cursor?.nearest != null) {
 			ws.togglePin(ws.cursor.nearest);
 		}
@@ -645,6 +652,9 @@
 	const element = $derived(panelElement(view.id));
 
 	const commentable = $derived(!!comments?.page && element != null && surface !== 'editor');
+
+	let composing: ReturnType<typeof setTimeout> | undefined;
+	$effect(() => () => clearTimeout(composing));
 
 	function comment(point: CommentPoint | null) {
 		if (element) comments?.compose(element, point);
@@ -698,6 +708,7 @@
 	}
 
 	function ondblclick() {
+		clearTimeout(composing);
 		ws.setZoom(panel, null);
 	}
 
