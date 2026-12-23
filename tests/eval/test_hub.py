@@ -20,6 +20,7 @@ from click.testing import CliRunner
 from flock.cli import api, credentials
 from flock.eval import hub
 from flock.eval.cli import main
+from flock.eval.dataset import PACKAGE
 from flock.eval.model import ScoringModel
 from flock.eval.run import EvalConfig, evaluate
 from flock.eval.scripts import hub_mirror
@@ -713,9 +714,11 @@ def test_every_registered_task_reads_exactly_the_pairs_it_reports(
     read = []
 
     def record(dataset: Dataset, split: str | None = None) -> list[dict[str, Any]]:
-        # `Dataset.load` reads each of the splits a `+` joins, and those are the pairs staged.
-        for part in (split or dataset.split).split("+"):
-            read.append((dataset.subset, part))
+        # `Dataset.load` reads each of the splits a `+` joins, and those are the pairs staged. A
+        # table in the package is read from the code, never staged.
+        if dataset.repo != PACKAGE:
+            for part in (split or dataset.split).split("+"):
+                read.append((dataset.subset, part))
         return []
 
     monkeypatch.setattr(Dataset, "load", record)

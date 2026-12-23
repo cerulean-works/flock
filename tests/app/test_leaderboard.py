@@ -472,6 +472,27 @@ def test_the_topics_tiers_parts_are_off_the_orgs_board_and_never_in_its_mean_ran
     assert "topics:x" in board["suites"]
 
 
+def test_the_behaviour_tests_are_off_the_orgs_board_and_never_ranked() -> None:
+    # y has the larger margin, which would put it first if it counted.
+    members = {"a": ["t1", "t2"], "b": ["u1"], "behaviour": ["behaviour:x"], "behaviour:x": ["u2"]}
+    hashes = {"a": "ha", "b": "hb", "behaviour:x": "hx"}
+    entries = [
+        scored(
+            run,
+            suite_scores(acc, bpb) | {"u2/margin": margin, "suites/behaviour:x": margin},
+            members=members,
+            hashes=hashes,
+        )
+        for run, acc, bpb, margin in (("x", 0.6, 1.0, 0.1), ("y", 0.5, 1.4, 0.9))
+    ]
+    board = leaderboard(entries, None)
+
+    assert [column["key"] for column in board["columns"]] == ["a", "b"]
+    assert board["mean_over"] == ["a", "b"]
+    assert [row["run"] for row in board["rows"]] == ["x", "y"]
+    assert "behaviour:x" in board["suites"]
+
+
 def test_a_tiers_parts_and_ceval_are_off_the_orgs_board_and_never_in_its_mean_rank() -> None:
     # y leads C-Eval and the tier's part, which would put it first if they counted.
     entries = [tier_scored("x", 0.6, 1.0, 2.0, 0.1), tier_scored("y", 0.5, 1.4, 1.0, 0.9)]

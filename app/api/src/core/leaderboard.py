@@ -14,9 +14,9 @@ from flock.eval.results import scale as metric_scale
 
 # The settings an eval run was scored under that make it one instrument with others (D212).
 INSTRUMENT = ("dtype", "attention", "sdpa_backend", "batch_tokens")
-# The tiers of ``flock.eval`` (``decide``, ``report``, ``topics``): a part of one,
+# The tiers of ``flock.eval`` (``decide``, ``report``, ``topics``, ``behaviour``): a part of one,
 # ``report:zh:mathematics``, is a default column only on a board of that tier (D281).
-TIERS = ("decide", "report", "topics")
+TIERS = ("decide", "report", "topics", "behaviour")
 # Suites shown for reference and never compared (D281): off by default and out of every mean
 # rank, as held-out ones are.
 REFERENCE = ("ceval",)

@@ -46,6 +46,7 @@ from flock.eval.results import (
 from flock.eval.tasks import (
     SUITES,
     TASKS,
+    BehaviourTask,
     GenerativeTask,
     MCRequests,
     MultipleChoiceTask,
@@ -845,15 +846,25 @@ def score_prepared(
     reported = task.reported_metrics
     # Ranked once: the metrics read it, and so does the pick written beside the predictions.
     ranked = ranking_scores(scores)
-    per_doc = {
-        name: values for name, values in multiple_choice(scores, ranked).items() if name in reported
+    if isinstance(task, BehaviourTask):
+        per_doc = task.per_doc(requests.docs, scores)
+        values = torch.stack(list(per_doc.values()))
+        # Each mean, then its standard error over docs (NaN for one doc, as a generative task's).
+        stderr = values.std(dim=1) / math.sqrt(values.shape[1])
+        names = [key for name in per_doc for key in (name, f"{name}_stderr")]
+        values = torch.stack([values.mean(dim=1), stderr], dim=1).flatten()
+    else:
+        per_doc = {
+            name: values
+            for name, values in multiple_choice(scores, ranked).items()
+            if name in reported
+        }
+        names, values = list(per_doc), torch.stack(list(per_doc.values())).mean(dim=1)
+    # One host copy for every metric. It also waits for the GPU, so `seconds` times the scoring.
+    metrics = {
+        name: value for name, value in zip(names, values.tolist(), strict=True) if name in reported
     }
-    # One host copy for every metric's mean. It also waits for the GPU, so `seconds` times the
-    # scoring.
-    means = torch.stack(list(per_doc.values())).mean(dim=1).tolist()
     seconds = time.perf_counter() - start
-    # `means` follows the order of `per_doc`'s keys.
-    metrics = dict(zip(per_doc, means, strict=True))
     truncation = requests.truncation(request_scores)
 
     if predictions is not None:

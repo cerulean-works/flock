@@ -28,9 +28,11 @@ def by_name[T: Task | Suite](items: Iterable[T]) -> dict[str, T]:
 
 
 def pins(tasks: Iterable[Task]) -> dict[tuple[str, str], set[Pair]]:
-    """The (subset, split) pairs `tasks` read, scored or few-shot, by pinned `(repo, revision)`."""
+    """The (subset, split) pairs `tasks` read, scored or few-shot, by pinned `(repo, revision)`. A task that reads nothing staged, such as one on a table in the package, adds no pin."""
     pinned: dict[tuple[str, str], set[Pair]] = {}
     for task in tasks:
+        if not task.reads:
+            continue
         pinned.setdefault((task.dataset.repo, task.dataset.revision), set()).update(task.reads)
     return pinned
 
