@@ -38,6 +38,7 @@ GUARDS = {
     "models": (
         Guard("", allow_delete=False, message="flock-models is written through flock models push"),
     ),
+    "runs": (Guard("", allow_delete=False, message="flock-runs holds what runs uploaded"),),
     # Deletes are let through, so what a deleted project left can still be cleaned up.
     "datasets": (
         Guard("-projects/", allow_delete=True, message="{folder}/ isn't a project of this org"),

@@ -11,14 +11,13 @@ from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache, partial
-from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import orjson
 import pyarrow as pa
 import pyarrow.parquet as pq
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.api.src.api.deps import (
@@ -764,12 +763,10 @@ async def get_run_file(
         if not isinstance(metadata, dict):
             raise APIError(404, "file not found")
         return JSONResponse({k: v for k, v in metadata.items() if k not in PRIVATE_METADATA})
-    found = await store.files.get(run.pk, name) if parts else None
+    found = await store.files.get(run.project.org, run.pk, name) if parts else None
     if found is None:
         raise APIError(404, "file not found")
-    if isinstance(found, Path):
-        return FileResponse(found)
-    chunks, size = found  # from the s3 backend (D82), served as FileResponse would
+    chunks, size = found
     media_type = mimetypes.guess_type(name)[0] or "text/plain"
     return StreamingResponse(chunks, media_type=media_type, headers={"content-length": str(size)})
 

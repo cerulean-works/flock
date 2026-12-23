@@ -2,7 +2,7 @@
 
 Upgrade, recover and diagnose a Flock deployment. These procedures are for the operator of that installation; Cerulean users normally need only the account and experiment guides.
 
-PostgreSQL holds account and experiment records. Uploaded run files live in a separate directory or bucket, and organization datasets live on the S3 upstream. A complete recovery plan needs the database and the matching object data. A process being alive also differs from being ready to serve traffic: `/readyz` verifies the connections required for normal operation.
+PostgreSQL holds account and experiment records. Uploaded run files, datasets and models live in buckets on the S3 upstream. A complete recovery plan needs the database and the matching object data. A process being alive also differs from being ready to serve traffic: `/readyz` verifies the connections required for normal operation.
 
 ## Upgrade Flock
 
@@ -13,7 +13,7 @@ Have a [recoverable backup](#back-up-and-restore), the target checkout/release a
 ### Upgrade and verify
 
 1. Review the target version and update your checkout through your normal release process.
-2. Compare `app/.env` with the [configuration reference](configuration). Migrate obsolete names using [Environment variables](operations#environment-variables). Keep `FLOCK_DATABASE_URL` and `FLOCK_FILES_DIR` pointing at existing data for non-Compose deployments.
+2. Compare `app/.env` with the [configuration reference](configuration). Migrate obsolete names using [Environment variables](operations#environment-variables). Keep `FLOCK_DATABASE_URL` pointing at the existing database for non-Compose deployments.
 3. From `app`, rebuild and recreate the stack:
 
    ```bash
@@ -71,6 +71,7 @@ of an external proxy or storage account.
 Since the S3 proxy got a database of its own, Flock needs S3, and refuses to start without its settings. On Compose:
 
 - **You already use S3.** Your `FLOCK_S3_UPSTREAM_*` settings and `FLOCK_S3_PUBLIC_URL` keep working, with your buckets and keys. Set `FLOCK_S3_DB_PASSWORD` and `FLOCK_S3_ADMIN_TOKEN` to values from `openssl rand -hex 32`, since their defaults are for local use only. Set `FLOCK_S3_STORE_REPLICAS=0` to leave out the included S3 server. The Compose profile `s3` is gone: a plain `docker compose up -d --build` starts everything.
+- **Your release kept run files in a directory.** [Copy them to their buckets](operations#move-run-files): until then, their downloads answer 404.
 - **You ran Flock without S3.** The included S3 server starts, and keeps its objects in the volume `s3-data`. For more than a trial, set `FLOCK_S3_PUBLIC_URL` and route it to `flock-s3:8090`, and choose your own `FLOCK_S3_UPSTREAM_ACCESS_KEY_ID`, `FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY`, `FLOCK_S3_DB_PASSWORD` and `FLOCK_S3_ADMIN_TOKEN`.
 
 For a Swarm stack, and to go back to the release before, see [The S3 proxy's own database](operations#s3-database-upgrade).
@@ -86,15 +87,15 @@ For a Swarm stack, and to go back to the release before, see [The S3 proxy's own
 
 Review orphan removal before running it if your deployment uses extra Compose files. The proxy has no local data; upstream buckets remain in place.
 
-Do not assume an older binary can use a newly migrated database. A rollback requiring an earlier schema needs the matching database and files backup.
+Do not assume an older binary can use a newly migrated database. A rollback requiring an earlier schema needs the matching database and bucket backup.
 
 ## Back up and restore
 
-Preserve the database and run files together so an installation can be recovered.
+Preserve the database and the buckets together so an installation can be recovered.
 
-These commands target the bundled Compose services from `app`, using the default local run-files backend. Choose a protected backup directory outside the repository. A database dump contains account records and server signing secrets.
+These commands target the bundled Compose services from `app`, with the included S3 server. Choose a protected backup directory outside the repository. A database dump contains account records and server signing secrets.
 
-For the S3 files backend or organization datasets, also take a consistent backup or snapshot of the upstream buckets using your storage system's backup procedure. A database dump does not contain their objects. With the included S3 server, they are in the volume `s3-data`.
+A database dump doesn't contain the objects in the buckets: run files, datasets and models. With an S3 server of your own, take a consistent backup or snapshot of the upstream buckets with its backup procedure, and skip the steps for the volume `s3-data`, where the included S3 server keeps them.
 
 The S3 proxy's own database, `flock_s3`, needs no backup: the API fills it again when it starts.
 
@@ -103,7 +104,7 @@ The S3 proxy's own database, `flock_s3`, needs no backup: the API fills it again
 1. Pause training clients and other writers. Stop the app services so files and database records do not change during the backup:
 
    ```bash
-   docker compose stop api ui flock-s3 flock-s3-admin
+   docker compose stop api ui flock-s3 flock-s3-admin flock-s3-store
    ```
 
    Pause any clients writing directly to upstream organization buckets too.
@@ -114,10 +115,10 @@ The S3 proxy's own database, `flock_s3`, needs no backup: the API fills it again
    docker compose exec -T postgres pg_dump -U flock -d flock -Fc > /path/to/backup/flock.dump
    ```
 
-3. Archive the local files volume:
+3. Archive the included S3 server's volume:
 
    ```bash
-   docker compose run --rm -T --no-deps --entrypoint tar api -C /data/files -czf - . > /path/to/backup/run-files.tar.gz
+   docker run --rm -v flock-app_s3-data:/data:ro alpine tar -C /data -czf - . > /path/to/backup/s3-data.tar.gz
    ```
 
 4. Preserve the matching release identifier and deployment configuration in the protected backup location. Include upstream bucket backups when applicable.
@@ -125,7 +126,7 @@ The S3 proxy's own database, `flock_s3`, needs no backup: the API fills it again
 
    ```bash
    docker compose exec -T postgres pg_restore --list < /path/to/backup/flock.dump
-   tar -tzf /path/to/backup/run-files.tar.gz
+   tar -tzf /path/to/backup/s3-data.tar.gz
    docker compose up -d
    ```
 
@@ -134,9 +135,9 @@ The S3 proxy's own database, `flock_s3`, needs no backup: the API fills it again
 ### Restore into an empty installation
 
 > [!CAUTION]
-> Restore into a fresh recovery environment first. The database restore below replaces matching objects in the target database. Keep the app stopped until both database and files have been restored.
+> Restore into a fresh recovery environment first. The database restore below replaces matching objects in the target database. Keep the app stopped until both the database and the buckets have been restored.
 
-1. Use the same Flock release and deployment configuration, with empty database/files volumes. If you restore into a PostgreSQL server that has a `flock_s3` database already, drop that database first, so the API fills a new one from the restored records. Start only PostgreSQL:
+1. Use the same Flock release and deployment configuration, with empty volumes. If you restore into a PostgreSQL server that has a `flock_s3` database already, drop that database first, so the API fills a new one from the restored records. Start only PostgreSQL:
 
    ```bash
    docker compose up -d postgres
@@ -158,10 +159,10 @@ The S3 proxy's own database, `flock_s3`, needs no backup: the API fills it again
 
    If the dump is from before contracts `0036` and `0037`, [end TimescaleDB curve storage](operations#migrating-metric-curves) next. Then [drop the extension](operations#drop-timescaledb) and [upgrade to PostgreSQL 19](operations#postgresql-19). See [TimescaleDB logical backup and restore](https://www.tigerdata.com/docs/deploy/self-hosted/backup-and-restore/logical-backup).
 
-3. Restore the files archive:
+3. Restore the included S3 server's volume:
 
    ```bash
-   docker compose run --rm -T --no-deps --entrypoint tar api -C /data/files -xzf - < /path/to/backup/run-files.tar.gz
+   docker run --rm -i -v flock-app_s3-data:/data alpine tar -C /data -xzf - < /path/to/backup/s3-data.tar.gz
    ```
 
 4. Restore matching upstream storage when applicable, then start the app:

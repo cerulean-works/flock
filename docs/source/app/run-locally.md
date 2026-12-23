@@ -95,7 +95,6 @@ Without `--reset`, a nonempty database is refused. Avoid using `--reset` unless 
 | `--seed` | `0` | Random seed for a repeatable simulated workload. |
 | `--keep-running` | off | Leaves some runs active; without clients, crash detection eventually marks them crashed. |
 | `--database-url` | `FLOCK_DATABASE_URL`, else the API default | Database to populate. |
-| `--files-dir` | `FLOCK_FILES_DIR`, else unset | Destination for simulated metadata files. |
 | `--reset` | off | Clears the target database before seeding. |
 
 The full workload spans the preceding 30 days and includes several organizations, users, projects, histories and a usage ledger. It writes directly to PostgreSQL and backfills the query structures. See [Architecture](architecture) for the storage model and [Health checks](operate#check-health) if startup fails.

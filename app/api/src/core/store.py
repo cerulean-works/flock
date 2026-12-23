@@ -1,7 +1,6 @@
 import asyncio
 import contextlib
 import logging
-import os
 import secrets
 import string
 import time
@@ -21,7 +20,7 @@ from app.api.src.core.bus import Bus
 from app.api.src.core.datasets import Datasets, Scope
 from app.api.src.core.errors import BadGateway, Conflict, Discarded, Forbidden, Invalid, NotFound
 from app.api.src.core.feed import Feed
-from app.api.src.core.files import file_store
+from app.api.src.core.files import RunFiles
 from app.api.src.core.forks import Forks
 from app.api.src.core.hf_imports import HFImports
 from app.api.src.core.history import History, SampledCache, Series, write_chunks
@@ -374,8 +373,7 @@ class Store:
     ) -> None:
         """``key_provider``: who issues S3 keys, when it isn't Flock's own S3 proxy (D309)."""
         self.settings = settings
-        self.files_dir = settings.files_dir
-        self.files = file_store(settings)  # D82
+        self.files = RunFiles(self)  # D324
         self.migrations = migrations or Migrations()
         self.db = Database(
             settings.database_url,
@@ -395,7 +393,6 @@ class Store:
         # Wakes this replica's background work early: a run finished, or runs were deleted.
         self._work_wanted = asyncio.Event()
         self._worker: asyncio.Task | None = None
-        self._files_swept = -float("inf")  # when orphaned run files were last looked for
         # Runs whose compaction failed, and until when they are left out (D292).
         self._compaction_failed: dict[int, float] = {}
         self.draining = False
@@ -442,7 +439,6 @@ class Store:
         so this takes the same time whatever the data)."""
         if missing := self.settings.missing():
             raise RuntimeError(f"Flock needs S3 storage (D311): set {', '.join(missing)}")
-        await self.files.open()
         await self.db.open(migrate=self.settings.migrate_on_startup)
         try:
             if self.settings.s3_db_password:
@@ -488,7 +484,6 @@ class Store:
             await self.bus.close()
             await self.relay.close()
             await self.db.close()
-            await self.files.close()
             raise
 
     async def close(self) -> None:
@@ -512,7 +507,6 @@ class Store:
         await self.bus.close()
         await self.relay.close()
         await self.db.close()
-        await self.files.close()
 
     async def _stop_instance(self) -> None:
         if self._contracts is not None:
@@ -809,35 +803,16 @@ class Store:
             return None
         return parts
 
-    def file_path(self, run: Run, name: str) -> Path | None:
-        """Where a run's file is with the local backend; None for invalid names."""
-        parts = self.file_parts(name)
-        return None if parts is None else self.files_dir / str(run.pk) / Path(*parts)
-
     async def read_file(self, run: Run, name: str, max_bytes: int | None = None) -> bytes | None:
         """A run file's bytes (for small files the server reads itself). A file over
         ``max_bytes`` is ``Invalid``, refused before any of it is read."""
         if self.file_parts(name) is None:
             return None
-        found = await self.files.get(run.pk, name)
+        found = await self.files.get(run.project.org, run.pk, name)
         if found is None:
             return None
         limit = -1 if max_bytes is None else max_bytes
         too_big = Invalid(f"{name} is more than the {max_bytes} bytes read here")
-        if isinstance(found, Path):
-            # One handle for the size and a bounded read: an upload renamed in meanwhile, or a
-            # file still growing, can't slip past.
-            def read() -> bytes | None:
-                with found.open("rb") as file:
-                    if limit >= 0 and os.fstat(file.fileno()).st_size > limit:
-                        return None
-                    data = file.read(limit + 1 if limit >= 0 else -1)
-                    return None if limit >= 0 and len(data) > limit else data
-
-            data = await asyncio.to_thread(read)
-            if data is None:
-                raise too_big
-            return data
         chunks, size = found
         # Counted as it arrives too: a response may not say its length.
         received, parts = 0, []
@@ -1420,7 +1395,7 @@ class Store:
             "SELECT true FROM runs WHERE pk = $1 AND deleted_at IS NULL", run.pk
         ):
             raise NotFound(f"run {run.path} not found")
-        await self.files.put(run.pk, name, data)
+        await self.files.put(run.project.org, run.pk, name, data)
         purged = False
         async with self.db.pool.acquire() as conn, conn.transaction():
             locked = await conn.fetchrow(self.LOCK_RUN, run.pk)
@@ -1443,7 +1418,7 @@ class Store:
                     await self._set_detected_gpus(conn, run, locked, *self._read_gpus(data))
         if locked is None:
             if purged:
-                await self._remove_files([run.pk])
+                await self._discard_files(run.project.org, run.pk)
             raise NotFound(f"run {run.path} not found")
 
     # The file the wandb SDK describes the machine in, GPUs included.
@@ -1536,10 +1511,7 @@ class Store:
 
             found = []
             for run in runs:
-                try:
-                    data = await self.read_file(run, self.METADATA_FILE) or b""
-                except OSError:
-                    data = b""
+                data = await self.read_file(run, self.METADATA_FILE) or b""
                 found.append(self._read_gpus(data))
 
             for run, (gpu_type, count) in zip(runs, found, strict=True):
@@ -1868,16 +1840,16 @@ class Store:
         ):
             return None
         # The files go up first, under a pk reserved for the run, with no transaction open
-        # (D298). The reservation keeps the sweep for runs that don't exist (``_sweep_files``)
-        # off them meanwhile. If the run isn't inserted they belong to no run: removed below,
-        # or by the sweep once the reservation expires, after a crash.
+        # (D298). If the run isn't inserted they belong to no run: removed below, or once the
+        # reservation expires, after a crash.
         reserved = await self.db.fetchval(
-            "INSERT INTO run_pk_reservations (pk) "
-            "VALUES (nextval(pg_get_serial_sequence('runs', 'pk'))) RETURNING pk"
+            "INSERT INTO run_pk_reservations (pk, org_pk) "
+            "VALUES (nextval(pg_get_serial_sequence('runs', 'pk')), $1) RETURNING pk",
+            project.org.pk,
         )
         try:
             for name, content in data.files.items():
-                await self.files.put(reserved, name, content)
+                await self.files.put(project.org, reserved, name, content)
             pk = await self._insert_imported(
                 project, data, reserved, history, events, logs, series, ledger, gpu_type, gpu_count
             )
@@ -1885,19 +1857,12 @@ class Store:
             # Unless the run was inserted after all (cancelled as it committed, say).
             with contextlib.suppress(Exception):
                 if not await self.db.fetchval("SELECT true FROM runs WHERE pk = $1", reserved):
-                    if data.files:
-                        await self._remove_files([reserved])
-                    await self._unreserve(reserved)
+                    await self._discard_files(project.org, reserved)
             raise
         if pk is None:
-            if data.files:
-                await self._remove_files([reserved])
-            await self._unreserve(reserved)
+            await self._discard_files(project.org, reserved)
             return None
         return await self.project_run(project, data.name)
-
-    async def _unreserve(self, pk: int) -> None:
-        await self.db.execute("DELETE FROM run_pk_reservations WHERE pk = $1", pk)
 
     async def _insert_imported(
         self,
@@ -2049,7 +2014,7 @@ class Store:
             if record[0] > self.MAX_ORG_PK:
                 raise Conflict("this server can't hold more organizations")
         org = Org(*record, display_name=display_name)
-        # Its flock-datasets and flock-models buckets (D85, D97).
+        # Its flock-datasets, flock-models and flock-runs buckets (D85, D97, D324).
         await self.s3.ensure_every_managed(org)
         return org
 
@@ -2376,7 +2341,7 @@ class Store:
         async with self.db.pool.acquire() as conn, conn.transaction():
             await conn.execute(self.NO_STATEMENT_TIMEOUT)  # background work
             rows = await conn.fetch(
-                "SELECT r.pk, r.project_pk, p.deleted_at IS NULL FROM runs r "
+                "SELECT r.pk, r.project_pk, p.deleted_at IS NULL, p.org_pk FROM runs r "
                 "JOIN projects p ON p.pk = r.project_pk "
                 "WHERE r.deleted_at IS NOT NULL AND ($1::bigint[] IS NULL OR r.pk = ANY($1)) "
                 "ORDER BY r.pk LIMIT $2 FOR UPDATE OF r SKIP LOCKED",
@@ -2384,7 +2349,7 @@ class Store:
                 self.PURGE_BATCH if pks is None else len(pks),
             )
             by_project: dict[int, list[int]] = {}
-            for pk, project_pk, project_alive in rows:
+            for pk, project_pk, project_alive, _ in rows:
                 if project_alive:  # a deleted project's counts go with it
                     by_project.setdefault(project_pk, []).append(pk)
             for project_pk, project_pks in sorted(by_project.items()):
@@ -2392,6 +2357,12 @@ class Store:
             purged = [row[0] for row in rows]
             if purged:
                 await conn.execute("DELETE FROM runs WHERE pk = ANY($1)", purged)
+                await conn.execute(
+                    "INSERT INTO run_file_purges (run_pk, org_pk) "
+                    "SELECT * FROM unnest($1::bigint[], $2::bigint[])",
+                    purged,
+                    [row[3] for row in rows],
+                )
             if pks is None:
                 await conn.execute(
                     "DELETE FROM projects p WHERE p.deleted_at IS NOT NULL "
@@ -2404,7 +2375,7 @@ class Store:
                     "AND NOT EXISTS (SELECT FROM projects p WHERE p.org_pk = o.pk)"
                 )
         if purged:
-            await self._remove_files(purged)
+            await self._purge_files(purged)
         return len(purged)
 
     async def _purge_project_storage(self) -> list[int]:
@@ -2427,41 +2398,52 @@ class Store:
                 failed.append(pk)
         return failed
 
-    async def _remove_files(self, pks: Iterable[int]) -> None:
-        await self.files.delete_runs(pks)
-
-    # How often each replica looks for run files without a run (a crash between a purge's
-    # commit and its file removal): listing every run's directory isn't free.
-    FILE_SWEEP_INTERVAL: ClassVar[float] = 3600.0
-
-    # How long a pk reserved for an import (D298) keeps the sweep off its files: far longer
-    # than any import's upload. Past it, the import died, and its files go.
-    RESERVATION_TTL: ClassVar[float] = 86400.0
-
-    async def _sweep_files(self) -> int:
-        """Remove the files of runs that don't exist and aren't being imported; returns of how
-        many."""
-        await self.db.execute(
-            "DELETE FROM run_pk_reservations WHERE reserved_at < now() - make_interval(secs => $1)",
-            self.RESERVATION_TTL,
-        )
-        dirs = await self.files.runs()
-        if not dirs:
-            return 0
-        existing = {
-            pk
-            for (pk,) in await self.db.fetch(
-                "SELECT pk FROM runs WHERE pk = ANY($1) "
-                "UNION ALL SELECT pk FROM run_pk_reservations WHERE pk = ANY($1)",
-                dirs,
+    async def _discard_files(self, org: Org, pk: int) -> None:
+        """Remove what was written for ``pk``, which isn't a run's (any more)."""
+        async with self.db.pool.acquire() as conn, conn.transaction():
+            await conn.execute("DELETE FROM run_pk_reservations WHERE pk = $1", pk)
+            await conn.execute(
+                "INSERT INTO run_file_purges (run_pk, org_pk) VALUES ($1, $2) "
+                "ON CONFLICT DO NOTHING",
+                pk,
+                org.pk,
             )
-        }
-        orphans = [pk for pk in dirs if pk not in existing]
-        await self._remove_files(orphans)
-        return len(orphans)
+        await self._purge_files([pk])
+
+    async def _purge_files(self, pks: Sequence[int] | None = None) -> None:
+        """Remove the files of the runs queued for it (D325; ``pks``: only of these). Replicas
+        may do one run at once, which is harmless. What fails stays queued for a later round."""
+        while True:
+            rows = await self.db.fetch(
+                "SELECT run_pk, org_pk FROM run_file_purges "
+                "WHERE $1::bigint[] IS NULL OR run_pk = ANY($1) ORDER BY queued_at LIMIT $2",
+                None if pks is None else list(pks),
+                self.PURGE_BATCH,
+            )
+            for run_pk, org_pk in rows:
+                try:
+                    await self.files.delete(org_pk, run_pk)
+                except BadGateway as e:
+                    log.warning("the files of deleted run %d are removed later: %s", run_pk, e)
+                    return
+                await self.db.execute("DELETE FROM run_file_purges WHERE run_pk = $1", run_pk)
+            if len(rows) < self.PURGE_BATCH:
+                return
+
+    # How long a pk stays reserved for an import (D298): far longer than any import's upload.
+    # Past it, the import died, and its files go.
+    RESERVATION_TTL: ClassVar[float] = 86400.0
 
     async def _cleanup(self) -> None:
         """Expired rows nothing reads any more (D81: idempotent, so every replica runs it)."""
+        # Imports that died: what files they wrote belong to no run.
+        await self.db.execute(
+            "WITH dead AS (DELETE FROM run_pk_reservations "
+            "WHERE reserved_at < now() - make_interval(secs => $1) RETURNING pk, org_pk) "
+            "INSERT INTO run_file_purges (run_pk, org_pk) "
+            "SELECT pk, org_pk FROM dead WHERE org_pk IS NOT NULL ON CONFLICT DO NOTHING",
+            self.RESERVATION_TTL,
+        )
         await self.db.execute(
             "DELETE FROM discarded_runs WHERE last_seen < now() - make_interval(secs => $1)",
             self.settings.crash_timeout,
@@ -2824,10 +2806,9 @@ class Store:
                 "VACUUM (ANALYZE) project_key_changes, project_keys, runs, run_values, gpu_usage"
             )
 
-    async def work(self, sweep_files: bool = False) -> None:
+    async def work(self) -> None:
         """One round of background work (D81), until there is none left: fold column count
-        changes, compact chunks, purge deletes and remove expired rows (and, now and then or
-        with ``sweep_files``, orphaned run files)."""
+        changes, compact chunks, purge deletes and remove expired rows and queued run files."""
         folded = 0
         while count := await values.fold(self.db.pool):
             folded += count
@@ -2838,10 +2819,7 @@ class Store:
         while await self.purge():
             pass
         await self._cleanup()
-        if sweep_files or time.monotonic() - self._files_swept > self.FILE_SWEEP_INTERVAL:
-            self._files_swept = time.monotonic()
-            if removed := await self._sweep_files():
-                log.info("removed files of %d deleted runs", removed)
+        await self._purge_files()
 
     async def _work_loop(self) -> None:
         """Every replica does background work every ``WORK_INTERVAL``, or sooner when one of
@@ -2862,4 +2840,4 @@ class Store:
             await asyncio.gather(*tasks, return_exceptions=True)
             self._tasks.difference_update(tasks)
         await self.accounts.flush()
-        await self.work(sweep_files=True)
+        await self.work()

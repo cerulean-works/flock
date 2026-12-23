@@ -261,6 +261,7 @@ export default {
 	'storage.beingDeleted': 'being deleted',
 	'storage.managed': 'managed',
 	'storage.managedModels': 'Flock created this bucket for the Models tab',
+	'storage.managedRuns': 'Flock created this bucket for the files runs upload',
 	'storage.managedDatasets': 'Flock created this bucket for the Datasets tab',
 	'storage.noBuckets': 'No buckets yet. Create one to start uploading.',
 	'storage.openInDatasets': 'Open in Datasets',
@@ -321,6 +322,8 @@ export default {
 	'storage.searchPrefix': 'Search by prefix…',
 	'storage.objects': 'Objects',
 	'storage.objectsIn': ({ uri }: { uri: string }) => `Objects in ${uri}`,
+	'storage.runsReadOnly':
+		'<code>flock-runs</code> is read-only here. Its files change only through the runs they belong to.',
 	'storage.modelsReadOnly':
 		'Versions are added with <code>flock models push</code> and deleted in <models>Models</models>.',
 	'storage.modelsOf': ({ project }: { project: string }) => `${project} in Models`,

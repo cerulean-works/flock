@@ -7,7 +7,7 @@ Use [Deploy with Compose](deploy#deploy-with-compose), [Deploy on Dokploy with D
 A deployment has four parts:
 - **Flock replicas.** Each serves the wandb protocol and the HTTP API on one port. They keep no state of their own, so one is enough for a team, and you can run more behind a load balancer.
 - **A PostgreSQL database.** It holds everything except uploaded run files.
-- **Run files.** The files runs upload, such as `config.yaml` and `requirements.txt`, go to a directory or to an S3 bucket. See [Run files](#run-files).
+- **Run files.** The files runs upload, such as `config.yaml` and `requirements.txt`, go to an S3 bucket of their organization. See [Run files](#run-files).
 - **S3 storage.** An S3 server that you run or rent, the S3 proxy (`flock-s3`) that clients connect to, and its private admin API (`flock-s3-admin`), through which Flock hands out keys. See [S3 storage](s3-behavior).
 
 Replicas need no sticky sessions: a dashboard's event stream reconnects to any replica and replays what it missed, and upload URLs are signed with a key every replica reads from the database. See [How it works](architecture).
@@ -45,7 +45,7 @@ The SDK needs the API's wandb routes, including `/graphql`, `/files/...` and `/s
 | `POSTGRES_WORK_MEM` | `32MB` | Memory each sort or hash step of a query may use before it spills to temporary files. |
 | `POSTGRES_MAX_CONNECTIONS` | `256` | Most connections PostgreSQL accepts. Changing it restarts PostgreSQL. See [Database connections](#database-connections). |
 
-All other API settings in [Settings](configuration#flock-settings) pass through both Compose files, except the database URL and files directory, which are fixed to the Compose database and mounted volume. This includes Google credentials, token lifetimes, Gravatar, cache limits, crash detection, CORS and logging. Optional entries are empty in Compose so their defaults are defined once in the API's `Settings`. With plain Docker or Python, set `FLOCK_DATABASE_URL` and `FLOCK_FILES_DIR` yourself.
+All other API settings in [Settings](configuration#flock-settings) pass through both Compose files, except the database URL, which is fixed to the Compose database. This includes Google credentials, token lifetimes, Gravatar, cache limits, crash detection, CORS and logging. Optional entries are empty in Compose so their defaults are defined once in the API's `Settings`. With plain Docker or Python, set `FLOCK_DATABASE_URL` yourself.
 
 `FLOCK_GOOGLE_CLIENT_ID` and `FLOCK_GOOGLE_CLIENT_SECRET` enable Google sign-in together. The callback defaults to `<FLOCK_WEB_URL>/api/v1/auth/google/callback`; use `FLOCK_GOOGLE_REDIRECT_URL` only when the registered callback differs. `FLOCK_JWT_SECRET` can remain unset: the API generates and persists a signing key in PostgreSQL.
 
@@ -340,10 +340,9 @@ Without this, new proxies wait for the API for 5 minutes at most, and not at all
 ### Updating an existing installation
 
 Server and dashboard settings now use the `FLOCK_` prefix. Before restarting, set
-`FLOCK_DATABASE_URL` and `FLOCK_FILES_DIR` to your existing database and uploaded files;
-the naming change does not move data. The default database user, password and database name
-are now `flock`, and the default local files directory is `flock-files`. Keep explicit
-settings if your installation uses other names.
+`FLOCK_DATABASE_URL` to your existing database; the naming change does not move data. The
+default database user, password and database name are now `flock`. Keep explicit settings if
+your installation uses other names.
 
 Access tokens now use the JWT issuer `flock`. Existing sessions can refresh their access
 tokens; sign in again if your client does not refresh automatically.
@@ -351,30 +350,40 @@ tokens; sign in again if your client does not refresh automatically.
 
 ## Run files
 
-Run files go to one of two backends, chosen with `FLOCK_FILES_BACKEND`:
+The files runs upload go to the bucket `flock-runs`, which Flock creates in every organization and manages. A run's files are in the folder named after its internal id. PostgreSQL keeps the list of them, with their sizes. Flock needs no disk of its own for them, so you can run any number of replicas.
 
-| Backend | Where | Replicas |
-|---|---|---|
-| `local` (default) | `FLOCK_FILES_DIR`, one folder per run named after its internal id | One, or several that mount the same volume, such as a `ReadWriteMany` volume on CephFS. Every write is a temporary file renamed into place. |
-| `s3` | The bucket `FLOCK_FILES_BUCKET` on the S3 server set by the [S3 settings](configuration#s3-settings), under `runs/<id>/` | Any number. Flock creates the bucket if it doesn't exist. |
+The SDK uploads through Flock's signed URLs. Members can read the bucket with an S3 client or in the Storage tab, but only Flock writes to it. See [Run files in S3](s3-behavior#run-files).
 
-The SDK keeps uploading through Flock's signed URLs with either backend.
+### Moving from a files directory[[move-run-files]]
 
-To move existing files to the `s3` backend, switch the setting and restart, then copy the directory into the bucket. Flock reads files the bucket doesn't have yet from the directory, so it keeps serving them while the copy runs. The copy skips files already in the bucket, so you can stop it and run it again:
+Older releases kept run files in a directory (`FLOCK_FILES_DIR`, the volume `files` in Compose), or in one bucket for all organizations (`FLOCK_FILES_BACKEND=s3`, under `runs/`). This release ignores both, and those settings do nothing. Until you copy the files, their downloads answer 404.
 
-```bash
-FLOCK_FILES_BACKEND=s3 FLOCK_FILES_BUCKET=flock-files uv run --package flock-app-api python -m app.api.scripts.migrate_files
-```
+1. Upgrade. Flock creates each organization's bucket on startup.
+2. Find the organization of each run, and its bucket:
 
-Add `--remove` to delete each file from the directory once it's copied.
+   ```sql
+   SELECT r.pk AS run, b.upstream_name AS bucket
+   FROM runs r JOIN projects p ON p.pk = r.project_pk
+   JOIN s3_buckets b ON b.org_pk = p.org_pk AND b.managed = 'runs' AND b.deleted_at IS NULL;
+   ```
+
+3. Copy each run's folder to `<bucket>/<run>/`, with the S3 server's own credentials. With a single organization, that's one command for the whole directory:
+
+   ```bash
+   aws s3 sync /path/to/files s3://00001-flock-runs/ --endpoint-url https://s3.example.com
+   ```
+
+4. Check a few downloads, then delete the directory or volume.
+
+To keep the gap short, copy the files once before the upgrade as well. Flock refuses to use a bucket it doesn't know, so if you create one yourself for that, add it to `s3_buckets` before you upgrade.
 
 
 ## Storage and backups
 
 - **PostgreSQL** holds organizations, users, projects and runs, with every history, system and console line, every run's values by column, and its curves in compact chunks. Nothing is deleted except by a delete you make: there is no retention policy. The run table takes about 250 bytes per run and column with its indexes: 3.8 GB for 10,000 runs with 1,500 columns.
-- **Run files** live in one folder or prefix per run, named after the run's internal id. When a run is deleted, the background purge removes them.
+- **Run files** live in their organization's bucket `flock-runs`, in one folder per run named after the run's internal id. Deleting a run removes them. If the S3 server can't be reached then, the background purge removes them later.
 
-Back up both together. A database backup without the run files loses them, and the other way round loses everything else.
+Back up both together. A database backup without the buckets loses them, and the other way round loses everything else.
 
 
 ## Memory and database load
@@ -470,7 +479,7 @@ Flock has no Helm chart. A deployment needs:
 - **A contract Job** that runs `python -m app.api.src.db.migrate --contract` after the old replicas are gone, such as a CronJob every few minutes. It applies only the [contracts](#expand-and-contract-migrations) that are due.
 - **The S3 proxy**, from the image `flock-s3`, twice: a Deployment of proxies behind your S3 domain, and one replica with the argument `admin` behind an internal Service on port 8091. Set `FLOCK_S3_DATABASE_URL` for both, and the same `FLOCK_S3_ADMIN_TOKEN` for the admin one and the API. The API also needs `FLOCK_S3_ADMIN_URL`, the address of that Service, and `FLOCK_S3_DB_PASSWORD`, the password in `FLOCK_S3_DATABASE_URL`. `GET /healthz` answers 503 on the proxy until the API has filled its database, and on the admin one until the API has created it. So use it for readiness, not liveness. The API's pods create that database, not the migration Job. On the first upgrade, raise `progressDeadlineSeconds` above its default of 10 minutes if your migrations may take longer. To go back and upgrade again, see [the S3 proxy's own database](#s3-database-upgrade).
 - **Probes:** a liveness probe on `GET /healthz` and a readiness probe on `GET /readyz`.
-- **Run files** on a `ReadWriteMany` volume mounted at `/data/files` by every replica, or the `s3` files backend.
+- **No volume for the replicas.** They keep nothing on disk but temporary files.
 - **`terminationGracePeriodSeconds`** of 30, so in-flight writes finish when a replica stops.
 
 

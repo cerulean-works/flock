@@ -3,10 +3,13 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+import pytest
 
 from app.api.src.api.dashboard import Snapshot
 from app.api.src.api.runs import RunSelection
+from app.api.src.core.errors import BadGateway
 from tests.app.utils import history_rows, system_samples
 
 if TYPE_CHECKING:
@@ -111,7 +114,7 @@ def test_delete_runs(make_flock: Flocks, events: Callable[..., EventStream]) -> 
 
     assert api.delete(f"{RUNS}/r0").status == 204
     assert live.next_of("deleted") == {"runs": ["r0"]}
-    assert not (server.files_dir / str(pk0)).exists()
+    assert server.run_files(pk0) == []
     assert api.workspace()["metrics"] == ["loss"]  # no run logs only0 any more
 
     refused = api.post(f"{RUNS}/delete", {"filter": {"config.i": {"$gte": 3}}})
@@ -169,17 +172,30 @@ def test_delete_while_reading(make_flock: Flocks) -> None:
     assert [r["id"] for r in api.workspace()["runs"]] == ["r9", "r7", "r5", "r3", "r1"]
 
 
-def test_files_of_deleted_runs_are_swept_on_startup(make_flock: Flocks) -> None:
+def test_files_of_a_deleted_run_go_once_the_s3_server_answers(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch, wait_for: Callable[..., Any]
+) -> None:
+    """The run is deleted all the same, and its files stay queued (D325), over a restart too."""
     server = make_flock()
+    store = server.store
     api = server.client()
     api.create_run("p", "r1")
-    orphan = server.files_dir / "987654"  # a run whose delete committed before a crash
-    orphan.mkdir()
-    (orphan / "output.log").write_text("x")
+    run = server.call(store.get_run("flock", "p", "r1"))
+    server.call(store.save_file(run, "config.yaml", b"x"))
+
+    async def down(*_: object) -> None:
+        raise BadGateway("the S3 server couldn't be reached")
+
+    monkeypatch.setattr(store.files, "delete", down)
+    api.stream("p", "r1", complete=0)
+    assert api.delete(f"{RUNS}/r1").status == 204
+    assert api.get(f"{RUNS}/r1").status == 404
+    assert server.run_files(run.pk) == ["config.yaml"]
     server.stop()
+
     restarted = make_flock(reuse=server)
-    restarted.call(restarted.store.flush())  # part of the background purge (D81)
-    assert not orphan.exists()
+    restarted.call(restarted.store.flush())
+    wait_for(lambda: not restarted.run_files(run.pk))
 
 
 # ---------------------------------------------------------------------- moves

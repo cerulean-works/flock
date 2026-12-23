@@ -58,7 +58,7 @@ You need a Flock checkout, Docker with Compose v2, durable storage and three pub
 
    Accept its SDK setup, then [log a first run](log-runs#log-a-run) and check this installation's dashboard. This verifies public API and upload routing.
 
-The dashboard origin is embedded at web-image build time. Rebuild that image when `FLOCK_WEB_URL` changes. Keep database and files volumes durable and [back them up together](operate#back-up-and-restore).
+The dashboard origin is embedded at web-image build time. Rebuild that image when `FLOCK_WEB_URL` changes. Keep the database volume and the S3 server's storage durable and [back them up together](operate#back-up-and-restore).
 
 See [Deployment reference](operations) for reverse proxy timeouts, upload limits, replica storage, Kubernetes and migration behavior. [Settings](configuration) lists every environment variable.
 

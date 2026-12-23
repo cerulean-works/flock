@@ -8,7 +8,6 @@ import secrets
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import asyncpg
@@ -170,18 +169,16 @@ def make_env(flocks: Flocks, server: S3Server, **settings: Any) -> S3Env:
 
 
 @pytest.fixture
-def make_flock(postgres: Postgres, tmp_path: Path) -> Iterator[Flocks]:
+def make_flock(postgres: Postgres) -> Iterator[Flocks]:
     """Starts flocks on fresh databases, as in the app tests."""
-    flocks = Flocks(postgres, tmp_path)
+    flocks = Flocks(postgres)
     yield flocks
     flocks.stop()
 
 
 @pytest.fixture(scope="module")
-def make_module_flock(
-    postgres: Postgres, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[Flocks]:
-    flocks = Flocks(postgres, tmp_path_factory.mktemp("flock"))
+def make_module_flock(postgres: Postgres) -> Iterator[Flocks]:
+    flocks = Flocks(postgres)
     yield flocks
     flocks.stop()
 

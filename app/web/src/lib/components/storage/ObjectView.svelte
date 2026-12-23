@@ -11,7 +11,15 @@
 	import { goto } from '$app/navigation';
 	import DetailPage from '#lib/components/DetailPage.svelte';
 	import { t } from '#lib/i18n/index.ts';
-	import { bucketCall, nameOf, objectHref, parentOf, s3Uri, type Crumb } from '#lib/storage.ts';
+	import {
+		RUNS_BUCKET,
+		bucketCall,
+		nameOf,
+		objectHref,
+		parentOf,
+		s3Uri,
+		type Crumb
+	} from '#lib/storage.ts';
 	import type { ObjectDetails, Presigned } from '#lib/types.ts';
 	import { MODELS_BUCKET } from '#lib/models.ts';
 	import { bytes, dateTime } from '#lib/utils.ts';
@@ -71,7 +79,7 @@
 		onclick={copyLink}
 		icon="link"
 	/>
-	{#if bucket !== MODELS_BUCKET}
+	{#if bucket !== MODELS_BUCKET && bucket !== RUNS_BUCKET}
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger
 				variant="quiet"

@@ -127,7 +127,7 @@ def test_an_org_s_state(
     def upstream(bucket: str) -> str:
         return f"{flock.bucket_prefix}{org:05d}-{bucket}"
 
-    assert sorted(held.buckets) == ["data", "flock-datasets", "flock-models"]
+    assert sorted(held.buckets) == ["data", "flock-datasets", "flock-models", "flock-runs"]
     datasets, models, data = (held.buckets[b] for b in ("flock-datasets", "flock-models", "data"))
     assert data["upstream_name"] == upstream("data")
     assert data["alias"] is None and data["guards"] == []
@@ -171,7 +171,7 @@ def test_an_org_s_state(
     assert api.delete(f"{BUCKETS}/data").status in (200, 202, 204)
     settled(flock)
     assert admin.tenants[name].grants == {}
-    assert sorted(admin.tenants[name].buckets) == ["flock-datasets", "flock-models"]
+    assert sorted(admin.tenants[name].buckets) == ["flock-datasets", "flock-models", "flock-runs"]
     assert api.patch("/api/v1/orgs/flock", {"s3_key_max_ttl": None}).status == 200
     settled(flock)
     assert admin.tenants[name].key_max_ttl is None

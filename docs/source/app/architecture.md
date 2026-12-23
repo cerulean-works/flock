@@ -11,7 +11,7 @@ flowchart LR
     R2["Replica"]
   end
   T -- "reads, writes, LISTEN/NOTIFY" --> PG[("PostgreSQL")]
-  T -- "run files" --> F[("Files: a shared directory or a bucket")]
+  T -- "run files" --> F[("S3 buckets")]
 ```
 
 ## Stateless replicas, with PostgreSQL as the only state
