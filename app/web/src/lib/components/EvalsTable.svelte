@@ -36,10 +36,9 @@
 			/>
 		{/if}
 		<a
-			class="max-w-80 truncate underline-offset-3 hover:text-link hover:underline"
+			class="max-w-80 truncate"
 			href={runHref(ws.meta.entity, ws.meta.project, run.id)}
-			data-sveltekit-preload-data="tap"
-			{@attach hint(ws.nameOf(row.row))}>{ws.nameOf(row.row)}</a
+			data-sveltekit-preload-data="tap">{ws.nameOf(row.row)}</a
 		>
 		{#if row.instruct}
 			<span

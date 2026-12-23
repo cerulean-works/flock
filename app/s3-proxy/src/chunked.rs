@@ -250,8 +250,48 @@ mod tests {
         let short = frame(&data, 8192, None);
         assert!(run(short.clone(), 4096, data.len() as u64 + 1, None).await.is_err());
         assert!(run(short[..short.len() - 5].to_vec(), 4096, data.len() as u64, None).await.is_err());
+        let empty = frame(b"", 8192, Some(("x-amz-checksum-crc32", crc(b""))));
+        assert_eq!(run(empty, 7, 0, Some("x-amz-checksum-crc32")).await.unwrap(), b"");
         // An unknown algorithm isn't checked.
         let other = frame(&data, 1000, Some(("x-amz-checksum-crc32c", "AAAA".into())));
         assert_eq!(run(other, 333, data.len() as u64, Some("x-amz-checksum-crc32c")).await.unwrap(), data);
+    }
+
+    #[tokio::test]
+    async fn malformed_bodies_are_refused() {
+        let data = b"hello, s3! ".repeat(1000);
+        let length = data.len() as u64;
+        let good = frame(&data, 4096, Some(("x-amz-checksum-crc32", crc(&data))));
+        for (body, length) in [
+            (frame(&data, 4096, None), length), // no checksum
+            (good.clone(), length + 1),
+            (good.clone(), length - 1),
+            (good[..100].to_vec(), length),
+            (b"zz\r\nhi\r\n0\r\n\r\n".to_vec(), 2), // no size
+            (b"2\r\nhiX0\r\n\r\n".to_vec(), 2),     // no CRLF after the data
+        ] {
+            let refused = run(body, 7, length, Some("x-amz-checksum-crc32")).await;
+            assert!(matches!(refused, Err(DecodeError::Chunked(_))));
+        }
+    }
+
+    /// An upstream that got every declared byte would store the object, so a bad checksum must
+    /// stop the body short.
+    #[tokio::test]
+    async fn the_last_piece_waits_for_the_checksum() {
+        let data = b"hello, s3! ".repeat(1000);
+        let body = frame(&data, data.len() / 2, Some(("x-amz-checksum-crc32", crc(b"other"))));
+        let source = stream::iter([Ok::<_, std::io::Error>(Bytes::from(body))]);
+        let decoded = decode(source, data.len() as u64, Some("x-amz-checksum-crc32".into()));
+        let mut decoded = std::pin::pin!(decoded);
+        let mut received = 0;
+        let refused = loop {
+            match decoded.next().await.expect("an error at the end") {
+                Ok(piece) => received += piece.len(),
+                Err(e) => break e,
+            }
+        };
+        assert!(matches!(refused, DecodeError::Chunked(_)));
+        assert!(received < data.len());
     }
 }

@@ -150,18 +150,17 @@ class Forks:
     async def sweep(self) -> None:
         """Jobs whose replica stopped heartbeating are interrupted, and a blend cut short has
         what it wrote and its pins removed."""
-        await self.store.db.execute(
-            "UPDATE dataset_jobs SET state = 'interrupted', phase = NULL, finished_at = now() "
-            "WHERE state = 'running' AND (heartbeat_at IS NULL "
-            "OR heartbeat_at < now() - make_interval(secs => $1))",
-            self.STALE_AFTER,
-        )
-        if self.store.s3.upstream is None:
-            return
-        records = await self.store.db.fetch(
-            "SELECT pk, org_pk, dest FROM dataset_jobs WHERE kind = 'blend' AND NOT cleaned "
-            "AND state IN ('interrupted', 'failed', 'cancelled')"
-        )
+        async with self.store.db.untimed() as conn:  # Flock doesn't start without it
+            await conn.execute(
+                "UPDATE dataset_jobs SET state = 'interrupted', phase = NULL, finished_at = now() "
+                "WHERE state = 'running' AND (heartbeat_at IS NULL "
+                "OR heartbeat_at < now() - make_interval(secs => $1))",
+                self.STALE_AFTER,
+            )
+            records = await conn.fetch(
+                "SELECT pk, org_pk, dest FROM dataset_jobs WHERE kind = 'blend' AND NOT cleaned "
+                "AND state IN ('interrupted', 'failed', 'cancelled')"
+            )
         for pk, org_pk, dest in records:
             if pk in self.jobs:
                 continue

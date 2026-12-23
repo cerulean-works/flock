@@ -16,7 +16,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from app.api.src.core.datasets import Datasets
-from tests.app.conftest import Client, Flocks, S3Flock
+from tests.app.conftest import Client, Flocks, FlockServer, S3Flock
 from tests.conftest import S3Server
 
 lance = pytest.importorskip("lance")
@@ -31,7 +31,7 @@ JPEG = b"\xff\xd8\xff\xe0" + b"\x01" * 40
 # ---------------------------------------------------------------------- helpers
 
 
-def sql(flock: S3Flock, query: str, *args: Any) -> list[asyncpg.Record]:
+def sql(flock: FlockServer, query: str, *args: Any) -> list[asyncpg.Record]:
     async def run() -> list[asyncpg.Record]:
         conn = await asyncpg.connect(flock.database_url)
         try:
@@ -175,8 +175,8 @@ def test_managed_bucket_is_created_with_the_org(flock: S3Flock) -> None:
 def test_startup_creates_missing_buckets_and_adopts_existing_ones(
     make_flock: Flocks, s3_server: S3Server, wait_for: Callable[..., Any]
 ) -> None:
-    # Two orgs on a server without S3: one already had a bucket named flock-datasets (from
-    # before names were reserved), the other none.
+    # Two orgs from before managed buckets: one already had a bucket named flock-datasets, the
+    # other none.
     plain = make_flock()
     api = plain.client()
     assert api.post("/api/v1/orgs", {"name": "lab"}).status == 201
@@ -194,6 +194,8 @@ def test_startup_creates_missing_buckets_and_adopts_existing_ones(
             old,
         )
 
+    sql(plain, "DELETE FROM s3_buckets")
+
     async def run() -> int:
         conn = await asyncpg.connect(plain.database_url)
         try:
@@ -205,15 +207,13 @@ def test_startup_creates_missing_buckets_and_adopts_existing_ones(
     plain.stop()
     make_flock.servers.remove(plain)
 
-    flock = S3Flock(
-        plain.database_url,
-        plain.files_dir,
+    flock = make_flock.s3(
         s3_server,
+        database_url=plain.database_url,
         bucket_prefix=prefix,
         api_key=plain.api_key,
         token=plain.token,
     )
-    make_flock.servers.append(flock)
     api = flock.client()
 
     def managed(org: str) -> list:
@@ -545,6 +545,57 @@ def cells_table() -> Any:
     )
 
 
+def test_rows_are_found_by_an_indexed_column(
+    flock: S3Flock, writer: Writer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = "traces/calls"
+    text = "é" * 600  # longer than a page's cells
+    rows = [{"key": "it's", "n": 7, "text": text}, {"key": "b", "n": 8, "text": "short"}]
+    writer.write(path, pa.Table.from_pylist(rows))
+    ds = writer.open(path)
+    ds.create_scalar_index("key", "BTREE")
+    ds.create_scalar_index("n", "BTREE")
+    # Written after the index, which doesn't cover it.
+    writer.write(
+        path, pa.Table.from_pylist([{"key": "it's", "n": 9, "text": "new"}]), mode="append"
+    )
+    api = flock.client()
+
+    found = get(api, f"{DATASETS}/find", path=path, column="key", value="it's").json()
+    assert [c["name"] for c in found["columns"]] == ["key", "n", "text"]
+    assert [r[1]["v"] for r in found["rows"]] == [7, 9]
+    assert found["rows"][0][2] == {"k": "str", "v": text}  # in full
+    assert found["more"] is False
+    known = get(
+        api, f"{DATASETS}/find", path=path, column="key", value="it's", indexed_only="true"
+    ).json()
+    assert [r[1]["v"] for r in known["rows"]] == [7]
+    by_number = get(api, f"{DATASETS}/find", path=path, column="n", value="8").json()
+    assert [r[0]["v"] for r in by_number["rows"]] == ["b"]
+    none = get(api, f"{DATASETS}/find", path=path, column="key", value="' OR 1 = 1 --").json()
+    assert none["rows"] == []
+
+    for column, value in (("text", "short"), ("nope", "x"), ("n", "eight")):
+        assert get(api, f"{DATASETS}/find", path=path, column=column, value=value).status == 422
+    # A version from before the index has none to use.
+    old = get(api, f"{DATASETS}/find", path=path, version="1", column="key", value="b")
+    assert old.status == 422
+
+    tune(monkeypatch, flock, FOUND_ROWS=1)
+    one = get(api, f"{DATASETS}/find", path=path, column="key", value="it's").json()
+    assert len(one["rows"]) == 1 and one["more"] is True
+    # A row at a time, and none after the first has passed what a lookup may hold.
+    tune(monkeypatch, flock, FOUND_ROWS=200, FOUND_BYTES=100)
+    held = get(api, f"{DATASETS}/find", path=path, column="key", value="it's").json()
+    assert [r[1]["v"] for r in held["rows"]] == [7] and held["more"] is True
+
+    # With every turn taken, a lookup past the index gives up; one within it needs none.
+    tune(monkeypatch, flock, _finding=asyncio.Semaphore(0), FIND_WAIT=0.01)
+    query = {"path": path, "column": "key", "value": "b"}
+    assert get(api, f"{DATASETS}/find", **query).status == 502
+    assert get(api, f"{DATASETS}/find", indexed_only="true", **query).status == 200
+
+
 def test_cells_render_each_type(
     flock: S3Flock, writer: Writer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -759,6 +810,7 @@ def test_delete_for_good_and_who_may(flock: S3Flock, writer: Writer) -> None:
         ("GET", f"{DATASETS}/at", None),
         ("GET", query(f"{DATASETS}/info", path="e"), None),
         ("GET", query(f"{DATASETS}/rows", path="e"), None),
+        ("GET", query(f"{DATASETS}/find", path="e", column="id", value="0"), None),
         ("GET", query(f"{DATASETS}/cell", path="e", row=0, column="id"), None),
         ("GET", query(f"{DATASETS}/versions", path="e"), None),
         ("GET", query(f"{DATASETS}/readme", path="e"), None),

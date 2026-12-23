@@ -93,7 +93,7 @@ export interface WandbKeyCreated extends WandbKey {
 /** Which of the account page's key tabs is shown (`?keys=`). */
 export type KeysTab = 'wandb' | 's3';
 
-/** The S3 proxy, from `auth/config`; null when the server has no S3. */
+/** The S3 proxy, from `auth/config`. */
 export interface S3Config {
 	endpoint: string;
 	region: string;
@@ -430,6 +430,15 @@ export interface RowsPage {
 	total: number;
 	columns: { name: string; type: string; feature?: string }[];
 	rows: Cell[][];
+}
+
+/** The rows an indexed column's value has, cells in full (`GET …/datasets/find`). */
+export interface FoundRows {
+	version: number;
+	columns: RowsPage['columns'];
+	rows: Cell[][];
+	/** There are more rows than the answer holds. */
+	more: boolean;
 }
 
 /** One cell in full, for an opened row (`GET …/datasets/cell`). */

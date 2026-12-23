@@ -7,9 +7,11 @@ from flock.eval.tasks import SUITES, TASKS, Fewshot
 
 from . import toy
 from .snapshot import (
+    ABOUT_PAGE,
     REGENERATE,
     TASKS_FILE,
     TOY_REQUESTS_FILE,
+    about_page,
     definitions,
     differences,
     toy_requests,
@@ -23,6 +25,11 @@ def test_every_registered_task_and_suite_matches_the_snapshot() -> None:
     changed = differences("task", stored.get("tasks", {}), live["tasks"])
     changed += differences("suite", stored.get("suites", {}), live["suites"])
     assert not changed, "\n".join([*changed, REGENERATE])
+
+
+def test_the_docs_page_lists_every_suite_and_task_as_the_code_says_them() -> None:
+    # Generated, never retyped: the page and the definitions can't drift apart.
+    assert ABOUT_PAGE.read_text(encoding="utf-8") == about_page(TASKS, SUITES), REGENERATE
 
 
 def test_every_prompt_path_renders_the_pinned_requests() -> None:

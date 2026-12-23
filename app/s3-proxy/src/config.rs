@@ -1,5 +1,5 @@
-//! Settings from `FLOCK_*` variables, as `app/api/src/settings.py` reads them: unset and empty
-//! are the same.
+//! Settings from `FLOCK_*` variables, for the proxy and for `admin`. Unset and empty are the
+//! same.
 
 use anyhow::{Context, Result, bail};
 
@@ -21,9 +21,9 @@ pub struct Settings {
     pub host: String,
     pub port: u16,
     /// On SIGTERM, how long /healthz fails while the proxy keeps serving, before it stops taking
-    /// connections (`app/api/src/s3_proxy/drain.py`).
+    /// connections.
     pub drain_seconds: f64,
-    /// While this file exists /healthz fails too, as with the Python proxy under `drain`.
+    /// While this file exists /healthz fails too.
     pub drain_marker: String,
     /// Whether to log a line for each request (errors and slow requests are always logged).
     pub access_log: bool,
@@ -35,6 +35,19 @@ pub struct Settings {
     pub test_hooks: bool,
     pub log_level: String,
 }
+
+/// What `flock-s3-proxy admin` needs (047, D306): no upstream, and a token of its own.
+#[derive(Debug, Clone)]
+pub struct AdminSettings {
+    pub database_url: String,
+    pub token: String,
+    pub host: String,
+    pub port: u16,
+    pub log_level: String,
+}
+
+pub const ADMIN_PORT: u16 = 8091;
+pub const PORT: u16 = 8090;
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
@@ -56,20 +69,54 @@ where
     env(name).map(|v| v.trim().parse::<T>().with_context(|| format!("{name}={v:?}"))).transpose()
 }
 
+fn required(name: &str, what: &str) -> Result<String> {
+    env(name).with_context(|| format!("{name} must be set: {what}"))
+}
+
+fn database_url() -> Result<String> {
+    required("FLOCK_S3_DATABASE_URL", "the URL of the S3 proxy's own database")
+}
+
+fn log_level() -> String {
+    env("FLOCK_LOG_LEVEL").unwrap_or_else(|| "info".into()).to_ascii_lowercase()
+}
+
+impl AdminSettings {
+    /// From the environment, then `--host` and `--port` on top.
+    pub fn load(args: &[String]) -> Result<Self> {
+        let mut settings = AdminSettings {
+            database_url: database_url()?,
+            token: required("FLOCK_S3_ADMIN_TOKEN", "callers of the admin API present it")?,
+            host: env("FLOCK_S3_HOST").unwrap_or_else(|| "0.0.0.0".into()),
+            port: parsed("FLOCK_S3_ADMIN_PORT")?.unwrap_or(ADMIN_PORT),
+            log_level: log_level(),
+        };
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            let mut value = || args.next().with_context(|| format!("{arg} needs a value"));
+            match arg.as_str() {
+                "--host" => settings.host = value()?.clone(),
+                "--port" => settings.port = value()?.parse().context("--port")?,
+                other => bail!("unknown argument {other:?}"),
+            }
+        }
+        Ok(settings)
+    }
+}
+
 impl Settings {
     /// From the environment, then `--host`, `--port` and `--workers` arguments on top.
     pub fn load(args: &[String]) -> Result<Self> {
         let need = |name: &str| {
             env(name).with_context(|| {
                 "FLOCK_S3_UPSTREAM_ENDPOINT, FLOCK_S3_UPSTREAM_ACCESS_KEY_ID and \
-                 FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY must all be set to use S3"
+                 FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY must all be set"
                     .to_string()
             })
         };
         let mut settings = Settings {
-            database_url: env("FLOCK_DATABASE_URL")
-                .unwrap_or_else(|| "postgresql://flock:flock@localhost:5432/flock".into()),
-            listen_database_url: env("FLOCK_LISTEN_DATABASE_URL"),
+            database_url: database_url()?,
+            listen_database_url: env("FLOCK_S3_LISTEN_DATABASE_URL"),
             web_url: env("FLOCK_WEB_URL"),
             upstream_endpoint: need("FLOCK_S3_UPSTREAM_ENDPOINT")?,
             upstream_region: env("FLOCK_S3_UPSTREAM_REGION").unwrap_or_else(|| "us-east-1".into()),
@@ -79,14 +126,14 @@ impl Settings {
             pool_size: parsed("FLOCK_S3_POOL_SIZE")?.unwrap_or(16),
             workers: parsed("FLOCK_S3_WORKERS")?,
             host: env("FLOCK_S3_HOST").unwrap_or_else(|| "0.0.0.0".into()),
-            port: parsed("FLOCK_S3_PORT")?.unwrap_or(8090),
+            port: parsed("FLOCK_S3_PORT")?.unwrap_or(PORT),
             drain_seconds: parsed("FLOCK_S3_DRAIN_SECONDS")?.unwrap_or(0.0),
             drain_marker: env("FLOCK_DRAIN_MARKER").unwrap_or_else(|| "/tmp/flock-draining".into()),
             access_log: flag("FLOCK_S3_ACCESS_LOG")?,
             stats_seconds: parsed("FLOCK_S3_STATS_SECONDS")?.unwrap_or(30.0),
             slow_seconds: parsed("FLOCK_S3_SLOW_SECONDS")?.unwrap_or(10.0),
             test_hooks: flag("FLOCK_S3_TEST_HOOKS")?,
-            log_level: env("FLOCK_LOG_LEVEL").unwrap_or_else(|| "info".into()).to_ascii_lowercase(),
+            log_level: log_level(),
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {

@@ -575,11 +575,7 @@ def test_an_expired_upload_starts_over(
 ) -> None:
     source, push, calls = crashed
     journal = push("before-send.s3.UploadPart", 2)
-    sql(
-        flock,
-        "UPDATE model_uploads SET last_activity_at = now() - interval '8 days' WHERE ulid = $1",
-        journal["ulid"],
-    )
+    flock.age_upload(journal["ulid"])
     assert flock.call(flock.store.models.sweep())["expired"] == 1
     (version,) = models.resume_uploads("flock/m")
     assert version.number == 1 and journal["ulid"] not in version.prefix
@@ -631,11 +627,11 @@ def test_a_download_resumes_from_its_partial_file(
     folder = cache_dir / "models" / "flock" / version.digest
     folder.mkdir(parents=True)
     data = (source / "model.safetensors").read_bytes()
-    (folder / "model.safetensors.partial").write_bytes(data[:MIB])
+    (folder / "model.safetensors.partial").write_bytes(data[:MIB])  # an older client's
     assert models.download("flock/m") == folder
     assert ("model.safetensors", MIB, len(data)) in ranges
     assert (folder / "model.safetensors").read_bytes() == data
-    assert not (folder / "model.safetensors.partial").exists()
+    assert not (folder / ".partial" / "model.safetensors").exists()
     assert sorted(json.loads((folder / ".complete").read_text())) == [
         "README.md",
         "config.json",
@@ -653,12 +649,12 @@ def test_a_corrupted_file_is_rejected(
 ) -> None:
     source, version = pushed
     folder = cache_dir / "models" / "flock" / version.digest
-    folder.mkdir(parents=True)
+    (folder / ".partial").mkdir(parents=True)
     size = (source / "model.safetensors").stat().st_size
-    (folder / "model.safetensors.partial").write_bytes(b"\0" * size)
+    (folder / ".partial" / "model.safetensors").write_bytes(b"\0" * size)
     with pytest.raises(models.ModelError, match="model.safetensors of flock/m@1 didn't match"):
         models.download("flock/m")
-    assert not (folder / "model.safetensors.partial").exists()
+    assert not (folder / ".partial" / "model.safetensors").exists()
     assert not (folder / "model.safetensors").exists()
     models.download("flock/m")  # again, from the start
     assert sha(folder / "model.safetensors") == sha(source / "model.safetensors")

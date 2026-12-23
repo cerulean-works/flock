@@ -377,6 +377,46 @@ def index_type(type_url: str) -> str:
     return name.removesuffix("IndexDetails") or name
 
 
+def column_heads(fields: list[Any], features: dict[str, Any]) -> list[dict[str, Any]]:
+    """The name and type of each column shown, with its Hugging Face feature where it has one."""
+    heads = []
+    for field in fields:
+        head = {"name": field.name, "type": type_name(field)}
+        feature = features.get(field.name)
+        if isinstance(feature, dict):
+            head["feature"] = feature.get("_type")
+        heads.append(head)
+    return heads
+
+
+# The indexes that find a value's rows without reading the column.
+LOOKUP_INDEXES = ("BTree", "Bitmap")
+
+
+def lookup_filter(ds: Any, column: str, value: str) -> str:
+    """The Lance filter for the rows of ``ds`` whose ``column`` is ``value``. Raises ``Invalid``
+    unless the column has an index for it and holds text or whole numbers."""
+    import pyarrow as pa
+
+    indexed = any(
+        list(i.field_names) == [column] and index_type(i.type_url) in LOOKUP_INDEXES
+        for i in ds.describe_indices()
+    )
+    if not indexed or "`" in column:
+        raise Invalid(f"{column} has no index to look rows up by")
+    typ = ds.schema.field(column).type
+    if pa.types.is_string(typ) or pa.types.is_large_string(typ):
+        literal = "'" + value.replace("'", "''") + "'"
+    elif pa.types.is_integer(typ):
+        try:
+            literal = str(int(value))
+        except ValueError as e:
+            raise Invalid(f"{column} holds whole numbers") from e
+    else:
+        raise Invalid(f"{column} holds neither text nor whole numbers")
+    return f"`{column}` = {literal}"
+
+
 class Renderer:
     """Turns Arrow cells into the plain JSON the row viewer shows (D90). ``budget`` is how many
     bytes of binary cells a page may still send; past it they show only their size."""
@@ -458,7 +498,7 @@ class Renderer:
 
 
 class Datasets:
-    """The Datasets tab's reads and writes. Every route needs S3 on (``S3.require``)."""
+    """The Datasets tab's reads and writes."""
 
     PAGE: ClassVar[int] = 100  # folder entries per page (D87)
     DETECT_AT_ONCE: ClassVar[int] = 16
@@ -470,6 +510,10 @@ class Datasets:
     IMAGE_LIMIT: ClassVar[int] = MIB  # images larger than this show their size
     PAGE_BYTES: ClassVar[int] = 64 * MIB  # binary cell data per page
     VECTOR_HEAD: ClassVar[int] = 8
+    FOUND_ROWS: ClassVar[int] = 200  # rows a lookup answers with
+    FOUND_BYTES: ClassVar[int] = 16 * MIB  # it reads no more rows once those read hold this much
+    FIND_AT_ONCE: ClassVar[int] = 4  # lookups that go past the index
+    FIND_WAIT: ClassVar[float] = 20.0  # seconds one waits for its turn
     VERSION_PAGE: ClassVar[int] = 50
     README_BYTES: ClassVar[int] = MIB
     CACHE: ClassVar[int] = 32  # opened datasets (D94)
@@ -488,6 +532,7 @@ class Datasets:
         self.store = store
         self.settings = store.settings
         self._cache: OrderedDict[tuple[str, str, int, str], Any] = OrderedDict()
+        self._finding = asyncio.Semaphore(self.FIND_AT_ONCE)
         self._cache_lock = threading.Lock()
         self._sizes: OrderedDict[tuple[str, str, int, str], int] = OrderedDict()
         self._trash_ready = False
@@ -502,8 +547,6 @@ class Datasets:
         return self.settings.s3_trash_bucket or f"{prefix}flock-trash"
 
     async def load(self) -> None:
-        if self.store.s3.upstream is None:
-            return
         self._spawn(self._startup())
         self._spawn(self._sweep_loop())
 
@@ -548,7 +591,7 @@ class Datasets:
         return self.trash
 
     def _upstream(self) -> Upstream:
-        return self.store.s3.require()
+        return self.store.s3.upstream
 
     @staticmethod
     async def _call[T](call: Awaitable[T]) -> T:
@@ -564,7 +607,6 @@ class Datasets:
         """The org's flock-datasets; with ``ensure``, created if it has none (the Datasets tab
         heals a failed creation, D85)."""
         s3 = self.store.s3
-        s3.require()
         found = await s3.managed_bucket(org)
         if found is None and ensure:
             try:
@@ -957,22 +999,83 @@ class Datasets:
                 "offset": offset,
                 "limit": size,
                 "total": total,
-                "columns": [
-                    {
-                        "name": f.name,
-                        "type": type_name(f),
-                        **(
-                            {"feature": features[f.name].get("_type")}
-                            if f.name in features and isinstance(features[f.name], dict)
-                            else {}
-                        ),
-                    }
-                    for f in fields
-                ],
+                "columns": column_heads(fields, features),
                 "rows": out,
             }
 
         return await self._lance(read)
+
+    async def find(
+        self,
+        org: Org,
+        path: str,
+        version: str | None,
+        column: str,
+        value: str,
+        indexed_only: bool,
+        scope: Scope = GLOBAL,
+    ) -> dict[str, Any]:
+        """The rows whose ``column`` is ``value``, their cells in full. Only a column of text or
+        whole numbers with an index can be looked up: any other would read the whole dataset.
+        ``indexed_only`` leaves out rows written since the index was last brought up to date,
+        which take seconds to go through when there are millions. ``more`` says rows were left
+        out: past ``FOUND_ROWS``, or past ``FOUND_BYTES`` of them."""
+        bucket = await self.bucket(org)
+        name = bucket.upstream_name
+        scope.check(path)
+        path = scope.key(path)
+        resolved = await self.resolve(name, path, version)
+
+        def read() -> dict[str, Any]:
+            ds = self._open(name, path, resolved)
+            schema = ds.schema
+            # The column alone first: rows the index doesn't cover are read one by one, and their
+            # other columns may be large.
+            ids = ds.scanner(
+                columns=[column],
+                filter=lookup_filter(ds, column, value),
+                with_row_id=True,
+                limit=self.FOUND_ROWS + 1,
+                fast_search=indexed_only,
+            ).to_table()["_rowid"]
+            wanted = ", ".join(str(i) for i in ids.to_pylist()[: self.FOUND_ROWS])
+            features = hf_features(schema)
+            renderer = Renderer(self.CELL_FULL, self.IMAGE_LIMIT, self.PAGE_BYTES, self.VECTOR_HEAD)
+            out: list[list[dict[str, Any]]] = []
+            held = 0
+            if wanted:
+                # A row at a time: its cells may be large.
+                rows = ds.scanner(
+                    filter=f"_rowid IN ({wanted})",
+                    batch_size=1,
+                    batch_readahead=1,
+                    fragment_readahead=1,
+                )
+                for batch in rows.to_batches():
+                    out += [
+                        [renderer.cell(f, row[f.name], features.get(f.name)) for f in schema]
+                        for row in batch.to_pylist()
+                    ]
+                    held += batch.nbytes
+                    if held > self.FOUND_BYTES:
+                        break
+            return {
+                "version": resolved.number,
+                "columns": column_heads(list(schema), features),
+                "rows": out,
+                "more": len(ids) > len(out),
+            }
+
+        if indexed_only:
+            return await self._lance(read)
+        try:
+            await asyncio.wait_for(self._finding.acquire(), self.FIND_WAIT)
+        except TimeoutError as e:
+            raise BadGateway("too many lookups are running: try again in a moment") from e
+        try:
+            return await self._lance(read)
+        finally:
+            self._finding.release()
 
     async def cell(
         self,
@@ -1794,8 +1897,6 @@ class Datasets:
         """A deleted project's datasets, for good (D167): its trash entries' copies and rows,
         and everything under ``-projects/{pk}/`` of the org's flock-datasets. The proxy has
         refused writes there since the project was deleted (D160)."""
-        if self.store.s3.upstream is None:
-            return
         # Before the files go, so the sources outside it can still be untagged (023, D173).
         await self.store.forks.project_purged(org_pk, Scope(project_pk).root)
         trash = await self._ensure_trash()
@@ -1853,8 +1954,6 @@ class Datasets:
     def purge_org(self, org_pk: int) -> None:
         """Remove a deleted org's trash, in the background (the sweep's orphan pass is the
         fallback if this is cut short)."""
-        if self.store.s3.upstream is None:
-            return
 
         async def purge() -> None:
             try:

@@ -4,10 +4,11 @@ Use [Deploy with Compose](deploy#deploy-with-compose), [Deploy on Dokploy with D
 
 ## What you deploy
 
-A deployment has three parts:
+A deployment has four parts:
 - **Flock replicas.** Each serves the wandb protocol and the HTTP API on one port. They keep no state of their own, so one is enough for a team, and you can run more behind a load balancer.
 - **A PostgreSQL database.** It holds everything except uploaded run files.
 - **Run files.** The files runs upload, such as `config.yaml` and `requirements.txt`, go to a directory or to an S3 bucket. See [Run files](#run-files).
+- **S3 storage.** An S3 server that you run or rent, the S3 proxy (`flock-s3`) that clients connect to, and its private admin API (`flock-s3-admin`), through which Flock hands out keys. See [S3 storage](s3-behavior).
 
 Replicas need no sticky sessions: a dashboard's event stream reconnects to any replica and replays what it missed, and upload URLs are signed with a key every replica reads from the database. See [How it works](architecture).
 
@@ -35,6 +36,8 @@ The SDK needs the API's wandb routes, including `/graphql`, `/files/...` and `/s
 | Variable | Default | Meaning |
 |---|---|---|
 | `POSTGRES_PASSWORD` | `flock` | Password of the Compose database user. Compose uses it for PostgreSQL and constructs the API's `FLOCK_DATABASE_URL` from it. Change it before first deployment. On an existing volume, changing this variable alone does not rotate the stored database password. |
+| `FLOCK_S3_DB_PASSWORD` | `flock-local-only`, required on Swarm | Password of the S3 proxy's own database. See [S3 settings](configuration#s3-settings). |
+| `FLOCK_S3_ADMIN_TOKEN` | `flock-local-only`, required on Swarm | Secret between the API and the S3 proxy's admin API. |
 | `FLOCK_VERSION` | `latest` | Shared image tag for `flock-api`, `flock-ui` and `flock-s3`; all three images come from the same release. |
 | `FLOCK_S3_WORKERS` | `4` | Threads of the `flock-s3` proxy. Each one uses at most one CPU core, so raise it for heavy upload or download traffic. The threads share one pool of database connections, so this doesn't change how many the proxy opens (see [Database connections](#database-connections)). |
 | `POSTGRES_SHARED_BUFFERS` | `1GB`, `8GB` on Swarm | PostgreSQL's shared buffer allocation. See [PostgreSQL settings](#postgresql-settings). |
@@ -71,7 +74,8 @@ Remove `FLOCK_DEFAULT_PROJECT`: unnamed projects always use `uncategorized`. Rem
 ## Securing it
 
 - **Sign up first.** The first account to sign up becomes the super admin. Create it before Flock is reachable by anyone else.
-- **Set `POSTGRES_PASSWORD`.** Compose defaults it to `flock`.
+- **Set `POSTGRES_PASSWORD`, `FLOCK_S3_DB_PASSWORD` and `FLOCK_S3_ADMIN_TOKEN`.** Compose has defaults for them that anyone can read here. With the included S3 server, choose `FLOCK_S3_UPSTREAM_ACCESS_KEY_ID` and `FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY` too.
+- **Keep the admin API private.** `flock-s3-admin` can issue a key for any bucket. Never give it a domain or a published port.
 - **Keep the signing key safe.** Access tokens are signed with `FLOCK_JWT_SECRET`. If you don't set it, Flock uses a random key it stored in the database when it was first migrated. Changing it makes existing access tokens invalid, and clients refresh them.
 - **Rate-limit sign-ins at the proxy.** Flock doesn't limit sign-in attempts. Password hashing (argon2id) is its only brake.
 - **Upload URLs are signed.** The SDK uploads files to URLs that carry an HMAC signature instead of credentials. The signing key is stored in the database.
@@ -123,7 +127,7 @@ On a [Swarm stack](deploy-dokploy), the new API applies its migrations while the
 | Expand | `NNNN_name.sql` | Only adds: tables, nullable columns or columns with a default, indexes, functions, data copied into new columns. The previous release keeps working on the schema it leaves. | On startup, as above. |
 | Contract | `NNNN_name.contract.sql` | Removes what an earlier expand replaced: drops a column, table or sync trigger, or adds `NOT NULL` once every row is filled. | Once no running replica predates it, and that has been true for `FLOCK_CONTRACT_DELAY`. |
 
-Every API process and S3 proxy worker records which release it runs, and refreshes the record every 15 seconds. A record not refreshed for 60 seconds counts as gone. A contract numbered `NNNN` is due once every live process knows `NNNN`, and has been for `FLOCK_CONTRACT_DELAY` seconds (`1800`, 30 minutes, by default). The delay leaves time to roll a bad release back to the previous one while that release still works on the schema. Every API process checks every minute and applies due contracts under the migration lock, so only one applies each. The S3 proxy applies no migrations.
+Every API process records which release it runs, and refreshes the record every 15 seconds. A record not refreshed for 60 seconds counts as gone. A contract numbered `NNNN` is due once every live process knows `NNNN`, and has been for `FLOCK_CONTRACT_DELAY` seconds (`1800`, 30 minutes, by default). The delay leaves time to roll a bad release back to the previous one while that release still works on the schema. Every API process checks every minute and applies due contracts under the migration lock, so only one applies each. The S3 proxy has a database and migrations of its own.
 
 A change that breaks old code, such as renaming a column, takes two releases. The first ships an expand that adds the new column, copies the data and keeps both columns in step with a trigger. A later one ships the contract that drops the trigger and the old column. Keep the columns in step in the database, not in a release's code: a deployment that only runs the latest release may skip the one in between.
 
@@ -209,25 +213,129 @@ Then deploy this release. Its contracts drop the TimescaleDB curve storage once 
 
 Both refuse to run while storage is `active`, and wait for a `switch` in progress to finish. `0037` also refuses until `0036` has run. To apply them by hand, use `python -m app.api.src.db.migrate --contract`, or `psql -1 -v ON_ERROR_STOP=1 -f <file>` for one file: without `-1` and `ON_ERROR_STOP`, psql goes on after a refusal and commits each later statement on its own. A rollback to the release before stays possible until they run, and is refused after.
 
-The contracts leave the `timescaledb` extension installed. Dropping it breaks every open database connection that has run a statement since it was installed: each later statement fails until the connection is replaced. Flock no longer needs it, so you can drop it with Flock stopped, before you move PostgreSQL to an image without TimescaleDB:
+### Dropping the TimescaleDB extension[[drop-timescaledb]]
 
-1. Stop every Flock service that connects to the database: `api`, `flock-s3`, `flock-s3-edge`, and your migration job if you run one.
-2. In every database of the cluster that has the extension, `template1` and `postgres` included:
+Flock's stack now runs a stock PostgreSQL 19 image. Earlier releases ran `flock-postgres`, which is PostgreSQL 18 with TimescaleDB added, and the contracts above leave the `timescaledb` extension installed. **Drop it before you [upgrade to PostgreSQL 19](#postgresql-19)**, which refuses a database that has it. Flock keeps running meanwhile:
+
+1. Check that nothing uses TimescaleDB. Both contracts have to be listed, and the other two queries must return no rows:
 
    ```sql
-   -- Lists anything else that still uses TimescaleDB. The extension stays while this returns rows.
+   SELECT version FROM schema_migrations WHERE version LIKE '003%.contract';
    SELECT hypertable_schema, hypertable_name FROM timescaledb_information.hypertables;
-   DROP EXTENSION timescaledb;
+   SELECT view_schema, view_name FROM timescaledb_information.continuous_aggregates;
    ```
 
-3. Change the PostgreSQL image to a stock one. For Flock's own files, that means:
-   - `shared_preload_libraries` in `app/compose.yaml`, `app/compose.swarm.yaml` and `app/api/compose.dev.yaml`: remove `timescaledb` and keep `pg_stat_statements`.
-   - The `CMD` of `app/postgres/Dockerfile`, which preloads `timescaledb`, or the Dockerfile itself, since a stock `postgres:18` image needs no build.
-   - The `flock-postgres:18.7-ts2.32.1` image in `app/compose.swarm.yaml`, `app/compose.yaml` and `app/api/compose.dev.yaml`, and the tag that `.github/workflows/publish-images.yaml` builds and pushes.
-   - In [PostgreSQL settings](#postgresql-settings) below: the `shared_preload_libraries` row, and the `max_worker_processes` note, which counts TimescaleDB's background workers.
-4. Restart PostgreSQL, then the Flock services.
+2. Drop the extension, and end the other connections to Flock's database. On Swarm, use your stack's name in place of the `flock` in `flock_postgres`:
 
-Dumps taken before the extension was dropped still create it, so they restore only on the TimescaleDB image (see [Back up and restore](operate#back-up-and-restore)).
+   ```bash
+   docker exec -i "$(docker ps -q -f label=com.docker.swarm.service.name=flock_postgres)" \
+     psql -X -v ON_ERROR_STOP=1 -U flock -d flock <<'SQL'
+   SET lock_timeout = '5s';
+   DROP EXTENSION timescaledb;
+   SELECT count(*) FILTER (WHERE pg_terminate_backend(pid)) AS ended FROM pg_stat_activity
+   WHERE datname = current_database() AND backend_type = 'client backend'
+     AND pid <> pg_backend_pid();
+   SQL
+   ```
+
+   With Compose, start the command with `docker compose exec -T postgres psql` instead.
+
+   A connection that was open during the drop fails its next statement. Ending them all at once makes Flock reconnect, so a few requests fail in the same moment and clients retry them. If the drop fails or can't get its locks within 5 seconds, nothing has changed and no connection is ended: run it again.
+
+3. List the extensions of every other database in the cluster, `postgres` and `template1` included. For each that has `timescaledb`, repeat steps 1 and 2 there, without the query on `schema_migrations`:
+
+   ```sql
+   SELECT extname FROM pg_extension;
+   ```
+
+4. Take a new dump of the database with `pg_dump --format=custom`, which needs no service stopped. Dumps taken before the drop still create the extension, so they restore only on an image that has it.
+
+### Upgrading PostgreSQL 18 to 19[[postgresql-19]]
+
+PostgreSQL 19 can't read PostgreSQL 18's data directory. **Upgrade the data before you deploy the release with PostgreSQL 19.** If you deploy first, PostgreSQL refuses to start and changes nothing, but Flock is down until you have done the steps below.
+
+Flock is down from step 3 to step 5, mostly for the time it takes to copy the database. Training clients retry, so runs keep going. The volume needs room for a second copy of the database.
+
+The commands are for Swarm. Use your stack's name in place of the `flock` in `flock_postgres`, and the name of your PostgreSQL volume in place of `flock_postgres-data`.
+
+1. [Drop the TimescaleDB extension](#drop-timescaledb) if you haven't, and take a dump of every database.
+2. On the server, in a checkout of this release, build the image that has both versions:
+
+   ```bash
+   docker build -t flock-postgres-upgrade app/postgres-upgrade
+   ```
+
+3. Run `CHECKPOINT;` in `psql`, so PostgreSQL has little left to write, and stop it. With Compose, use `docker compose stop postgres`.
+
+   ```bash
+   docker service scale flock_postgres=0
+   ```
+
+4. Once its container is gone, upgrade the data:
+
+   ```bash
+   docker run --rm -v flock_postgres-data:/var/lib/postgresql flock-postgres-upgrade
+   ```
+
+   If this fails, PostgreSQL 18's data is as it was. Start it again with `docker service scale flock_postgres=1`.
+5. Deploy this release, which starts PostgreSQL 19.
+6. Update the extension that records query times, and collect the statistics the upgrade doesn't carry over:
+
+   ```bash
+   db=$(docker ps -q -f label=com.docker.swarm.service.name=flock_postgres)
+   docker exec "$db" psql -U flock -d flock -c 'ALTER EXTENSION pg_stat_statements UPDATE'
+   docker exec "$db" vacuumdb -U flock --all --analyze-in-stages --missing-stats-only
+   docker exec "$db" vacuumdb -U flock --all --analyze-only
+   ```
+
+   Skip the first `docker exec` if the extension isn't installed.
+
+PostgreSQL 18's data stays on the volume as `before-19`. A release with PostgreSQL 18 refuses to start next to the upgraded data, so it can't serve the old data by accident. To go back, stop PostgreSQL, move `19` out of the volume, remove `18` if an older release left an empty one, rename `before-19` to `18`, and deploy the release before. **Everything written since the upgrade is lost then.** Once you're sure you won't go back, delete `before-19`.
+
+### The S3 proxy's own database[[s3-database-upgrade]]
+
+The S3 proxy used to read Flock's database. It now has one of its own, `flock_s3`, which the API fills through the new service `flock-s3-admin`. Clients notice nothing: existing keys, buckets and addresses stay as they are.
+
+**Before you upgrade** a Swarm stack, add two settings to its environment. A deploy without them fails before it changes anything:
+
+```dotenv
+# Each from: openssl rand -hex 32
+FLOCK_S3_DB_PASSWORD=replace-with-64-hex-digits
+FLOCK_S3_ADMIN_TOKEN=replace-with-64-different-hex-digits
+```
+
+The stack needs its new `compose.swarm.yaml` along with the new images. The API's PostgreSQL user must be able to create roles and databases, which the bundled PostgreSQL's user can. If you use another server and it can't, create the role `flock_s3`, with the password in `FLOCK_S3_DB_PASSWORD`, and a database `flock_s3` that it owns yourself.
+
+The role is also kept out of Flock's database. For that, the API takes `CONNECT` on it from `PUBLIC` and gives it to every role that can log in now. A role you create later, such as one for monitoring, needs `GRANT CONNECT ON DATABASE flock TO …`. If the API's user doesn't own Flock's database, it logs a warning, and you do the same as the owner.
+
+**What the deploy does:**
+
+1. The new API applies Flock's migrations, and creates the role and the database.
+2. `flock-s3-admin` waits for the database, then migrates it. If Dokploy deploys the new stack file before the new images exist, this service restarts with the old image until they do.
+3. The API sends it every organization and every key. It logs `the S3 service has all … orgs` when it's done.
+4. The new proxies answer 503 on `/healthz` until then. Swarm starts them next to the old ones, and stops an old one only once a new one is healthy, so S3 keeps working throughout. They have 30 minutes. If the data isn't complete by then, Swarm rolls them back.
+
+Afterwards, check that the proxies' update completed rather than rolled back. Use your stack's name in place of `flock`:
+
+```bash
+docker service inspect flock_flock-s3 --format '{{.UpdateStatus.State}}: {{.UpdateStatus.Message}}'
+docker service inspect flock_flock-s3-edge --format '{{.UpdateStatus.State}}: {{.UpdateStatus.Message}}'
+```
+
+After a rollback the old proxies go on serving from Flock's database, which stays complete. Read the logs of `api` and `flock-s3-admin`, fix the cause, and deploy again.
+
+**To go back to the release before,** deploy its `compose.swarm.yaml` together with its images, for example by reverting the change on `main`. Setting `FLOCK_VERSION` alone isn't enough: the older proxy needs `FLOCK_DATABASE_URL`, which the new stack file doesn't give it. Keys made in the meantime keep working. Only the times that keys were last used are behind. You can leave the two new settings and the database in place, and `flock-s3-admin` too if your deploy doesn't remove it.
+
+**Before you upgrade again,** once the older release runs, mark the proxies' database as out of date. The proxies then wait for the API to fill it, as on the first deploy, and Swarm rolls them back if that doesn't happen:
+
+```bash
+docker exec "$(docker ps -q -f label=com.docker.swarm.service.name=flock_postgres)" \
+  psql -U flock -d flock_s3 -c 'UPDATE settings SET ready_at = NULL'
+```
+
+Without this, new proxies wait for the API for 5 minutes at most, and not at all within 15 minutes of the last time it confirmed the data. Then they serve what they have: keys revoked since the rollback work again and newer keys don't, until the API has caught up. If the new API fails to start, that lasts until you fix it.
+
+**On Compose,** stop everything before you go back, since the older release doesn't know the new services: run `docker compose down` (which keeps the volumes), check out the older release, and start it with `docker compose --profile s3 up -d --build`. Leave out `--profile s3` if you used no S3 before. Before you upgrade again, run `docker compose exec -T postgres psql -U flock -d flock_s3 -c 'UPDATE settings SET ready_at = NULL'`.
 
 ### Updating an existing installation
 
@@ -288,7 +396,7 @@ The Compose files start PostgreSQL with the settings below. Changing any of them
 | `effective_cache_size` | `24GB` | `3GB` | Tells the planner how much the operating system caches too, so it prefers index reads. About three times `shared_buffers`. |
 | `work_mem` | `32MB` | `32MB` | Below this, sorts and hashes spill to temporary files. At the old 4 MB default, `services` wrote 45 TB of them. |
 | `maintenance_work_mem` | `1GB` | `256MB` | Memory for vacuum and index builds. |
-| `max_worker_processes` | `32` | `32` | TimescaleDB asks for 16 background workers, and parallel queries take up to 8 more. The default of 8 is below what TimescaleDB alone requests. |
+| `max_worker_processes` | `16` | `16` | Parallel queries take up to 8 workers. The default of 8 would leave none for PostgreSQL's own background workers. |
 | `random_page_cost` | `1.1` | `1.1` | The default of 4 assumes spinning disks. With it, the runs table's cell query scans all of `run_values` instead of reading its primary key, which takes twice as long on `services`. |
 | `max_wal_size`, `checkpoint_timeout` | `16GB`, `15min` | `4GB`, default | Fewer checkpoints, so PostgreSQL writes fewer full-page images into the WAL. |
 | `wal_compression` | `zstd` | `zstd` | Compresses those full-page images. |
@@ -297,7 +405,7 @@ The Compose files start PostgreSQL with the settings below. Changing any of them
 | `track_io_timing` | `on` | `on` | Records how long each query waits on disk, in `pg_stat_statements` and `EXPLAIN (ANALYZE, BUFFERS)`. Costs little on Linux. |
 | `idle_in_transaction_session_timeout` | `5min` | `5min` | Ends a session that leaves a transaction open with no statement for 5 minutes. Such a transaction holds its locks and keeps vacuum from removing dead rows. Flock waits on the S3 server outside its transactions, except where noted below. |
 | `wal_buffers` | `64MB` | `64MB` | Memory for WAL not yet written to disk. At the default of 16 MB, prod's WAL buffers filled 25 million times since October, and each time a committing session had to write WAL itself. Costs 48 MB more shared memory. |
-| `shared_preload_libraries` | `timescaledb,pg_stat_statements` | same | `pg_stat_statements` records the time each query takes. |
+| `shared_preload_libraries` | `pg_stat_statements` | same | `pg_stat_statements` records the time each query takes. |
 
 Flock waits on the S3 server outside its transactions, so the 5-minute idle limit doesn't cut short purging a deleted bucket, uploading a run file or creating a bucket. Renaming a dataset, moving a dataset or a model to or from the trash, removing one from the trash, and checking a model upload's commit are the exception: each holds a lock while the S3 server copies or deletes its objects, and lifts the limit for its own transaction. A session ended by the limit logs `terminating connection due to idle-in-transaction timeout`.
 
@@ -333,13 +441,14 @@ Each process keeps a pool of connections. It opens them as requests need them, u
 | Process | Pool size | Most connections |
 |---|---|---|
 | Each API replica | `FLOCK_POOL_SIZE` (16) | 16 + 1 = 17 |
+| The S3 admin API | 8 | 8 |
 | Each S3 proxy | `FLOCK_S3_POOL_SIZE` (16) | 16 + 1 = 17 |
 
-The default stack, one API replica and one S3 proxy, uses at most 17 + 17 = 34 connections. During a [Swarm redeploy](deploy-dokploy) the old and new release run side by side, which doubles it to 68. The Compose files set PostgreSQL's `max_connections` to 256 (`POSTGRES_MAX_CONNECTIONS`), which leaves room for more proxies, a backup and a `psql` session. If you raise replicas or pool sizes, count the overlap too, and raise `POSTGRES_MAX_CONNECTIONS` if needed. The proxy's thread count (`FLOCK_S3_WORKERS`) doesn't change its connections.
+The default stack, one API replica, one S3 proxy and the admin API, uses at most 17 + 17 + 8 = 42 connections. During a [Swarm redeploy](deploy-dokploy) the old and new release run side by side, which doubles it to 84. The Compose files set PostgreSQL's `max_connections` to 256 (`POSTGRES_MAX_CONNECTIONS`), which leaves room for more proxies, a backup and a `psql` session. If you raise replicas or pool sizes, count the overlap too, and raise `POSTGRES_MAX_CONNECTIONS` if needed. The proxy's thread count (`FLOCK_S3_WORKERS`) doesn't change its connections.
 
-Each [S3 edge node](deploy-dokploy#s3-edge-nodes) adds one more proxy. Like `flock-s3`, an edge node starts its new task before stopping the old one, so its connections double during a redeploy. Two edge nodes add 2 × 17 = 34 connections, and 68 during a redeploy, for 136 in all. The proxy caches what it reads, so a smaller `FLOCK_S3_POOL_SIZE`, such as 4, also works when connections are short.
+Each [S3 edge node](deploy-dokploy#s3-edge-nodes) adds one more proxy. Like `flock-s3`, an edge node starts its new task before stopping the old one, so its connections double during a redeploy. Two edge nodes add 2 × 17 = 34 connections, and 68 during a redeploy, for 152 in all. The proxy caches what it reads, so a smaller `FLOCK_S3_POOL_SIZE`, such as 4, also works when connections are short.
 
-With a pooler such as PgBouncer in transaction mode, which drops `LISTEN`, point `FLOCK_LISTEN_DATABASE_URL` at PostgreSQL directly.
+With a pooler such as PgBouncer in transaction mode, which drops `LISTEN`, point `FLOCK_LISTEN_DATABASE_URL` and `FLOCK_S3_LISTEN_DATABASE_URL` at PostgreSQL directly.
 
 
 ## Crash detection
@@ -359,6 +468,7 @@ Flock has no Helm chart. A deployment needs:
 - **A Deployment of replicas** with `FLOCK_MIGRATE_ON_STARTUP=false`, and a Service in front of them. Any number of replicas works.
 - **A migration Job** (or init container) per release that runs `python -m app.api.src.db.migrate` with the same settings, before the new replicas start.
 - **A contract Job** that runs `python -m app.api.src.db.migrate --contract` after the old replicas are gone, such as a CronJob every few minutes. It applies only the [contracts](#expand-and-contract-migrations) that are due.
+- **The S3 proxy**, from the image `flock-s3`, twice: a Deployment of proxies behind your S3 domain, and one replica with the argument `admin` behind an internal Service on port 8091. Set `FLOCK_S3_DATABASE_URL` for both, and the same `FLOCK_S3_ADMIN_TOKEN` for the admin one and the API. The API also needs `FLOCK_S3_ADMIN_URL`, the address of that Service, and `FLOCK_S3_DB_PASSWORD`, the password in `FLOCK_S3_DATABASE_URL`. `GET /healthz` answers 503 on the proxy until the API has filled its database, and on the admin one until the API has created it. So use it for readiness, not liveness. The API's pods create that database, not the migration Job. On the first upgrade, raise `progressDeadlineSeconds` above its default of 10 minutes if your migrations may take longer. To go back and upgrade again, see [the S3 proxy's own database](#s3-database-upgrade).
 - **Probes:** a liveness probe on `GET /healthz` and a readiness probe on `GET /readyz`.
 - **Run files** on a `ReadWriteMany` volume mounted at `/data/files` by every replica, or the `s3` files backend.
 - **`terminationGracePeriodSeconds`** of 30, so in-flight writes finish when a replica stops.
@@ -394,3 +504,46 @@ Flock logs to standard output, at `FLOCK_LOG_LEVEL` (`info` by default). It does
 | `crash detection failed` | The crash check raised an error. The traceback follows. |
 | `background work failed` | Compaction, the purge or another background task raised an error. It's retried a few seconds later. |
 | `listening on flock_live, … failed; retrying` | The connection listening for notifications dropped. The replica fails `/readyz` and ends its event streams until it reconnects. |
+
+## The S3 proxy's state[[s3-state]]
+
+The S3 proxy's `GET /healthz` answers 200 once the API has filled its database, and 503 before that or while it shuts down. The admin API's answers 200 as soon as it reaches the database. [When a part is down](s3-behavior#when-a-part-is-down) lists what each outage means for users.
+
+Changes that the proxies must hear about wait in the table `s3_outbox` of Flock's database until the admin API confirms them. It's normally empty:
+
+```sql
+SELECT count(*) AS waiting, now() - min(created_at) AS oldest, max(attempts) AS refused FROM s3_outbox;
+```
+
+- **Rows a few seconds old** are on their way.
+- **Rows that get older** mean the admin API can't be reached. New keys can't be made, and revoked keys still work. Check `flock-s3-admin`. The rows are sent once it's back.
+- **`refused` above 0** means the admin API answered, but refused a change. The API logs why, and tries again after up to 10 minutes.
+
+To see what the proxies' database holds, ask the admin API from the API's container:
+
+```bash
+docker compose exec -T api python - <<'EOF'
+import os, urllib.request
+request = urllib.request.Request(
+    os.environ["FLOCK_S3_ADMIN_URL"] + "/v1/status",
+    headers={"Authorization": "Bearer " + os.environ["FLOCK_S3_ADMIN_TOKEN"]},
+)
+print(urllib.request.urlopen(request, timeout=5).read().decode())
+EOF
+```
+
+```json
+{"has_key_secret":true,"keys":3844,"ready":true,"tenants":3}
+```
+
+`tenants` are organizations. `ready` is `false` until the first fill is complete, and the proxies answer 503 until then. On Swarm, run it with `docker exec -i "$(docker ps -q -f label=com.docker.swarm.service.name=flock_api)"` in place of `docker compose exec -T api`, on the manager node and with your stack's name in place of `flock`.
+
+These lines in the API's log are about S3:
+
+| Log line | Meaning |
+|---|---|
+| `the S3 service has all … orgs` | The proxies' database is filled. Logged after each start. |
+| `changes to S3 access wait: …` | The admin API can't be reached. |
+| `the S3 service answers again` | It can be reached again, and the waiting changes are being sent. |
+| `the S3 service had drifted for org …` | The comparison every 10 minutes found a difference, and repaired it. One now and then after an outage is harmless. |
+| `couldn't set up the role and database flock_s3` | The API couldn't prepare the proxies' database. The rest of the line says why. |

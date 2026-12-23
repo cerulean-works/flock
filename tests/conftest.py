@@ -208,32 +208,45 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-@pytest.fixture(scope="session")
-def s3_server() -> Iterator[S3Server]:
-    """A real S3 server if ``FLOCK_TEST_S3_ENDPOINT`` is set, else moto's, in this process.
-    Every bucket the session created is removed at the end, whatever happened."""
+_s3_server: S3Server | None = None  # this process's, once something needs it
+_moto: Any = None
+
+
+def shared_s3_server() -> S3Server:
+    """The S3 server every flock of this process keeps its buckets on, started when first asked
+    for: a real one if ``FLOCK_TEST_S3_ENDPOINT`` is set, else moto's, in this process."""
+    global _s3_server, _moto
+    if _s3_server is not None:
+        return _s3_server
     endpoint = os.environ.get("FLOCK_TEST_S3_ENDPOINT")
     if endpoint:
         if "://" not in endpoint:
             endpoint = f"https://{endpoint}"
-        server = S3Server(
+        _s3_server = S3Server(
             endpoint,
             os.environ["FLOCK_TEST_S3_ACCESS_KEY"],
             os.environ["FLOCK_TEST_S3_SECRET_KEY"],
             real=True,
         )
-        try:
-            yield server
-        finally:
-            server.remove_buckets()
-        return
+        return _s3_server
     pytest.importorskip("moto")
     from moto.server import ThreadedMotoServer
 
     port = _free_port()
-    moto = ThreadedMotoServer(ip_address="127.0.0.1", port=port, verbose=False)
-    moto.start()
-    try:
-        yield S3Server(f"http://127.0.0.1:{port}", "flock-test", "flock-test-secret", real=False)
-    finally:
-        moto.stop()
+    _moto = ThreadedMotoServer(ip_address="127.0.0.1", port=port, verbose=False)
+    _moto.start()
+    _s3_server = S3Server(f"http://127.0.0.1:{port}", "flock-test", "flock-test-secret", real=False)
+    return _s3_server
+
+
+def pytest_sessionfinish() -> None:
+    """Remove every bucket the session created on a real server, whatever happened."""
+    if _moto is not None:
+        _moto.stop()
+    elif _s3_server is not None:
+        _s3_server.remove_buckets()
+
+
+@pytest.fixture(scope="session")
+def s3_server() -> S3Server:
+    return shared_s3_server()

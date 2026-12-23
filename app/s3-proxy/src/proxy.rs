@@ -1,13 +1,13 @@
-//! Flock's S3 proxy (D53, D54, D61, D69), a port of `app/api/src/s3_proxy/app.py`.
+//! Answering S3 requests (D53, D54, D61, D69).
 //!
-//! Clients sign requests with an S3 key from Flock and address their org's buckets by name,
+//! Clients sign requests with a key of the proxy's and address their tenant's buckets by name,
 //! path-style. Each request's signature is checked against the key's derived secret, the key's
-//! expiry and its user's membership, then the request is forwarded to the bucket's upstream name
+//! expiry and its principal, then the request is forwarded to the bucket's upstream name
 //! re-signed with the global key. Object keys pass through untouched, and bodies stream both
 //! ways; only the small XML answers that name the bucket are rewritten.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
 use bytes::Bytes;
@@ -17,12 +17,12 @@ use http_body_util::{BodyExt, Empty, Full, StreamBody, combinators::UnsyncBoxBod
 use hyper::body::{Frame, Incoming};
 use indexmap::IndexMap;
 use md5::{Digest as _, Md5};
-use regex::Regex;
 use sha2::Sha256;
 
 use crate::chunked::{self, DecodeError};
-use crate::directory::{Bucket, Caller, Directory};
+use crate::directory::{Caller, Directory};
 use crate::error::{Failure, S3Error};
+use crate::policy::{Bucket, Decision, Tenant, Write};
 use crate::s3xml;
 use crate::sigv4::{self, EMPTY_SHA256, STREAMING_UNSIGNED_TRAILER, UNSIGNED_PAYLOAD, uri_encode};
 use crate::telemetry::{self, Logged, Trace};
@@ -99,22 +99,9 @@ const CORS_EXPOSE: &str =
     "ETag, Content-Length, Content-Range, Content-Type, Content-Disposition, Accept-Ranges, Last-Modified";
 const METHODS: [&str; 7] = ["GET", "HEAD", "PUT", "POST", "DELETE", "OPTIONS", "PATCH"];
 
-/// flock-models (D97): written only into an open upload's folder, `{model}/u/{ulid}/…`. A
-/// model's folder may be nested (D158, D161); its segments are lowercase and a ULID is upper
-/// case, so the first `/u/{ulid}/` is the upload's.
-const MODELS: &str = "models";
-static UPLOAD_KEY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)\A(.+?)/u/([0-9A-HJKMNP-TV-Z]{26})/.+\z").unwrap());
-const MODELS_REFUSED: &str = "flock-models is written through flock models push";
-/// flock-datasets (D160): projects' datasets are under `-projects/{pk}/`, written only while the
-/// project is live, by members of its org. (`\n?\z` is Python's `$`.)
-const DATASETS: &str = "datasets";
-static PROJECT_KEY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)\A-projects/(?:([0-9]{1,18})(?:/|\n?\z))?").unwrap());
-
 type Params = IndexMap<String, String>;
 
-/// One authenticated request, for a bucket of the caller's org.
+/// One authenticated request, for a bucket of the caller's tenant.
 struct Call<'a> {
     method: &'a str,
     bucket: Bucket,
@@ -351,21 +338,28 @@ impl Proxy {
             if self.draining() {
                 return response(503, headers, full("draining"));
             }
+            if !self.directory.ready() {
+                return response(503, headers, full("waiting for Flock to fill the database"));
+            }
             return response(200, headers, full("ok"));
         }
-        // Test hooks (FLOCK_S3_TEST_HOOKS): the notifications handled so far, and waiting for the
-        // background writes (last_used_at, last_activity_at) to finish.
+        // Test hooks (FLOCK_S3_TEST_HOOKS): the notifications handled so far, and writing when keys
+        // and grants were last used now.
         if let Some(log) = self.bus.as_ref().and_then(|bus| bus.log.as_ref()) {
             if path == "/_flock/notifications" && method == "GET" {
                 let body = serde_json::to_vec(&*log.lock()).unwrap_or_default();
                 return response(200, HeaderMap::new(), full(body));
             }
             if path == "/_flock/flush" && method == "GET" {
-                while !self.directory.tasks.is_empty() {
-                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-                }
-                return response(200, HeaderMap::new(), full("flushed"));
+                return match self.directory.flush().await {
+                    Ok(()) => response(200, HeaderMap::new(), full("flushed")),
+                    Err(e) => response(500, HeaderMap::new(), full(e.to_string())),
+                };
             }
+        }
+        if !self.directory.ready() {
+            telemetry::note(|info| info.error = Some("the database isn't filled yet".into()));
+            return error("ServiceUnavailable", "Please try again.", 503, &path, head, None);
         }
         let trimmed = path.strip_prefix('/').unwrap_or(&path);
         let (bucket_name, key) = trimmed.split_once('/').unwrap_or((trimmed, ""));
@@ -384,6 +378,11 @@ impl Proxy {
                 telemetry::note(|info| info.error = Some(format!("upstream {kind}: {cause}")));
                 error("ServiceUnavailable", "the storage backend failed", 503, &path, head, None)
             }
+            Err(Failure::Unavailable(message)) => {
+                tracing::warn!("request refused: {message}");
+                error("ServiceUnavailable", "Please try again.", 503, &path, head, None)
+            }
+            Err(Failure::Busy) => error("SlowDown", "Please reduce your request rate.", 503, &path, head, None),
             Err(Failure::Internal(message)) => {
                 tracing::error!("request failed: {message}");
                 error("InternalError", "We encountered an internal error. Please try again.", 500, &path, head, None)
@@ -408,11 +407,8 @@ impl Proxy {
             parts.headers.iter().map(|(n, v)| (n.as_str().to_owned(), latin1(v.as_bytes()))).collect();
         let signed = sigv4::parse_request(method, raw_path, raw_query, &headers, now)?;
         telemetry::note(|info| info.access_key = Some(signed.access_key_id.clone()));
-        let caller = self.directory.authenticate(&signed, now).await?;
-        telemetry::note(|info| {
-            info.org = Some(caller.org.pk);
-            info.user = Some(caller.user);
-        });
+        let mut caller = self.directory.authenticate(&signed, now).await?;
+        telemetry::note(|info| info.principal = Some(caller.key.principal.clone()));
         let mut params = Params::new();
         for (k, v) in sigv4::parse_query(raw_query) {
             // x-id: botocore's operation name
@@ -424,7 +420,7 @@ impl Proxy {
             if method != "GET" || !params.is_empty() {
                 return Err(S3Error::not_implemented("only ListBuckets is supported here").into());
             }
-            let mut buckets: Vec<&Bucket> = caller.org.buckets.values().collect();
+            let mut buckets: Vec<&Bucket> = caller.tenant.value.buckets.values().collect();
             buckets.sort_by(|a, b| a.name.cmp(&b.name));
             return Ok(xml(200, s3xml::list_buckets(buckets.iter().map(|b| (b.name.as_str(), iso(b.created_at))))));
         }
@@ -434,7 +430,10 @@ impl Proxy {
             )
             .into());
         }
-        let Some(bucket) = caller.org.bucket(bucket_name).cloned() else {
+        if dotted(key) {
+            return Err(dotted_key().into());
+        }
+        let Some(bucket) = self.directory.find(&mut caller, |t| t.bucket(bucket_name).cloned()).await? else {
             return Err(S3Error::new("NoSuchBucket", "The specified bucket does not exist", 404).into());
         };
         let host = parts.headers.get(http::header::HOST).map(|h| latin1(h.as_bytes()));
@@ -455,7 +454,7 @@ impl Proxy {
     // ------------------------------------------------------------------ helpers
 
     fn writable(call: &Call<'_>) -> Result<(), Failure> {
-        if call.caller.read_only {
+        if call.caller.key.read_only {
             return Err(S3Error::forbidden("AccessDenied", "Access Denied: this key is read-only").into());
         }
         Ok(())
@@ -677,7 +676,9 @@ impl Proxy {
     /// DeleteObjects; the body is buffered to send it with its MD5, which S3 requires.
     async fn delete_objects(&self, call: &mut Call<'_>) -> Result<Response<Body>, Failure> {
         Self::writable(call)?;
-        self.models_write(call).await?;
+        if let Some(message) = call.bucket.no_multi_delete() {
+            return Err(S3Error::forbidden("AccessDenied", message).into());
+        }
         let body = Self::read(call, MAX_XML_BODY).await?;
         let md5 = base64_encode(&Md5::digest(&body));
         let headers = vec![("content-type".into(), "application/xml".into()), ("content-md5".into(), md5)];
@@ -707,8 +708,7 @@ impl Proxy {
             return Self::relay(call, upstream).await;
         }
         Self::writable(call)?;
-        self.models_write(call).await?;
-        self.projects_write(call).await?;
+        self.guarded(call).await?;
         let copy = call.header("x-amz-copy-source").is_some();
         if method == "PUT" {
             if call.params.contains_key("uploadId") || call.params.contains_key("partNumber") {
@@ -757,57 +757,28 @@ impl Proxy {
         Err(S3Error::not_implemented("this operation is not supported").into())
     }
 
-    /// Refuse a write to flock-models (D97) unless it's a PUT or a multipart call into an open
-    /// upload of the caller's: never a delete, a copy or a DeleteObjects.
-    async fn models_write(&self, call: &Call<'_>) -> Result<(), Failure> {
-        if call.bucket.managed.as_deref() != Some(MODELS) {
-            return Ok(());
-        }
-        let allowed =
-            call.method == "PUT" || call.method == "POST" || (call.method == "DELETE" && call.keys_are(&["uploadId"]));
-        let found = if call.key.is_empty() { None } else { UPLOAD_KEY.captures(&call.key) };
-        let mut upload = None;
-        if let Some(found) = found.filter(|_| allowed && call.header("x-amz-copy-source").is_none()) {
-            upload = self.directory.open_upload(&found[2]).await?;
-            let caller = &call.caller;
-            if upload
-                .as_ref()
-                .is_some_and(|u| (u.user, u.org, u.prefix.as_str()) != (Some(caller.user), caller.org.pk, &found[1]))
-            {
-                upload = None; // someone else's, or another org's or model's
+    /// Refuse a write under a guard of the bucket without a grant for it (047, D305).
+    async fn guarded(&self, call: &mut Call<'_>) -> Result<(), Failure> {
+        let write = Write::of(call.method, call.keys_are(&["uploadId"]), call.header("x-amz-copy-source").is_some());
+        let principal = call.caller.key.principal.clone();
+        let decide = |tenant: &Tenant| match tenant.buckets.get(&call.bucket.name) {
+            Some(bucket) => tenant.write(bucket, &principal, &call.key, write),
+            None => Decision::NoGrant("Access Denied".into()), // deleted just now
+        };
+        // What refuses it now may be out of date, unless no grant would do.
+        let found = self
+            .directory
+            .find(&mut call.caller, |tenant| Some(decide(tenant)).filter(|d| !matches!(d, Decision::NoGrant(_))))
+            .await?;
+        match found.unwrap_or_else(|| decide(&call.caller.tenant.value)) {
+            Decision::Allowed(grants) => {
+                self.directory.used_grants(&call.caller.key.tenant, grants, unix_now());
+                Ok(())
+            }
+            Decision::NoGrant(message) | Decision::Never(message) => {
+                Err(S3Error::forbidden("AccessDenied", message).into())
             }
         }
-        let Some(upload) = upload else {
-            return Err(S3Error::forbidden("AccessDenied", MODELS_REFUSED).into());
-        };
-        self.directory.touch_upload(upload.pk);
-        Ok(())
-    }
-
-    /// Refuse a write under `-projects/` of flock-datasets (D160) unless its folder is a live
-    /// project of the caller's org. Deletes (and aborting a multipart upload) are let through,
-    /// so what's there can still be cleaned up.
-    async fn projects_write(&self, call: &Call<'_>) -> Result<(), Failure> {
-        if call.bucket.managed.as_deref() != Some(DATASETS) || call.key.is_empty() || call.method == "DELETE" {
-            return Ok(());
-        }
-        let Some(found) = PROJECT_KEY.captures(&call.key) else {
-            return Ok(());
-        };
-        let project = found.get(1).and_then(|m| m.as_str().parse::<i64>().ok());
-        let ok = match project {
-            Some(pk) => self.directory.live_projects(call.caller.org.pk).await?.contains(&pk),
-            None => false,
-        };
-        if !ok {
-            let folder: Vec<&str> = call.key.splitn(3, '/').take(2).collect();
-            return Err(S3Error::forbidden(
-                "AccessDenied",
-                format!("{}/ isn't a project of this org", folder.join("/")),
-            )
-            .into());
-        }
-        Ok(())
     }
 
     /// PutObject and UploadPart, streamed.
@@ -822,7 +793,7 @@ impl Proxy {
         Self::relay(call, upstream).await
     }
 
-    /// CopyObject and UploadPartCopy, from a bucket of the same org.
+    /// CopyObject and UploadPartCopy, from a bucket of the same tenant.
     async fn copy(&self, call: &mut Call<'_>) -> Result<Response<Body>, Failure> {
         let header = call.header("x-amz-copy-source").unwrap_or_default();
         let source = sigv4::unquote(header);
@@ -832,9 +803,18 @@ impl Proxy {
         if !version.is_empty() {
             return Err(S3Error::not_implemented("copying a version of an object is not supported").into());
         }
-        let Some(found) = call.caller.org.bucket(source_bucket).filter(|_| !source_key.is_empty()) else {
+        if dotted(source_key) {
+            return Err(dotted_key().into());
+        }
+        let found = match source_key {
+            "" => None,
+            _ => self.directory.find(&mut call.caller, |t| t.bucket(source_bucket).cloned()).await?,
+        };
+        let Some(found) = found else {
             return Err(S3Error::new("NoSuchBucket", "The specified bucket does not exist", 404).into());
         };
+        // Finding the source may have read the tenant again, which may no longer allow the write.
+        self.guarded(call).await?;
         let mut headers = Self::forwarded(call)?;
         headers.retain(|(n, _)| n != "x-amz-copy-source");
         headers.push(("x-amz-copy-source".into(), uri_encode(&format!("/{}/{source_key}", found.upstream_name), true)));
@@ -843,6 +823,16 @@ impl Proxy {
             self.send(call, "PUT", Some(&call.key), &call.params, headers, None, EMPTY_SHA256, &errors).await?;
         self.renamed(call, upstream, None).await
     }
+}
+
+/// Whether a part of `key` is `.` or `..`. URL parsers resolve those, so the storage could be asked
+/// for another object than the one that was checked.
+fn dotted(key: &str) -> bool {
+    key.split('/').any(|part| part == "." || part == "..")
+}
+
+fn dotted_key() -> S3Error {
+    S3Error::new("InvalidArgument", "Object keys with . or .. between slashes are not supported", 400)
 }
 
 fn base64_encode(data: &[u8]) -> String {

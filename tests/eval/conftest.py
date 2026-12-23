@@ -7,6 +7,7 @@ import torch
 from tokenizers import Tokenizer, decoders, models, pre_tokenizers, trainers
 from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
 
+from flock.eval import results
 from flock.eval.model import ScoringModel
 from flock.eval.tasks import Dataset
 from flock.eval.tasks.perplexity import _docs_by_domain
@@ -87,6 +88,12 @@ def offline_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     # Perplexity tasks keep the last split they loaded. Cleared so a test that patches
     # `Dataset.load` again never reads another test's rows.
     _docs_by_domain.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def no_disk_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Results and predictions aren't flushed to disk: no test cuts the power, and a thousand flushes slow the tests of other workers that time a server on the same disk."""
+    monkeypatch.setattr(results, "_to_disk", lambda file: None)
 
 
 @pytest.fixture(scope="session")

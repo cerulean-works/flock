@@ -139,6 +139,14 @@ def main() -> None:
     help="With --shard, a JSON object of each task's scoring seconds, which balance the shards.",
 )
 @click.option(
+    "--resume",
+    is_flag=True,
+    help=(
+        "Finish the killed run in --out: keep its finished tasks and score the rest. "
+        "Starts a new run if --out is new or empty."
+    ),
+)
+@click.option(
     "--verbose",
     is_flag=True,
     help="Print every metric of every task and each suite's members.",
@@ -159,6 +167,7 @@ def run(
     wandb_project: str | None,
     shard: str | None,
     balance: Path | None,
+    resume: bool,
     verbose: bool,
 ) -> None:
     """Score a model on tasks and suites and write results.json."""
@@ -192,6 +201,7 @@ def run(
             shard=(int(index), int(count)) if shard is not None else None,
             seconds=seconds,
             quant=quant,
+            resume=resume,
         )
     except ValueError as error:
         raise click.UsageError(str(error)) from None
@@ -351,7 +361,7 @@ def items_command(
     help="A leaderboard of your organization the run joins; repeat for several.",
 )
 @click.option("--name", help="The run's display name.")
-@click.option("--notes", help="The run's notes.")
+@click.option("--notes", help="More notes, after the sentence saying what was scored.")
 def log_command(
     results: Path,
     project: str,

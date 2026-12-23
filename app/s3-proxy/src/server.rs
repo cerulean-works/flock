@@ -1,15 +1,13 @@
-//! Serving: start up as the Python proxy does (database pool, instance row, directory, bus),
-//! accept connections, and on SIGTERM drain (fail /healthz while still serving), stop taking
-//! connections and let open ones finish.
+//! Serving the proxy, and the admin API: accept connections, and on SIGTERM drain (fail /healthz
+//! while still serving), stop taking connections and let open ones finish.
 
 use std::convert::Infallible;
-use std::str::FromStr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use anyhow::Context;
-use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod, Runtime};
+use deadpool_postgres::Pool;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -17,36 +15,31 @@ use hyper_util::server::graceful::GracefulShutdown;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::admin::{self, Admin};
 use crate::bus::Bus;
-use crate::config::Settings;
-use crate::directory::Directory;
-use crate::instance::Instance;
+use crate::config::{ADMIN_PORT, AdminSettings, PORT, Settings};
+use crate::db;
+use crate::directory::{Directory, Limits};
 use crate::proxy::{Peer, Proxy};
 use crate::telemetry::{self, STATS};
 use crate::upstream::Upstream;
 
-fn pool(url: &str, size: usize) -> anyhow::Result<Pool> {
-    let config = tokio_postgres::Config::from_str(url).context("FLOCK_DATABASE_URL")?;
-    let manager =
-        Manager::from_config(config, tokio_postgres::NoTls, ManagerConfig { recycling_method: RecyclingMethod::Fast });
-    Ok(Pool::builder(manager).max_size(size).runtime(Runtime::Tokio1).build()?)
-}
+/// Between writes of when keys and grants were last used.
+const FLUSH: Duration = Duration::from_secs(60);
+/// Between looks whether Flock has filled the database, until it has.
+const READY: Duration = Duration::from_millis(500);
+/// Between removals of what the directory no longer needs, and of keys long gone.
+const SWEEP: Duration = Duration::from_secs(30);
+const CLEAN: Duration = Duration::from_secs(3600);
 
 pub async fn serve(settings: Settings) -> anyhow::Result<()> {
-    let pool = pool(&settings.database_url, settings.pool_size)?;
-    drop(pool.get().await.context("connecting to the database")?);
-    // The proxy says which release it runs, which contract migrations wait for (D147).
-    let instance = Arc::new(Instance::new(pool.clone()));
-    instance.register().await.context("registering in flock_instances")?;
-    let heartbeat = tokio::spawn({
-        let instance = instance.clone();
-        async move { instance.heartbeat().await }
-    });
-    let directory = Arc::new(Directory::start(pool.clone()).await?);
+    let pool = db::pool(&settings.database_url, settings.pool_size)?;
+    // Lookups leave some connections to the other tasks.
+    let mut limits = Limits::default();
+    limits.lookups = limits.lookups.min(settings.pool_size.saturating_sub(1).max(1));
+    let directory = Directory::new(pool.clone(), limits);
     let listen_url = settings.listen_database_url.clone().unwrap_or_else(|| settings.database_url.clone());
     let bus = Bus::new(listen_url, directory.clone(), settings.test_hooks);
-    // Serve as soon as the bus listens (or failed to; the directory is uncached until then).
-    let listening = bus.start().await;
     let proxy = Arc::new(Proxy {
         directory: directory.clone(),
         upstream: Upstream::new(&settings)?,
@@ -78,9 +71,13 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
                         pool_max: status.max_size,
                         pool_available: status.available,
                         pool_waiting: status.waiting,
-                        listening: directory.listening.load(Ordering::SeqCst),
+                        listening: directory.is_listening(),
                         cached: directory.cached_entries(),
-                        invalidations: directory.invalidations.load(Ordering::Relaxed),
+                        invalidations: directory.counters.invalidations.swap(0, Ordering::Relaxed),
+                        lookups: directory.counters.lookups.swap(0, Ordering::Relaxed),
+                        stale: directory.counters.stale.swap(0, Ordering::Relaxed),
+                        refused_lookups: directory.counters.refused.swap(0, Ordering::Relaxed),
+                        ready: directory.ready(),
                         draining: proxy.draining.load(Ordering::Relaxed),
                     },
                 );
@@ -88,9 +85,10 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         })
     });
 
-    let listener = TcpListener::bind((settings.host.as_str(), settings.port))
-        .await
-        .with_context(|| format!("binding {}:{}", settings.host, settings.port))?;
+    // Before the database is there: a task that exits before it's healthy rolls the update back
+    // (047, section 5), so this one answers 503 for as long as that takes.
+    let listener = bind(&settings.host, settings.port).await?;
+    let database = tokio::spawn(use_database(pool, directory.clone(), bus));
     tracing::info!(
         version = crate::VERSION,
         pool = settings.pool_size,
@@ -100,12 +98,138 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         slow_seconds = settings.slow_seconds,
         fds = telemetry::open_fds(),
         fd_limit = STATS.fd_limit.load(Ordering::Relaxed),
-        "serving on {}:{} with {} threads (release knows migrations up to {:04})",
+        "listening on {}:{} with {} threads",
         settings.host,
         settings.port,
         settings.workers.map_or_else(|| "all".to_string(), |w| w.to_string()),
-        crate::instance::LAST_MIGRATION
     );
+    let handler = {
+        let proxy = proxy.clone();
+        move |request| {
+            let proxy = proxy.clone();
+            async move { proxy.handle(request).await }
+        }
+    };
+    let draining = || {
+        // Nothing was sent here before it was ready.
+        let drain = if directory.ready() { settings.drain_seconds } else { 0.0 };
+        proxy.draining.store(true, Ordering::SeqCst);
+        // Now, in case it's killed before the last connection closes.
+        let directory = directory.clone();
+        tokio::spawn(async move { directory.flush().await });
+        drain
+    };
+    accept(listener, handler, draining).await?;
+    if let Some(stats) = stats {
+        stats.abort();
+    }
+    database.abort();
+    // After a write in progress: it holds what it took until it is done.
+    if let Err(e) = directory.flush().await {
+        tracing::warn!("could not write when keys were last used: {e}");
+    }
+    Ok(())
+}
+
+/// Wait for the database, then listen for its changes and do what the directory needs now and
+/// then.
+async fn use_database(pool: Pool, directory: Arc<Directory>, bus: Arc<Bus>) {
+    db::prepare(&pool).await;
+    // Ready only once the bus listens, or failed to.
+    let _listening = AbortOnDrop(bus.start().await);
+    match directory.check_ready().await {
+        Ok(true) => tracing::info!("the database is filled; serving"),
+        Ok(false) => tracing::info!("waiting for Flock to fill the database"),
+        Err(e) => tracing::warn!("could not read whether the database is filled: {e}"),
+    }
+    upkeep(directory).await;
+}
+
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+async fn upkeep(directory: Arc<Directory>) {
+    let mut trouble = db::Trouble::default();
+    let mut ready = tokio::time::interval(READY);
+    let mut flush = tokio::time::interval(FLUSH);
+    let mut sweep = tokio::time::interval(SWEEP);
+    for tick in [&mut ready, &mut flush, &mut sweep] {
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        tick.tick().await;
+    }
+    loop {
+        tokio::select! {
+            _ = ready.tick(), if !directory.ready() => match directory.check_ready().await {
+                Ok(true) => tracing::info!("the database is filled; serving"),
+                Ok(false) => {}
+                Err(e) => if trouble.is_news(&e.to_string()) {
+                    tracing::warn!("could not read whether the database is filled: {e}");
+                },
+            },
+            _ = flush.tick() => if let Err(e) = directory.flush().await {
+                tracing::warn!("could not write when keys were last used; trying again in a minute: {e}");
+            },
+            _ = sweep.tick() => directory.sweep(unix_now()),
+        }
+    }
+}
+
+/// `flock-s3-proxy admin` (047, D306). Like the proxy, it answers 503 for as long as its database
+/// isn't there.
+pub async fn serve_admin(settings: AdminSettings) -> anyhow::Result<()> {
+    let pool = db::pool(&settings.database_url, 8)?;
+    let admin = Arc::new(OnceLock::new());
+    let listener = bind(&settings.host, settings.port).await?;
+    tracing::info!(version = crate::VERSION, "admin API on {}:{}", settings.host, settings.port);
+    let database = tokio::spawn({
+        let admin = admin.clone();
+        async move {
+            db::prepare(&pool).await;
+            let _ = admin.set(Arc::new(Admin::new(pool.clone(), &settings.token)));
+            tracing::info!("the database is ready");
+            let mut tick = tokio::time::interval(CLEAN);
+            loop {
+                tick.tick().await;
+                match admin::clean(&pool).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!("deleted {n} keys that expired or were revoked long ago"),
+                    Err(e) => tracing::warn!("could not delete old keys: {e}"),
+                }
+            }
+        }
+    });
+    let handler = move |request| {
+        let admin: Option<Arc<Admin>> = admin.get().cloned();
+        async move {
+            match admin {
+                Some(admin) => admin.handle(request).await,
+                None => admin::waiting(),
+            }
+        }
+    };
+    accept(listener, handler, || 0.0).await?;
+    database.abort();
+    Ok(())
+}
+
+async fn bind(host: &str, port: u16) -> anyhow::Result<TcpListener> {
+    TcpListener::bind((host, port)).await.with_context(|| format!("binding {host}:{port}"))
+}
+
+/// Answer requests with `handler` until SIGTERM, for the seconds more that `draining` then says,
+/// and until every connection has closed.
+async fn accept<H, F, B>(listener: TcpListener, handler: H, draining: impl Fn() -> f64) -> anyhow::Result<()>
+where
+    H: Fn(http::Request<hyper::body::Incoming>) -> F + Clone + Send + 'static,
+    F: Future<Output = http::Response<B>> + Send + 'static,
+    B: http_body::Body<Data = bytes::Bytes> + Send + 'static,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
     let graceful = GracefulShutdown::new();
     let mut sigterm = signal(SignalKind::terminate())?;
     let mut sigint = signal(SignalKind::interrupt())?;
@@ -138,11 +262,11 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
                 STATS.connections_accepted.fetch_add(1, Ordering::Relaxed);
                 STATS.connections_open.fetch_add(1, Ordering::Relaxed);
                 let _ = stream.set_nodelay(true);
-                let proxy = proxy.clone();
+                let handler = handler.clone();
                 let service = service_fn(move |mut request: http::Request<hyper::body::Incoming>| {
                     request.extensions_mut().insert(Peer(peer));
-                    let proxy = proxy.clone();
-                    async move { Ok::<_, Infallible>(proxy.handle(request).await) }
+                    let answer = handler(request);
+                    async move { Ok::<_, Infallible>(answer.await) }
                 });
                 let connection = http1::Builder::new()
                     .timer(TokioTimer::new())
@@ -158,16 +282,16 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
             }
             _ = sigterm.recv(), if drained.is_none() => {
                 // Fail /healthz while still serving, so a load balancer polling it stops sending
-                // requests; only then stop taking connections (drain.py's protocol).
-                proxy.draining.store(true, Ordering::SeqCst);
+                // requests; only then stop taking connections (D272).
+                let drain_seconds = draining();
                 tracing::info!(
                     connections = STATS.connections_open.load(Ordering::Relaxed),
                     active = STATS.requests_active.load(Ordering::Relaxed),
                     fds = telemetry::open_fds(),
                     "SIGTERM: draining for {}s before stopping",
-                    settings.drain_seconds
+                    drain_seconds
                 );
-                drained = Some(Box::pin(tokio::time::sleep(Duration::from_secs_f64(settings.drain_seconds))));
+                drained = Some(Box::pin(tokio::time::sleep(Duration::from_secs_f64(drain_seconds))));
             }
             _ = async { drained.as_mut().unwrap().await }, if drained.is_some() => break,
             _ = sigint.recv() => {
@@ -185,23 +309,28 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     );
     graceful.shutdown().await;
     tracing::info!("every connection closed after {:.1}s", stopping.elapsed().as_secs_f64());
-    if let Some(stats) = stats {
-        stats.abort();
-    }
-    heartbeat.abort();
-    listening.abort();
-    directory.tasks.close();
-    directory.tasks.wait().await;
-    instance.close().await;
     Ok(())
 }
 
-/// GET http://127.0.0.1:$FLOCK_S3_PORT/healthz, for the container's health check.
-pub fn healthcheck() -> std::process::ExitCode {
+fn unix_now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64()
+}
+
+/// GET http://127.0.0.1:$FLOCK_S3_PORT/healthz (`--admin`: $FLOCK_S3_ADMIN_PORT), for the
+/// container's health check.
+pub fn healthcheck(args: &[String]) -> std::process::ExitCode {
     use std::io::{Read, Write};
-    let port = std::env::var("FLOCK_S3_PORT").ok().filter(|p| !p.is_empty()).unwrap_or_else(|| "8090".into());
+    let (name, default) = match args {
+        [] => ("FLOCK_S3_PORT", PORT),
+        [admin] if admin == "--admin" => ("FLOCK_S3_ADMIN_PORT", ADMIN_PORT),
+        _ => {
+            eprintln!("usage: flock-s3-proxy healthcheck [--admin]");
+            return std::process::ExitCode::from(2);
+        }
+    };
+    let port = std::env::var(name).ok().and_then(|p| p.trim().parse::<u16>().ok()).unwrap_or(default);
     let check = || -> std::io::Result<bool> {
-        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port.parse::<u16>().unwrap_or(8090)))?;
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))?;
         stream.set_read_timeout(Some(Duration::from_secs(2)))?;
         stream.write_all(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")?;
         let mut answer = Vec::new();

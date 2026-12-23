@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, hint } from '@cerulean-works/ui';
+	import { Button } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
@@ -43,7 +43,6 @@
 						size="icon-sm"
 						class="text-muted-foreground"
 						aria-label="Dismiss for everyone"
-						{@attach hint('Dismiss for everyone')}
 						disabled={dismissing.pending}
 						icon="x"
 					/>

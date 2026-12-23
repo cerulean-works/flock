@@ -250,23 +250,12 @@ def test_credentials_formats(
     assert len(keys_of(flock, alice)) == 3
 
 
-def test_errors_exit_1(
-    make_flock: Flocks, flock_cli: Callable[..., Result], flock: S3Flock
-) -> None:
+def test_errors_exit_1(flock_cli: Callable[..., Result], flock: S3Flock) -> None:
     signed_out = flock_cli("s3", "credentials")
     assert signed_out.exit_code == 1
     assert "Not logged in" in signed_out.output
 
-    plain = make_flock()
-    user = plain.add_user("bob@lab.test")
-    token = cli_login(plain, plain.client(token=user.signup["access_token"]))
-    credentials.save(plain.url, token, {})
-    for args in (["credentials"], ["buckets", "list"], ["configure"]):
-        off = flock_cli("s3", *args)
-        assert off.exit_code == 1, off.output
-        assert "S3 isn't enabled" in off.output
-
-    credentials.save(plain.url, "flock_cli_revoked", {})
+    credentials.save(flock.url, "flock_cli_revoked", {})
     refused = flock_cli("s3", "credentials")
     assert refused.exit_code == 1
     assert "run flock login" in refused.output
@@ -384,7 +373,7 @@ def test_credentials_renew_before_they_expire(
     first = creds.access_key_id
     assert creds.org == "flock"
     assert creds.access_key_id == first  # not yet due: half its lifetime is left
-    wall.advance(61)
+    wall.advance(100)  # past half of it, however long the server took to issue the key
     second = creds.access_key_id
     assert second != first
     assert creds.uri("checkpoints", "run-1/", "model.pt") == "s3://checkpoints/run-1/model.pt"

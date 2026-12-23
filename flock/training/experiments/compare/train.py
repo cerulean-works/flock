@@ -33,14 +33,18 @@ class CompareTrainer(StreamTrainer):
         super().__init__(**kwargs)
         self.keep = keep
 
-    def start_from(self, save: Path, sha256: str) -> None:
-        """Load a kept save's weights and optimizer state before the first update, keeping this run's own schedule, counters and rows.
+    def start_from(self, save: Path, sha256: str, moments: bool = True) -> None:
+        """Load a kept save's weights, and its optimizer state unless `moments` is false, before the first update, keeping this run's own schedule, counters and rows.
 
         Raises:
-            `ValueError`: If the save's digest is not `sha256`, its model differs, or its optimizer's groups or settings (the learning rate aside) differ from this run's.
+            `ValueError`: If the save's digest is not `sha256`, its model differs, or its optimizer's groups or settings (the learning rate aside) differ from this run's when its moments are loaded.
         """
         if save_digest(save) != sha256:
             raise ValueError(f"{save} changed since it was planned")
+        assert self.checkpoint_manager is not None  # `train` always sets `output_dir`
+        if not moments:
+            self.checkpoint_manager.load_checkpoint(save, self.model, validate_state=lambda _: None)
+            return
 
         def optimizer_state(state: dict[str, Any]) -> dict[str, Any]:
             saved = state["optimizer_state_dict"]
@@ -55,7 +59,6 @@ class CompareTrainer(StreamTrainer):
                     raise ValueError(f"{save}'s optimizer settings differ from this run's")
             return saved
 
-        assert self.checkpoint_manager is not None  # `train` always sets `output_dir`
         saved = self.checkpoint_manager.load_checkpoint(
             save, self.model, validate_state=optimizer_state
         )
@@ -80,7 +83,7 @@ class CompareTrainer(StreamTrainer):
 def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
     """Train one run of the comparison from its arm's manifest, then export its final save for scoring.
 
-    Saves at the size's `keep` updates are hard-linked to `runs/<run>/early/` as they are made and exported there after training. The model is Meta's Llama 3.2 1B shape with the size's fields replaced, initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. In a second stage (`start`) a fresh run first loads its planned save's weights and optimizer state, and its learning rate decays linearly from the size's peak to zero over all its updates. The export lands at `runs/<run>/export-<update>`: a Hugging Face `LlamaForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
+    Saves at the size's `keep` updates are hard-linked to `runs/<run>/early/` as they are made and exported there after training. The model is Meta's Llama 3.2 1B shape with the size's fields replaced, initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. In a second stage (`start`) a fresh run first loads its planned save: for an anneal its weights and optimizer state, with the learning rate decaying linearly from the size's peak to zero over all its updates; from weights the weights alone, on the bench's schedule. The export lands at `runs/<run>/export-<update>`: a Hugging Face `LlamaForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
     """
     plan = Plan.load(config)
     planned, shape, bench = plan.arm(arm, size), config.sizes[size], config.bench
@@ -110,16 +113,13 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
     tokenizer = model.get_hf_tokenizer()
     if tokenizer is None:
         raise ValueError(f"{bench.tokenizer} gave no tokenizer")
-    if config.start is None:
-        # Warm up linearly, hold, then decay linearly to zero (WSD).
-        schedule = [
-            LRScheduleSegment(start=0.0, end=bench.warmup, start_ratio=0, end_ratio=1),
-            LRScheduleSegment(start=bench.warmup, end=1 - bench.decay, start_ratio=1, end_ratio=1),
-            LRScheduleSegment(start=1 - bench.decay, end=1.0, start_ratio=1, end_ratio=0),
-        ]
-    else:
-        # A continued run is the decay alone, from the size's peak rate.
-        schedule = [LRScheduleSegment(start=0.0, end=1.0, start_ratio=1, end_ratio=0)]
+    anneal = config.start is not None and config.start.mode == "anneal"
+    # An anneal is the decay alone, from the size's peak rate; other runs warm up, hold and decay.
+    phases = [(0.0, 1.0, 1.0, 0.0)] if anneal else bench.phases
+    schedule = [
+        LRScheduleSegment(start=start, end=end, start_ratio=first, end_ratio=last)
+        for start, end, first, last in phases
+    ]
     run = config.run_name(arm, size, seed)
     output = workdir / "runs" / run
     with distributed_run() as runtime:
@@ -166,7 +166,7 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
         resume = any((output / "checkpoints").glob("checkpoint-*"))
         if config.start is not None and not resume:
             (start,) = [s for s in plan.saves if (s.size, s.seed) == (size, seed)]
-            trainer.start_from(Path(start.path), start.sha256)
+            trainer.start_from(Path(start.path), start.sha256, moments=anneal)
         trainer.train(resume_from_checkpoint=resume)
         if runtime.is_master:
             export(output / "checkpoints" / f"checkpoint-{shape.updates}", output, bench.tokenizer)

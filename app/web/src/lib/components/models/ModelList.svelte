@@ -182,7 +182,7 @@
 		{#snippet cell(r, column)}
 			{#if column === 'name'}
 				<a
-					class={['block truncate underline-offset-3 hover:text-link hover:underline', ROW_LINK]}
+					class={['block truncate', ROW_LINK]}
 					href={modelsHref(scope, r.kind === 'model' ? r.m.name : r.f.path)}
 				>
 					{r.kind === 'model' ? nameOf(r.m.name) : r.f.name}

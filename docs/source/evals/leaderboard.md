@@ -66,7 +66,7 @@ At most two evals start each hour, and a run on boards of two suites uses both, 
 
 ## Find the row
 
-The eval run appears in your run's own project, or in `model-evals` for a run of a public project, with job type `eval`, named after the checkpoint and its step: `proxy-400m, step 20000`. Its summary holds `<task>/<metric>` and `suites/<suite>`, and its files hold `results.json` and every task's predictions.
+The eval run appears in your run's own project, or in `model-evals` for a run of a public project, with job type `eval`, named after the checkpoint and its step: `proxy-400m, step 20000`. Its notes open with a sentence saying which checkpoint was scored on which suite, how many tasks on how many GPUs, then what the suite measures. Its summary holds `<task>/<metric>` and `suites/<suite>`, and its files hold `results.json` and every task's predictions.
 
 In the dashboard, open **Evals**, then **Leaderboard**, and choose the board you tagged. The eval run is a row there, ranked beside the reference models by the board's key column. To take the row off, delete the eval run.
 
@@ -76,7 +76,7 @@ Each eval takes four H200s for at most four hours. Scoring takes about 12 minute
 
 ## When a run was not scored[[not-scored]]
 
-Open the [`nest` workflow](https://github.com/cerulean-works/flock/actions/workflows/nest.yml) in the Flock repository and read the summary of the latest scheduled run. It lists each tagged run by its id, the last part of the run's address in the dashboard, with one line per checkpoint.
+Open the [`nest` workflow](https://github.com/cerulean-works/flock/actions/workflows/nest.yml) in the Flock repository and read the summary of the latest scheduled run. It lists each tagged run by its id, the last part of the run's address in the dashboard, with one line per checkpoint. A line about an eval that has started ends with the last thing its eval said: how far it got and what the task it is on measures, or for a try that failed while scoring, the task it stopped on and why.
 
 | The summary says | What it means |
 |---|---|
@@ -84,7 +84,7 @@ Open the [`nest` workflow](https://github.com/cerulean-works/flock/actions/workf
 | `left out, running: its last checkpoint is scored once it finishes` | Wait for the run to finish, or add `eval:step-<n>` or `eval:all`. The same line starts with `crashed` or `failed` for a run that ended that way. |
 | `left out, a board's suite is not a suite's name` | A board you tagged names a suite that doesn't exist. Fix the board's suite, or tag another board. |
 | `left out, no checkpoint it asks for is saved to Flock` | The run has saved nothing to Flock yet, or no checkpoint at the step an `eval:step-` tag names. |
-| `started, try 1 of 3` | Its eval started this hour. |
+| `started on <suite>, try 1 of 3` | Its eval started this hour. |
 | `its eval runs` | It was started in an earlier hour and has not finished. |
 | `waits for a later cycle` | Two evals already started this hour. It starts in a later one. |
 | `the Project's GPUs are taken` | Other evals hold the workflow's GPUs. It starts in a later hour. |

@@ -4,6 +4,9 @@ name: Publish images
 # tagged with the commit SHA, moves the `main` tag to them, then calls Dokploy's deploy webhook
 # (D141). The stack pulls `main`, and `docker stack deploy` resolves it to a digest on every
 # deploy, so a moved tag is an update and a rollback returns to the digest that ran before.
+#
+# An image in which nothing changed comes out of the build cache with the same digest, so its
+# service keeps running (049). Provenance would change the digest each time.
 
 on:
   push:
@@ -48,27 +51,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Look for the pinned database image
-        id: postgres
-        run: |
-          if docker buildx imagetools inspect ghcr.io/${{ github.repository_owner }}/flock-postgres:18.7-ts2.32.1; then
-            echo 'published=true' >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Build and push flock-postgres
-        if: steps.postgres.outputs.published != 'true'
-        uses: useblacksmith/build-push-action@v2
-        with:
-          context: app/postgres
-          push: true
-          tags: ghcr.io/${{ github.repository_owner }}/flock-postgres:18.7-ts2.32.1
-
       - name: Build and push flock-api
         uses: useblacksmith/build-push-action@v2
         with:
           context: .
           file: app/api/Dockerfile
           push: true
+          provenance: false
           tags: ghcr.io/${{ github.repository_owner }}/flock-api:${{ github.sha }}
 
       - name: Build and push flock-ui
@@ -76,21 +65,26 @@ jobs:
         with:
           context: app/web
           push: true
+          provenance: false
           # The dashboard's public origin is baked into the image.
           build-args: |
             FLOCK_WEB_URL=${{ vars.FLOCK_WEB_URL }}
           tags: ghcr.io/${{ github.repository_owner }}/flock-ui:${{ github.sha }}
 
-      # The S3 proxy (D270). Built from the repository, like flock-api, so the binary knows this
-      # commit's migrations (D147).
+      # The S3 proxy and its admin API (D270, 047): one image. It brings its own migrations, and
+      # reports the hash of its sources as its version, since a commit would change every build.
+      - name: Get the S3 proxy's version
+        run: echo "PROXY_VERSION=$(git rev-parse HEAD:app/s3-proxy)" >> "$GITHUB_ENV"
+
       - name: Build and push flock-s3
         uses: useblacksmith/build-push-action@v2
         with:
           context: .
           file: app/s3-proxy/Dockerfile
           push: true
+          provenance: false
           build-args: |
-            FLOCK_COMMIT=${{ github.sha }}
+            FLOCK_COMMIT=${{ env.PROXY_VERSION }}
           tags: ghcr.io/${{ github.repository_owner }}/flock-s3:${{ github.sha }}
 
       # `main` moves only once every image is pushed, so the stack never pulls an API, a

@@ -4,9 +4,11 @@
 		Button,
 		Checkbox,
 		Chip,
+		SidebarToggle,
 		StateMark,
 		Tabs,
 		cellHints,
+		getSidebar,
 		hint,
 		toast
 	} from '@cerulean-works/ui';
@@ -528,7 +530,8 @@
 			: [])
 	]);
 	// The table fills its pane: each column's width is its least, and they share what's left,
-	// so a few columns read as a table rather than a strip cut off mid-row.
+	// so a few columns read as a table rather than a strip cut off mid-row. Words take three
+	// shares to a number's one: a group's name is cut before a short figure gets room it can't use.
 	const tableW = $derived(NAME_W + columns.reduce((a, c) => a + c.w, 0));
 
 	const cellText = (r: RunRow, key: string) => {
@@ -537,8 +540,11 @@
 	};
 
 	const NAME_CELL =
-		'sticky left-0 z-2 flex flex-none items-center gap-2.5 pr-3 pl-4 shadow-[inset_-1px_0_0_var(--divider)]';
-	const CELL = 'flex min-w-0 items-center overflow-hidden px-3 whitespace-nowrap';
+		'sticky left-0 z-2 flex flex-none items-center gap-2.5 pr-3 pl-5 shadow-[inset_-1px_0_0_var(--divider)]';
+	// The last column ends on the page's 20px edge, as every table's does.
+	const CELL = 'flex min-w-0 items-center overflow-hidden px-3 whitespace-nowrap last:pr-5';
+	// The page header by hand: with the sidebar hidden, it draws the toggle too.
+	const bar = getSidebar();
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col">
@@ -546,6 +552,7 @@
 	     is the name, edited in place (D225). The trail itself is the library's Breadcrumbs. -->
 	<header class="flex-none">
 		<div class="flex h-11 items-center gap-2 px-5">
+			{#if !bar.shown}<span class="-ml-1.5 flex-none"><SidebarToggle /></span>{/if}
 			<Breadcrumbs
 				items={trailTo(name.trim() || 'New group', {
 					steps: [{ label: 'Groups', href: groupsHref(entity, project) }]
@@ -616,7 +623,7 @@
 				</Button>
 			</div>
 		</div>
-		<div class="flex h-9 items-center gap-1 border-b border-divider px-3">
+		<div class="flex h-9 items-center gap-1 border-b border-divider pr-3 pl-4.5">
 			<!-- Tabs at the left and the icons at the right, as on the group's own page. -->
 			{#if tabs}
 				{@render tabs()}
@@ -694,7 +701,7 @@
 						{#each columns as c (c.key)}
 							<div
 								class={[CELL, c.num && 'group/h justify-end gap-1']}
-								style:flex="1 0 {c.w}px"
+								style:flex="{c.num ? 1 : 3} 0 {c.w}px"
 								{@attach hint(c.key.startsWith('$') ? undefined : c.key)}
 							>
 								<span class={['truncate', c.key === '$best' && !bestKey && 'text-faint']}
@@ -746,7 +753,7 @@
 								/>
 								<a
 									class={[
-										'relative min-w-0 flex-1 truncate underline-offset-3 hover:text-link hover:underline',
+										'relative min-w-0 flex-1 truncate',
 										struck ? 'text-faint line-through' : 'text-foreground'
 									]}
 									href={runHref(entity, project, r.id)}
@@ -755,7 +762,7 @@
 								>
 							</div>
 							{#each columns as c (c.key)}
-								<div class={[CELL, c.num && 'justify-end']} style:flex="1 0 {c.w}px">
+								<div class={[CELL, c.num && 'justify-end']} style:flex="{c.num ? 1 : 3} 0 {c.w}px">
 									{#if c.key === 'state'}
 										<StateMark state={r.state} />
 									{:else}
@@ -771,7 +778,7 @@
 						</div>
 					{/each}
 					{#if shown.length > limit}
-						<div class="flex h-9 items-center pl-4" style:min-width="{tableW}px">
+						<div class="flex h-9 items-center pl-5" style:min-width="{tableW}px">
 							<Button
 								variant="link"
 								class="sticky left-4 text-small font-normal"
@@ -782,7 +789,7 @@
 						</div>
 					{/if}
 					{#if !shown.length}
-						<p class="px-4 py-6 text-muted-foreground">
+						<p class="px-5 py-6 text-muted-foreground">
 							{view === 'in'
 								? 'No run is in the group yet. Set filters, or tick runs in All runs.'
 								: 'No run matches the search.'}

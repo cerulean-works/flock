@@ -4,6 +4,7 @@ import json
 import math
 import shutil
 import statistics
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 
@@ -148,6 +149,21 @@ def test_config_refuses_runs_it_could_not_launch_or_tell_apart(tmp_path: Path) -
         make_config(tmp_path, sizes={"tiny": size.model_dump() | {"gpus": 9}})
     with pytest.raises(ValidationError, match="schedule phase empty"):
         make_config(tmp_path, bench={"warmup": 0.01})
+    with pytest.raises(ValidationError, match="warmup and decay overlap"):
+        make_config(tmp_path, bench={"warmup": 0.5, "decay": 0.75})
+    # A phase of no width is left out: a warm-up alone ends at the peak.
+    alone = make_config(tmp_path, bench={"warmup": 1.0, "decay": 0.0}).bench
+    assert alone.phases == [(0.0, 1.0, 0.0, 1.0)]
+    assert make_config(tmp_path, bench={"warmup": 0.5, "decay": 0.5}).bench.phases == [
+        (0.0, 0.5, 0.0, 1.0),
+        (0.5, 1.0, 1.0, 0.0),
+    ]
+    # Summing to 1 in floating point leaves no sliver of a hold and no overlap.
+    for warmup in (0.2, 0.3):
+        ten = {"tiny": size.model_dump() | {"updates": 10}}
+        schedule = {"warmup": warmup, "decay": 1 - warmup}
+        bench = make_config(tmp_path, sizes=ten, bench=schedule).bench
+        assert [phase[2:] for phase in bench.phases] == [(0.0, 1.0), (1.0, 0.0)]
     with pytest.raises(ValidationError, match="must set exactly"):
         make_config(tmp_path, sizes={"tiny": size.model_dump() | {"model": {"hidden_size": 8}}})
     with pytest.raises(ValidationError, match="even head width"):
@@ -575,6 +591,21 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
     )
 
 
+def test_a_failed_submit_logs_what_the_command_printed_and_keeps_the_jobs_before_it(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Nine runs are two jobs; the cluster refuses the second.
+    refuse = "case {name} in *-001) echo queue full >&2; exit 1;; esac; echo submitted {name}"
+    config = make_config(tmp_path).model_copy(update={"budget_h200h": 18.0, "submit": refuse})
+    plan(config)
+    build(config)
+    with pytest.raises(subprocess.CalledProcessError):
+        submit(config)
+    assert "toy-tiny-001 was not submitted:\nqueue full" in caplog.text
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert [job["job"] for job in ledger] == ["toy-tiny-000"]
+
+
 def test_watch_reports_a_rise_past_the_limit_and_a_nonfinite_loss(tmp_path: Path) -> None:
     config = make_config(tmp_path)
     plan(config)
@@ -918,6 +949,9 @@ def first_stage(tmp_path: Path) -> Path:
             (save / "training_state").mkdir(parents=True)
             (save / "model.safetensors").write_bytes(f"weights {seed} {update}".encode())
             (save / "training_state" / "optimizer_state_dict.safetensors").write_bytes(b"state")
+        final = workdir / "runs" / f"first.base-tiny-s{seed}" / "checkpoints" / "checkpoint-8"
+        final.mkdir(parents=True)
+        (final / "model.safetensors").write_bytes(f"weights {seed} 8".encode())
     path = tmp_path / "first.json"
     path.write_text(first.model_dump_json())
     return path
@@ -1016,6 +1050,55 @@ def test_config_of_a_second_stage_names_each_size_once_and_only_decays(tmp_path:
     assert second.digest != make_config(tmp_path, sizes=second.model_dump()["sizes"]).digest
 
 
+def test_a_start_from_weights_takes_any_kept_save_and_the_benchs_own_schedule(
+    tmp_path: Path,
+) -> None:
+    first = first_stage(tmp_path)
+    anneal = second_stage(tmp_path, first, "anneal")
+    start = anneal.model_dump()["start"] | {"mode": "weights"}
+    weights = second_stage(tmp_path, first, "weights", start=start)
+    assert anneal.digest != weights.digest
+    # Its runs warm up and decay as from initialization, so each phase needs a whole update.
+    with pytest.raises(ValidationError, match="schedule phase empty"):
+        second_stage(tmp_path, first, "short", start=start, bench={"warmup": 0.01})
+
+    # Its save may sit in the earlier run's decay or be its last, and its optimizer settings
+    # are its own, since it loads no moments.
+    earlier = Path(CompareConfig.load(first).workdir) / "runs"
+    for number, (update, kept) in enumerate([(7, "early"), (8, "checkpoints")]):
+        saves = {"tiny": {"size": "tiny", "update": update}}
+        bench = weights.bench.model_dump() | {"betas": (0.9, 0.95)}
+        config = second_stage(
+            tmp_path, first, f"save-{number}", start=start | {"saves": saves}, bench=bench
+        )
+        for save in plan(config).saves:
+            run = f"first.base-tiny-s{save.seed}"
+            assert Path(save.path) == earlier / run / kept / f"checkpoint-{update}"
+            assert save.sha256 == save_digest(Path(save.path))
+    # The model must still load it.
+    with pytest.raises(ValueError, match=r"bench's \['context'\] differ"):
+        plan(
+            second_stage(
+                tmp_path,
+                first,
+                "context",
+                start=start,
+                bench=weights.bench.model_dump() | {"context": 32},
+            )
+        )
+    # A save neither kept nor last is refused; the last is not an anneal's peak.
+    saves = {"tiny": {"size": "tiny", "update": 3}}
+    with pytest.raises(ValueError, match="no save of update 3"):
+        plan(second_stage(tmp_path, first, "unkept", start=start | {"saves": saves}))
+    saves = {"tiny": {"size": "tiny", "update": 8}}
+    with pytest.raises(ValueError, match="no save of update 8"):
+        plan(
+            second_stage(
+                tmp_path, first, "last", start=anneal.model_dump()["start"] | {"saves": saves}
+            )
+        )
+
+
 def test_a_continued_run_loads_the_saved_weights_and_moments_and_keeps_its_own_schedule(
     config: Olmo2Config,
     tokenizer: TokenizersBackend,
@@ -1074,3 +1157,11 @@ def test_a_continued_run_loads_the_saved_weights_and_moments_and_keeps_its_own_s
         trainer("third", end_ratio=0.0, betas=(0.8, 0.95)).start_from(save, save_digest(save))
     with pytest.raises(ValueError, match="changed since it was planned"):
         trainer("fourth", end_ratio=0.0, betas=(0.9, 0.95)).start_from(save, "0" * 64)
+
+    # From weights alone: the save's weights, no moments, whatever this optimizer's settings.
+    fresh = trainer("fifth", end_ratio=0.0, betas=(0.8, 0.95))
+    fresh.start_from(save, save_digest(save), moments=False)
+    for name, value in fresh.model.state_dict().items():
+        assert torch.equal(value, trained[name])
+    assert not fresh.optimizer.state_dict()["state"]
+    assert fresh.optimizer.param_groups[0]["lr"] == 0.01
