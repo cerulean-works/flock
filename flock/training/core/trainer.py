@@ -802,6 +802,9 @@ class Trainer:
         rank_states = [rank_state]
         if self.runtime.enabled:
             rank_states = [None] * self.runtime.world_size if self.runtime.is_master else None
+            # NCCL allocates a gather's buffers outside the cache at its first call; free the
+            # cache first, or a full GPU fails it on one rank and rank zero waits forever.
+            torch.cuda.empty_cache()
             dist.gather_object(rank_state, rank_states, dst=0)
         if self.runtime.is_master:
             if state is None or rank_states is None or any(value is None for value in rank_states):

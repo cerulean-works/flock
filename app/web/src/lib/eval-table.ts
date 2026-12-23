@@ -172,8 +172,10 @@ export function evalTable(
 	 * accuracy, one `acc_*` metric for every member task. Exactly one exact fit decides, and two
 	 * (a task whose bits per byte equal one of its accuracies) leave the scale unknown. With
 	 * none, the score reads as accuracy when it lies within what the means of the members'
-	 * accuracies allow, since a task's primary accuracy isn't logged. A suite that holds itself
-	 * has no scale. Kept per run, as nested suites are read again from each parent.
+	 * accuracies allow, since a task's primary accuracy isn't logged. With none still, a suite
+	 * of suites that share one lower-is-better scale is on it, as a flat suite is, whose score
+	 * is no mean of its members. A suite that holds itself has no scale. Kept per run, as nested
+	 * suites are read again from each parent.
 	 */
 	const scales = new Map<EvalTableRun, Map<string, Scale | null>>();
 	const scaleOf = (run: EvalTableRun, suite: string): Scale | null => {
@@ -226,6 +228,14 @@ export function evalTable(
 			const low = byMember.reduce((sum, m) => sum + Math.min(...m.values()), 0) / members.length;
 			const high = byMember.reduce((sum, m) => sum + Math.max(...m.values()), 0) / members.length;
 			if (exact || (!fits.length && near(low, high))) fits.push('accuracy');
+		}
+		// A flat suite (eval's `Suite.flat`, `paloma`) is the mean of every task under it, which is
+		// no mean of member suites of unequal size. A scored suite's members share one
+		// scale, so where nothing fits it is on the scale its member suites share.
+		if (!fits.length && members.every(isSuite)) {
+			const shared = new Set(members.map((m) => scaleOf(run, m)));
+			const [only] = shared;
+			if (shared.size === 1 && only !== null && only !== 'accuracy') fits.push(only);
 		}
 		const scale = fits.length === 1 ? fits[0] : null;
 		known.set(suite, scale);

@@ -4,6 +4,7 @@ import json
 import math
 import shutil
 import statistics
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 
@@ -588,6 +589,21 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
     assert sorted(run for job in ledger for run in job["runs"]) == sorted(
         config.run_name(a, "tiny", s) for a in ("base", "more", "rep") for s in (0, 1, 2)
     )
+
+
+def test_a_failed_submit_logs_what_the_command_printed_and_keeps_the_jobs_before_it(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Nine runs are two jobs; the cluster refuses the second.
+    refuse = "case {name} in *-001) echo queue full >&2; exit 1;; esac; echo submitted {name}"
+    config = make_config(tmp_path).model_copy(update={"budget_h200h": 18.0, "submit": refuse})
+    plan(config)
+    build(config)
+    with pytest.raises(subprocess.CalledProcessError):
+        submit(config)
+    assert "toy-tiny-001 was not submitted:\nqueue full" in caplog.text
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert [job["job"] for job in ledger] == ["toy-tiny-000"]
 
 
 def test_watch_reports_a_rise_past_the_limit_and_a_nonfinite_loss(tmp_path: Path) -> None:

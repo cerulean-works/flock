@@ -95,6 +95,47 @@ def test_columns_are_top_suites_with_their_scales_accuracy_first() -> None:
     assert board["headline"] is None
 
 
+def test_a_flat_suite_takes_the_scale_its_member_suites_share() -> None:
+    # `paloma` as eval scores it: the mean of every task, not the mean of its sources.
+    def run(name: str, big: float, small: float) -> Scored:
+        scores = {
+            "u1/bits_per_byte": big,
+            "u2/bits_per_byte": big,
+            "u3/bits_per_byte": small,
+            "suites/src:big": big,
+            "suites/src:small": small,
+            "suites/flat": (2 * big + small) / 3,
+        }
+        members = {"src:big": ["u1", "u2"], "src:small": ["u3"], "flat": ["src:big", "src:small"]}
+        hashes = {"src:big": "h1", "src:small": "h2", "flat": "hf"}
+        return scored(name, scores, members=members, hashes=hashes)
+
+    board = leaderboard([run("x", 1.0, 3.0), run("y", 1.2, 1.4)], None)
+
+    assert board["columns"] == [
+        {
+            "key": "flat",
+            "scale": "bpb",
+            "hash": "hf",
+            "children": ["src:big", "src:small"],
+            "heldout": False,
+        }
+    ]
+    rows = rows_by_run(board)
+    # Lower is better, and the one column counts once in the mean rank, not once per source.
+    assert (rows["x"]["cells"]["flat"]["rank"], rows["y"]["cells"]["flat"]["rank"]) == (2, 1)
+    assert board["mean_over"] == ["flat"]
+
+    # Members on two scales share none, so the score stays unranked.
+    mixed = scored(
+        "z",
+        {**suite_scores(0.5, 1.2), "suites/both": 0.9},
+        members={"a": ["t1", "t2"], "b": ["u1"], "both": ["a", "b"]},
+        hashes={"a": "ha", "b": "hb", "both": "hboth"},
+    )
+    assert leaderboard([mixed], None)["suites"]["both"]["scale"] is None
+
+
 def test_competition_ranks_ties_and_mean_rank_order() -> None:
     board = leaderboard(
         [
