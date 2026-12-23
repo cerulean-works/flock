@@ -28,7 +28,7 @@
 		type Entry
 	} from '#lib/storage.ts';
 	import { DATASETS_BUCKET, PROJECTS, datasetsHref } from '#lib/datasets.ts';
-	import { headerTrail, type Crumb } from '#lib/storage.ts';
+	import { RUNS_BUCKET, headerTrail, type Crumb } from '#lib/storage.ts';
 	import type { Listing, Presigned, ProjectInfo } from '#lib/types.ts';
 	import {
 		UploadQueue,
@@ -92,8 +92,9 @@
 		return managed && prefix === '' && key === `${PROJECTS}/` ? t('common.projects') : nameOf(key);
 	}
 
-	/** flock-models changes only through `flock models push` and the Models tab (D97). */
-	const readOnly = $derived(bucket === MODELS_BUCKET);
+	/** flock-models changes only through `flock models push` and the Models tab (D97), and
+	 *  flock-runs only through its runs (D324). */
+	const readOnly = $derived(bucket === MODELS_BUCKET || bucket === RUNS_BUCKET);
 
 	// The listing: the server's first page, then pages loaded here ("Load more", the filter,
 	// a refresh). A new folder starts over from its own first page.
@@ -329,7 +330,9 @@
 		<div class="grid gap-3 px-5 pt-4 pb-1">
 			{#if readOnly}
 				<p class="text-body text-muted-foreground">
-					<Message text={t('storage.modelsReadOnly')}>
+					<Message
+						text={bucket === RUNS_BUCKET ? t('storage.runsReadOnly') : t('storage.modelsReadOnly')}
+					>
 						{#snippet code(inner)}<code class="font-mono">{inner}</code>{/snippet}
 						{#snippet models(inner)}<a
 								class="text-link underline-offset-3 hover:underline"

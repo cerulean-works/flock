@@ -12,8 +12,8 @@
 
 # The same update for every app service: start the new task, wait until it's healthy, watch it
 # for 30 seconds, and only then stop the old one. A task that fails in that time rolls back.
-# App services stay on the manager node, next to Traefik and the volumes. Without this, a stack
-# with worker nodes (for flock-s3-edge) could move the API away from its run files.
+# App services stay on the manager node, next to Traefik and PostgreSQL, off the worker nodes
+# a stack may have for flock-s3-edge.
 x-start-first: &start-first
   replicas: 1
   placement:
@@ -104,8 +104,6 @@ services:
     environment:
       FLOCK_DATABASE_URL: postgresql://flock:${POSTGRES_PASSWORD:-flock}@postgres:5432/flock
       FLOCK_LISTEN_DATABASE_URL: ${FLOCK_LISTEN_DATABASE_URL:-}
-      FLOCK_FILES_BACKEND: ${FLOCK_FILES_BACKEND:-}
-      FLOCK_FILES_BUCKET: ${FLOCK_FILES_BUCKET:-}
       FLOCK_WEB_URL: ${FLOCK_WEB_URL:-http://localhost:3000}
       FLOCK_API_PUBLIC_URL: ${FLOCK_API_PUBLIC_URL:-http://localhost:8080}
       FLOCK_MIGRATE_ON_STARTUP: ${FLOCK_MIGRATE_ON_STARTUP:-}
@@ -145,9 +143,8 @@ services:
       FLOCK_WRITE_CONNECTIONS: ${FLOCK_WRITE_CONNECTIONS:-}
       FLOCK_CORS_ORIGINS: ${FLOCK_CORS_ORIGINS:-}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
-    # Run files, with the default local files backend. With FLOCK_FILES_BACKEND=s3 they go to
-    # FLOCK_FILES_BUCKET instead and the volume only holds files not migrated yet. During an
-    # update the old and new task mount it at once, which the local backend allows.
+    # Unused since run files are on S3 (D324). Mounted for one more release, so that the release
+    # before, if it ever runs with this file, doesn't write run files into its container.
     volumes:
       - files:/data/files
     # The image's check, with a 15 minute start period: the API migrates and backfills before it

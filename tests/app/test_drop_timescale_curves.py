@@ -159,7 +159,7 @@ def test_active_storage_refuses_this_release_and_the_contract(
     start, and the contract won't run, until the switch ended it."""
     old = from_037(make_flock, "active")
     url = old.database_url
-    store = make_store(url, tmp_path / "files")
+    store = make_store(url)
     with pytest.raises(SchemaError, match="curve storage is still active"):
         asyncio.run(store.open())
     with pytest.raises(asyncpg.RaiseError, match="curve storage is still active"):

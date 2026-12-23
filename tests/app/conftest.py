@@ -523,7 +523,6 @@ def s3_settings(s3: S3Server, bucket_prefix: str) -> dict[str, Any]:
 
 def make_store(
     database_url: str,
-    files_dir: Path,
     migrations: Migrations | None = None,
     s3_admin: FakeS3Admin | None = None,
     **settings: Any,
@@ -532,7 +531,6 @@ def make_store(
     s3 = shared_s3_server()
     found = Settings(
         database_url=database_url,
-        files_dir=files_dir,
         **{**s3_settings(s3, s3.bucket_prefix()), **settings},
     )
     return Store(found, migrations, (s3_admin or FakeS3Admin()).provider(found))
@@ -551,7 +549,6 @@ class FlockServer:
     def __init__(
         self,
         database_url: str,
-        files_dir: Path,
         api_key: str | None = None,
         token: str | None = None,
         bootstrap: bool = True,
@@ -564,7 +561,6 @@ class FlockServer:
         self.bucket_prefix = bucket_prefix if bucket_prefix is not None else self.s3.bucket_prefix()
         self.s3_admin = s3_admin or FakeS3Admin()
         self.database_url = database_url
-        self.files_dir = files_dir
         self.api_key = api_key  # the super admin's wandb key, for the wandb SDK
         self.token = token  # and CLI token, for the REST API
         settings.setdefault("gravatar", False)  # tests needing it use a fake Gravatar
@@ -572,7 +568,6 @@ class FlockServer:
         real_admin = "s3_admin_url" in settings
         configured = Settings(
             database_url=database_url,
-            files_dir=files_dir,
             **{**s3_settings(self.s3, self.bucket_prefix), **settings},
         )
         self.store = Store(
@@ -625,6 +620,16 @@ class FlockServer:
             self.api_key = (await accounts.create_api_key(admin, "tests"))[1]
         if self.token is None:
             self.token = (await accounts.start_cli_session(admin, "tests"))[1]
+
+    def run_files(self, run_pk: int, org_pk: int = 1) -> list[str]:
+        """The names of the run's files in its org's bucket; none once the bucket is gone."""
+        client = self.s3.client()
+        bucket = f"{self.bucket_prefix}{org_pk:05d}-flock-runs"
+        try:
+            listed = client.list_objects_v2(Bucket=bucket, Prefix=f"{run_pk}/")
+        except client.exceptions.NoSuchBucket:
+            return []
+        return [o["Key"].partition("/")[2] for o in listed.get("Contents", [])]
 
     def call(self, coro: Coroutine) -> Any:
         """Run a coroutine on the server's event loop (where all store mutations happen)."""
@@ -711,7 +716,7 @@ class SpreadClient(Client):
 
 
 class Replicas:
-    """Several flocks on one database and one files directory (012's ``replicas=2``)."""
+    """Several flocks on one database and one S3 server (012's ``replicas=2``)."""
 
     def __init__(self, replicas: list[FlockServer]) -> None:
         self.replicas = replicas
@@ -733,7 +738,6 @@ class S3Flock(FlockServer):
     def __init__(
         self,
         database_url: str,
-        files_dir: Path,
         s3: S3Server,
         s3_database_url: str,
         bucket_prefix: str | None = None,
@@ -746,9 +750,7 @@ class S3Flock(FlockServer):
         self.admin_api = AdminServer(s3_database_url)
         settings |= {"s3_admin_url": self.admin_api.url, "s3_admin_token": ADMIN_TOKEN}
         try:
-            super().__init__(
-                database_url, files_dir, s3=s3, bucket_prefix=bucket_prefix, **settings
-            )
+            super().__init__(database_url, s3=s3, bucket_prefix=bucket_prefix, **settings)
             # Then the proxy is ready at once, rather than at its next look.
             self.call(asyncio.wait_for(self.store.s3.sync.filled.wait(), 30))
             self.add_proxy(sock)
@@ -818,9 +820,8 @@ class User:
 class Flocks:
     """Starts flocks on fresh databases (or restarts them on old ones) and stops them all."""
 
-    def __init__(self, postgres: Postgres, base: Path) -> None:
+    def __init__(self, postgres: Postgres) -> None:
         self.postgres = postgres
-        self.base = base
         self.servers: list[FlockServer] = []
         self.databases: list[str] = []
 
@@ -844,19 +845,17 @@ class Flocks:
             settings.setdefault("token", reuse.token)
             settings.setdefault("bucket_prefix", reuse.bucket_prefix)
             settings.setdefault("s3_admin", reuse.s3_admin)
-            server = FlockServer(reuse.database_url, reuse.files_dir, **settings)
+            server = FlockServer(reuse.database_url, **settings)
         else:
-            files_dir = self.base / f"flock-files-{len(self.servers)}"
             url = database_url or self._create()
-            server = FlockServer(url, files_dir, **settings)
+            server = FlockServer(url, **settings)
         self.servers.append(server)
         return server
 
     def replicas(self, count: int = 2, **settings: Any) -> Replicas:
         """``count`` flocks serving one fresh database, each named for ``kill``."""
         url = self._create()
-        files_dir = self.base / f"flock-files-{len(self.servers)}"
-        first = FlockServer(f"{url}?application_name=flock-replica-0", files_dir, **settings)
+        first = FlockServer(f"{url}?application_name=flock-replica-0", **settings)
         self.servers.append(first)
         replicas = [first]
         for i in range(1, count):
@@ -865,7 +864,7 @@ class Flocks:
             settings.setdefault("bucket_prefix", first.bucket_prefix)
             settings.setdefault("s3_admin", first.s3_admin)
             name = f"{url}?application_name=flock-replica-{i}"
-            replica = FlockServer(name, files_dir, **settings)
+            replica = FlockServer(name, **settings)
             self.servers.append(replica)
             replicas.append(replica)
         return Replicas(replicas)
@@ -885,14 +884,11 @@ class Flocks:
             settings.setdefault("api_key", reuse.api_key)
             settings.setdefault("token", reuse.token)
             settings.setdefault("bucket_prefix", reuse.bucket_prefix)
-            server = S3Flock(
-                reuse.database_url, reuse.files_dir, s3, reuse.s3_database_url, **settings
-            )
+            server = S3Flock(reuse.database_url, s3, reuse.s3_database_url, **settings)
         else:
-            files_dir = self.base / f"flock-files-{len(self.servers)}"
             url = database_url or self._create()
             s3_url = s3_database_url or self._create_s3()
-            server = S3Flock(url, files_dir, s3, s3_url, **settings)
+            server = S3Flock(url, s3, s3_url, **settings)
         self.servers.append(server)
         return server
 
@@ -1016,19 +1012,17 @@ def serve_postgres() -> Iterator[Postgres]:
 
 
 @pytest.fixture
-def make_flock(postgres: Postgres, tmp_path: Path) -> Iterator[Flocks]:
+def make_flock(postgres: Postgres) -> Iterator[Flocks]:
     """Factory for flocks with custom settings, or restarted on an existing database."""
-    flocks = Flocks(postgres, tmp_path)
+    flocks = Flocks(postgres)
     yield flocks
     flocks.stop()
 
 
 @pytest.fixture(scope="module")
-def make_module_flock(
-    postgres: Postgres, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[Flocks]:
+def make_module_flock(postgres: Postgres) -> Iterator[Flocks]:
     """Like ``make_flock`` but shared by a whole module (for expensive datasets)."""
-    flocks = Flocks(postgres, tmp_path_factory.mktemp("flock"))
+    flocks = Flocks(postgres)
     yield flocks
     flocks.stop()
 

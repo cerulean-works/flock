@@ -198,6 +198,7 @@ export default {
 	'storage.beingDeleted': '刪除中',
 	'storage.managed': '由 Flock 管理',
 	'storage.managedModels': 'Flock 為「模型」分頁建立的 bucket',
+	'storage.managedRuns': 'Flock 為 run 上傳的檔案建立的 bucket',
 	'storage.managedDatasets': 'Flock 為「資料集」分頁建立的 bucket',
 	'storage.noBuckets': '還沒有 bucket。建立一個就能開始上傳。',
 	'storage.openInDatasets': '在「資料集」中開啟',
@@ -247,6 +248,7 @@ export default {
 	'storage.searchPrefix': '以前綴搜尋…',
 	'storage.objects': '物件',
 	'storage.objectsIn': ({ uri }) => `${uri} 中的物件`,
+	'storage.runsReadOnly': '<code>flock-runs</code> 是唯讀的，裡面的檔案只會隨所屬的 run 變動。',
 	'storage.modelsReadOnly':
 		'版本要用 <code>flock models push</code> 新增，並在<models>模型</models>中刪除。',
 	'storage.modelsOf': ({ project }) => `${project} 的模型`,

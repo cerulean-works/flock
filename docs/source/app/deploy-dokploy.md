@@ -11,7 +11,7 @@ With Compose, a redeploy stops the old API before the new one is healthy, and Tr
 - An S3 server for the proxy to front, such as Ceph RGW, and its administrative access key. Flock needs S3 storage, and the stack doesn't include an S3 server.
 - Admin access to the Flock repository on GitHub, to set a variable and a secret.
 
-The API, the dashboard and PostgreSQL run on the manager node, the server Dokploy runs on, because their volumes live there. Other nodes only run the S3 proxy, if you [give it nodes of its own](#s3-edge-nodes).
+The API, the dashboard and PostgreSQL run on the manager node, the server Dokploy runs on, because PostgreSQL's volume lives there. Other nodes only run the S3 proxy, if you [give it nodes of its own](#s3-edge-nodes).
 
 ## 1. Check Dokploy's Traefik
 
@@ -53,9 +53,9 @@ If the packages are private, Dokploy needs to sign in to pull them. Create a Git
 
 ## 3. Create the volumes
 
-The stack keeps PostgreSQL's data and the run files on two named volumes that it doesn't create itself. This keeps data from being tied to the stack's name, and lets an existing Compose deployment hand its volumes over (see [Move from Compose](#move-from-compose)).
+The stack keeps PostgreSQL's data on a named volume that it doesn't create itself. This keeps the data from being tied to the stack's name, and lets an existing Compose deployment hand its volume over (see [Move from Compose](#move-from-compose)).
 
-For a new installation, create them on the server:
+For a new installation, create it on the server, with an empty `flock_files`, which this release still mounts but no longer uses:
 
 ```bash
 docker volume create flock_postgres-data
@@ -69,7 +69,7 @@ In Dokploy, create a **Compose** service in your project, and set its type to **
 Under **Environment**, add the settings. Dokploy passes them to the stack file, which forwards them to each service:
 
 ```dotenv
-# Volumes of this stack.
+# This stack's volumes.
 FLOCK_POSTGRES_VOLUME=flock_postgres-data
 FLOCK_FILES_VOLUME=flock_files
 
@@ -95,7 +95,7 @@ FLOCK_S3_UPSTREAM_SECRET_ACCESS_KEY=replace-with-upstream-secret
 | Variable | Default | Meaning |
 |---|---|---|
 | `FLOCK_POSTGRES_VOLUME` | required | Name of the PostgreSQL volume. |
-| `FLOCK_FILES_VOLUME` | required | Name of the run files volume. |
+| `FLOCK_FILES_VOLUME` | required | Name of the volume that held run files before they [moved to S3](operations#move-run-files). Unused, and gone in a later release. |
 | `FLOCK_S3_DB_PASSWORD` | required | Password of the S3 proxy's own database, which Flock creates. It becomes part of a URL, so use only letters and digits. |
 | `FLOCK_S3_ADMIN_TOKEN` | required | Secret between the API and the S3 proxy's private admin API. Edge nodes don't get it. |
 | `FLOCK_VERSION` | `main` | Image tag to run. Set a commit SHA to hold a release while `main` moves on. |
@@ -365,7 +365,7 @@ If Flock already runs as a Dokploy Compose service, the move has one short outag
    docker volume ls --filter name=flock
    ```
 
-2. [Back up](operate#back-up-and-restore) the database and the run files.
+2. [Back up](operate#back-up-and-restore) the database and the buckets.
 3. In Dokploy, note the Compose service's domains, then stop it and remove them.
 4. Follow steps [1](#1-check-dokploys-traefik), [2](#2-publish-the-images), [4](#4-set-the-environment), [5](#5-deploy-and-check-it) and [6](#6-turn-on-deploys-from-github), skipping [step 3](#3-create-the-volumes). Set `FLOCK_POSTGRES_VOLUME` and `FLOCK_FILES_VOLUME` to the names you noted, such as `flock-app_postgres-data` and `flock-app_files`, so the stack keeps the existing data. Add the domains you noted to the stack, and keep the Compose service's other settings.
 5. Once the stack works, delete the Compose service in Dokploy. Don't delete its volumes with it, since the stack uses them now.

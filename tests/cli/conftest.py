@@ -40,9 +40,9 @@ def reset_wandb() -> None:
 
 
 @pytest.fixture
-def make_flock(postgres: Postgres, tmp_path: Path) -> Iterator[Flocks]:
+def make_flock(postgres: Postgres) -> Iterator[Flocks]:
     """Starts flocks on fresh databases, as in the app tests."""
-    flocks = Flocks(postgres, tmp_path)
+    flocks = Flocks(postgres)
     yield flocks
     flocks.stop()
 

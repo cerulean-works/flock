@@ -36,7 +36,7 @@ Each organization has its own buckets. Any member can create one, from the dashb
 
 Buckets created on the S3 server outside Flock aren't adopted, and creating a bucket whose name already exists there answers 409.
 
-Names starting with `flock-` are reserved for buckets Flock manages, such as `flock-datasets` (see [Datasets](#datasets)) and `flock-models` (see [Models](#models)). Buckets that already had such a name keep working.
+Names starting with `flock-` are reserved for buckets Flock manages, such as `flock-datasets` (see [Datasets](#datasets)), `flock-models` (see [Models](#models)) and `flock-runs` (see [Run files](#run-files)). Buckets that already had such a name keep working.
 
 
 ## Keys
@@ -121,10 +121,18 @@ Every organization also has a bucket named `flock-models`, which holds the versi
 
 - **Anyone in the organization reads it** with any key, through the proxy, the Storage tab or an S3 client.
 - **Only uploads write to it.** The proxy refuses every write and delete in the bucket with `AccessDenied` ("flock-models is written through flock models push"), except the writes of an open upload into its own folder by the user who opened it. Copies into the bucket are refused even inside an upload.
-- **The Storage tab only reads it.** It has no upload, folder or delete actions there, and the API's object delete and folder endpoints answer 403 for it.
+- **The Storage tab only reads it.** It has no upload, folder or delete actions there, and the API's object delete, folder and presigned upload endpoints answer 403 for it.
 - **Versions are deleted through the registry,** from the Models tab or the [model endpoints](api/models#deleting), so a version can't change under an eval that scored it. Deleted versions wait 14 days in the trash.
 
 The dashboard's **Models** item, at `/models/{org}`, lists the models. [Browse and manage models](browse-models) shows how to use it.
+
+## Run files
+
+Every organization also has a bucket named `flock-runs`, which holds the files its runs upload, such as `config.yaml` and `requirements.txt`. Each run's are in the folder named after the run's internal id. Flock creates, adopts and protects it as it does `flock-datasets`.
+
+- **Anyone in the organization reads it** with any key, through the proxy, the Storage tab or an S3 client.
+- **Only Flock writes to it.** The proxy refuses every write and delete in the bucket with `AccessDenied` ("flock-runs holds what runs uploaded"), and the API's object delete, folder and presigned upload endpoints answer 403 for it.
+- **A run's files go with the run,** when it's deleted.
 
 ## What the proxy supports
 

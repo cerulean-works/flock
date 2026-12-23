@@ -327,7 +327,7 @@ class GraphQL:
         prefix = "/".join(quote(part, safe="") for part in (entity, project, run_name))
         files = []
         for name in variables.get("files") or []:
-            if run is not None and store.file_path(run, name) is None:
+            if run is not None and store.file_parts(name) is None:
                 raise GraphQLError(f"invalid file name {name!r}")
             signature = self.sign(store, entity, project, run_name, name)
             files.append(

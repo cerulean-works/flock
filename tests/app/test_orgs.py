@@ -173,7 +173,7 @@ def test_delete_org(
         assert api.delete(f"{ORGS}/lab", force="true").status == 204
     server.call(store.flush())  # the purge removes the rows and files in the background (D80)
     # Another background purge can already own the rows when flush finds no work.
-    wait_for(lambda: not (server.files_dir / str(run.pk)).exists())
+    wait_for(lambda: not server.run_files(run.pk, run.project.org.pk))
 
     def check(server: FlockServer) -> None:
         client = server.client()
