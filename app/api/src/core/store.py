@@ -2495,20 +2495,19 @@ class Store:
         )
         failed = []
         for pk, org_pk in projects:
-            try:
-                with telemetry.job("purge project storage", project_pk=pk, org_pk=org_pk):
+            with telemetry.job("purge project storage", project_pk=pk, org_pk=org_pk) as span:
+                try:
                     await self.models.purge_project(org_pk, pk)
                     await self.datasets.purge_project(org_pk, pk)
-            except BadGateway as e:
-                if pk not in self._unpurged_projects:
-                    log.warning(
-                        "a deleted project's storage is removed later", project_pk=pk, error=e
-                    )
-                failed.append(pk)
-            except Exception:
-                if pk not in self._unpurged_projects:
-                    log.exception("could not remove a deleted project's storage", project_pk=pk)
-                failed.append(pk)
+                except Exception as e:
+                    telemetry.failed(span, e)
+                    failed.append(pk)
+                    if pk in self._unpurged_projects:
+                        continue
+                    if isinstance(e, BadGateway):
+                        log.warning("a deleted project's storage is removed later", error=e)
+                    else:
+                        log.exception("could not remove a deleted project's storage")
         self._unpurged_projects = set(failed)
         return failed
 

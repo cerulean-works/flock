@@ -21,6 +21,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from starlette.requests import ClientDisconnect
 
 from app.api.src import telemetry
+from app.api.src.core.errors import BadGateway
 
 API = Path(telemetry.__file__).parents[1]
 
@@ -228,6 +229,22 @@ def test_an_error_does_not_quote_a_signature(lines: Any) -> None:
         log.exception("not read", error=e)
     (line,) = (line for line in lines() if line["logger"] == "test")
     assert "https://s3.test/bucket/key" in line["error"] and "hunter2" not in str(line)
+
+
+def test_text_from_elsewhere_loses_its_secrets(lines: Any) -> None:
+    log = telemetry.logger("test")
+    log.info("a", error="no answer from https://me:hunter1@s3.test/key?sig=hunter2, twice")
+    secret = "hunter3"
+    said = BadGateway(f"the model refused: {secret}")
+    said.loggable = "the model refused"
+    try:
+        raise ExceptionGroup("several", [said])
+    except ExceptionGroup:
+        log.exception("b", error=said)
+    first, second = (line for line in lines() if line["logger"] == "test")
+    assert first["error"] == "no answer from https://s3.test/key?... twice"
+    assert second["error"] == "BadGateway: the model refused"
+    assert "the model refused" in second["traceback"] and secret not in second["traceback"]
 
 
 def test_text_lines_are_for_people(capsys: pytest.CaptureFixture[str]) -> None:

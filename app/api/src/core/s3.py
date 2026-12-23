@@ -822,16 +822,20 @@ class S3:
     async def _purge_loop(self) -> None:
         """Purges after each deletion, at startup (resuming what a restart cut short), and again
         after ``PURGE_RETRY`` while purges fail."""
+        failing: type[Exception] | None = None  # what was logged
         while True:
             self._purge_wanted.clear()
             try:
                 await self.purge()
             except Exception as e:
-                if not isinstance(e, UpstreamError | httpx.HTTPError):  # logged with its bucket
+                # Those two are logged with their bucket.
+                if not isinstance(e, UpstreamError | httpx.HTTPError) and type(e) is not failing:
                     log.exception("purging deleted S3 buckets failed, trying again")
+                failing = type(e)
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._purge_wanted.wait(), self.PURGE_RETRY)
                 continue
+            failing = None
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._purge_wanted.wait(), self.PURGE_RETRY)
 

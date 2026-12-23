@@ -65,12 +65,19 @@ def create_app(store: Store) -> FastAPI:
             )
 
         async def watch_crashed_runs(interval: float) -> None:
+            failing = False
             while True:
                 await asyncio.sleep(interval)
                 try:
                     await store.mark_crashed_runs()
                 except Exception:
-                    log.exception("crash detection failed")
+                    if not failing:
+                        log.exception("crash detection failed")
+                    failing = True
+                else:
+                    if failing:
+                        log.info("crash detection works again")
+                    failing = False
 
         # Check often enough to notice a crash within ~1.25 timeouts, at least every 30s.
         interval = min(30.0, max(store.settings.crash_timeout / 4, 0.05))
@@ -155,7 +162,7 @@ def create_app(store: Store) -> FastAPI:
 
     @app.exception_handler(BadGateway)
     async def bad_gateway(request: Request, exc: BadGateway) -> Response:
-        log.warning("another service failed a request", error=exc)
+        telemetry.explain(exc)
         return JSONResponse({"error": str(exc)}, status_code=502)
 
     @app.exception_handler(FilterError)

@@ -240,6 +240,7 @@ class Imports:
 
     async def _heartbeat(self, job: ImportJob) -> None:
         """Keep the row claimed while W&B is slow to answer (D81)."""
+        failing = False
         while True:
             await asyncio.sleep(self.HEARTBEAT)
             try:
@@ -249,7 +250,13 @@ class Imports:
                     job.task.cancel()  # cancelled from another replica
                 raise
             except Exception:
-                log.exception("could not save the state of the import")
+                if not failing:
+                    log.warning("could not save the state of the import", exc_info=True)
+                failing = True
+            else:
+                if failing:
+                    log.info("the import's state saved again")
+                failing = False
 
     async def _run(
         self, job: ImportJob, source: WandbSource, user: User, members: dict[str, str]

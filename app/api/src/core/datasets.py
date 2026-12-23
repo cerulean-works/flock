@@ -685,7 +685,9 @@ class Datasets:
         except NotFound, Conflict, Invalid, BadGateway:
             raise
         except Exception as e:
-            raise LanceFailed(f"Lance couldn't read the dataset: {e}") from e
+            error = LanceFailed(f"Lance couldn't read the dataset: {e}")
+            error.loggable = f"Lance couldn't read the dataset ({type(e).__name__})"
+            raise error from e
 
     async def latest(self, bucket: str, path: str) -> tuple[ListedObject] | tuple[()] | None:
         """The newest manifest of ``path`` from one LIST (D87): ``(object,)``, or ``()`` when

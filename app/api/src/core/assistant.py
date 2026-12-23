@@ -93,7 +93,7 @@ class AssistantError(BadGateway):
 
     def __init__(self, reason: str, detail: str | None = None) -> None:
         super().__init__(reason if detail is None else f"{reason}: {detail}")
-        self.reason = reason
+        self.loggable = reason
 
 
 async def logged[T](task: str, model: str, asked: Awaitable[tuple[T, dict[str, Any]]]) -> T:
@@ -104,7 +104,7 @@ async def logged[T](task: str, model: str, asked: Awaitable[tuple[T, dict[str, A
         answer, reply = await asked
     except AssistantError as e:
         took = telemetry.since(started)
-        log.warning("assistant failed", task=task, model=model, duration_ms=took, error=e.reason)
+        log.warning("assistant failed", task=task, model=model, duration_ms=took, error=e)
         raise
     usage = reply.get("usage")
     if not isinstance(usage, dict):

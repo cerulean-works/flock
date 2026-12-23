@@ -72,9 +72,19 @@ class Logger:
         self, level: int, message: str, fields: dict[str, Any], exc_info: bool = False
     ) -> None:
         if self._logger.isEnabledFor(level):
-            # Bound here, not in the formatter: a handler may format on another thread.
-            fields = {**(_bound.get() or {}), **fields}
+            # Added here, not in the formatter: a handler may format on another thread.
+            fields = {**(_bound.get() or {}), **fields, **_trace_ids()}
             self._logger.log(level, message, exc_info=exc_info, extra={"fields": fields})
+
+
+def _trace_ids() -> dict[str, str]:
+    span = trace.get_current_span().get_span_context()
+    if not span.is_valid:
+        return {}
+    return {
+        "trace_id": trace.format_trace_id(span.trace_id),
+        "span_id": trace.format_span_id(span.span_id),
+    }
 
 
 def logger(name: str) -> Logger:
@@ -87,6 +97,13 @@ def bind(**fields: Any) -> None:
     if bound is not None:
         bound.update(fields)
     trace.get_current_span().set_attributes(_attributes(fields))
+
+
+def explain(error: BaseException) -> None:
+    """Put ``error`` on the request's own line, as why it was refused or failed."""
+    bound = _bound.get()
+    if bound is not None:
+        bound["error"] = error
 
 
 def since(started: float) -> float:
@@ -103,6 +120,10 @@ def _attributes(fields: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+# What a URL may hold that is secret: a user and password, and a signature in its query.
+_URL = re.compile(r"(\w+://)(?:[^\s/?#'\"@]*@)?([^\s?'\"]*)(\?[^\s'\"]*)?")
+
+
 def _text(value: Any) -> str:
     """``value`` in a line. An exception with its type, since some have no message."""
     if isinstance(value, BaseException):
@@ -111,20 +132,24 @@ def _text(value: Any) -> str:
     return str(value)
 
 
-_QUERY = re.compile(r"(\w+://[^\s'\"?]*)\?[^\s'\"]*")
-
-
-def _safe(text: str, error: BaseException | None) -> str:
-    """``text``, which tells of ``error``, without what it may quote (D330): the query of a URL,
-    which may sign it, and PostgreSQL's details, such as ``Key (email)=(...) already exists``."""
-    text = _QUERY.sub(r"\1?...", text)
-    seen = set()
-    while error is not None and id(error) not in seen:
-        seen.add(id(error))
-        if isinstance(error, asyncpg.PostgresError) and (detail := getattr(error, "detail", None)):
+def _safe(text: str, error: BaseException | None = None) -> str:
+    """``text``, which may tell of ``error``, without what it may quote (D330): secrets in URLs,
+    PostgreSQL's details, such as ``Key (email)=(...) already exists``, and the text of an error
+    that has a ``loggable`` one in its place."""
+    waiting, seen = [error], set()
+    while waiting:
+        e = waiting.pop()
+        if e is None or id(e) in seen:
+            continue
+        seen.add(id(e))
+        if loggable := getattr(e, "loggable", None):
+            text = text.replace(str(e), loggable)
+        if isinstance(e, asyncpg.PostgresError) and (detail := getattr(e, "detail", None)):
             text = text.replace(detail, "(not logged)")
-        error = error.__cause__ or error.__context__
-    return text
+        waiting += [e.__cause__, e.__context__]
+        if isinstance(e, BaseExceptionGroup):
+            waiting += e.exceptions
+    return _URL.sub(lambda m: m[1] + m[2] + ("?..." if m[3] else ""), text)
 
 
 class Formatter(logging.Formatter):
@@ -135,11 +160,11 @@ class Formatter(logging.Formatter):
         self.json = json
 
     def format(self, record: logging.LogRecord) -> str:
-        fields: dict[str, Any] = dict(getattr(record, "fields", None) or {})
-        span = trace.get_current_span().get_span_context()
-        if span.is_valid:
-            fields["trace_id"] = trace.format_trace_id(span.trace_id)
-            fields["span_id"] = trace.format_span_id(span.span_id)
+        fields = {
+            name: _safe(value) if isinstance(value, str) else value
+            for name, value in (getattr(record, "fields", None) or _trace_ids()).items()
+            if value is not None
+        }
         if record.exc_info and record.exc_info[0] is not None:
             fields["error_type"] = record.exc_info[0].__name__
             text = "".join(traceback.format_exception(*record.exc_info)).rstrip()
@@ -149,7 +174,7 @@ class Formatter(logging.Formatter):
         if self.json:
             # Flock's own keys last, so that no field can replace one.
             line = {
-                **{name: value for name, value in fields.items() if value is not None},
+                **fields,
                 "time": at,
                 "level": level,
                 "logger": record.name,
@@ -159,9 +184,7 @@ class Formatter(logging.Formatter):
                 line, default=_text, option=orjson.OPT_NON_STR_KEYS | orjson.OPT_SERIALIZE_NUMPY
             ).decode()
         trailing = fields.pop("traceback", None)
-        shown = "".join(
-            f" {name}={_text(value)}" for name, value in fields.items() if value is not None
-        )
+        shown = "".join(f" {name}={_text(value)}" for name, value in fields.items())
         text = f"{at} {level.upper()} {record.name}: {record.getMessage()}{shown}"
         return f"{text}\n{trailing}" if trailing else text
 
@@ -447,7 +470,9 @@ class RequestLog:
             begun = status != 0
             status = 500
             line(logging.ERROR)
-            failed(current, e)
+            # Not error.type, which FastAPI sets to the status. An answer cut short has ended it.
+            if current.is_recording():
+                current.set_attribute("flock.error_type", type(e).__name__)
             if begun:
                 raise  # the server cuts the connection, so the client sees it's incomplete
             response = Response(

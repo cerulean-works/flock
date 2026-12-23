@@ -800,8 +800,8 @@ class Accounts:
         # ``user`` is who does it, so the account changed has a name of its own.
         if superadmin != user.is_superadmin:
             log.info("super admin changed", account=user.pk, superadmin=superadmin)
-        elif fields:
-            log.info("account changed", account=user.pk, fields=sorted(fields))
+        if others := sorted(fields.keys() - {"is_superadmin"}):
+            log.info("account changed", account=user.pk, fields=others)
         user.name, user.default_org, user.is_superadmin = name, default, superadmin
 
     async def set_password(self, user: User, password: str, keep: Session | None = None) -> None:

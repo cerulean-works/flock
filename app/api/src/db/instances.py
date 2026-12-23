@@ -83,9 +83,16 @@ class Instance:
             await self.register()
 
     async def _beat(self) -> None:
+        failing = False
         while True:
             await asyncio.sleep(self.heartbeat)
             try:
                 await self.beat()
             except Exception:
-                log.exception("instance heartbeat failed", instance=self.id)
+                if not failing:
+                    log.exception("instance heartbeat failed", instance=self.id)
+                failing = True
+            else:
+                if failing:
+                    log.info("instance heartbeat works again", instance=self.id)
+                failing = False
