@@ -1,0 +1,31 @@
+import type comments from '../en/comments.ts';
+
+export default {
+	'comments.title': '留言',
+	'comments.toggle': '留言',
+	'comments.toggleHint': '留言  ⇧ C',
+	'comments.open': '未解決',
+	'comments.resolved': '已解決',
+	'comments.close': '關閉留言',
+	'comments.none': '沒有未解決的留言',
+	'comments.noneHelp': '點選曲線、資料列或圖表即可留言。',
+	'comments.noneResolved': '沒有已解決的留言',
+	'comments.add': '新增留言',
+	'comments.reply': '回覆',
+	'comments.send': '留言',
+	'comments.resolve': '標示為已解決',
+	'comments.reopen': '重新開啟',
+	'comments.actions': '討論串操作',
+	'comments.copyLink': '複製連結',
+	'comments.copied': '已複製連結',
+	'comments.openIssue': '在 GitHub 開 issue',
+	'comments.delete': '刪除留言',
+	'comments.deletedUser': '已刪除的帳號',
+	'comments.replies': ({ n }) => `${n} 則回覆`,
+	'comments.runsTable': 'Run 列表',
+	'comments.suitesTable': '評測組',
+	'comments.tasksTable': '任務',
+	'comments.detached': '已不在此頁面上',
+	'comments.signIn': '使用 GitHub 登入即可留言',
+	'comments.by': ({ name }) => `${name} 的留言`
+} satisfies typeof comments;

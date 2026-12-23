@@ -5,6 +5,8 @@
 	import { t } from '#lib/i18n/index.ts';
 	import { sectionLabel } from '#lib/workspace/layout.ts';
 	import { getWorkspace, MAX_PLOT_H, MIN_PLOT_H } from '#lib/workspace/workspace.svelte.ts';
+	import { panelElement } from '#lib/comments.ts';
+	import CommentAnchor from './comments/CommentAnchor.svelte';
 	import LinePlot from './LinePlot.svelte';
 	import PanelLegend from './PanelLegend.svelte';
 	import PanelMenu from './PanelMenu.svelte';
@@ -123,6 +125,7 @@
 				<span class="font-normal text-muted-foreground">{view.title.slice(0, view.prefix)}</span
 				>{view.title.slice(view.prefix)}
 			</span>
+			<CommentAnchor element={panelElement(view.id)} where={view.title} />
 			{#if pinned}
 				<Icon
 					name="pin"

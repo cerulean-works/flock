@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { CopyButton, EmptyState, Icon, hint } from '@cerulean-works/ui';
 	import DataTable, { type Column } from '#lib/components/DataTable.svelte';
+	import CommentAnchor from '#lib/components/comments/CommentAnchor.svelte';
 	import EvalItems from '#lib/components/run/EvalItems.svelte';
 	import { ITEMS_SCHEMA, RESULT_SCHEMAS, formatScore, itemTasks, runKeeps } from '#lib/evals.ts';
 	import { t } from '#lib/i18n/index.ts';
@@ -105,7 +106,7 @@
 </script>
 
 <!-- A suite's or task's name; its hash in the hint, a copy away on hover. -->
-{#snippet name(text: string, hash: string)}
+{#snippet name(text: string, hash: string, element: string)}
 	<span class="flex min-w-0 items-center gap-1">
 		<span
 			class="truncate"
@@ -117,12 +118,13 @@
 			size="icon-xs"
 			class="relative z-1 -my-1 flex-none opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
 		/>
+		<CommentAnchor {element} row={text} where={text} />
 	</span>
 {/snippet}
 
 {#snippet suiteCell(s: Suite, col: string)}
 	{#if col === 'name'}
-		{@render name(s.suite, s.suite_hash)}
+		{@render name(s.suite, s.suite_hash, 'results/suites')}
 	{:else if col === 'score'}
 		<span
 			class={s.score == null ? 'text-faint' : undefined}
@@ -141,7 +143,7 @@
 {#snippet taskCell(task: Task, col: string)}
 	{@const value = task.metrics[task.primary_metric]}
 	{#if col === 'name'}
-		{@render name(task.task, task.task_hash)}
+		{@render name(task.task, task.task_hash, 'results/tasks')}
 	{:else if col === 'score'}
 		<span
 			class={value == null ? 'text-faint' : undefined}

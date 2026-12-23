@@ -67,6 +67,7 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import ViewSettings, { type DisplaySetting } from './ViewSettings.svelte';
 	import { PAGER_PILL } from './InlinePager.svelte';
+	import CommentsButton from './comments/CommentsButton.svelte';
 	import DeleteRunsDialog from './DeleteRunsDialog.svelte';
 	import EditRunDialog from './EditRunDialog.svelte';
 	import EvalsTable from './EvalsTable.svelte';
@@ -790,6 +791,7 @@
 					/>
 				</div>
 			{/if}
+			<CommentsButton />
 			{@render trailing?.()}
 			{#if chartsShown && chartTools}
 				{@render chartTools()}

@@ -4,6 +4,7 @@
 	import { goto, invalidateAll, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import ChartsPane from '#lib/components/ChartsPane.svelte';
+	import CommentsButton from '#lib/components/comments/CommentsButton.svelte';
 	import DetailPage from '#lib/components/DetailPage.svelte';
 	import DeleteRunsDialog from '#lib/components/DeleteRunsDialog.svelte';
 	import EditRunDialog from '#lib/components/EditRunDialog.svelte';
@@ -186,6 +187,7 @@
 		>
 	{/snippet}
 	{#snippet controls()}
+		<CommentsButton />
 		{#if tab === 'charts'}
 			<PlotSettings />
 		{:else if tab === 'results' && !readonly}

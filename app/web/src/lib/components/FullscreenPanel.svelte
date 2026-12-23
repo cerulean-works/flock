@@ -4,6 +4,7 @@
 	import { downloadCsv, downloadPng } from '#lib/chart/export.ts';
 	import { t } from '#lib/i18n/index.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
+	import CommentsButton from './comments/CommentsButton.svelte';
 	import LinePlot from './LinePlot.svelte';
 	import PanelLegend from './PanelLegend.svelte';
 	import PanelMenu from './PanelMenu.svelte';
@@ -61,6 +62,7 @@
 					onpng={() => downloadPng(plot?.snapshot() ?? null, view.title)}
 					oncsv={() => downloadCsv(ws, panel)}
 				/>
+				<CommentsButton />
 				<Separator orientation="vertical" class="mx-1.5 h-5! data-vertical:self-center" />
 				<Button
 					variant="ghost"

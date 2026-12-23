@@ -1,6 +1,7 @@
 <script lang="ts" generics="T extends string">
 	import { DetailPaneToggle, DetailSplit, PageHeader, Tabs } from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';
+	import { getComments } from '#lib/comments.svelte.ts';
 	import type { Crumb } from '#lib/storage.ts';
 	import { trailTo } from '#lib/trail.ts';
 
@@ -53,6 +54,8 @@
 		fill = false,
 		children
 	}: Props = $props();
+
+	const comments = getComments();
 </script>
 
 <!--
@@ -99,7 +102,8 @@
 		actions={headerActions}
 		toolbar={tabs ? bar : undefined}
 	/>
-	<DetailSplit pane={properties} {summary}>
+	<!-- Open comments take the properties' place: beside both, the content has no room. -->
+	<DetailSplit pane={comments?.shown ? undefined : properties} {summary}>
 		{#if fill}
 			<main class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 				{@render children()}

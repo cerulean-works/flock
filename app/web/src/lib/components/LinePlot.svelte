@@ -17,6 +17,7 @@
 	import { cancel, schedule } from '#lib/chart/scheduler.ts';
 	import { pointAt, SNAP_PX, smoothed, smooths, snapStep, type Series } from '#lib/chart/series.ts';
 	import { t } from '#lib/i18n/index.ts';
+	import { num } from '#lib/i18n/plural.ts';
 	import { panelSmoothing } from '#lib/workspace/layout.ts';
 	import { FORECAST_TIMES } from '#lib/workspace/panels.ts';
 	import { appearance } from '#lib/appearance.svelte.ts';
@@ -28,6 +29,9 @@
 		type Surface,
 		type XRange
 	} from '#lib/workspace/workspace.svelte.ts';
+	import { panelElement } from '#lib/comments.ts';
+	import { getComments } from '#lib/comments.svelte.ts';
+	import PlotPins, { type StepPoint } from './comments/PlotPins.svelte';
 	import PlotTooltip, { TIP_METRICS, TIP_WIDTH, type Tip, type TipRow } from './PlotTooltip.svelte';
 
 	interface Props {
@@ -57,6 +61,7 @@
 	};
 
 	const ws = getWorkspace();
+	const comments = getComments();
 	// Canvas colors come from the theme tokens (read once the plot is in the document, and again
 	// when the page turns light or dark).
 	const LIGHT = { ink: '#1a1c21', paper: '#ffffff', wash: '#cce7fb' };
@@ -386,7 +391,9 @@
 	 */
 	let tip = $state.raw<Tip | null>(null);
 	// None while something is dragged over the plots, nor in grid cards behind the editor.
-	const tips = $derived(!ws.dragging && !(surface === 'grid' && ws.editing != null));
+	const tips = $derived(
+		!ws.dragging && comments?.open == null && !(surface === 'grid' && ws.editing != null)
+	);
 
 	/**
 	 * The tooltip for the readings just taken: rows sorted high to low, windowed around the
@@ -618,12 +625,56 @@
 			const a = stepFromX(domain, w, Math.min(from, to));
 			const b = stepFromX(domain, w, Math.max(from, to));
 			if (b > a) ws.setZoom(panel, [a, b], axis.id);
+		} else if (comments?.shown) {
+			comments.compose(element, commentPoint());
+			ws.cursor = null;
+			ws.hover = null;
 		} else if (ws.cursor?.nearest != null) {
 			ws.togglePin(ws.cursor.nearest);
 		}
 		const { y } = local(e);
 		if (y < 0 || y > h) onpointerleave();
 	}
+
+	// ------------------------------------------------------------------------------------------
+	// Comments: a pin per thread on its line's point.
+
+	const element = $derived(panelElement(view.id));
+
+	/** The point under the cursor, on the line nearest it; null comments on the panel as a whole. */
+	function commentPoint(): StepPoint | null {
+		const c = ws.cursor;
+		const line = series.find((l) => l.row === c?.nearest && l.metric === c.line && !l.rows);
+		if (!c || !line) return null;
+		const step = ws.ownXAt(line.row, view.stream, axis, c.step);
+		const metric = ws.meta.metrics[line.metric].key;
+		return Number.isFinite(step)
+			? { kind: 'step', run: ws.page.runs[line.row].id, metric, step }
+			: null;
+	}
+
+	function placePin(p: StepPoint) {
+		const line = series.find(
+			(l) =>
+				!l.rows && ws.page.runs[l.row].id === p.run && ws.meta.metrics[l.metric].key === p.metric
+		);
+		if (!line) return null;
+		const x = view.stream === 'history' ? ws.xAtHistoryStep(line.row, axis, p.step) : p.step;
+		if (!(x >= domain.x0 && x <= domain.x1)) return null;
+		const y = line.values[line.series.indexNear(x)];
+		if (!Number.isFinite(y)) return null;
+		return {
+			left: pct(x, domain.x0, domain.x1),
+			top: Math.max(0, Math.min(100, yToPx(domain, 100, y)))
+		};
+	}
+
+	const pinX = (step: number) =>
+		t(view.stream === 'history' ? 'charts.atStep' : 'charts.atRuntime', { value: num(step) });
+	const pinWhere = (p: StepPoint) => {
+		const run = ws.page.runs.find((r) => r.id === p.run)?.name ?? p.run;
+		return `${view.title} · ${run} · ${pinX(p.step)}`;
+	};
 
 	function onpointercancel() {
 		dragFrom = dragTo = null;
@@ -704,6 +755,9 @@
 				{ondblclick}
 				aria-label={t('charts.plotLabel', { title: view.title, runs })}
 			></canvas>
+		{/if}
+		{#if active && surface !== 'editor'}
+			<PlotPins {element} place={placePin} where={pinWhere} />
 		{/if}
 		{#if !series.length}
 			<div

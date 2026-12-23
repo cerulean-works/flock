@@ -82,6 +82,7 @@
 	import { sortCommands } from '#lib/palette/filters.svelte.ts';
 	import { goto } from '$app/navigation';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
+	import CommentAnchor from './comments/CommentAnchor.svelte';
 	import ColumnFilter from './ColumnFilter.svelte';
 	import HeaderMenu from './HeaderMenu.svelte';
 	import BestMark from './groups/BestMark.svelte';
@@ -1041,6 +1042,7 @@
 						</a>
 					{/if}
 					{#if pinned}<Chip label={t('runs.pinned')} />{/if}
+					<CommentAnchor element="runs" run={run.id} where={ws.nameOf(r)} />
 					{#if !readonly}<RunMenu row={r} />{/if}
 				</div>
 				<div class="flex-none" style:width="{offsets[colStart]}px"></div>

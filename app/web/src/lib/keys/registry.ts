@@ -97,6 +97,7 @@ export const shortcuts = (): Shortcut[] => [
 	{ id: 'palette', label: t('keys.palette'), keys: '⌘ K' },
 	{ id: 'shortcuts', label: t('keys.shortcuts'), keys: '?' },
 	{ id: 'properties', label: t('keys.properties'), keys: ']' },
+	{ id: 'comments', label: t('comments.title'), keys: '⇧ C' },
 	{ id: 'run-views', label: t('keys.runViews'), keys: 'T V C', group: t('common.runs') },
 	{
 		id: 'run-layout',
