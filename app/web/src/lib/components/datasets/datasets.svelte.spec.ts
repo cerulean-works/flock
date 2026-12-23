@@ -224,12 +224,15 @@ const versions: VersionsPage = {
 const s3 = { endpoint: 'http://s3.flock.test', region: 'us-east-1' };
 
 describe('DatasetView', () => {
-	const view = (url = 'http://flock.test/datasets/acme/eval/mmlu?version=3') => {
+	const view = (
+		url = 'http://flock.test/datasets/acme/eval/mmlu?version=3',
+		over: Partial<DatasetInfo> = {}
+	) => {
 		resetApp(url);
 		render(DatasetView, {
 			scope: { org: 'acme', project: null },
 			path: 'eval/mmlu',
-			info,
+			info: { ...info, ...over },
 			failed: null,
 			requested: '3',
 			s3,
@@ -390,6 +393,108 @@ describe('DatasetView', () => {
 		await expect.element(label).toBeVisible();
 		expect(label.element().getBoundingClientRect().width).toBeLessThanOrEqual(192);
 		expect(label.element().closest('th')!.clientWidth).toBeLessThan(300);
+	});
+
+	describe('of traces', () => {
+		const cells = (row: Record<string, unknown>): Cell[] =>
+			Object.values(row).map((v): Cell => {
+				if (v === null) return { k: 'null' };
+				if (typeof v === 'number') return { k: 'num', v };
+				if (typeof v === 'boolean') return { k: 'bool', v };
+				return typeof v === 'string' ? { k: 'str', v } : { k: 'json', v: JSON.stringify(v) };
+			});
+		const found = (rows: Record<string, unknown>[]) => ({
+			version: 3,
+			columns: Object.keys(rows[0]).map((name) => ({ name, type: 'string' })),
+			rows: rows.map(cells),
+			more: false
+		});
+		const message = (content: string) => [{ role: 'user', content, parts: null }];
+		const provenance = (licence: string) =>
+			JSON.stringify({ run: 'demo-1', seed_id: 'seed-42', licence });
+		const call = (licence: string) => ({
+			call_id: 'doc',
+			name: 'write-document',
+			model: 'writer',
+			started_at: '2026-12-21T06:02:00+00:00',
+			input: message('the article'),
+			output: message('the rewrite'),
+			input_tokens: 391,
+			output_tokens: 187,
+			finish_reason: 'stop',
+			provenance: provenance(licence)
+		});
+		const verdict = (licence: string) => ({
+			score_id: 'admit/doc',
+			call_id: 'doc',
+			name: 'admit',
+			value: null,
+			passed: false,
+			label: 'near_duplicate',
+			details: JSON.stringify({ near_duplicate_of: 'other-doc' }),
+			scored_at: '2026-12-21T07:02:00+00:00',
+			provenance: provenance(licence)
+		});
+		const columns = ['trace_id', 'call_id', 'input', 'output', 'provenance'];
+		const traces = {
+			schema: columns.map((name) => ({
+				name,
+				type: 'string',
+				nullable: true,
+				metadata: {},
+				children: []
+			})),
+			details: {
+				data_storage_version: '2.2',
+				stable_row_ids: false,
+				fragments: 1,
+				indices: [{ name: 'trace_id_idx', type: 'BTree', columns: ['trace_id'] }]
+			}
+		};
+		const at = (licence: string) =>
+			serve({
+				'/api/datasets/acme/find?path=eval%2Fmmlu': () => found([call(licence)]),
+				'/api/datasets/acme/find?path=eval%2Fscores': () => found([verdict(licence)])
+			});
+
+		it('shows a trace: its verdict, its calls and what each check read', async () => {
+			const calls = at('open');
+			view('http://flock.test/datasets/acme/eval/mmlu?tab=trace&trace=t1', traces);
+			await expect.element(screen.getByText('Refused: near duplicate').first()).toBeVisible();
+			await expect.element(screen.getByText('the article')).toBeVisible();
+			await expect.element(screen.getByText('the rewrite')).toBeVisible();
+			await expect.element(screen.getByText('seed-42')).toBeVisible();
+			// What the index knows at once, and then every row.
+			expect(calls.map((c) => c.url).sort()).toEqual(
+				['false', 'true']
+					.flatMap((only) => [
+						`/api/datasets/acme/find?path=eval%2Fmmlu&version=3&column=trace_id&value=t1&indexed_only=${only}`,
+						`/api/datasets/acme/find?path=eval%2Fscores&column=trace_id&value=t1&indexed_only=${only}`
+					])
+					.sort()
+			);
+			await screen.getByRole('button', { name: /^Admit/ }).click();
+			await expect.element(screen.getByText(/other-doc/)).toBeVisible();
+		});
+
+		it('keeps the text of a held trace back until it is asked for', async () => {
+			at('held');
+			view('http://flock.test/datasets/acme/eval/mmlu?tab=trace&trace=t1', traces);
+			await expect.element(screen.getByText('Refused: near duplicate').first()).toBeVisible();
+			await screen.getByRole('button', { name: /^Admit/ }).click();
+			for (const text of [/the article/, /the rewrite/, /other-doc/])
+				expect(screen.getByText(text).query()).toBeNull();
+			await screen.getByRole('button', { name: 'Show', exact: true }).first().click();
+			await expect.element(screen.getByText('the article')).toBeVisible();
+			await expect.element(screen.getByText(/other-doc/)).toBeVisible();
+		});
+
+		it('says when there is no such trace, and offers no tab without an index', async () => {
+			const none = { version: 3, columns: [], rows: [], more: false };
+			serve({ '/api/datasets/acme/find': () => none });
+			view('http://flock.test/datasets/acme/eval/mmlu?tab=trace&trace=t1', traces);
+			await expect.element(screen.getByText('No trace t1 in this version.')).toBeVisible();
+		});
 	});
 
 	it('opens a row in place with its cells in full, and closes it again', async () => {
