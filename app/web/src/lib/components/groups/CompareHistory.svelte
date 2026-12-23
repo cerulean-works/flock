@@ -14,6 +14,7 @@
 	import { hint } from '@cerulean-works/ui';
 	import LinePlot from '#lib/components/LinePlot.svelte';
 	import { distinctLabels } from '#lib/groups.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { formatNumber } from '#lib/utils.ts';
 	import type { WorkspaceData } from '#lib/types.ts';
 	import { Workspace, setWorkspace } from '#lib/workspace/workspace.svelte.ts';
@@ -107,21 +108,22 @@
 					<span class="text-foreground tabular-nums">{formatNumber(l.value)}</span>
 				{/if}
 				{#if uneven && stepOf.get(l.run) != null}
-					<span class="text-faint tabular-nums">@ step {fmtStep(stepOf.get(l.run)!)}</span>
+					<span class="text-faint tabular-nums"
+						>{t('groups.atStep', { step: fmtStep(stepOf.get(l.run)!) })}</span
+					>
 				{/if}
 			</li>
 		{/each}
 	</ul>
 	{#if uneven}
 		<p class="-mt-1 text-small text-muted-foreground">
-			These runs trained for different numbers of steps, so a curve that sits lower can still end
-			worse. The values above are where each run ended, which is what the table ranks.
+			{t('groups.unevenSteps')}
 		</p>
 	{/if}
 	<div class="min-h-0 flex-1">
 		{#if panel === -1}
 			<div class="grid h-full place-items-center text-body text-faint">
-				{metric} was logged as a summary only: it has no history to chart
+				{t('groups.summaryOnly', { metric })}
 			</div>
 		{:else}
 			<LinePlot {panel} surface="fullscreen" active={true} {root} />

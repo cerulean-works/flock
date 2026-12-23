@@ -1,6 +1,7 @@
 import { error, fail, isActionFailure, redirect, type ActionFailure } from '@sveltejs/kit';
 import { FLOCK_API_URL } from '$app/env/private';
 import { getRequestEvent } from '$app/server';
+import { t } from '#lib/i18n/index.ts';
 import { endSession, loginHref } from './session.ts';
 
 /**
@@ -25,7 +26,7 @@ function authorized(init: RequestInit): RequestInit {
 function signedOut(): never {
 	const event = getRequestEvent();
 	endSession(event.cookies);
-	if (event.url.pathname.startsWith('/api/')) error(401, 'Sign in to continue');
+	if (event.url.pathname.startsWith('/api/')) error(401, t('shell.signInToContinue'));
 	redirect(303, loginHref(event.url));
 }
 
@@ -55,7 +56,7 @@ function messageOf(body: ErrorBody | null, status: number): string {
 	const message =
 		body?.error ??
 		(typeof detail === 'string' ? detail : detail?.[0]?.msg?.replace(/^Value error, /, ''));
-	return message || `Flock responded ${status}`;
+	return message || t('shell.flockResponded', { status });
 }
 
 /** A read. Failures become error pages: there is nothing to show without the data. */
@@ -66,7 +67,7 @@ export async function flock(path: string, init: RequestInit = {}): Promise<Respo
 	} catch (cause) {
 		if (init.signal?.aborted) throw cause;
 		console.error(`flock unreachable at ${FLOCK_API_URL}`, cause);
-		error(502, `Flock at ${FLOCK_API_URL} is not reachable`);
+		error(502, t('shell.flockUnreachableAt', { url: FLOCK_API_URL }));
 	}
 	if (res.status === 401 && !path.startsWith('/api/v1/auth/')) signedOut();
 	if (res.status === 404 && !path.startsWith('/api/v1/auth/')) notFound();
@@ -87,7 +88,10 @@ export async function flockAnswer(path: string, init: RequestInit = {}): Promise
 		res = await fetch(`${FLOCK_API_URL}${path}`, authorized(init));
 	} catch (cause) {
 		console.error(`flock unreachable at ${FLOCK_API_URL}`, cause);
-		return Response.json({ error: `Flock at ${FLOCK_API_URL} is not reachable` }, { status: 502 });
+		return Response.json(
+			{ error: t('shell.flockUnreachableAt', { url: FLOCK_API_URL }) },
+			{ status: 502 }
+		);
 	}
 	if (res.status === 401 && !path.startsWith('/api/v1/auth/')) signedOut();
 	return res;
@@ -128,7 +132,7 @@ export async function change<T = null>(
 		);
 	} catch (cause) {
 		console.error(`flock unreachable at ${FLOCK_API_URL}`, cause);
-		return fail(502, { error: 'Flock is not reachable' });
+		return fail(502, { error: t('shell.flockUnreachable') });
 	}
 	if (res.status === 401 && !path.startsWith('/api/v1/auth/')) signedOut();
 	const json = res.status === 204 ? null : await res.json().catch(() => null);

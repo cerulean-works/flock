@@ -2,13 +2,15 @@
 	import { Button, EmptyState, Icon, hint } from '@cerulean-works/ui';
 	import { untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
+	import Message from '#lib/components/Message.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import { folderApi, modelCall, modelsHref, pushSnippet } from '#lib/models.ts';
 	import { nameOf, parentOf } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { modelSnippet } from '#lib/snippets.ts';
 	import type { Selection } from '#lib/selection.svelte.ts';
 	import type { ModelEntry, ModelFolder, ModelMove } from '#lib/types.ts';
-	import { bytes, count, dateTime, relativeTime } from '#lib/utils.ts';
+	import { bytes, dateTime, relativeTime } from '#lib/utils.ts';
 	import CodeSample from '../CodeSample.svelte';
 	import DataTable, { type Column, ROW_LINK } from '../DataTable.svelte';
 	import RowMenuItems from '../RowMenuItems.svelte';
@@ -21,11 +23,11 @@
 
 	// Folders have no versions or update time: their count of models goes under Size.
 	const COLUMNS: Column[] = [
-		{ id: 'name', label: 'Name' },
-		{ id: 'latest', label: 'Latest', size: 'fit', from: 'sm' },
-		{ id: 'primary', label: 'Primary', size: 'fit' },
-		{ id: 'size', label: 'Size', from: 'sm', align: 'end' },
-		{ id: 'updated', label: 'Updated', align: 'end' }
+		{ id: 'name', label: t('common.name') },
+		{ id: 'latest', label: t('models.latest'), size: 'fit', from: 'sm' },
+		{ id: 'primary', label: t('models.primary'), size: 'fit' },
+		{ id: 'size', label: t('common.size'), from: 'sm', align: 'end' },
+		{ id: 'updated', label: t('common.updated'), align: 'end' }
 	];
 
 	interface Props {
@@ -145,21 +147,21 @@
 </script>
 
 {#if !rows.length && path}
-	<EmptyState
-		title="This folder is empty"
-		description={`Move a model here, or save one under ${path}/.`}
-	/>
+	<EmptyState title={t('models.emptyFolder')} description={t('models.emptyFolderBody', { path })} />
 {:else if !rows.length}
 	<EmptyState
-		title={scope.project === null ? 'No models yet' : `No models in ${scope.project} yet`}
-		description="Save a model from Python and it shows up here."
+		title={scope.project === null
+			? t('models.none')
+			: t('models.noneInProject', { project: scope.project })}
+		description={t('models.noneBody')}
 	>
 		<!-- Wider than the library's 28rem column, which cuts the longest lines. -->
 		<CodeSample lang="python" code={modelSnippet(scope)} class="lg:-mx-16" />
 		{#snippet actions()}
 			<span class="w-full text-body text-balance text-muted-foreground">
-				You can also push a folder with
-				<code class="font-mono whitespace-nowrap">{pushSnippet(scope)}</code>.
+				<Message text={t('models.pushFolder', { command: pushSnippet(scope) })}>
+					{#snippet code(inner)}<code class="font-mono whitespace-nowrap">{inner}</code>{/snippet}
+				</Message>
 			</span>
 		{/snippet}
 	</EmptyState>
@@ -168,7 +170,7 @@
 		columns={COLUMNS}
 		{rows}
 		key={(r) => (r.kind === 'model' ? r.m.name : `${r.f.path}/`)}
-		label="Models"
+		label={t('common.models')}
 		selection={selection ?? null}
 		selectable={(r) => r.kind === 'model'}
 		name={(r) => (r.kind === 'model' ? nameOf(r.m.name) : r.f.name)}
@@ -190,7 +192,9 @@
 			{:else if r.kind === 'folder'}
 				<!-- A folder has only its count of models, under Size: how much is in it. -->
 				{#if column === 'size'}
-					<span class="text-muted-foreground tabular-nums">{count(r.f.models, 'model')}</span>
+					<span class="text-muted-foreground tabular-nums"
+						>{t('models.count', { n: r.f.models })}</span
+					>
 				{/if}
 			{:else if column === 'latest'}
 				<span class="text-muted-foreground">
@@ -215,7 +219,7 @@
 	{#if selection && r.kind === 'model'}
 		{@const on = selection.targetsFor(r.m.name)}
 		<RowMenuItems
-			many={on.length > 1 ? count(on.length, 'model') : null}
+			many={on.length > 1 ? t('models.count', { n: on.length }) : null}
 			onrename={() => {
 				renameAnchor = openMenuTrigger();
 				selection.act('rename', [r.m.name]);
@@ -234,7 +238,7 @@
 
 {#snippet footer()}
 	{#if cursor}
-		<Button variant="outline" onclick={more} pending={loading}>Load more</Button>
+		<Button variant="outline" onclick={more} pending={loading}>{t('common.loadMore')}</Button>
 	{/if}
 	{#if failed}
 		<span class="text-body text-destructive" role="alert">{failed}</span>

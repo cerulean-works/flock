@@ -2,6 +2,7 @@
 	import { DropdownMenu, hint } from '@cerulean-works/ui';
 	import Settings2Icon from '@lucide/svelte/icons/settings-2';
 	import { pins } from '#lib/home/pins.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 
 	interface Props {
@@ -38,8 +39,8 @@
 	<DropdownMenu.Trigger
 		variant="ghost"
 		size="icon-sm"
-		aria-label="Panel settings"
-		{@attach hint('Panel settings')}
+		aria-label={t('charts.panelSettings')}
+		{@attach hint(t('charts.panelSettings'))}
 	>
 		<Settings2Icon size={14} strokeWidth={1.75} />
 	</DropdownMenu.Trigger>
@@ -49,39 +50,43 @@
 				>{ws.panels[panel].title}</DropdownMenu.GroupHeading
 			>
 			<DropdownMenu.Item onSelect={() => ws.editPanel(panel)} icon="pencil">
-				Edit panel…
+				{t('charts.editPanelMore')}
 			</DropdownMenu.Item>
 			{#if logToggle}
 				<DropdownMenu.CheckboxItem
 					checked={ws.isLog(panel)}
 					onCheckedChange={() => ws.toggleLog(panel)}
 				>
-					Log scale (y)
+					{t('charts.logScaleY')}
 				</DropdownMenu.CheckboxItem>
 			{/if}
 			<DropdownMenu.Item
 				disabled={ws.zoomOf(panel) == null}
 				onSelect={() => ws.setZoom(panel, null)}
 			>
-				Reset zoom
+				{t('charts.resetZoom')}
 			</DropdownMenu.Item>
 		</DropdownMenu.Group>
 		{#if pin}
 			{@const p = pin}
 			<DropdownMenu.Separator />
 			<DropdownMenu.Item onSelect={() => pins.toggle(p)} icon={pinned ? 'pin-off' : 'pin'}>
-				{pinned ? 'Unpin from Home' : 'Pin to Home'}
+				{t(pinned ? 'charts.unpinFromHome' : 'charts.pinToHome')}
 			</DropdownMenu.Item>
 		{/if}
 		<DropdownMenu.Separator />
 		<DropdownMenu.Group>
-			<DropdownMenu.Item onSelect={onpng} icon="download">Download PNG</DropdownMenu.Item>
-			<DropdownMenu.Item onSelect={oncsv} icon="download">Download CSV</DropdownMenu.Item>
+			<DropdownMenu.Item onSelect={onpng} icon="download"
+				>{t('charts.downloadPng')}</DropdownMenu.Item
+			>
+			<DropdownMenu.Item onSelect={oncsv} icon="download"
+				>{t('charts.downloadCsv')}</DropdownMenu.Item
+			>
 		</DropdownMenu.Group>
 		{#if ws.isCustom(panel)}
 			<DropdownMenu.Separator />
 			<DropdownMenu.Item variant="destructive" onSelect={() => ws.deletePanel(panel)} icon="trash">
-				Delete panel
+				{t('charts.deletePanel')}
 			</DropdownMenu.Item>
 		{/if}
 	</DropdownMenu.Content>

@@ -17,7 +17,8 @@
 		type ProposeMessage,
 		type RunRow
 	} from '#lib/groups.ts';
-	import { count } from '#lib/utils.ts';
+	import Message from '#lib/components/Message.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import ProposalCard from './ProposalCard.svelte';
 	import {
 		autoPrompts,
@@ -47,7 +48,8 @@
 	let { entity, project, rows, groupList, available, onmanual }: Props = $props();
 
 	type Turn =
-		| { kind: 'user'; text: string }
+		/** `text` as the conversation shows it, `request` as the assistant gets it. */
+		| { kind: 'user'; text: string; request: string }
 		| { kind: 'assistant'; answer: ProposeAnswer; colors: string[] }
 		| { kind: 'error'; text: string };
 
@@ -115,16 +117,16 @@
 	const messages = (): ProposeMessage[] =>
 		turns.flatMap((t): ProposeMessage[] =>
 			t.kind === 'user'
-				? [{ role: 'user', content: t.text }]
+				? [{ role: 'user', content: t.request }]
 				: t.kind === 'assistant'
 					? [{ role: 'assistant', content: t.answer.message }]
 					: []
 		);
 
 	/** Ask for proposals: the first ones (an empty conversation), or a revision of the latest. */
-	async function propose(request?: string) {
+	async function propose(request?: string, shown = request) {
 		if (pending) return;
-		if (request) turns.push({ kind: 'user', text: request });
+		if (request) turns.push({ kind: 'user', text: shown ?? request, request });
 		// A retry drops the error it answers.
 		if (turns.at(-1)?.kind === 'error') turns.pop();
 		pending = true;
@@ -149,7 +151,7 @@
 			failures = {};
 		} catch (err) {
 			if (err instanceof DOMException && err.name === 'AbortError') {
-				turns.push({ kind: 'error', text: 'Stopped.' });
+				turns.push({ kind: 'error', text: t('groups.stopped') });
 			} else if (err instanceof GroupsError && (err.status === 403 || err.status === 404)) {
 				refused = true;
 			} else {
@@ -158,10 +160,10 @@
 					kind: 'error',
 					text:
 						status === 502
-							? 'The assistant didn’t come back with groups this time.'
+							? t('groups.noProposals')
 							: err instanceof Error
 								? err.message
-								: 'Something went wrong.'
+								: t('groups.somethingWrong')
 				});
 			}
 		} finally {
@@ -172,10 +174,10 @@
 
 	function send(e?: Event) {
 		e?.preventDefault();
-		const t = text.trim();
-		if (!t || pending || creating) return;
+		const request = text.trim();
+		if (!request || pending || creating) return;
 		text = '';
-		void propose(t);
+		void propose(request);
 		void tick().then(() => input?.focus());
 	}
 
@@ -200,14 +202,14 @@
 				delete failures[p.id];
 			} catch (err) {
 				statuses[p.id] = 'failed';
-				failures[p.id] = err instanceof Error ? err.message : 'Flock refused it';
+				failures[p.id] = err instanceof Error ? err.message : t('groups.flockRefused');
 			}
 		}
 		await invalidate(GROUPS);
 		creating = false;
 		const failed = chosen.filter((p) => statuses[p.id] === 'failed').length;
 		if (!failed) {
-			toast.success(`Created ${count(chosen.length, 'group')}`);
+			toast.success(t('groups.createdGroups', { n: chosen.length }));
 			await goto(groupsHref(entity, project));
 		}
 	}
@@ -230,28 +232,20 @@
 <div class="relative flex min-h-0 flex-1 flex-col">
 	<div class="min-h-0 flex-1 overflow-y-auto" bind:this={scroller}>
 		{#if !usable}
-			<EmptyState
-				title="Group your runs"
-				description="A group compares runs that each change one thing, such as a learning-rate sweep."
-			>
+			<EmptyState title={t('groups.groupYourRuns')} description={t('groups.aboutGroups')}>
 				<p class="text-body text-muted-foreground">
-					{refused
-						? 'The assistant that proposes groups isn’t available to you here.'
-						: 'The assistant that proposes groups is off; an org admin can turn it on in settings.'}
+					{refused ? t('groups.assistantNotHere') : t('groups.assistantOff')}
 				</p>
 				{#snippet actions()}
-					<Button variant="primary" onclick={() => onmanual()}>New group</Button>
+					<Button variant="primary" onclick={() => onmanual()}>{t('groups.newGroup')}</Button>
 				{/snippet}
 			</EmptyState>
 		{:else if !rows.length}
-			<EmptyState
-				title="No runs to group yet"
-				description="Log a few runs to this project, and Flock proposes groups for them."
-			/>
+			<EmptyState title={t('groups.noRunsToGroup')} description={t('groups.logRunsFirst')} />
 		{:else}
 			<EmptyState
-				title="Group your runs"
-				description="Flock proposes groups that each compare one change."
+				title={t('groups.groupYourRuns')}
+				description={t('groups.autoAbout')}
 				class="pb-0!"
 			/>
 
@@ -273,8 +267,12 @@
 								<p class="text-large">{turn.text}</p>
 								{#if isLatestError(i)}
 									<div class="flex flex-wrap items-center gap-2">
-										<Button variant="primary" size="sm" onclick={() => propose()}>Try again</Button>
-										<Button size="sm" variant="ghost" onclick={() => onmanual()}>New group</Button>
+										<Button variant="primary" size="sm" onclick={() => propose()}
+											>{t('groups.tryAgain')}</Button
+										>
+										<Button size="sm" variant="ghost" onclick={() => onmanual()}
+											>{t('groups.newGroup')}</Button
+										>
 									</div>
 								{/if}
 							</div>
@@ -306,11 +304,9 @@
 									{#if a.proposals.length}
 										<p class="text-body text-muted-foreground">
 											{#if ungrouped}
-												{count(ungrouped, 'run')}
-												{ungrouped === 1 ? 'stays' : 'stay'} ungrouped, still on Compare and the Runs
-												page.
+												{t('groups.stayUngrouped', { n: ungrouped })}
 											{:else}
-												Every run is in a group.
+												{t('groups.everyRunGrouped')}
 											{/if}
 											{#if Object.values(removed).some(Boolean)}
 												<Button
@@ -318,7 +314,7 @@
 													class="ml-1 font-normal text-foreground underline-offset-2"
 													onclick={() => (removed = {})}
 												>
-													Bring back removed groups
+													{t('groups.bringBackRemoved')}
 												</Button>
 											{/if}
 										</p>
@@ -336,7 +332,7 @@
 												name="chevron-right"
 												class={['flex-none text-muted-foreground', expanded[i] && 'rotate-90']}
 											/>
-											<span class="text-muted-foreground">Earlier proposal</span>
+											<span class="text-muted-foreground">{t('groups.earlierProposal')}</span>
 											<span class="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1">
 												{#each a.proposals as p, k (p.id)}
 													<span class="flex min-w-0 items-center gap-1.5">
@@ -368,7 +364,7 @@
 								{#if live && !a.proposals.length}
 									<div class="flex flex-wrap gap-2">
 										<Button variant="outline" size="sm" onclick={() => onmanual()}>
-											New group
+											{t('groups.newGroup')}
 										</Button>
 									</div>
 								{/if}
@@ -380,11 +376,14 @@
 							>
 								<Button variant="primary" disabled={creating || !chosen.length} onclick={create}>
 									{#if creating}
-										Creating {Math.min(createdCount + 1, chosen.length)} of {chosen.length}…
+										{t('groups.creating', {
+											at: Math.min(createdCount + 1, chosen.length),
+											n: chosen.length
+										})}
 									{:else if createdCount}
-										Create the rest
+										{t('groups.createRest')}
 									{:else}
-										Create {count(chosen.length, 'group')}
+										{t('groups.createGroups', { n: chosen.length })}
 									{/if}
 								</Button>
 								<Button
@@ -395,18 +394,22 @@
 										onmanual(first, first && nameOf(first));
 									}}
 								>
-									Edit manually
+									{t('groups.editManually')}
 								</Button>
 								{#if createdCount && !creating}
 									<span class="text-body text-muted-foreground">
-										{createdCount} created.
-										<a class="text-foreground hover:underline" href={groupsHref(entity, project)}>
-											Go to Compare
-										</a>
+										<Message text={t('groups.someCreated', { n: createdCount })}>
+											{#snippet link(inner)}
+												<a
+													class="text-foreground hover:underline"
+													href={groupsHref(entity, project)}>{inner}</a
+												>
+											{/snippet}
+										</Message>
 									</span>
 								{:else}
 									<span class="ml-auto text-small text-muted-foreground">
-										Nothing is saved until you create them.
+										{t('groups.nothingSavedYet')}
 									</span>
 								{/if}
 							</div>
@@ -423,7 +426,9 @@
 								<span class="text-muted-foreground"
 									>{thinkingText(seconds, rows.length, varying, !!latest)}</span
 								>
-								<span class="text-small text-faint tabular-nums">{seconds}s</span>
+								<span class="text-small text-faint tabular-nums"
+									>{t('groups.seconds', { n: seconds })}</span
+								>
 							</p>
 							{#each [0, 1] as k (k)}
 								<div
@@ -457,16 +462,15 @@
 					onsubmit={send}
 				>
 					<label class="min-w-0 flex-1">
-						<span class="sr-only">Ask for changes</span>
+						<span class="sr-only">{t('groups.askForChanges')}</span>
 						<textarea
 							bind:this={input}
 							bind:value={text}
 							{onkeydown}
 							rows="1"
 							class="[field-sizing:content] max-h-40 min-h-7 w-full resize-none bg-transparent py-1 text-large leading-6 outline-none placeholder:text-faint"
-							placeholder={latest
-								? 'Ask for changes, e.g. “merge the two LR sweeps”'
-								: 'Describe how to group your runs'}></textarea>
+							placeholder={latest ? t('groups.askForChangesExample') : t('groups.describeGrouping')}
+						></textarea>
 					</label>
 					{#if pending}
 						<Button
@@ -474,8 +478,8 @@
 							size="icon"
 							variant="secondary"
 							class="rounded-full"
-							aria-label="Stop"
-							{@attach hint('Stop')}
+							aria-label={t('groups.stop')}
+							{@attach hint(t('groups.stop'))}
 							onclick={() => controller?.abort()}
 						>
 							<Icon name="square" size="xs" class="fill-current" />
@@ -486,7 +490,7 @@
 							type="submit"
 							size="icon"
 							class="rounded-full"
-							aria-label="Send"
+							aria-label={t('groups.send')}
 							disabled={!text.trim() || creating}
 							icon="arrow-up"
 						/>
@@ -494,21 +498,21 @@
 				</form>
 				{#if !asked}
 					<div class="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
-						<span class="mr-1 text-small text-faint">Try</span>
-						{#each prompts as s (s)}
+						<span class="mr-1 text-small text-faint">{t('groups.try')}</span>
+						{#each prompts as s (s.value)}
 							<Button
 								size="bar"
 								class="rounded-full border-divider bg-card px-3 font-normal text-muted-foreground hover:text-foreground"
 								disabled={pending || creating}
-								onclick={() => void propose(s)}
+								onclick={() => void propose(s.value, s.label)}
 							>
-								{s}
+								{s.label}
 							</Button>
 						{/each}
 					</div>
 				{:else}
 					<p class="mt-2 text-center text-small text-faint">
-						Enter to send · Shift+Enter for a new line
+						{t('groups.enterToSend')}
 					</p>
 				{/if}
 			</div>

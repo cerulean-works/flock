@@ -12,9 +12,10 @@
 	import InlinePager from '#lib/components/InlinePager.svelte';
 	import { FEED_SIZES, FeedPages } from '#lib/data/feed-pages.svelte.ts';
 	import { FeedPager } from '#lib/data/feed.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { FeedItem, FeedPage } from '#lib/types.ts';
 	import type { Snippet } from 'svelte';
-	import { dateTime, duration, gpus, relativeTime } from '#lib/utils.ts';
+	import { dateTime, duration, gpus, relativeTime, stateLabel } from '#lib/utils.ts';
 	import { runHref } from '#lib/workspace/url.ts';
 	import { pagePalette } from '#lib/palette/context.svelte.ts';
 	import { runsSource } from '#lib/palette/runs.svelte.ts';
@@ -43,16 +44,16 @@
 	// one person's runs: its header is where the filter changes. The feed is newest first and
 	// pages from the server, so no column sorts (none has a `value`).
 	const all: DataTableColumn<FeedItem>[] = [
-		{ id: 'owner', label: 'Owner', cell: owner, from: 'sm' },
-		{ id: 'run', label: 'Run', cell: run, hideable: false },
-		{ id: 'project', label: 'Project', cell: project, from: 'sm' },
-		{ id: 'state', label: 'State', cell: state, from: 'md' },
-		{ id: 'group', label: 'Group', cell: group, from: '2xl' },
-		{ id: 'job', label: 'Job type', cell: job, from: 'xl' },
-		{ id: 'tags', label: 'Tags', cell: tags, from: '2xl' },
-		{ id: 'gpus', label: 'GPUs', cell: gpuCell, from: 'lg' },
-		{ id: 'runtime', label: 'Runtime', cell: runtime, from: 'lg', align: 'end' },
-		{ id: 'started', label: 'Updated', cell: started, align: 'end' }
+		{ id: 'owner', label: t('home.owner'), cell: owner, from: 'sm' },
+		{ id: 'run', label: t('common.run'), cell: run, hideable: false },
+		{ id: 'project', label: t('common.project'), cell: project, from: 'sm' },
+		{ id: 'state', label: t('home.state'), cell: state, from: 'md' },
+		{ id: 'group', label: t('common.group'), cell: group, from: '2xl' },
+		{ id: 'job', label: t('home.jobType'), cell: job, from: 'xl' },
+		{ id: 'tags', label: t('common.tags'), cell: tags, from: '2xl' },
+		{ id: 'gpus', label: t('home.gpus'), cell: gpuCell, from: 'lg' },
+		{ id: 'runtime', label: t('home.runtime'), cell: runtime, from: 'lg', align: 'end' },
+		{ id: 'started', label: t('common.updated'), cell: started, align: 'end' }
 	];
 	// One row per run, its latest state.
 	const pages = new FeedPages(pager, (item) => !!item.run);
@@ -114,8 +115,8 @@
 		{/if}
 		<span class="truncate group-hover/row:text-link">{run.display_name ?? run.id}</span>
 		<span class="flex-none @min-[768px]:hidden">
-			<StateMark state={run.state} dot class="@min-[640px]:hidden" />
-			<StateMark state={run.state} class="@max-[640px]:hidden" />
+			<StateMark state={run.state} label={stateLabel(run.state)} dot class="@min-[640px]:hidden" />
+			<StateMark state={run.state} label={stateLabel(run.state)} class="@max-[640px]:hidden" />
 		</span>
 	</span>
 {/snippet}
@@ -124,7 +125,10 @@
 	<span class="truncate text-muted-foreground">{item.project}</span>
 {/snippet}
 
-{#snippet state(item: FeedItem)}<StateMark state={item.run!.state} />{/snippet}
+{#snippet state(item: FeedItem)}<StateMark
+		state={item.run!.state}
+		label={stateLabel(item.run!.state)}
+	/>{/snippet}
 
 {#snippet group(item: FeedItem)}
 	<span class="truncate text-muted-foreground" {@attach hint(item.run!.group ?? undefined)}
@@ -168,7 +172,7 @@
 	key={(item) => item.id}
 	href={(item) => runHref(item.org, item.project, item.run!.id)}
 	rowLabel={(item) => item.run?.display_name ?? item.run?.id ?? item.id}
-	label="Latest runs"
+	label={t('home.latestRuns')}
 	{onclear}
 	{head}
 >
@@ -180,7 +184,7 @@
 	     scroll clear), so no band crops it. ListPage's <main> is the box it sits in. -->
 	<div class="absolute bottom-3.5 left-5 z-5 w-fit">
 		<InlinePager
-			label="Run pages"
+			label={t('home.runPages')}
 			from={pages.from}
 			to={pages.from + pages.shown.length - 1}
 			total={pages.total}
@@ -190,7 +194,7 @@
 			failed={pager.failed}
 			size={pages.size}
 			sizes={FEED_SIZES}
-			sizeLabel="Runs per page"
+			sizeLabel={t('home.runsPerPage')}
 			onsize={pages.resize}
 		/>
 	</div>

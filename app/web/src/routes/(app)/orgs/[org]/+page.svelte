@@ -21,6 +21,7 @@
 	import FormRowMenu from '#lib/components/FormRowMenu.svelte';
 	import DeletedProjectsSpend from '#lib/components/DeletedProjectsSpend.svelte';
 	import MemberMenu from '#lib/components/MemberMenu.svelte';
+	import Message from '#lib/components/Message.svelte';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
 	import OrgImport from '#lib/components/OrgImport.svelte';
@@ -32,6 +33,7 @@
 	import DeletedModels from '#lib/components/models/DeletedModels.svelte';
 	import ModelRetention from '#lib/components/models/ModelRetention.svelte';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { SETTINGS_SUBHEADING } from '#lib/settings.ts';
 	import type { Role } from '#lib/types.ts';
 	import {
@@ -47,7 +49,7 @@
 	let { data }: PageProps = $props();
 
 	const admin = $derived(data.org.role === 'admin');
-	const ROLES: Record<Role, string> = { admin: 'Admin', member: 'Member' };
+	const ROLES: Record<Role, string> = { admin: t('settings.admin'), member: t('settings.member') };
 	/** The sections this viewer sees, in the sidebar's order; the page shows those alone. */
 	const has = (slug: string) => data.sections.some((s) => s.slug === slug);
 	const label = (slug: string) => data.sections.find((s) => s.slug === slug)?.label ?? slug;
@@ -57,10 +59,13 @@
 	let created = $state<Created | null>(null);
 	let role = $state<Role>('member');
 	const inviting = new Mutation<{ invite: Created }>({
-		validate: (form) => (formText(form, 'email') ? null : 'Enter their email'),
+		validate: (form) => (formText(form, 'email') ? null : t('settings.enterTheirEmail')),
 		done: (data) => (created = data.invite)
 	});
-	const revoking = new Mutation({ toastErrors: true, success: () => 'Invitation withdrawn' });
+	const revoking = new Mutation({
+		toastErrors: true,
+		success: () => t('settings.inviteWithdrawn')
+	});
 
 	// Its display name is free to change; its ID (data.org.name) never does. It saves on Enter
 	// or when the field is left (G4).
@@ -76,10 +81,10 @@
 </script>
 
 <svelte:head>
-	<title>Settings · {data.org.display_name}</title>
+	<title>{t('common.settings')} · {data.org.display_name}</title>
 </svelte:head>
 
-<SettingsPage title="Settings" org>
+<SettingsPage title={t('common.settings')} org>
 	{#if has('general')}
 		<SettingsSection id="general" title={label('general')}>
 			<section>
@@ -93,7 +98,7 @@
 					bind:this={nameForm}
 					use:enhance={(input) => (renamed ? naming.enhance(input) : input.cancel())}
 				>
-					<Label for="org-display-name">Display name</Label>
+					<Label for="org-display-name">{t('settings.displayName')}</Label>
 					<div class="relative">
 						<Input
 							id="org-display-name"
@@ -118,20 +123,20 @@
 				</form>
 
 				<div class="mt-8 grid gap-2">
-					<Label for="org-id">ID</Label>
+					<Label for="org-id">{t('settings.id')}</Label>
 					<!-- The copy button sits in the field's end, so the field keeps the column's width. -->
 					<div class="relative">
 						<Input id="org-id" value={data.org.name} readonly class="pr-10 font-mono text-body" />
 						<CopyButton
 							text={data.org.name}
-							label="Copy ID"
+							label={t('settings.copyId')}
 							class="absolute top-1/2 right-1 -translate-y-1/2"
 						/>
 					</div>
 					<p class="text-body text-muted-foreground">
-						Used in links and by the wandb SDK, as in <code class="font-mono text-small"
-							>wandb.init(entity="{data.org.name}")</code
-						>. It can’t be changed.
+						<Message text={t('settings.orgIdUse', { id: data.org.name })}>
+							{#snippet code(inner)}<code class="font-mono text-small">{inner}</code>{/snippet}
+						</Message>
 					</p>
 				</div>
 			</section>
@@ -148,7 +153,8 @@
 							<div class="min-w-0 flex-1">
 								<p class="truncate font-medium">
 									{member.name}{#if self}<span
-											class="ml-2 text-body font-normal text-muted-foreground">(you)</span
+											class="ml-2 text-body font-normal text-muted-foreground"
+											>{t('settings.you')}</span
 										>{/if}
 								</p>
 								<p class="truncate text-body text-muted-foreground">{member.email}</p>
@@ -159,31 +165,39 @@
 							</span>
 						</li>
 					{:else}
-						<li class="border-b border-divider py-4 text-muted-foreground">No members yet.</li>
+						<li class="border-b border-divider py-4 text-muted-foreground">
+							{t('settings.noMembersYet')}
+						</li>
 					{/each}
 				</ul>
 			</section>
 
 			{#if admin && data.invites}
 				<section class="mt-12">
-					<h3 class={SETTINGS_SUBHEADING}>Invite people</h3>
+					<h3 class={SETTINGS_SUBHEADING}>{t('settings.invitePeople')}</h3>
 					<p class="mt-2 text-muted-foreground">
-						Send the invite link to them yourself. It works once, only for that address.
+						{t('settings.inviteNote')}
 					</p>
 
 					{#if created}
 						<div class="mt-4 grid gap-3 rounded-lg border border-divider p-4">
 							<p>
-								Invite link for <span class="font-medium">{created.email}</span> to join as
-								{created.role === 'admin' ? 'an admin' : 'a member'}
+								<Message
+									text={t('settings.inviteLinkFor', {
+										email: created.email,
+										admin: created.role === 'admin'
+									})}
+								>
+									{#snippet email(inner)}<span class="font-medium">{inner}</span>{/snippet}
+								</Message>
 							</p>
 							<CopyBlock text={created.url} />
 							<p class="text-body text-muted-foreground">
-								This link won’t be shown again. It expires {dateTime(created.expires_at)}.
+								{t('settings.inviteShownOnce', { when: dateTime(created.expires_at) })}
 							</p>
 							<div>
 								<Button variant="outline" onclick={() => (created = null)} icon="user-plus">
-									Invite someone else
+									{t('settings.inviteAnother')}
 								</Button>
 							</div>
 						</div>
@@ -196,29 +210,29 @@
 						>
 							<div class="flex flex-wrap items-end gap-2">
 								<div class="grid min-w-56 flex-1 gap-2">
-									<Label for="invite-email">Email</Label>
+									<Label for="invite-email">{t('settings.email')}</Label>
 									<Input
 										id="invite-email"
 										name="email"
 										type="email"
-										placeholder="e.g., name@example.com"
+										placeholder={t('settings.example', { value: 'name@example.com' })}
 										autocomplete="off"
 										required
 									/>
 								</div>
 								<div class="grid gap-2">
-									<Label for="invite-role">Role</Label>
+									<Label for="invite-role">{t('settings.role')}</Label>
 									<input type="hidden" name="role" value={role} />
 									<Select.Root type="single" bind:value={role}>
 										<Select.Trigger id="invite-role" class="w-32">{ROLES[role]}</Select.Trigger>
 										<Select.Content>
-											<Select.Item value="member" label="Member">Member</Select.Item>
-											<Select.Item value="admin" label="Admin">Admin</Select.Item>
+											<Select.Item value="member" label={ROLES.member}>{ROLES.member}</Select.Item>
+											<Select.Item value="admin" label={ROLES.admin}>{ROLES.admin}</Select.Item>
 										</Select.Content>
 									</Select.Root>
 								</div>
 								<Button variant="primary" type="submit" pending={inviting.pending} icon="user-plus">
-									Create invite link
+									{t('settings.createInvite')}
 								</Button>
 							</div>
 							<FormError error={inviting.error} />
@@ -226,7 +240,9 @@
 					{/if}
 
 					{#if data.invites.length}
-						<h3 class="mt-8 text-body font-medium text-muted-foreground">Pending</h3>
+						<h3 class="mt-8 text-body font-medium text-muted-foreground">
+							{t('settings.pendingInvites')}
+						</h3>
 						<ul class="mt-2 border-t border-divider">
 							{#each data.invites as invite (invite.id)}
 								<!-- A member row's columns: the mark, who, the role, the row's action. -->
@@ -240,22 +256,25 @@
 										<MetaRow class="flex-nowrap">
 											<MetaItem
 												icon="rotate-ccw-clock"
-												title="Invited {dateTime(invite.created_at)}"
+												title={t('settings.invitedAt', { when: dateTime(invite.created_at) })}
 											>
 												{relativeTime(invite.created_at, data.now)}
 											</MetaItem>
-											<MetaItem icon="clock" title="Expires {dateTime(invite.expires_at)}">
-												{duration(invite.expires_at - data.now)} left
+											<MetaItem
+												icon="clock"
+												title={t('settings.expiresAt', { when: dateTime(invite.expires_at) })}
+											>
+												{t('settings.timeLeft', { time: duration(invite.expires_at - data.now) })}
 											</MetaItem>
 										</MetaRow>
 									</div>
 									<Chip label={ROLES[invite.role]} />
 									<span class="flex w-8 flex-none justify-end">
 										<FormRowMenu
-											name="the invite for {invite.email}"
+											name={t('settings.inviteFor', { email: invite.email })}
 											action="?/revoke"
 											fields={[['invite', invite.id]]}
-											label="Withdraw invite"
+											label={t('settings.withdrawInvite')}
 											icon="x"
 											submit={revoking.enhance}
 										/>
@@ -275,14 +294,18 @@
 			</section>
 
 			{#if admin && data.warnings && !data.credits}
-				<section class="mt-12 scroll-mt-8" id="budget-warnings" aria-label="Budget warnings">
+				<section
+					class="mt-12 scroll-mt-8"
+					id="budget-warnings"
+					aria-label={t('settings.budgetWarnings')}
+				>
 					<BudgetWarnings org={data.org.name} warnings={data.warnings} />
 				</section>
 			{/if}
 
 			{#if admin && data.deletedProjects}
 				<section class="mt-12 scroll-mt-8" id="deleted-projects">
-					<h3 class={SETTINGS_SUBHEADING}>Spend of deleted projects</h3>
+					<h3 class={SETTINGS_SUBHEADING}>{t('settings.deletedSpend')}</h3>
 					<DeletedProjectsSpend
 						projects={data.deletedProjects}
 						currency={data.credits ? CREDITS : data.billing.currency}
@@ -293,11 +316,11 @@
 	{/if}
 	{#if has('storage')}
 		<SettingsSection id="storage" title={label('storage')}>
-			<section class="scroll-mt-8" id="s3-keys" aria-label="S3 key lifetimes">
+			<section class="scroll-mt-8" id="s3-keys" aria-label={t('settings.s3Lifetimes')}>
 				<S3Lifetimes org={data.org} />
 			</section>
 			<section class="mt-12 scroll-mt-8" id="model-retention">
-				<h3 class={SETTINGS_SUBHEADING}>Model retention</h3>
+				<h3 class={SETTINGS_SUBHEADING}>{t('settings.modelRetention')}</h3>
 				<ModelRetention org={data.org} />
 			</section>
 		</SettingsSection>
@@ -312,7 +335,11 @@
 	{#if has('deleted')}
 		<SettingsSection id="deleted" title={label('deleted')}>
 			{#if data.deletedDatasets}
-				<section class="scroll-mt-8" id="deleted-datasets" aria-label="Deleted datasets">
+				<section
+					class="scroll-mt-8"
+					id="deleted-datasets"
+					aria-label={t('settings.deletedDatasets')}
+				>
 					<DeletedDatasets org={data.org.name} entries={data.deletedDatasets} now={data.now} />
 				</section>
 			{/if}
@@ -320,7 +347,7 @@
 				<section
 					class={['scroll-mt-8', data.deletedDatasets && 'mt-12']}
 					id="deleted-models"
-					aria-label="Deleted models"
+					aria-label={t('settings.deletedModels')}
 				>
 					<DeletedModels org={data.org.name} entries={data.deletedModels} now={data.now} />
 				</section>
@@ -343,9 +370,9 @@
 	{#if has('general')}
 		<!-- Last on the page, under a rule: apart from everything done here every day. -->
 		<section class="mt-16 border-t border-divider pt-8">
-			<h3 class={SETTINGS_SUBHEADING}>Delete organization</h3>
+			<h3 class={SETTINGS_SUBHEADING}>{t('settings.deleteOrg')}</h3>
 			<p class="mt-2 text-muted-foreground">
-				Deletes its projects and their runs. Members keep their accounts.
+				{t('settings.deleteOrgNote')}
 			</p>
 			<div class="mt-4">
 				<Button
@@ -354,7 +381,7 @@
 					onclick={() => (deleting = true)}
 					icon="trash"
 				>
-					Delete organization…
+					{t('settings.deleteOrgMore')}
 				</Button>
 			</div>
 		</section>

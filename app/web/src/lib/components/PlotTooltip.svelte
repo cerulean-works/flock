@@ -49,6 +49,8 @@
 </script>
 
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
+
 	interface Props {
 		tip: Tip;
 		/** Grid cards: smaller rows, so more of them fit. */
@@ -96,7 +98,7 @@
 		</div>
 		{#if tip.above}
 			<div class={['flex items-center px-2 text-faint', compact ? 'h-4' : 'h-[18px]']}>
-				{tip.above} more above
+				{t('charts.moreAbove', { n: tip.above })}
 			</div>
 		{/if}
 		{#each tip.rows as r (r.key)}
@@ -116,7 +118,7 @@
 					>{r.value}</span
 				>
 				{#if r.raw != null}<span class="flex-none text-faint">{r.raw}</span>{/if}
-				{#if r.forecast}<span class="flex-none text-faint">Forecast</span>{/if}
+				{#if r.forecast}<span class="flex-none text-faint">{t('charts.forecast')}</span>{/if}
 				<span class="truncate"
 					>{r.name}{#if r.metric}<span class="text-faint"> · {r.metric}</span>{/if}</span
 				>
@@ -127,7 +129,7 @@
 		{/each}
 		{#if tip.below}
 			<div class={['flex items-center px-2 text-faint', compact ? 'h-4' : 'h-[18px]']}>
-				{tip.below} more below
+				{t('charts.moreBelow', { n: tip.below })}
 			</div>
 		{/if}
 	</div>

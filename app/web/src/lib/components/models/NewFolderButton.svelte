@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button, Input } from '@cerulean-works/ui';
 	import { invalidateAll } from '$app/navigation';
+	import { t } from '#lib/i18n/index.ts';
 	import { modelCall, modelNameError, modelsApi } from '#lib/models.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import AnchoredForm from '../AnchoredForm.svelte';
@@ -23,9 +24,7 @@
 
 	async function create() {
 		const target = name.trim();
-		error = target.includes('/')
-			? 'Enter one folder name, without slashes'
-			: modelNameError(target);
+		error = target.includes('/') ? t('models.oneFolderName') : modelNameError(target);
 		if (error) return;
 		pending = true;
 		try {
@@ -50,13 +49,13 @@
 	onclick={() => (open = !open)}
 	icon="folder-plus"
 >
-	<span class="max-sm:sr-only">New folder</span>
+	<span class="max-sm:sr-only">{t('models.newFolder')}</span>
 </Button>
 <AnchoredForm
 	bind:open
 	anchor={button}
-	title="New folder"
-	submit="Create folder"
+	title={t('models.newFolder')}
+	submit={t('models.createFolder')}
 	{pending}
 	{error}
 	onsubmit={create}
@@ -67,8 +66,8 @@
 >
 	<Input
 		bind:value={name}
-		aria-label="Name"
-		placeholder="Name"
+		aria-label={t('common.name')}
+		placeholder={t('common.name')}
 		autocomplete="off"
 		spellcheck="false"
 		aria-invalid={!!error}

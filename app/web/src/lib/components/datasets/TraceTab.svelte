@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Icon, StateMark } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { SvelteSet } from 'svelte/reactivity';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { datasetCall, datasetsApi } from '#lib/datasets.ts';
@@ -7,7 +8,6 @@
 	import {
 		type Call,
 		type Message,
-		type Reason,
 		type Score,
 		type Trace,
 		outcome,
@@ -129,14 +129,14 @@
 				scores.filter((s) => s.callId === call.id)
 			)
 		);
-		if (whole.length) all.push(group(several ? 'Whole trace' : null, whole));
-		if (missing.length) all.push(group('On a call not shown', missing, true));
+		if (whole.length) all.push(group(several ? t('traces.whole') : null, whole));
+		if (missing.length) all.push(group(t('traces.callNotShown'), missing, true));
 		return all;
 	});
 
 	const reasons = $derived(trace ? withheld(trace) : []);
 	/** The reasons the reader opened the text over: another one asks again. */
-	let agreed = $state<Reason[]>([]);
+	let agreed = $state<string[]>([]);
 	const hidden = $derived(reasons.some((r) => !agreed.includes(r)));
 	/** Prompts and verdicts turned over, by id: an output's prompt starts open, the rest closed. */
 	const turned = new SvelteSet<string>();
@@ -177,14 +177,14 @@
 	<p class="px-5 pt-5 text-body text-destructive" role="alert">{failed}</p>
 {:else if !search}
 	<p class="px-5 pt-5 text-body text-muted-foreground">
-		Search for a trace by its id, or by its run and seed.
+		{t('traces.searchHint')}
 	</p>
 {:else if !trace}
 	<div class="px-5 pt-5"><Skeleton count={10} /></div>
 {:else if !trace.calls.length && !trace.scores.length}
 	<p class="px-5 pt-5 text-body text-muted-foreground">
-		No trace for {search} in this version.
-		{#if !pairOf(search)}To find one by its seed, type its run too: run / seed.{/if}
+		{t('traces.notFound', { search })}
+		{#if !pairOf(search)}{t('traces.needsRun')}{/if}
 	</p>
 {:else}
 	<div class="divide-y divide-divider">
@@ -195,7 +195,7 @@
 						<StateMark
 							class={group.admission ? 'text-large text-foreground' : 'text-large'}
 							state={group.admission ? tone(group.admission) : 'idle'}
-							label={group.admission ? outcome(group.admission) : 'No admission recorded'}
+							label={group.admission ? outcome(group.admission) : t('traces.noAdmission')}
 						/>
 						{#if group.title}
 							<span class="text-body font-normal text-muted-foreground">{group.title}</span>
@@ -207,34 +207,36 @@
 				<StateMark
 					class="text-large font-medium"
 					state="idle"
-					label={unreadVerdicts ? 'Verdicts not read' : 'No verdict recorded'}
+					label={unreadVerdicts ? t('traces.verdictsNotRead') : t('traces.noVerdict')}
 				/>
 			{/if}
 			{#if reasons.length}
 				<p class="text-body text-muted-foreground">
-					{reasons.join('. ')}
+					{t('traces.reasons', { reasons })}
 					<Button
 						variant="link"
 						class="ml-2 font-normal"
-						onclick={() => (agreed = hidden ? reasons : [])}>{hidden ? 'Show' : 'Hide'}</Button
+						onclick={() => (agreed = hidden ? reasons : [])}
+						>{hidden ? t('common.show') : t('common.hide')}</Button
 					>
 				</p>
 			{/if}
 			{#if newest !== 'read'}
 				<p class="text-small text-muted-foreground" role="status">
-					{newest === 'reading' ? 'Reading the newest rows…' : 'The newest rows couldn’t be read.'}
+					{newest === 'reading' ? t('traces.readingNewest') : t('traces.newestUnread')}
 				</p>
 			{/if}
 			{#if unreadVerdicts}
-				<p class="text-small text-muted-foreground">The newest verdicts couldn’t be read.</p>
+				<p class="text-small text-muted-foreground">{t('traces.newestVerdictsUnread')}</p>
 			{/if}
 			{#if trace.more}
-				<p class="text-small text-muted-foreground">This trace has more rows than are shown.</p>
+				<p class="text-small text-muted-foreground">{t('traces.moreRows')}</p>
 			{/if}
 		</div>
 
 		{#each trace.calls as call (call.id)}
 			{@const shown = outputs.includes(call) !== turned.has(call.id)}
+			{@const used = { input: tokens(call.inputTokens), output: tokens(call.outputTokens) }}
 			<section class="px-5 pb-4" aria-label={words(call.name)}>
 				<div class="flex items-baseline gap-x-2 pt-3">
 					<h2 class="flex-none text-body font-medium">
@@ -245,9 +247,9 @@
 					<p class="flex min-w-0 gap-2 text-small text-muted-foreground tabular-nums">
 						<span class="truncate">{call.model}</span>
 						<span class="flex-none">
-							{tokens(call.inputTokens)} in, {tokens(call.outputTokens)} out{call.finish === 'stop'
-								? ''
-								: `, finish ${call.finish}`}
+							{call.finish === 'stop'
+								? t('traces.tokensInOut', used)
+								: t('traces.tokensFinish', { ...used, finish: call.finish })}
 						</span>
 					</p>
 					{#if !hidden}
@@ -256,7 +258,8 @@
 							aria-expanded={shown}
 							onclick={() => turn(call.id)}
 						>
-							Prompt {@render chevron(shown)}
+							{t('traces.prompt')}
+							{@render chevron(shown)}
 						</button>
 					{/if}
 				</div>
@@ -264,7 +267,9 @@
 					<div class="pt-1">
 						{#if shown}
 							{@render body(call.input)}
-							<h3 class="pt-3 pb-1 text-small font-medium text-muted-foreground">Answer</h3>
+							<h3 class="pt-3 pb-1 text-small font-medium text-muted-foreground">
+								{t('traces.answer')}
+							</h3>
 						{/if}
 						{@render body(call.output)}
 					</div>
@@ -273,8 +278,8 @@
 		{/each}
 
 		{#if trace.scores.length}
-			<section class="px-5 pb-4" aria-label="Checks">
-				<h2 class="pt-3 pb-1 text-body font-medium">Checks</h2>
+			<section class="px-5 pb-4" aria-label={t('traces.checks')}>
+				<h2 class="pt-3 pb-1 text-body font-medium">{t('traces.checks')}</h2>
 				<div class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-7">
 					{#each groups as group, i (i)}
 						{#if group.title}

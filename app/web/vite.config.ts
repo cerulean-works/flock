@@ -29,6 +29,7 @@ export default defineConfig({
 	],
 	test: {
 		expect: { requireAssertions: true },
+		setupFiles: ['src/lib/testing/messages.ts'],
 		projects: [
 			{
 				extends: './vite.config.ts',

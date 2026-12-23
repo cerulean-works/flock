@@ -3,6 +3,7 @@
 import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
 import { tagError as datasetTagError, pyString } from './datasets.ts';
+import { t } from './i18n/index.ts';
 import { type Scope, asScope, scopeQuery } from './scope.ts';
 import { PREVIEW_BYTES, bucketCall, objectHref } from './storage.ts';
 import type { Presigned } from './types.ts';
@@ -104,7 +105,7 @@ export async function readText(org: string, key: string): Promise<string> {
 	} catch {
 		throw new Error(unreachable(signed.url!));
 	}
-	if (!res.ok) throw new Error(`The S3 proxy answered ${res.status}`);
+	if (!res.ok) throw new Error(t('storage.proxyAnswered', { status: res.status }));
 	return res.text();
 }
 
@@ -115,12 +116,11 @@ const NAME = /^[a-z0-9][a-z0-9._-]*$/;
 
 /** Why `name` can't be a model's path (D158: segments of D98's names, 255 characters), or null. */
 export function modelNameError(name: string): string | null {
-	if (!name) return 'Enter a name';
-	if (name.length > 255) return 'Use at most 255 characters';
+	if (!name) return t('models.enterName');
+	if (name.length > 255) return t('models.nameTooLong', { limit: 255 });
 	const parts = name.split('/');
-	if (parts.some((p) => p.length > 100)) return 'Use at most 100 characters between slashes';
-	if (!parts.every((p) => NAME.test(p)))
-		return 'Use lowercase letters, digits, dots, hyphens and underscores, each part starting with a letter or digit, with / between folders';
+	if (parts.some((p) => p.length > 100)) return t('models.namePartTooLong');
+	if (!parts.every((p) => NAME.test(p))) return t('models.nameLetters');
 	return null;
 }
 
@@ -151,8 +151,7 @@ export function sortTags<T extends string | { name: string }>(tags: readonly T[]
 
 /** Why a tag name can't be used on a model (D96's rules, and `primary`), or null. */
 export function tagError(name: string): string | null {
-	if (name.toLowerCase() === 'primary')
-		return 'That name is for the primary version, so it can’t be a tag';
+	if (name.toLowerCase() === 'primary') return t('models.tagIsPrimary');
 	return datasetTagError(name);
 }
 

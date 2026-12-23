@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Icon, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { EvalItem, ItemTokens, TokenHeat } from '#lib/types.ts';
 
 	/**
@@ -73,7 +74,7 @@
 			<span
 				class="inline-flex items-center gap-0.5 rounded-sm bg-secondary px-1 text-micro text-muted-foreground"
 			>
-				<Icon name="check" size="xs" aria-hidden="true" />gold
+				<Icon name="check" size="xs" aria-hidden="true" />{t('evals.goldMark')}
 			</span>
 		{/if}
 	</td>
@@ -81,13 +82,16 @@
 		{@const picked = answer.pick === choice}
 		{@const own = tokens?.runs[side]?.choices?.[choice]}
 		<!-- The run's numbers for this choice, short enough for its column. -->
-		{@const said = [
-			`prob ${percent(answer.prob[choice])}`,
-			`logprob ${answer.logprob[choice].toFixed(2)}`
-		].join(' · ')}
+		{@const said = t('evals.choiceNumbers', {
+			prob: percent(answer.prob[choice]),
+			logprob: answer.logprob[choice].toFixed(2)
+		})}
 		<!-- The run's pick: its bar solid and its numbers dark, the others lighter.
 			     Right or wrong is the row's own icon, above. -->
-		<td class="px-3 py-1" aria-label="{sides[side]}{picked ? ' (its pick)' : ''}: {said}">
+		<td
+			class="px-3 py-1"
+			aria-label={t('evals.choiceOf', { side: sides[side], picked, numbers: said })}
+		>
 			<!-- The probability as a meter (reading blue, design.md). -->
 			<span class="block h-1.5 rounded-full bg-muted" aria-hidden="true">
 				<span
@@ -123,9 +127,11 @@
 							style:background-color="color-mix(in srgb, var({tone}) {Math.round(60 * strength)}%,
 							transparent)"
 							{@attach hint(
-								`log p ${logprob.toFixed(2)} · rank ${own.rank[i]} · entropy ${own.entropy[
-									i
-								].toFixed(2)}`
+								t('evals.tokenNumbers', {
+									logprob: logprob.toFixed(2),
+									rank: own.rank[i],
+									entropy: own.entropy[i].toFixed(2)
+								})
 							)}>{own.text?.[i].replaceAll('\n', '↵') ?? '·'}</span
 						>
 					{/each}

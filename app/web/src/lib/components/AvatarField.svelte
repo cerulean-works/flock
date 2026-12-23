@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import OrgMark from '#lib/components/shell/OrgMark.svelte';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { AVATAR_TYPES, avatarFileError } from '#lib/utils.ts';
 
 	interface Props {
@@ -19,10 +20,10 @@
 
 	const uploading = new Mutation({
 		validate: (data) => avatarFileError(data.get('avatar')),
-		success: () => 'Picture updated',
+		success: () => t('settings.pictureUpdated'),
 		done: () => form?.reset()
 	});
-	const removing = new Mutation({ success: () => 'Picture removed', toastErrors: true });
+	const removing = new Mutation({ success: () => t('settings.pictureRemoved'), toastErrors: true });
 
 	const busy = $derived(uploading.pending || removing.pending);
 	// A failed upload is reset too, so picking the same file again tries again.
@@ -63,16 +64,16 @@
 					onclick={() => input?.click()}
 					pending={uploading.pending}
 				>
-					{src ? 'Change picture' : 'Upload a picture'}
+					{src ? t('settings.changePicture') : t('settings.uploadPicture')}
 				</Button>
 			</form>
 			{#if src}
 				<form method="POST" action="?/removeAvatar" use:enhance={removing.enhance}>
-					<Button type="submit" variant="ghost" disabled={busy}>Remove</Button>
+					<Button type="submit" variant="ghost" disabled={busy}>{t('common.remove')}</Button>
 				</form>
 			{/if}
 		</div>
-		<p class="text-body text-muted-foreground">PNG, JPEG, GIF or WebP, up to 1 MB.</p>
+		<p class="text-body text-muted-foreground">{t('settings.pictureRules')}</p>
 		<FormError error={uploading.error} />
 	</div>
 </div>

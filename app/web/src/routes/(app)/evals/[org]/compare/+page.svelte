@@ -15,6 +15,7 @@
 	import PanelEditor from '#lib/components/PanelEditor.svelte';
 	import PlotSettings from '#lib/components/PlotSettings.svelte';
 	import CompareFacts from '#lib/components/compare/CompareFacts.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import { releasePageReads } from '#lib/data/page-reads.ts';
 	import { pairWorkspace, type PairSide } from '#lib/data/run.ts';
 	import { Workspace, setWorkspace } from '#lib/workspace/workspace.svelte.ts';
@@ -28,10 +29,10 @@
 		type Side
 	} from '#lib/leaderboard.ts';
 	import {
-		NOT_COMPARED,
-		RUN_KEEPS,
 		formatScore,
 		itemsViewOf,
+		notCompared,
+		runKeeps,
 		typedIn,
 		withItemsView
 	} from '#lib/evals.ts';
@@ -49,18 +50,18 @@
 	type Tab = 'items' | 'scores' | 'charts' | 'summary' | 'config' | 'system';
 	const evalPair = $derived(data.compared != null);
 	const TABS = $derived<{ value: Tab; label: string }[]>([
-		...(evalPair || data.single ? [{ value: 'items' as const, label: 'Items' }] : []),
-		...(data.scores ? [{ value: 'scores' as const, label: 'Scores' }] : []),
-		{ value: 'charts', label: 'Charts' },
-		{ value: 'summary', label: 'Summary' },
-		{ value: 'config', label: 'Config' },
-		{ value: 'system', label: 'System' }
+		...(evalPair || data.single ? [{ value: 'items' as const, label: t('evals.items') }] : []),
+		...(data.scores ? [{ value: 'scores' as const, label: t('compare.scores') }] : []),
+		{ value: 'charts', label: t('common.charts') },
+		{ value: 'summary', label: t('compare.summary') },
+		{ value: 'config', label: t('compare.config') },
+		{ value: 'system', label: t('compare.system') }
 	]);
 	const defaultTab = $derived<Tab>(evalPair ? 'items' : data.scores ? 'scores' : 'charts');
 	let tabOverride = $state<Tab | null>(null);
 	const tab = $derived<Tab>(
 		tabOverride ??
-			TABS.find((t) => t.value === page.url.searchParams.get('tab'))?.value ??
+			TABS.find((each) => each.value === page.url.searchParams.get('tab'))?.value ??
 			defaultTab
 	);
 	function setTab(t: Tab) {
@@ -176,7 +177,7 @@
 				refusalText = found.refusal;
 			},
 			(cause: { message?: string }) => {
-				if (data.compared === pending) failure = cause?.message ?? 'Flock gave no reason';
+				if (data.compared === pending) failure = cause?.message ?? t('compare.noReason');
 			}
 		);
 	});
@@ -228,15 +229,15 @@
 	type Column =
 		'task' | 'docs' | 'a' | 'b' | 'lead' | 'both_right' | 'both_wrong' | 'only_a' | 'only_b';
 	const COLUMNS: { key: Column; label: string }[] = [
-		{ key: 'task', label: 'Task' },
-		{ key: 'docs', label: 'Docs' },
+		{ key: 'task', label: t('evals.task') },
+		{ key: 'docs', label: t('evals.docs') },
 		{ key: 'a', label: 'A' },
 		{ key: 'b', label: 'B' },
-		{ key: 'lead', label: 'Δ points' },
-		{ key: 'both_right', label: 'Both right' },
-		{ key: 'both_wrong', label: 'Both wrong' },
-		{ key: 'only_a', label: 'Only A right' },
-		{ key: 'only_b', label: 'Only B right' }
+		{ key: 'lead', label: t('compare.pointsLead') },
+		{ key: 'both_right', label: t('compare.bothRight') },
+		{ key: 'both_wrong', label: t('compare.bothWrong') },
+		{ key: 'only_a', label: t('compare.onlyARight') },
+		{ key: 'only_b', label: t('compare.onlyBRight') }
 	];
 	let order = $state<{ by: Column; desc: boolean } | null>(null);
 	const compared = $derived.by(() => {
@@ -357,7 +358,9 @@
 
 <svelte:head>
 	<title
-		>{data.a ? `${nameOf(data.a)}${data.b ? ` vs ${nameOf(data.b)}` : ''} · ` : ''}Compare · Evals</title
+		>{data.a
+			? `${data.b ? t('compare.pair', { a: nameOf(data.a), b: nameOf(data.b) }) : nameOf(data.a)} · `
+			: ''}{t('evals.compare')} · {t('common.evals')}</title
 	>
 </svelte:head>
 
@@ -383,7 +386,7 @@
 		{#if run}
 			<span {@attach hint(`${pathOf(run)}${model ? `\n${model}` : ''}`)}>{nameOf(run)}</span>
 		{:else}
-			<span class="text-muted-foreground">Pick a run</span>
+			<span class="text-muted-foreground">{t('compare.pickRun')}</span>
 		{/if}
 	</RunPicker>
 	<!-- A training run's eval step (E4): its last until another is picked. -->
@@ -393,7 +396,7 @@
 				variant="quiet"
 				size="bar"
 				class="-ml-1 flex-none px-1.5 text-muted-foreground"
-				{@attach hint(`Scores at step ${steps.step}: pick another eval step`)}
+				{@attach hint(t('compare.pickStep', { step: steps.step }))}
 				>@{stepText(steps.step)}</DropdownMenu.Trigger
 			>
 			<DropdownMenu.Content align="start" class="max-h-72 w-36 overflow-y-auto">
@@ -406,7 +409,9 @@
 						}}
 					>
 						<span class="flex-1 tabular-nums">{step.toLocaleString()}</span>
-						{#if step === steps.step}<span class="text-small text-faint">shown</span>{/if}
+						{#if step === steps.step}<span class="text-small text-faint"
+								>{t('compare.stepShown')}</span
+							>{/if}
 					</DropdownMenu.Item>
 				{/each}
 			</DropdownMenu.Content>
@@ -438,13 +443,17 @@
 
 <!-- Without text (a run before schema 11), a cell's doc ids, where the diff lists them. -->
 {#snippet ids(task: string, keep: ItemKeep)}
-	{@const t = diff?.tasks.find((d) => d.task === task)}
-	{#if t && (keep === 'only_a' || keep === 'only_b')}
-		{@const list = t[keep]}
+	{@const found = diff?.tasks.find((d) => d.task === task)}
+	{#if found && (keep === 'only_a' || keep === 'only_b')}
+		{@const list = found[keep]}
 		<div class="min-w-0 px-3">
 			<p class="mb-1 flex items-center gap-1 text-small text-muted-foreground">
-				Doc ids ({list.length})
-				{#if list.length}<CopyButton text={list.join('\n')} label="Copy ids" size="icon-xs" />{/if}
+				{t('compare.docIds', { n: list.length })}
+				{#if list.length}<CopyButton
+						text={list.join('\n')}
+						label={t('compare.copyIds')}
+						size="icon-xs"
+					/>{/if}
 			</p>
 			<p class="max-h-40 overflow-y-auto font-mono text-small break-all">
 				{list.length ? list.join(' ') : '–'}
@@ -479,7 +488,7 @@
 			<span class="flex max-w-[18rem] min-w-0 items-center max-sm:max-w-[10rem] max-sm:flex-none"
 				>{@render side('A', data.a, diff?.a)}</span
 			>
-			<span class="flex-none text-body text-muted-foreground">vs</span>
+			<span class="flex-none text-body text-muted-foreground">{t('compare.versus')}</span>
 			<span class="flex max-w-[18rem] min-w-0 items-center max-sm:max-w-[10rem] max-sm:flex-none"
 				>{@render side('B', data.b, diff?.b)}</span
 			>
@@ -490,9 +499,9 @@
 					onValueChange={(v) => setTab(v as Tab)}
 					class="min-w-0 max-sm:flex-none"
 				>
-					<Tabs.List aria-label="Comparison">
-						{#each TABS as t (t.value)}
-							<Tabs.Trigger value={t.value}>{t.label}</Tabs.Trigger>
+					<Tabs.List aria-label={t('compare.views')}>
+						{#each TABS as { value, label } (value)}
+							<Tabs.Trigger {value}>{label}</Tabs.Trigger>
 						{/each}
 					</Tabs.List>
 				</Tabs.Root>
@@ -500,7 +509,11 @@
 					{#if tab === 'charts'}
 						<PlotSettings />
 					{:else if tab === 'summary' || tab === 'config' || tab === 'scores'}
-						<BarSearch bind:value={keyQuery} things={tab === 'scores' ? 'scores' : 'keys'} />
+						<BarSearch
+							bind:value={keyQuery}
+							things={tab === 'scores' ? 'scores' : 'keys'}
+							placeholder={tab === 'scores' ? t('compare.searchScores') : t('compare.searchKeys')}
+						/>
 					{/if}
 				</div>
 			{/if}
@@ -521,7 +534,7 @@
 						role="status"
 					>
 						<Icon name="loader-circle" class="animate-spin" aria-hidden="true" />
-						Reading both runs' curves…
+						{t('compare.readingCurves')}
 					</p>
 				{:else if charted}
 					<ChartsPane
@@ -533,7 +546,7 @@
 						onfullscreen={openPanel}
 					/>
 				{:else}
-					<EmptyState title="No metric was logged by both runs" />
+					<EmptyState title={t('compare.noMetricInBoth')} />
 				{/if}
 			</div>
 			{#if curves && (pair.only.a.length || pair.only.b.length)}
@@ -544,7 +557,7 @@
 					{#each [['A', pair.only.a], ['B', pair.only.b]] as const as [label, keys] (label)}
 						{#if keys.length}
 							<span {@attach hint(keys.join('\n'))}>
-								Only {label} logged {keys.length === 1 ? keys[0] : `${keys.length} metrics`}
+								{t('compare.onlyLogged', { side: label, metrics: keys })}
 							</span>
 						{/if}
 					{/each}
@@ -573,15 +586,13 @@
 		<main class="@container min-h-0 flex-1 overflow-y-auto">
 			<div class="grid grid-cols-[minmax(0,1fr)] gap-4 px-5 pt-5 pb-16 text-body">
 				<p class="text-muted-foreground">
-					{`${nameOf(other)} ${
-						data.single.trained
-							? 'is a training run: it logged scores during training, no per-item answers.'
-							: 'is not an eval run: it has no per-item answers.'
-					}`}
+					{data.single.trained
+						? t('compare.isTrainingRun', { run: nameOf(other) })
+						: t('compare.isNotEvalRun', { run: nameOf(other) })}
 				</p>
 				<section aria-labelledby="items">
 					<h2 id="items" tabindex="-1" class="mb-2 rounded-md text-large font-medium">
-						Items of {nameOf(mine)}
+						{t('compare.itemsOf', { run: nameOf(mine) })}
 					</h2>
 					{#key pathOf(mine)}
 						<EvalItems
@@ -590,7 +601,7 @@
 							run={mine.id}
 							sides={[onA ? 'A' : 'B']}
 							tasks={data.single.tasks}
-							keeps={RUN_KEEPS}
+							keeps={runKeeps()}
 							bleed
 							view={itemsViewOf(page.url.searchParams)}
 							onview={(view) => replaceState(withItemsView(page.url, view), page.state)}
@@ -603,7 +614,9 @@
 		<!-- Compare opened alone (E21): the viewer's recent pairs, or just the pickers. -->
 		<main class="@container min-h-0 flex-1 overflow-y-auto">
 			{#if recent.length}
-				<h2 class="px-5 pt-5 pb-2 text-small font-medium text-muted-foreground">Recent</h2>
+				<h2 class="px-5 pt-5 pb-2 text-small font-medium text-muted-foreground">
+					{t('compare.recent')}
+				</h2>
 				<ul class="border-t border-divider text-body">
 					{#each recent as { a, b, names } (`${sideText(a)} ${sideText(b)}`)}
 						<li class="border-b border-divider">
@@ -613,7 +626,7 @@
 							>
 								<span class="min-w-0 truncate">{names[0]}</span>
 								<span class="flex-none text-small text-faint">{a.project}</span>
-								<span class="flex-none text-muted-foreground">vs</span>
+								<span class="flex-none text-muted-foreground">{t('compare.versus')}</span>
 								<span class="min-w-0 truncate">{names[1]}</span>
 								<span class="flex-none text-small text-faint">{b.project}</span>
 							</a>
@@ -623,21 +636,21 @@
 			{:else}
 				<!-- The bar's A and B pickers are the way in; A's opens on arrival, and the line waits
 				     until it closes, so the list never covers half a sentence. -->
-				{#if !pickingA}<EmptyState title="Pick two runs to compare" />{/if}
+				{#if !pickingA}<EmptyState title={t('compare.pickTwoRuns')} />{/if}
 			{/if}
 		</main>
 	{:else}
 		<main class="@container min-h-0 flex-1 overflow-y-auto">
 			<div class="grid grid-cols-[minmax(0,1fr)] gap-6 px-5 pt-5 pb-16 text-body">
 				{#if failure}
-					<p class="bg-card px-3 py-2.5" role="alert">The comparison failed: {failure}</p>
+					<p class="bg-card px-3 py-2.5" role="alert">{t('compare.failed', { reason: failure })}</p>
 				{:else if refusal}
 					<p class="bg-card px-3 py-2.5" role="alert" {@attach hint(refusalText ?? undefined)}>
 						{refusal}
 					</p>
 				{:else if !data.b}
 					<!-- Only A so far: B's list may be closed without a pick. -->
-					{#if !pickingB}<EmptyState title="Pick a run to compare" />{/if}
+					{#if !pickingB}<EmptyState title={t('compare.pickRunToCompare')} />{/if}
 				{:else}
 					<!-- A pair with no task in common has nothing to list: the reasons below say why. -->
 					{#if tasks.length}
@@ -647,7 +660,7 @@
 								tabindex="-1"
 								class="mb-2 scroll-mt-4 rounded-md text-large font-medium"
 							>
-								Items
+								{t('evals.items')}
 							</h2>
 							<!-- Another pair, a task picked in the table below, or a linked task the diff left out
 						starts the items over. -->
@@ -660,10 +673,10 @@
 									sides={['A', 'B']}
 									{tasks}
 									keeps={[
-										{ keep: 'only_a', label: 'Only A right' },
-										{ keep: 'only_b', label: 'Only B right' },
-										{ keep: 'both_wrong', label: 'Both wrong' },
-										{ keep: 'both_right', label: 'Both right' }
+										{ keep: 'only_a', label: t('compare.onlyARight') },
+										{ keep: 'only_b', label: t('compare.onlyBRight') },
+										{ keep: 'both_wrong', label: t('compare.bothWrong') },
+										{ keep: 'both_right', label: t('compare.bothRight') }
 									]}
 									fallback={ids}
 									bleed
@@ -677,21 +690,16 @@
 					{#if !diff}
 						<p class="flex items-center gap-2 text-muted-foreground" role="status">
 							<Icon name="loader-circle" class="animate-spin" aria-hidden="true" />
-							Comparing every task of the two runs…
+							{t('compare.comparing')}
 						</p>
 					{:else}
 						<section aria-labelledby="compared">
 							<h2
 								id="compared"
 								class="mb-2 w-fit text-large font-medium"
-								{@attach hint(
-									'A and B are each run’s accuracy on the docs compared, and Δ points is A’s ' +
-										'lead. Click a task to read its items above. Doc ids are the dataset’s own ' +
-										'ids, or a hash of the doc where it has none. Counts only: no test of ' +
-										'significance.'
-								)}
+								{@attach hint(t('compare.comparedHint'))}
 							>
-								{diff.tasks.length} tasks compared
+								{t('compare.tasksCompared', { n: diff.tasks.length })}
 							</h2>
 							<div class={['relative bleed overflow-x-auto', SCROLL_FADE]} {@attach scrollFade}>
 								<table
@@ -739,17 +747,17 @@
 										</tr>
 									</thead>
 									<tbody>
-										{#each compared as t (t.task)}
+										{#each compared as row (row.task)}
 											{@const rate = score(
-												t.both_right,
-												t.only_a.length,
-												t.only_b.length,
-												t.num_docs
+												row.both_right,
+												row.only_a.length,
+												row.only_b.length,
+												row.num_docs
 											)}
 											<!-- The row opens the task's items above; its name is the button for the keys. -->
 											<tr
 												class="h-9 cursor-pointer border-b border-divider hover:bg-muted"
-												onclick={() => showTask(t.task)}
+												onclick={() => showTask(row.task)}
 											>
 												<td class="truncate px-3 py-1.5">
 													<!-- The metric and hash in the hint: one line a task. -->
@@ -757,25 +765,28 @@
 														type="button"
 														class="block max-w-full truncate hover:underline"
 														{@attach hint(
-															`Show its items\n${t.metric} · ${t.task_hash.slice(0, 12)}`
+															t('compare.showItems', {
+																metric: row.metric,
+																hash: row.task_hash.slice(0, 12)
+															})
 														)}
 													>
-														{t.task}
+														{row.task}
 													</button>
 												</td>
-												<td class="px-3 py-1.5 text-right tabular-nums">{t.num_docs}</td>
+												<td class="px-3 py-1.5 text-right tabular-nums">{row.num_docs}</td>
 												{@render rates(rate)}
-												<td class="px-3 py-1.5 text-right tabular-nums">{t.both_right}</td>
-												<td class="px-3 py-1.5 text-right tabular-nums">{t.both_wrong}</td>
-												<td class="px-3 py-1.5 text-right tabular-nums">{t.only_a.length}</td>
-												<td class="px-3 py-1.5 text-right tabular-nums">{t.only_b.length}</td>
+												<td class="px-3 py-1.5 text-right tabular-nums">{row.both_right}</td>
+												<td class="px-3 py-1.5 text-right tabular-nums">{row.both_wrong}</td>
+												<td class="px-3 py-1.5 text-right tabular-nums">{row.only_a.length}</td>
+												<td class="px-3 py-1.5 text-right tabular-nums">{row.only_b.length}</td>
 											</tr>
 										{/each}
 									</tbody>
 									{#if diff.tasks.length > 1}
 										<tfoot class="text-muted-foreground">
 											<tr>
-												<td class="px-3 py-2">All compared tasks</td>
+												<td class="px-3 py-2">{t('compare.allCompared')}</td>
 												<td class="px-3 py-2 text-right tabular-nums">{totals.docs}</td>
 												{@render rates(
 													score(totals.both_right, totals.only_a, totals.only_b, totals.docs)
@@ -794,7 +805,7 @@
 						{#if diff.not_compared.length}
 							<section aria-labelledby="not-compared">
 								<h2 id="not-compared" class="mb-2 text-large font-medium">
-									{diff.not_compared.length} tasks not compared
+									{t('compare.tasksNotCompared', { n: diff.not_compared.length })}
 								</h2>
 								<div class={['relative bleed overflow-x-auto', SCROLL_FADE]} {@attach scrollFade}>
 									<table
@@ -806,7 +817,7 @@
 												<tr class="border-b border-divider">
 													<td class="truncate px-3 py-1.5" {@attach hint(task)}>{task}</td>
 													<td colspan="8" class="px-3 py-1.5 text-muted-foreground"
-														>{NOT_COMPARED[reason] ?? reason}</td
+														>{notCompared(reason)}</td
 													>
 												</tr>
 											{/each}

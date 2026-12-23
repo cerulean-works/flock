@@ -32,7 +32,7 @@
 		type Kind
 	} from '#lib/groups.ts';
 	import { appearance } from '#lib/appearance.svelte.ts';
-	import { count } from '#lib/utils.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { describeFilters } from '#lib/workspace/filters.ts';
 	import { entityHref } from '#lib/workspace/url.ts';
 	import { Workspace, setWorkspace } from '#lib/workspace/workspace.svelte.ts';
@@ -196,7 +196,7 @@
 		Array.isArray(v) && v.every((k) => typeof k === 'string') ? (v as string[]) : null;
 	function onprimaryorder(keys: string[]) {
 		orderOverride = keys;
-		void save({ view: { ...group.view, suggested: keys } }, 'the column order').finally(
+		void save({ view: { ...group.view, suggested: keys } }, t('groups.couldntSaveOrder')).finally(
 			() => (orderOverride = null)
 		);
 	}
@@ -204,34 +204,35 @@
 	// ------------------------------------------------------------------------------------------
 	// Settings saved on the group: its charts' view (D222) and its Best by (D217).
 
-	async function save(body: Record<string, unknown>, what: string) {
+	/** Saves `body` on the group; `failed` is what's said when no reason comes back. */
+	async function save(body: Record<string, unknown>, failed: string) {
 		if (readonly) return;
 		try {
 			await groupsCall(groupsApi(entity, project, String(group.id)), { method: 'PATCH', body });
 			await invalidate(GROUPS);
 		} catch (err) {
-			toast.error(err instanceof GroupsError ? err.message : `Couldn’t save ${what}`);
+			toast.error(err instanceof GroupsError ? err.message : failed);
 		}
 	}
 
 	function setView(next: GroupView) {
 		viewOverride = next;
-		void save({ view: { ...group.view, ...next } }, 'the view').finally(
+		void save({ view: { ...group.view, ...next } }, t('groups.couldntSaveView')).finally(
 			() => (viewOverride = null)
 		);
 	}
 
 	const keyOptions = (keys: readonly string[]) => [
-		{ value: null, label: 'none' },
+		{ value: null, label: t('groups.none') },
 		...keys.map((k) => ({ value: k, label: displayKey(k) }))
 	];
 	const SHOW = [
-		{ value: 'all', label: 'All runs' },
-		{ value: 'best', label: 'Best per group' }
+		{ value: 'all', label: t('groups.showAll') },
+		{ value: 'best', label: t('groups.showBestPerGroup') }
 	];
 	const REPEATS = [
-		{ value: 'std', label: 'Average (± std)' },
-		{ value: 'runs', label: 'Each run' }
+		{ value: 'std', label: t('groups.repeatsAverage') },
+		{ value: 'runs', label: t('groups.repeatsEachRun') }
 	];
 
 	/** How the runs are drawn, atop the view's settings: those that apply to this group's runs. */
@@ -240,41 +241,42 @@
 		if (varies.length)
 			out.push(
 				{
-					label: 'Group by',
+					label: t('groups.groupBy'),
 					value: view.split,
 					options: keyOptions(varies),
 					onchange: (split) => setView({ ...view, split }),
-					title: 'Each value gets a color of its own',
+					title: t('groups.groupByHint'),
 					mono: true
 				},
 				{
-					label: 'Color by',
+					label: t('groups.colorBy'),
 					value: view.color,
 					options: keyOptions([...varies, ...repeatKeys]),
 					onchange: (color) => setView({ ...view, color }),
-					title: 'Shades each group’s runs light to dark by this key',
+					title: t('groups.colorByHint'),
 					mono: true
 				}
 			);
 		if (bestKey && bestOrder)
 			out.push({
-				label: 'Show',
+				label: t('common.show'),
 				value: showBest ? 'best' : 'all',
 				options: SHOW,
 				onchange: (show) => setView({ ...view, show: show === 'best' ? 'best' : 'all' }),
-				title: `Every run, or only the run with the best ${displayKey(bestKey)} of each ${
-					view.split ? displayKey(view.split) : 'group'
-				}`
+				title: view.split
+					? t('groups.showHintBy', {
+							metric: displayKey(bestKey),
+							key: displayKey(view.split)
+						})
+					: t('groups.showHint', { metric: displayKey(bestKey) })
 			});
 		if (repeats)
 			out.push({
-				label: 'Repeats',
+				label: t('groups.repeats'),
 				value: view.seeds === 'runs' ? 'runs' : 'std',
 				options: REPEATS,
 				onchange: (seeds) => setView({ ...view, seeds: seeds === 'runs' ? 'runs' : 'std' }),
-				title: `Runs with the same config except ${displayKey(
-					repeatKey
-				)} are drawn as one mean line with a shaded ± std band`
+				title: t('groups.repeatsHint', { key: displayKey(repeatKey) })
 			});
 		return out;
 	});
@@ -294,7 +296,9 @@
 	);
 	/** What the group holds, in words: under its color's hover and atop its menu. */
 	const about = $derived(
-		`${filterText ? `Runs where ${filterText}` : 'Picked by hand'} · ${count(group.run_count, 'run')}`
+		filterText
+			? t('groups.aboutFilter', { filter: filterText, n: group.run_count })
+			: t('groups.aboutByHand', { n: group.run_count })
 	);
 
 	/** The "Delete group…" confirmation is open. */
@@ -307,15 +311,15 @@
 
 	function onproject(e: ProjectEvent) {
 		if (e.visibility === 'private') {
-			toast(`${project} is no longer public`, { id: 'project' });
+			toast(t('groups.notPublic', { project }), { id: 'project' });
 			clearRunPages();
 			void refreshAll();
 		} else if (e.deleted) {
-			toast(`${project} was deleted`, { id: 'project' });
+			toast(t('groups.projectDeleted', { project }), { id: 'project' });
 			void goto(entityHref(entity), { replaceState: true });
 		} else {
 			const to = e.renamed_to ?? project;
-			toast(`Project renamed to ${to}`, { id: 'project' });
+			toast(t('groups.projectRenamed', { name: to }), { id: 'project' });
 			clearRunPages();
 			void goto(groupsHref(entity, to), { replaceState: true });
 		}
@@ -343,8 +347,8 @@
 	best={{
 		key: bestKey,
 		order: bestOrder,
-		source: group.best_key ? 'this group’s own setting' : 'the project’s setting',
-		onchange: (key, o) => void save({ best_key: key, best_order: o }, 'Best by'),
+		source: group.best_key ? t('groups.ownSetting') : t('groups.projectSetting'),
+		onchange: (key, o) => void save({ best_key: key, best_order: o }, t('groups.couldntSaveBest')),
 		disabled: readonly
 	}}
 	{display}
@@ -362,9 +366,9 @@
 					icon="ellipsis"
 					class="relative text-muted-foreground"
 					aria-label={group.new_count > 0
-						? `Group actions, ${count(group.new_count, 'new match', 'new matches')}`
-						: 'Group actions'}
-					{@attach hint('Group actions')}
+						? t('groups.groupActionsNew', { n: group.new_count })
+						: t('groups.groupActions')}
+					{@attach hint(t('groups.groupActions'))}
 				>
 					{#if group.new_count > 0}
 						<span
@@ -381,16 +385,18 @@
 						>
 					</DropdownMenu.Group>
 					<DropdownMenu.Separator />
-					<DropdownMenu.Item href={editHref()} icon="pencil">Edit group</DropdownMenu.Item>
+					<DropdownMenu.Item href={editHref()} icon="pencil"
+						>{t('groups.editGroup')}</DropdownMenu.Item
+					>
 					{#if group.new_count > 0}
 						<DropdownMenu.Item href={editHref(true)}>
 							<span class="mx-[3px] size-[7px] rounded-full bg-state-preempting"></span>
-							Review {count(group.new_count, 'new match', 'new matches')}
+							{t('groups.reviewNew', { n: group.new_count })}
 						</DropdownMenu.Item>
 					{/if}
 					<DropdownMenu.Separator />
 					<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
-						Delete group…
+						{t('groups.deleteGroupMore')}
 					</DropdownMenu.Item>
 				</DropdownMenu.Content>
 			</DropdownMenu.Root>
@@ -400,19 +406,23 @@
 		<!-- The live stream says nothing while it's connected: only a lost connection is news. -->
 		{#if ws.connection === 'offline'}
 			<span class="connection flex" role="status">
-				<StateMark state="preempting" label="Reconnecting…" class="text-muted-foreground" />
+				<StateMark
+					state="preempting"
+					label={t('groups.reconnecting')}
+					class="text-muted-foreground"
+				/>
 			</span>
 		{/if}
 	{/snippet}
 	{#snippet empty()}
 		<EmptyState
 			class="empty absolute inset-0 z-4 overflow-y-auto bg-background"
-			title="No runs in this group"
-			description="Its runs were deleted or moved away, or none were added yet."
+			title={t('groups.noRunsInGroup')}
+			description={t('groups.noRunsInGroupAbout')}
 		>
 			{#snippet actions()}
 				{#if !readonly}
-					<Button variant="outline" href={editHref()}>Edit group</Button>
+					<Button variant="outline" href={editHref()}>{t('groups.editGroup')}</Button>
 				{/if}
 			{/snippet}
 		</EmptyState>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Dialog, FormError, Label, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import {
 		DATASETS_BUCKET,
 		DatasetError,
@@ -14,7 +15,6 @@
 	} from '#lib/datasets.ts';
 	import { type Scope, scopeLabel } from '#lib/scope.ts';
 	import type { MoveResult } from '#lib/types.ts';
-	import { count } from '#lib/utils.ts';
 	import CodeSample from '../CodeSample.svelte';
 	import FolderPicker from '../FolderPicker.svelte';
 	import ItemFailures from '../ItemFailures.svelte';
@@ -59,11 +59,8 @@
 	const across = $derived(toProject !== scope.project);
 	const picking = $derived(projects.length > 0 || scope.project !== null);
 
-	const name = $derived(items.length === 1 ? itemName(items[0]) : count(items.length, 'item'));
-	/** Where they land, as the toast says it. */
-	const where = $derived(
-		`${target || (toProject ?? DATASETS_BUCKET)}${across && target ? ` in ${scopeLabel(toProject)}` : ''}`
-	);
+	/** The one item's name; several are counted. */
+	const name = $derived(items.length === 1 ? itemName(items[0]) : undefined);
 
 	async function submit() {
 		const invalid = target ? pathError(target) : null;
@@ -72,7 +69,7 @@
 			return;
 		}
 		if (!across && items.every((i) => parentOf(i.path) === target)) {
-			error = items.length === 1 ? 'It’s already in this folder' : 'They’re already in this folder';
+			error = t('datasets.alreadyHere', { n: items.length });
 			return;
 		}
 		error = null;
@@ -91,7 +88,14 @@
 			failures = results.filter((r) => !r.moved);
 			await onmoved(results, dest);
 			if (moved)
-				toast.success(`Moved ${moved === items.length ? name : count(moved, 'item')} to ${where}`);
+				toast.success(
+					t('datasets.moved', {
+						n: moved,
+						name,
+						folder: target || (toProject ?? DATASETS_BUCKET),
+						scope: across && target ? scopeLabel(toProject) : undefined
+					})
+				);
 			if (!failures.length) open = false;
 		} catch (e) {
 			error = (e as Error).message;
@@ -115,11 +119,11 @@
 		interactOutsideBehavior={pending ? 'ignore' : 'close'}
 	>
 		<Dialog.Header>
-			<Dialog.Title class="break-all">Move {name}</Dialog.Title>
+			<Dialog.Title class="break-all"
+				>{t('datasets.moveItems', { n: items.length, name })}</Dialog.Title
+			>
 			<Dialog.Description>
-				{picking
-					? 'To another folder, here or in another project.'
-					: `To another folder in ${DATASETS_BUCKET}.`}
+				{picking ? t('datasets.moveAcross') : t('datasets.moveWithin', { bucket: DATASETS_BUCKET })}
 			</Dialog.Description>
 		</Dialog.Header>
 		<form
@@ -130,11 +134,11 @@
 			}}
 		>
 			{#if failures.length}
-				<ItemFailures {failures} summary="{count(failures.length, 'item')} didn’t move." />
+				<ItemFailures {failures} summary={t('datasets.notMoved', { n: failures.length })} />
 			{:else}
 				{#if picking}
 					<div class="grid gap-2">
-						<Label for="move-datasets-scope">Project</Label>
+						<Label for="move-datasets-scope">{t('common.project')}</Label>
 						<ScopePicker
 							id="move-datasets-scope"
 							bind:value={toProject}
@@ -144,7 +148,7 @@
 					</div>
 				{/if}
 				<div class="grid gap-2">
-					<Label for="move-datasets-to">Folder</Label>
+					<Label for="move-datasets-to">{t('datasets.folder')}</Label>
 					<FolderPicker
 						id="move-datasets-to"
 						bind:value={to}
@@ -166,12 +170,14 @@
 			{#if command}<CodeSample code={command} lang="bash" />{/if}
 			<Dialog.Footer>
 				{#if failures.length}
-					<Button variant="primary" type="button" onclick={() => (open = false)}>Close</Button>
+					<Button variant="primary" type="button" onclick={() => (open = false)}
+						>{t('common.close')}</Button
+					>
 				{:else}
 					<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
-						Cancel
+						{t('common.cancel')}
 					</Button>
-					<Button variant="primary" type="submit" {pending}>Move</Button>
+					<Button variant="primary" type="submit" {pending}>{t('common.move')}</Button>
 				{/if}
 			</Dialog.Footer>
 		</form>

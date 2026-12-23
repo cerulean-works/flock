@@ -1,4 +1,5 @@
 import { error, isHttpError } from '@sveltejs/kit';
+import { t } from '../i18n/index.ts';
 import { type Scope, scopeQuery } from '../scope.ts';
 import type {
 	Access,
@@ -32,7 +33,7 @@ export async function loadDatasets(
 ): Promise<DatasetsPath> {
 	const [{ s3 }, access] = await Promise.all([authConfig(), viewer]);
 	const outside = access === 'public';
-	if (outside && (!path || scope.project !== null)) error(404, 'Not found');
+	if (outside && (!path || scope.project !== null)) error(404, t('datasets.notFound'));
 	const base = datasetsPath(scope.org);
 	const query = scopeQuery(scope);
 	const at: DatasetFolder | DatasetAt = outside
@@ -114,6 +115,6 @@ export async function relayAnswer(
 				? detail
 				: Array.isArray(detail)
 					? String((detail[0] as { msg?: string })?.msg ?? '').replace(/^Value error, /, '')
-					: `Flock answered ${res.status}`;
+					: t('datasets.answered', { status: res.status });
 	return Response.json({ message, ...rest }, { status: res.status, headers });
 }

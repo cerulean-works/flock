@@ -8,6 +8,7 @@
 		type Smoothing,
 		type SmoothingType
 	} from '#lib/chart/series.ts';
+	import { t } from '#lib/i18n/index.ts';
 
 	/**
 	 * W&B's smoothing settings: a method, and a slider for its parameter. With `inherit`, its
@@ -23,13 +24,19 @@
 		id?: string;
 	}
 
-	let { value, onchange, inherit, label = 'Method', id = 'smoothing' }: Props = $props();
+	let {
+		value,
+		onchange,
+		inherit,
+		label = t('charts.smoothingMethod'),
+		id = 'smoothing'
+	}: Props = $props();
 
 	const inherits = $derived(value == null && !!inherit);
 	const shown = $derived(value ?? inherit ?? NO_SMOOTHING);
 	const method = $derived(SMOOTHING_METHODS[shown.type]);
 	const inheritLabel = $derived(
-		inherit ? `Default (${SMOOTHING_METHODS[inherit.type].label})` : ''
+		inherit ? t('charts.defaultIs', { value: SMOOTHING_METHODS[inherit.type].label }) : ''
 	);
 
 	const format = (s: Smoothing) =>

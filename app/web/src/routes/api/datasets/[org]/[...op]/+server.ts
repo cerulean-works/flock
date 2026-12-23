@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { t } from '#lib/i18n/index.ts';
 import { relayDatasets } from '#lib/server/datasets.ts';
 import type { RequestHandler } from './$types';
 
@@ -12,7 +13,7 @@ const ROUTES =
  * comes along in the query.
  */
 const relay: RequestHandler = async ({ params, request }) => {
-	if (!ROUTES.test(params.op)) error(404, 'Not found');
+	if (!ROUTES.test(params.op)) error(404, t('datasets.notFound'));
 	const op = params.op.split('/').map(encodeURIComponent).join('/');
 	return relayDatasets(params.org, op, request);
 };

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { cellCut, cellText, shortFloat } from '#lib/datasets.ts';
 	import { prettyJson } from '#lib/storage.ts';
 	import type { Cell } from '#lib/types.ts';
@@ -68,7 +69,7 @@
 	</div>
 	{#if cellCut(cell)}
 		<p class="mt-1 text-small text-muted-foreground">
-			{(cell.len ?? 0).toLocaleString('en-US')} characters
+			{t('datasets.characters', { n: cell.len ?? 0 })}
 		</p>
 	{/if}
 {:else}
@@ -83,7 +84,7 @@
 	>
 	{#if cellCut(cell)}
 		<span class="text-small whitespace-nowrap text-muted-foreground">
-			{(cell.len ?? 0).toLocaleString('en-US')} characters
+			{t('datasets.characters', { n: cell.len ?? 0 })}
 		</span>
 	{/if}
 {/if}

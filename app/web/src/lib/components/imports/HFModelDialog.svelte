@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Checkbox, Dialog, FormError, Input, Label } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { HFError, defaultModelName, hfApi, hfCall, repoError } from '#lib/hf.ts';
 	import { tagError } from '#lib/models.ts';
@@ -35,7 +36,7 @@
 		const tagList = parseTags(tags);
 		error =
 			repoError(target) ??
-			(name ? null : 'Enter a model name') ??
+			(name ? null : t('imports.modelNameEmpty')) ??
 			tagList.map(tagError).find((e) => e !== null) ??
 			null;
 		if (error) return;
@@ -80,7 +81,7 @@
 <Dialog.Root bind:open onOpenChangeComplete={(o) => !o && reset()}>
 	<Dialog.Content class="sm:max-w-lg">
 		<Dialog.Header>
-			<Dialog.Title>Import a model from Hugging Face</Dialog.Title>
+			<Dialog.Title>{t('imports.model')}</Dialog.Title>
 		</Dialog.Header>
 		<form
 			class="grid gap-4"
@@ -90,11 +91,11 @@
 			}}
 		>
 			<div class="grid gap-2">
-				<Label for="hf-model-repo">Repository</Label>
+				<Label for="hf-model-repo">{t('imports.repository')}</Label>
 				<Input
 					id="hf-model-repo"
 					class="font-mono text-body"
-					placeholder="e.g., Qwen/Qwen3-0.6B"
+					placeholder={t('datasets.example', { example: 'Qwen/Qwen3-0.6B' })}
 					bind:value={repo}
 					disabled={pending}
 					autocomplete="off"
@@ -103,11 +104,11 @@
 			</div>
 			<div class="grid gap-4 sm:grid-cols-2">
 				<div class="grid gap-2">
-					<Label for="hf-model-revision">Revision</Label>
+					<Label for="hf-model-revision">{t('imports.revision')}</Label>
 					<Input
 						id="hf-model-revision"
 						class="font-mono text-body"
-						placeholder="e.g., main"
+						placeholder={t('datasets.example', { example: 'main' })}
 						bind:value={revision}
 						disabled={pending}
 						autocomplete="off"
@@ -115,11 +116,11 @@
 					/>
 				</div>
 				<div class="grid gap-2">
-					<Label for="hf-model-name">Model name</Label>
+					<Label for="hf-model-name">{t('imports.modelName')}</Label>
 					<Input
 						id="hf-model-name"
 						class="font-mono text-body"
-						placeholder="e.g., qwen3-0.6b"
+						placeholder={t('datasets.example', { example: 'qwen3-0.6b' })}
 						value={name}
 						oninput={(e) => (named = e.currentTarget.value.trim())}
 						disabled={pending}
@@ -129,10 +130,10 @@
 				</div>
 			</div>
 			<div class="grid gap-2">
-				<Label for="hf-model-tags">Tags</Label>
+				<Label for="hf-model-tags">{t('common.tags')}</Label>
 				<Input
 					id="hf-model-tags"
-					placeholder="e.g., base, imported"
+					placeholder={t('datasets.example', { example: 'base, imported' })}
 					bind:value={tags}
 					disabled={pending}
 					autocomplete="off"
@@ -141,29 +142,29 @@
 			</div>
 			<div class="flex items-center gap-2.5">
 				<Checkbox id="hf-model-primary" bind:checked={primary} disabled={pending} />
-				<Label for="hf-model-primary" class="font-normal">Make it the primary version</Label>
+				<Label for="hf-model-primary" class="font-normal">{t('imports.makePrimary')}</Label>
 			</div>
 			<div class="grid gap-2">
-				<Label for="hf-model-token">Access token</Label>
+				<Label for="hf-model-token">{t('imports.accessToken')}</Label>
 				<Input
 					id="hf-model-token"
 					type="password"
-					placeholder="e.g., hf_…"
+					placeholder={t('datasets.example', { example: 'hf_…' })}
 					bind:value={token}
 					disabled={pending}
 					autocomplete="off"
 				/>
 				<p class="text-small text-muted-foreground">
-					Only for gated and private models. Flock doesn’t keep it.
+					{t('imports.modelTokenHint')}
 				</p>
 			</div>
 			<FormError {error} />
 			{#if command}<CodeSample lang="bash" code={command} />{/if}
 			<Dialog.Footer>
 				<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
-					Cancel
+					{t('common.cancel')}
 				</Button>
-				<Button variant="primary" type="submit" {pending}>Import</Button>
+				<Button variant="primary" type="submit" {pending}>{t('imports.import')}</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

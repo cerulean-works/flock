@@ -4,6 +4,7 @@
  */
 
 import { parentOf } from './datasets.ts';
+import { t } from './i18n/index.ts';
 import type { Cell, DatasetInfo, FoundRows } from './types.ts';
 
 export interface Message {
@@ -51,9 +52,6 @@ export interface Trace {
 	/** Every row was read, and every document was looked over for exam items. */
 	checked: boolean;
 }
-
-export type Reason =
-	'Held text' | 'Exam text' | 'Text of unknown licence' | 'Text not checked for exam items';
 
 /** Whether a dataset holds traces' calls and can find one: the columns read here, and an index the
  * API looks rows up by. */
@@ -219,14 +217,14 @@ export function traceOf(
  * whose every row says its licence is `open`, and whose every document was looked over for exam
  * items and holds none, shows at once.
  */
-export function withheld(trace: Trace): Reason[] {
-	const reasons: Reason[] = [];
+export function withheld(trace: Trace): string[] {
+	const reasons: string[] = [];
 	const hits = trace.scores.map((s) => s.details?.exam_hits);
-	if (hits.some((h) => Array.isArray(h) && h.length)) reasons.push('Exam text');
+	if (hits.some((h) => Array.isArray(h) && h.length)) reasons.push(t('traces.exam'));
 	const licences = [...trace.calls, ...trace.scores].map((row) => row.provenance.licence);
-	if (licences.some((l) => l !== undefined && l !== 'open')) reasons.push('Held text');
-	if (licences.some((l) => l === undefined)) reasons.push('Text of unknown licence');
-	if (!trace.checked) reasons.push('Text not checked for exam items');
+	if (licences.some((l) => l !== undefined && l !== 'open')) reasons.push(t('traces.held'));
+	if (licences.some((l) => l === undefined)) reasons.push(t('traces.unknownLicence'));
+	if (!trace.checked) reasons.push(t('traces.unchecked'));
 	return reasons;
 }
 
@@ -242,9 +240,11 @@ export function words(name: string): string {
  */
 export function outcome(score: Score): string {
 	if (score.passed !== null) {
-		const yes = score.name === 'admit' ? 'Admitted' : 'Passed';
-		const no = score.name === 'admit' ? 'Refused' : 'Not passed';
-		return score.passed ? yes : score.label ? `${no}: ${words(score.label).toLowerCase()}` : no;
+		const admission = score.name === 'admit';
+		if (score.passed) return admission ? t('traces.admitted') : t('traces.passed');
+		if (!score.label) return admission ? t('traces.refused') : t('traces.notPassed');
+		const reason = words(score.label).toLowerCase();
+		return admission ? t('traces.refusedFor', { reason }) : t('traces.notPassedFor', { reason });
 	}
 	if (score.label) return words(score.label);
 	if (score.value !== null) return String(score.value);
@@ -252,7 +252,9 @@ export function outcome(score: Score): string {
 	const read = Object.entries(score.details ?? {}).filter(
 		([, v]) => typeof v === 'number' || typeof v === 'boolean'
 	);
-	return read.map(([name, v]) => `${words(name).toLowerCase()} ${v}`).join(', ') || 'Recorded';
+	return (
+		read.map(([name, v]) => `${words(name).toLowerCase()} ${v}`).join(', ') || t('traces.recorded')
+	);
 }
 
 /** The state colour of a verdict. Only admission refuses, in red: a check that wasn't passed may

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { Button, Icon, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
+	import Message from '#lib/components/Message.svelte';
 	import PickerField from '#lib/components/PickerField.svelte';
 	import PickerList from '#lib/components/PickerList.svelte';
 	import { datasetCall, datasetsApi } from '#lib/datasets.ts';
@@ -31,7 +33,7 @@
 		folder = '',
 		pick = 'dataset',
 		disabled = false,
-		placeholder = 'Choose a dataset',
+		placeholder = t('datasets.chooseDataset'),
 		'aria-label': ariaLabel
 	}: Props = $props();
 
@@ -146,7 +148,7 @@
 	{/if}
 	{#snippet list()}
 		<nav
-			aria-label="Folder"
+			aria-label={t('datasets.folder')}
 			class="flex min-w-0 items-center gap-0.5 border-b border-divider px-2 py-1 text-small text-muted-foreground"
 		>
 			<Button
@@ -154,7 +156,7 @@
 				size="icon-xs"
 				class="size-5"
 				icon="arrow-up"
-				aria-label="Up a folder"
+				aria-label={t('datasets.upFolder')}
 				disabled={!at}
 				onclick={() => load(parentOf(at))}
 			/>
@@ -177,9 +179,11 @@
 			options={rows}
 			key={(r) => r.path}
 			current={pick === 'dataset' ? (r) => r.dataset !== null && r.path === value : undefined}
-			noun={pick === 'folder' ? 'folders' : 'datasets'}
-			label={pick === 'folder' ? 'Search folders' : 'Search datasets'}
-			placeholder={pick === 'folder' ? 'Search folders…' : 'Search datasets…'}
+			noun={pick === 'folder' ? t('datasets.foldersNoun') : t('datasets.datasetsNoun')}
+			label={pick === 'folder' ? t('datasets.searchFolders') : t('datasets.searchDatasets')}
+			placeholder={pick === 'folder'
+				? t('datasets.searchFoldersMore')
+				: t('datasets.searchDatasetsMore')}
 			bind:query
 			bind:active
 			{loading}
@@ -194,7 +198,9 @@
 					<span class="min-w-0 flex-1 truncate">{r.name}</span>
 					{#if r.dataset.origin}
 						<span class="rounded-sm bg-secondary px-1 text-micro text-muted-foreground"
-							>{r.dataset.origin}</span
+							>{r.dataset.origin === 'blend'
+								? t('datasets.blendMark')
+								: t('datasets.forkMark')}</span
 						>
 					{/if}
 					{#if r.dataset.version !== null}
@@ -214,7 +220,7 @@
 						variant="ghost"
 						size="sm"
 						class="mx-1 mb-1 font-normal text-link"
-						onclick={() => load(at, true)}>Load more</Button
+						onclick={() => load(at, true)}>{t('common.loadMore')}</Button
 					>
 				{/if}
 				{#if pick === 'folder'}
@@ -228,7 +234,9 @@
 					>
 						<Icon name="folder" size="sm" class="shrink-0 text-muted-foreground" />
 						<span class="min-w-0 flex-1 truncate"
-							>Put it in <span class="font-mono text-small">{at || 'flock-datasets'}</span></span
+							><Message text={t('datasets.putItIn', { folder: at || 'flock-datasets' })}>
+								{#snippet code(inner)}<span class="font-mono text-small">{inner}</span>{/snippet}
+							</Message></span
 						>
 					</Button>
 				{/if}

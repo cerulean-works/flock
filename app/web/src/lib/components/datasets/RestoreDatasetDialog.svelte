@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Dialog, FormError, Input, Label, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { invalidateAll } from '$app/navigation';
 	import { DatasetError, datasetCall, datasetsApi, pathError } from '#lib/datasets.ts';
 	import type { TrashEntry } from '#lib/types.ts';
@@ -43,7 +44,7 @@
 				datasetsApi({ org, project: entry.project ?? null }, `trash/${entry.id}/restore`),
 				{ method: 'POST', body: target === null ? {} : { to: target } }
 			);
-			toast.success(`Restored ${done.path}`);
+			toast.success(t('datasets.restored', { path: done.path }));
 			open = false;
 			await invalidateAll();
 		} catch (e) {
@@ -66,14 +67,15 @@
 		interactOutsideBehavior={pending ? 'ignore' : 'close'}
 	>
 		<Dialog.Header>
-			<Dialog.Title>Restore {entry?.path}?</Dialog.Title>
+			<Dialog.Title>{t('datasets.restoreAsk', { path: entry?.path ?? '' })}</Dialog.Title>
 			<Dialog.Description>
-				{#if taken}
-					Something already exists at {entry?.path}. Restore it to another path.
-				{:else}
-					It goes back to {entry?.path}{entry?.project ? ` in ${entry.project}` : ''}
-					{entry?.kind === 'folder' ? 'with everything in it' : 'with all its versions'}.
-				{/if}
+				{taken
+					? t('datasets.restoreTaken', { path: entry?.path ?? '' })
+					: t('datasets.restoreHint', {
+							path: entry?.path ?? '',
+							project: entry?.project,
+							folder: entry?.kind === 'folder'
+						})}
 			</Dialog.Description>
 		</Dialog.Header>
 		<form
@@ -85,7 +87,7 @@
 		>
 			{#if taken}
 				<div class="grid gap-2">
-					<Label for="restore-path">Path</Label>
+					<Label for="restore-path">{t('datasets.path')}</Label>
 					<Input
 						id="restore-path"
 						class="font-mono text-body"
@@ -99,9 +101,9 @@
 			<FormError {error} />
 			<Dialog.Footer>
 				<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
-					Cancel
+					{t('common.cancel')}
 				</Button>
-				<Button variant="primary" type="submit" {pending}>Restore</Button>
+				<Button variant="primary" type="submit" {pending}>{t('common.restore')}</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

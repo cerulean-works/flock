@@ -1,4 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { t } from '#lib/i18n/index.ts';
 import { authConfig, needsWorkspace, refreshUser, signIn } from '#lib/server/auth.ts';
 import { change, refused } from '#lib/server/flock.ts';
 import { loginHref } from '#lib/server/session.ts';
@@ -30,8 +31,8 @@ export const actions: Actions = {
 		const email = formText(form, 'email');
 		const password = String(form.get('password') ?? '');
 		const kept = { name, email };
-		if (!name) return fail(400, { ...kept, error: 'Enter your name' });
-		if (password.length < 8) return fail(400, { ...kept, error: 'Use at least 8 characters' });
+		if (!name) return fail(400, { ...kept, error: t('settings.enterYourName') });
+		if (password.length < 8) return fail(400, { ...kept, error: t('settings.min8') });
 		// No organization yet: the next step names it.
 		const body = { name, email, password };
 		const res = await signIn(cookies, '/api/v1/auth/signup', body, '/setup');

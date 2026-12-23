@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { SCROLL_FADE, scrollFade } from '#lib/scroll-fade.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -201,14 +202,14 @@
 <!-- The list tables' look (Gate 2): 12px muted labels, rows and rules to the page's edges. -->
 <div class="grid gap-3">
 	{#if !shown.length}
-		<p class="px-5 pt-5 text-body text-muted-foreground">Pick a column to show.</p>
+		<p class="px-5 pt-5 text-body text-muted-foreground">{t('datasets.pickColumn')}</p>
 	{:else if failed}
 		<p class="px-5 pt-5 text-body text-destructive" role="alert">{failed}</p>
 	{:else if !rows}
 		<div class="px-5 pt-5"><Skeleton count={10} /></div>
 	{:else if !rows.rows.length}
 		<p class="px-5 pt-5 text-body text-muted-foreground">
-			{rows.total ? 'No rows on this page.' : 'This version has no rows.'}
+			{rows.total ? t('datasets.noRowsOnPage') : t('datasets.noRows')}
 		</p>
 	{:else}
 		<!-- Its right edge fades while more columns run on past it. -->
@@ -263,7 +264,7 @@
 								<button
 									class="block w-full py-1.5 pr-2 pl-5 text-left hover:text-foreground"
 									aria-expanded={open}
-									aria-label="{open ? 'Close' : 'Open'} row {n}"
+									aria-label={open ? t('datasets.closeRow', { n }) : t('datasets.openRow', { n })}
 									onclick={() => toggle(n, row)}
 								>
 									{n.toLocaleString('en-US')}
@@ -289,7 +290,7 @@
 										<a
 											class="text-link underline-offset-3 hover:underline"
 											href={traceHref(cell.v)}
-											{@attach hint('Open trace')}>{cell.v}</a
+											{@attach hint(t('datasets.openTrace'))}>{cell.v}</a
 										>
 										<!-- eslint-enable svelte/no-navigation-without-resolve -->
 									{:else}
@@ -321,7 +322,7 @@
 				first={offset + 1}
 				{last}
 				{total}
-				label="Row pages"
+				label={t('datasets.rowPages')}
 				ongo={(p) => go((p - 1) * size)}
 				onstep={(step) => go(Math.max(0, offset + step * size))}
 				{size}

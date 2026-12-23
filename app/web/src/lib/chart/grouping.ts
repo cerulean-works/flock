@@ -6,6 +6,7 @@
  */
 
 import { SERIES_HEX } from '@cerulean-works/ui';
+import { t } from '#lib/i18n/index.ts';
 import { formatValue } from '#lib/utils.ts';
 import type { BandKind } from './aggregate.ts';
 
@@ -18,7 +19,7 @@ export const valueKey = (v: unknown): string =>
 
 /** A value as the charts name it: `0.0003`, or `none`. */
 export const valueLabel = (v: unknown): string =>
-	v === undefined || v === null ? 'none' : formatValue(v);
+	v === undefined || v === null ? t('charts.noValue') : formatValue(v);
 
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
@@ -196,7 +197,7 @@ export function chartStyle(runs: readonly StyledRun[], o: StyleOptions): ChartSt
 				o.groupBy && `${o.groupBy} ${valueLabel(first.group)}`,
 				o.colorBy && o.colorBy !== o.groupBy && `${o.colorBy} ${valueLabel(first.color)}`
 			].filter(Boolean);
-			const of = `mean of ${rows.length}`;
+			const of = t('charts.meanOf', { n: rows.length });
 			return {
 				rows,
 				label: parts.length ? `${parts.join(' · ')} · ${of}` : `${first.name} · ${of}`

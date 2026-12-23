@@ -34,6 +34,7 @@
 
 <script lang="ts" generics="T">
 	import type { Snippet } from 'svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import RowCheckbox from '#lib/components/RowCheckbox.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import { pageKeymap } from '#lib/palette/context.svelte.ts';
@@ -341,7 +342,7 @@
 			class="pointer-events-none fixed size-px opacity-0"
 			style="left: {at.x}px; top: {at.y}px"
 			tabindex={-1}
-			aria-label="Actions for {name(at.row)}"
+			aria-label={t('common.actionsFor', { name: name(at.row) })}
 		/>
 		<DropdownMenu.Content align="start" sideOffset={2} class="w-48">
 			{@render menu(at.row)}

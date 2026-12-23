@@ -8,6 +8,7 @@
 
 <script lang="ts">
 	import { Button, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import PageSizeMenu from './PageSizeMenu.svelte';
 	import PagerRange from './PagerRange.svelte';
 
@@ -40,7 +41,7 @@
 		failed = false,
 		size,
 		sizes = [],
-		sizeLabel = 'Rows per page',
+		sizeLabel = t('lists.rowsPerPage'),
 		onsize
 	}: Props = $props();
 
@@ -59,15 +60,15 @@
 	<PagerRange {from} {to} />
 	<!-- A total only once it's known: the feed loads as it pages. -->
 	{#if total !== 'many'}<span class="mr-1 text-muted-foreground"
-			>of {Number(total).toLocaleString('en-US')}</span
+			>{t('lists.ofTotal', { total: Number(total) })}</span
 		>{:else}<span class="mr-1"></span>{/if}
 	<Button
 		variant="ghost"
 		size="icon-sm"
 		disabled={!onprev}
 		class="disabled:opacity-40"
-		aria-label="Previous page"
-		{@attach hint('Previous page')}
+		aria-label={t('lists.previousPage')}
+		{@attach hint(t('lists.previousPage'))}
 		onclick={() => turn(onprev)}
 		icon="chevron-left"
 	/>
@@ -77,13 +78,13 @@
 		disabled={!onnext}
 		class="disabled:opacity-40"
 		{pending}
-		aria-label="Next page"
-		{@attach hint('Next page')}
+		aria-label={t('lists.nextPage')}
+		{@attach hint(t('lists.nextPage'))}
 		onclick={() => turn(onnext)}
 		icon="chevron-right"
 	/>
 	{#if size && onsize}
 		<PageSizeMenu {size} {sizes} label={sizeLabel} onsize={(n) => turn(() => onsize(n))} />
 	{/if}
-	{#if failed}<span class="px-2 text-destructive">Couldn’t load more</span>{/if}
+	{#if failed}<span class="px-2 text-destructive">{t('lists.moreFailed')}</span>{/if}
 </nav>

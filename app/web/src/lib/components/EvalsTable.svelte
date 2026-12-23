@@ -2,9 +2,11 @@
 	import { Checkbox, Chip, hint } from '@cerulean-works/ui';
 	import { page as appPage } from '$app/state';
 	import type { EvalTableRow } from '#lib/eval-table.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { EvalsView } from '#lib/evals-view.svelte.ts';
 	import { runHref } from '#lib/workspace/url.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
+	import Message from './Message.svelte';
 	import SuiteTable from './SuiteTable.svelte';
 
 	/** The project's Evals preset: the page's eval runs on the shared suite table (E24). */
@@ -32,7 +34,7 @@
 			<Checkbox
 				checked={ws.selected.has(run.id)}
 				onCheckedChange={() => ws.toggleSelected(row.row)}
-				aria-label="Select {ws.nameOf(row.row)}"
+				aria-label={t('evals.select', { name: ws.nameOf(row.row) })}
 			/>
 		{/if}
 		<a
@@ -41,15 +43,12 @@
 			data-sveltekit-preload-data="tap">{ws.nameOf(row.row)}</a
 		>
 		{#if row.instruct}
-			<span
-				class="inline-flex"
-				{@attach hint('Instruction-tuned: scored with the same raw prompts, no chat template')}
-			>
-				<Chip label="Instruct" />
+			<span class="inline-flex" {@attach hint(t('evals.instructHint'))}>
+				<Chip label={t('evals.instruct')} />
 			</span>
 		{/if}
 		{#if row.bos}
-			<span class="inline-flex" {@attach hint('Scored with a BOS token, as its model family asks')}>
+			<span class="inline-flex" {@attach hint(t('evals.bosHint'))}>
 				<Chip label="BOS" />
 			</span>
 		{/if}
@@ -59,9 +58,9 @@
 		{#if row.differs.length}
 			<span
 				class="inline-flex"
-				{@attach hint(`Scored with another ${row.differs.join(', ')} than most runs: not ranked`)}
+				{@attach hint(t('evals.otherSettingsHint', { settings: row.differs.join(', ') }))}
 			>
-				<Chip label="Other settings" dot="var(--state-preempting)" />
+				<Chip label={t('evals.otherSettings')} dot="var(--state-preempting)" />
 			</span>
 		{/if}
 	</span>
@@ -69,8 +68,10 @@
 
 {#snippet empty()}
 	<p class="m-4 max-w-[68ch] bg-card px-4 py-6 text-body text-muted-foreground">
-		No run on this page has a suite score. Eval runs logged with
-		<code class="font-mono text-small text-foreground">flock eval log</code> show here, one row each.
+		<Message text={t('evals.noSuiteScores')}>
+			{#snippet code(inner)}<code class="font-mono text-small text-foreground">{inner}</code
+				>{/snippet}
+		</Message>
 	</p>
 {/snippet}
 
@@ -82,11 +83,12 @@
 	open={view.open}
 	sort={view.sort}
 	onsort={(key) => view.sortBy(key)}
-	nameHeader="Run"
-	meanCaption="{table.meanOver.length} suite{table.meanOver.length === 1 ? '' : 's'}"
-	meanHelp="A convenience order: the mean of a run's ranks over the {table.meanOver
-		.length} top suites shown, accuracy and bits per byte alike, among the {table.rows.length -
-		view.others} runs on this page scored alike; 1 is best. No result rests on it."
+	nameHeader={t('common.run')}
+	meanCaption={t('evals.suiteCount', { n: table.meanOver.length })}
+	meanHelp={t('evals.meanOfSuites', {
+		suites: table.meanOver.length,
+		runs: table.rows.length - view.others
+	})}
 	{name}
 	{empty}
 />

@@ -19,7 +19,8 @@
 	import { Swatch, hint } from '@cerulean-works/ui';
 	import { niceDomain, niceTicks } from '#lib/chart/scale.ts';
 	import { distinctLabels } from '#lib/groups.ts';
-	import { count, formatNumber, formatTick } from '#lib/utils.ts';
+	import { t } from '#lib/i18n/index.ts';
+	import { formatNumber, formatTick } from '#lib/utils.ts';
 
 	interface Props {
 		dots: BestDot[];
@@ -107,9 +108,12 @@
 						onpointerenter={() => onhover(d.run)}
 						onpointerleave={() => onhover(null)}
 						{@attach hint(
-							`${d.label}: best ${format(d.value)}${
-								d.std != null ? ` ± ${formatSpread(d.std)}` : ''
-							} · ${count(d.values.length, 'run')}`
+							t('groups.dotHint', {
+								group: d.label,
+								best: format(d.value),
+								spread: d.std != null ? formatSpread(d.std) : null,
+								n: d.values.length
+							})
 						)}
 					>
 						{#each d.values as v, i (i)}
@@ -164,7 +168,7 @@
 	</div>
 	{#if off}
 		<p class="pt-1 pl-14 text-micro text-faint">
-			{count(off, 'run')} off the scale (past 1.5 interquartile ranges), drawn at its edge
+			{t('groups.offScale', { n: off })}
 		</p>
 	{/if}
 </div>

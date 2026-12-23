@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { CopyButton } from '@cerulean-works/ui';
+	import Message from '#lib/components/Message.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import { accountHref } from '#lib/settings.ts';
 	import CodeSample from '../CodeSample.svelte';
 
@@ -15,12 +17,12 @@
 
 	const snippets = $derived([
 		{
-			label: 'AWS CLI, with keys that renew themselves',
+			label: t('storage.awsCli'),
 			lang: 'bash' as const,
 			code: `flock s3 configure --org ${org}\naws s3 ls s3://${bucket}/ --profile flock`
 		},
 		{
-			label: 'Environment variables for this shell',
+			label: t('storage.shellVariables'),
 			lang: 'bash' as const,
 			code: `eval "$(flock s3 credentials --org ${org})"\naws s3 ls s3://${bucket}/`
 		},
@@ -44,12 +46,12 @@
 -->
 <div class="min-w-0">
 	<dl class="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 text-body">
-		<dt class="text-muted-foreground">Endpoint</dt>
+		<dt class="text-muted-foreground">{t('storage.endpoint')}</dt>
 		<dd class="flex min-w-0 items-center gap-1">
 			<span class="truncate font-mono text-small">{endpoint}</span>
-			<CopyButton text={endpoint} label="Copy endpoint" />
+			<CopyButton text={endpoint} label={t('storage.copyEndpoint')} />
 		</dd>
-		<dt class="text-muted-foreground">Region</dt>
+		<dt class="text-muted-foreground">{t('storage.region')}</dt>
 		<dd class="font-mono text-small">{region}</dd>
 	</dl>
 	<div class="mt-4 grid gap-3">
@@ -61,11 +63,12 @@
 		{/each}
 	</div>
 	<p class="mt-3 text-body text-muted-foreground">
-		Tools that can’t run <code class="font-mono">flock</code> need a long-lived key. You can create
-		one on your
-		<a
-			class="text-link underline-offset-3 hover:underline"
-			href={accountHref('keys', { keys: 's3' })}>account page</a
-		>.
+		<Message text={t('storage.needsKey')}>
+			{#snippet code(inner)}<code class="font-mono">{inner}</code>{/snippet}
+			{#snippet account(inner)}<a
+					class="text-link underline-offset-3 hover:underline"
+					href={accountHref('keys', { keys: 's3' })}>{inner}</a
+				>{/snippet}
+		</Message>
 	</p>
 </div>

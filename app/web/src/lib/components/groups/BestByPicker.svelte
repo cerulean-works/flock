@@ -2,6 +2,7 @@
 	import { DropdownMenu, Icon, hint } from '@cerulean-works/ui';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
 	import { bestLabel, bestWords, isInternalKey, metricLabel, type BestOrder } from '#lib/groups.ts';
+	import { t } from '#lib/i18n/index.ts';
 
 	/** **Best by**: a summary column and lowest or highest (D217), shown as a trophy and the column. */
 
@@ -52,9 +53,9 @@
 		size={quiet ? 'bar' : 'md'}
 		icon="trophy"
 		class={['gap-1.5 font-normal', !quiet && 'pr-2 text-muted-foreground']}
-		{@attach hint(`Best by ${bestWords(key, order)}${title ? ` (${title})` : ''}`)}
+		{@attach hint(t('groups.bestByHint', { best: bestWords(key, order), source: title }))}
 	>
-		<span class="sr-only">Best by</span>
+		<span class="sr-only">{t('groups.bestBy')}</span>
 		<span class="max-w-48 truncate font-medium text-foreground"
 			>{key ? bestLabel(key, order) : (placeholder ?? bestLabel(key, order))}</span
 		>
@@ -62,23 +63,27 @@
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content {align} class="w-64">
 		<DropdownMenu.Group>
-			<DropdownMenu.GroupHeading>Best is the</DropdownMenu.GroupHeading>
+			<DropdownMenu.GroupHeading>{t('groups.bestIsThe')}</DropdownMenu.GroupHeading>
 			<DropdownMenu.RadioGroup
 				value={order ?? ''}
 				onValueChange={(v: string) => key && onchange(key, v as BestOrder)}
 			>
-				<DropdownMenu.RadioItem value="asc" disabled={!key}>Lowest</DropdownMenu.RadioItem>
-				<DropdownMenu.RadioItem value="desc" disabled={!key}>Highest</DropdownMenu.RadioItem>
+				<DropdownMenu.RadioItem value="asc" disabled={!key}
+					>{t('groups.lowest')}</DropdownMenu.RadioItem
+				>
+				<DropdownMenu.RadioItem value="desc" disabled={!key}
+					>{t('groups.highest')}</DropdownMenu.RadioItem
+				>
 			</DropdownMenu.RadioGroup>
 		</DropdownMenu.Group>
 		<DropdownMenu.Separator />
 		<DropdownMenu.Group>
-			<DropdownMenu.GroupHeading>Summary column</DropdownMenu.GroupHeading>
+			<DropdownMenu.GroupHeading>{t('groups.summaryColumn')}</DropdownMenu.GroupHeading>
 			<!-- Typing here filters the columns; keys go to the input, not the menu's typeahead. -->
 			<MenuSearch
 				class="-mx-1 mb-1 border-t"
-				placeholder="Search columns…"
-				label="Search summary columns"
+				placeholder={t('groups.searchColumns')}
+				label={t('groups.searchColumnsLabel')}
 				bind:value={query}
 				onkeydown={(e) => {
 					if (e.key !== 'Escape' && e.key !== 'Tab') e.stopPropagation();
@@ -94,7 +99,7 @@
 							{metricLabel(k)}
 						</DropdownMenu.RadioItem>
 					{:else}
-						<p class="px-1.5 py-1 text-small text-muted-foreground">No columns match.</p>
+						<p class="px-1.5 py-1 text-small text-muted-foreground">{t('groups.noColumnsMatch')}</p>
 					{/each}
 				</DropdownMenu.RadioGroup>
 			</div>

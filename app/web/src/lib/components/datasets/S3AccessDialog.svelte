@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { CopyBlock, CopyButton, Dialog } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
+	import Message from '#lib/components/Message.svelte';
 	import { accountHref } from '#lib/settings.ts';
 	import { datasetUri, pyString, readSnippet } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
@@ -37,18 +39,18 @@
 <Dialog.Root bind:open>
 	<Dialog.Content class="sm:max-w-xl">
 		<Dialog.Header>
-			<Dialog.Title>Access in S3</Dialog.Title>
+			<Dialog.Title>{t('datasets.accessInS3')}</Dialog.Title>
 		</Dialog.Header>
 		<dl class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 text-body">
-			<dt class="text-muted-foreground">S3 URI</dt>
+			<dt class="text-muted-foreground">{t('datasets.s3Uri')}</dt>
 			<dd class="flex min-w-0 items-center gap-1">
 				<span class="truncate font-mono text-small">{uri}</span>
-				<CopyButton text={uri} label="Copy S3 URI" />
+				<CopyButton text={uri} label={t('datasets.copyS3Uri')} />
 			</dd>
-			<dt class="text-muted-foreground">Endpoint</dt>
+			<dt class="text-muted-foreground">{t('datasets.endpoint')}</dt>
 			<dd class="flex min-w-0 items-center gap-1">
 				<span class="truncate font-mono text-small">{s3.endpoint}</span>
-				<CopyButton text={s3.endpoint} label="Copy endpoint" />
+				<CopyButton text={s3.endpoint} label={t('datasets.copyEndpoint')} />
 			</dd>
 		</dl>
 		<div class="grid min-w-0 gap-1.5">
@@ -56,11 +58,12 @@
 			<CopyBlock text={locate ?? readSnippet(path, s3.endpoint, s3.region, uri)} />
 		</div>
 		<p class="text-body text-muted-foreground">
-			You can create S3 keys on your
-			<a
-				class="text-link underline-offset-3 hover:underline"
-				href={accountHref('keys', { keys: 's3' })}>account page</a
-			>.
+			<Message text={t('datasets.createS3Keys')}>
+				{#snippet link(inner)}<a
+						class="text-link underline-offset-3 hover:underline"
+						href={accountHref('keys', { keys: 's3' })}>{inner}</a
+					>{/snippet}
+			</Message>
 		</p>
 	</Dialog.Content>
 </Dialog.Root>

@@ -15,6 +15,7 @@
 	import { trailTo } from '#lib/trail.ts';
 	import { primaryWidth, textWidth } from '#lib/components/RunsTable.svelte';
 	import AddToGroup from '#lib/components/groups/AddToGroup.svelte';
+	import Message from '#lib/components/Message.svelte';
 	import BestDots, { type BestDot } from '#lib/components/groups/BestDots.svelte';
 	import CompareHistory, { type CompareLine } from '#lib/components/groups/CompareHistory.svelte';
 	import BestByPicker from '#lib/components/groups/BestByPicker.svelte';
@@ -49,8 +50,9 @@
 		type Group
 	} from '#lib/groups.ts';
 	import { appearance } from '#lib/appearance.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { RunQuery, WorkspaceData } from '#lib/types.ts';
-	import { count, formatNumber, formatValue, numberFormat } from '#lib/utils.ts';
+	import { formatNumber, formatValue, numberFormat } from '#lib/utils.ts';
 	import { entityHref, runHref } from '#lib/workspace/url.ts';
 	import type { PageProps } from './$types';
 
@@ -337,7 +339,7 @@
 			});
 			await invalidate(GROUPS);
 		} catch (err) {
-			toast.error(err instanceof GroupsError ? err.message : 'Couldn’t change Best by');
+			toast.error(err instanceof GroupsError ? err.message : t('groups.couldntChangeBest'));
 		}
 	}
 
@@ -346,14 +348,14 @@
 
 	function onproject(e: ProjectEvent) {
 		if (e.visibility === 'private') {
-			toast(`${project} is no longer public`, { id: 'project' });
+			toast(t('groups.notPublic', { project }), { id: 'project' });
 			void refreshAll();
 		} else if (e.deleted) {
-			toast(`${project} was deleted`, { id: 'project' });
+			toast(t('groups.projectDeleted', { project }), { id: 'project' });
 			void goto(entityHref(entity), { replaceState: true });
 		} else {
 			const to = e.renamed_to ?? project;
-			toast(`Project renamed to ${to}`, { id: 'project' });
+			toast(t('groups.projectRenamed', { name: to }), { id: 'project' });
 			void goto(groupsHref(entity, to), { replaceState: true });
 		}
 	}
@@ -388,12 +390,12 @@
 		!scale || !own
 			? formatNumber(s)
 			: scale === 'accuracy'
-				? `${(100 * s).toFixed(1)} pts`
+				? t('groups.points', { n: (100 * s).toFixed(1) })
 				: s.toFixed(3);
 	/** A change from the best group's: an accuracy's in points, as the compare page has it. */
 	const fmtDelta = (d: number) =>
 		scale === 'accuracy'
-			? `${d < 0 ? '−' : '+'}${Math.abs(100 * d).toFixed(1)} pts`
+			? t('groups.points', { n: `${d < 0 ? '−' : '+'}${Math.abs(100 * d).toFixed(1)}` })
 			: formatDelta(d);
 	const empty = $derived(!cmp.rows.length && !cmp.ungrouped.length);
 	/** No saved groups: only a viewer who can't create one gets here (the load sends others on). */
@@ -408,7 +410,7 @@
 </script>
 
 <svelte:head>
-	<title>Groups · {project} · {data.shell.orgName ?? entity}</title>
+	<title>{t('common.groups')} · {project} · {data.shell.orgName ?? entity}</title>
 </svelte:head>
 
 {#snippet row(r: CompareRow, kind: 'group' | 'ungrouped')}
@@ -449,7 +451,7 @@
 						href={runHref(entity, project, r.run)}
 						{@attach hint(r.run_name ?? r.run)}>{r.run_name ?? r.run}</a
 					>
-					<span class="truncate text-small text-muted-foreground">ungrouped run</span>
+					<span class="truncate text-small text-muted-foreground">{t('groups.ungroupedRun')}</span>
 				{:else if r.group != null}
 					<a
 						class="truncate font-medium text-foreground underline-offset-3 hover:text-link hover:underline"
@@ -458,17 +460,26 @@
 					>
 					<span class="truncate text-small text-muted-foreground">
 						{#if other}
-							best by {other}
+							{t('groups.rowBestBy', { metric: other })}
 						{:else if !r.run}
-							no run has {metricLabel(cmp.best_key ?? '')}
+							{t('groups.rowNoValue', { metric: metricLabel(cmp.best_key ?? '') })}
 						{:else}
-							best:
-							<a class="hover:text-link hover:underline" href={runHref(entity, project, r.run)}
-								>{r.run_name}</a
-							>{#if r.n > 1}{r.run_value != null ? ` ${fmt(r.run_value, !other)}` : ''}, mean of {count(
-									r.n,
-									'repeat'
-								)}{/if}
+							{@const name = r.run_name ?? ''}
+							<Message
+								text={r.n > 1
+									? t('groups.rowBestMean', {
+											run: name,
+											value: r.run_value != null ? fmt(r.run_value, !other) : null,
+											n: r.n
+										})
+									: t('groups.rowBest', { run: name })}
+							>
+								{#snippet run(inner)}
+									<a class="hover:text-link hover:underline" href={runHref(entity, project, r.run!)}
+										>{inner}</a
+									>
+								{/snippet}
+							</Message>
 						{/if}
 					</span>
 				{/if}
@@ -482,7 +493,7 @@
 			style:flex={fit(VALUE_W)}
 			data-cell-hint
 			aria-description={r.n > 1 && r.run_value != null
-				? `Mean of ${r.n} repeats; the best run alone has ${fmt(r.run_value, !other)}`
+				? t('groups.meanHint', { n: r.n, value: fmt(r.run_value, !other) })
 				: undefined}
 		>
 			{fmt(r.value, !other)}
@@ -493,14 +504,15 @@
 					class="text-faint"
 					data-cell-hint
 					aria-description={other
-						? `Ranked by ${other}, not ${metricLabel(cmp.best_key ?? '')}`
+						? t('groups.rankedByOther', {
+								metric: other,
+								page: metricLabel(cmp.best_key ?? '')
+							})
 						: undefined}>–</span
 				>
 			{:else if r === top}
-				<span
-					class="text-faint"
-					data-cell-hint
-					aria-description="The best group, which the changes are from">best</span
+				<span class="text-faint" data-cell-hint aria-description={t('groups.bestGroupHint')}
+					>{t('groups.deltaBest')}</span
 				>
 			{:else}
 				{#if maxDelta > 0 && delta !== 0}
@@ -511,7 +523,7 @@
 					></span>
 				{/if}
 				<span class={better ? 'text-state-finished' : delta === 0 ? 'text-faint' : ''}
-					>{delta === 0 ? 'same' : fmtDelta(delta)}</span
+					>{delta === 0 ? t('groups.deltaSame') : fmtDelta(delta)}</span
 				>
 			{/if}
 		</div>
@@ -575,28 +587,25 @@
 	<span class="flex-1"></span>
 	<div class="flex items-center gap-2">
 		<Switch id="differences-only" bind:checked={differencesOnly} />
-		<Label for="differences-only" class="font-normal">Differences only</Label>
+		<Label for="differences-only" class="font-normal">{t('groups.differencesOnly')}</Label>
 	</div>
 {/snippet}
 
 <div class="flex min-h-0 flex-1 flex-col">
 	<!-- Live and Differences only mean nothing until a column ranks the groups. -->
 	<PageHeader
-		title="Groups"
-		breadcrumbs={trailTo('Groups')}
+		title={t('common.groups')}
+		breadcrumbs={trailTo(t('common.groups'))}
 		actions={cmp.best_key ? liveMark : undefined}
 		toolbar={cmp.best_key ? differences : undefined}
 	/>
 
 	<main class="relative min-h-0 flex-1">
 		{#if !cmp.best_key}
-			<EmptyState
-				title="Pick what best means"
-				description="Compare ranks each group’s best run by one summary column. This project has none of val/loss, eval/loss or loss, so pick one."
-			>
+			<EmptyState title={t('groups.pickBest')} description={t('groups.pickBestAbout')}>
 				{#snippet actions()}
 					<BestByPicker
-						placeholder="Pick a column"
+						placeholder={t('groups.pickColumn')}
 						key={null}
 						order={null}
 						keys={data.summaryKeys}
@@ -607,18 +616,20 @@
 			</EmptyState>
 		{:else if noGroups}
 			<EmptyState
-				title="No groups yet"
-				description={`Nobody has grouped ${project}’s runs into experiments yet. Its runs are all on the Runs page.`}
+				title={t('groups.noGroupsYet')}
+				description={t('groups.nobodyGrouped', { project })}
 			/>
 		{:else if empty}
 			<EmptyState
-				title="Nothing to compare yet"
-				description={`No run has ${metricLabel(cmp.best_key ?? '')}. Groups and ungrouped runs show up here once runs log it.`}
+				title={t('groups.nothingToCompare')}
+				description={t('groups.nothingToCompareAbout', {
+					metric: metricLabel(cmp.best_key ?? '')
+				})}
 			>
 				{#snippet actions()}
 					{#if !readonly}
 						<Button variant="outline" href={newGroupHref(entity, project)} icon="plus">
-							New group
+							{t('groups.newGroup')}
 						</Button>
 					{/if}
 				{/snippet}
@@ -632,7 +643,7 @@
 						'max-h-[56%] min-h-24 flex-none overflow-auto overscroll-contain border-b border-divider text-body',
 						SCROLL_FADE
 					]}
-					aria-label="Compare"
+					aria-label={t('groups.compare')}
 					{@attach scrollFade}
 					{@attach cellHints}
 				>
@@ -649,17 +660,16 @@
 										class="border-l border-divider px-3 pt-1.5"
 										style:flex={fit(VALUE_W + DELTA_W + STD_W + RUNS_W)}
 									>
-										best run
+										{t('groups.bandBestRun')}
 									</div>
 									{#if primary.length}
 										<div
 											class={['border-l border-divider px-3 pt-1.5 whitespace-nowrap', PRIMARY_END]}
 											style:flex={fit(sum(primary))}
-											{@attach hint(
-												'What matters for comparing the groups: the settings and metrics their own tables suggest'
-											)}
+											{@attach hint(t('groups.suggestedHint'))}
 										>
-											Suggested <span class="ml-0.5 text-faint">{primary.length}</span>
+											{t('groups.suggested')}
+											<span class="ml-0.5 text-faint">{primary.length}</span>
 										</div>
 									{/if}
 									{#if !keys.length}
@@ -670,7 +680,7 @@
 											style:flex="1 0 {sum(keys)}px"
 										>
 											{#if differencesOnly}
-												config · differs between rows
+												{t('groups.configDiffers')}
 												<span class="text-faint">{keys.length}</span>
 												{#if sameKeys}
 													·
@@ -679,11 +689,11 @@
 														class="text-small font-normal text-faint hover:text-foreground hover:no-underline"
 														onclick={() => (differencesOnly = false)}
 													>
-														{sameKeys} same, hidden
+														{t('groups.sameHidden', { n: sameKeys })}
 													</Button>
 												{/if}
 											{:else}
-												config · every key <span class="text-faint">{keys.length}</span>
+												{t('groups.configEvery')} <span class="text-faint">{keys.length}</span>
 											{/if}
 										</div>
 									{/if}
@@ -693,15 +703,18 @@
 								class="flex h-10 w-full items-stretch border-b text-small font-medium text-muted-foreground"
 							>
 								<div class={[NAME_CELL, 'bg-background']} style:flex={NAME_FLEX}>
-									<span>Group</span>
+									<span>{t('common.group')}</span>
 									<span class="ml-auto truncate font-normal text-faint">
-										{count(cmp.rows.length, 'group')} · {cmp.ungrouped_count} ungrouped
+										{t('groups.rowCounts', {
+											n: cmp.rows.length,
+											ungrouped: cmp.ungrouped_count
+										})}
 									</span>
 								</div>
 								<!-- The column groups are ranked by: its trophy changes which, and which way. -->
 								<div class={[CELL, 'group/h justify-end gap-1']} style:flex={fit(VALUE_W)}>
 									<span class="truncate">{metricLabel(cmp.best_key)}</span>
-									<BestMark {order} source="the project’s setting; a group can have its own" />
+									<BestMark {order} source={t('groups.projectSettingDefault')} />
 									{#if !readonly}
 										{@const key = cmp.best_key}
 										<HeaderMenu
@@ -716,9 +729,13 @@
 										/>
 									{/if}
 								</div>
-								<div class={[CELL, 'justify-end']} style:flex={fit(DELTA_W)}>vs best</div>
-								<div class={[CELL, 'justify-end']} style:flex={fit(STD_W)}>± repeats</div>
-								<div class={[CELL, 'justify-end']} style:flex={fit(RUNS_W)}>Runs</div>
+								<div class={[CELL, 'justify-end']} style:flex={fit(DELTA_W)}>
+									{t('groups.vsBest')}
+								</div>
+								<div class={[CELL, 'justify-end']} style:flex={fit(STD_W)}>
+									{t('groups.spreadHeader')}
+								</div>
+								<div class={[CELL, 'justify-end']} style:flex={fit(RUNS_W)}>{t('common.runs')}</div>
 								{#each suggested.settings as key, i (key)}
 									<div
 										class={[CELL, i === primary.length - 1 && PRIMARY_END]}
@@ -736,7 +753,7 @@
 											suggested.settings.length + i === primary.length - 1 && PRIMARY_END
 										]}
 										style:flex={fit(widthOf[key])}
-										{@attach hint(`${key} of each group’s best run`)}
+										{@attach hint(t('groups.metricHint', { key }))}
 									>
 										<span class="truncate">{metricName(key)}</span>
 										{#if !readonly && data.summaryKeys.includes(key)}
@@ -774,9 +791,11 @@
 										size="sm"
 										class="text-muted-foreground"
 									/>
-									<span class="font-medium">Ungrouped runs</span>
+									<span class="font-medium">{t('groups.ungroupedRuns')}</span>
 									<span class="text-muted-foreground">
-										{cmp.ungrouped_count} · in no group{readonly ? '' : ' · add them to one'}
+										{readonly
+											? t('groups.inNoGroup', { n: cmp.ungrouped_count })
+											: t('groups.inNoGroupAdd', { n: cmp.ungrouped_count })}
 									</span>
 								</span>
 							</Button>
@@ -793,8 +812,10 @@
 											onclick={() => (showAll = !showAll)}
 										>
 											{showAll
-												? `Show the best ${UNGROUPED_SHOWN}`
-												: `Show ${cmp.ungrouped.length - UNGROUPED_SHOWN} more ungrouped runs`}
+												? t('groups.showBest', { n: UNGROUPED_SHOWN })
+												: t('groups.showMoreUngrouped', {
+														n: cmp.ungrouped.length - UNGROUPED_SHOWN
+													})}
 										</Button>
 									</div>
 								{/if}
@@ -806,30 +827,28 @@
 				{#if allOwn}
 					<!-- Charts compare groups on the page's column; none ranks by it. -->
 					<p class="px-5 py-6 text-body text-muted-foreground">
-						Each group ranks its runs by a column of its own, so none compare on
-						{metricLabel(cmp.best_key)}. Rank by one of theirs from the
-						{metricLabel(cmp.best_key)} column’s menu to chart them here.
+						{t('groups.allOwnColumns', { metric: metricLabel(cmp.best_key) })}
 					</p>
 				{:else}
 					<section
 						class="flex min-h-[340px] flex-1 gap-4 px-5 pt-5 pb-6 max-lg:min-h-[640px] max-lg:flex-col"
-						aria-label="Charts"
+						aria-label={t('common.charts')}
 					>
 						{#if !summaryOnly}
 							<div class="{CARD} flex-[3]">
 								<div class="grid gap-0.5 px-4">
 									<div class="text-body font-medium">
 										{metricLabel(cmp.best_key)}
-										<span class="font-normal text-muted-foreground">· each group’s best run</span>
+										<span class="font-normal text-muted-foreground">{t('groups.eachBestRun')}</span>
 									</div>
 									<div class="text-small text-muted-foreground">
-										{order === 'asc' ? 'Lower' : 'Higher'} is better
+										{order === 'asc' ? t('groups.lowerBetter') : t('groups.higherBetter')}
 									</div>
 								</div>
 								<div class="flex min-h-0 flex-1 flex-col px-4">
 									{#if !lines.length}
 										<div class="grid flex-1 place-items-center text-body text-faint">
-											No group has a best run by {metricLabel(cmp.best_key)} yet
+											{t('groups.noBestRunBy', { metric: metricLabel(cmp.best_key) })}
 										</div>
 									{:else if history}
 										<CompareHistory
@@ -841,7 +860,9 @@
 										/>
 									{:else}
 										<div class="grid flex-1 place-items-center text-body text-faint">
-											{historyFailed ? 'Couldn’t read the runs’ histories' : 'Reading histories…'}
+											{historyFailed
+												? t('groups.couldntReadHistories')
+												: t('groups.readingHistories')}
 										</div>
 									{/if}
 								</div>
@@ -851,10 +872,12 @@
 							<div class="grid gap-0.5 px-4">
 								<div class="text-body font-medium">
 									{metricLabel(cmp.best_key)}
-									<span class="font-normal text-muted-foreground">· every run, by group</span>
+									<span class="font-normal text-muted-foreground"
+										>{t('groups.everyRunByGroup')}</span
+									>
 								</div>
 								<div class="text-small text-muted-foreground">
-									Faint: each run · solid: the best{spread ? ', ± std across repeats' : ''}
+									{spread ? t('groups.dotsLegendSpread') : t('groups.dotsLegend')}
 								</div>
 							</div>
 							<div class="flex min-h-0 flex-1 flex-col px-4">
@@ -868,7 +891,7 @@
 									/>
 								{:else}
 									<div class="grid flex-1 place-items-center text-body text-faint">
-										No group has a value yet
+										{t('groups.noValueYet')}
 									</div>
 								{/if}
 							</div>

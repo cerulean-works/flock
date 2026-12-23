@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { clampWidth, type Width } from '#lib/widths.ts';
 
 	interface Props {
@@ -106,9 +107,7 @@
 	aria-valuemin={bounds.min}
 	aria-valuemax={bounds.max}
 	tabindex="0"
-	{@attach hint(
-		oncollapse ? 'Drag to resize\nClick to collapse' : 'Drag to resize, or double-click to reset'
-	)}
+	{@attach hint(t(oncollapse ? 'charts.dragOrCollapse' : 'charts.dragToResize'))}
 	class={[
 		'group/resize absolute z-10 touch-none outline-none',
 		axis === 'y'

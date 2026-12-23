@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { StatTile } from '@cerulean-works/ui';
 	import type { ClusterGlance } from '#lib/home/cluster.ts';
+	import { t } from '#lib/i18n/index.ts';
 
 	interface Props {
 		cluster: ClusterGlance | null;
@@ -17,17 +18,22 @@
 <!-- GPUs the clusters' running jobs hold, the queue behind them. Opens Canopy's Slurm page. -->
 {#if cluster}
 	<StatTile
-		title="Cluster"
+		title={t('home.cluster')}
 		value={cluster.allocated}
 		total={cluster.capacity || undefined}
-		unit="{over ? `${over} over capacity` : 'GPUs in use'} · {cluster.pending} queued"
+		unit={t('home.clusterUse', { over, pending: cluster.pending })}
 		meter={cluster.capacity ? cluster.allocated / cluster.capacity : undefined}
 		tone={over ? 'warn' : 'default'}
 		href={cluster.href}
 	/>
 {:else if down}
-	<StatTile title="Cluster" value={null} failed="Cluster not reachable" />
+	<StatTile title={t('home.cluster')} value={null} failed={t('home.clusterDown')} />
 {:else}
 	<!-- No Canopy configured: the cell stays, faded, saying so. -->
-	<StatTile title="Cluster" value={null} unit="No cluster connected" class="opacity-45" />
+	<StatTile
+		title={t('home.cluster')}
+		value={null}
+		unit={t('home.clusterNone')}
+		class="opacity-45"
+	/>
 {/if}

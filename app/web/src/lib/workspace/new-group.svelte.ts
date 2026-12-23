@@ -1,6 +1,7 @@
 import { toast } from '@cerulean-works/ui';
 import { loadColumns } from '#lib/data/page-reads.ts';
 import { groupName } from '#lib/groups.ts';
+import { t } from '#lib/i18n/index.ts';
 import type { Workspace } from './workspace.svelte.ts';
 
 /**
@@ -33,7 +34,7 @@ export async function openNewGroup(
 			await loadColumns(fetch, { meta: ws.meta, page }, indices, ws.group);
 		} catch (err) {
 			if (page === ws.page && !(err instanceof DOMException && err.name === 'AbortError'))
-				toast.error('Could not read run configurations');
+				toast.error(t('groups.couldntReadConfigs'));
 			return;
 		}
 		if (ws.page !== page) return;
