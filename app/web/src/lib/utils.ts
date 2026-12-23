@@ -1,3 +1,4 @@
+import { locale, t } from './i18n/index.ts';
 import type { ByteFormat, MetricFormat } from './types.ts';
 
 // ----------------------------------------------------------------------------------------------
@@ -138,8 +139,8 @@ export const fileSafe = (s: string) => s.replace(/[^a-z0-9._-]+/gi, '_');
 // ----------------------------------------------------------------------------------------------
 // Formatting
 //
-// Every formatter is locale-independent and pure, so server-rendered HTML and the hydrated
-// client always produce identical strings.
+// Numbers read the same in every language. Dates and ages follow the page's, which the server and
+// the browser agree on, so server-rendered HTML and the hydrated client produce the same strings.
 
 const group = (s: string) => s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
@@ -301,25 +302,11 @@ export function gpus(type: string | null, count: number | null): string | null {
 	return count === 1 ? name : `${count} × ${name}`;
 }
 
-const MONTH_NAMES = [
-	'January',
-	'February',
-	'March',
-	'April',
-	'May',
-	'June',
-	'July',
-	'August',
-	'September',
-	'October',
-	'November',
-	'December'
-];
-
 /** `2026-10` as `October 2026`. */
 export function monthName(month: string): string {
 	const [y, m] = month.split('-').map(Number);
-	return `${MONTH_NAMES[m - 1] ?? month} ${y}`;
+	const options = { month: 'long', year: 'numeric', timeZone: 'UTC' } as const;
+	return new Intl.DateTimeFormat(locale(), options).format(Date.UTC(y, m - 1));
 }
 
 /** The UTC month (`YYYY-MM`) `delta` months from `month`. */
@@ -339,12 +326,12 @@ export function monthOf(ts: number): string {
 export function relativeTime(ts: number, now: number): string {
 	if (!Number.isFinite(ts)) return '–';
 	const s = Math.max(0, now - ts);
-	if (s < 60) return 'just now';
-	if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-	if (s < 86_400) return `${Math.floor(s / 3600)}h ago`;
-	if (s < 7 * 86_400) return `${Math.floor(s / 86_400)}d ago`;
-	if (s < 30 * 86_400) return `${Math.floor(s / (7 * 86_400))}w ago`;
-	return `${Math.floor(s / (30 * 86_400))}mo ago`;
+	if (s < 60) return t('time.justNow');
+	if (s < 3600) return t('time.minutesAgo', { n: Math.floor(s / 60) });
+	if (s < 86_400) return t('time.hoursAgo', { n: Math.floor(s / 3600) });
+	if (s < 7 * 86_400) return t('time.daysAgo', { n: Math.floor(s / 86_400) });
+	if (s < 30 * 86_400) return t('time.weeksAgo', { n: Math.floor(s / (7 * 86_400)) });
+	return t('time.monthsAgo', { n: Math.floor(s / (30 * 86_400)) });
 }
 
 export function duration(sec: number): string {
@@ -381,14 +368,20 @@ export function formatRuntime(sec: number, step = 1): string {
 	return (sec < 0 ? '-' : '') + parts.join(' ');
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** `Sep 05`, `9月5日`; in the viewer's time zone unless one is given. */
+export function monthDay(d: Date, timeZone?: string) {
+	const day = locale() === 'en' ? '2-digit' : 'numeric';
+	return new Intl.DateTimeFormat(locale(), { month: 'short', day, timeZone }).format(d);
+}
 
-/** `Sep 05 '26 10:37`, in UTC; `ts` in seconds since the epoch. */
+/** `Sep 05 '26 10:37`, `2026/09/05 10:37`, in UTC; `ts` in seconds since the epoch. */
 export function dateTime(ts: number): string {
 	if (!Number.isFinite(ts)) return '–';
 	const d = new Date(ts * 1000);
-	const p = (n: number) => String(n).padStart(2, '0');
-	return `${MONTHS[d.getUTCMonth()]} ${p(d.getUTCDate())} '${p(d.getUTCFullYear() % 100)} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+	const [date, time] = d.toISOString().split('T');
+	const at = time.slice(0, 5);
+	if (locale() === 'zh-TW') return `${date.replaceAll('-', '/')} ${at}`;
+	return `${monthDay(d, 'UTC')} '${date.slice(2, 4)} ${at}`;
 }
 
 // Wall-clock axes read in the viewer's time zone. They are only drawn in the browser (an x axis
@@ -398,7 +391,7 @@ const local = (ts: number) => {
 	const d = new Date(ts * 1000);
 	const p = (n: number) => String(n).padStart(2, '0');
 	return {
-		day: `${MONTHS[d.getMonth()]} ${p(d.getDate())}`,
+		day: monthDay(d),
 		time: `${p(d.getHours())}:${p(d.getMinutes())}`,
 		seconds: p(d.getSeconds()),
 		midnight: !d.getHours() && !d.getMinutes() && !d.getSeconds()

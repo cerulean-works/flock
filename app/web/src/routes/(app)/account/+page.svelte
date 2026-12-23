@@ -4,11 +4,13 @@
 	import FormRowMenu from '#lib/components/FormRowMenu.svelte';
 	import KeysSection from '#lib/components/KeysSection.svelte';
 	import ProfileSettings from '#lib/components/ProfileSettings.svelte';
+	import LanguagePicker from '#lib/components/LanguagePicker.svelte';
 	import SettingsPage from '#lib/components/SettingsPage.svelte';
 	import SettingsSection from '#lib/components/SettingsSection.svelte';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { ACCOUNT_SECTIONS, settingsTarget } from '#lib/settings.ts';
 	import type { Theme } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { appearance } from '#lib/appearance.svelte.ts';
 	import { dateTime, relativeTime } from '#lib/utils.ts';
 	import { entityHref } from '#lib/workspace/url.ts';
@@ -28,9 +30,9 @@
 	});
 
 	const appearances = [
-		{ value: 'light', label: 'Light', icon: 'sun' },
-		{ value: 'dark', label: 'Dark', icon: 'moon' },
-		{ value: 'system', label: 'System', icon: 'monitor' }
+		{ value: 'light', label: t('theme.light'), icon: 'sun' },
+		{ value: 'dark', label: t('theme.dark'), icon: 'moon' },
+		{ value: 'system', label: t('theme.system'), icon: 'monitor' }
 	] as const satisfies SegmentedOption<Theme>[];
 
 	let theme = $derived(data.theme);
@@ -40,7 +42,7 @@
 	<title>Account · Flock</title>
 </svelte:head>
 
-<SettingsPage title="Account" target={(hash) => settingsTarget(hash, 'account')}>
+<SettingsPage title={t('account.title')} target={(hash) => settingsTarget(hash, 'account')}>
 	<SettingsSection id="profile" title={label('profile')}>
 		<ProfileSettings profile={data.profile} />
 	</SettingsSection>
@@ -156,5 +158,8 @@
 				onchange={(t) => appearance.set(t)}
 			/>
 		</section>
+	</SettingsSection>
+	<SettingsSection id="language" title={t('account.language')}>
+		<section><LanguagePicker /></section>
 	</SettingsSection>
 </SettingsPage>

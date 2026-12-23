@@ -5,6 +5,7 @@
 	import AuthDivider from '#lib/components/AuthDivider.svelte';
 	import AuthShell from '#lib/components/AuthShell.svelte';
 	import GoogleButton from '#lib/components/GoogleButton.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -20,7 +21,7 @@
 	<title>Sign in · Flock</title>
 </svelte:head>
 
-<AuthShell title="Sign in to Flock">
+<AuthShell title={t('login.title')}>
 	{#if googleError}
 		<p class="mt-6 rounded-lg bg-destructive/10 px-3 py-2 text-body text-destructive" role="alert">
 			Google sign-in failed: {googleError}.
@@ -46,7 +47,7 @@
 		}}
 	>
 		<div class="grid gap-1.5">
-			<Label for="email" class="text-body">Email</Label>
+			<Label for="email" class="text-body">{t('login.email')}</Label>
 			<Input
 				id="email"
 				name="email"
@@ -58,7 +59,7 @@
 			/>
 		</div>
 		<div class="grid gap-1.5">
-			<Label for="password" class="text-body">Password</Label>
+			<Label for="password" class="text-body">{t('login.password')}</Label>
 			<Input
 				id="password"
 				name="password"
@@ -73,6 +74,6 @@
 				{form.error.charAt(0).toUpperCase() + form.error.slice(1)}.
 			</p>
 		{/if}
-		<Button variant="primary" type="submit" class="mt-2 h-9 w-full" {pending}>Sign in</Button>
+		<Button variant="primary" type="submit" class="mt-2 h-9 w-full" {pending}>{t('login.submit')}</Button>
 	</form>
 </AuthShell>

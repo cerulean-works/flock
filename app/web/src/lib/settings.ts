@@ -43,7 +43,8 @@ export const ACCOUNT_SECTIONS: SettingsSection[] = [
 	{ slug: 'organizations', label: 'Organizations' },
 	{ slug: 'keys', label: 'Keys' },
 	{ slug: 'sign-ins', label: 'Sign-ins' },
-	{ slug: 'appearance', label: 'Appearance' }
+	{ slug: 'appearance', label: 'Appearance' },
+	{ slug: 'language', label: 'Language' }
 ];
 
 export const ADMIN_SECTIONS: SettingsSection[] = [

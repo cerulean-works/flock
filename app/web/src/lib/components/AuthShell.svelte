@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import skyDay from '#lib/assets/brand/sky-day.webp';
 	import skyNight from '#lib/assets/brand/sky-night.webp';
+	import LanguagePicker from './LanguagePicker.svelte';
 	import LogoMark from './LogoMark.svelte';
 
 	let {
@@ -33,5 +34,6 @@
 			{title}
 		</h1>
 		{@render children?.()}
+		<div class="mt-6 flex justify-center"><LanguagePicker /></div>
 	</div>
 </main>

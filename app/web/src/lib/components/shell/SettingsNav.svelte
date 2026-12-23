@@ -47,6 +47,7 @@
 		keys: 'key-round',
 		'sign-ins': 'terminal',
 		appearance: 'sun-moon',
+		language: 'globe',
 		general: 'settings',
 		members: 'users',
 		budget: 'wallet',

@@ -1,9 +1,20 @@
 import { json } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
+import { getRequestEvent } from '$app/server';
 import { immutable } from '$app/manifest';
 import { loginHref, resolveSession } from '#lib/server/session.ts';
 import { parseTheme } from '@cerulean-works/ui';
 import { THEME_COOKIE } from '#lib/appearance.svelte.ts';
+import en from '#lib/i18n/en/index.ts';
+import { useMessages, type Table } from '#lib/i18n/index.ts';
+import { LOCALE_COOKIE, pickLocale, type Locale } from '#lib/i18n/locale.ts';
+import zhTW from '#lib/i18n/zh-TW/index.ts';
+
+const TABLES: Record<Locale, Table> = {
+	en: { locale: 'en', messages: en },
+	'zh-TW': { locale: 'zh-TW', messages: zhTW }
+};
+useMessages(() => TABLES[getRequestEvent().locals.locale]);
 
 // SvelteKit's client start awaits the root error component (node 1) alongside the root layout,
 // but only modulepreloads the nodes of the rendered route. Without this, that chunk is fetched
@@ -66,6 +77,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.token = session.token;
 	event.locals.user = session.user;
 	event.locals.theme = parseTheme(event.cookies.get(THEME_COOKIE));
+	event.locals.locale = pickLocale(
+		event.cookies.get(LOCALE_COOKIE),
+		event.request.headers.get('accept-language')
+	);
 
 	// Signed out: pages go to sign in (which sends a fresh server's first visitor on to
 	// setup), this server's API answers 401. Data requests pass: their server loads hit the
@@ -96,6 +111,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		preload: ({ type }) => type === 'js' || type === 'css',
 		transformPageChunk: ({ html }) =>
 			html
+				.replace('%flock.locale%', event.locals.locale)
 				.replace('%flock.theme%', theme)
 				.replace('%flock.dark%', theme === 'dark' ? 'dark' : '')
 				.replace('</head>', `${errorPreload}</head>`)
