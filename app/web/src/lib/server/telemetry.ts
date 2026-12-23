@@ -68,7 +68,10 @@ function chainOf(error: Error): Error[] {
 function textOf(error: Error) {
 	const { name, message, code } = error as NodeJS.ErrnoException;
 	const said = error instanceof SyntaxError ? '' : message || code;
-	const text = said?.replace(/(\w+:\/\/)(?:[^\s/@]*@)?([^\s/?#'"]*)[^\s'"]*/g, '$1$2');
+	const text = said?.replace(
+		/((?<!\w)\w{1,20}:\/\/)(?:[^\s/?#'"@]*@)?([^\s/?#'"]*)[^\s'"]*/g,
+		'$1$2'
+	);
 	return text ? `${name}: ${text}` : name;
 }
 

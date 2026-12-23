@@ -121,7 +121,7 @@ def _attributes(fields: Mapping[str, Any]) -> dict[str, Any]:
 
 
 # What a URL may hold that is secret: a user and password, and a signature in its query.
-_URL = re.compile(r"(\w+://)(?:[^\s/?#'\"@]*@)?([^\s?'\"]*)(\?[^\s'\"]*)?")
+_URL = re.compile(r"((?<!\w)\w{1,20}://)(?:[^\s/?#'\"@]*@)?([^\s?'\"]*)(\?[^\s'\"]*)?")
 
 
 def _text(value: Any) -> str:
@@ -130,6 +130,15 @@ def _text(value: Any) -> str:
         said = _safe(str(value), value)
         return f"{type(value).__name__}: {said}" if said else type(value).__name__
     return str(value)
+
+
+def _hide(text: str, secret: str, shown: str) -> str:
+    """``text`` with ``shown`` for ``secret``, whose later lines the traceback of an exception
+    group indents."""
+    if not secret:
+        return text
+    lines = r"\n[ |]*".join(map(re.escape, secret.split("\n")))
+    return re.sub(lines, lambda _: shown, text)
 
 
 def _safe(text: str, error: BaseException | None = None) -> str:
@@ -143,9 +152,9 @@ def _safe(text: str, error: BaseException | None = None) -> str:
             continue
         seen.add(id(e))
         if loggable := getattr(e, "loggable", None):
-            text = text.replace(str(e), loggable)
+            text = _hide(text, str(e), loggable)
         if isinstance(e, asyncpg.PostgresError) and (detail := getattr(e, "detail", None)):
-            text = text.replace(detail, "(not logged)")
+            text = _hide(text, detail, "(not logged)")
         waiting += [e.__cause__, e.__context__]
         if isinstance(e, BaseExceptionGroup):
             waiting += e.exceptions
@@ -160,9 +169,12 @@ class Formatter(logging.Formatter):
         self.json = json
 
     def format(self, record: logging.LogRecord) -> str:
+        given = getattr(record, "fields", None)
+        if given is None:  # a library's line
+            given = _trace_ids()
         fields = {
             name: _safe(value) if isinstance(value, str) else value
-            for name, value in (getattr(record, "fields", None) or _trace_ids()).items()
+            for name, value in given.items()
             if value is not None
         }
         if record.exc_info and record.exc_info[0] is not None:

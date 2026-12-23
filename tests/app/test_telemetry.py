@@ -5,6 +5,7 @@ import asyncio
 import io
 import json
 import logging
+import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -235,7 +236,7 @@ def test_text_from_elsewhere_loses_its_secrets(lines: Any) -> None:
     log = telemetry.logger("test")
     log.info("a", error="no answer from https://me:hunter1@s3.test/key?sig=hunter2, twice")
     secret = "hunter3"
-    said = BadGateway(f"the model refused: {secret}")
+    said = BadGateway(f"the model refused:\nit said\n\n{secret}")
     said.loggable = "the model refused"
     try:
         raise ExceptionGroup("several", [said])
@@ -245,6 +246,12 @@ def test_text_from_elsewhere_loses_its_secrets(lines: Any) -> None:
     assert first["error"] == "no answer from https://s3.test/key?... twice"
     assert second["error"] == "BadGateway: the model refused"
     assert "the model refused" in second["traceback"] and secret not in second["traceback"]
+
+
+def test_long_text_is_written_quickly(lines: Any) -> None:
+    started = time.perf_counter()
+    telemetry.logger("test").info("a", error="https://a.test/x " + "a" * 200_000)
+    assert time.perf_counter() - started < 1  # each letter once began a search
 
 
 def test_text_lines_are_for_people(capsys: pytest.CaptureFixture[str]) -> None:

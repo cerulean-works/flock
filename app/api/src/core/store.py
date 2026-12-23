@@ -2541,12 +2541,19 @@ class Store:
             )
             for run_pk, org_pk, queued_at in rows:
                 job = telemetry.job("purge run files", run_pk=run_pk, org_pk=org_pk)
-                try:
-                    with job if pks is None else contextlib.nullcontext():
+                failure: BadGateway | None = None
+                with job if pks is None else contextlib.nullcontext() as span:
+                    try:
                         await self.files.delete(org_pk, run_pk)
-                except BadGateway as e:
-                    if not self._unpurged_files:
-                        log.warning("deleted runs' files are removed later", run_pk=run_pk, error=e)
+                    except BadGateway as e:
+                        failure = e
+                        if span is not None:
+                            telemetry.failed(span, e)
+                        if not self._unpurged_files:
+                            log.warning(
+                                "deleted runs' files are removed later", run_pk=run_pk, error=e
+                            )
+                if failure is not None:
                     self._unpurged_files = True
                     await self.db.execute(
                         "UPDATE run_file_purges SET queued_at = clock_timestamp() "

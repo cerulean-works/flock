@@ -174,7 +174,7 @@ describe('a request', () => {
 
 	it('that fails unexpectedly has one ERROR line, with the stacks', async () => {
 		await visit('/acme', (event) => {
-			const reason = new Error('no answer from https://me:hunter1@s3.test/hunter2?t=hunter3 yet');
+			const reason = new Error('no answer from https://me:hunter1@s3.test?t=hunter2@hunter3 yet');
 			const error = new TypeError('no such thing', { cause: reason });
 			reason.cause = error; // a circle ends
 			unexpected(event, error);

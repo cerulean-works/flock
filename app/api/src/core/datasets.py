@@ -684,10 +684,10 @@ class Datasets:
                 return await asyncio.to_thread(call)
         except NotFound, Conflict, Invalid, BadGateway:
             raise
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - raised as Flock's own
             error = LanceFailed(f"Lance couldn't read the dataset: {e}")
             error.loggable = f"Lance couldn't read the dataset ({type(e).__name__})"
-            raise error from e
+            raise error from None  # a traceback would show Lance's own text
 
     async def latest(self, bucket: str, path: str) -> tuple[ListedObject] | tuple[()] | None:
         """The newest manifest of ``path`` from one LIST (D87): ``(object,)``, or ``()`` when
