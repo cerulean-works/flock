@@ -24,6 +24,7 @@ from flock.cli.main import main
 
 SOURCE = Path(__file__).resolve().parents[2] / "flock/cli/native"
 HANDED_OVER = 97
+DROPPED = "the connection"
 
 # One worker builds the front and runs these.
 pytestmark = pytest.mark.xdist_group("native")
@@ -57,7 +58,7 @@ class Flock:
 
     def __init__(self) -> None:
         self.answers: dict[str, Any] = {}
-        self.written: Any = None  # what a change is answered instead, as text
+        self.written: Any = None  # what a change is answered instead, as text, or DROPPED
         self.requests: list[Any] = []
         flock = self
 
@@ -74,6 +75,9 @@ class Flock:
                 flock.requests.append(
                     (self.command, parts, query, parsed, self.headers["Authorization"])
                 )
+                if self.command != "GET" and flock.written == DROPPED:
+                    self.close_connection = True
+                    return
                 if route == "me":
                     status, body = flock.answers["me"]
                 else:
@@ -326,7 +330,7 @@ def test_the_front_does_what_python_does(binary: str, flock: Flock, name: str) -
     ],
     ids=" ".join,
 )
-@pytest.mark.parametrize("answer", ["", "null", "{}", "[]", "<html>", '{"results": [{}]}'])
+@pytest.mark.parametrize("answer", ["", "null", "{}", "[]", "<html>", '{"results": [{}]}', DROPPED])
 def test_a_change_is_never_sent_twice(
     binary: str, flock: Flock, command: list[str], answer: str
 ) -> None:

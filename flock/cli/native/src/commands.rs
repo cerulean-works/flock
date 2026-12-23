@@ -71,14 +71,14 @@ pub fn run(args: &Args) -> End {
     };
     match ended {
         Ok(()) => End::Done,
-        Err(Stop::End(end)) => end,
-        Err(Stop::Failure(Failure::Refused(message, _))) => End::Error(message),
-        // Asking again is safe only when nothing was changed.
-        Err(Stop::Failure(Failure::Strange)) if !api.wrote => End::Python,
-        Err(Stop::Failure(Failure::Strange)) => End::Error(format!(
+        // Python does the whole command again, which is safe only when nothing was changed.
+        Err(Stop::End(End::Python) | Stop::Failure(Failure::Strange)) if !api.wrote => End::Python,
+        Err(Stop::End(End::Python) | Stop::Failure(Failure::Strange)) => End::Error(format!(
             "{} answered something this version of flock can't read. What you asked for may have been done.",
             api.credentials.host
         )),
+        Err(Stop::Failure(Failure::Refused(message, _))) => End::Error(message),
+        Err(Stop::End(end)) => end,
     }
 }
 

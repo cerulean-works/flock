@@ -2,9 +2,9 @@
 //! where Python takes a tenth of a second or more.
 //!
 //! Python's `flock` is the reference. This one answers a command only when it understands all of it, and
-//! hands over everything else before sending any request: other commands, `--help`, a mistake in the
-//! arguments, a question to ask, a missing sign-in, a proxy in the environment. So each message and rule
-//! that isn't here has one home, in Python. `FLOCK_NATIVE=0` always hands over.
+//! hands over everything else before sending a request that changes anything: other commands, `--help`,
+//! a mistake in the arguments, a question to ask, a missing sign-in, a proxy in the environment. So each
+//! message and rule that isn't here has one home, in Python. `FLOCK_NATIVE=0` always hands over.
 
 mod api;
 mod args;
