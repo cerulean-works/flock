@@ -25,6 +25,7 @@ export default {
 	'comments.deletedUser': 'Deleted account',
 	'comments.replies': ({ n }: { n: number }) => count(n, 'reply', 'replies'),
 	'comments.runsTable': 'Runs table',
+	'comments.evalsTable': 'Evals table',
 	'comments.suitesTable': 'Suites',
 	'comments.tasksTable': 'Tasks',
 	'comments.detached': 'No longer on this page',

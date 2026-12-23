@@ -83,6 +83,7 @@ export const samePoint = (a: CommentPoint | null, b: CommentPoint | null) =>
 /** What a table's id reads as; a table added later without one here shows its id. */
 const TABLES = {
 	runs: 'comments.runsTable',
+	evals: 'comments.evalsTable',
 	'results/suites': 'comments.suitesTable',
 	'results/tasks': 'comments.tasksTable'
 } as const;

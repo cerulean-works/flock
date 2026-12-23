@@ -36,6 +36,7 @@
 	});
 </script>
 
+<!-- A range's pin is at its right end, so the thread opens beside the range, not over it. -->
 {#each pins as { id, thread, point, at } (id)}
 	{#if at.width != null}
 		<div
@@ -48,8 +49,11 @@
 		></div>
 	{/if}
 	<div
-		class={['pointer-events-none absolute z-1', at.width == null && '-translate-y-full']}
-		style:left="{at.left}%"
+		class={[
+			'pointer-events-none absolute z-1',
+			at.width == null ? '-translate-y-full' : '-translate-x-full'
+		]}
+		style:left="{at.left + (at.width ?? 0)}%"
 		style:top="{at.top}%"
 	>
 		<CommentPin {thread} where={where(point)} />

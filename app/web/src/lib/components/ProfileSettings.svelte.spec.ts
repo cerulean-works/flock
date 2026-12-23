@@ -17,6 +17,7 @@ const ADA: UserInfo = {
 	is_superadmin: false,
 	has_password: true,
 	google: false,
+	github: false,
 	default_org: null,
 	orgs: [],
 	created_at: 1_790_000_000,

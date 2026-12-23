@@ -74,9 +74,7 @@ export class Comments {
 			this.data = NONE;
 			return;
 		}
-		const res = await fetch(
-			`${commentsUrl(entity, project)}?${new URLSearchParams({ page: key })}`
-		);
+		const res = await fetch(`${commentsUrl(entity, project)}?page=${encodeURIComponent(key)}`);
 		if (res.ok && this.page === key) this.data = (await res.json()) as PageComments;
 	}
 

@@ -6,6 +6,7 @@
 	import type { EvalsView } from '#lib/evals-view.svelte.ts';
 	import { runHref } from '#lib/workspace/url.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
+	import CommentAnchor from './comments/CommentAnchor.svelte';
 	import Message from './Message.svelte';
 	import SuiteTable from './SuiteTable.svelte';
 
@@ -42,6 +43,7 @@
 			href={runHref(ws.meta.entity, ws.meta.project, run.id)}
 			data-sveltekit-preload-data="tap">{ws.nameOf(row.row)}</a
 		>
+		<CommentAnchor element="evals" run={run.id} where={ws.nameOf(row.row)} />
 		{#if row.instruct}
 			<span class="inline-flex" {@attach hint(t('evals.instructHint'))}>
 				<Chip label={t('evals.instruct')} />

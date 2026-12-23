@@ -23,6 +23,7 @@ export default {
 	'comments.deletedUser': '已刪除的帳號',
 	'comments.replies': ({ n }) => `${n} 則回覆`,
 	'comments.runsTable': 'Run 列表',
+	'comments.evalsTable': '評測列表',
 	'comments.suitesTable': '評測組',
 	'comments.tasksTable': '任務',
 	'comments.detached': '已不在此頁面上',
