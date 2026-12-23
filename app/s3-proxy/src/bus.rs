@@ -50,9 +50,10 @@ impl Bus {
     async fn run(self: Arc<Self>, connected: Arc<Notify>) {
         let mut trouble = Trouble::default();
         loop {
-            if let Err(e) = self.listen_once(&connected).await {
-                if trouble.is_news(&format!("{e:#}")) {
-                    tracing::error!("listening on {CHANNEL} failed; retrying: {e:#}");
+            if let Err(e) = self.listen_once(&connected, &mut trouble).await {
+                let error = format!("{e:#}");
+                if trouble.is_news(&error) {
+                    tracing::warn!(error, "listening for changes failed; still trying");
                 }
                 connected.notify_one();
             }
@@ -61,7 +62,7 @@ impl Bus {
         }
     }
 
-    async fn listen_once(&self, connected: &Notify) -> anyhow::Result<()> {
+    async fn listen_once(&self, connected: &Notify, trouble: &mut Trouble) -> anyhow::Result<()> {
         let (client, mut connection) =
             tokio::time::timeout(KEEPALIVE, tokio_postgres::connect(&self.dsn, NoTls)).await??;
         let (tx, mut rx) = mpsc::unbounded_channel();
@@ -72,13 +73,13 @@ impl Bus {
             while let Some(message) = messages.next().await {
                 match message {
                     Ok(AsyncMessage::Notification(n)) => {
-                        if tx.send((n.channel().to_owned(), n.payload().to_owned())).is_err() {
+                        if tx.send(Ok((n.channel().to_owned(), n.payload().to_owned()))).is_err() {
                             break;
                         }
                     }
                     Ok(_) => {}
                     Err(e) => {
-                        tracing::warn!("listening connection failed: {e}");
+                        let _ = tx.send(Err(e));
                         break;
                     }
                 }
@@ -87,13 +88,19 @@ impl Bus {
         let result = async {
             tokio::time::timeout(KEEPALIVE, client.batch_execute(&format!("LISTEN {CHANNEL}"))).await??;
             self.directory.listening();
+            if trouble.over() {
+                tracing::info!("listening for changes again");
+            }
             connected.notify_one();
             let mut keepalive = tokio::time::interval(KEEPALIVE);
             keepalive.tick().await;
             loop {
                 tokio::select! {
                     message = rx.recv() => match message {
-                        Some((channel, payload)) => self.dispatch(&channel, &payload),
+                        Some(message) => {
+                            let (channel, payload) = message?;
+                            self.dispatch(&channel, &payload);
+                        }
                         None => anyhow::bail!("the listening connection closed"),
                     },
                     _ = keepalive.tick() => {

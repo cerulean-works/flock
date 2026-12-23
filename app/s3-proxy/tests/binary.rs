@@ -2,16 +2,19 @@
 //! (`FLOCK_S3_TEST_DATABASE_URL`, as in `db.rs`) and in front of an S3 server that says yes.
 
 use std::convert::Infallible;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use flock_s3_proxy::db;
 use flock_s3_proxy::sigv4::{Signer, UNSIGNED_PAYLOAD};
-use http_body_util::Full;
+use http_body_util::{BodyExt, Full};
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
+use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
+use opentelemetry_proto::tonic::trace::v1::Span;
 use parking_lot::Mutex;
+use prost::Message;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -34,9 +37,13 @@ fn free_port() -> u16 {
 }
 
 fn start(args: &[&str], env: &[(&str, String)]) -> Process {
+    start_to(args, env, Stdio::inherit())
+}
+
+fn start_to(args: &[&str], env: &[(&str, String)], out: Stdio) -> Process {
     let mut command = Command::new(BINARY);
     command.args(args).env_clear().env("FLOCK_S3_HOST", "127.0.0.1").envs(env.iter().map(|(k, v)| (k, v)));
-    Process(command.spawn().unwrap())
+    Process(command.stdout(out).spawn().unwrap())
 }
 
 fn healthy(args: &[&str], name: &str, port: u16) -> bool {
@@ -452,4 +459,157 @@ async fn everyone_may_migrate_at_once() {
     }
     let row = client.query_one("SELECT count(*) FROM migrations", &[]).await.unwrap();
     assert_eq!(row.get::<_, i64>(0), db::MIGRATIONS.len() as i64);
+}
+
+type Sent = Arc<Mutex<Vec<(String, Span)>>>;
+
+/// A collector: each span it's sent, with its service. It wants a header, as real ones do.
+async fn collector() -> (String, Sent) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let sent = Sent::default();
+    let spans = sent.clone();
+    tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let spans = spans.clone();
+            let service = service_fn(move |request: http::Request<hyper::body::Incoming>| {
+                let spans = spans.clone();
+                async move {
+                    assert_eq!(
+                        (request.uri().path(), &request.headers()["x-token"]),
+                        ("/v1/traces", &"abc".parse().unwrap())
+                    );
+                    let body = request.into_body().collect().await.unwrap().to_bytes();
+                    for batch in ExportTraceServiceRequest::decode(body).unwrap().resource_spans {
+                        let attributes = batch.resource.unwrap().attributes;
+                        let service = attributes.into_iter().find(|a| a.key == "service.name").unwrap().value;
+                        let service = format!("{:?}", service.unwrap().value.unwrap());
+                        let new = batch.scope_spans.into_iter().flat_map(|s| s.spans);
+                        spans.lock().extend(new.map(|span| (service.clone(), span)));
+                    }
+                    Ok::<_, Infallible>(http::Response::new(Full::new(bytes::Bytes::new())))
+                }
+            });
+            tokio::spawn(hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), service));
+        }
+    });
+    (url, sent)
+}
+
+/// What both processes log and trace (052), and that no secret is in it.
+#[tokio::test(flavor = "multi_thread")]
+async fn logs_and_spans() {
+    let Some(server) = std::env::var("FLOCK_S3_TEST_DATABASE_URL").ok().filter(|url| !url.is_empty()) else {
+        eprintln!("SKIPPED: FLOCK_S3_TEST_DATABASE_URL isn't set, so nothing was tested");
+        return;
+    };
+    let name = format!("t{:016x}", rand::random::<u64>());
+    let owner = db::pool(&server, 1).unwrap();
+    owner.get().await.unwrap().batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
+    let database = url_as_owner(&server, &name);
+    let ((upstream, _), (endpoint, sent)) = (upstream().await, collector().await);
+    let (port, admin_port) = (free_port(), free_port());
+    let otel = [
+        ("FLOCK_LOG_LEVEL", "debug".to_owned()),
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint),
+        ("OTEL_EXPORTER_OTLP_HEADERS", "x-token=abc".into()),
+        ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "".into()),
+        ("OTEL_SERVICE_NAME", "".into()),
+        ("OTEL_TRACES_SAMPLER", "".into()),
+    ];
+    let logs = std::env::temp_dir().join(format!("flock-s3-proxy-{name}.log"));
+    let out = || std::fs::File::options().create(true).append(true).open(&logs).unwrap().into();
+    let mut env = proxy_env(database.clone(), port);
+    env[2].1 = upstream;
+    env[4].1 = "upstream-secret".into();
+    env.extend(otel.clone());
+    let mut proxy = start_to(&[], &env, out());
+    let mut env = vec![("FLOCK_S3_DATABASE_URL", database), ("FLOCK_S3_ADMIN_TOKEN", "admin-token".into())];
+    env.push(("FLOCK_S3_ADMIN_PORT", admin_port.to_string()));
+    env.extend(otel);
+    let mut admin_process = start_to(&["admin"], &env, out());
+    until("a healthy admin API", async || healthy(&["--admin"], "FLOCK_S3_ADMIN_PORT", admin_port)).await;
+
+    let http = reqwest::Client::new();
+    let theirs = "0af7651916cd43dd8448eb211c80319c";
+    let traceparent = format!("00-{theirs}-b7ad6b7169203331-01");
+    let admin = async |method: &str, path: &str, body: Value| -> Value {
+        let url = format!("http://127.0.0.1:{admin_port}/v1/{path}");
+        let request = http.request(method.parse().unwrap(), url).bearer_auth("admin-token");
+        let response = request.header("traceparent", &traceparent).body(body.to_string()).send().await.unwrap();
+        serde_json::from_str(&response.text().await.unwrap()).unwrap()
+    };
+    admin("PUT", "key-secret", json!("key-secret")).await; // malformed: the error quotes it
+    admin("PUT", "key-secret", json!({"secret": "key-secret"})).await;
+    let tenant = json!({
+        "tenant": "org:1", "version": 1, "key_max_ttl": null, "principals": ["u7"], "grants": [],
+        "buckets": [{"name": "data", "upstream_name": "1-data", "created_at": 1}],
+    });
+    admin("PUT", "tenant", tenant).await;
+    let key = json!({"tenant": "org:1", "principal": "u7", "name": "laptop", "read_only": false, "expires_at": null});
+    let key = admin("POST", "keys", key).await;
+    admin("POST", "ready", json!(null)).await;
+    until("readiness", async || healthy(&[], "FLOCK_S3_PORT", port)).await;
+    let client = Client::new(port, &key);
+    assert_eq!(client.send("GET", "/data/my-object", &[], None).await.0, 200);
+    let signed = "X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=hunter2&X%2DAmz%2DSecurity-Token=hunter2";
+    let url = format!("http://127.0.0.1:{port}/data/my-object?{signed}&Signature=hunter2");
+    assert!(http.get(url).header("traceparent", &traceparent).send().await.unwrap().status().is_client_error());
+    drop(client);
+    drop(http);
+    terminate(&mut proxy);
+    terminate(&mut admin_process);
+
+    let text = std::fs::read_to_string(&logs).unwrap();
+    let _ = std::fs::remove_file(&logs);
+    let lines: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).expect(line)).collect();
+    let line = |message: &str, field: &str, value: Value| {
+        let mut found = lines.iter().filter(|line| line["message"] == message && line[field] == value);
+        found.next().unwrap_or_else(|| panic!("no {message} with {field}={value}: {text}"))
+    };
+    let got = line("request", "bucket", json!("data"));
+    assert_eq!((&got["level"], &got["status"], &got["principal"]), (&json!("debug"), &json!(200), &json!("u7")));
+    assert_eq!((&got["access_key_id"], &got["upstream_status"]), (&key["access_key_id"], &json!(200)));
+    assert!(got["duration_ms"].is_f64() && got["bytes"].is_u64() && got["request_id"].is_string(), "{got}");
+    assert_eq!(line("looked up", "lookup", json!("look up key"))["level"], "debug");
+    assert_eq!(line("tenant changed", "buckets", json!(1))["trace_id"], theirs);
+    assert_eq!(line("key issued", "access_key_id", key["access_key_id"].clone())["level"], "info");
+    assert_eq!(line("listening", "port", json!(port))["logger"], "flock_s3_proxy::server");
+    assert_eq!(line("stopped", "level", json!("info"))["logger"], "flock_s3_proxy");
+
+    let spans = sent.lock().clone();
+    let named = |service: &str, name: &str| -> Vec<Span> {
+        let of = format!("StringValue(\"{service}\")");
+        spans
+            .iter()
+            .filter(|(service, span)| *service == of && span.name == name)
+            .map(|(_, span)| span.clone())
+            .collect()
+    };
+    let hex = |id: &[u8]| hex::encode(id);
+    let gets = named("flock-s3", "GetObject");
+    assert_eq!(gets.len(), 2, "{spans:?}");
+    let get = gets.iter().find(|span| got["trace_id"] == hex(&span.trace_id)).expect("the trace of its line");
+    assert_eq!(got["span_id"], hex(&get.span_id));
+    assert!(gets.iter().all(|span| span.parent_span_id.is_empty() && hex(&span.trace_id) != theirs));
+    assert!(format!("{get:?}").contains("\"data\""));
+    for (child, kind) in [("look up key", 1), ("look up tenant", 1), ("s3 GET", 3)] {
+        let child = named("flock-s3", child);
+        assert_eq!((child[0].kind, &child[0].parent_span_id), (kind, &get.span_id));
+    }
+    let issued = &named("flock-s3-admin", "POST /v1/keys")[0];
+    assert_eq!((hex(&issued.trace_id), hex(&issued.parent_span_id)), (theirs.into(), "b7ad6b7169203331".into()));
+    assert!(named("flock-s3-admin", "postgres").iter().any(|span| span.parent_span_id == issued.span_id));
+
+    let recorded = format!("{spans:?}");
+    assert!(!recorded.contains("my-object") && !recorded.contains("healthz"), "{recorded}");
+    let signature = regex::Regex::new("[0-9a-f]{64}").unwrap();
+    let secret = key["secret_access_key"].as_str().unwrap();
+    for text in [text, recorded] {
+        for secret in [secret, "admin-token", "upstream-secret", "\"key-secret", "hunter2", "laptop"] {
+            assert!(!text.contains(secret), "{secret} in {text}");
+        }
+        assert!(!signature.is_match(&text), "{text}");
+    }
 }

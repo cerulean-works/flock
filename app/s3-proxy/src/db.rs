@@ -7,8 +7,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use deadpool_postgres::{Manager, ManagerConfig, Object, Pool, PoolError, RecyclingMethod, Runtime};
+use opentelemetry::KeyValue;
+use opentelemetry::trace::{SpanBuilder, SpanKind};
 use tokio_postgres::NoTls;
 use tokio_postgres::error::SqlState;
+
+use crate::traces;
 
 /// Every migration, in order. A release's migrations have to work with the release before it.
 pub const MIGRATIONS: [(&str, &str); 1] = [("0001_init", include_str!("../migrations/0001_init.sql"))];
@@ -43,6 +47,14 @@ impl DbError {
         match self {
             DbError::Failed(_, code) => code.as_ref(),
             _ => None,
+        }
+    }
+
+    /// What a span says of it: its SQLSTATE, if it has one.
+    pub fn kind(&self) -> &str {
+        match self {
+            DbError::Unreachable(_) => "unreachable",
+            DbError::Failed(_, code) => code.as_ref().map_or("failed", SqlState::code),
         }
     }
 }
@@ -94,9 +106,17 @@ pub fn pool(url: &str, size: usize) -> anyhow::Result<Pool> {
 
 /// `work`, unless it takes longer than `limit`.
 pub async fn within<T>(limit: Duration, work: impl Future<Output = Result<T, DbError>>) -> Result<T, DbError> {
-    tokio::time::timeout(limit, work)
+    let span = traces::child(|| {
+        let system = KeyValue::new("db.system.name", "postgresql");
+        SpanBuilder::from_name("postgres").with_kind(SpanKind::Client).with_attributes([system])
+    });
+    let done = tokio::time::timeout(limit, work)
         .await
-        .unwrap_or_else(|_| Err(DbError::Unreachable(format!("no answer in {:.1}s", limit.as_secs_f64()))))
+        .unwrap_or_else(|_| Err(DbError::Unreachable(format!("no answer in {:.1}s", limit.as_secs_f64()))));
+    if let Err(e) = &done {
+        traces::fail(&span, e.kind());
+    }
+    done
 }
 
 /// A connection of the pool's, which only goes back to it once `done`. Work that failed, or was
@@ -152,14 +172,15 @@ pub async fn migrate(pool: &Pool) -> Result<(), DbError> {
         .await?;
         let rows = tx.query("SELECT name FROM migrations", &[]).await?;
         let done: Vec<String> = rows.iter().map(|row| row.get(0)).collect();
-        for (name, sql) in MIGRATIONS {
-            if !done.iter().any(|d| d == name) {
-                tx.batch_execute(sql).await?;
-                tx.execute("INSERT INTO migrations VALUES ($1, now())", &[&name]).await?;
-                tracing::info!("applied migration {name}");
-            }
+        let missing = MIGRATIONS.iter().filter(|(name, _)| !done.iter().any(|d| d == name));
+        for (name, sql) in missing.clone() {
+            tx.batch_execute(sql).await?;
+            tx.execute("INSERT INTO migrations VALUES ($1, now())", &[name]).await?;
         }
         tx.commit().await?;
+        for (migration, _) in missing {
+            tracing::info!(migration, "migration applied");
+        }
         client.done();
         Ok(())
     })
@@ -181,19 +202,24 @@ async fn applied(client: &Object) -> Result<Option<Vec<String>>, DbError> {
 pub async fn prepare(pool: &Pool) {
     let mut trouble = Trouble::default();
     let mut delay = RETRY.0;
+    let mut attempt = 1;
     while let Err(e) = migrate(pool).await {
         if trouble.is_news(&e.to_string()) {
-            tracing::warn!("the database isn't ready, so requests get 503; still trying: {e}");
+            tracing::warn!(attempt, error = %e, "the database isn't ready, so requests get 503; still trying");
         }
         tokio::time::sleep(delay).await;
         delay = (delay * 2).min(RETRY.1);
+        attempt += 1;
     }
 }
 
 /// Decides when to log a failure that keeps coming back: at once, then every 30 seconds, or 5 if
 /// it became a different one.
-#[derive(Default)]
-pub struct Trouble(Option<(String, Instant)>);
+#[derive(Debug, Default)]
+pub struct Trouble {
+    last: Option<(String, Instant)>,
+    open: bool,
+}
 
 impl Trouble {
     pub fn is_news(&mut self, what: &str) -> bool {
@@ -201,14 +227,20 @@ impl Trouble {
     }
 
     fn is_news_at(&mut self, what: &str, now: Instant) -> bool {
-        let news = self.0.as_ref().is_none_or(|(last, at)| {
+        let news = self.last.as_ref().is_none_or(|(last, at)| {
             let quiet = if last == what { 30 } else { 5 };
             now.saturating_duration_since(*at) >= Duration::from_secs(quiet)
         });
         if news {
-            self.0 = Some((what.to_owned(), now));
+            self.last = Some((what.to_owned(), now));
+            self.open = true;
         }
         news
+    }
+
+    /// It works now: whether that ends a failure that was logged, and so is news too.
+    pub fn over(&mut self) -> bool {
+        std::mem::take(&mut self.open)
     }
 }
 
@@ -235,5 +267,8 @@ mod tests {
         assert!(news("refused", 30));
         assert!(!news("no such database", 34));
         assert!(news("no such database", 35));
+        assert!(trouble.over() && !trouble.over());
+        // One that comes and goes is still logged only now and then.
+        assert!(!trouble.is_news_at("no such database", start + Duration::from_secs(36)) && !trouble.over());
     }
 }

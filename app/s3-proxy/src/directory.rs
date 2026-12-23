@@ -12,6 +12,7 @@ use deadpool_postgres::Pool;
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
 use hmac::{Hmac, Mac};
+use opentelemetry::trace::{FutureExt as _, SpanBuilder};
 use parking_lot::Mutex;
 use sha2::Sha256;
 use tokio::sync::Semaphore;
@@ -20,6 +21,8 @@ use crate::db::{self, DbError, Lease};
 use crate::error::{Failure, S3Error};
 use crate::policy::{Bucket, Grant, Tenant};
 use crate::sigv4::SignedRequest;
+use crate::telemetry::ms;
+use crate::traces;
 
 /// The channel changes arrive on, as `key:<access key id>` or `tenant:<id>`.
 pub const CHANNEL: &str = "flock_s3";
@@ -130,6 +133,15 @@ pub enum LookupError {
     Busy,
 }
 
+impl LookupError {
+    fn kind(&self) -> &str {
+        match self {
+            LookupError::Db(e) => e.kind(),
+            LookupError::Busy => "busy",
+        }
+    }
+}
+
 impl From<LookupError> for Failure {
     fn from(e: LookupError) -> Self {
         match e {
@@ -186,6 +198,8 @@ impl<T> Table<T> {
 
 /// A kind of entry the directory holds.
 trait Entry: Sized + Send + Sync + 'static {
+    /// The span of a request that waits for one.
+    const LOOKUP: &str;
     fn table(directory: &Directory) -> &Table<Self>;
     fn load(pool: &Pool, id: &str, limit: Duration) -> impl Future<Output = Result<Option<Self>, DbError>> + Send;
 }
@@ -392,7 +406,12 @@ impl Directory {
                     None => self.start::<T>(&mut slots, id),
                 }
             };
-            match flight.await {
+            let span = traces::child(|| SpanBuilder::from_name(T::LOOKUP));
+            let answer = flight.await;
+            if let Some(Err(e)) = &answer {
+                traces::fail(&span, e.kind());
+            }
+            match answer {
                 None => continue,
                 Some(Err(LookupError::Db(DbError::Unreachable(m)))) => {
                     // As held now: a notification may have dropped it while this waited.
@@ -459,11 +478,12 @@ impl Directory {
         self.counters.lookups.fetch_add(1, Ordering::Relaxed);
         let confirmed = Instant::now();
         let loaded = T::load(&self.pool, id, self.limits.query).await;
+        tracing::debug!(lookup = T::LOOKUP, id, duration_ms = ms(confirmed.elapsed()), "looked up");
         let mut outage = self.outage.lock();
         match &loaded {
             Err(DbError::Unreachable(m)) => {
                 if outage.is_none() {
-                    tracing::error!("the database can't be reached; using what is known: {m}");
+                    tracing::warn!(error = m, "the database can't be reached; using what is known");
                 }
                 *outage = Some(Instant::now() + self.limits.probe);
             }
@@ -522,10 +542,11 @@ impl Directory {
         if let Ok(permit) = self.unsigned.clone().try_acquire_owned() {
             let (directory, id) = (self.clone(), id.to_owned());
             // A task, as the lookup is: it outlives a client that hangs up, so the permit must too.
-            let found = tokio::spawn(async move {
+            let found = async move {
                 let _permit = permit;
                 directory.get::<Key>(&id, false).await
-            });
+            };
+            let found = tokio::spawn(found.with_current_context());
             if let Ok(Ok(None)) = found.await {
                 return missing();
             }
@@ -668,6 +689,8 @@ pub fn is_key_id(id: &str) -> bool {
 }
 
 impl Entry for Key {
+    const LOOKUP: &str = "look up key";
+
     fn table(directory: &Directory) -> &Table<Self> {
         &directory.keys
     }
@@ -698,6 +721,8 @@ impl Entry for Key {
 }
 
 impl Entry for Tenant {
+    const LOOKUP: &str = "look up tenant";
+
     fn table(directory: &Directory) -> &Table<Self> {
         &directory.tenants
     }

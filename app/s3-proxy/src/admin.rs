@@ -9,6 +9,12 @@ use bytes::Bytes;
 use deadpool_postgres::{Pool, Transaction};
 use http::{Method, Request, Response, StatusCode, header};
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
+use opentelemetry::propagation::TextMapPropagator;
+use opentelemetry::trace::{FutureExt, SpanBuilder, TraceContextExt};
+use opentelemetry::{Context, KeyValue};
+use opentelemetry_http::HeaderExtractor;
+use opentelemetry_sdk::propagation::TraceContextPropagator;
+use parking_lot::Mutex;
 use rand::Rng;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
@@ -17,9 +23,10 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use tokio_postgres::error::SqlState;
 
-use crate::db::{self, DbError, Lease};
+use crate::db::{self, DbError, Lease, Trouble};
 use crate::directory::{CHANNEL, KEY_PREFIX, secret_for};
 use crate::policy::Guard;
+use crate::{telemetry, traces};
 
 /// Importing a key takes about 250 bytes, so this fits over 100,000 of them.
 const MAX_BODY: usize = 32 * 1024 * 1024;
@@ -34,9 +41,24 @@ const SKEW_SECONDS: f64 = 60.0;
 const KEEP_DAYS: i32 = 30;
 const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
+/// What it answers, besides /healthz.
+const ROUTES: [(&str, Method); 9] = [
+    ("/v1/status", Method::GET),
+    ("/v1/key-secret", Method::PUT),
+    ("/v1/tenant", Method::PUT),
+    ("/v1/ready", Method::POST),
+    ("/v1/keys", Method::POST),
+    ("/v1/keys/import", Method::POST),
+    ("/v1/keys/revoke", Method::POST),
+    ("/v1/keys/usage", Method::POST),
+    ("/v1/grants/usage", Method::POST),
+];
+
 pub struct Admin {
     pool: Pool,
     token: [u8; 32],
+    /// The database's, as health checks find it.
+    trouble: Mutex<Trouble>,
 }
 
 /// A call refused or failed: its status, code and message.
@@ -232,7 +254,7 @@ impl TenantState {
 /// async closure that borrows isn't `Send`.
 macro_rules! change {
     ($pool:expr, |$tx:ident| $work:expr) => {{
-        let mut attempts = 0;
+        let mut attempt = 0;
         loop {
             let done: Result<_, DbError> = db::within(TIMEOUT, async {
                 let mut client = Lease::get($pool).await?;
@@ -244,9 +266,9 @@ macro_rules! change {
                 Ok(done)
             })
             .await;
-            attempts += 1;
+            attempt += 1;
             match done {
-                Err(e) if attempts < 5 && lost(&e) => tracing::info!("trying again: {e}"),
+                Err(e) if attempt < 5 && lost(&e) => tracing::info!(attempt, error = %e, "lost a race; trying again"),
                 done => break done,
             }
         }
@@ -493,7 +515,7 @@ fn usage(ids: &[String], rows: &[tokio_postgres::Row]) -> Value {
 
 impl Admin {
     pub fn new(pool: Pool, token: &str) -> Self {
-        Self { pool, token: Sha256::digest(token).into() }
+        Self { pool, token: Sha256::digest(token).into(), trouble: Mutex::default() }
     }
 
     pub async fn handle<B>(self: Arc<Self>, request: Request<B>) -> Response<Full<Bytes>>
@@ -503,20 +525,65 @@ impl Admin {
     {
         let started = std::time::Instant::now();
         let (method, path) = (request.method().clone(), request.uri().path().to_owned());
-        let (status, body) = match self.answer(request).await {
-            Ok(answer) => answer,
+        if path == "/healthz" {
+            return self.health().await;
+        }
+        // Only Flock's API calls this one, so its trace goes on here.
+        let caller = HeaderExtractor(request.headers());
+        let caller = TraceContextPropagator::new().extract_with_context(&Context::new(), &caller);
+        let context = traces::server(caller, || {
+            let route = ROUTES.iter().find(|(route, _)| *route == path);
+            SpanBuilder::from_name(route.map_or("Other".into(), |(route, method)| format!("{method} {route}")))
+                .with_attributes([KeyValue::new("http.request.method", method.to_string())])
+        });
+        let answer = self.answer(request).with_context(context.clone()).await;
+        let _current = context.clone().attach();
+        let duration_ms = telemetry::ms(started.elapsed());
+        let (status, body) = match answer {
+            Ok((status, body)) => {
+                tracing::debug!(%method, path, status, duration_ms, "request");
+                (status, body)
+            }
             Err(Refusal(status, code, message)) => {
+                // What is wrong with a secret may quote it.
+                let error = if path == "/v1/key-secret" && status < 500 { code } else { &message };
+                macro_rules! line {
+                    ($level:ident) => {
+                        tracing::$level!(%method, path, status, duration_ms, code, error, "request")
+                    };
+                }
+                match status {
+                    500 => line!(error),
+                    501.. => line!(warn),
+                    _ => line!(info),
+                }
                 if status >= 500 {
-                    tracing::error!("{method} {path} failed: {code}: {message}");
-                } else if path != "/healthz" {
-                    tracing::warn!("{method} {path} refused: {code}: {message}");
+                    traces::fail(&context, code);
                 }
                 (status, json!({ "error": code, "message": message }))
             }
         };
-        let ms = started.elapsed().as_millis();
-        tracing::debug!(%method, path, status, ms, "admin request");
+        context.span().set_attribute(KeyValue::new("http.response.status_code", i64::from(status)));
         response(status, &body)
+    }
+
+    /// Whether the database answers, logged when that changes.
+    async fn health(&self) -> Response<Full<Bytes>> {
+        match db::within(Duration::from_secs(2), self.rows("SELECT 1", &[])).await {
+            Ok(_) => {
+                if self.trouble.lock().over() {
+                    tracing::info!("the database answers again");
+                }
+                response(200, &json!({ "ok": true }))
+            }
+            Err(e) => {
+                if self.trouble.lock().is_news(&e.to_string()) {
+                    tracing::warn!(error = %e, "the database can't be used");
+                }
+                let Refusal(status, code, message) = e.into();
+                response(status, &json!({ "error": code, "message": message }))
+            }
+        }
     }
 
     async fn answer<B>(&self, request: Request<B>) -> Answer
@@ -525,10 +592,6 @@ impl Admin {
         B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
     {
         let path = request.uri().path().to_owned();
-        if path == "/healthz" {
-            db::within(Duration::from_secs(2), self.rows("SELECT 1", &[])).await?;
-            return Ok((200, json!({ "ok": true })));
-        }
         let given = request.headers().get(header::AUTHORIZATION).map_or(&b""[..], |v| v.as_bytes());
         let given = given.strip_prefix(b"Bearer ").unwrap_or_default();
         // Digests have one length, so comparing them tells nothing about the token.
@@ -536,12 +599,8 @@ impl Admin {
         if !same {
             return Err(Refusal(401, "unauthorized", "a valid Authorization: Bearer token is needed".into()));
         }
-        let expected = match path.as_str() {
-            "/v1/status" => Method::GET,
-            "/v1/key-secret" | "/v1/tenant" => Method::PUT,
-            "/v1/ready" | "/v1/keys" | "/v1/keys/import" | "/v1/keys/revoke" | "/v1/keys/usage"
-            | "/v1/grants/usage" => Method::POST,
-            _ => return Err(Refusal(404, "not_found", format!("there is no {path}"))),
+        let Some((_, expected)) = ROUTES.iter().find(|(route, _)| *route == path) else {
+            return Err(Refusal(404, "not_found", format!("there is no {path}")));
         };
         if request.method() != expected {
             return Err(Refusal(405, "method_not_allowed", format!("{path} takes {expected}")));
@@ -614,6 +673,9 @@ impl Admin {
         let Some(changed) = changed else {
             return Err(Refusal(409, "secret_differs", "another key secret is set, and keys depend on it".into()));
         };
+        if changed {
+            tracing::info!("key secret set");
+        }
         Ok((200, json!({ "changed": changed })))
     }
 
@@ -621,18 +683,34 @@ impl Admin {
         state.check()?;
         let changed = change!(&self.pool, |tx| put_tenant(&tx, &state).await?)?;
         if let Some(changed) = changed.as_ref().filter(|c| !c.is_empty()) {
-            tracing::info!(tenant = state.tenant, version = state.version, "tenant changed: {changed:?}");
+            let changed = |kind: &str| changed.get(kind).copied();
+            tracing::info!(
+                tenant = state.tenant,
+                version = state.version,
+                deleted = state.deleted,
+                principals = changed("principals"),
+                buckets = changed("buckets"),
+                grants = changed("grants"),
+                revoked = changed("keys"),
+                "tenant changed"
+            );
         }
         Ok((200, json!({ "applied": changed.is_some(), "changed": changed.unwrap_or_default() })))
     }
 
     async fn ready(&self) -> Answer {
         let set = change!(&self.pool, |tx| {
-            let sql = "UPDATE settings SET ready_at = now() WHERE key_secret IS NOT NULL";
-            tx.execute(sql, &[]).await?
+            let sql = "WITH old AS (SELECT ready_at FROM settings)
+                 UPDATE settings SET ready_at = now() FROM old WHERE key_secret IS NOT NULL
+                 RETURNING old.ready_at IS NULL";
+            tx.query_opt(sql, &[]).await?
         })?;
-        if set == 0 {
+        let Some(first) = set else {
             return Err(Refusal(409, "no_key_secret", "the key secret has to be set first".into()));
+        };
+        // Flock says so again now and then.
+        if first.get(0) {
+            tracing::info!("the database is filled");
         }
         Ok((200, json!({ "ready": true })))
     }
@@ -644,7 +722,15 @@ impl Admin {
         if let Some(at) = request.expires_at {
             time("expires_at", at)?;
         }
-        change!(&self.pool, |tx| issue(&tx, &request).await?)?
+        let (status, key) = change!(&self.pool, |tx| issue(&tx, &request).await?)??;
+        tracing::info!(
+            tenant = request.tenant,
+            principal = request.principal,
+            access_key_id = key["access_key_id"].as_str(),
+            read_only = request.read_only,
+            "key issued"
+        );
+        Ok((status, key))
     }
 
     async fn import(&self, body: Import) -> Answer {
@@ -659,6 +745,9 @@ impl Admin {
             }
         }
         let added = change!(&self.pool, |tx| import(&tx, &body.keys).await?)?;
+        if added > 0 {
+            tracing::info!(count = added, "keys imported");
+        }
         Ok((200, json!({ "added": added })))
     }
 
@@ -667,6 +756,10 @@ impl Admin {
             text("an access key id", id)?;
         }
         let revoked = change!(&self.pool, |tx| revoke(&tx, &body.access_key_ids).await?)?;
+        if revoked > 0 {
+            let only = if let [id] = &body.access_key_ids[..] { Some(id) } else { None };
+            tracing::info!(count = revoked, access_key_id = only, "keys revoked");
+        }
         Ok((200, json!({ "revoked": revoked })))
     }
 
