@@ -65,10 +65,18 @@ def _swizzle(scale: Tensor) -> Tensor:
     return tiles.unflatten(2, (4, 32)).transpose(2, 3).flatten()
 
 
+def _pad_rows(x: Tensor, x_scale: Tensor) -> tuple[Tensor, Tensor]:
+    """Pad an activation and its scales with zero rows (scale one) to a multiple of 16 rows: cuBLAS refuses FP8 GEMMs over other token counts, and packed batches hold any."""
+    pad = -x.shape[0] % 16
+    return F.pad(x, (0, 0, 0, pad)), F.pad(x_scale, (0, 0, 0, pad), value=1.0)
+
+
 def _native_mxfp8(
     x: Tensor, x_scale: Tensor, w: Tensor, w_scale: Tensor, dtype: torch.dtype
 ) -> Tensor:
     """`x @ w.T` of MXFP8 elements and their block scales on the tensor cores, in `dtype`."""
+    rows = x.shape[0]
+    x, x_scale = _pad_rows(x, x_scale)
     return F.scaled_mm(
         x.to(torch.float8_e4m3fn),
         w.to(torch.float8_e4m3fn).T,
@@ -79,7 +87,7 @@ def _native_mxfp8(
         swizzle_a=F.SwizzleType.SWIZZLE_32_4_4,
         swizzle_b=F.SwizzleType.SWIZZLE_32_4_4,
         output_dtype=dtype,
-    )
+    )[:rows]
 
 
 # An opaque op: torch 2.14's compile-time check wants the 128 x 128 scales unpadded, cuBLAS padded.
@@ -88,6 +96,8 @@ def _native_fp8_tiles(
     x: Tensor, x_scale: Tensor, w: Tensor, w_scale: Tensor, dtype: torch.dtype
 ) -> Tensor:
     """`x @ w.T` of E4M3 values with 1 x 128 (`x`) and 128 x 128 (`w`) tile scales on the tensor cores, in `dtype`."""
+    rows = x.shape[0]
+    x, x_scale = _pad_rows(x, x_scale)
     return F.scaled_mm(
         x.to(torch.float8_e4m3fn),
         w.to(torch.float8_e4m3fn).T,
@@ -98,7 +108,7 @@ def _native_fp8_tiles(
         F.pad(w_scale.T, (0, 0, 0, -w_scale.shape[1] % 4)).T.contiguous().T,
         F.ScalingType.BlockWise128x128,
         output_dtype=dtype,
-    )
+    )[:rows]
 
 
 @_native_fp8_tiles.register_fake

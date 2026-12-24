@@ -423,8 +423,8 @@ def test_the_native_forward_matches_the_emulated_one(
     if not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] != major:
         pytest.skip(f"{form} runs natively on compute capability {major} only")
     generator = torch.Generator(device="cuda").manual_seed(8)
-    # Packed batches hold any token count: 200 rows leave a partial scale tile.
-    x = torch.randn(200, 768, device="cuda", generator=generator) * 3
+    # Packed batches hold any token count: 201 rows leave a partial scale tile and a ragged GEMM.
+    x = torch.randn(201, 768, device="cuda", generator=generator) * 3
     w = torch.randn(256, 768, device="cuda", generator=generator) / 30
     # Proxies train compiled, and the compiler checks the native call's shapes on its own; it may
     # also round a scale differently from eager, so each path is held against its own mode.
