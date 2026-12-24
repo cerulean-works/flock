@@ -4,24 +4,9 @@ from flock.eval.tasks.base import RowFields
 from flock.eval.tasks.suite import Suite
 from flock.eval.tasks.tw_mock_exams import SUBJECTS, Subject, exam_task
 
-# The mock exams have no mathematics, so its 5 shots are the set's own: the shortest
-# self-contained 111 items, by the mock exams' rule (stage 009, D4), held out of `test`.
-MATH = Subject(
-    "math",
-    "數學",
-    (
-        "79bc41aad8e20b9f57de5a9fe12d8c7433265d62",
-        "cf4bc29a74f1f76ecb276c197e7a48371bae0a3c",
-        "dedb1a8e647674ad80f19012fde9117805e33358",
-        "38b107d56304703025427757fa833bfeaf25354e",
-        "6c86d46785536be4b578e6c7600e695fef282680",
-    ),
-)
-MOCK = {subject.name: subject for subject in SUBJECTS}
-
 # Private: only members of the Cerulean organization can run these tasks. Every `test` row was
-# read and passed before the set was frozen, so no row is filtered here. The other four subjects
-# are tw_mock_exams' with their 5 shots, which the dataset's `dev` holds as copies: the prompt is
+# read and passed before the set was frozen, so no row is filtered here. Four subjects are
+# tw_mock_exams' with their 5 shots, which the dataset's `dev` holds as copies: the prompt is
 # tw_mock_exams', so the two differ by their test items only.
 GSAT_PAPER_TASKS = tuple(
     exam_task(
@@ -41,7 +26,26 @@ GSAT_PAPER_TASKS = tuple(
             "{language}, as multiple choice, held out and reported only."
         ),
     )
-    for subject in (MOCK["chinese"], MOCK["english"], MATH, MOCK["science"], MOCK["social"])
+    for subject in (
+        *(
+            subject
+            for subject in SUBJECTS
+            if subject.name in ("english", "social", "chinese", "science")
+        ),
+        # The mock exams have no mathematics, so its 5 shots are the set's own: the shortest
+        # self-contained 111 items, by the mock exams' rule (stage 009, D4), held out of `test`.
+        Subject(
+            "math",
+            "數學",
+            (
+                "79bc41aad8e20b9f57de5a9fe12d8c7433265d62",
+                "cf4bc29a74f1f76ecb276c197e7a48371bae0a3c",
+                "dedb1a8e647674ad80f19012fde9117805e33358",
+                "38b107d56304703025427757fa833bfeaf25354e",
+                "6c86d46785536be4b578e6c7600e695fef282680",
+            ),
+        ),
+    )
 )
 
 # The subjects' unweighted mean, as tw_mock_exams'.

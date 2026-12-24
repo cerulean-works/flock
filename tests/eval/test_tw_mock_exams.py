@@ -223,11 +223,11 @@ def test_suite_is_the_plain_mean_of_the_subjects() -> None:
 def test_gsat_papers_take_the_mock_exams_prompt_and_math_has_its_own_shots() -> None:
     gsat = SUITES["heldout:gsat"]
     assert [task.name for task in gsat.tasks] == [
-        "gsat_chinese",
         "gsat_english",
-        "gsat_math",
-        "gsat_science",
         "gsat_social",
+        "gsat_chinese",
+        "gsat_science",
+        "gsat_math",
     ]
     assert gsat.scored and gsat.metric is None
     for task in gsat.tasks:

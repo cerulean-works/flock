@@ -1203,11 +1203,11 @@
       "about": "Real 學測 papers, Taiwan's General Scholastic Ability Test, in tw_mock_exams' prompt: held out, reported only and never used for a decision.",
       "flat": false,
       "members": [
-        "gsat_chinese",
         "gsat_english",
-        "gsat_math",
+        "gsat_social",
+        "gsat_chinese",
         "gsat_science",
-        "gsat_social"
+        "gsat_math"
       ],
       "metric": null,
       "micro": false,

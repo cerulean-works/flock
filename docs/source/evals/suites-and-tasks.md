@@ -513,11 +513,11 @@ Every suite and task says in one sentence what it measures. A logged eval run's 
 | `cap_math` | Real 會考 papers, Taiwan's junior-high exit exam: 數學 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
 | `cap_science` | Real 會考 papers, Taiwan's junior-high exit exam: 自然 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
 | `cap_social` | Real 會考 papers, Taiwan's junior-high exit exam: 社會 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
-| `gsat_chinese` | Real 學測 papers, Taiwan's General Scholastic Ability Test: 國文 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
 | `gsat_english` | Real 學測 papers, Taiwan's General Scholastic Ability Test: 英文 questions, in English, as multiple choice, held out and reported only. |
-| `gsat_math` | Real 學測 papers, Taiwan's General Scholastic Ability Test: 數學 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
-| `gsat_science` | Real 學測 papers, Taiwan's General Scholastic Ability Test: 自然 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
 | `gsat_social` | Real 學測 papers, Taiwan's General Scholastic Ability Test: 社會 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
+| `gsat_chinese` | Real 學測 papers, Taiwan's General Scholastic Ability Test: 國文 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
+| `gsat_science` | Real 學測 papers, Taiwan's General Scholastic Ability Test: 自然 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
+| `gsat_math` | Real 學測 papers, Taiwan's General Scholastic Ability Test: 數學 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
 | `belebele_zho_hant` | Belebele: Traditional Chinese reading comprehension, questions on FLORES passages, as multiple choice. |
 | `ceval_advanced_mathematics` | C-Eval's Simplified Chinese exam questions on 高等数学, as multiple choice. |
 | `ceval_college_chemistry` | C-Eval's Simplified Chinese exam questions on 大学化学, as multiple choice. |
