@@ -361,7 +361,7 @@ def test_changes_are_logged_without_what_they_say(
     assert people.member.patch(at, {"resolved": True}).status == 204
     assert people.member.delete(f"{at}/{thread['comments'][0]['id']}").status == 204
     lines = {r.getMessage(): getattr(r, "fields", {}) for r in caplog.records}
-    for message in ("comment thread started", "comment thread resolved", "comment deleted"):
+    for message in ("comment thread started", "comment thread state changed", "comment deleted"):
         assert lines[message]["thread"] == thread["id"]
         assert lines[message]["user"]
     assert "secret plan" not in caplog.text

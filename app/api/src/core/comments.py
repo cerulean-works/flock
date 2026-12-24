@@ -134,7 +134,7 @@ class Comments:
             if thread is None:
                 raise NotFound(f"page {page} not found")
             comment = await self._insert(conn, thread, author, body)
-        self._log("comment thread started", project, author, thread, comment=comment)
+        log.info("comment thread started", **self._about(project, author, thread), comment=comment)
         return thread
 
     async def reply(self, project: Project, thread: int, author: User, body: str) -> None:
@@ -147,7 +147,7 @@ class Comments:
             if count >= MAX_COMMENTS:
                 raise Conflict(f"a thread holds at most {MAX_COMMENTS} comments")
             comment = await self._insert(conn, thread, author, body)
-        self._log("comment added", project, author, thread, comment=comment)
+        log.info("comment added", **self._about(project, author, thread), comment=comment)
 
     async def resolve(self, project: Project, thread: int, user: User, resolved: bool) -> None:
         """Resolve a thread or open it again: its author and the org's admins."""
@@ -161,7 +161,9 @@ class Comments:
                 resolved,
                 user.pk,
             )
-        self._log("comment thread resolved", project, user, thread, resolved=resolved)
+        log.info(
+            "comment thread state changed", **self._about(project, user, thread), resolved=resolved
+        )
 
     async def delete(self, project: Project, thread: int, comment: int, user: User) -> None:
         """Delete a comment: its author and the org's admins. The last one takes its thread."""
@@ -180,16 +182,22 @@ class Comments:
                 thread,
             )
         author = record["author_pk"]
-        self._log("comment deleted", project, user, thread, comment=comment, author=author)
+        log.info(
+            "comment deleted", **self._about(project, user, thread), comment=comment, author=author
+        )
 
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _log(message: str, project: Project, user: User, thread: int, **fields: Any) -> None:
-        """A change, once it is committed; never with what the comment says."""
-        log.info(
-            message, org=project.entity, project=project.name, user=user.pk, thread=thread, **fields
-        )
+    def _about(project: Project, user: User, thread: int) -> dict[str, Any]:
+        """The fields of a change's log line, written once it is committed; never what a comment
+        says."""
+        return {
+            "org": project.entity,
+            "project": project.name,
+            "user": user.pk,
+            "thread": thread,
+        }
 
     @staticmethod
     async def _lock(conn: asyncpg.Connection, project: Project, thread: int) -> int | None:
