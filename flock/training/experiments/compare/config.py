@@ -149,6 +149,8 @@ class ArmConfig(_Frozen):
         base (`str`, *optional*): Arm this one is judged against, in place of the comparison's `base`.
         keep (`dict[str, LabelRule]`, *optional*): By source, a rule on its label table: the arm draws only rows that pass it, so the source's share is filled from those rows alone.
         precision (`PrecisionConfig`, *optional*): Low-precision GEMMs for the arm's decoder linears, emulated; `None` trains in BF16 as every other run. Arms with the same shares draw the same rows, so two arms that differ only here compare precisions.
+        lr_scale (`float`, *optional*): Multiplies both optimizers' peak rates (the size's, else the bench's) for this arm's runs; `None` keeps them. Arms with the same shares draw the same rows, so arms that differ only here sweep the rate.
+        warmup (`float`, *optional*): Fraction of the run warming up, in place of the bench's `warmup`; the hold and the decay keep the bench's ends.
     """
 
     shares: dict[str, Share]
@@ -156,6 +158,8 @@ class ArmConfig(_Frozen):
     base: str | None = None
     keep: dict[str, LabelRule] = Field(default_factory=dict)
     precision: PrecisionConfig | None = None
+    lr_scale: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    warmup: float | None = Field(default=None, gt=0, lt=1)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -314,6 +318,12 @@ class CompareConfig(_Frozen):
             raise ValueError("two runs would share a name; rename an arm or a size")
         if self.start is not None and set(self.start.saves) != set(self.sizes):
             raise ValueError("start's saves must name each size once")
+        # A continued run keeps its earlier arm's peak and has no warm-up of its own.
+        if self.start is not None and (
+            tuned := [n for n, a in arms.items() if (a.lr_scale, a.warmup) != (None, None)]
+        ):
+            raise ValueError(f"arms {tuned} set a rate or warm-up, which a second stage keeps")
+        warmups = {self.bench.warmup} | {a.warmup for a in arms.values() if a.warmup is not None}
         for size_name, size in self.sizes.items():
             # The Trainer saves only every `save_steps` updates, and the final save is the export.
             if any(
@@ -330,12 +340,14 @@ class CompareConfig(_Frozen):
             # updates, and each phase needs one.
             if self.start is not None:
                 continue
-            ends = [0, int(self.bench.warmup * size.updates)]
-            ends += [int((1 - self.bench.decay) * size.updates), size.updates]
-            if any(later <= earlier for earlier, later in pairwise(ends)):
-                raise ValueError(
-                    f"{size_name}'s {size.updates} updates leave a schedule phase empty"
-                )
+            for warmup in sorted(warmups):
+                ends = [0, int(warmup * size.updates)]
+                ends += [int((1 - self.bench.decay) * size.updates), size.updates]
+                if any(later <= earlier for earlier, later in pairwise(ends)):
+                    raise ValueError(
+                        f"{size_name}'s {size.updates} updates leave a schedule phase empty "
+                        f"at a warm-up of {warmup}"
+                    )
         return self
 
     @classmethod
@@ -364,8 +376,9 @@ class CompareConfig(_Frozen):
         for arm in decided["arms"].values():
             if not arm["keep"]:
                 del arm["keep"]
-            if arm["precision"] is None:
-                del arm["precision"]
+            for field in ("precision", "lr_scale", "warmup"):
+                if arm[field] is None:
+                    del arm[field]
         return hashlib.sha256(json.dumps(decided, sort_keys=True).encode()).hexdigest()
 
     @property

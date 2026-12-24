@@ -216,8 +216,13 @@ def readout(config: CompareConfig) -> list[dict]:
         if config.start is not None:
             row["start"] = [s.model_dump() for s in plan.saves if s.size == size_name]
         # Arms that differ only in precision differ here, so a row names its format.
-        if (precision := config.all_arms[arm_name].precision) is not None:
-            row["precision"] = precision.model_dump()
+        arm_config = config.all_arms[arm_name]
+        if arm_config.precision is not None:
+            row["precision"] = arm_config.precision.model_dump()
+        # And arms that differ only in their rate or warm-up name them.
+        for field in ("lr_scale", "warmup"):
+            if (value := getattr(arm_config, field)) is not None:
+                row[field] = value
         rows.append(row)
     table.parent.mkdir(parents=True, exist_ok=True)
     with open(table, "a+") as handle:

@@ -34,6 +34,7 @@ from flock.training.experiments.compare.readout import (
     readout,
     score_of,
 )
+from flock.training.experiments.compare.train import rates
 from flock.training.experiments.mix import MixManifest
 from tests.training.test_mix_experiment import letters_mix
 
@@ -373,7 +374,7 @@ def test_leave_one_out_arms_drop_one_writer_refill_pro_rata_and_nest_with_the_ba
     for source in dump["sources"].values():
         del source["labels"]
     for arm in dump["arms"].values():
-        del arm["keep"], arm["precision"]
+        del arm["keep"], arm["precision"], arm["lr_scale"], arm["warmup"]
     for size in dump["sizes"].values():
         del size["keep"]
     assert plain.digest == hashlib.sha256(json.dumps(dump, sort_keys=True).encode()).hexdigest()
@@ -573,6 +574,65 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
     assert sorted(run for job in ledger for run in job["runs"]) == sorted(
         config.run_name(a, "tiny", s) for a in ("base", "more", "rep") for s in (0, 1, 2)
     )
+
+
+def test_submit_takes_only_the_seeds_named(tmp_path: Path) -> None:
+    config = make_config(tmp_path, budget_h200h=100.0)
+    plan(config)
+    build(config)
+    with pytest.raises(ValueError, match="no size has seeds"):
+        submit(config, seeds=(7,))
+    submit(config, seeds=(0,))
+    submit(config, arms=("base",), seeds=(1, 2))
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert [sorted(job["runs"]) for job in ledger] == [
+        sorted(config.run_name(arm, "tiny", 0) for arm in ("base", "more", "rep")),
+        [config.run_name("base", "tiny", seed) for seed in (1, 2)],
+    ]
+
+
+def test_an_arm_scales_both_peak_rates_and_warms_up_over_its_own_fraction(
+    tmp_path: Path,
+) -> None:
+    config = make_config(tmp_path)
+    arms = config.model_dump(exclude_defaults=True)["arms"]
+    arms["slow"] = arms["base"] | {"lr_scale": 0.5, "warmup": 0.5}
+    tuned = make_config(tmp_path, arms=arms)
+
+    optimizer, schedule = rates(tuned, "base", "tiny")
+    assert (optimizer, schedule) == rates(config, "base", "tiny")
+    assert optimizer.lr == tuned.bench.muon_lr
+    assert optimizer.companion_optimizer_config.lr == tuned.bench.lr
+    assert schedule.schedule[0].end == tuned.bench.warmup == 0.25
+
+    optimizer, schedule = rates(tuned, "slow", "tiny")
+    assert optimizer.lr == 0.5 * tuned.bench.muon_lr
+    assert optimizer.companion_optimizer_config.lr == 0.5 * tuned.bench.lr
+    assert [(seg.start, seg.end) for seg in schedule.schedule] == [(0, 0.5), (0.5, 0.75), (0.75, 1)]
+    # The scale multiplies the size's own rates where it sets them.
+    sizes = {"tiny": tuned.sizes["tiny"].model_dump() | {"lr": 0.006, "muon_lr": 0.004}}
+    optimizer, _ = rates(make_config(tmp_path, arms=arms, sizes=sizes), "slow", "tiny")
+    assert (optimizer.lr, optimizer.companion_optimizer_config.lr) == (0.002, 0.003)
+
+    # In the digest when set, and the same rows as the arm it tunes.
+    assert tuned.digest != make_config(tmp_path, arms=arms | {"slow": arms["base"]}).digest
+    planned = plan(tuned)
+    for source, cell in planned.arm("base", "tiny").cells.items():
+        other = planned.arm("slow", "tiny").cells[source]
+        workdir = Path(tuned.workdir)
+        assert np.array_equal(np.load(workdir / cell.picked), np.load(workdir / other.picked))
+
+
+def test_config_refuses_a_warm_up_that_empties_the_hold_and_tuning_a_second_stage(
+    tmp_path: Path,
+) -> None:
+    arms = {"base": {"shares": {"en": 0.9, "zh": 0.1}, "warmup": 0.8}}
+    with pytest.raises(ValidationError, match="schedule phase empty at a warm-up of 0.8"):
+        make_config(tmp_path, arms=arms)
+    first = first_stage(tmp_path)
+    tuned = {"base": {"shares": {"en": 0.9, "zh": 0.1}, "lr_scale": 0.5}}
+    with pytest.raises(ValidationError, match="which a second stage keeps"):
+        second_stage(tmp_path, first, "tuned", arms=tuned)
 
 
 def test_watch_reports_a_rise_past_the_limit_and_a_nonfinite_loss(tmp_path: Path) -> None:

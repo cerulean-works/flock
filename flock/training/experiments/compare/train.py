@@ -110,7 +110,7 @@ class CompareTrainer(StreamTrainer):
 def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
     """Train one run of the comparison from its arm's manifest, then export its final save for scoring.
 
-    Saves at the size's `keep` updates are hard-linked to `runs/<run>/early/` as they are made and exported there after training. The model is Meta's Llama 3.2 1B shape with the size's fields replaced, initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. In a second stage (`start`) a fresh run first loads its planned save's weights and optimizer state, and its learning rate decays linearly from the size's peak to zero over all its updates. The export lands at `runs/<run>/export-<update>`: a Hugging Face `LlamaForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
+    Saves at the size's `keep` updates are hard-linked to `runs/<run>/early/` as they are made and exported there after training. The model is Meta's Llama 3.2 1B shape with the size's fields replaced, initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. An arm's `lr_scale` multiplies both peak rates and its `warmup` replaces the bench's. In a second stage (`start`) a fresh run first loads its planned save's weights and optimizer state, and its learning rate decays linearly from the size's peak to zero over all its updates. The export lands at `runs/<run>/export-<update>`: a Hugging Face `LlamaForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
     """
     plan = Plan.load(config)
     planned, shape, bench = plan.arm(arm, size), config.sizes[size], config.bench
@@ -145,16 +145,7 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
     tokenizer = model.get_hf_tokenizer()
     if tokenizer is None:
         raise ValueError(f"{bench.tokenizer} gave no tokenizer")
-    if config.start is None:
-        # Warm up linearly, hold, then decay linearly to zero (WSD).
-        schedule = [
-            LRScheduleSegment(start=0.0, end=bench.warmup, start_ratio=0, end_ratio=1),
-            LRScheduleSegment(start=bench.warmup, end=1 - bench.decay, start_ratio=1, end_ratio=1),
-            LRScheduleSegment(start=1 - bench.decay, end=1.0, start_ratio=1, end_ratio=0),
-        ]
-    else:
-        # A continued run is the decay alone, from the size's peak rate.
-        schedule = [LRScheduleSegment(start=0.0, end=1.0, start_ratio=1, end_ratio=0)]
+    optimizer, schedule = rates(config, arm, size)
     run = config.run_name(arm, size, seed)
     output = workdir / "runs" / run
     with distributed_run() as runtime:
@@ -167,15 +158,8 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
                 batch_size=planned.batch_rows,
                 max_steps=shape.updates,
                 pack_sequences=True,
-                optimizer_config=MuonConfig(
-                    lr=shape.muon_lr or bench.muon_lr,
-                    momentum=bench.muon_momentum,
-                    weight_decay=bench.muon_weight_decay,
-                    companion_optimizer_config=AdamWConfig(
-                        lr=shape.lr or bench.lr, betas=bench.betas, weight_decay=bench.weight_decay
-                    ),
-                ),
-                lr_scheduler_config=LRSchedulerConfig(schedule=schedule),
+                optimizer_config=optimizer,
+                lr_scheduler_config=schedule,
                 dataloader_num_workers=bench.workers,
                 wandb_project=config.wandb_project,
                 # Saves only: the Trainer refuses a fresh start in a directory holding anything.
@@ -212,6 +196,34 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
                 if not kept.exists():
                     raise RuntimeError(f"{run} kept no save of update {step}")
                 export(kept, early, bench.tokenizer)
+
+
+def rates(config: CompareConfig, arm: str, size: str) -> tuple[MuonConfig, LRSchedulerConfig]:
+    """The optimizers of the arm's runs at a size, at their peak rates, and the schedule those rates follow.
+
+    The peaks are the size's `muon_lr` and `lr`, else the bench's, times the arm's `lr_scale`. A run warms up linearly over the arm's `warmup` (else the bench's), holds, then decays linearly to zero over the bench's `decay` (WSD); a second stage's run is the decay alone, from the peak.
+    """
+    shape, bench, chosen = config.sizes[size], config.bench, config.all_arms[arm]
+    scale = 1.0 if chosen.lr_scale is None else chosen.lr_scale
+    optimizer = MuonConfig(
+        lr=scale * (shape.muon_lr or bench.muon_lr),
+        momentum=bench.muon_momentum,
+        weight_decay=bench.muon_weight_decay,
+        companion_optimizer_config=AdamWConfig(
+            lr=scale * (shape.lr or bench.lr), betas=bench.betas, weight_decay=bench.weight_decay
+        ),
+    )
+    if config.start is not None:
+        return optimizer, LRSchedulerConfig(
+            schedule=[LRScheduleSegment(start=0.0, end=1.0, start_ratio=1, end_ratio=0)]
+        )
+    warmup = bench.warmup if chosen.warmup is None else chosen.warmup
+    schedule = [
+        LRScheduleSegment(start=0.0, end=warmup, start_ratio=0, end_ratio=1),
+        LRScheduleSegment(start=warmup, end=1 - bench.decay, start_ratio=1, end_ratio=1),
+        LRScheduleSegment(start=1 - bench.decay, end=1.0, start_ratio=1, end_ratio=0),
+    ]
+    return optimizer, LRSchedulerConfig(schedule=schedule)
 
 
 def keep_save(checkpoint: Path, early: Path) -> Path:
