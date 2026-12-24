@@ -412,15 +412,21 @@ def test_swizzled_scales_sit_where_the_32_4_4_layout_puts_them() -> None:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize(("form", "major"), [("mxfp8", 10), ("fp8_tiles", 9)])
-def test_the_native_forward_matches_the_emulated_one(form: str, major: int) -> None:
-    if not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] < major:
-        pytest.skip(f"{form} needs compute capability {major}.0 or later")
+# Hopper's FP8 tensor cores accumulate in fewer than FP32's bits (DeepSeek-V3, 2412.19437).
+@pytest.mark.parametrize(
+    ("form", "major", "tolerance"), [("mxfp8", 10, 1e-5), ("fp8_tiles", 9, 1e-3)]
+)
+def test_the_native_forward_matches_the_emulated_one(
+    form: str, major: int, tolerance: float
+) -> None:
+    # Torch runs MXFP8 GEMMs on Blackwell and DeepSeek-style tiles on Hopper only.
+    if not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] != major:
+        pytest.skip(f"{form} runs natively on compute capability {major} only")
     generator = torch.Generator(device="cuda").manual_seed(8)
     # Packed batches hold any token count: 200 rows leave a partial scale tile.
     x = torch.randn(200, 768, device="cuda", generator=generator) * 3
     w = torch.randn(256, 768, device="cuda", generator=generator) / 30
     emulated = _QuantizedMatmul.apply(x, w, form, True, None, False)
     native = _QuantizedMatmul.apply(x, w, form, True, None, True)
-    # The products are exact on both paths; only the FP32 accumulation order differs.
-    torch.testing.assert_close(native, emulated, rtol=1e-4, atol=1e-4)
+    # The products are exact on both paths; only the accumulation differs.
+    assert (native - emulated).abs().max() <= tolerance * emulated.abs().max()

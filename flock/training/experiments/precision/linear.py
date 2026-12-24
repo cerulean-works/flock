@@ -26,7 +26,7 @@ class PrecisionConfig(BaseModel):
         format (`str`): One of the formats above.
         bf16_after (`float`, *optional*): Fraction of the run's updates after which the forward GEMMs run in BF16; `nvfp4_recipe`'s backward stays in NVFP4, since NVIDIA found switching the forward is what recovers the loss.
         bf16_last_layers (`int`, *optional*, defaults to `0`): Decoder blocks at the end of the model whose linears stay in BF16 (the recipe keeps about 15 percent of the linears so, and `nvfp4_recipe` needs at least one).
-        native (`bool`, *optional*, defaults to `False`): Run the forward GEMM on the GPU's block-scaled FP8 tensor cores (`torch.nn.functional.scaled_mm`) instead of emulating it; the operands, their rounding and the backward stay as emulated. `mxfp8` only (Blackwell) or `fp8_tiles` (Hopper).
+        native (`bool`, *optional*, defaults to `False`): Run the forward GEMM on the GPU's block-scaled FP8 tensor cores (`torch.nn.functional.scaled_mm`) instead of emulating it; the operands, their rounding and the backward stay as emulated. For `mxfp8` (Blackwell only) or `fp8_tiles` (Hopper only).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -92,7 +92,8 @@ def _native_fp8_tiles(
         # cuBLAS reads 1 x 128 scales with the rows innermost.
         x_scale.T.contiguous().T,
         F.ScalingType.BlockWise1x128,
-        w_scale.T,
+        # The 128 x 128 scales too, their K blocks padded to a multiple of 4 (pads read nothing).
+        F.pad(w_scale.T, (0, 0, 0, -w_scale.shape[1] % 4)).T.contiguous().T,
         F.ScalingType.BlockWise128x128,
         output_dtype=dtype,
     )
