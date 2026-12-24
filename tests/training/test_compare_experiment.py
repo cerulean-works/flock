@@ -368,7 +368,8 @@ def test_leave_one_out_arms_drop_one_writer_refill_pro_rata_and_nest_with_the_ba
     )
     assert other.digest != config.digest
     plain = make_config(tmp_path / "plain")
-    dump = plain.model_dump(mode="json", exclude={"budget_h200h", "submit", "score", "results"})
+    operational = {"budget_h200h", "submit", "node_gpus", "score", "results"}
+    dump = plain.model_dump(mode="json", exclude=operational)
     del dump["leave_one_out"], dump["start"]
     for source in dump["sources"].values():
         del source["labels"]
