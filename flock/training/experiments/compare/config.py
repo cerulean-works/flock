@@ -366,6 +366,8 @@ class CompareConfig(_Frozen):
                 del arm["keep"]
             if arm["precision"] is None:
                 del arm["precision"]
+            elif not arm["precision"]["native"]:
+                del arm["precision"]["native"]
         return hashlib.sha256(json.dumps(decided, sort_keys=True).encode()).hexdigest()
 
     @property
