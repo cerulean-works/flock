@@ -10,6 +10,7 @@ from app.api.src.core.history import History
 from app.api.src.core.models import display
 from app.api.src.core.store import Org, Run, Store
 from app.api.src.utils import loads_lenient
+from flock.eval.results import lower_is_better
 from flock.eval.results import scale as metric_scale
 
 # The settings an eval run was scored under that make it one instrument with others (D212).
@@ -251,7 +252,7 @@ class Column:
 
     @property
     def lower(self) -> bool:
-        return self.scale != "accuracy"
+        return self.scale is not None and lower_is_better(self.scale)
 
 
 def most_common(entries: Iterable[Scored], value_of: Callable[[Scored], Any]) -> Any:

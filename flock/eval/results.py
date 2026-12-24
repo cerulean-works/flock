@@ -41,6 +41,12 @@ def scale(metric: str) -> str:
     return "accuracy" if metric.startswith("acc_") else metric
 
 
+def lower_is_better(metric: str) -> bool:
+    """Returns whether the lower of two values of a metric, or of a [`scale`], is the better one: true of `bpb`, the perplexity metrics and every standard error, false of accuracies, `pass_at_1`, `f1`, margins and pass rates."""
+    losses = ("bpb", "bits_per_byte", "loss_per_token", "perplexity")
+    return metric in losses or metric.endswith("_stderr")
+
+
 @dataclass(frozen=True, slots=True)
 class Truncation:
     """
