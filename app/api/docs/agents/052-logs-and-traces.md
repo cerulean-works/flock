@@ -67,7 +67,7 @@ FastAPI makes the request's span itself. Statements and calls are recorded by su
 
 ### D332. A successful request is a DEBUG line
 
-What it changed has a line of its own, and its trace has the timing. Refused requests and those over 2 seconds are INFO, and 5xx answers WARNING. The S3 proxy already does this.
+What it changed has a line of its own, and its trace has the timing. Refused requests and those whose answer takes over 2 seconds to start are INFO, and 5xx answers WARNING. The S3 proxy already does this.
 
 ## 3. How to use it
 

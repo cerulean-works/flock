@@ -433,7 +433,7 @@ class RequestLog:
     slow ones are INFO, and 5xx answers WARNING.
     """
 
-    SLOW = 2000  # milliseconds
+    SLOW = 2000  # milliseconds until the answer starts: event streams stay open for hours
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -450,6 +450,7 @@ class RequestLog:
         # upload's query. The route, organization, project and run are recorded instead.
         current.set_attributes({"url.path": "", "url.query": ""})
         status = 0
+        answered = 0.0
 
         def line(level: int | None = None) -> None:
             took = since(started)
@@ -457,7 +458,7 @@ class RequestLog:
                 level = logging.DEBUG
                 if status >= 500:
                     level = logging.WARNING
-                elif status >= 400 or took >= self.SLOW:
+                elif status >= 400 or answered >= self.SLOW:
                     level = logging.INFO
             fields = {
                 "method": scope["method"],
@@ -468,9 +469,9 @@ class RequestLog:
             self.log._log(level, "request", fields, exc_info=level == logging.ERROR)
 
         async def respond(message: Message) -> None:
-            nonlocal status
+            nonlocal status, answered
             if message["type"] == "http.response.start":
-                status = message["status"]
+                status, answered = message["status"], since(started)
                 span = current.get_span_context()
                 if span.is_valid:
                     trace_id = trace.format_trace_id(span.trace_id)
