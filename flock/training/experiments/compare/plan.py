@@ -206,6 +206,10 @@ def plan(config: CompareConfig) -> Plan:
         loaded += ("muon_weight_decay", "muon_momentum")
         if differ := [f for f in loaded if getattr(first.bench, f) != getattr(bench, f)]:
             raise ValueError(f"the bench's {differ} differ from {start.config}'s")
+        # A continued run decays from the size's peak, so its save was taken at the bench's peak.
+        earlier_arm = first.all_arms.get(start.arm)
+        if earlier_arm is not None and (earlier_arm.lr_scale, earlier_arm.warmup) != (None, None):
+            raise ValueError(f"{start.config}'s {start.arm} sets a rate or warm-up")
         first_plan = Plan.load(first)
         for earlier in first_plan.arms:
             if earlier.arm == start.arm:

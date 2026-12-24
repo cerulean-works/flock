@@ -322,7 +322,9 @@ class CompareConfig(_Frozen):
         if self.start is not None and (
             tuned := [n for n, a in arms.items() if (a.lr_scale, a.warmup) != (None, None)]
         ):
-            raise ValueError(f"arms {tuned} set a rate or warm-up, which a second stage keeps")
+            raise ValueError(
+                f"arms {tuned} set a rate or warm-up; a second stage decays from the peak"
+            )
         warmups = {self.bench.warmup} | {a.warmup for a in arms.values() if a.warmup is not None}
         for size_name, size in self.sizes.items():
             # The Trainer saves only every `save_steps` updates, and the final save is the export.

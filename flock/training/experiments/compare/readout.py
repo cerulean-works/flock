@@ -253,7 +253,7 @@ def ranked(results: Path, metric: str, size: str | None = None) -> list[tuple[fl
 def fit(results: Path, size: str, targets: int, metric: str, minimum: int) -> dict:
     """Fit `y = c + exp(A . p)` (Olmix's log-linear mixing law) to every row at one size and length, and score it by leave-one-out.
 
-    Points are the table's rows at `size` whose configured length is `targets` (`size_targets`), each its seeds' mean, leaving out rows of runs continued from a save (`start`), whose shares are only their last stage's; shares cover the union of their sources (absent is zero). `c` is chosen on a grid in [0, min y), each a least-squares fit of `log(y - c)`. Leave-one-out gives the Spearman correlation and RMSE of the held-out predictions.
+    Points are the table's rows at `size` whose configured length is `targets` (`size_targets`), each its seeds' mean, leaving out rows of runs continued from a save (`start`), whose shares are only their last stage's, and rows of an arm that sets a precision, rate or warm-up, which differ by more than their shares; shares cover the union of their sources (absent is zero). `c` is chosen on a grid in [0, min y), each a least-squares fit of `log(y - c)`. Leave-one-out gives the Spearman correlation and RMSE of the held-out predictions.
 
     Raises:
         `ValueError`: With fewer than `minimum` points.
@@ -267,6 +267,7 @@ def fit(results: Path, size: str, targets: int, metric: str, minimum: int) -> di
         and r.get("size_targets") == targets
         and metric in r["scores"]
         and "start" not in r
+        and not {"precision", "lr_scale", "warmup"} & r.keys()
     ]
     if len(points) < minimum:
         raise ValueError(f"{len(points)} points for {metric} at {size}; the fit needs {minimum}")

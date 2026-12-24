@@ -584,10 +584,18 @@ def test_submit_takes_only_the_seeds_named(tmp_path: Path) -> None:
         submit(config, seeds=(7,))
     submit(config, seeds=(0,))
     submit(config, arms=("base",), seeds=(1, 2))
+    # A run named to retry goes whatever the filters say.
+    submit(config, retry=(config.run_name("more", "tiny", 0),), seeds=(1,))
     ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
     assert [sorted(job["runs"]) for job in ledger] == [
         sorted(config.run_name(arm, "tiny", 0) for arm in ("base", "more", "rep")),
         [config.run_name("base", "tiny", seed) for seed in (1, 2)],
+        sorted(
+            [
+                config.run_name("more", "tiny", 0),
+                *(config.run_name(a, "tiny", 1) for a in ("more", "rep")),
+            ]
+        ),
     ]
 
 
@@ -631,8 +639,14 @@ def test_config_refuses_a_warm_up_that_empties_the_hold_and_tuning_a_second_stag
         make_config(tmp_path, arms=arms)
     first = first_stage(tmp_path)
     tuned = {"base": {"shares": {"en": 0.9, "zh": 0.1}, "lr_scale": 0.5}}
-    with pytest.raises(ValidationError, match="which a second stage keeps"):
+    with pytest.raises(ValidationError, match="a second stage decays from the peak"):
         second_stage(tmp_path, first, "tuned", arms=tuned)
+    # Nor may it continue an arm that trained at another rate: its saves are not at the peak.
+    earlier = json.loads(first.read_text())
+    earlier["arms"]["base"]["warmup"] = 0.5
+    (tmp_path / "tuned-first.json").write_text(json.dumps(earlier))
+    with pytest.raises(ValueError, match="sets a rate or warm-up"):
+        plan(second_stage(tmp_path, tmp_path / "tuned-first.json", "from-tuned"))
 
 
 def test_watch_reports_a_rise_past_the_limit_and_a_nonfinite_loss(tmp_path: Path) -> None:
@@ -873,6 +887,10 @@ def test_fit_recovers_a_log_linear_law_and_refuses_too_few_points(tmp_path: Path
                 "scores": {"tw_text": {"mean": y}},
             }
             handle.write(json.dumps(row) + "\n")
+            # A rate, warm-up or precision arm on the same shares is no point of the mixing law.
+            for field, value in (("lr_scale", 4.0), ("warmup", 0.5), ("precision", {})):
+                handle.write(json.dumps(row | {field: value, "scores": {"tw_text": {"mean": 9}}}))
+                handle.write("\n")
 
     fitted = fit(results, "200m", 100, "tw_text", minimum=10)
     assert fitted["points"] == 12 and fitted["loo_spearman"] > 0.95
