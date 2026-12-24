@@ -38,7 +38,7 @@ Every candidate was read against the same rubric as `tc_edu` and `heldout:cap`: 
 
 ### 070.D5. Mathematics has its own 5 shots, from the 111 papers
 
-The mock exams have no mathematics, so there are no shots to share. `gsat_math` takes 數學A and 數學B together (single-answer items only) and shows the 5 shortest self-contained 111 items, by `tw_mock_exams`' rule for choosing shots (009.D4), in the Chinese header and format; those 5 are removed from `test`. There is no precedent for drawing a held-out set's shots from its own oldest paper; it was chosen because any other source would be a different exam's style, and the cost, 5 of 52 items, is small.
+The mock exams have no mathematics, so there are no shots to share. `gsat_math` takes 數學A and 數學B together (single-answer items only) and shows the 5 shortest self-contained 111 items, by `tw_mock_exams`' rule for choosing shots (009.D4), in the Chinese header and format; those 5 are removed from `test`. The two papers share no kept item: no two of the 52 items, shots included, are equal or share half of their 13-grams, so none is scored twice or shown as its own example. There is no precedent for drawing a held-out set's shots from its own oldest paper; it was chosen because any other source would be a different exam's style, and the cost, 5 of 52 items, is small.
 
 ### 070.D6. `heldout:gsat` is a scored member of `heldout`
 
@@ -58,6 +58,7 @@ The suite is the unweighted mean of the five subjects, as `heldout:cap`. It sits
 
 - 446 of 457 candidates passed the read. The test split holds 441 items: 國文 88, 英文 105, 數學 47, 自然 52, 社會 149.
 - The first cut kept each stem's item number, let a section heading run into the last option of 5 mathematics items, and let a page-turn notice into one option. All three were fixed in the cutter, and the 6 items whose text changed were read again.
+- No two items of one subject are equal, and no test item equals one of its subject's 5 examples.
 - Most of the 111 國文 items are also in tc-edu's dataset, almost all in its unscored `reserve`; by exact text or half of the 13-grams, none of the five years' items is in `tw_mock_exams`, `cap-exams` or TMMLU+.
 
 ## 5. Known gaps
