@@ -120,7 +120,7 @@ export default {
 	'shell.publicHint': '有連結的人都能看到裡面的 run。',
 	'shell.makePublicTitle': ({ name }) => `要公開 ${name} 嗎？`,
 	'shell.makePublicBody':
-		'有連結的人都能看到這個專案的所有 run，包括設定、檔案和日誌。請先確認裡面沒有機密資訊。',
+		'有連結的人都能看到這個專案的所有 run，包括設定、檔案和日誌，以及至今所有的留言。請先確認裡面沒有機密資訊。',
 	'shell.makePublic': '公開',
 	'shell.nowPublic': ({ name }) => `${name} 已公開`,
 	// Delete project dialog.

@@ -29,6 +29,8 @@ Flock builds links into the dashboard at `FLOCK_WEB_URL`. Your dashboard needs a
 
 `GET /api/v1/auth/config` tells the sign-in page whether signing up is still open and whether to offer Google and GitHub. For these, the dashboard also proxies `/api/v1/auth/google/*` and `/api/v1/auth/github/*` to Flock: see [Google sign-in](authentication#google-sign-in).
 
+Before `/auth/google` or `/auth/github` exchanges its `code`, compare it with the `flock_code` cookie, which the callback sets in the browser that signed in. Refuse a code that differs, and delete the cookie either way. Flock doesn't check this itself, and without it a link holding someone else's code signs its reader in to their account.
+
 ## 3. Render a page from a snapshot
 
 `GET /api/v1/projects/{entity}/{project}/workspace` returns everything a project page shows in one response: a page of the runs table with every column, and every metric's curve for each run on the page. The response is binary, so a page of 100 runs with 1,500 columns and dozens of metrics stays a few megabytes, and decodes into typed arrays without parsing.

@@ -88,7 +88,7 @@ export default {
 	'shell.publicHint': 'Anyone with the link can see its runs.',
 	'shell.makePublicTitle': ({ name }: { name: string }) => `Make ${name} public?`,
 	'shell.makePublicBody':
-		'Anyone with the link will be able to see every run in this project, including configs, files and logs. Check that none of them hold secrets.',
+		'Anyone with the link will be able to see every run in this project, including configs, files and logs, and every comment written so far. Check that none of them hold secrets.',
 	'shell.makePublic': 'Make public',
 	'shell.nowPublic': ({ name }: { name: string }) => `${name} is now public`,
 	// Delete project dialog.

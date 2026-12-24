@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import orjson
 
+from app.api.src import telemetry
 from app.api.src.core.errors import Conflict, Forbidden, NotFound, TooManyAttempts
 
 if TYPE_CHECKING:
@@ -16,6 +17,8 @@ if TYPE_CHECKING:
 
     from app.api.src.core.accounts import User
     from app.api.src.core.store import Project, Store
+
+log = telemetry.logger(__name__)
 
 # What one account may write: (seconds, comments of a member, comments of anyone else).
 RATES = ((60, 20, 5), (86400, 300, 50))
@@ -130,7 +133,8 @@ class Comments:
             )
             if thread is None:
                 raise NotFound(f"page {page} not found")
-            await self._insert(conn, thread, author, body)
+            comment = await self._insert(conn, thread, author, body)
+        self._log("comment thread started", project, author, thread, comment=comment)
         return thread
 
     async def reply(self, project: Project, thread: int, author: User, body: str) -> None:
@@ -142,7 +146,8 @@ class Comments:
             )
             if count >= MAX_COMMENTS:
                 raise Conflict(f"a thread holds at most {MAX_COMMENTS} comments")
-            await self._insert(conn, thread, author, body)
+            comment = await self._insert(conn, thread, author, body)
+        self._log("comment added", project, author, thread, comment=comment)
 
     async def resolve(self, project: Project, thread: int, user: User, resolved: bool) -> None:
         """Resolve a thread or open it again: its author and the org's admins."""
@@ -156,6 +161,7 @@ class Comments:
                 resolved,
                 user.pk,
             )
+        self._log("comment thread resolved", project, user, thread, resolved=resolved)
 
     async def delete(self, project: Project, thread: int, comment: int, user: User) -> None:
         """Delete a comment: its author and the org's admins. The last one takes its thread."""
@@ -173,8 +179,17 @@ class Comments:
                 "AND NOT EXISTS (SELECT FROM comments WHERE thread_pk = t.pk)",
                 thread,
             )
+        author = record["author_pk"]
+        self._log("comment deleted", project, user, thread, comment=comment, author=author)
 
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _log(message: str, project: Project, user: User, thread: int, **fields: Any) -> None:
+        """A change, once it is committed; never with what the comment says."""
+        log.info(
+            message, org=project.entity, project=project.name, user=user.pk, thread=thread, **fields
+        )
 
     @staticmethod
     async def _lock(conn: asyncpg.Connection, project: Project, thread: int) -> int | None:
@@ -193,9 +208,9 @@ class Comments:
             raise Forbidden(f"only its author and admins of {project.entity} can do this")
 
     @staticmethod
-    async def _insert(conn: asyncpg.Connection, thread: int, author: User, body: str) -> None:
-        await conn.execute(
-            "INSERT INTO comments (thread_pk, author_pk, body) VALUES ($1, $2, $3)",
+    async def _insert(conn: asyncpg.Connection, thread: int, author: User, body: str) -> int:
+        return await conn.fetchval(
+            "INSERT INTO comments (thread_pk, author_pk, body) VALUES ($1, $2, $3) RETURNING pk",
             thread,
             author.pk,
             body,

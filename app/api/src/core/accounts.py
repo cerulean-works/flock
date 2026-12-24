@@ -914,6 +914,7 @@ class Accounts:
                 user = await self._insert_user(conn, email, name, link=link)
         except asyncpg.UniqueViolationError:  # signed in twice at once
             raise Conflict("this account was just created: sign in again") from None
+        log.info("account created", user=user.pk)
         self.store.avatars.gravatar_later(user)
         return user
 

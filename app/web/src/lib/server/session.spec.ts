@@ -1,6 +1,6 @@
 import type { Cookies } from '@sveltejs/kit';
 import { describe, expect, it } from 'vitest';
-import { safeNext, takeCode } from './session.ts';
+import { keepCode, safeNext, takeCode } from './session.ts';
 
 describe('safeNext', () => {
 	it.each(['/', '/flock/bert?view=charts#x', '/a//b', '/訓練'])('keeps %j', (next) =>
@@ -17,6 +17,7 @@ describe('a one-time code', () => {
 		const kept = new Map(code ? [['flock_code', code]] : []);
 		return {
 			get: (name: string) => kept.get(name),
+			set: (name: string, value: string) => void kept.set(name, value),
 			delete: (name: string) => void kept.delete(name)
 		} as unknown as Cookies;
 	};
@@ -24,6 +25,11 @@ describe('a one-time code', () => {
 		const cookies = jar('mine');
 		expect(takeCode(cookies, 'mine')).toBe(true);
 		expect(takeCode(cookies, 'mine')).toBe(false);
+	});
+	it('can be kept by this server', () => {
+		const cookies = jar();
+		keepCode(cookies, 'mine');
+		expect(takeCode(cookies, 'mine')).toBe(true);
 	});
 	it('is refused in any other', () => {
 		expect(takeCode(jar(), 'theirs')).toBe(false);

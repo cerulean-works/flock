@@ -78,6 +78,7 @@ export class Comments {
 
 	show(id: number | 'draft') {
 		if (id !== this.open) this.typed = '';
+		if (id !== 'draft') this.draft = null;
 		this.open = id;
 	}
 

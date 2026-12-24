@@ -72,7 +72,7 @@ export const NOT_WORDS: Record<string, string[]> = {
 	'lib/server/credits.ts': ['Bearer {}'],
 	'lib/server/session.ts': ['session refresh refused', 'could not refresh a session'],
 	'lib/server/telemetry.ts': [
-		'{}\nCaused by {}',
+		'\nCaused by ',
 		'unexpected error',
 		'a service answers again',
 		"a service can't be reached"

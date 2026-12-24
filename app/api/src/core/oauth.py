@@ -10,7 +10,10 @@ from urllib.parse import urlencode
 import jwt
 import orjson
 
+from app.api.src import telemetry
 from app.api.src.settings import Settings
+
+log = telemetry.logger(__name__)
 
 
 class Client(NamedTuple):
@@ -120,6 +123,7 @@ class Google(Provider):
             or not claims.get("sub")
             or not claims.get("email")
         ):
+            log.warning("Google's answer could not be verified")
             raise Refused("google", "Google's answer could not be verified")
         if claims.get("email_verified") is not True:
             raise Refused("unverified", "your Google account's email address is not verified")

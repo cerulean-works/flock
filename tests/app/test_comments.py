@@ -351,6 +351,22 @@ def test_open_threads_come_before_resolved_ones(people: People) -> None:
     assert [t["comments"][0]["body"] for t in page(people.member)["threads"]] == ["open", "done"]
 
 
+def test_changes_are_logged_without_what_they_say(
+    people: People, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO")
+    assert post(people.member, body="the secret plan").status == 201
+    [thread] = page(people.member)["threads"]
+    at = f"{P}/p/comments/{thread['id']}"
+    assert people.member.patch(at, {"resolved": True}).status == 204
+    assert people.member.delete(f"{at}/{thread['comments'][0]['id']}").status == 204
+    lines = {r.getMessage(): getattr(r, "fields", {}) for r in caplog.records}
+    for message in ("comment thread started", "comment thread resolved", "comment deleted"):
+        assert lines[message]["thread"] == thread["id"]
+        assert lines[message]["user"]
+    assert "secret plan" not in caplog.text
+
+
 def test_names_may_hold_any_text(people: People) -> None:
     name = "訓練\u3000損失\u00a0é"
     assert post(people.member, STEP | {"metric": name}, element=f"panel/{name}").status == 201

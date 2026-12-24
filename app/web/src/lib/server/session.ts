@@ -80,6 +80,10 @@ export function takeNext(cookies: Cookies) {
  * its reader in as them.
  */
 const CODE = 'flock_code';
+/** Keeps the code for an API from before it did so itself, while a release rolls out. */
+export function keepCode(cookies: Cookies, code: string) {
+	cookies.set(CODE, code, { ...OPTIONS, maxAge: 60 });
+}
 export function takeCode(cookies: Cookies, code: string) {
 	const kept = cookies.get(CODE);
 	cookies.delete(CODE, OPTIONS);

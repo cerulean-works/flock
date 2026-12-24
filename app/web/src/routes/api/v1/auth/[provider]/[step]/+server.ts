@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { FLOCK_API_URL } from '$app/env/private';
 import { t } from '#lib/i18n/index.ts';
-import { keepNext } from '#lib/server/session.ts';
+import { keepCode, keepNext } from '#lib/server/session.ts';
 import { call } from '#lib/server/telemetry.ts';
 import { PROVIDER_NAMES } from '#lib/types.ts';
 import type { RequestHandler } from './$types';
@@ -28,7 +28,10 @@ export const GET: RequestHandler = async ({ params, url, request, cookies }) => 
 	const headers = new Headers({ 'cache-control': 'no-store' });
 	const location = res.headers.get('location');
 	if (location) headers.set('location', location.replace(FLOCK_API_URL, url.origin));
-	for (const cookie of res.headers.getSetCookie()) headers.append('set-cookie', cookie);
+	const kept = res.headers.getSetCookie();
+	for (const cookie of kept) headers.append('set-cookie', cookie);
+	const code = step === 'callback' && location && new URL(location, url).searchParams.get('code');
+	if (code && !kept.some((cookie) => cookie.startsWith('flock_code='))) keepCode(cookies, code);
 	if (res.status >= 400) {
 		const body = (await res.json().catch(() => null)) as { error?: string } | null;
 		error(res.status as 404, body?.error ?? t('settings.providerFailed'));
