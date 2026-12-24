@@ -92,7 +92,7 @@ INFO src.db.migrate: applying migration 0004_orgs_and_users.sql
 Some migrations leave work to Python that SQL can't do, such as reading wandb's JSON with its `NaN` values. Flock does it right after migrating, in batches it can resume, and logs its progress:
 
 ```text
-backfilling the run table and series of 10000 runs
+2026-12-24T03:15:00.123+00:00 INFO app.api.src.db.backfill: backfilling the run table and series total=10000
 ```
 
 Concurrent replicas starting at once are safe: they take turns on a migration lock, and the second finds nothing left to do. Each migration waits at most 5 seconds for a table lock (`lock_timeout`). If the lock isn't free by then, for example behind a long query, Flock waits a few seconds and tries again, up to 10 times, and then fails to start. Without the timeout, a migration waiting for its lock would hold up every query behind it. To upgrade, back up the database and the buckets, update your checkout, and rebuild:
@@ -312,7 +312,7 @@ The role is also kept out of Flock's database. For that, the API takes `CONNECT`
 
 1. The new API applies Flock's migrations, and creates the role and the database.
 2. `flock-s3-admin` waits for the database, then migrates it. If Dokploy deploys the new stack file before the new images exist, this service restarts with the old image until they do.
-3. The API sends it every organization and every key. It logs `the S3 service has all … orgs` when it's done.
+3. The API sends it every organization and every key. It logs `the S3 service has all orgs` when it's done.
 4. The new proxies answer 503 on `/healthz` until then. Swarm starts them next to the old ones, and stops an old one only once a new one is healthy, so S3 keeps working throughout. They have 30 minutes. If the data isn't complete by then, Swarm rolls them back.
 
 Afterwards, check that the proxies' update completed rather than rolled back. Use your stack's name in place of `flock`:
@@ -465,7 +465,7 @@ With a pooler such as PgBouncer in transaction mode, which drops `LISTEN`, point
 Each request in which a run's client streams its data (`file_stream`) counts as a heartbeat. When a run hasn't sent one for `FLOCK_CRASH_TIMEOUT` seconds (600 by default), Flock marks it `crashed` and logs it:
 
 ```text
-INFO app: marked run flock/llm-pretrain/9fc2v9ee as crashed
+2026-12-24T03:15:00.123+00:00 INFO app.api.src.core.store: run crashed org=flock project=llm-pretrain run=9fc2v9ee
 ```
 
 Every replica checks every `FLOCK_CRASH_TIMEOUT / 4` seconds, and at least every 30 seconds, so a crash is noticed within about 1.25 timeouts. Each stale run is marked by one replica only. A lower timeout notices crashes sooner. But a client that can't reach Flock for longer, for example during a network outage, gets marked crashed, and returns to `running` when it sends again. The same timeout also decides how long Flock drops data from the client of a [force-deleted run](run-management#deleting-runs).
@@ -501,18 +501,47 @@ On a stack, the API's 30 seconds cover a large `file_stream` batch or upload. Th
 
 `GET /readyz` answers `{"ok":true}` when the replica should get traffic: its database pool answers and its connection listening for notifications is up. Otherwise, or while it shuts down, it answers 503 with `{"ok":false}`. A replica that can't listen would miss other replicas' writes, so it leaves the load balancer until it reconnects.
 
-Flock logs to standard output, at `FLOCK_LOG_LEVEL` (`info` by default). It doesn't log individual requests. Lines worth watching for:
+### Logs[[logs]]
 
-| Log line | Meaning |
+The API, the dashboard's server and the S3 proxy each write one line of JSON per event to standard output:
+
+```json
+{"org":"lab","project":"llm","run":"x1y2z3","user":7,"credential":"wandb","state":"finished","exit_code":0,"trace_id":"0af7651916cd43dd8448eb211c80319c","span_id":"b7ad6b7169203331","time":"2026-12-24T03:15:00.123+00:00","level":"info","logger":"app.api.src.core.store","message":"run finished"}
+```
+
+- **`message`** is always the same text for the same event, and everything that varies is a field. Search by `message` to find every such event, or by `org`, `project`, `run` or `user` to find what happened to one.
+- **`level`** is `error` for something to look at, `warning` for a problem Flock handles, such as another service being down, `info` for changes and refused requests, and `debug` for the rest. Set the lowest one with `FLOCK_LOG_LEVEL`. At `debug`, every successful request has a line too.
+- **`user`** is the account's id. Emails, keys, tokens and what runs log are never written.
+- **`trace_id`** is the same on every line of a request, in the dashboard's server and the API. The API also returns it in the `x-trace-id` header, so a failed request leads to its lines.
+
+On a terminal the lines are text. `FLOCK_LOG_FORMAT` picks `json` or `text` yourself.
+
+Lines worth watching for:
+
+| `message` | Meaning |
 |---|---|
-| `no accounts yet: open … to create the first one` | Flock has no accounts. See [The first account](authentication#the-first-account). |
-| `applying migration …` | A migration is being applied at startup. |
-| `backfilling the run table and series of … runs` | A migration's backfill is running. It resumes if interrupted. |
-| `marked run … as crashed` | Crash detection marked a run. |
-| `Google sign-in: code exchange failed: …` | Google refused a sign-in. See [Setting up Sign in with Google](authentication#failure-reasons). |
-| `crash detection failed` | The crash check raised an error. The traceback follows. |
-| `background work failed` | Compaction, the purge or another background task raised an error. It's retried a few seconds later. |
-| `listening on flock_live, … failed; retrying` | The connection listening for notifications dropped. The replica fails `/readyz` and ends its event streams until it reconnects. |
+| `no accounts yet: open the setup page …` | Flock has no accounts. See [The first account](authentication#the-first-account). |
+| `applying migration` | A migration is being applied at startup. |
+| `backfilling the run table and series` | A migration's backfill is running. It resumes if interrupted. |
+| `run crashed` | Crash detection marked a run. |
+| `Google's code exchange failed` | Google refused a sign-in. See [Setting up Sign in with Google](authentication#failure-reasons). |
+| `sign-in refused` | A sign-in failed, with the `reason`. Many in a row can be someone guessing passwords. |
+| `no database connection came free` | The pool is exhausted, and requests are answered 503. |
+| `crash detection failed` | The crash check raised an error. The traceback is in the line. |
+| `background work failed` | Compaction, the purge or another background task raised an error. It's retried a few seconds later, and logged again only when the error changes. |
+| `listening for notifications failed, retrying` | The connection listening for notifications dropped. The replica fails `/readyz` and ends its event streams until `listening for notifications again`. |
+
+### Traces[[traces]]
+
+A trace shows where a request's time went: the dashboard's server, the API, each database statement and each call to S3. Flock sends traces to an OpenTelemetry collector over OTLP (HTTP with protobuf) when the API, the dashboard's server or the S3 proxy has this variable:
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+```
+
+The other standard variables work too: `OTEL_EXPORTER_OTLP_HEADERS` for a collector that needs a token, `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` to keep only a share of the traces, and `OTEL_RESOURCE_ATTRIBUTES`. The services are named `flock-api`, `flock-ui`, `flock-s3` and `flock-s3-admin`, unless `OTEL_SERVICE_NAME` is set. The Compose files don't pass these variables on, so add them to each service there.
+
+If the collector is down, traces are dropped and requests aren't delayed. Statements are recorded with placeholders in place of their values, and paths, query strings and object keys aren't recorded.
 
 ## The S3 proxy's state[[s3-state]]
 
@@ -551,8 +580,8 @@ These lines in the API's log are about S3:
 
 | Log line | Meaning |
 |---|---|
-| `the S3 service has all … orgs` | The proxies' database is filled. Logged after each start. |
-| `changes to S3 access wait: …` | The admin API can't be reached. |
+| `the S3 service has all orgs` | The proxies' database is filled. Logged after each start. |
+| `changes to S3 access wait` | The admin API can't be reached. |
 | `the S3 service answers again` | It can be reached again, and the waiting changes are being sent. |
-| `the S3 service had drifted for org …` | The comparison every 10 minutes found a difference, and repaired it. One now and then after an outage is harmless. |
-| `couldn't set up the role and database flock_s3` | The API couldn't prepare the proxies' database. The rest of the line says why. |
+| `the S3 service had drifted` | The comparison every 10 minutes found a difference, and repaired it. One now and then after an outage is harmless. |
+| `couldn't set up the S3 service's role and database` | The API couldn't prepare the proxies' database. `error` says why. |

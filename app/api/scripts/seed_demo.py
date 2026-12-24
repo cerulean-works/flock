@@ -1061,7 +1061,7 @@ async def simulate(
             stats = await Writer(conn, plan, log).write()
     finally:
         await conn.close()
-    await backfill(database_url, report=log)
+    await backfill(database_url)
     stats["seconds"] = time.perf_counter() - started
     stats["orgs"] = len(plan.orgs)
     stats["users"] = len(plan.people)

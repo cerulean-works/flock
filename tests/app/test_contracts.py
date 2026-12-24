@@ -312,7 +312,7 @@ def test_a_migration_waiting_for_a_lock_is_tried_again(
 
     with caplog.at_level(logging.WARNING, logger="app.api.src.db.migrate"):
         run(url, scenario)
-    assert "timed out waiting for a lock" in caplog.text
+    assert "error=LockNotAvailableError" in caplog.text
 
 
 def test_a_deadlocked_migration_is_tried_again(
@@ -346,7 +346,7 @@ def test_a_deadlocked_migration_is_tried_again(
 
     with caplog.at_level(logging.WARNING, logger="app.api.src.db.migrate"):
         run(url, scenario)
-    assert "0003_alter.sql deadlocked (attempt 1 of 3)" in caplog.text
+    assert "migration=0003_alter attempt=1 attempts=3 error=DeadlockDetectedError" in caplog.text
 
 
 def test_a_migration_gives_up_after_its_attempts(postgres: Any, tmp_path: Path) -> None:

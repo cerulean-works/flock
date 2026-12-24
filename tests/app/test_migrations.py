@@ -785,14 +785,15 @@ def test_0013_moves_runs_into_the_run_table_and_series_chunks(
 
     reports = []
 
-    def interrupt(message: str) -> None:
+    def interrupt(message: str, **fields: object) -> None:
         reports.append(message)
         if len(reports) == 2:  # after the first batch
             raise RuntimeError("interrupted")
 
-    with pytest.raises(RuntimeError, match="interrupted"):
-        asyncio.run(backfill_module.backfill(url, interrupt, batch=1))
-    assert asyncio.run(backfill_module.backfill(url, lambda _: None)) == 1  # the rest
+    with pytest.MonkeyPatch.context() as patch, pytest.raises(RuntimeError, match="interrupted"):
+        patch.setattr(backfill_module.log, "info", interrupt)
+        asyncio.run(backfill_module.backfill(url, batch=1))
+    assert asyncio.run(backfill_module.backfill(url)) == 1  # the rest
 
     async def read() -> dict:
         conn = await asyncpg.connect(url)

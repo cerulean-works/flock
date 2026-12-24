@@ -2,7 +2,6 @@ import asyncio
 import base64
 import hashlib
 import hmac
-import logging
 import secrets
 import time
 import urllib.request
@@ -13,8 +12,10 @@ import jwt
 import orjson
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse, Response
+from opentelemetry.trace import SpanKind
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.api.src import telemetry
 from app.api.src.api.deps import (
     APIError,
     Email,
@@ -35,7 +36,7 @@ from app.api.src.core.errors import Conflict, Forbidden, NotFound
 from app.api.src.core.store import Store
 from app.api.src.settings import Settings
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 # Signing in, and the links that carry their own secret, take no credential. The rest is the
 # REST API, which wandb keys can't use (D72).
@@ -123,9 +124,11 @@ class UserUpdate(BaseModel):
     is_superadmin: bool
 
 
-async def signed_in(store: Store, user: User, status_code: int = 200) -> Response:
+async def signed_in(
+    store: Store, user: User, status_code: int = 200, method: str = "password"
+) -> Response:
     """Start a session: tokens plus the user's profile."""
-    tokens = await store.accounts.start_session(user)
+    tokens = await store.accounts.start_session(user, method)
     info = await store.accounts.info(user)
     return JSONResponse({**tokens, "user": info}, status_code=status_code)
 
@@ -381,6 +384,8 @@ async def google_callback(
         return response
 
     def fail(reason: str, message: str) -> Response:
+        # Not the message: it can name the account's email.
+        log.info("sign-in refused", method="google", reason=reason)
         return redirect(f"login?error={reason}&message={quote(message)}")
 
     if not Google.configured(settings):
@@ -397,11 +402,12 @@ async def google_callback(
         return fail("state", "the sign-in was not started here")
     redirect_uri = Google.redirect_uri(request, settings)
     try:
-        claims = await asyncio.to_thread(
-            Google.exchange, settings, code, flow["verifier"], redirect_uri
-        )
+        with telemetry.span("google POST", kind=SpanKind.CLIENT):
+            claims = await asyncio.to_thread(
+                Google.exchange, settings, code, flow["verifier"], redirect_uri
+            )
     except (OSError, KeyError, ValueError, jwt.PyJWTError) as exc:
-        log.warning("Google sign-in: code exchange failed: %s", exc)
+        log.warning("Google's code exchange failed", error=exc)
         return fail("google", "Google did not confirm the sign-in")
     audience = claims.get("aud")
     if (
@@ -412,6 +418,7 @@ async def google_callback(
         or not claims.get("sub")
         or not claims.get("email")
     ):
+        log.warning("Google's answer could not be verified")
         return fail("google", "Google's answer could not be verified")
     if claims.get("email_verified") is not True:
         return fail("unverified", "your Google account's email address is not verified")
@@ -435,7 +442,7 @@ async def google_exchange(body: CodeBody, store: StoreDep) -> Response:
     user = await store.accounts.redeem_code(body.code)
     if user is None:
         raise APIError(401, "invalid or expired sign-in code")
-    return await signed_in(store, user)
+    return await signed_in(store, user, method="google")
 
 
 # ---------------------------------------------------------------------- the signed-in user

@@ -15,8 +15,11 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http_body::{Body as _, Frame, SizeHint};
+use opentelemetry::trace::TraceContextExt;
+use opentelemetry::{Context as Spans, KeyValue};
 
 use crate::proxy::{Body, BoxError};
+use crate::{sigv4, traces};
 
 /// Counters (only grow) and gauges (go up and down) for the stats line.
 pub struct Stats {
@@ -95,18 +98,22 @@ pub struct Trace {
     pub range: Option<String>,
     pub length: Option<String>,
     pub info: parking_lot::Mutex<Info>,
+    /// With the request's span, if spans are made. It ends with the answer.
+    pub spans: Spans,
 }
 
 #[derive(Default)]
 pub struct Info {
     pub access_key: Option<String>,
     pub principal: Option<String>,
+    /// The bucket, once the caller is known to have it.
+    pub bucket: Option<String>,
     /// The storage backend's status, and how long it took to answer the headers.
-    pub upstream: Option<(u16, f64)>,
+    pub upstream: Option<(u16, Duration)>,
     /// Why the request failed: the S3 error code and message, or the upstream error.
     pub error: Option<String>,
     /// When the answer's headers were ready.
-    pub answered: Option<f64>,
+    pub answered: Option<Duration>,
 }
 
 tokio::task_local! {
@@ -127,15 +134,25 @@ pub fn new_request_id() -> String {
     hex::encode(rand::random::<[u8; 8]>()).to_uppercase()
 }
 
-/// The query with the values of `X-Amz-*` parameters (presigned signatures and credentials)
-/// left out.
+/// Milliseconds, to a tenth.
+pub fn ms(took: Duration) -> f64 {
+    tenths(took.as_secs_f64() * 1000.0)
+}
+
+fn tenths(value: f64) -> f64 {
+    (value * 10.0).round() / 10.0
+}
+
+/// The query with the values of `X-Amz-*` parameters (presigned signatures and credentials) and of
+/// older signatures left out.
 pub fn loggable_query(query: &str) -> String {
     query
         .split('&')
         .filter(|p| !p.is_empty())
         .map(|p| {
             let name = p.split_once('=').map_or(p, |(n, _)| n);
-            if name.to_ascii_lowercase().starts_with("x-amz-") { name.to_owned() } else { p.to_owned() }
+            let plain = sigv4::unquote(name).to_ascii_lowercase();
+            if plain.starts_with("x-amz-") || plain == "signature" { name.to_owned() } else { p.to_owned() }
         })
         .collect::<Vec<_>>()
         .join("&")
@@ -276,30 +293,51 @@ impl Drop for Logged {
 fn log(trace: &Trace, status: u16, outcome: &str, bytes: u64, failure: Option<String>, policy: Policy) {
     let info = trace.info.lock();
     let elapsed = trace.started.elapsed();
-    let answered = info.answered.unwrap_or(elapsed.as_secs_f64());
-    let slow = answered >= policy.slow.as_secs_f64();
+    let answered = info.answered.unwrap_or(elapsed);
+    let slow = answered >= policy.slow;
     let healthz = trace.path == "/healthz";
-    let (upstream_status, upstream_ms) = info.upstream.map_or((0, 0.0), |(s, t)| (s, t * 1000.0));
-    let error = failure.as_deref().or(info.error.as_deref()).unwrap_or("");
+    let error = failure.as_deref().or(info.error.as_deref());
+    let span = trace.spans.span();
+    if span.is_recording() {
+        span.set_attributes([
+            KeyValue::new("http.response.status_code", i64::from(status)),
+            KeyValue::new("http.response.body.size", bytes as i64),
+            KeyValue::new("flock.outcome", outcome.to_owned()),
+        ]);
+        if let Some(bucket) = &info.bucket {
+            span.set_attribute(KeyValue::new("flock.bucket", bucket.clone()));
+        }
+        // An S3 error's code, without its message.
+        let kind = info.error.as_deref().map(|e| e.split(':').next().unwrap_or_default());
+        if status >= 500 || failure.is_some() {
+            traces::fail(&trace.spans, kind.unwrap_or("stream"));
+        } else if let Some(kind) = kind {
+            span.set_attribute(KeyValue::new("error.type", kind.to_owned()));
+        }
+        span.end();
+    }
+    // For the line's trace id.
+    let _current = trace.spans.clone().attach();
     macro_rules! line {
         ($level:ident) => {
             tracing::$level!(
-                id = %trace.id,
-                client = %trace.client,
-                method = %trace.method,
-                path = %trace.path,
-                query = %trace.query,
-                range = trace.range.as_deref().unwrap_or(""),
-                length = trace.length.as_deref().unwrap_or(""),
+                request_id = trace.id,
+                client = trace.client,
+                method = trace.method,
+                path = trace.path,
+                query = (!trace.query.is_empty()).then_some(&trace.query),
+                range = trace.range,
+                length = trace.length.as_deref().and_then(|length| length.parse::<u64>().ok()),
                 status,
                 outcome,
                 bytes,
-                headers_ms = format_args!("{:.1}", answered * 1000.0),
-                ms = format_args!("{:.1}", elapsed.as_secs_f64() * 1000.0),
-                upstream_status,
-                upstream_ms = format_args!("{:.1}", upstream_ms),
-                key = info.access_key.as_deref().unwrap_or(""),
-                principal = info.principal.as_deref().unwrap_or(""),
+                headers_ms = ms(answered),
+                duration_ms = ms(elapsed),
+                upstream_status = info.upstream.map(|(status, _)| status),
+                upstream_ms = info.upstream.map(|(_, took)| ms(took)),
+                access_key_id = info.access_key,
+                principal = info.principal,
+                bucket = info.bucket,
                 error,
                 "request"
             )
@@ -384,7 +422,7 @@ pub fn stats_line(last: Snapshot, gauges: Gauges) -> Snapshot {
                     active = STATS.requests_active.load(Relaxed),
                     upstream_waiting = STATS.upstream_waiting.load(Relaxed),
                     requests = now.requests - last.requests,
-                    rps = format_args!("{:.1}", (now.requests - last.requests) as f64 / seconds),
+                    rps = tenths((now.requests - last.requests) as f64 / seconds),
                     s2xx = now.s2 - last.s2,
                     s3xx = now.s3 - last.s3,
                     s404 = now.s404 - last.s404,
@@ -393,13 +431,13 @@ pub fn stats_line(last: Snapshot, gauges: Gauges) -> Snapshot {
                     upstream_errors = now.upstream_errors - last.upstream_errors,
                     stream_errors = now.stream_errors - last.stream_errors,
                     aborts = now.aborts - last.aborts,
-                    out_mib_s = format_args!("{:.1}", (now.bytes - last.bytes) as f64 / seconds / 1048576.0),
+                    out_mib_s = tenths((now.bytes - last.bytes) as f64 / seconds / 1048576.0),
                     fds,
                     fd_limit = limit,
-                    db = format_args!(
-                        "{}/{} available={} waiting={}",
-                        gauges.pool_size, gauges.pool_max, gauges.pool_available, gauges.pool_waiting
-                    ),
+                    pool_size = gauges.pool_size,
+                    pool_max = gauges.pool_max,
+                    pool_available = gauges.pool_available,
+                    pool_waiting = gauges.pool_waiting,
                     listening = gauges.listening,
                     cached = gauges.cached,
                     invalidations = gauges.invalidations,

@@ -31,6 +31,8 @@ async function request(
 		url: new URL(`https://flock.test${path}`),
 		cookies: { get: () => undefined },
 		locals: {},
+		route: { id: null },
+		params: {},
 		isDataRequest: false,
 		request: new Request(`https://flock.test${path}`, {
 			method,

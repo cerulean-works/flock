@@ -12,9 +12,11 @@ export const NOT_WORDS: Record<string, string[]> = {
 		'A Cloudflare Access service token id for Canopy, when this server reaches it through Access.',
 		'The service token secret that goes with FLOCK_CANOPY_ACCESS_ID.',
 		"The iService workspace id Canopy's Burn reads (default: Canopy's own default workspace, not its BURN_PROJECT; set it to the same id when the two must match).",
-		"Canopy's BURN_API_TOKEN, when it sets one."
+		"Canopy's BURN_API_TOKEN, when it sets one.",
+		'What this server logs: debug, info, warning or error (default: info).',
+		'How: json, text, or auto for text on a terminal and JSON elsewhere (the default).'
 	],
-	'hooks.server.ts': ['<link rel="modulepreload" href="/{}">'],
+	'hooks.server.ts': ['<link rel="modulepreload" href="/{}">', 'server started', 'server stopped'],
 	'lib/components/EvalsTable.svelte': ['BOS'],
 	'lib/components/Markdown.svelte': [
 		'<div class="code-block"><pre><code class="hljs{}">{}</code></pre>',
@@ -68,6 +70,14 @@ export const NOT_WORDS: Record<string, string[]> = {
 	'lib/palette/runs.svelte.ts': ['Control', 'Shift', 'Alt', 'Meta'],
 	'lib/s3.ts': ['api key', 'import boto3', 'from botocore.config import Config'],
 	'lib/server/credits.ts': ['Bearer {}'],
+	'lib/server/session.ts': ['session refresh refused', 'could not refresh a session'],
+	'lib/server/telemetry.ts': [
+		'{}\nCaused by {}',
+		'unexpected error',
+		'a service answers again',
+		"a service can't be reached"
+	],
+	'lib/server/traces.ts': ["traces can't be exported, dropping them", 'traces are exported again'],
 	'lib/settings-toc.svelte.ts': ['Home', 'End'],
 	'lib/snippets.ts': [
 		'import math',

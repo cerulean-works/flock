@@ -1,17 +1,17 @@
 import asyncio
 import contextlib
-import logging
 import signal
 import threading
 from collections.abc import AsyncGenerator, Callable
 from types import FrameType
 
 import asyncpg
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from starlette.middleware.base import RequestResponseEndpoint
 
+from app.api.src import telemetry
 from app.api.src.api import (
     auth,
     avatars,
@@ -43,7 +43,7 @@ from app.api.src.core.store import Store
 from app.api.src.db.database import PoolTimeout
 from app.api.src.settings import Settings
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 
 def create_app(store: Store) -> FastAPI:
@@ -59,18 +59,25 @@ def create_app(store: Store) -> FastAPI:
             # (including the dashboard's) is refused until it exists.
             setup = store.settings.web_url
             log.warning(
-                "no accounts yet: %s to create the first one, which becomes the super admin",
-                f"open {setup.rstrip('/')}/setup" if setup else "open the dashboard",
+                "no accounts yet: open the setup page to create the first one, "
+                "which becomes the super admin",
+                setup_url=f"{setup.rstrip('/')}/setup" if setup else None,
             )
 
         async def watch_crashed_runs(interval: float) -> None:
+            failing = False
             while True:
                 await asyncio.sleep(interval)
                 try:
-                    for path in await store.mark_crashed_runs():
-                        log.info("marked run %s as crashed", path)
+                    await store.mark_crashed_runs()
                 except Exception:
-                    log.exception("crash detection failed")
+                    if not failing:
+                        log.exception("crash detection failed")
+                    failing = True
+                else:
+                    if failing:
+                        log.info("crash detection works again")
+                    failing = False
 
         # Check often enough to notice a crash within ~1.25 timeouts, at least every 30s.
         interval = min(30.0, max(store.settings.crash_timeout / 4, 0.05))
@@ -96,9 +103,6 @@ def create_app(store: Store) -> FastAPI:
 
                     chained[sig] = previous
                     signal.signal(sig, on_signal)
-        # Per-request access logs cost latency and are noise for an API that dashboards poll.
-        # (Set here: the server configures logging after importing this module.)
-        logging.getLogger("uvicorn.access").disabled = True
         try:
             yield
         finally:
@@ -110,12 +114,15 @@ def create_app(store: Store) -> FastAPI:
             with contextlib.suppress(asyncio.CancelledError):
                 await watcher
             await store.close()
+            telemetry.flush_traces()
 
     app = FastAPI(
         title="Flock",
         description="wandb-compatible experiment tracking with low-latency read APIs",
         lifespan=lifespan,
         default_response_class=JSONResponse,
+        dependencies=[Depends(telemetry.bind_path)],
+        telemetry=telemetry.FASTAPI,
     )
     app.state.store = store
 
@@ -155,6 +162,7 @@ def create_app(store: Store) -> FastAPI:
 
     @app.exception_handler(BadGateway)
     async def bad_gateway(request: Request, exc: BadGateway) -> Response:
+        telemetry.explain(exc)
         return JSONResponse({"error": str(exc)}, status_code=502)
 
     @app.exception_handler(FilterError)
@@ -165,12 +173,12 @@ def create_app(store: Store) -> FastAPI:
     # FLOCK_STATEMENT_TIMEOUT. Clients may try again; waiting longer wouldn't help them.
     @app.exception_handler(PoolTimeout)
     async def pool_timeout(request: Request, exc: PoolTimeout) -> Response:
-        log.warning("%s %s: %s", request.method, request.url.path, exc)
+        log.warning("no database connection came free", error=exc)
         return JSONResponse({"error": "the database is busy"}, status_code=503)
 
     @app.exception_handler(asyncpg.QueryCanceledError)
     async def query_canceled(request: Request, exc: asyncpg.QueryCanceledError) -> Response:
-        log.warning("%s %s: %s", request.method, request.url.path, exc)
+        log.warning("a statement ran past the timeout", error=exc)
         return JSONResponse({"error": "the database took too long"}, status_code=503)
 
     if store.settings.cors_origins:
@@ -181,15 +189,20 @@ def create_app(store: Store) -> FastAPI:
             allow_headers=["*"],
         )
 
+    app.add_middleware(telemetry.RequestLog)  # last, so outermost
+
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> Response:
         """Liveness: touches nothing (D83)."""
         return JSONResponse({"ok": True})
 
+    database_answers = True
+
     @app.get("/readyz", include_in_schema=False)
     async def readyz() -> Response:
         """Readiness (D83): the pool answers and the listening connection is up, so this
         replica sees every replica's writes; not while shutting down."""
+        nonlocal database_answers
         ready = store.ready
         if ready:
             try:
@@ -200,8 +213,15 @@ def create_app(store: Store) -> FastAPI:
                 PoolTimeout,
                 asyncpg.PostgresError,
                 asyncpg.InterfaceError,
-            ):
+            ) as e:
                 ready = False
+                if database_answers:
+                    log.warning("not ready: the database doesn't answer", error=e)
+                database_answers = False
+            else:
+                if not database_answers:
+                    log.info("ready again: the database answers")
+                database_answers = True
         return JSONResponse({"ok": ready}, status_code=200 if ready else 503)
 
     app.include_router(wandb_protocol.router)
@@ -231,7 +251,6 @@ def create_app(store: Store) -> FastAPI:
 
 # The app `fastapi run app.py` serves, configured from FLOCK_* environment variables.
 settings = Settings.load()
-logging.basicConfig(
-    level=settings.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-)
+telemetry.configure_logging(settings.log_level, settings.log_format)
+telemetry.configure_tracing()
 app = create_app(Store(settings))

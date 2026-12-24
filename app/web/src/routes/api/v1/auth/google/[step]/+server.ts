@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { FLOCK_API_URL } from '$app/env/private';
 import { t } from '#lib/i18n/index.ts';
+import { call } from '#lib/server/telemetry.ts';
 import type { RequestHandler } from './$types';
 
 /**
@@ -11,10 +12,14 @@ import type { RequestHandler } from './$types';
  */
 export const GET: RequestHandler = async ({ params, url, request }) => {
 	if (params.step !== 'start' && params.step !== 'callback') error(404, t('settings.notFound'));
-	const res = await fetch(`${FLOCK_API_URL}/api/v1/auth/google/${params.step}${url.search}`, {
-		headers: { cookie: request.headers.get('cookie') ?? '' },
-		redirect: 'manual'
-	}).catch(() => error(502, t('settings.notReachable')));
+	const res = await call(
+		'flock-api',
+		`${FLOCK_API_URL}/api/v1/auth/google/${params.step}${url.search}`,
+		{
+			headers: { cookie: request.headers.get('cookie') ?? '' },
+			redirect: 'manual'
+		}
+	).catch(() => error(502, t('settings.notReachable')));
 	const headers = new Headers({ 'cache-control': 'no-store' });
 	const location = res.headers.get('location');
 	if (location) headers.set('location', location.replace(FLOCK_API_URL, url.origin));

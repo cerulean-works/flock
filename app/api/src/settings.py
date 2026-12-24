@@ -165,6 +165,9 @@ class Settings:
         default_factory=list, doc="origins allowed to call the API from browsers, comma separated"
     )
     log_level: str = field(default="info", doc="log level")
+    log_format: str = field(
+        default="auto", doc="json, text, or auto: text on a terminal and JSON elsewhere"
+    )
 
     def missing(self) -> list[str]:
         """The variables Flock can't run without that aren't set (047, D311)."""

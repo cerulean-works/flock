@@ -24,8 +24,9 @@ from typing import Any, Literal
 import httpx
 import orjson
 
+from app.api.src import telemetry
 from app.api.src.core import group_analysis as analysis
-from app.api.src.core.assistant import AssistantError
+from app.api.src.core.assistant import AssistantError, logged
 from app.api.src.core.group_analysis import Kind, RunRow, Value
 
 type Order = Literal["asc", "desc"]
@@ -178,8 +179,8 @@ class ResponsesClient:
         self.tier = tier if tier != "standard" else None
         self.url = base_url.rstrip("/") + "/responses"
         self.own_http = http is None
-        self.http = http or httpx.AsyncClient(
-            timeout=httpx.Timeout(TIMEOUT, connect=10.0), transport=TRANSPORT
+        self.http = http or telemetry.TracedClient(
+            "openai", timeout=httpx.Timeout(TIMEOUT, connect=10.0), transport=TRANSPORT
         )
 
     async def aclose(self) -> None:
@@ -191,6 +192,11 @@ class ResponsesClient:
     ) -> dict[str, Any]:
         """The model's reply to ``input`` (message items) as the object ``schema`` describes.
         A refusal, a cut-off reply, or anything else wrong is an ``AssistantError``."""
+        return await logged(name, self.model, self._respond(instructions, input, name, schema))
+
+    async def _respond(
+        self, instructions: str, input: list[dict[str, Any]], name: str, schema: dict[str, Any]
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
         body = {
             "model": self.model,
             "instructions": instructions,
@@ -218,8 +224,8 @@ class ResponsesClient:
             raise AssistantError(f"the Responses API couldn't be reached: {e}") from None
         if response.is_error:
             raise AssistantError(
-                f"the Responses API refused the request ({response.status_code}): "
-                f"{_error_message(response)}"
+                f"the Responses API refused the request ({response.status_code})",
+                _error_message(response),
             )
         try:
             reply = orjson.loads(response.content)
@@ -236,7 +242,7 @@ class ResponsesClient:
                 continue  # reasoning items
             for part in item.get("content") or []:
                 if part.get("type") == "refusal":
-                    raise AssistantError(f"the model refused: {part.get('refusal')}")
+                    raise AssistantError("the model refused", str(part.get("refusal")))
                 if part.get("type") == "output_text":
                     texts.append(part.get("text") or "")
         try:
@@ -245,7 +251,7 @@ class ResponsesClient:
             raise AssistantError("the model's answer isn't the JSON asked for") from None
         if not isinstance(parsed, dict):
             raise AssistantError("the model's answer isn't the JSON asked for")
-        return parsed
+        return parsed, reply
 
 
 def _error_message(response: httpx.Response) -> str:

@@ -28,6 +28,7 @@ import uvicorn
 import uvloop
 
 from app.api.app import create_app
+from app.api.src import telemetry
 from app.api.src.core.store import Store
 from app.api.src.db.migrate import Migrations
 from app.api.src.settings import Settings
@@ -37,6 +38,13 @@ from tests.conftest import S3Server, shared_s3_server
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+
+@pytest.fixture
+def caplog(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
+    """pytest's, whose text also holds each line's fields, as Flock writes them."""
+    caplog.handler.setFormatter(telemetry.Formatter(json=False))
+    return caplog
 
 
 class Response:

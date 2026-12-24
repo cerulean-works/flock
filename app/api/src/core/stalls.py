@@ -7,14 +7,15 @@ so a thread watches a heartbeat the loop keeps and logs the loop thread's stack.
 """
 
 import asyncio
-import logging
 import sys
 import threading
 import time
 import traceback
 from collections.abc import Callable
 
-log = logging.getLogger(__name__)
+from app.api.src import telemetry
+
+log = telemetry.logger(__name__)
 
 
 def watch_stalls(threshold: float = 1.0, again: float = 10.0) -> Callable[[], None]:
@@ -31,7 +32,7 @@ def watch_stalls(threshold: float = 1.0, again: float = 10.0) -> Callable[[], No
         while True:
             now = time.monotonic()
             if now - last > threshold:
-                log.warning("the event loop was blocked for %.1fs", now - last)
+                log.warning("the event loop was blocked", duration_ms=round((now - last) * 1000))
             last = now
             await asyncio.sleep(threshold / 10)
 
@@ -46,7 +47,9 @@ def watch_stalls(threshold: float = 1.0, again: float = 10.0) -> Callable[[], No
             elif not reported or blocked - reported >= again:
                 frame = sys._current_frames().get(loop_thread)
                 stack = "".join(traceback.format_stack(frame)) if frame is not None else "?\n"
-                log.warning("the event loop is blocked (%.1fs so far) in:\n%s", blocked, stack)
+                log.warning(
+                    "the event loop is blocked", duration_ms=round(blocked * 1000), stack=stack
+                )
                 reported = blocked
 
     task = asyncio.create_task(beat())

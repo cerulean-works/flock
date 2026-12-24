@@ -138,6 +138,8 @@ def test_compose_configuration(compose: str, configured: bool) -> None:
             "FLOCK_CANOPY_ACCESS_SECRET": "",
             "FLOCK_CANOPY_BURN_PROJECT": "",
             "FLOCK_CANOPY_BURN_TOKEN": "",
+            "FLOCK_LOG_LEVEL": "",
+            "FLOCK_LOG_FORMAT": "",
         }
         assert all("ports" not in service for service in services.values())
     else:

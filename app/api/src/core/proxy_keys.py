@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 import orjson
 
+from app.api.src import telemetry
 from app.api.src.core.key_provider import (
     Applied,
     Credential,
@@ -41,7 +42,9 @@ class ProxyKeys:
         self.limits = Limits()
         self.endpoint = settings.s3_public_url or ""
         self.region = settings.s3_upstream_region
-        self._client = httpx.AsyncClient(
+        self._client = telemetry.TracedClient(
+            "s3-admin",
+            propagate=True,
             base_url=settings.s3_admin_url or "",
             headers={"authorization": f"Bearer {settings.s3_admin_token}"},
             timeout=self.TIMEOUT,

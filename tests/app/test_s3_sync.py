@@ -924,7 +924,7 @@ def test_uploads_expire_only_when_their_activity_is_known(
 def warnings(caplog: pytest.LogCaptureFixture) -> Iterator[Callable[[], list[str]]]:
     def found() -> list[str]:
         return [
-            r.getMessage()
+            caplog.handler.format(r)
             for r in caplog.records
             if r.name.endswith("s3_sync") and r.levelname in ("WARNING", "ERROR")
         ]
@@ -959,9 +959,9 @@ def test_the_comparison_repairs_and_reports_what_differs(
     assert admin.works(kept) and admin.works(lost)
     assert not admin.works(stray) and admin.works(recent)
     drifted, missing = warnings()
-    assert "had drifted for org" in drifted
+    assert "had drifted" in drifted
     assert "'principals': 2" in drifted and "'buckets': 1" in drifted and "'keys': 1" in drifted
-    assert "missing 1 keys" in missing
+    assert "missing keys count=1" in missing
 
 
 @pytest.mark.parametrize("trouble", ["refused", "overtaken once", "always overtaken"])
