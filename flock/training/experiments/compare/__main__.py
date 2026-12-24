@@ -22,6 +22,7 @@ def main() -> None:
         stage.add_argument("--dry-run", action="store_true")
     stages.choices["submit"].add_argument("--retry", nargs="*", default=())
     stages.choices["submit"].add_argument("--arms", nargs="*", default=())
+    stages.choices["submit"].add_argument("--seeds", nargs="*", type=int, default=())
     stage = stages.add_parser("train")
     stage.add_argument("config", type=Path)
     stage.add_argument("arm")
@@ -63,7 +64,7 @@ def main() -> None:
     elif args.stage == "build":
         build(config)
     elif args.stage == "submit":
-        submit(config, tuple(args.retry), args.dry_run, tuple(args.arms))
+        submit(config, tuple(args.retry), args.dry_run, tuple(args.arms), tuple(args.seeds))
     elif args.stage == "train":
         train(config, args.arm, args.size, args.seed)
     elif args.stage == "watch":

@@ -26,13 +26,14 @@ def submit(
     retry: tuple[str, ...] = (),
     dry_run: bool = False,
     arms: tuple[str, ...] = (),
+    seeds: tuple[int, ...] = (),
 ) -> None:
-    """Submit every planned run that has no export and was never submitted, plus `retry`, packed onto 8-GPU nodes; with `arms`, only those arms' runs.
+    """Submit every planned run that has no export and was never submitted, plus `retry`, packed onto 8-GPU nodes; with `arms`, only those arms' runs, and with `seeds`, only those seeds' runs.
 
     A job holds as many runs of one size as fit on 8 GPUs. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure. The job script holds only those runs: the cluster's settings (thread caps, network, compile caches, a check that the GPUs are free) belong to the `submit` command, which wraps the script.
 
     Raises:
-        `ValueError`: If a run to retry is not planned, an arm is not built, another submit holds the workdir, or the budget would be passed.
+        `ValueError`: If a run to retry, an arm or a seed is not planned, an arm is not built, another submit holds the workdir, or the budget would be passed.
     """
     plan = Plan.load(config)
     workdir = Path(config.workdir)
@@ -60,7 +61,7 @@ def submit(
             for seed in size.seeds:
                 run = config.run_name(arm.arm, arm.size, seed)
                 planned.add(run)
-                if arms and arm.arm not in arms:
+                if (arms and arm.arm not in arms) or (seeds and seed not in seeds):
                     continue
                 if run in retry or (
                     run not in submitted and not exported(config, run, size.updates)
@@ -70,6 +71,8 @@ def submit(
             raise ValueError(f"not planned: {sorted(unknown)}")
         if unknown := set(arms) - {arm.arm for arm in plan.arms}:
             raise ValueError(f"not planned: {sorted(unknown)}")
+        if unknown := set(seeds) - {seed for size in config.sizes.values() for seed in size.seeds}:
+            raise ValueError(f"no size has seeds {sorted(unknown)}")
 
         # Jobs read a copy of the config named by its digest: a queued job cannot pick up a file
         # edited or reused for another comparison after submission.
