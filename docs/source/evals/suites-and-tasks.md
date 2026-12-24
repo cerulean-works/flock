@@ -150,7 +150,8 @@ Every suite and task says in one sentence what it measures. A logged eval run's 
 | `heldout:lbpp` | 1 | LBPP: OLMo 3's held-out code check, the pass rate of sampled Python programs on problems harder than MBPP's. |
 | `heldout:cap` | 5 | Real 會考 papers, Taiwan's junior-high exit exam, in tc_edu:cap's prompt: held out, reported only and never used for a decision. |
 | `heldout:gsat` | 5 | Real 學測 papers, Taiwan's General Scholastic Ability Test, in tw_mock_exams' prompt: held out, reported only and never used for a decision. |
-| `heldout` | 108 | OLMo 3's held-out benchmarks and our real 會考 and 學測 papers, reported at milestones to check that development did not overfit, never used for a decision. |
+| `heldout:civil` | 10 | Real 高考三級 and 普考 papers, Taiwan's civil-service exams, in TMMLU+'s prompt: held out, reported only and never used for a decision. |
+| `heldout` | 118 | OLMo 3's held-out benchmarks and our real 會考, 學測 and civil-service papers, reported at milestones as a check on overfitting, never used for a decision. |
 | `decide:fineweb_en` | 1 | FineWeb-Edu's English web text read by bits per byte, so proxies with different tokenizers compare on it when a proxy run is chosen. |
 | `decide:fineweb_zh_hant` | 1 | FineWeb-2's Traditional Chinese web text read by bits per byte, so proxies with different tokenizers compare on it when a proxy run is chosen. |
 | `decide:gsm8k_bpb` | 1 | GSM8K's human-written math solutions read by bits per byte, so proxies compare on math while their accuracy has no signal yet. |
@@ -518,6 +519,16 @@ Every suite and task says in one sentence what it measures. A logged eval run's 
 | `gsat_chinese` | Real 學測 papers, Taiwan's General Scholastic Ability Test: 國文 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
 | `gsat_science` | Real 學測 papers, Taiwan's General Scholastic Ability Test: 自然 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
 | `gsat_math` | Real 學測 papers, Taiwan's General Scholastic Ability Test: 數學 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
+| `civil_chinese` | Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 國文 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
+| `civil_law_english` | Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 法學知識與英文 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
+| `civil_administrative_law` | Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 行政法 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
+| `civil_civil_criminal_law` | Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 民法與刑法 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
+| `civil_taxation` | Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 稅務 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
+| `civil_accounting` | Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 會計學 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
+| `civil_economics` | Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 經濟學 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
+| `civil_public_admin` | Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 公共行政 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
+| `civil_computer` | Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 資訊工程 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
+| `civil_animal_physiology` | Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 動物解剖生理學 questions, in Traditional Chinese, as multiple choice, held out and reported only. |
 | `belebele_zho_hant` | Belebele: Traditional Chinese reading comprehension, questions on FLORES passages, as multiple choice. |
 | `ceval_advanced_mathematics` | C-Eval's Simplified Chinese exam questions on 高等数学, as multiple choice. |
 | `ceval_college_chemistry` | C-Eval's Simplified Chinese exam questions on 大学化学, as multiple choice. |

@@ -223,8 +223,9 @@ def test_the_held_out_suite_groups_the_four_and_the_exam_papers_and_has_no_score
         "heldout:lbpp",
         "heldout:cap",
         "heldout:gsat",
+        "heldout:civil",
     ]
-    assert len(heldout.tasks) == 27 + 14 + 56 + 1 + 5 + 5
+    assert len(heldout.tasks) == 27 + 14 + 56 + 1 + 5 + 5 + 10
     assert all(SUITES[name].micro for name in ("heldout:bbh", "heldout:mmlu_pro"))
 
 
