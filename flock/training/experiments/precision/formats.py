@@ -39,10 +39,13 @@ def round_e4m3(x: Tensor) -> Tensor:
     return x.clamp(-E4M3_MAX, E4M3_MAX).to(torch.float8_e4m3fn).float()
 
 
-def mxfp8(x: Tensor) -> Tensor:
-    """Return `x` as MXFP8 values in FP32: E4M3 elements in blocks of 32 along the last dimension, each block with a power-of-two (E8M0) scale.
+def mxfp8_blocks(x: Tensor) -> tuple[Tensor, Tensor]:
+    """Quantize `x` to MXFP8: E4M3 elements in blocks of 32 along the last dimension, each block with a power-of-two (E8M0) scale.
 
-    The scale is the block's amax over 448 rounded *up* to a power of two, so no element saturates, as Mishra et al. (2025, Algorithm 1) do; the OCP v1 spec rounds it down. Each value is an E4M3 value times a power of two, so it is exact in BF16 down to 2^-133.
+    The scale is the block's amax over 448 rounded *up* to a power of two, so no element saturates, as Mishra et al. (2025, Algorithm 1) do; the OCP v1 spec rounds it down.
+
+    Returns:
+        `tuple[Tensor, Tensor]`: The E4M3 elements in FP32, shaped as `x`, and the scales in FP32, shaped as `x` with its last dimension divided by 32; an element times its block's scale is the quantized value.
 
     Raises:
         `ValueError`: If the last dimension is not a multiple of 32.
@@ -56,7 +59,19 @@ def mxfp8(x: Tensor) -> Tensor:
     mantissa, exponent = torch.frexp(target)
     exponent = (exponent - (mantissa == 0.5).int()).clamp(-127, 127)
     scale = torch.ldexp(torch.ones_like(target), exponent)
-    return (round_e4m3(blocks / scale) * scale).flatten(-2)
+    return round_e4m3(blocks / scale).flatten(-2), scale[..., 0]
+
+
+def mxfp8(x: Tensor) -> Tensor:
+    """Return `x` as MXFP8 values in FP32 (see [`mxfp8_blocks`]).
+
+    Each value is an E4M3 value times a power of two, so it is exact in BF16 down to 2^-133.
+
+    Raises:
+        `ValueError`: If the last dimension is not a multiple of 32.
+    """
+    elements, scale = mxfp8_blocks(x)
+    return (elements.unflatten(-1, (-1, 32)) * scale[..., None]).flatten(-2)
 
 
 def nvfp4(x: Tensor, *, square: bool = False, stochastic: bool = False) -> tuple[Tensor, Tensor]:

@@ -6,7 +6,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from flock.training.core.models import Llama32
-from flock.training.experiments.precision.formats import fp8_tiles, mxfp8, nvfp4
+from flock.training.experiments.precision.formats import fp8_tiles, mxfp8_blocks, nvfp4
 
 Format = Literal["mxfp8", "fp8_tiles", "nvfp4", "nvfp4_recipe"]
 
@@ -26,6 +26,7 @@ class PrecisionConfig(BaseModel):
         format (`str`): One of the formats above.
         bf16_after (`float`, *optional*): Fraction of the run's updates after which the forward GEMMs run in BF16; `nvfp4_recipe`'s backward stays in NVFP4, since NVIDIA found switching the forward is what recovers the loss.
         bf16_last_layers (`int`, *optional*, defaults to `0`): Decoder blocks at the end of the model whose linears stay in BF16 (the recipe keeps about 15 percent of the linears so, and `nvfp4_recipe` needs at least one).
+        native (`bool`, *optional*, defaults to `False`): Run the forward GEMM on the GPU's block-scaled FP8 tensor cores (`torch.nn.functional.scaled_mm`) instead of emulating it; the operands, their rounding and the backward stay as emulated. For `mxfp8` (Blackwell only) or `fp8_tiles` (Hopper only).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -33,12 +34,15 @@ class PrecisionConfig(BaseModel):
     format: Format
     bf16_after: float | None = Field(default=None, gt=0, lt=1)
     bf16_last_layers: int = Field(default=0, ge=0)
+    native: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         # NVIDIA report divergence with every linear in FP4: the recipe keeps some blocks in BF16.
         if self.format == "nvfp4_recipe" and self.bf16_last_layers == 0:
             raise ValueError("nvfp4_recipe keeps its last blocks in BF16: set bf16_last_layers")
+        if self.native and self.format not in ("mxfp8", "fp8_tiles"):
+            raise ValueError(f"no native kernel runs {self.format}: native is for FP8 formats")
         return self
 
 
@@ -52,6 +56,62 @@ def _matmul(a: Tensor, b: Tensor) -> Tensor:
         return a.bfloat16().float() @ b.bfloat16().float()
 
 
+def _swizzle(scale: Tensor) -> Tensor:
+    """Lay out MXFP8 block scales of an `[rows, blocks]` operand as Blackwell's block-scaled GEMM reads them: 128 x 4 tiles, padded with ones, each stored as 32 x 16 (cuBLAS's 32_4_4 layout)."""
+    rows, blocks = scale.shape
+    padded = F.pad(scale, (0, -blocks % 4, 0, -rows % 128), value=1.0)
+    tiles = padded.unflatten(0, (-1, 128)).unflatten(-1, (-1, 4)).permute(0, 2, 1, 3)
+    # Within a tile, row r and block c go to (r % 32, (r // 32) * 4 + c).
+    return tiles.unflatten(2, (4, 32)).transpose(2, 3).flatten()
+
+
+def _native_mxfp8(
+    x: Tensor, x_scale: Tensor, w: Tensor, w_scale: Tensor, dtype: torch.dtype
+) -> Tensor:
+    """`x @ w.T` of MXFP8 elements and their block scales on the tensor cores, in `dtype`."""
+    # cuBLAS refuses FP8 GEMMs over a token count off a multiple of 16; packed batches hold any.
+    rows, pad = x.shape[0], -x.shape[0] % 16
+    x, x_scale = F.pad(x, (0, 0, 0, pad)), F.pad(x_scale, (0, 0, 0, pad), value=1.0)
+    return F.scaled_mm(
+        x.to(torch.float8_e4m3fn),
+        w.to(torch.float8_e4m3fn).T,
+        _swizzle(x_scale).to(torch.float8_e8m0fnu),
+        F.ScalingType.BlockWise1x32,
+        _swizzle(w_scale).to(torch.float8_e8m0fnu),
+        F.ScalingType.BlockWise1x32,
+        swizzle_a=F.SwizzleType.SWIZZLE_32_4_4,
+        swizzle_b=F.SwizzleType.SWIZZLE_32_4_4,
+        output_dtype=dtype,
+    )[:rows]
+
+
+# An opaque op: torch 2.14's compile-time check wants the 128 x 128 scales unpadded, cuBLAS padded.
+@torch.library.custom_op("flock_precision::native_fp8_tiles", mutates_args=())
+def _native_fp8_tiles(
+    x: Tensor, x_scale: Tensor, w: Tensor, w_scale: Tensor, dtype: torch.dtype
+) -> Tensor:
+    """`x @ w.T` of E4M3 values with 1 x 128 (`x`) and 128 x 128 (`w`) tile scales on the tensor cores, in `dtype`."""
+    # cuBLAS refuses FP8 GEMMs over a token count off a multiple of 16; packed batches hold any.
+    rows, pad = x.shape[0], -x.shape[0] % 16
+    x, x_scale = F.pad(x, (0, 0, 0, pad)), F.pad(x_scale, (0, 0, 0, pad), value=1.0)
+    return F.scaled_mm(
+        x.to(torch.float8_e4m3fn),
+        w.to(torch.float8_e4m3fn).T,
+        # cuBLAS reads 1 x 128 scales with the rows innermost.
+        x_scale.T.contiguous().T,
+        F.ScalingType.BlockWise1x128,
+        # The 128 x 128 scales too, their K blocks padded to a multiple of 4 (pads read nothing).
+        F.pad(w_scale.T, (0, 0, 0, -w_scale.shape[1] % 4)).T.contiguous().T,
+        F.ScalingType.BlockWise128x128,
+        output_dtype=dtype,
+    )[:rows]
+
+
+@_native_fp8_tiles.register_fake
+def _(x: Tensor, x_scale: Tensor, w: Tensor, w_scale: Tensor, dtype: torch.dtype) -> Tensor:
+    return x.new_empty(x.shape[0], w.shape[0], dtype=dtype)
+
+
 class _QuantizedMatmul(torch.autograd.Function):
     """`x @ weight.T` with the format's quantized GEMMs, and its gradients."""
 
@@ -63,11 +123,21 @@ class _QuantizedMatmul(torch.autograd.Function):
         form: Format,
         quantized_forward: bool,
         rotation: Tensor | None,
+        native: bool,
     ) -> Tensor:
+        # The output takes the dtype a plain linear layer would give under the same autocast.
+        device = x.device.type
+        dtype = torch.get_autocast_dtype(device) if torch.is_autocast_enabled(device) else x.dtype
         inputs, w = x.detach().flatten(0, -2), weight.detach()
         if form == "mxfp8":
-            x_values, w_values = mxfp8(inputs), mxfp8(w)
-            out = _matmul(x_values, w_values.T)
+            x_elements, x_scale = mxfp8_blocks(inputs)
+            w_elements, w_scale = mxfp8_blocks(w)
+            x_values = (x_elements.unflatten(-1, (-1, 32)) * x_scale[..., None]).flatten(-2)
+            w_values = (w_elements.unflatten(-1, (-1, 32)) * w_scale[..., None]).flatten(-2)
+            if native:
+                out = _native_mxfp8(x_elements, x_scale, w_elements, w_scale, dtype)
+            else:
+                out = _matmul(x_values, w_values.T)
         elif form == "nvfp4":
             x_values, x_decode = nvfp4(inputs)
             w_values, w_decode = nvfp4(w)
@@ -77,16 +147,19 @@ class _QuantizedMatmul(torch.autograd.Function):
         elif form == "fp8_tiles":
             x_values, x_scale = fp8_tiles(inputs, 1, 128)
             w_values, w_scale = fp8_tiles(w, 128, 128)
-            # One partial GEMM per 128-wide block of the inner dimension, scaled and added in FP32:
-            # [blocks, tokens, 128] @ [blocks, 128, outputs].
-            partial = _matmul(
-                x_values.unflatten(1, (-1, 128)).transpose(0, 1),
-                w_values.unflatten(1, (-1, 128)).permute(1, 2, 0),
-            )
-            w_scale = w_scale.repeat_interleave(128, 0)
-            out = (partial * x_scale.T[:, :, None] * w_scale.T[:, None, :]).sum(0)
+            if native:
+                out = _native_fp8_tiles(x_values, x_scale, w_values, w_scale, dtype)
+            else:
+                # One partial GEMM per 128-wide block of the inner dimension, scaled and added in
+                # FP32: [blocks, tokens, 128] @ [blocks, 128, outputs].
+                partial = _matmul(
+                    x_values.unflatten(1, (-1, 128)).transpose(0, 1),
+                    w_values.unflatten(1, (-1, 128)).permute(1, 2, 0),
+                )
+                rows_scale = w_scale.repeat_interleave(128, 0)
+                out = (partial * x_scale.T[:, :, None] * rows_scale.T[:, None, :]).sum(0)
             x_values = x_values * x_scale.repeat_interleave(128, 1)
-            w_values = w_values * w_scale.repeat_interleave(128, 1)
+            w_values = w_values * w_scale.repeat_interleave(128, 0).repeat_interleave(128, 1)
         else:
             w_values, w_decode = nvfp4(w, square=True)
             if quantized_forward:
@@ -102,9 +175,6 @@ class _QuantizedMatmul(torch.autograd.Function):
             x_values = x_values.bfloat16()
         ctx.form, ctx.rotation = form, rotation
         ctx.save_for_backward(x_values, w_values)
-        # The output takes the dtype a plain linear layer would give under the same autocast.
-        device = x.device.type
-        dtype = torch.get_autocast_dtype(device) if torch.is_autocast_enabled(device) else x.dtype
         return out.to(dtype).unflatten(0, x.shape[:-1])
 
     @staticmethod
@@ -133,7 +203,7 @@ class _QuantizedMatmul(torch.autograd.Function):
             g_values, g_decode = nvfp4(g_rotated, stochastic=True)
             x_values, x_decode = nvfp4(x_rotated)
             grad_w = _matmul(g_values, x_values.T) * (g_decode * x_decode)
-        return grad_x.to(grad.dtype).unflatten(0, grad.shape[:-1]), grad_w, None, None, None
+        return grad_x.to(grad.dtype).unflatten(0, grad.shape[:-1]), grad_w, None, None, None, None
 
 
 class QuantizedLinear(nn.Linear):
@@ -145,12 +215,15 @@ class QuantizedLinear(nn.Linear):
         linear (`nn.Linear`): The layer replaced; it must have no bias.
         form (`str`): A [`PrecisionConfig`] format.
         rotation (`Tensor`): The 16 x 16 random Hadamard matrix `nvfp4_recipe` rotates its weight-gradient inputs by.
+        native (`bool`, *optional*, defaults to `False`): Run the forward GEMM on the tensor cores, as [`PrecisionConfig`]'s `native`.
 
     Raises:
         `ValueError`: If the layer has a bias, or its widths are not multiples of the format's blocks.
     """
 
-    def __init__(self, linear: nn.Linear, form: Format, rotation: Tensor) -> None:
+    def __init__(
+        self, linear: nn.Linear, form: Format, rotation: Tensor, native: bool = False
+    ) -> None:
         if linear.bias is not None:
             raise ValueError("QuantizedLinear replaces bias-free layers only")
         # The weight's blocks: along the inputs (the GEMM's inner dimension), and along the outputs.
@@ -170,6 +243,7 @@ class QuantizedLinear(nn.Linear):
         super().__init__(linear.in_features, linear.out_features, bias=False, device="meta")
         self.weight = linear.weight
         self.form: Format = form
+        self.native = native
         self.quantized_forward = True
         self.register_buffer(
             "rotation", rotation if form == "nvfp4_recipe" else None, persistent=False
@@ -180,7 +254,7 @@ class QuantizedLinear(nn.Linear):
         if not self.quantized_forward and self.form != "nvfp4_recipe":
             return super().forward(x)
         return _QuantizedMatmul.apply(
-            x, self.weight, self.form, self.quantized_forward, self.rotation
+            x, self.weight, self.form, self.quantized_forward, self.rotation, self.native
         )
 
 
@@ -211,7 +285,7 @@ def quantize_linears(model: Llama32, config: PrecisionConfig) -> list[QuantizedL
         for parent in layer.children():
             for name, child in list(parent.named_children()):
                 if isinstance(child, nn.Linear):
-                    module = QuantizedLinear(child, config.format, rotation)
+                    module = QuantizedLinear(child, config.format, rotation, config.native)
                     setattr(parent, name, module)
                     quantized.append(module)
     return quantized

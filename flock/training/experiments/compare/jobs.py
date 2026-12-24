@@ -29,7 +29,7 @@ def submit(
 ) -> None:
     """Submit every planned run that has no export and was never submitted, plus `retry`, packed onto 8-GPU nodes; with `arms`, only those arms' runs.
 
-    A job holds as many runs of one size as fit on 8 GPUs. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure. The job script holds only those runs: the cluster's settings (thread caps, network, compile caches, a check that the GPUs are free) belong to the `submit` command, which wraps the script.
+    A job holds as many runs of one size as fit on one node (`node_gpus`). Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure. The job script holds only those runs: the cluster's settings (thread caps, network, compile caches, a check that the GPUs are free) belong to the `submit` command, which wraps the script.
 
     Raises:
         `ValueError`: If a run to retry is not planned, an arm is not built, another submit holds the workdir, or the budget would be passed.
@@ -78,7 +78,7 @@ def submit(
         snapshot.write_text(config.model_dump_json(indent=1) + "\n")
         for size_name, runs in pending.items():
             size = config.sizes[size_name]
-            per_job = max(8 // size.gpus, 1)
+            per_job = config.node_gpus // size.gpus
             for first in range(0, len(runs), per_job):
                 group = runs[first : first + per_job]
                 names = [config.run_name(*run) for run in group]

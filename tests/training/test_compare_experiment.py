@@ -368,7 +368,8 @@ def test_leave_one_out_arms_drop_one_writer_refill_pro_rata_and_nest_with_the_ba
     )
     assert other.digest != config.digest
     plain = make_config(tmp_path / "plain")
-    dump = plain.model_dump(mode="json", exclude={"budget_h200h", "submit", "score", "results"})
+    operational = {"budget_h200h", "submit", "node_gpus", "score", "results"}
+    dump = plain.model_dump(mode="json", exclude=operational)
     del dump["leave_one_out"], dump["start"]
     for source in dump["sources"].values():
         del source["labels"]
@@ -573,6 +574,21 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
     assert sorted(run for job in ledger for run in job["runs"]) == sorted(
         config.run_name(a, "tiny", s) for a in ("base", "more", "rep") for s in (0, 1, 2)
     )
+
+
+def test_a_job_packs_the_runs_one_node_holds(tmp_path: Path) -> None:
+    config = make_config(tmp_path, node_gpus=4, budget_h200h=18.0)
+    # The node's size is where the plan runs, not what it trains: the digest stays.
+    assert config.digest == make_config(tmp_path).digest
+    plan(config)
+    build(config)
+    submit(config)
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert [len(job["runs"]) for job in ledger] == [4, 4, 1]
+
+    wide = config.sizes["tiny"].model_dump() | {"gpus": 8}
+    with pytest.raises(ValueError, match="past a node's 4"):
+        make_config(tmp_path, node_gpus=4, sizes={"tiny": wide})
 
 
 def test_watch_reports_a_rise_past_the_limit_and_a_nonfinite_loss(tmp_path: Path) -> None:

@@ -23,7 +23,7 @@ from flock.training.experiments.precision import (
     round_e2m1,
     round_e4m3,
 )
-from flock.training.experiments.precision.linear import _QuantizedMatmul
+from flock.training.experiments.precision.linear import _QuantizedMatmul, _swizzle
 from tests.training.test_compare_experiment import make_config
 from tests.training.test_mix_experiment import letters_mix
 
@@ -198,7 +198,7 @@ def test_forward_only_formats_multiply_the_quantized_operands_and_pass_gradients
     generator = torch.Generator().manual_seed(5)
     x = torch.randn(2, 64, 256, generator=generator, requires_grad=True)
     w = torch.randn(128, 256, generator=generator, requires_grad=True)
-    out = _QuantizedMatmul.apply(x, w, form, True, None)
+    out = _QuantizedMatmul.apply(x, w, form, True, None, False)
     x_q, w_q = dequantized(form, x.detach().flatten(0, 1), w.detach())
     expected = (x_q.double() @ w_q.double().T).float().unflatten(0, (2, 64))
     torch.testing.assert_close(out, expected, rtol=1e-5, atol=1e-5)
@@ -224,7 +224,7 @@ def test_the_nvfp4_recipe_gradients_are_unbiased_around_its_quantized_operands()
     grads_x, grads_w = [], []
     for _ in range(400):
         xs, ws = x.clone().requires_grad_(), w.clone().requires_grad_()
-        _QuantizedMatmul.apply(xs, ws, "nvfp4_recipe", True, rotation).backward(grad)
+        _QuantizedMatmul.apply(xs, ws, "nvfp4_recipe", True, rotation, False).backward(grad)
         grads_x.append(xs.grad)
         grads_w.append(ws.grad)
 
@@ -246,7 +246,7 @@ def test_the_nvfp4_recipe_gradients_are_unbiased_around_its_quantized_operands()
 
     # Packed batches hold any number of tokens: zero tokens fill the last block of 16.
     xs, ws = x[:10].clone().requires_grad_(), w.clone().requires_grad_()
-    _QuantizedMatmul.apply(xs, ws, "nvfp4_recipe", True, rotation).backward(grad[:10])
+    _QuantizedMatmul.apply(xs, ws, "nvfp4_recipe", True, rotation, False).backward(grad[:10])
     assert ws.grad is not None and xs.grad is not None
     exact = grad[:10].T @ x[:10]
     assert (ws.grad - exact).norm() < 0.3 * exact.norm()
@@ -378,3 +378,59 @@ def test_a_compiled_layer_follows_the_bf16_switch() -> None:
     plain = compiled(x)
     torch.testing.assert_close(plain, x @ layer.weight.T)
     assert not torch.equal(plain, quantized)
+
+
+def test_native_is_for_fp8_formats_and_off_leaves_the_digest_as_before(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="native is for FP8 formats"):
+        PrecisionConfig(format="nvfp4", native=True)
+    config = make_config(tmp_path)
+    (name, arm), *_ = config.arms.items()
+
+    def digest(precision: dict) -> str:
+        arms = {name: arm.model_dump(), "low": arm.model_dump() | {"precision": precision}}
+        return make_config(tmp_path, arms=arms).digest
+
+    # A config written before the field existed keeps its digest, so its saved plan still loads.
+    assert digest({"format": "mxfp8", "native": False}) == digest({"format": "mxfp8"})
+    assert digest({"format": "mxfp8", "native": True}) != digest({"format": "mxfp8"})
+
+
+def test_swizzled_scales_sit_where_the_32_4_4_layout_puts_them() -> None:
+    # cuBLAS's block-scaling layout: 128 x 4 tiles of scales, row-major over tiles, each tile
+    # stored as 32 rows of 16 bytes, (row r, block c) at (r % 32) * 16 + (r % 128 // 32) * 4 + c.
+    rows, blocks = 200, 6
+    scale = torch.arange(rows * blocks, dtype=torch.float32).reshape(rows, blocks) + 2
+    swizzled = _swizzle(scale)
+    tiles_across = math.ceil(blocks / 4)
+    assert swizzled.numel() == math.ceil(rows / 128) * 128 * tiles_across * 4
+    expected = torch.ones_like(swizzled)
+    for r in range(rows):
+        for c in range(blocks):
+            tile = (r // 128) * tiles_across + c // 4
+            expected[tile * 512 + (r % 32) * 16 + (r % 128 // 32) * 4 + c % 4] = scale[r, c]
+    assert torch.equal(swizzled, expected)
+
+
+@pytest.mark.gpu
+# Hopper's FP8 tensor cores accumulate in fewer than FP32's bits (DeepSeek-V3, 2412.19437).
+@pytest.mark.parametrize(
+    ("form", "major", "tolerance"), [("mxfp8", 10, 1e-5), ("fp8_tiles", 9, 1e-3)]
+)
+def test_the_native_forward_matches_the_emulated_one(
+    form: str, major: int, tolerance: float
+) -> None:
+    # Torch runs MXFP8 GEMMs on Blackwell and DeepSeek-style tiles on Hopper only.
+    if not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] != major:
+        pytest.skip(f"{form} runs natively on compute capability {major} only")
+    generator = torch.Generator(device="cuda").manual_seed(8)
+    # Packed batches hold any token count: 201 rows leave a partial scale tile and a ragged GEMM.
+    x = torch.randn(201, 768, device="cuda", generator=generator) * 3
+    w = torch.randn(256, 768, device="cuda", generator=generator) / 30
+    # Proxies train compiled, and the compiler checks the native call's shapes on its own; it may
+    # also round a scale differently from eager, so each path is held against its own mode.
+    compiled = torch.compile(_QuantizedMatmul.apply)
+    for apply in (_QuantizedMatmul.apply, compiled):
+        emulated = apply(x, w, form, True, None, False)
+        native = apply(x, w, form, True, None, True)
+        # The products are exact on both paths; only the accumulation differs.
+        assert (native - emulated).abs().max() <= tolerance * emulated.abs().max()

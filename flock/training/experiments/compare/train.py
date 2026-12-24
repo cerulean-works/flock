@@ -134,7 +134,10 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
             max_position_embeddings=bench.context,
             init_seed=seed,
             hf_repo=snapshot_download(repo, revision=revision, allow_patterns=["*.json"]),
-            attn_implementation="flash_attention_3",
+            # FA3 runs on Hopper only; Blackwell (GB200) runs FA4.
+            attn_implementation="flash_attention_4"
+            if torch.cuda.get_device_capability()[0] >= 10
+            else "flash_attention_3",
         )
     )
     precision = config.all_arms[arm].precision
