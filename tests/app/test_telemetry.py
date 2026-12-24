@@ -6,7 +6,7 @@ import io
 import json
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -20,6 +20,7 @@ from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from starlette.requests import ClientDisconnect
+from starlette.responses import StreamingResponse
 
 from app.api.src import telemetry
 from app.api.src.core.errors import BadGateway
@@ -70,6 +71,20 @@ def app() -> FastAPI:
     @app.get("/broken")
     async def broken() -> None:
         raise ValueError("a secret")
+
+    @app.get("/late")
+    async def late() -> dict[str, bool]:
+        await asyncio.sleep(0.05)
+        return {"ok": True}
+
+    @app.get("/open")
+    async def stay_open() -> StreamingResponse:
+        async def events() -> AsyncIterator[bytes]:
+            yield b"first"
+            await asyncio.sleep(0.05)
+            yield b"last"
+
+        return StreamingResponse(events())
 
     @app.get("/gone")
     async def gone() -> None:
@@ -122,6 +137,17 @@ def test_an_unhandled_error_is_one_line_and_a_500(spans: InMemorySpanExporter, l
     assert line["error_type"] == "ValueError" and "a secret" in line["traceback"]
     span = named(spans, "GET /broken")
     assert span.status.status_code is trace.StatusCode.ERROR and "a secret" not in span.to_json()
+
+
+def test_a_request_is_slow_by_when_its_answer_starts(
+    spans: InMemorySpanExporter, lines: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(telemetry.RequestLog, "SLOW", 40)
+    asyncio.run(get("/late"))
+    asyncio.run(get("/open"))
+    late, stayed = (line for line in lines() if line["logger"] == "flock.request")
+    assert late["level"] == "info"
+    assert stayed["level"] == "debug" and stayed["duration_ms"] >= 40
 
 
 def test_a_client_that_leaves_is_no_error(spans: InMemorySpanExporter, lines: Any) -> None:
