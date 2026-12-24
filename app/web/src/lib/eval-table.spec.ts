@@ -385,7 +385,7 @@ describe('shownSuites and sortSuiteRows', () => {
 	const names = (sort: { key: string; best: boolean }) =>
 		sortSuiteRows(rows, sort, table, (r) => r.name).map((r) => r.name);
 
-	it('sorts by mean rank or by a column\'s ranks, whatever its scale, unranked last', () => {
+	it("sorts by mean rank or by a column's ranks, whatever its scale, unranked last", () => {
 		expect(names({ key: 'mean', best: true })).toEqual(['a', 'b', 'c']);
 		expect(names({ key: 'suite/qa', best: true })).toEqual(['a', 'b', 'c']);
 		expect(names({ key: 'suite/lm', best: true })).toEqual(['b', 'a', 'c']);

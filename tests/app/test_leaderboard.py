@@ -29,11 +29,12 @@ if TYPE_CHECKING:
 BF16 = {"dtype": "bfloat16", "attention": "sdpa", "sdpa_backend": "flash", "batch_tokens": 16384}
 
 
-# Every metric a registered task can report, and those of them where lower is better.
-METRICS = {metric for task in TASKS.values() for metric in task.reported_metrics}
-METRICS |= set(MULTIPLE_CHOICE_METRICS)
-LOWER = {"bpb", "bits_per_byte", "loss_per_token", "perplexity"}
-LOWER |= {metric for metric in METRICS if metric.endswith("_stderr")}
+# Which way every metric a registered task reports reads, written out so that a new one has to
+# be given a direction here, and `loss`, which a training run logs beside them.
+HIGHER = {"acc_raw", "acc_per_token", "acc_per_char", "acc_per_byte", "acc_uncond", "acc_greedy"}
+HIGHER |= {"pass_at_1", "f1", "margin", "pass_rate"}
+LOWER = {"bpb", "bits_per_byte", "loss_per_token", "perplexity", "loss"}
+LOWER |= {"pass_at_1_stderr", "f1_stderr", "margin_stderr", "pass_rate_stderr"}
 
 
 def scored(
@@ -167,10 +168,14 @@ def test_competition_ranks_ties_and_mean_rank_order() -> None:
     assert rows["y"]["cells"]["b"]["heat"] == 0.0
 
 
-@given(
-    metric=st.sampled_from(sorted(METRICS)),
-    values=st.lists(st.floats(-1e6, 1e6), min_size=2, max_size=4),
-)
+def test_every_registered_metric_has_a_direction() -> None:
+    reported = {metric for task in TASKS.values() for metric in task.reported_metrics}
+
+    assert HIGHER | LOWER == reported | set(MULTIPLE_CHOICE_METRICS) | {"loss"}
+
+
+@pytest.mark.parametrize("metric", sorted(HIGHER | LOWER))
+@given(values=st.lists(st.floats(-1e6, 1e6), min_size=2, max_size=4))
 def test_a_tasks_metric_named_as_a_column_ranks_its_better_values_first(
     metric: str, values: list[float]
 ) -> None:
@@ -181,7 +186,7 @@ def test_a_tasks_metric_named_as_a_column_ranks_its_better_values_first(
     rows = leaderboard(entries, [key])["rows"]
 
     ranked = [row["cells"][key]["value"] for row in rows]
-    assert ranked == sorted(values, reverse=metric not in LOWER)
+    assert ranked == sorted(values, reverse=metric in HIGHER)
     assert [row["mean_rank"] for row in rows] == [1 + ranked.index(value) for value in ranked]
 
 
