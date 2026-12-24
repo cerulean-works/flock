@@ -16,10 +16,11 @@ GSAT_PAPER_TASKS = tuple(
         revision="a6f5b5b26287740988494e6ca2316736a6567c1d",
         private=True,
         # The paper's year (ROC calendar) and subject (數學A and 數學B are both `math`), the
-        # item's number, section and passage group, whether its text is the Word file's or the
-        # PDF's OCR (mathematics and 自然, whose formulas are embedded objects), then the read.
+        # item's number and passage group, whether its text is the Word file's or the PDF's OCR
+        # (mathematics and 自然, whose formulas are embedded objects), then the read. Not the
+        # section heading, which can hold a group's instructions: rows name only metadata.
         row_fields=RowFields(
-            meta=("year", "paper", "number", "section", "group", "text_source", "check"),
+            meta=("year", "paper", "number", "group", "text_source", "check"),
         ),
         about=(
             "Real 學測 papers, Taiwan's General Scholastic Ability Test: {subject} questions, in "
