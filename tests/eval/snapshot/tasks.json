@@ -1070,14 +1070,15 @@
       "scored": true
     },
     "heldout": {
-      "about": "OLMo 3's held-out benchmarks and our real 會考 papers, reported at milestones to check that development did not overfit, never used for a decision.",
+      "about": "OLMo 3's held-out benchmarks and our real 會考 and 學測 papers, reported at milestones to check that development did not overfit, never used for a decision.",
       "flat": false,
       "members": [
         "heldout:bbh",
         "heldout:mmlu_pro",
         "heldout:deepmind_math",
         "heldout:lbpp",
-        "heldout:cap"
+        "heldout:cap",
+        "heldout:gsat"
       ],
       "metric": null,
       "micro": false,
@@ -1196,6 +1197,20 @@
       ],
       "metric": null,
       "micro": true,
+      "scored": true
+    },
+    "heldout:gsat": {
+      "about": "Real 學測 papers, Taiwan's General Scholastic Ability Test, in tw_mock_exams' prompt: held out, reported only and never used for a decision.",
+      "flat": false,
+      "members": [
+        "gsat_chinese",
+        "gsat_english",
+        "gsat_math",
+        "gsat_science",
+        "gsat_social"
+      ],
+      "metric": null,
+      "micro": false,
       "scored": true
     },
     "heldout:lbpp": {
@@ -13138,6 +13153,231 @@
       "primary_metric": "perplexity",
       "type": "flock.eval.tasks.perplexity.PerplexityTask",
       "window": 2048
+    },
+    "gsat_chinese": {
+      "about": "Real 學測 papers, Taiwan's General Scholastic Ability Test: 國文 questions, in Traditional Chinese, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/gsat-exams",
+        "revision": "a6f5b5b26287740988494e6ca2316736a6567c1d",
+        "row_index": false,
+        "split": "test",
+        "subset": "chinese"
+      },
+      "description": "以下是關於國文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "fef593d1abd9e7cfb84798cf22586796e850cb50",
+          "ffa02cef4f86ae9a2a2bdb3b92a695b3d64661fb",
+          "0abc7225af6e278d65ed12e94edc7644bb44181f",
+          "22b37a1f07c565cd6b1b3c9224e1c858911b8189",
+          "c1059e62c381b099e026828e7f32c90df3cf8a42"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "paper",
+          "number",
+          "section",
+          "group",
+          "text_source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "gsat_english": {
+      "about": "Real 學測 papers, Taiwan's General Scholastic Ability Test: 英文 questions, in English, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/gsat-exams",
+        "revision": "a6f5b5b26287740988494e6ca2316736a6567c1d",
+        "row_index": false,
+        "split": "test",
+        "subset": "english"
+      },
+      "description": "The following are multiple choice questions (with answers) about English.\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "289ff57fcd9d18a74e55e0f899e3d1f651fddfe0",
+          "d1fd2ea9289dca1488a6335c1233fccad7b82ed8",
+          "40d360663dcebef4a0a63b79076d4193ebdab431",
+          "64598a1655a4aa05f32cd00dc78a1946e0fdfa76",
+          "9db56e227177c6fa2165ddb8f6f664127ad7b26d"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "paper",
+          "number",
+          "section",
+          "group",
+          "text_source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.english_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "Answer:"
+    },
+    "gsat_math": {
+      "about": "Real 學測 papers, Taiwan's General Scholastic Ability Test: 數學 questions, in Traditional Chinese, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/gsat-exams",
+        "revision": "a6f5b5b26287740988494e6ca2316736a6567c1d",
+        "row_index": false,
+        "split": "test",
+        "subset": "math"
+      },
+      "description": "以下是關於數學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "79bc41aad8e20b9f57de5a9fe12d8c7433265d62",
+          "cf4bc29a74f1f76ecb276c197e7a48371bae0a3c",
+          "dedb1a8e647674ad80f19012fde9117805e33358",
+          "38b107d56304703025427757fa833bfeaf25354e",
+          "6c86d46785536be4b578e6c7600e695fef282680"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "paper",
+          "number",
+          "section",
+          "group",
+          "text_source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "gsat_science": {
+      "about": "Real 學測 papers, Taiwan's General Scholastic Ability Test: 自然 questions, in Traditional Chinese, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/gsat-exams",
+        "revision": "a6f5b5b26287740988494e6ca2316736a6567c1d",
+        "row_index": false,
+        "split": "test",
+        "subset": "science"
+      },
+      "description": "以下是關於自然考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "ae1a7be761c13539c715eb5c14f7f6e3558e9ddc",
+          "19ad6509c5a2925668e2350634c4abb627564bc0",
+          "4dcf6784904682b1f70842cf9686628ebf3154a6",
+          "fbb47345030de77596714b949f6978f3f55c708f",
+          "c47082f0205cadd982b8dde1756429d80219c07e"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "paper",
+          "number",
+          "section",
+          "group",
+          "text_source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "gsat_social": {
+      "about": "Real 學測 papers, Taiwan's General Scholastic Ability Test: 社會 questions, in Traditional Chinese, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/gsat-exams",
+        "revision": "a6f5b5b26287740988494e6ca2316736a6567c1d",
+        "row_index": false,
+        "split": "test",
+        "subset": "social"
+      },
+      "description": "以下是關於社會考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "2aa5699b6db62c82280661ce61c806dc3251b315",
+          "694199a43cc28dd3daaf1ad68f77507933bc646f",
+          "2e58cf6b63df690ce5b91ac91017d4b6b54da491",
+          "2ddc69fd921ac3024907ef2f6e7188ac1cf4375a",
+          "4fe007a5737b1fd9948fad3bd1020e16723f4949"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "paper",
+          "number",
+          "section",
+          "group",
+          "text_source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
     },
     "gsm8k": {
       "about": "Math: GSM8K's grade-school math word problems, in English, with sampled solutions graded on their final number, as OLMo 3's Base Main suite scores it.",
