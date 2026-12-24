@@ -241,8 +241,9 @@ def test_gsat_papers_take_the_mock_exams_prompt_and_math_has_its_own_shots() -> 
             # The mock exams have no mathematics: its own five shots, in the Chinese format.
             assert task.description.startswith("以下是關於數學考試單選題")
             assert task.to_doc is chinese_doc
-            assert task.fewshot.split == "dev" and len(set(task.fewshot.ids)) == 5
-            assert not set(task.fewshot.ids) & {i for s in SUBJECTS for i in s.shots}
+            shots = task.fewshot
+            assert shots is not None and shots.split == "dev" and len(set(shots.ids)) == 5
+            assert not set(shots.ids) & {shot for subject in SUBJECTS for shot in subject.shots}
             continue
         # The same header, format and shots as the mock exams: only the dataset and its rows differ.
         mock = TASKS[task.name.replace("gsat_", "tw_mock_exams_")]
