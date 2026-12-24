@@ -133,6 +133,10 @@ def test_the_engine_scores_local_folders_only(tmp_path: Path) -> None:
         EvalConfig(model="org/model@main", tasks=("arc_easy",), engine=tmp_path / "stoop-eval")
     with pytest.raises(ValueError, match="give engine too"):
         EvalConfig(model="org/model@main", tasks=("arc_easy",), engine_keep=tmp_path)
+    # Loaded directly too, before any hub is asked to resolve the id.
+    for model_id in ("flock:acme/m@3", "org/model@main"):
+        with pytest.raises(ValueError, match="local folder only"):
+            ScoringModel.from_pretrained(model_id, engine=tmp_path / "stoop-eval", device="cuda")
 
 
 def test_a_kept_folder_is_new_and_private(

@@ -506,8 +506,15 @@ class ScoringModel:
         # `__init__` checks it too, but only after the weights have loaded.
         if batch_tokens < 1:
             raise ValueError(f"batch_tokens must be at least 1, got {batch_tokens}")
-        ref = ModelRef.parse(model_id).resolve()
+        ref = ModelRef.parse(model_id)
         device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        # Before resolving, so an id the engine can't score never reaches a hub.
+        if engine is not None and ref.kind != "local":
+            raise ValueError(f"engine scores a local folder only, got {ref}")
+        # The engine's matmuls are BF16 on a GPU, so a run recorded otherwise would mislabel it.
+        if engine is not None and (dtype != torch.bfloat16 or torch.device(device).type != "cuda"):
+            raise ValueError(f"engine scores in BF16 on cuda, not {dtype} on {device}")
+        ref = ref.resolve()
 
         if ref.kind == "flock":
             # By number, not as given, so a tag moved since resolving can't load other weights.
@@ -534,11 +541,6 @@ class ScoringModel:
                 flock_ref=ref,
             )
 
-        if engine is not None and ref.kind != "local":
-            raise ValueError(f"engine scores a local folder only, got {ref}")
-        # The engine's matmuls are BF16 on a GPU, so a run recorded otherwise would mislabel it.
-        if engine is not None and (dtype != torch.bfloat16 or torch.device(device).type != "cuda"):
-            raise ValueError(f"engine scores in BF16 on cuda, not {dtype} on {device}")
         tokenizer = load_tokenizer(ref)
         # `__init__` checks it too, but only after the weights have loaded.
         if add_bos and tokenizer.bos_token_id is None:
