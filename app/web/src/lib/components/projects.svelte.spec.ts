@@ -64,7 +64,7 @@ describe('a project’s visibility', () => {
 		await expect
 			.element(
 				confirm.getByText(
-					'Anyone with the link will be able to see every run in this project, including configs, files and logs. Check that none of them hold secrets.'
+					'Anyone with the link will be able to see every run in this project, including configs, files and logs, and every comment written so far. Check that none of them hold secrets.'
 				)
 			)
 			.toBeVisible();
