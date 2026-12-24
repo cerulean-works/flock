@@ -34,14 +34,13 @@ RUN /opt/venv/bin/python -m compileall -q /app
 
 FROM python:3.14-slim
 RUN useradd --system --uid 10001 --home-dir /data flock \
-    && mkdir -p /data/files \
+    && mkdir -p /data \
     && chown -R flock /data
 COPY --from=build /opt/venv /opt/venv
 COPY --from=build /app /app
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app \
-    FLOCK_FILES_DIR=/data/files
+    PYTHONPATH=/app
 USER flock
 WORKDIR /data
 EXPOSE 8080

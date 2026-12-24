@@ -220,7 +220,9 @@ def test_managed_bucket_is_created_adopted_and_kept(
         listed = restarted.client().get("/api/v1/orgs/flock/buckets").json()["buckets"]
         return sorted((b["name"], b["managed"]) for b in listed)
 
-    wait_for(lambda: managed() == [("flock-datasets", "datasets"), ("flock-models", "models")])
+    wait_for(
+        lambda: managed() == [(f"flock-{kind}", kind) for kind in ("datasets", "models", "runs")]
+    )
     found = sql(restarted, "SELECT pk FROM s3_buckets WHERE managed = 'models'")
     assert [r["pk"] for r in found] == [row["pk"]]
     assert keys(restarted, old) == ["mine.txt"]

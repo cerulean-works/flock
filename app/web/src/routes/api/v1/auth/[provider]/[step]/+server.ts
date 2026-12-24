@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit';
 import { FLOCK_API_URL } from '$app/env/private';
 import { t } from '#lib/i18n/index.ts';
 import { keepNext } from '#lib/server/session.ts';
+import { call } from '#lib/server/telemetry.ts';
 import { PROVIDER_NAMES } from '#lib/types.ts';
 import type { RequestHandler } from './$types';
 
@@ -20,7 +21,7 @@ export const GET: RequestHandler = async ({ params, url, request, cookies }) => 
 		keepNext(cookies, query.get('next'));
 		query.delete('next');
 	}
-	const res = await fetch(`${FLOCK_API_URL}/api/v1/auth/${provider}/${step}?${query}`, {
+	const res = await call('flock-api', `${FLOCK_API_URL}/api/v1/auth/${provider}/${step}?${query}`, {
 		headers: { cookie: request.headers.get('cookie') ?? '' },
 		redirect: 'manual'
 	}).catch(() => error(502, t('settings.notReachable')));

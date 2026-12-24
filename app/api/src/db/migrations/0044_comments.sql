@@ -1,4 +1,4 @@
--- Comments on a project's plots and tables, and signing in with GitHub (051).
+-- Comments on a project's plots and tables, and signing in with GitHub (053).
 
 -- GitHub's own id of the account, which stays when its login changes.
 ALTER TABLE users ADD COLUMN github_id text;

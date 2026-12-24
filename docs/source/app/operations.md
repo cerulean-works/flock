@@ -7,7 +7,7 @@ Use [Deploy with Compose](deploy#deploy-with-compose), [Deploy on Dokploy with D
 A deployment has four parts:
 - **Flock replicas.** Each serves the wandb protocol and the HTTP API on one port. They keep no state of their own, so one is enough for a team, and you can run more behind a load balancer.
 - **A PostgreSQL database.** It holds everything except uploaded run files.
-- **Run files.** The files runs upload, such as `config.yaml` and `requirements.txt`, go to a directory or to an S3 bucket. See [Run files](#run-files).
+- **Run files.** The files runs upload, such as `config.yaml` and `requirements.txt`, go to an S3 bucket of their organization. See [Run files](#run-files).
 - **S3 storage.** An S3 server that you run or rent, the S3 proxy (`flock-s3`) that clients connect to, and its private admin API (`flock-s3-admin`), through which Flock hands out keys. See [S3 storage](s3-behavior).
 
 Replicas need no sticky sessions: a dashboard's event stream reconnects to any replica and replays what it missed, and upload URLs are signed with a key every replica reads from the database. See [How it works](architecture).
@@ -45,7 +45,7 @@ The SDK needs the API's wandb routes, including `/graphql`, `/files/...` and `/s
 | `POSTGRES_WORK_MEM` | `32MB` | Memory each sort or hash step of a query may use before it spills to temporary files. |
 | `POSTGRES_MAX_CONNECTIONS` | `256` | Most connections PostgreSQL accepts. Changing it restarts PostgreSQL. See [Database connections](#database-connections). |
 
-All other API settings in [Settings](configuration#flock-settings) pass through both Compose files, except the database URL and files directory, which are fixed to the Compose database and mounted volume. This includes Google and GitHub credentials, token lifetimes, Gravatar, cache limits, crash detection, CORS and logging. Optional entries are empty in Compose so their defaults are defined once in the API's `Settings`. With plain Docker or Python, set `FLOCK_DATABASE_URL` and `FLOCK_FILES_DIR` yourself.
+All other API settings in [Settings](configuration#flock-settings) pass through both Compose files, except the database URL, which is fixed to the Compose database. This includes Google and GitHub credentials, token lifetimes, Gravatar, cache limits, crash detection, CORS and logging. Optional entries are empty in Compose so their defaults are defined once in the API's `Settings`. With plain Docker or Python, set `FLOCK_DATABASE_URL` yourself.
 
 `FLOCK_GOOGLE_CLIENT_ID` and `FLOCK_GOOGLE_CLIENT_SECRET` enable Google sign-in together. The callback defaults to `<FLOCK_WEB_URL>/api/v1/auth/google/callback`; use `FLOCK_GOOGLE_REDIRECT_URL` only when the registered callback differs. `FLOCK_GITHUB_CLIENT_ID`, `FLOCK_GITHUB_CLIENT_SECRET` and `FLOCK_GITHUB_REDIRECT_URL` do the same for GitHub. `FLOCK_JWT_SECRET` can remain unset: the API generates and persists a signing key in PostgreSQL.
 
@@ -92,10 +92,10 @@ INFO src.db.migrate: applying migration 0004_orgs_and_users.sql
 Some migrations leave work to Python that SQL can't do, such as reading wandb's JSON with its `NaN` values. Flock does it right after migrating, in batches it can resume, and logs its progress:
 
 ```text
-backfilling the run table and series of 10000 runs
+2026-12-24T03:15:00.123+00:00 INFO app.api.src.db.backfill: backfilling the run table and series total=10000
 ```
 
-Concurrent replicas starting at once are safe: they take turns on a migration lock, and the second finds nothing left to do. Each migration waits at most 5 seconds for a table lock (`lock_timeout`). If the lock isn't free by then, for example behind a long query, Flock waits a few seconds and tries again, up to 10 times, and then fails to start. Without the timeout, a migration waiting for its lock would hold up every query behind it. To upgrade, back up the database and the files, update your checkout, and rebuild:
+Concurrent replicas starting at once are safe: they take turns on a migration lock, and the second finds nothing left to do. Each migration waits at most 5 seconds for a table lock (`lock_timeout`). If the lock isn't free by then, for example behind a long query, Flock waits a few seconds and tries again, up to 10 times, and then fails to start. Without the timeout, a migration waiting for its lock would hold up every query behind it. To upgrade, back up the database and the buckets, update your checkout, and rebuild:
 
 ```bash
 git pull
@@ -312,7 +312,7 @@ The role is also kept out of Flock's database. For that, the API takes `CONNECT`
 
 1. The new API applies Flock's migrations, and creates the role and the database.
 2. `flock-s3-admin` waits for the database, then migrates it. If Dokploy deploys the new stack file before the new images exist, this service restarts with the old image until they do.
-3. The API sends it every organization and every key. It logs `the S3 service has all … orgs` when it's done.
+3. The API sends it every organization and every key. It logs `the S3 service has all orgs` when it's done.
 4. The new proxies answer 503 on `/healthz` until then. Swarm starts them next to the old ones, and stops an old one only once a new one is healthy, so S3 keeps working throughout. They have 30 minutes. If the data isn't complete by then, Swarm rolls them back.
 
 Afterwards, check that the proxies' update completed rather than rolled back. Use your stack's name in place of `flock`:
@@ -340,10 +340,9 @@ Without this, new proxies wait for the API for 5 minutes at most, and not at all
 ### Updating an existing installation
 
 Server and dashboard settings now use the `FLOCK_` prefix. Before restarting, set
-`FLOCK_DATABASE_URL` and `FLOCK_FILES_DIR` to your existing database and uploaded files;
-the naming change does not move data. The default database user, password and database name
-are now `flock`, and the default local files directory is `flock-files`. Keep explicit
-settings if your installation uses other names.
+`FLOCK_DATABASE_URL` to your existing database; the naming change does not move data. The
+default database user, password and database name are now `flock`. Keep explicit settings if
+your installation uses other names.
 
 Access tokens now use the JWT issuer `flock`. Existing sessions can refresh their access
 tokens; sign in again if your client does not refresh automatically.
@@ -351,30 +350,40 @@ tokens; sign in again if your client does not refresh automatically.
 
 ## Run files
 
-Run files go to one of two backends, chosen with `FLOCK_FILES_BACKEND`:
+The files runs upload go to the bucket `flock-runs`, which Flock creates in every organization and manages. A run's files are in the folder named after its internal id. PostgreSQL keeps the list of them, with their sizes. Flock needs no disk of its own for them, so you can run any number of replicas.
 
-| Backend | Where | Replicas |
-|---|---|---|
-| `local` (default) | `FLOCK_FILES_DIR`, one folder per run named after its internal id | One, or several that mount the same volume, such as a `ReadWriteMany` volume on CephFS. Every write is a temporary file renamed into place. |
-| `s3` | The bucket `FLOCK_FILES_BUCKET` on the S3 server set by the [S3 settings](configuration#s3-settings), under `runs/<id>/` | Any number. Flock creates the bucket if it doesn't exist. |
+The SDK uploads through Flock's signed URLs. Members can read the bucket with an S3 client or in the Storage tab, but only Flock writes to it. See [Run files in S3](s3-behavior#run-files).
 
-The SDK keeps uploading through Flock's signed URLs with either backend.
+### Moving from a files directory[[move-run-files]]
 
-To move existing files to the `s3` backend, switch the setting and restart, then copy the directory into the bucket. Flock reads files the bucket doesn't have yet from the directory, so it keeps serving them while the copy runs. The copy skips files already in the bucket, so you can stop it and run it again:
+Older releases kept run files in a directory (`FLOCK_FILES_DIR`, the volume `files` in Compose), or in one bucket for all organizations (`FLOCK_FILES_BACKEND=s3`, under `runs/`). This release ignores both, and those settings do nothing. Until you copy the files, their downloads answer 404.
 
-```bash
-FLOCK_FILES_BACKEND=s3 FLOCK_FILES_BUCKET=flock-files uv run --package flock-app-api python -m app.api.scripts.migrate_files
-```
+1. Upgrade. Flock creates each organization's bucket on startup.
+2. Find the organization of each run, and its bucket:
 
-Add `--remove` to delete each file from the directory once it's copied.
+   ```sql
+   SELECT r.pk AS run, b.upstream_name AS bucket
+   FROM runs r JOIN projects p ON p.pk = r.project_pk
+   JOIN s3_buckets b ON b.org_pk = p.org_pk AND b.managed = 'runs' AND b.deleted_at IS NULL;
+   ```
+
+3. Copy each run's folder to `<bucket>/<run>/`, with the S3 server's own credentials. With a single organization, that's one command for the whole directory, here with [rclone](https://rclone.org/s3/):
+
+   ```bash
+   rclone copy --ignore-existing --exclude '*.tmp' /path/to/files flock-upstream:00001-flock-runs
+   ```
+
+   Keep `--ignore-existing`: what the bucket already has was written since the upgrade and is newer. For the same reason, don't use `aws s3 sync`, which replaces any object whose size differs.
+
+4. Check a few downloads, then delete the directory or volume.
 
 
 ## Storage and backups
 
 - **PostgreSQL** holds organizations, users, projects and runs, with every history, system and console line, every run's values by column, and its curves in compact chunks. Nothing is deleted except by a delete you make: there is no retention policy. The run table takes about 250 bytes per run and column with its indexes: 3.8 GB for 10,000 runs with 1,500 columns.
-- **Run files** live in one folder or prefix per run, named after the run's internal id. When a run is deleted, the background purge removes them.
+- **Run files** live in their organization's bucket `flock-runs`, in one folder per run named after the run's internal id. Deleting a run removes them. If the S3 server can't be reached then, the background purge removes them later.
 
-Back up both together. A database backup without the run files loses them, and the other way round loses everything else.
+Back up both together. A database backup without the buckets loses them, and the other way round loses everything else.
 
 
 ## Memory and database load
@@ -456,7 +465,7 @@ With a pooler such as PgBouncer in transaction mode, which drops `LISTEN`, point
 Each request in which a run's client streams its data (`file_stream`) counts as a heartbeat. When a run hasn't sent one for `FLOCK_CRASH_TIMEOUT` seconds (600 by default), Flock marks it `crashed` and logs it:
 
 ```text
-INFO app: marked run flock/llm-pretrain/9fc2v9ee as crashed
+2026-12-24T03:15:00.123+00:00 INFO app.api.src.core.store: run crashed org=flock project=llm-pretrain run=9fc2v9ee
 ```
 
 Every replica checks every `FLOCK_CRASH_TIMEOUT / 4` seconds, and at least every 30 seconds, so a crash is noticed within about 1.25 timeouts. Each stale run is marked by one replica only. A lower timeout notices crashes sooner. But a client that can't reach Flock for longer, for example during a network outage, gets marked crashed, and returns to `running` when it sends again. The same timeout also decides how long Flock drops data from the client of a [force-deleted run](run-management#deleting-runs).
@@ -470,7 +479,7 @@ Flock has no Helm chart. A deployment needs:
 - **A contract Job** that runs `python -m app.api.src.db.migrate --contract` after the old replicas are gone, such as a CronJob every few minutes. It applies only the [contracts](#expand-and-contract-migrations) that are due.
 - **The S3 proxy**, from the image `flock-s3`, twice: a Deployment of proxies behind your S3 domain, and one replica with the argument `admin` behind an internal Service on port 8091. Set `FLOCK_S3_DATABASE_URL` for both, and the same `FLOCK_S3_ADMIN_TOKEN` for the admin one and the API. The API also needs `FLOCK_S3_ADMIN_URL`, the address of that Service, and `FLOCK_S3_DB_PASSWORD`, the password in `FLOCK_S3_DATABASE_URL`. `GET /healthz` answers 503 on the proxy until the API has filled its database, and on the admin one until the API has created it. So use it for readiness, not liveness. The API's pods create that database, not the migration Job. On the first upgrade, raise `progressDeadlineSeconds` above its default of 10 minutes if your migrations may take longer. To go back and upgrade again, see [the S3 proxy's own database](#s3-database-upgrade).
 - **Probes:** a liveness probe on `GET /healthz` and a readiness probe on `GET /readyz`.
-- **Run files** on a `ReadWriteMany` volume mounted at `/data/files` by every replica, or the `s3` files backend.
+- **No volume for the replicas.** They keep nothing on disk but temporary files.
 - **`terminationGracePeriodSeconds`** of 30, so in-flight writes finish when a replica stops.
 
 
@@ -492,18 +501,47 @@ On a stack, the API's 30 seconds cover a large `file_stream` batch or upload. Th
 
 `GET /readyz` answers `{"ok":true}` when the replica should get traffic: its database pool answers and its connection listening for notifications is up. Otherwise, or while it shuts down, it answers 503 with `{"ok":false}`. A replica that can't listen would miss other replicas' writes, so it leaves the load balancer until it reconnects.
 
-Flock logs to standard output, at `FLOCK_LOG_LEVEL` (`info` by default). It doesn't log individual requests. Lines worth watching for:
+### Logs[[logs]]
 
-| Log line | Meaning |
+The API, the dashboard's server and the S3 proxy each write one line of JSON per event to standard output:
+
+```json
+{"org":"lab","project":"llm","run":"x1y2z3","user":7,"credential":"wandb","state":"finished","exit_code":0,"trace_id":"0af7651916cd43dd8448eb211c80319c","span_id":"b7ad6b7169203331","time":"2026-12-24T03:15:00.123+00:00","level":"info","logger":"app.api.src.core.store","message":"run finished"}
+```
+
+- **`message`** is always the same text for the same event, and everything that varies is a field. Search by `message` to find every such event, or by `org`, `project`, `run` or `user` to find what happened to one.
+- **`level`** is `error` for something to look at, `warning` for a problem Flock handles, such as another service being down, `info` for changes and refused requests, and `debug` for the rest. Set the lowest one with `FLOCK_LOG_LEVEL`. At `debug`, every successful request has a line too.
+- **`user`** is the account's id. Emails, keys, tokens and what runs log are never written.
+- **`trace_id`** is the same on every line of a request, in the dashboard's server and the API. The API also returns it in the `x-trace-id` header, so a failed request leads to its lines.
+
+On a terminal the lines are text. `FLOCK_LOG_FORMAT` picks `json` or `text` yourself.
+
+Lines worth watching for:
+
+| `message` | Meaning |
 |---|---|
-| `no accounts yet: open … to create the first one` | Flock has no accounts. See [The first account](authentication#the-first-account). |
-| `applying migration …` | A migration is being applied at startup. |
-| `backfilling the run table and series of … runs` | A migration's backfill is running. It resumes if interrupted. |
-| `marked run … as crashed` | Crash detection marked a run. |
-| `Google sign-in: code exchange failed: …`, `GitHub sign-in: code exchange failed: …` | Google or GitHub refused a sign-in. See [Failure reasons](authentication#failure-reasons). |
-| `crash detection failed` | The crash check raised an error. The traceback follows. |
-| `background work failed` | Compaction, the purge or another background task raised an error. It's retried a few seconds later. |
-| `listening on flock_live, … failed; retrying` | The connection listening for notifications dropped. The replica fails `/readyz` and ends its event streams until it reconnects. |
+| `no accounts yet: open the setup page …` | Flock has no accounts. See [The first account](authentication#the-first-account). |
+| `applying migration` | A migration is being applied at startup. |
+| `backfilling the run table and series` | A migration's backfill is running. It resumes if interrupted. |
+| `run crashed` | Crash detection marked a run. |
+| `sign-in code exchange failed` | Google or GitHub (`method`) refused a sign-in. See [Failure reasons](authentication#failure-reasons). |
+| `sign-in refused` | A sign-in failed, with the `reason`. Many in a row can be someone guessing passwords. |
+| `no database connection came free` | The pool is exhausted, and requests are answered 503. |
+| `crash detection failed` | The crash check raised an error. The traceback is in the line. |
+| `background work failed` | Compaction, the purge or another background task raised an error. It's retried a few seconds later, and logged again only when the error changes. |
+| `listening for notifications failed, retrying` | The connection listening for notifications dropped. The replica fails `/readyz` and ends its event streams until `listening for notifications again`. |
+
+### Traces[[traces]]
+
+A trace shows where a request's time went: the dashboard's server, the API, each database statement and each call to S3. Flock sends traces to an OpenTelemetry collector over OTLP (HTTP with protobuf) when the API, the dashboard's server or the S3 proxy has this variable:
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+```
+
+The other standard variables work too: `OTEL_EXPORTER_OTLP_HEADERS` for a collector that needs a token, `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` to keep only a share of the traces, and `OTEL_RESOURCE_ATTRIBUTES`. The services are named `flock-api`, `flock-ui`, `flock-s3` and `flock-s3-admin`, unless `OTEL_SERVICE_NAME` is set. The Compose files don't pass these variables on, so add them to each service there.
+
+If the collector is down, traces are dropped and requests aren't delayed. Statements are recorded with placeholders in place of their values, and paths, query strings and object keys aren't recorded.
 
 ## The S3 proxy's state[[s3-state]]
 
@@ -542,8 +580,8 @@ These lines in the API's log are about S3:
 
 | Log line | Meaning |
 |---|---|
-| `the S3 service has all … orgs` | The proxies' database is filled. Logged after each start. |
-| `changes to S3 access wait: …` | The admin API can't be reached. |
+| `the S3 service has all orgs` | The proxies' database is filled. Logged after each start. |
+| `changes to S3 access wait` | The admin API can't be reached. |
 | `the S3 service answers again` | It can be reached again, and the waiting changes are being sent. |
-| `the S3 service had drifted for org …` | The comparison every 10 minutes found a difference, and repaired it. One now and then after an outage is harmless. |
-| `couldn't set up the role and database flock_s3` | The API couldn't prepare the proxies' database. The rest of the line says why. |
+| `the S3 service had drifted` | The comparison every 10 minutes found a difference, and repaired it. One now and then after an outage is harmless. |
+| `couldn't set up the S3 service's role and database` | The API couldn't prepare the proxies' database. `error` says why. |

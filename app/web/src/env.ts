@@ -37,5 +37,14 @@ export const variables = defineEnvVars({
 	FLOCK_CANOPY_BURN_TOKEN: {
 		description: "Canopy's BURN_API_TOKEN, when it sets one.",
 		schema: (value) => value || undefined
+	},
+	FLOCK_LOG_LEVEL: {
+		description: 'What this server logs: debug, info, warning or error (default: info).',
+		schema: (value) => value?.toLowerCase() || 'info'
+	},
+	FLOCK_LOG_FORMAT: {
+		description:
+			'How: json, text, or auto for text on a terminal and JSON elsewhere (the default).',
+		schema: (value) => value?.toLowerCase() || 'auto'
 	}
 });

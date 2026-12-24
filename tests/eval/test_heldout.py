@@ -213,7 +213,7 @@ def test_a_micro_suite_weighs_its_tasks_by_their_docs() -> None:
     assert unchanged.suite_hash != micro.suite_hash
 
 
-def test_the_held_out_suite_groups_the_four_and_the_cap_papers_and_has_no_score() -> None:
+def test_the_held_out_suite_groups_the_four_and_the_exam_papers_and_has_no_score() -> None:
     heldout = SUITES["heldout"]
     assert not heldout.scored
     assert [member.name for member in heldout.members] == [
@@ -222,8 +222,9 @@ def test_the_held_out_suite_groups_the_four_and_the_cap_papers_and_has_no_score(
         "heldout:deepmind_math",
         "heldout:lbpp",
         "heldout:cap",
+        "heldout:gsat",
     ]
-    assert len(heldout.tasks) == 27 + 14 + 56 + 1 + 5
+    assert len(heldout.tasks) == 27 + 14 + 56 + 1 + 5 + 5
     assert all(SUITES[name].micro for name in ("heldout:bbh", "heldout:mmlu_pro"))
 
 

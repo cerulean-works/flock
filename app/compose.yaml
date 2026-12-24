@@ -18,6 +18,8 @@ services:
       FLOCK_CANOPY_ACCESS_SECRET: ${FLOCK_CANOPY_ACCESS_SECRET:-}
       FLOCK_CANOPY_BURN_PROJECT: ${FLOCK_CANOPY_BURN_PROJECT:-}
       FLOCK_CANOPY_BURN_TOKEN: ${FLOCK_CANOPY_BURN_TOKEN:-}
+      FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
+      FLOCK_LOG_FORMAT: ${FLOCK_LOG_FORMAT:-}
     depends_on:
       api:
         condition: service_healthy
@@ -35,8 +37,6 @@ services:
     environment:
       FLOCK_DATABASE_URL: postgresql://flock:${POSTGRES_PASSWORD:-flock}@postgres:5432/flock
       FLOCK_LISTEN_DATABASE_URL: ${FLOCK_LISTEN_DATABASE_URL:-}
-      FLOCK_FILES_BACKEND: ${FLOCK_FILES_BACKEND:-}
-      FLOCK_FILES_BUCKET: ${FLOCK_FILES_BUCKET:-}
       FLOCK_WEB_URL: ${FLOCK_WEB_URL:-http://localhost:3000}
       FLOCK_API_PUBLIC_URL: ${FLOCK_API_PUBLIC_URL:-http://localhost:8080}
       FLOCK_MIGRATE_ON_STARTUP: ${FLOCK_MIGRATE_ON_STARTUP:-}
@@ -83,10 +83,7 @@ services:
       FLOCK_SAMPLED_CACHE_MB: ${FLOCK_SAMPLED_CACHE_MB:-}
       FLOCK_CORS_ORIGINS: ${FLOCK_CORS_ORIGINS:-}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
-    # Run files, with the default local files backend. With FLOCK_FILES_BACKEND=s3 they go to
-    # FLOCK_FILES_BUCKET instead and the volume only holds files not migrated yet.
-    volumes:
-      - files:/data/files
+      FLOCK_LOG_FORMAT: ${FLOCK_LOG_FORMAT:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -95,7 +92,7 @@ services:
         condition: service_healthy
         required: false
     # One replica by default. Replicas keep no state (012), so more can run against the same
-    # database, given a files volume they all mount or the s3 files backend.
+    # database.
     restart: unless-stopped
     stop_grace_period: 15s
 
@@ -132,6 +129,7 @@ services:
       FLOCK_S3_DATABASE_URL: &s3-database-url postgresql://flock_s3:${FLOCK_S3_DB_PASSWORD:-flock-local-only}@postgres:5432/flock_s3
       FLOCK_S3_ADMIN_TOKEN: ${FLOCK_S3_ADMIN_TOKEN:-flock-local-only}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
+      FLOCK_LOG_FORMAT: ${FLOCK_LOG_FORMAT:-}
     healthcheck:
       test: ["CMD", "/usr/local/bin/flock-s3-proxy", "healthcheck", "--admin"]
       interval: 2s
@@ -163,6 +161,7 @@ services:
       FLOCK_WEB_URL: ${FLOCK_WEB_URL:-http://localhost:3000}
       FLOCK_S3_POOL_SIZE: ${FLOCK_S3_POOL_SIZE:-}
       FLOCK_LOG_LEVEL: ${FLOCK_LOG_LEVEL:-}
+      FLOCK_LOG_FORMAT: ${FLOCK_LOG_FORMAT:-}
       FLOCK_S3_ACCESS_LOG: ${FLOCK_S3_ACCESS_LOG:-}
       FLOCK_S3_STATS_SECONDS: ${FLOCK_S3_STATS_SECONDS:-}
       FLOCK_S3_SLOW_SECONDS: ${FLOCK_S3_SLOW_SECONDS:-}
@@ -242,5 +241,4 @@ services:
 
 volumes:
   postgres-data:
-  files:
   s3-data:

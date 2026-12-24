@@ -98,10 +98,10 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         slow_seconds = settings.slow_seconds,
         fds = telemetry::open_fds(),
         fd_limit = STATS.fd_limit.load(Ordering::Relaxed),
-        "listening on {}:{} with {} threads",
-        settings.host,
-        settings.port,
-        settings.workers.map_or_else(|| "all".to_string(), |w| w.to_string()),
+        host = settings.host,
+        port = settings.port,
+        threads = tokio::runtime::Handle::current().metrics().num_workers(),
+        "listening"
     );
     let handler = {
         let proxy = proxy.clone();
@@ -126,7 +126,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     database.abort();
     // After a write in progress: it holds what it took until it is done.
     if let Err(e) = directory.flush().await {
-        tracing::warn!("could not write when keys were last used: {e}");
+        tracing::warn!(error = %e, "could not write when keys were last used");
     }
     Ok(())
 }
@@ -140,7 +140,7 @@ async fn use_database(pool: Pool, directory: Arc<Directory>, bus: Arc<Bus>) {
     match directory.check_ready().await {
         Ok(true) => tracing::info!("the database is filled; serving"),
         Ok(false) => tracing::info!("waiting for Flock to fill the database"),
-        Err(e) => tracing::warn!("could not read whether the database is filled: {e}"),
+        Err(e) => tracing::warn!(error = %e, "could not read whether the database is filled"),
     }
     upkeep(directory).await;
 }
@@ -168,11 +168,11 @@ async fn upkeep(directory: Arc<Directory>) {
                 Ok(true) => tracing::info!("the database is filled; serving"),
                 Ok(false) => {}
                 Err(e) => if trouble.is_news(&e.to_string()) {
-                    tracing::warn!("could not read whether the database is filled: {e}");
+                    tracing::warn!(error = %e, "could not read whether the database is filled");
                 },
             },
             _ = flush.tick() => if let Err(e) = directory.flush().await {
-                tracing::warn!("could not write when keys were last used; trying again in a minute: {e}");
+                tracing::warn!(error = %e, "could not write when keys were last used; trying again in a minute");
             },
             _ = sweep.tick() => directory.sweep(unix_now()),
         }
@@ -185,7 +185,7 @@ pub async fn serve_admin(settings: AdminSettings) -> anyhow::Result<()> {
     let pool = db::pool(&settings.database_url, 8)?;
     let admin = Arc::new(OnceLock::new());
     let listener = bind(&settings.host, settings.port).await?;
-    tracing::info!(version = crate::VERSION, "admin API on {}:{}", settings.host, settings.port);
+    tracing::info!(version = crate::VERSION, host = settings.host, port = settings.port, "listening");
     let database = tokio::spawn({
         let admin = admin.clone();
         async move {
@@ -197,8 +197,8 @@ pub async fn serve_admin(settings: AdminSettings) -> anyhow::Result<()> {
                 tick.tick().await;
                 match admin::clean(&pool).await {
                     Ok(0) => {}
-                    Ok(n) => tracing::info!("deleted {n} keys that expired or were revoked long ago"),
-                    Err(e) => tracing::warn!("could not delete old keys: {e}"),
+                    Ok(count) => tracing::info!(count, "deleted keys that expired or were revoked long ago"),
+                    Err(e) => tracing::warn!(error = %e, "could not delete old keys"),
                 }
             }
         }
@@ -247,11 +247,12 @@ where
                         failed += 1;
                         if failed_logged.elapsed() >= Duration::from_secs(1) {
                             tracing::warn!(
-                                failures = failed,
+                                count = failed,
+                                error = %e,
                                 fds = telemetry::open_fds(),
                                 fd_limit = STATS.fd_limit.load(Ordering::Relaxed),
                                 connections = STATS.connections_open.load(Ordering::Relaxed),
-                                "accepting a connection failed: {e}"
+                                "accepting connections failed"
                             );
                             (failed, failed_logged) = (0, std::time::Instant::now());
                         }
@@ -275,7 +276,7 @@ where
                 let connection = graceful.watch(connection);
                 tokio::spawn(async move {
                     if let Err(e) = connection.await {
-                        tracing::debug!(%peer, "connection ended: {}", telemetry::causes(&e));
+                        tracing::debug!(%peer, error = telemetry::causes(&e), "connection failed");
                     }
                     STATS.connections_open.fetch_sub(1, Ordering::Relaxed);
                 });
@@ -288,8 +289,8 @@ where
                     connections = STATS.connections_open.load(Ordering::Relaxed),
                     active = STATS.requests_active.load(Ordering::Relaxed),
                     fds = telemetry::open_fds(),
-                    "SIGTERM: draining for {}s before stopping",
-                    drain_seconds
+                    drain_seconds,
+                    "SIGTERM: draining before stopping"
                 );
                 drained = Some(Box::pin(tokio::time::sleep(Duration::from_secs_f64(drain_seconds))));
             }
@@ -308,7 +309,7 @@ where
         "stopped taking connections; waiting for open ones"
     );
     graceful.shutdown().await;
-    tracing::info!("every connection closed after {:.1}s", stopping.elapsed().as_secs_f64());
+    tracing::info!(duration_ms = telemetry::ms(stopping.elapsed()), "every connection closed");
     Ok(())
 }
 

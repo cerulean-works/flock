@@ -165,7 +165,7 @@ def test_delete_project_removes_everything(
     server.call(store.save_file(run, "config.yaml", b"lr: 0.1\n"))
     server.call(store.flush())
     pks = [run.pk, server.call(store.get_run("flock", "gone", "r2")).pk]
-    assert (server.files_dir / str(run.pk) / "config.yaml").is_file()
+    assert server.run_files(run.pk) == ["config.yaml"]
     api.create_run("kept", "r1")
     live = events("gone", "r1", client=api)
     live.next_of("hello")
@@ -179,7 +179,7 @@ def test_delete_project_removes_everything(
     assert api.get(f"{PROJECTS}/flock/gone/runs/r1").status == 404
     server.call(store.flush())  # the purge removes the rows and files in the background (D80)
     # Another background purge can already own the rows when flush finds no work.
-    wait_for(lambda: not (server.files_dir / str(run.pk)).exists())
+    wait_for(lambda: not server.run_files(run.pk))
     for table in ("runs", "history", "events", "series_chunks", "run_values", "run_files"):
         column = "pk" if table == "runs" else "run_pk"
         count = server.call(

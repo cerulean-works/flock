@@ -8,9 +8,6 @@ Flock reads its settings from environment variables when it starts. Each setting
 |---|---|---|
 | `FLOCK_DATABASE_URL` | `postgresql://flock:flock@127.0.0.1:5432/flock` | PostgreSQL connection URL. |
 | `FLOCK_LISTEN_DATABASE_URL` | `FLOCK_DATABASE_URL` | PostgreSQL URL of the one connection each replica listens for notifications on. Set it when `FLOCK_DATABASE_URL` goes through a pooler in transaction mode, such as PgBouncer, which drops `LISTEN`. See [Memory and database load](operations#memory-and-database-load). |
-| `FLOCK_FILES_BACKEND` | `local` | Where run files go: `local` (`FLOCK_FILES_DIR`) or `s3` (`FLOCK_FILES_BUCKET`). See [Run files](operations#run-files). |
-| `FLOCK_FILES_DIR` | `flock-files` | Directory for uploaded run files with the `local` backend, relative to the working directory. With `s3`, files not moved to the bucket yet are still read from it. The Docker image sets `/data/files`. |
-| `FLOCK_FILES_BUCKET` | none | Bucket for run files with the `s3` backend, on the S3 server of the [S3 settings](#s3-settings). Required with `s3`. |
 | `FLOCK_MIGRATE_ON_STARTUP` | `true` | Apply pending migrations on startup. With `false`, Flock refuses to start while migrations are pending. See [Migrations and upgrades](operations#migrations-and-upgrades). |
 | `FLOCK_CONTRACT_DELAY` | `1800` (30 minutes) | Seconds every running replica must have known a contract migration before Flock applies it. It leaves time to roll back to the previous release. See [Expand and contract migrations](operations#expand-and-contract-migrations). |
 | `FLOCK_API_PUBLIC_URL` | the address of each request | Public API base URL reached by training machines, such as `https://api.flock.example.com`. Used in signed file upload URLs. The dashboard uses the same variable in SDK instructions. |
@@ -46,10 +43,11 @@ Flock reads its settings from environment variables when it starts. Each setting
 | `FLOCK_SAMPLED_CACHE_MB` | `256` | Memory, in MB, each API replica keeps finished runs' sampled curves in, so a Runs page shown again doesn't read their series from the database. `0` turns it off. |
 | `FLOCK_CORS_ORIGINS` | none | Origins allowed to call the API from browsers, comma-separated, such as `https://flock.example.com`. |
 | `FLOCK_LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warning` or `error`. |
+| `FLOCK_LOG_FORMAT` | `auto` | `json`, `text`, or `auto` for text on a terminal and JSON elsewhere. See [Logs](operations#logs). |
 
 ## S3 settings
 
-Flock needs an S3 server for [S3 storage](s3-behavior). The API refuses to start while a required setting is missing, and names it. The `s3` files backend uses the same server.
+Flock needs an S3 server for [S3 storage](s3-behavior). The API refuses to start while a required setting is missing, and names it.
 
 `app/compose.yaml` and `app/api/compose.dev.yaml` include a small S3 server and defaults for all of these, so they run without any. To use your own server, set the endpoint, both keys and the public URL. The Swarm stack includes no S3 server.
 
@@ -82,4 +80,4 @@ Values are read like this:
 
 ## Docker Compose variables
 
-See [Environment variables](operations#environment-variables) for the deployment variables, their consumers, defaults and migration from previous names. Every Compose file forwards the optional API settings above; empty entries use the API defaults. `FLOCK_DATABASE_URL` is constructed from `POSTGRES_PASSWORD`, and the image fixes `FLOCK_FILES_DIR` to the mounted `/data/files` directory.
+See [Environment variables](operations#environment-variables) for the deployment variables, their consumers, defaults and migration from previous names. Every Compose file forwards the optional API settings above; empty entries use the API defaults. `FLOCK_DATABASE_URL` is constructed from `POSTGRES_PASSWORD`.

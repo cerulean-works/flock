@@ -1,7 +1,6 @@
 """Run groups (026): saved groups of a project's runs, Compare, suggestions and the assistant
 (D227). Reads answer outsiders on public projects; writes need membership (D226)."""
 
-import logging
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -10,6 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
+from app.api.src import telemetry
 from app.api.src.api.dashboard import Snapshot, WorkspaceLayout
 from app.api.src.api.deps import (
     APIError,
@@ -42,7 +42,7 @@ router = APIRouter(prefix="/api/v1", tags=["groups"], dependencies=[Depends(rest
 # Reads that answer outsiders too, on public projects (D226).
 public = APIRouter(prefix="/api/v1", tags=["groups"])
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 P = "/projects/{entity}/{project}/groups"
 
@@ -583,11 +583,15 @@ async def primary_columns(
         return JSONResponse(fallback)
     input = assistant.primary_input(found.name, found.filter, len(rows), columns, best)
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0)) as http:
+        async with telemetry.TracedClient(
+            "openai", timeout=httpx.Timeout(15.0, connect=5.0)
+        ) as http:
             client = assistant.DecisionsClient(store.settings.openai_api_key, http=http)
             keys = await assistant.predict_primary(input, columns, best[0], client)
+    except assistant.AssistantError:  # already logged
+        return JSONResponse(fallback)
     except Exception:  # the table's columns never fail the page
-        log.warning("primary columns of group %d: the model failed", found.pk, exc_info=True)
+        log.exception("could not predict a group's primary columns", group_pk=found.pk)
         return JSONResponse(fallback)
     assistant.cache_primary(found.pk, signature, keys)
     return JSONResponse({"keys": keys, "source": "model"})

@@ -10,7 +10,6 @@ import asyncio
 import base64
 import hashlib
 import hmac
-import logging
 import secrets
 import time
 from typing import Literal
@@ -19,14 +18,16 @@ from urllib.parse import quote, urlencode
 import jwt
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse, Response
+from opentelemetry.trace import SpanKind
 
+from app.api.src import telemetry
 from app.api.src.api.auth import CodeBody, signed_in
 from app.api.src.api.deps import APIError, StoreDep, app_link
 from app.api.src.core.errors import Conflict, Forbidden, NotFound
 from app.api.src.core.oauth import PROVIDERS, Client, Identity, Provider, Refused
 from app.api.src.settings import Settings
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])
 
@@ -106,6 +107,8 @@ async def oauth_callback(
         ours = await finish(chosen, client, request, store, code, state)
         page = f"auth/{chosen.NAME}?code={ours}"
     except Refused as exc:
+        # Not the message: it can name the account's email.
+        log.info("sign-in refused", method=chosen.NAME, reason=exc.reason)
         page = f"login?error={exc.reason}&message={quote(str(exc))}"
     response = RedirectResponse(app_link(request, store, page), status_code=302)
     cookie, path = chosen.cookie()
@@ -151,9 +154,10 @@ async def finish(
         return provider.identity(client, tokens, flow["nonce"])
 
     try:
-        identity = await asyncio.to_thread(ask)
+        with telemetry.span(f"{provider.NAME} sign-in", kind=SpanKind.CLIENT):
+            identity = await asyncio.to_thread(ask)
     except (OSError, KeyError, TypeError, ValueError, jwt.PyJWTError) as exc:
-        log.warning("%s sign-in: code exchange failed: %s", provider.LABEL, exc)
+        log.warning("sign-in code exchange failed", method=provider.NAME, error=exc)
         raise Refused(provider.NAME, f"{provider.LABEL} did not confirm the sign-in") from exc
     invite = None
     if flow.get("invite"):
@@ -175,4 +179,4 @@ async def oauth_exchange(provider: ProviderName, body: CodeBody, store: StoreDep
     user = await store.accounts.redeem_code(body.code)
     if user is None:
         raise APIError(401, "invalid or expired sign-in code")
-    return await signed_in(store, user)
+    return await signed_in(store, user, method=provider)

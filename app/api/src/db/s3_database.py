@@ -3,15 +3,15 @@
 import base64
 import hashlib
 import hmac
-import logging
 import secrets
 import unicodedata
 
 import asyncpg
 
+from app.api.src import telemetry
 from app.api.src.db.migrate import Migrations
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 NAME = "flock_s3"  # of both
 LOCK = Migrations.LOCK + 2
@@ -37,7 +37,7 @@ async def ensure_s3_database(dsn: str, password: str, name: str = NAME) -> bool:
     try:
         conn = await asyncpg.connect(dsn, timeout=30, command_timeout=60)
     except (OSError, TimeoutError, asyncpg.PostgresError) as e:
-        log.error("couldn't connect to set up the database %s: %r", name, e)
+        log.error("couldn't connect to set up the S3 service's database", database=name, error=e)
         return False
     try:
         # Freed with the connection.
@@ -45,15 +45,15 @@ async def ensure_s3_database(dsn: str, password: str, name: str = NAME) -> bool:
         return await _ensure(conn, password, name)
     except asyncpg.InsufficientPrivilegeError as e:
         log.error(
-            "Flock's PostgreSQL user can't set up the role and database %s that the S3 service "
-            "needs: %s. Give it CREATEROLE and CREATEDB and start Flock again, or create both "
-            "yourself, the database owned by the role.",
-            name,
-            e,
+            "Flock's PostgreSQL user can't set up the role and database that the S3 service "
+            "needs. Give it CREATEROLE and CREATEDB and start Flock again, or create both "
+            "yourself, the database owned by the role",
+            database=name,
+            error=e,
         )
         return False
     except (OSError, TimeoutError, asyncpg.PostgresError) as e:
-        log.error("couldn't set up the role and database %s: %r", name, e)
+        log.error("couldn't set up the S3 service's role and database", database=name, error=e)
         return False
     finally:
         await conn.close(timeout=5)
@@ -72,19 +72,19 @@ async def _ensure(conn: asyncpg.Connection, password: str, name: str) -> bool:
         if not (there and database):
             raise
         log.warning(  # set up by someone else, as the error for a missing one suggests
-            "couldn't set the password of the PostgreSQL role %s: it must be the one in "
-            "FLOCK_S3_DB_PASSWORD",
-            name,
+            "couldn't set the password of the S3 service's PostgreSQL role: it must be the one "
+            "in FLOCK_S3_DB_PASSWORD",
+            role=name,
         )
     if not there:
-        log.info("created the PostgreSQL role %s", name)
+        log.info("PostgreSQL role created", role=name)
     if not database:
         if not await conn.fetchval("SELECT rolsuper FROM pg_roles WHERE rolname = current_user"):
             # Only a member of a role can make a database that it owns.
             await conn.execute(f"GRANT {role} TO CURRENT_USER")
         # template0: nothing can be connected to it, which would fail the copy.
         await conn.execute(f"CREATE DATABASE {role} OWNER {role} TEMPLATE template0")
-        log.info("created the PostgreSQL database %s", name)
+        log.info("PostgreSQL database created", database=name)
     return await _keep_out(conn, name, role)
 
 
@@ -108,10 +108,10 @@ async def _keep_out(conn: asyncpg.Connection, name: str, role: str) -> bool:
         await conn.execute(f"REVOKE CONNECT ON DATABASE {database} FROM PUBLIC, {role}")
     if await conn.fetchval(can_connect, name):
         log.warning(
-            "the PostgreSQL role %s can still connect to Flock's database, which Flock's user "
-            "doesn't own: as its owner, revoke CONNECT on it from PUBLIC and grant it to the "
-            "roles that need it",
-            name,
+            "the S3 service's PostgreSQL role can still connect to Flock's database, which "
+            "Flock's user doesn't own: as its owner, revoke CONNECT on it from PUBLIC and grant "
+            "it to the roles that need it",
+            role=name,
         )
         return False
     return True

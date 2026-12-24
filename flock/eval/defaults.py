@@ -10,3 +10,5 @@ DEFAULT_BATCH_TOKENS = 32768
 
 # The weights' dtypes `run` loads. Log-softmax always runs in FP32.
 Dtype = Literal["bfloat16", "float32"]
+# The 4-bit formats a run can score in, as `flock.eval.quant.FORMATS` names them.
+Quant = Literal["w4_nvfp4", "w4a4_nvfp4", "w4_flip256"]

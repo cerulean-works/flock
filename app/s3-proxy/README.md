@@ -25,6 +25,9 @@ nothing of Flock's database, nor of its models or projects.
 | `s3xml.rs` | errors, ListBuckets, and renaming the upstream bucket in XML answers |
 | `upstream.rs` | requests to the upstream |
 | `server.rs` | starting, accepting connections, draining on SIGTERM |
+| `telemetry.rs` | each request's log line, and the stats |
+| `logs.rs` | the format of log lines |
+| `traces.rs` | spans, and sending them |
 
 ## Running
 
@@ -47,6 +50,8 @@ The proxy:
 | `FLOCK_S3_SLOW_SECONDS` | 10 | a request whose answer takes this long to start is logged as slow |
 | `FLOCK_S3_TEST_HOOKS` | off | test-only endpoints: `/_flock/notifications`, and `/_flock/flush`, which writes when keys and grants were last used. Never in production |
 | `FLOCK_LOG_LEVEL` | `info` | |
+| `FLOCK_LOG_FORMAT` | `auto` | `json`, `text`, or `auto`: text on a terminal and JSON elsewhere |
+| `OTEL_*` | none | where to send traces ([below](#traces)) |
 
 `admin` needs no upstream:
 
@@ -56,6 +61,8 @@ The proxy:
 | `FLOCK_S3_ADMIN_TOKEN` | required | what callers present as `Authorization: Bearer …` |
 | `FLOCK_S3_HOST`, `FLOCK_S3_ADMIN_PORT` | `0.0.0.0`, 8091 | where it listens (or `--host`, `--port`) |
 | `FLOCK_LOG_LEVEL` | `info` | |
+| `FLOCK_LOG_FORMAT` | `auto` | `json`, `text`, or `auto`: text on a terminal and JSON elsewhere |
+| `OTEL_*` | none | where to send traces ([below](#traces)) |
 
 - **Starting.** Both listen at once, and answer 503 while they wait for their database, for as
   long as that takes: until it can be reached, its role and the database exist, and it's migrated.
@@ -77,26 +84,47 @@ lookups are waiting. Clients retry both.
 
 ## Logs
 
-The proxy logs `key=value` lines (see D274 for what each holds):
+A line of JSON per event, as all of Flock writes them ([052](../api/docs/agents/052-logs-and-traces.md)):
+`time`, `level`, `logger`, `message`, `trace_id` and `span_id` if there is a trace, then the event's
+fields. What the proxy logs (see D274):
 
-- **`request`**: one per request, once its answer ends. Every answer carries its `id` as
+- **`request`**: one per request, once its answer ends. Every answer carries its `request_id` as
   `x-amz-request-id`, and every S3 error as `RequestId`, so a client's error leads to it. 5xx
-  answers and streams the storage backend broke are WARN. Other errors and slow answers are
-  INFO. The rest are DEBUG unless `FLOCK_S3_ACCESS_LOG` is on.
+  answers and streams the storage backend broke are warnings. Other errors and slow answers are
+  info. The rest are debug unless `FLOCK_S3_ACCESS_LOG` is on. `duration_ms` is until the answer
+  was sent, and `headers_ms` until it started.
 - **`stats`**: counters for the last period, and gauges: connections, active requests, open
-  files against `fd_limit`, and the database pool. `lookups` counts reads of keys and tenants,
-  `stale` requests that used one the database couldn't confirm, and `refused_lookups` those
-  told to slow down. It's a WARN when something refuses requests, or is about to.
+  files against `fd_limit`, and the database pool (`pool_…`). `lookups` counts reads of keys and
+  tenants, `stale` requests that used one the database couldn't confirm, and `refused_lookups`
+  those told to slow down. It's a warning when something refuses requests, or is about to.
 - **Startup**: the version (commit), the settings, and the open-file limit, which the proxy
   raises from the container's soft limit to its hard one.
+
+The admin API logs each change it makes: `tenant changed`, `key issued`, `keys revoked`,
+`keys imported`, `key secret set` and `the database is filled`.
 
 To find a request, a client's errors, or the stats, from the manager:
 
 ```sh
-docker service logs flock-stack-joyfoh_flock-s3-edge 2>&1 | grep 'id=<x-amz-request-id>'
-docker service logs --since 10m flock-stack-joyfoh_flock-s3-edge 2>&1 | grep -E ' WARN | status=5'
-docker service logs --since 10m flock-stack-joyfoh_flock-s3-edge 2>&1 | grep ' stats '
+docker service logs --raw flock-stack-joyfoh_flock-s3-edge 2>&1 | grep '"request_id":"<x-amz-request-id>"'
+docker service logs --raw --since 10m flock-stack-joyfoh_flock-s3-edge 2>&1 | jq -c 'select(.level == "warning" or .status >= 500)'
+docker service logs --raw --since 10m flock-stack-joyfoh_flock-s3-edge 2>&1 | jq -c 'select(.message == "stats")'
 ```
+
+## Traces
+
+Both send spans over OTLP (HTTP, protobuf) once `OTEL_EXPORTER_OTLP_ENDPOINT` or
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set, and make none otherwise. The standard variables apply:
+`OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME` (by default `flock-s3` and `flock-s3-admin`),
+`OTEL_RESOURCE_ATTRIBUTES`, `OTEL_TRACES_SAMPLER` with `OTEL_TRACES_SAMPLER_ARG`, and `OTEL_BSP_*`
+for the queue. Spans that don't fit in the queue are dropped, as are those a collector doesn't take;
+no request waits for them. A busy proxy should sample, such as with `parentbased_traceidratio`.
+
+A request's span is named by its S3 operation and ends with its answer. In it are the waits for
+keys and tenants that weren't in memory (`look up key`, `look up tenant`) and each request to the
+upstream until its headers (`s3 GET`). The proxy starts a trace of its own whatever a client's
+`traceparent` says. The admin API continues that of Flock's API. Spans never hold object keys,
+queries or signatures.
 
 ## Building
 

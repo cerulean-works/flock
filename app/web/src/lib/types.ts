@@ -131,8 +131,8 @@ export interface S3KeyCreated extends S3Key {
 	region: string;
 }
 
-/** The buckets Flock creates and owns in each org (D85, D97). */
-export type ManagedKind = 'datasets' | 'models';
+/** The buckets Flock creates and owns in each org (D85, D97, D324). */
+export type ManagedKind = 'datasets' | 'models' | 'runs';
 
 /** An organization's S3 bucket. */
 export interface Bucket {
@@ -145,7 +145,7 @@ export interface Bucket {
 	deleted_at?: number;
 	/**
 	 * The kind of a bucket Flock creates and owns: `datasets` for the org's flock-datasets,
-	 * `models` for its flock-models. Null otherwise.
+	 * `models` for its flock-models, `runs` for its flock-runs. Null otherwise.
 	 */
 	managed?: ManagedKind | null;
 }

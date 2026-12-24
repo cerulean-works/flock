@@ -17,6 +17,8 @@ use http_body_util::{BodyExt, Empty, Full, StreamBody, combinators::UnsyncBoxBod
 use hyper::body::{Frame, Incoming};
 use indexmap::IndexMap;
 use md5::{Digest as _, Md5};
+use opentelemetry::trace::{FutureExt as _, SpanBuilder};
+use opentelemetry::{Context, KeyValue};
 use sha2::Sha256;
 
 use crate::chunked::{self, DecodeError};
@@ -26,6 +28,7 @@ use crate::policy::{Bucket, Decision, Tenant, Write};
 use crate::s3xml;
 use crate::sigv4::{self, EMPTY_SHA256, STREAMING_UNSIGNED_TRAILER, UNSIGNED_PAYLOAD, uri_encode};
 use crate::telemetry::{self, Logged, Trace};
+use crate::traces;
 use crate::upstream::{Upstream, latin1_bytes};
 
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -236,10 +239,14 @@ impl Proxy {
         let (parts, body) = request.into_parts();
         let trace = Arc::new(Self::trace(&parts, started));
         let mut body = Some(body);
-        let span = tracing::info_span!("request", id = %trace.id);
-        let response =
-            telemetry::TRACE.scope(trace.clone(), self.handle_parts(&parts, &mut body)).instrument(span).await;
-        trace.info.lock().answered = Some(started.elapsed().as_secs_f64());
+        // Of the highest level, to be there whichever are logged.
+        let span = tracing::error_span!("request", request_id = trace.id);
+        let response = telemetry::TRACE
+            .scope(trace.clone(), self.handle_parts(&parts, &mut body))
+            .with_context(trace.spans.clone())
+            .instrument(span)
+            .await;
+        trace.info.lock().answered = Some(started.elapsed());
         let (mut parts, body) = response.into_parts();
         if let Ok(id) = HeaderValue::from_str(&trace.id) {
             parts.headers.insert("x-amz-request-id", id);
@@ -268,8 +275,20 @@ impl Proxy {
             path.truncate(end);
             path.push('…');
         }
+        let id = telemetry::new_request_id();
+        let spans = if parts.uri.path() == "/healthz" {
+            Context::new()
+        } else {
+            // Never a part of the client's trace: anyone can send a traceparent.
+            traces::server(Context::new(), || {
+                SpanBuilder::from_name(operation(parts)).with_attributes([
+                    KeyValue::new("http.request.method", parts.method.to_string()),
+                    KeyValue::new("flock.request_id", id.clone()),
+                ])
+            })
+        };
         Trace {
-            id: telemetry::new_request_id(),
+            id,
             started,
             client,
             method: parts.method.to_string(),
@@ -278,6 +297,7 @@ impl Proxy {
             range: header("range"),
             length: header("x-amz-decoded-content-length").or_else(|| header("content-length")),
             info: Default::default(),
+            spans,
         }
     }
 
@@ -373,18 +393,18 @@ impl Proxy {
             Err(Failure::Upstream(e)) => {
                 let kind = telemetry::reqwest_kind(&e);
                 let cause = telemetry::causes(&e);
-                tracing::warn!(kind, "the storage backend failed: {cause}");
+                tracing::warn!(kind, error = cause, "the storage backend failed");
                 telemetry::STATS.upstream_errors.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 telemetry::note(|info| info.error = Some(format!("upstream {kind}: {cause}")));
                 error("ServiceUnavailable", "the storage backend failed", 503, &path, head, None)
             }
             Err(Failure::Unavailable(message)) => {
-                tracing::warn!("request refused: {message}");
+                tracing::warn!(error = message, "the database is needed and can't be reached");
                 error("ServiceUnavailable", "Please try again.", 503, &path, head, None)
             }
             Err(Failure::Busy) => error("SlowDown", "Please reduce your request rate.", 503, &path, head, None),
             Err(Failure::Internal(message)) => {
-                tracing::error!("request failed: {message}");
+                tracing::error!(error = message, "request failed");
                 error("InternalError", "We encountered an internal error. Please try again.", 500, &path, head, None)
             }
         }
@@ -436,6 +456,7 @@ impl Proxy {
         let Some(bucket) = self.directory.find(&mut caller, |t| t.bucket(bucket_name).cloned()).await? else {
             return Err(S3Error::new("NoSuchBucket", "The specified bucket does not exist", 404).into());
         };
+        telemetry::note(|info| info.bucket = Some(bucket.name.clone()));
         let host = parts.headers.get(http::header::HOST).map(|h| latin1(h.as_bytes()));
         let mut call = Call {
             method,
@@ -822,6 +843,45 @@ impl Proxy {
         let upstream =
             self.send(call, "PUT", Some(&call.key), &call.params, headers, None, EMPTY_SHA256, &errors).await?;
         self.renamed(call, upstream, None).await
+    }
+}
+
+/// The S3 operation a request asks for, whether or not it's supported: the name of its span.
+fn operation(parts: &Parts) -> &'static str {
+    let path = sigv4::unquote(parts.uri.path());
+    let (bucket, key) = path.trim_start_matches('/').split_once('/').unwrap_or((path.trim_start_matches('/'), ""));
+    let query = parts.uri.query().unwrap_or_default();
+    let has = |name: &str| query.split('&').any(|p| p.split('=').next() == Some(name));
+    let copy = parts.headers.contains_key("x-amz-copy-source");
+    match (parts.method.as_str(), bucket.is_empty(), key.is_empty()) {
+        ("OPTIONS", ..) => "Preflight",
+        ("GET", true, _) => "ListBuckets",
+        ("HEAD", false, true) => "HeadBucket",
+        ("GET", false, true) if has("location") => "GetBucketLocation",
+        ("GET", false, true) => "ListObjects",
+        ("POST", false, true) if has("delete") => "DeleteObjects",
+        ("GET", false, false) if has("uploadId") => "ListParts",
+        ("GET", false, false) => "GetObject",
+        ("HEAD", false, false) => "HeadObject",
+        ("PUT", false, false) if has("uploadId") => {
+            if copy {
+                "UploadPartCopy"
+            } else {
+                "UploadPart"
+            }
+        }
+        ("PUT", false, false) => {
+            if copy {
+                "CopyObject"
+            } else {
+                "PutObject"
+            }
+        }
+        ("POST", false, false) if has("uploads") => "CreateMultipartUpload",
+        ("POST", false, false) if has("uploadId") => "CompleteMultipartUpload",
+        ("DELETE", false, false) if has("uploadId") => "AbortMultipartUpload",
+        ("DELETE", false, false) => "DeleteObject",
+        _ => "Other",
     }
 }
 

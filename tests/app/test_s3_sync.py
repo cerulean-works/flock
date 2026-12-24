@@ -127,7 +127,7 @@ def test_an_org_s_state(
     def upstream(bucket: str) -> str:
         return f"{flock.bucket_prefix}{org:05d}-{bucket}"
 
-    assert sorted(held.buckets) == ["data", "flock-datasets", "flock-models"]
+    assert sorted(held.buckets) == ["data", "flock-datasets", "flock-models", "flock-runs"]
     datasets, models, data = (held.buckets[b] for b in ("flock-datasets", "flock-models", "data"))
     assert data["upstream_name"] == upstream("data")
     assert data["alias"] is None and data["guards"] == []
@@ -171,7 +171,7 @@ def test_an_org_s_state(
     assert api.delete(f"{BUCKETS}/data").status in (200, 202, 204)
     settled(flock)
     assert admin.tenants[name].grants == {}
-    assert sorted(admin.tenants[name].buckets) == ["flock-datasets", "flock-models"]
+    assert sorted(admin.tenants[name].buckets) == ["flock-datasets", "flock-models", "flock-runs"]
     assert api.patch("/api/v1/orgs/flock", {"s3_key_max_ttl": None}).status == 200
     settled(flock)
     assert admin.tenants[name].key_max_ttl is None
@@ -924,7 +924,7 @@ def test_uploads_expire_only_when_their_activity_is_known(
 def warnings(caplog: pytest.LogCaptureFixture) -> Iterator[Callable[[], list[str]]]:
     def found() -> list[str]:
         return [
-            r.getMessage()
+            caplog.handler.format(r)
             for r in caplog.records
             if r.name.endswith("s3_sync") and r.levelname in ("WARNING", "ERROR")
         ]
@@ -959,9 +959,9 @@ def test_the_comparison_repairs_and_reports_what_differs(
     assert admin.works(kept) and admin.works(lost)
     assert not admin.works(stray) and admin.works(recent)
     drifted, missing = warnings()
-    assert "had drifted for org" in drifted
+    assert "had drifted" in drifted
     assert "'principals': 2" in drifted and "'buckets': 1" in drifted and "'keys': 1" in drifted
-    assert "missing 1 keys" in missing
+    assert "missing keys count=1" in missing
 
 
 @pytest.mark.parametrize("trouble", ["refused", "overtaken once", "always overtaken"])

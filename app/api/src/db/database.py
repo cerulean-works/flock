@@ -1,10 +1,12 @@
 import contextlib
+import time
 from collections.abc import AsyncGenerator
 from typing import Any
 
 import asyncpg
 from asyncpg.pool import PoolAcquireContext
 
+from app.api.src import telemetry
 from app.api.src.db import backfill
 from app.api.src.db.migrate import Migrations, SchemaError
 
@@ -24,8 +26,11 @@ class TimedPool(asyncpg.Pool):
         return super().acquire(timeout=self.acquire_timeout if timeout is None else timeout)
 
     async def _acquire(self, timeout: float | None) -> Any:
+        since = time.time()
         try:
-            return await super()._acquire(timeout)
+            conn = await super()._acquire(timeout)
+            telemetry.waited_for_connection(since)
+            return conn
         except TimeoutError:
             raise PoolTimeout(f"no database connection came free in {timeout:g}s") from None
 
@@ -93,7 +98,7 @@ class Database:
             max_queries=50000,
             max_inactive_connection_lifetime=300.0,
             loop=None,
-            connection_class=asyncpg.Connection,
+            connection_class=telemetry.TracedConnection,
             record_class=asyncpg.Record,
             server_settings=server_settings,
         )

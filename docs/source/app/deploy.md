@@ -4,7 +4,7 @@ Cerulean's service is already configured for normal users. This guide is for ope
 
 Use Compose for local development and for trying Flock out. For production, a Docker Swarm stack is recommended, because a redeploy then never interrupts running experiments. See [Deploy on Docker Swarm](#deploy-on-docker-swarm).
 
-A deployment has an API, a dashboard, PostgreSQL and S3 storage, plus durable run-file storage. The dashboard's public origin, the API's public address and its internal service address are different network routes. Set them consistently before creating accounts.
+A deployment has an API, a dashboard, PostgreSQL and S3 storage. The dashboard's public origin, the API's public address and its internal service address are different network routes. Set them consistently before creating accounts.
 
 ## Deploy with Compose
 
@@ -58,7 +58,7 @@ You need a Flock checkout, Docker with Compose v2, durable storage and three pub
 
    Accept its SDK setup, then [log a first run](log-runs#log-a-run) and check this installation's dashboard. This verifies public API and upload routing.
 
-The dashboard origin is embedded at web-image build time. Rebuild that image when `FLOCK_WEB_URL` changes. Keep database and files volumes durable and [back them up together](operate#back-up-and-restore).
+The dashboard origin is embedded at web-image build time. Rebuild that image when `FLOCK_WEB_URL` changes. Keep the database volume and the S3 server's storage durable and [back them up together](operate#back-up-and-restore).
 
 See [Deployment reference](operations) for reverse proxy timeouts, upload limits, replica storage, Kubernetes and migration behavior. [Settings](configuration) lists every environment variable.
 

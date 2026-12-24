@@ -5,6 +5,9 @@ import { t } from '#lib/i18n/index.ts';
 import type { OrgInfo, S3Config, UserInfo } from '#lib/types.ts';
 import { change, refused, flock } from './flock.ts';
 import { setUser, startSession, type SessionUser, type SignedIn } from './session.ts';
+import { logger } from './telemetry.ts';
+
+const log = logger('flock-ui.auth');
 
 /** What the sign-in pages offer: `signup_open` until the first account (the super admin) exists. */
 export async function authConfig() {
@@ -41,7 +44,7 @@ export async function signIn(cookies: Cookies, path: string, body: unknown, next
 	const res = await change<SignedIn>('POST', path, body);
 	if (refused(res)) {
 		if (res.status < 500 || res.status === 502) return res; // 502: Flock is unreachable
-		console.error(`flock answered ${res.status} to ${path}: ${res.data.error}`);
+		log.info('sign-in failed', { status: res.status });
 		return fail(502, {
 			error: t('settings.signInFailed', { status: res.status })
 		});

@@ -6,6 +6,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from app.api.src.core.history import History
 from app.api.src.core.leaderboard import (
@@ -18,11 +20,21 @@ from app.api.src.core.leaderboard import (
 )
 from app.api.src.core.search import command_score, search_score
 from app.api.src.core.store import Org, Project, Run
+from flock.eval.metrics import MULTIPLE_CHOICE_METRICS
+from flock.eval.tasks import TASKS
 
 if TYPE_CHECKING:
     from tests.app.conftest import Client, FlockServer
 
 BF16 = {"dtype": "bfloat16", "attention": "sdpa", "sdpa_backend": "flash", "batch_tokens": 16384}
+
+
+# Which way every metric a registered task reports reads, written out so that a new one has to
+# be given a direction here, and `loss`, which a training run logs beside them.
+HIGHER = {"acc_raw", "acc_per_token", "acc_per_char", "acc_per_byte", "acc_uncond", "acc_greedy"}
+HIGHER |= {"pass_at_1", "f1", "margin", "pass_rate"}
+LOWER = {"bpb", "bits_per_byte", "loss_per_token", "perplexity", "loss"}
+LOWER |= {"pass_at_1_stderr", "f1_stderr", "margin_stderr", "pass_rate_stderr"}
 
 
 def scored(
@@ -154,6 +166,28 @@ def test_competition_ranks_ties_and_mean_rank_order() -> None:
     assert [row["run"] for row in board["rows"]] == ["x", "y", "z"]
     assert rows["x"]["cells"]["b"]["heat"] == 1.0
     assert rows["y"]["cells"]["b"]["heat"] == 0.0
+
+
+def test_every_registered_metric_has_a_direction() -> None:
+    reported = {metric for task in TASKS.values() for metric in task.reported_metrics}
+
+    assert HIGHER | LOWER == reported | set(MULTIPLE_CHOICE_METRICS) | {"loss"}
+
+
+@pytest.mark.parametrize("metric", sorted(HIGHER | LOWER))
+@given(values=st.lists(st.floats(-1e6, 1e6), min_size=2, max_size=4))
+def test_a_tasks_metric_named_as_a_column_ranks_its_better_values_first(
+    metric: str, values: list[float]
+) -> None:
+    key = f"t/{metric}"
+    entries = [
+        scored(f"r{i}", {key: value}, members={}, hashes={}) for i, value in enumerate(values)
+    ]
+    rows = leaderboard(entries, [key])["rows"]
+
+    ranked = [row["cells"][key]["value"] for row in rows]
+    assert ranked == sorted(values, reverse=metric in HIGHER)
+    assert [row["mean_rank"] for row in rows] == [1 + ranked.index(value) for value in ranked]
 
 
 def test_one_row_per_model_at_its_newest_comparable_run() -> None:
@@ -449,6 +483,48 @@ def tier_scored(run: str, acc: float, bpb: float, part: float, ceval: float) -> 
     scores = suite_scores(acc, bpb) | {"u2/bpb": part, "suites/decide:x": part}
     scores |= {"c1/acc_raw": ceval, "suites/ceval": ceval}
     return scored(run, scores, members=TIER_MEMBERS, hashes=TIER_HASHES)
+
+
+def test_the_topics_tiers_parts_are_off_the_orgs_board_and_never_in_its_mean_rank() -> None:
+    # y leads the topic, which would put it first if it counted.
+    members = {"a": ["t1", "t2"], "b": ["u1"], "topics": ["topics:x"], "topics:x": ["u2"]}
+    hashes = {"a": "ha", "b": "hb", "topics:x": "hx"}
+    entries = [
+        scored(
+            run,
+            suite_scores(acc, bpb) | {"u2/bpb": part, "suites/topics:x": part},
+            members=members,
+            hashes=hashes,
+        )
+        for run, acc, bpb, part in (("x", 0.6, 1.0, 2.0), ("y", 0.5, 1.4, 1.0))
+    ]
+    board = leaderboard(entries, None)
+
+    assert [column["key"] for column in board["columns"]] == ["a", "b"]
+    assert board["mean_over"] == ["a", "b"]
+    assert [row["run"] for row in board["rows"]] == ["x", "y"]
+    assert "topics:x" in board["suites"]
+
+
+def test_the_behaviour_tests_are_off_the_orgs_board_and_never_ranked() -> None:
+    # y has the larger margin, which would put it first if it counted.
+    members = {"a": ["t1", "t2"], "b": ["u1"], "behaviour": ["behaviour:x"], "behaviour:x": ["u2"]}
+    hashes = {"a": "ha", "b": "hb", "behaviour:x": "hx"}
+    entries = [
+        scored(
+            run,
+            suite_scores(acc, bpb) | {"u2/margin": margin, "suites/behaviour:x": margin},
+            members=members,
+            hashes=hashes,
+        )
+        for run, acc, bpb, margin in (("x", 0.6, 1.0, 0.1), ("y", 0.5, 1.4, 0.9))
+    ]
+    board = leaderboard(entries, None)
+
+    assert [column["key"] for column in board["columns"]] == ["a", "b"]
+    assert board["mean_over"] == ["a", "b"]
+    assert [row["run"] for row in board["rows"]] == ["x", "y"]
+    assert "behaviour:x" in board["suites"]
 
 
 def test_a_tiers_parts_and_ceval_are_off_the_orgs_board_and_never_in_its_mean_rank() -> None:

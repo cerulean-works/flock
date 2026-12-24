@@ -19,13 +19,19 @@
 	import { objectHref } from '#lib/storage.ts';
 	import { dateTime, relativeTime } from '#lib/utils.ts';
 	import ListPage from '#lib/components/ListPage.svelte';
-	import type { Bucket } from '#lib/types.ts';
+	import type { Bucket, ManagedKind } from '#lib/types.ts';
 	import type { PageProps } from './$types';
 
 	let { data, params }: PageProps = $props();
 
 	const admin = $derived(data.shell.access === 'admin');
 	const live = $derived(data.buckets.filter((b) => b.deleted_at === undefined));
+
+	const managedHints: Record<ManagedKind, string> = $derived({
+		datasets: t('storage.managedDatasets'),
+		models: t('storage.managedModels'),
+		runs: t('storage.managedRuns')
+	});
 
 	// Narrower windows drop who made a bucket, then when.
 	const columns: DataTableColumn<Bucket>[] = [
@@ -102,12 +108,7 @@
 		<span class="flex min-w-0 items-center gap-2">
 			<span class="truncate font-mono text-body group-hover/row:text-link">{bucket.name}</span>
 			{#if bucket.managed}
-				<span
-					class="text-small text-muted-foreground"
-					{@attach hint(
-						bucket.managed === 'models' ? t('storage.managedModels') : t('storage.managedDatasets')
-					)}
-				>
+				<span class="text-small text-muted-foreground" {@attach hint(managedHints[bucket.managed])}>
 					{t('storage.managed')}
 				</span>
 			{/if}

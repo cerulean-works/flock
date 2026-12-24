@@ -3,6 +3,7 @@ import { FLOCK_API_URL } from '$app/env/private';
 import { getRequestEvent } from '$app/server';
 import { t } from '#lib/i18n/index.ts';
 import { endSession, loginHref } from './session.ts';
+import { call } from './telemetry.ts';
 
 /**
  * Flock's API. The dashboard talks to it only from the server, as the signed-in
@@ -63,10 +64,9 @@ function messageOf(body: ErrorBody | null, status: number): string {
 export async function flock(path: string, init: RequestInit = {}): Promise<Response> {
 	let res: Response;
 	try {
-		res = await fetch(`${FLOCK_API_URL}${path}`, authorized(init));
+		res = await call('flock-api', `${FLOCK_API_URL}${path}`, authorized(init));
 	} catch (cause) {
 		if (init.signal?.aborted) throw cause;
-		console.error(`flock unreachable at ${FLOCK_API_URL}`, cause);
 		error(502, t('shell.flockUnreachableAt', { url: FLOCK_API_URL }));
 	}
 	if (res.status === 401 && !path.startsWith('/api/v1/auth/')) signedOut();
@@ -85,9 +85,8 @@ export async function flock(path: string, init: RequestInit = {}): Promise<Respo
 export async function flockAnswer(path: string, init: RequestInit = {}): Promise<Response> {
 	let res: Response;
 	try {
-		res = await fetch(`${FLOCK_API_URL}${path}`, authorized(init));
-	} catch (cause) {
-		console.error(`flock unreachable at ${FLOCK_API_URL}`, cause);
+		res = await call('flock-api', `${FLOCK_API_URL}${path}`, authorized(init));
+	} catch {
 		return Response.json(
 			{ error: t('shell.flockUnreachableAt', { url: FLOCK_API_URL }) },
 			{ status: 502 }
@@ -117,7 +116,8 @@ export async function change<T = null>(
 	const raw = body instanceof Blob;
 	let res: Response;
 	try {
-		res = await fetch(
+		res = await call(
+			'flock-api',
 			`${FLOCK_API_URL}${path}`,
 			authorized({
 				method,
@@ -130,8 +130,7 @@ export async function change<T = null>(
 				body: body === undefined ? undefined : raw ? body : JSON.stringify(body)
 			})
 		);
-	} catch (cause) {
-		console.error(`flock unreachable at ${FLOCK_API_URL}`, cause);
+	} catch {
 		return fail(502, { error: t('shell.flockUnreachable') });
 	}
 	if (res.status === 401 && !path.startsWith('/api/v1/auth/')) signedOut();

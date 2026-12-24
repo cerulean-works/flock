@@ -14,7 +14,6 @@ import asyncio
 import contextlib
 import dataclasses
 import hashlib
-import logging
 import re
 import secrets
 import time
@@ -25,6 +24,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import httpx
 import orjson
 
+from app.api.src import telemetry
 from app.api.src.core.datasets import GLOBAL, TAG, Scope
 from app.api.src.core.errors import BadGateway, Conflict, Forbidden, Invalid, NotFound
 from app.api.src.core.key_provider import ProviderError
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from app.api.src.core.s3 import Bucket
     from app.api.src.core.store import Org, Run, Store
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 MIB = 1024 * 1024
 GIB = 1024 * MIB
@@ -292,9 +292,9 @@ class Models:
         buckets themselves are ensured by the Datasets' startup pass, for both kinds."""
         try:
             if written := await self.write_manifests():
-                log.info("wrote %d missing model manifests", written)
+                log.info("missing model manifests written", count=written)
         except Exception:
-            log.exception("writing missing model manifests failed")
+            log.exception("could not write missing model manifests")
 
     def _upstream(self) -> Upstream:
         return self.store.s3.upstream
@@ -317,7 +317,9 @@ class Models:
             try:
                 found = await s3.ensure_managed(org, "models")
             except (Conflict, BadGateway, Invalid) as e:
-                log.warning("could not create %s for %s: %s", s3.MODELS, org.name, e)
+                log.warning(
+                    "could not create a managed bucket", org=org.name, bucket=s3.MODELS, error=e
+                )
                 raise BadGateway(f"The {s3.MODELS} bucket couldn't be created. {e}") from None
         if found is None:
             raise NotFound(f"{s3.MODELS} doesn't exist yet")
@@ -633,6 +635,7 @@ class Models:
                 path,
                 user.pk,
             )
+        log.info("model folder created", org=org.name, project=scope.name, path=path, user=user.pk)
         return {"path": path, "project": scope.name}
 
     async def delete_folder(self, org: Org, path: str, scope: Scope = GLOBAL) -> None:
@@ -660,6 +663,7 @@ class Models:
             )
             if deleted == "DELETE 0":
                 raise NotFound(f"folder {path} not found")
+        log.info("model folder deleted", org=org.name, project=scope.name, path=path)
 
     async def move_folder(
         self,
@@ -763,6 +767,15 @@ class Models:
                 if type(e).__name__ == "UniqueViolationError":
                     raise Taken(f"A model under {to} exists already.") from None
                 raise
+        log.info(
+            "model folder moved",
+            org=org.name,
+            project=scope.name,
+            path=path,
+            to=to,
+            to_project=target.name,
+            count=len(pks),
+        )
         return {"path": to, "project": target.name, "models": len(pks)}
 
     async def model_info(self, org: Org, name: str, scope: Scope = GLOBAL) -> dict[str, Any]:
@@ -1001,6 +1014,13 @@ class Models:
             await self.store.s3.sync.check()
         await self.bucket(org, ensure=True)
         run_pk = await self._run_pk(org, run)
+        fields: dict[str, Any] = {
+            "org": org.name,
+            "project": scope.name,
+            "model": name,
+            "user": user.pk,
+        }
+        created = False
         async with self.store.db.pool.acquire() as conn, conn.transaction():
             if await self._find(conn, org, name, scope) is None:
                 # A new model: its path must be free in its scope (D158), and its folder is
@@ -1018,6 +1038,7 @@ class Models:
                             scope.key(name),
                             user.pk,
                         )
+                        created = True
                     except Exception as e:  # asyncpg's UniqueViolationError
                         # Until 0023's contract, names are also unique across the org (D170).
                         if type(e).__name__ == "UniqueViolationError":
@@ -1062,6 +1083,16 @@ class Models:
                 dedupe_key,
             )
         upload = Upload(*record)
+        if created:
+            log.info("model created", **fields)
+        log.info(
+            "model upload opened",
+            **fields,
+            upload=upload.ulid,
+            run_pk=run_pk,
+            count=len(declared),
+            bytes=sum(f["size"] for f in declared),
+        )
         if not direct:
             try:
                 await self.store.s3.sync.confirm(org.pk, "The upload was opened")
@@ -1069,6 +1100,11 @@ class Models:
                 # The client doesn't learn its id: it opens another when it tries again.
                 await self.store.db.execute(
                     "UPDATE model_uploads SET state = 'aborted' WHERE pk = $1", upload.pk
+                )
+                log.warning(
+                    "model upload aborted, as the S3 service can't be reached",
+                    **fields,
+                    upload=upload.ulid,
                 )
                 raise BadGateway("the S3 service can't be reached: try again in a moment") from None
         return True, self._upload_info(org, model.name, upload)
@@ -1186,6 +1222,7 @@ class Models:
         hashes: dict[str, str],
         scope: Scope,
     ) -> dict[str, Any]:
+        started = time.perf_counter()
         bucket = (await self.bucket(org)).upstream_name
         for path, sha in hashes.items():
             if not SHA256.fullmatch(sha):
@@ -1233,7 +1270,16 @@ class Models:
                 answer = await self._number(conn, org, model, upload, declared, hashes)
                 if answer is None:  # a live version had its dedupe key meanwhile
                     aborted = prefix
+        fields = {
+            "org": org.name,
+            "project": scope.name,
+            "model": name,
+            "upload": ulid,
+            "user": user.pk,
+        }
         if aborted is not None:
+            reason = "model deleted" if gone else "version exists"
+            log.info("model upload aborted", **fields, reason=reason)
             await self._clean(bucket, aborted)
         if answer is None:
             if gone:
@@ -1243,6 +1289,16 @@ class Models:
                 upload = await self._upload(conn, org, name, ulid, scope=scope)
                 return await self._answered(conn, org, upload)
         pk, info = answer
+        log.info(
+            "model version committed",
+            **fields,
+            version=info["number"],
+            primary=info["primary"],
+            tags=info["tags"],
+            count=len(declared),
+            bytes=info["total_bytes"],
+            duration_ms=telemetry.since(started),
+        )
         await self._write_manifest(bucket, pk)
         return info
 
@@ -1513,7 +1569,7 @@ class Models:
             )
             return True
         except Exception:
-            log.exception("could not write the manifest of model version %d", pk)
+            log.warning("could not write a model version's manifest", version_pk=pk, exc_info=True)
             return False
 
     async def write_manifests(self) -> int:
@@ -1545,11 +1601,19 @@ class Models:
             await conn.execute(
                 "UPDATE model_uploads SET state = 'aborted' WHERE pk = $1", upload.pk
             )
+        log.info(
+            "model upload aborted",
+            org=org.name,
+            project=scope.name,
+            model=name,
+            upload=ulid,
+            user=user.pk,
+        )
         await self.store.s3.sync.prompt(org.pk)  # so nothing more lands in the folder
         try:
             await self._clean(bucket, self._folder(upload.prefix, ulid))
         except Exception:
-            log.exception("could not clean up the aborted upload %s", ulid)
+            log.warning("could not clean up an aborted upload", upload=ulid, exc_info=True)
 
     async def _clean(self, bucket: str, prefix: str) -> int:
         """Abort the multipart uploads and delete the objects under ``prefix``; returns how
@@ -1588,8 +1652,20 @@ class Models:
                     pk,
                     user.pk,
                 )
+            changed = model.primary_version != pk
             model = await self._model(conn, org, name, scope=scope)
-            return {**await self._detail(conn, org, model, pk), "previous": previous}
+            info = {**await self._detail(conn, org, model, pk), "previous": previous}
+        if changed:
+            log.info(
+                "primary model version set",
+                org=org.name,
+                project=scope.name,
+                model=name,
+                version=number,
+                previous=previous,
+                user=user.pk,
+            )
+        return info
 
     async def set_tag(
         self,
@@ -1625,6 +1701,17 @@ class Models:
                     pk,
                     user.pk,
                 )
+        if current is None or current[0] != pk:
+            log.info(
+                "model version tagged",
+                org=org.name,
+                project=scope.name,
+                model=name,
+                version=number,
+                tag=tag,
+                previous=current[1] if current is not None else None,
+                user=user.pk,
+            )
         return {"tag": tag, "version": number}
 
     async def delete_tag(self, org: Org, name: str, tag: str, scope: Scope = GLOBAL) -> None:
@@ -1637,6 +1724,7 @@ class Models:
             )
         if deleted is None:
             raise NotFound(f"tag {tag} of {display(org.name, scope.name, name)} not found")
+        log.info("model tag removed", org=org.name, project=scope.name, model=name, tag=tag)
 
     # ------------------------------------------------------------------ renaming (D134)
 
@@ -1689,7 +1777,16 @@ class Models:
                     raise Taken(f"A model named {to} exists already.") from None
                 raise
             moved = dataclasses.replace(model, name=to, project_pk=target.pk, project=target.name)
-            return await self._model_info(conn, org, moved)
+            info = await self._model_info(conn, org, moved)
+        log.info(
+            "model renamed",
+            org=org.name,
+            project=scope.name,
+            model=name,
+            to=to,
+            to_project=target.name,
+        )
+        return info
 
     # ------------------------------------------------------------------ deleting (D109)
 
@@ -1733,7 +1830,14 @@ class Models:
             if (why := await self._refusal(conn, model, pk, f"Version {number}")) is not None:
                 raise Conflict(why)
             await self._mark_deleted(conn, pk, user.pk)
-        self._spawn(self._move_quietly(pk))
+        fields = {"org": org.name, "project": scope.name, "model": name, "version": number}
+        log.info("model version deleted", **fields, version_pk=pk, user=user.pk)
+
+        async def move() -> None:
+            with telemetry.job("move deleted models to the trash", **fields):
+                await self._move_quietly(pk)
+
+        self._spawn(move())
         entries = await self._version_entries(org, [pk])
         return entries[0]
 
@@ -1755,6 +1859,8 @@ class Models:
                 model.pk,
                 user.pk,
             )
+        fields = {"org": org.name, "project": scope.name, "model": name}
+        log.info("model deleted", **fields, model_pk=model.pk, count=len(pks), user=user.pk)
         # After the model's deletion commits: a commit holding an upload's lock then sees the
         # model deleted, and aborts its upload itself.
         ulids = await self.store.db.fetch(
@@ -1762,16 +1868,23 @@ class Models:
             "RETURNING ulid",
             model.pk,
         )
+        for (ulid,) in ulids:
+            log.info("model upload aborted", **fields, upload=ulid, reason="model deleted")
         bucket = await self._bucket_of(org.pk)
 
         async def clean() -> None:
-            await self.store.s3.sync.prompt(org.pk)
-            for (ulid,) in ulids:
-                if bucket is not None:
-                    with contextlib.suppress(Exception):
-                        await self._clean(bucket, self._folder(model.prefix, ulid))
-            for (pk,) in pks:
-                await self._move_quietly(pk)
+            with telemetry.job("move deleted models to the trash", **fields):
+                await self.store.s3.sync.prompt(org.pk)
+                for (ulid,) in ulids:
+                    if bucket is not None:
+                        try:
+                            await self._clean(bucket, self._folder(model.prefix, ulid))
+                        except Exception:
+                            log.warning(
+                                "could not clean up an aborted upload", upload=ulid, exc_info=True
+                            )
+                for (pk,) in pks:
+                    await self._move_quietly(pk)
 
         self._spawn(clean())
         entries = await self._model_entries(org, [model.pk])
@@ -1781,7 +1894,11 @@ class Models:
         try:
             await self._move_to_trash(pk)
         except Exception:
-            log.exception("could not move model version %d to the trash; the sweep will", pk)
+            log.warning(
+                "could not move a model version to the trash, the sweep will",
+                version_pk=pk,
+                exc_info=True,
+            )
 
     async def _copy_all(
         self,
@@ -1817,6 +1934,8 @@ class Models:
         """Move a deleted version's folder to ``{org pk:05}/models/{pk}/`` of the trash bucket,
         copying everything before deleting anything, so it can be run again after a crash.
         Returns whether this call did it (False if done, or another is doing it)."""
+        started = time.perf_counter()
+        objects: list[ListedObject] = []
         trash = await self._ensure_trash()
         async with self.store.db.pool.acquire() as conn, conn.transaction():
             await lift_idle_timeout(conn)
@@ -1837,6 +1956,13 @@ class Models:
                 await self._copy_all(objects, bucket, source, trash, self._trash_prefix(org_pk, pk))
                 await self._remove(bucket, source)
             await conn.execute("UPDATE model_versions SET trashed_at = now() WHERE pk = $1", pk)
+        log.info(
+            "model version moved to the trash",
+            version_pk=pk,
+            count=len(objects),
+            bytes=sum(o.size for o in objects),
+            duration_ms=telemetry.since(started),
+        )
         return True
 
     # ------------------------------------------------------------------ the trash (D109)
@@ -1945,11 +2071,14 @@ class Models:
             try:
                 await self._remove(trash, self._trash_prefix(org_pk, pk))
             except Exception:
-                log.exception("could not remove the trash of model version %d", pk)
+                log.warning(
+                    "could not remove a restored version's trash", version_pk=pk, exc_info=True
+                )
 
     async def restore_version(self, org: Org, pk: int) -> dict[str, Any]:
         """Restore a deleted version of a live model, with its number and its checkpoint tags
         that are still free (D109)."""
+        started = time.perf_counter()
         bucket = (await self.bucket(org)).upstream_name
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
@@ -2000,12 +2129,23 @@ class Models:
                 [(model.pk, tag, pk) for tag in tags],
             )
             info = await self._detail(conn, org, model, pk)
+        log.info(
+            "model version restored",
+            org=org.name,
+            project=model.project,
+            model=model.name,
+            version=info["number"],
+            version_pk=pk,
+            bytes=info["total_bytes"],
+            duration_ms=telemetry.since(started),
+        )
         await self._forget_trash(trash, org.pk, [pk])
         return info
 
     async def restore_model(self, org: Org, pk: int) -> dict[str, Any]:
         """Restore a deleted model with the versions deleted with it. ``Taken`` if a live
         model has its name now."""
+        started = time.perf_counter()
         bucket = (await self.bucket(org)).upstream_name
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
@@ -2050,6 +2190,15 @@ class Models:
             await conn.execute(
                 "UPDATE models SET deleted_at = NULL, deleted_by = NULL WHERE pk = $1", pk
             )
+        log.info(
+            "model restored",
+            org=org.name,
+            project=model.project,
+            model=model.name,
+            model_pk=pk,
+            count=len(restored),
+            duration_ms=telemetry.since(started),
+        )
         await self._forget_trash(trash, org.pk, (v for v, _ in restored))
         return await self.model_info(org, model.name, model.scope)
 
@@ -2073,6 +2222,7 @@ class Models:
                 raise Conflict("This is still being moved to the trash. Try again later.")
             await self._remove(trash, self._trash_prefix(org.pk, pk))
             await conn.execute("DELETE FROM model_versions WHERE pk = $1", pk)
+        log.info("deleted model version removed for good", org=org.name, version_pk=pk)
 
     async def delete_model_now(self, org: Org, pk: int) -> None:
         """Remove a deleted model, and every deleted version of it, for good."""
@@ -2089,6 +2239,7 @@ class Models:
             if not records:
                 raise NotFound(f"deleted model {pk} not found")
             await self._purge_model(conn, trash, org.pk, pk)
+        log.info("deleted model removed for good", org=org.name, model_pk=pk)
 
     async def _purge_model(
         self, conn: asyncpg.Connection, trash: str, org_pk: int, pk: int
@@ -2134,7 +2285,16 @@ class Models:
             project_pk,
         ):
             await self._remove(trash, self._trash_prefix(org_pk, pk))
-        await self.store.db.execute("DELETE FROM models WHERE project_pk = $1", project_pk)
+        deleted = await self.store.db.execute(
+            "DELETE FROM models WHERE project_pk = $1", project_pk
+        )
+        if deleted != "DELETE 0":
+            log.info(
+                "deleted project's models removed for good",
+                org_pk=org_pk,
+                project_pk=project_pk,
+                count=int(deleted.split()[-1]),
+            )
 
     async def project_storage(self, project_pk: int) -> list[tuple[str, int]]:
         """A project's live models by name, with the bytes of their live versions."""
@@ -2173,7 +2333,7 @@ class Models:
         try:
             await self._note_activity()
         except ProviderError as e:
-            log.warning("idle uploads don't expire, as their activity can't be read: %s", e)
+            log.warning("idle uploads don't expire, as their activity can't be read", error=e)
             return 0
         expired = 0
         while True:
@@ -2189,15 +2349,17 @@ class Models:
                     return expired
                 pk, ulid, prefix, org_pk = record
                 await conn.execute("UPDATE model_uploads SET state = 'expired' WHERE pk = $1", pk)
-            # So that the proxy stops taking writes first. A failure here leaves the folder to
-            # the stray pass.
-            await self.store.s3.sync.prompt(org_pk)
-            bucket = await self._bucket_of(org_pk)
-            if bucket is not None:
-                try:
-                    await self._clean(bucket, self._folder(prefix, ulid))
-                except Exception:
-                    log.exception("could not clean up the expired upload %s", ulid)
+            with telemetry.job("expire a model upload", org_pk=org_pk, upload=ulid):
+                log.info("model upload expired", path=prefix)
+                # So that the proxy stops taking writes first. A failure here leaves the folder
+                # to the stray pass.
+                await self.store.s3.sync.prompt(org_pk)
+                bucket = await self._bucket_of(org_pk)
+                if bucket is not None:
+                    try:
+                        await self._clean(bucket, self._folder(prefix, ulid))
+                    except Exception:
+                        log.warning("could not clean up an expired upload", exc_info=True)
             expired += 1
 
     async def _note_activity(self) -> None:
@@ -2266,7 +2428,9 @@ class Models:
                     objects = await self._call(upstream.list_all(bucket, folder))
                     if not objects or any(o.last_modified > cutoff for o in objects):
                         continue
-                await self._remove(bucket, folder)
+                with telemetry.job("remove a stray upload", org_pk=org_pk, path=folder):
+                    count = await self._remove(bucket, folder)
+                    log.info("stray model upload removed", bucket=bucket, count=count)
                 removed += 1
         return removed
 
@@ -2310,6 +2474,13 @@ class Models:
                 if not live or evaluated or await self._refusal(conn, model, pk, "it"):
                     continue
                 await self._mark_deleted(conn, pk, None)
+            log.info(
+                "model version deleted by retention",
+                org_pk=model.org,
+                project=model.project,
+                model=model.name,
+                version_pk=pk,
+            )
             deleted += 1
         return deleted
 
@@ -2322,8 +2493,8 @@ class Models:
         )
         moved = 0
         for (pk,) in pks:
-            if await self._move_to_trash(pk):
-                moved += 1
+            with telemetry.job("move deleted models to the trash", version_pk=pk):
+                moved += await self._move_to_trash(pk)
         return moved
 
     async def _purge_trash(self) -> int:
@@ -2344,8 +2515,10 @@ class Models:
                 if record is None:
                     break
                 pk, org_pk = record
-                await self._remove(trash, self._trash_prefix(org_pk, pk))
-                await conn.execute("DELETE FROM model_versions WHERE pk = $1", pk)
+                with telemetry.job("sweep the model trash", org_pk=org_pk, version_pk=pk):
+                    await self._remove(trash, self._trash_prefix(org_pk, pk))
+                    await conn.execute("DELETE FROM model_versions WHERE pk = $1", pk)
+            log.info("deleted model version expired", org_pk=org_pk, version_pk=pk)
             purged += 1
         skipped: list[int] = []
         while True:
@@ -2362,11 +2535,13 @@ class Models:
                     break
                 pk, org_pk = record
                 try:
-                    async with conn.transaction():
-                        await self._purge_model(conn, trash, org_pk, pk)
+                    with telemetry.job("sweep the model trash", org_pk=org_pk, model_pk=pk):
+                        async with conn.transaction():
+                            await self._purge_model(conn, trash, org_pk, pk)
                 except Conflict:  # a version is still being moved: next time
                     skipped.append(pk)
                     continue
+            log.info("deleted model expired", org_pk=org_pk, model_pk=pk)
             purged += 1
         return purged
 
@@ -2391,7 +2566,9 @@ class Models:
                     continue
                 objects = await self._call(upstream.list_all(trash, entry))
                 if objects and all(o.last_modified <= cutoff for o in objects):
-                    await self._remove(trash, entry)
+                    with telemetry.job("remove orphaned trash", path=entry):
+                        count = await self._remove(trash, entry)
+                        log.info("orphaned trash removed", count=count)
                     removed += 1
         return removed
 
@@ -2410,9 +2587,10 @@ class Models:
     async def _sweep_loop(self) -> None:
         while True:
             await asyncio.sleep(self.SWEEP_INTERVAL)
+            started = time.perf_counter()
             try:
                 done = await self.sweep()
                 if any(done.values()):
-                    log.info("swept models: %s", done)
+                    log.info("models swept", **done, duration_ms=telemetry.since(started))
             except Exception:
-                log.exception("sweeping models failed")
+                log.exception("could not sweep models")

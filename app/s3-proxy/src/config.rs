@@ -3,6 +3,8 @@
 
 use anyhow::{Context, Result, bail};
 
+use crate::logs::Format;
+
 #[derive(Debug, Clone)]
 pub struct Settings {
     pub database_url: String,
@@ -34,6 +36,7 @@ pub struct Settings {
     /// Test-only endpoints (`/_flock/notifications`), never in production.
     pub test_hooks: bool,
     pub log_level: String,
+    pub log_format: Format,
 }
 
 /// What `flock-s3-proxy admin` needs (047, D306): no upstream, and a token of its own.
@@ -44,6 +47,7 @@ pub struct AdminSettings {
     pub host: String,
     pub port: u16,
     pub log_level: String,
+    pub log_format: Format,
 }
 
 pub const ADMIN_PORT: u16 = 8091;
@@ -81,6 +85,10 @@ fn log_level() -> String {
     env("FLOCK_LOG_LEVEL").unwrap_or_else(|| "info".into()).to_ascii_lowercase()
 }
 
+fn log_format() -> Result<Format> {
+    env("FLOCK_LOG_FORMAT").map_or(Ok(Format::Auto), |v| Format::parse(&v))
+}
+
 impl AdminSettings {
     /// From the environment, then `--host` and `--port` on top.
     pub fn load(args: &[String]) -> Result<Self> {
@@ -90,6 +98,7 @@ impl AdminSettings {
             host: env("FLOCK_S3_HOST").unwrap_or_else(|| "0.0.0.0".into()),
             port: parsed("FLOCK_S3_ADMIN_PORT")?.unwrap_or(ADMIN_PORT),
             log_level: log_level(),
+            log_format: log_format()?,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -134,6 +143,7 @@ impl Settings {
             slow_seconds: parsed("FLOCK_S3_SLOW_SECONDS")?.unwrap_or(10.0),
             test_hooks: flag("FLOCK_S3_TEST_HOOKS")?,
             log_level: log_level(),
+            log_format: log_format()?,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {

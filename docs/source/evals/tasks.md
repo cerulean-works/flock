@@ -77,7 +77,7 @@ A few behaviours follow OLMES for parity and are worth knowing:
 
 ### Held-out tasks
 
-The `heldout` suite holds the four benchmarks OLMo 3 reports but never used to choose between models (2512.13961): BIG-Bench Hard, MMLU-Pro, DeepMind Mathematics and LBPP. It also holds our own 會考 papers, `heldout:cap`, described after them. **Their scores are reported only.** No decision, comparison of training runs or choice of data reads them, so that they stay a check on what the decisions picked. A trainer refuses them as validation tasks, and `heldout` has no score of its own.
+The `heldout` suite holds the four benchmarks OLMo 3 reports but never used to choose between models (2512.13961): BIG-Bench Hard, MMLU-Pro, DeepMind Mathematics and LBPP. It also holds our own 會考 and 學測 papers, `heldout:cap` and `heldout:gsat`, described after them. **Their scores are reported only.** No decision, comparison of training runs or choice of data reads them, so that they stay a check on what the decisions picked. A trainer refuses them as validation tasks, and `heldout` has no score of its own.
 
 - **BBH** (`bbh_<subtask>`) follows OLMES's `bbh:cot::olmo3:heldout`: the subtask's header and its three examples from the paper, each `Question: <input>\nAnswer: Let's think step by step. <reasoning>`, then the question. One answer is sampled at temperature 0.6 and top-p 0.6, up to 512 tokens, stopping at a blank line or a new `Question:`. The answer is read with OLMo 3's patterns (`So the answer is (B).` and others) and compared ignoring case and punctuation, but for `dyck_languages`, whose answers are brackets.
 - **MMLU-Pro** (`mmlu_pro_<category>`) follows OLMES's `mmlu_pro_<category>:mc::none`: the question with lettered options, ` A.` to ` J.`, then `Answer:`, scored by the log-probability of each letter. Each category is shown its own first five `validation` rows.
@@ -87,6 +87,8 @@ The `heldout` suite holds the four benchmarks OLMo 3 reports but never used to c
 `heldout:bbh`, `heldout:mmlu_pro` and `heldout:deepmind_math` average over every doc, not over subtasks, as OLMES's micro average does (see [Suites](#suites)). A 4,096-token answer doesn't fit next to its prompt in a model of 4,096 tokens: the prompt is kept whole and the answer stops at the model's length, counted as a cap hit, as OLMES's vLLM backend does.
 
 `heldout` also holds `heldout:cap`, past papers of the 會考 (CAP), Taiwan's junior-high exit exam, on its five subjects other than writing (`cap_chinese`, `cap_english`, `cap_math`, `cap_science` and `cap_social`). Its items are the real exam's single-answer questions from the regular papers of 103 to 112 and the make-up papers of 109 to 111 (ROC years), as publishers transcribed them, kept only when the text alone answers them; every item was read before the set was frozen, and an item whose key the reader could not confirm but found complete is scored, as in `tc_edu`. The prompt, the five examples and the metric are `tc_edu:cap`'s, so the two differ only in their items: `tc_edu:cap` is mostly publishers' own questions on the same subjects. The dataset is private: it is held out, so it stays off the web, and its examples are tc_edu's publishers' items.
+
+`heldout:gsat` holds past papers of the 學測 (GSAT), Taiwan's General Scholastic Ability Test, on five subjects (`gsat_chinese`, `gsat_english`, `gsat_math`, `gsat_science` and `gsat_social`). Its items are the real exam's single-answer questions from the papers of 111 to 115 (ROC years), as the College Entrance Examination Center published them, kept only when the text alone answers them; `gsat_math` takes 數學A and 數學B together. The text of 數學 and 自然, whose formulas the published files hold as embedded objects, is read from the papers by OCR, with formulas in LaTeX. Every item was read before the set was frozen, and an item whose key the reader could not confirm but found complete is scored, as in `heldout:cap`. 國文, 英文, 自然 and 社會 take `tw_mock_exams`' prompt and its five examples, so each differs from the mock exam task of its subject only in its items. The mock exams have no mathematics, so `gsat_math` shows the five shortest self-contained items of the 111 papers, held out of scoring. The dataset is private, as it is held out.
 
 `drcd_bpb` scores Traditional Chinese reading comprehension as OLMo 3 scores SQuAD and DROP: the bits per byte of the gold answer after the passage and the question. It reads `cerulean-works/drcd`, a parquet mirror of DRCD's GitHub release in SQuAD's schema. A request is `文章：<passage>\n問題：<question>\n答案：` and the first of the two annotated answers, with no space before it, after one example from `validation`. There is no title line, since many DRCD titles are Wikipedia page names in Simplified script. OLMES has no DRCD task, so the reference its requests and float32 scores match is lm-evaluation-harness v0.4.3 rendering this format, as for TMMLU+. OLMo 3 shows SQuAD five examples; DRCD shows one, so that every request fits in 2,048 tokens under OLMo 2's and Qwen 2.5's tokenizers.
 
@@ -118,6 +120,17 @@ The `fineweb` suite scores held-out web text in three languages, all in windows 
 
 `tw_text` and `tw_text_v1` score Traditional Chinese text written in Taiwan and published from 2026-04-01 on, in Paloma's shape: one task per domain of each source, `tw_text_<source>__<domain>` or `tw_text_v1_<source>__<domain>`, or `tw_text_<source>` and `tw_text_v1_<source>` for a source with one domain, each over its domain's rows of the `test` split in windows of 2048 tokens with `bits_per_byte` as its primary metric. `tw_text` reads the frozen `v0` of the private dataset `cerulean-works/tw-text-v0` (24 domains), and `tw_text_v1` the frozen `v1` of `cerulean-works/tw-text-v1` (63 domains, drawn from each source's own metadata and sampled equally). They are two measurements and never read together. Both have the same 11 sources, `judicial`, `ly`, `gov_press`, `cna`, `pts`, `ltn`, `cnyes`, `twreporter`, `ptt`, `zhwiki` and `theses`, and `flock/eval/tasks/tw_text.py` lists their domains at each revision. `theses` is not held out in time: a thesis carries only its academic year (115, dated from 2026-08-01), so its text may predate the window. `judicial` covers 2026-04-01 to 2026-08-31 only. [Scoring Taiwan Traditional Chinese text](tw-text) describes both sets, how they differ and how to get access.
 
+### Behaviour tasks
+
+A behaviour task scores how consistently a model answers, not how well it answers: each doc is one fact or one word pair, its choices a grid of contexts by candidate answers, and the task reports a `margin` (its primary metric) and a `pass_rate`, each with its standard error over docs. Its lists are tab-separated files in `flock/eval/tasks/lists/`, pinned by their sha256, so the tasks read nothing from a hub. [Reading behaviour tests](behaviour) defines each test and how to read it.
+
+| Task | List | Docs | Test |
+|---|---|---|---|
+| `behaviour_script_exposure_zh` | `facts-zh.tsv` | 85 facts | the same cloze in Traditional and Simplified script |
+| `behaviour_regional_terms_zh` | `regional.tsv` | 40 word pairs | a Taiwan word against a Mainland one, after Taiwan and Mainland cities |
+| `behaviour_negation_en`, `behaviour_negation_zh` | `facts-en.tsv`, `facts-zh.tsv` | 85 facts | a statement against its negation |
+| `behaviour_paraphrase_en`, `behaviour_paraphrase_zh` | `facts-en.tsv`, `facts-zh.tsv` | 85 facts | six paraphrases of one cloze |
+
 ## Suites
 
 A suite's score is the unweighted mean of its members' scores, as OLMES's `macro` aggregate, or, for a suite marked `micro`, the mean over all its tasks' docs, as OLMES's `micro` aggregate, so a large task counts for more. A suite marked `flat` is scored from every task under it instead, each counting once (see below). A member task gives the suite's `metric`, or its own primary metric if the suite sets none. A member suite counts as one member, whatever its size, and gives its own score, so a suite that sets `metric` holds only suites that set the same one. A scored suite's members share one scale: all accuracies, or all one other metric such as `bpb` or perplexity `bits_per_byte`, since those don't average. `base_easy` has no score of its own: it groups suites whose scores don't average, so that one name runs them all.
@@ -140,7 +153,8 @@ A suite's score is the unweighted mean of its members' scores, as OLMES's `macro
 | `heldout:deepmind_math` | the 56 `deepmind_math_<category>` tasks | `pass_at_1`, averaged over docs | `deepmind_math::olmo3:heldout`, without its chat format |
 | `heldout:lbpp` | `lbpp` | `pass_at_1` | `lbpp::olmo3` |
 | `heldout:cap` | `cap_chinese`, `_english`, `_math`, `_science` and `_social`: real 會考 papers, held out | each task's primary metric (`acc_per_char`) | none |
-| `heldout` | the five `heldout:` suites, reported only | unscored | `olmo3:heldout`, plus `heldout:cap` |
+| `heldout:gsat` | `gsat_chinese`, `_english`, `_math`, `_science` and `_social`: real 學測 papers, held out | each task's primary metric (`acc_per_char`) | none |
+| `heldout` | the six `heldout:` suites, reported only | unscored | `olmo3:heldout`, plus `heldout:cap` and `heldout:gsat` |
 | `base_easy` | `base_easy:qa_rc`, `base_easy:qa_bpb`, `base_easy:math_bpb`, `base_easy:code_bpb` | unscored | none |
 | `tmmluplus:stem`, `tmmluplus:social_sciences`, `tmmluplus:humanities`, `tmmluplus:other` | that category's subject tasks | each task's primary metric (`acc_per_char`) | none |
 | `tmmluplus` | the four category suites | each category suite's score | none |
@@ -187,6 +201,8 @@ A suite's score is the unweighted mean of its members' scores, as OLMES's `macro
 | `report:zh` | the three `report:zh:` domain suites above | each member suite's score | none |
 | `report:zh:drcd_bpb` | `drcd_bpb` | `bpb` | none |
 | `report` | `report:en`, `report:en:mathematics`, `report:zh`, `base_easy:code_bpb`, `paloma`, `tw_text`, `report:zh:drcd_bpb`, `genqa`, `ceval` | unscored | none |
+| `behaviour:<test>` | the one `behaviour_<test>` task | `margin` | none |
+| `behaviour` | the six `behaviour:<test>` suites | unscored | none |
 
 [Choose a tier](tiers) says when to run `decide` and `report` and how their scores read.
 
@@ -217,6 +233,12 @@ A `tw_text` or `tw_text_v1` source is a suite of its domains, scored as their un
 [[autodoc]] eval.tasks.GoldOnlyTask
 
 [[autodoc]] eval.tasks.GenerativeTask
+
+[[autodoc]] eval.tasks.BehaviourTask
+
+[[autodoc]] eval.tasks.Grid
+
+[[autodoc]] eval.tasks.Reading
 
 [[autodoc]] eval.tasks.Grade
 

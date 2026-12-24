@@ -1,6 +1,5 @@
 import asyncio
 import hashlib
-import logging
 import secrets
 import string
 import time
@@ -14,13 +13,14 @@ import orjson
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
+from app.api.src import telemetry
 from app.api.src.core.errors import Conflict, Forbidden, NotFound, TooManyAttempts
 from app.api.src.core.live import close_message, publish
 
 if TYPE_CHECKING:
     from app.api.src.core.store import Org, Project, Store
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 
 @dataclass(eq=False)
@@ -391,21 +391,32 @@ class Accounts:
 
     async def hash_password(self, password: str) -> str:
         # argon2 takes tens of ms of CPU by design: keep it off the event loop.
-        return await asyncio.to_thread(self.hasher.hash, password)
+        with telemetry.span("hash password"):
+            return await asyncio.to_thread(self.hasher.hash, password)
 
     async def check_password(self, user: User | None, password: str) -> bool:
         stored = user.password_hash if user is not None else None
-        try:
-            await asyncio.to_thread(self.hasher.verify, stored or self._dummy_hash, password)
-        except VerificationError, InvalidHashError:
-            return False
+        with telemetry.span("check password"):
+            try:
+                await asyncio.to_thread(self.hasher.verify, stored or self._dummy_hash, password)
+            except VerificationError, InvalidHashError:
+                return False
         return stored is not None
 
     async def login(self, email: str, password: str) -> User | None:
         user = await self.user_by_email(email)
-        return user if await self.check_password(user, password) else None
+        if await self.check_password(user, password):
+            return user
+        reason = "wrong password"
+        if user is None:
+            reason = "no such account"
+        elif user.password_hash is None:
+            reason = "the account has no password"
+        pk = user.pk if user is not None else None
+        log.info("sign-in refused", method="password", reason=reason, user=pk)
+        return None
 
-    async def start_session(self, user: User) -> dict[str, Any]:
+    async def start_session(self, user: User, method: str = "password") -> dict[str, Any]:
         refresh = secrets.token_urlsafe(32)
         expires_at = time.time() + self.store.settings.refresh_token_ttl
         pk = await self.store.db.fetchval(
@@ -415,6 +426,7 @@ class Accounts:
             self.digest(refresh),
             expires_at,
         )
+        log.info("signed in", user=user.pk, method=method, session_pk=pk)
         return self._tokens(Session(pk, user.pk, expires_at), refresh)
 
     def _tokens(self, session: Session, refresh: str) -> dict[str, Any]:
@@ -450,19 +462,24 @@ class Accounts:
             expires_at,
         )
         if record is None or await self.user(record[1]) is None:
+            # Whose it was isn't known: a used token's digest is gone.
+            log.info("token refresh refused", reason="unknown, used or expired token")
             return None
         return self._tokens(Session(record[0], record[1], expires_at), new)
 
     async def end_session(self, session: Session) -> None:
         await self.store.db.execute("DELETE FROM sessions WHERE pk = $1", session.pk)
+        log.info("signed out", user=session.user, session_pk=session.pk, kind=session.kind)
 
     async def end_sessions(self, user: User, keep: Session | None = None) -> None:
         """Sign ``user`` out everywhere (except ``keep``), CLI sessions included; their access
         tokens and CLI tokens stop working."""
         kept = keep.pk if keep is not None else None
-        await self.store.db.execute(
+        deleted = await self.store.db.execute(
             "DELETE FROM sessions WHERE user_pk = $1 AND pk IS DISTINCT FROM $2", user.pk, kept
         )
+        if count := int(deleted.rpartition(" ")[2]):  # "DELETE 3"
+            log.info("sessions revoked", user=user.pk, count=count)
 
     async def issue_code(self, user: User) -> str:
         """A one-time code standing for a completed Google sign-in (see ``redeem_code``)."""
@@ -481,6 +498,8 @@ class Accounts:
             "DELETE FROM auth_codes WHERE digest = $1 AND expires_at > now() RETURNING user_pk",
             self.digest(code),
         )
+        if pk is None:
+            log.info("sign-in refused", method="google", reason="invalid or expired code")
         return await self.user(pk)
 
     # ------------------------------------------------------------------ CLI sessions
@@ -500,6 +519,7 @@ class Accounts:
         )
         assert record is not None
         pk, created_at = record
+        log.info("CLI session created", user=user.pk, session_pk=pk)
         return Session(pk, user.pk, expires_at, "cli", name, created_at), token
 
     async def session_for_cli_token(self, token: str) -> Session | None:
@@ -537,7 +557,7 @@ class Accounts:
                 expires_at,
             )
         except Exception:
-            log.exception("could not record the use of CLI session %s", pk)
+            log.exception("could not record the use of a CLI session", session_pk=pk)
 
     async def cli_sessions(self, user: User) -> list[Session]:
         """``user``'s live CLI sessions, with this replica's record of their use."""
@@ -566,6 +586,7 @@ class Accounts:
         )
         if deleted is None:
             raise NotFound(f"command line sign-in {pk} not found")
+        log.info("CLI session revoked", user=user.pk, session_pk=pk)
 
     # ------------------------------------------------------------------ device sign-in
 
@@ -581,6 +602,7 @@ class Accounts:
         db = self.store.db
         await db.execute("DELETE FROM device_grants WHERE expires_at <= now()")
         if await db.fetchval("SELECT count(*) FROM device_grants") >= self.MAX_DEVICE_GRANTS:
+            log.warning("too many CLI sign-ins wait for approval", limit=self.MAX_DEVICE_GRANTS)
             return None
         device_code = secrets.token_urlsafe(32)
         record = None
@@ -651,6 +673,7 @@ class Accounts:
             self.WRONG_CODE_WINDOW,
         )
         if misses >= self.WRONG_CODES:
+            log.warning("too many wrong CLI sign-in codes", user=user.pk, limit=self.WRONG_CODES)
             raise TooManyAttempts("too many wrong codes: wait a few minutes and try again")
         record = await db.fetchrow(
             f"SELECT {self.GRANT_COLUMNS} FROM device_grants WHERE user_code = $1 "
@@ -670,6 +693,7 @@ class Accounts:
             user.pk if approve else None,
             not approve,
         )
+        log.info("CLI sign-in decided", user=user.pk, approved=approve)
 
     # ------------------------------------------------------------------ wandb keys
 
@@ -696,6 +720,7 @@ class Accounts:
             self.digest(key),
         )
         assert record is not None
+        log.info("wandb key created", user=user.pk, key_pk=record[0])
         return ApiKey(record[0], user.pk, name, key[:12], record[1]), key
 
     async def delete_api_key(self, user: User, pk: int) -> None:
@@ -704,6 +729,7 @@ class Accounts:
         )
         if deleted is None:
             raise NotFound(f"wandb key {pk} not found")
+        log.info("wandb key revoked", user=user.pk, key_pk=pk)
 
     # ------------------------------------------------------------------ users
 
@@ -767,6 +793,7 @@ class Accounts:
                 user.pk,
             )
         user.roles = {org: "admin" for (org,) in orgs}
+        log.info("first account created", user=user.pk)
         self.store.avatars.gravatar_later(user)
         return user
 
@@ -792,6 +819,11 @@ class Accounts:
                 default,
                 superadmin,
             )
+        # ``user`` is who does it, so the account changed has a name of its own.
+        if superadmin != user.is_superadmin:
+            log.info("super admin changed", account=user.pk, superadmin=superadmin)
+        if others := sorted(fields.keys() - {"is_superadmin"}):
+            log.info("account changed", account=user.pk, fields=others)
         user.name, user.default_org, user.is_superadmin = name, default, superadmin
 
     async def set_password(self, user: User, password: str, keep: Session | None = None) -> None:
@@ -801,6 +833,7 @@ class Accounts:
             "UPDATE users SET password_hash = $2 WHERE pk = $1", user.pk, password_hash
         )
         user.password_hash = password_hash
+        log.info("password changed", user=user.pk)
         await self.end_sessions(user, keep)
 
     async def delete_user(self, user: User) -> None:
@@ -829,6 +862,7 @@ class Accounts:
                 user.pk,
             )
             await conn.execute("DELETE FROM users WHERE pk = $1", user.pk)
+        log.info("account deleted", account=user.pk, superadmin=user.is_superadmin)
         await self.store.avatars.release(user.avatar)
 
     async def provider_user(
@@ -841,7 +875,7 @@ class Accounts:
     ) -> User:
         """The account for a sign-in with a provider, which verified ``email``: found by the
         provider's id, else linked by email, else created: from ``invite``, as the first account
-        (Google only), or in no organization (GitHub only, 051)."""
+        (Google only), or in no organization (GitHub only, 053)."""
         email = email.lower()
         column = self.LINKS[provider]
         found = await self._users(f"u.{column} = $1", sub)
@@ -854,6 +888,7 @@ class Accounts:
                 f"UPDATE users SET {column} = $2 WHERE pk = $1", user.pk, sub
             )
             setattr(user, column, sub)
+            log.info("sign-in linked", method=provider, user=user.pk)
         if user is not None:
             if invite is not None:
                 await self.accept_invite(invite, user)
@@ -902,6 +937,7 @@ class Accounts:
         if added is None:
             raise Conflict(f"{user.email} is already a member of {org.name}")
         user.roles[org.pk] = role
+        log.info("member added", org=org.name, account=user.pk, role=role)
 
     @staticmethod
     async def _check_admin_remains(conn: asyncpg.Connection, user: User, org: Org) -> None:
@@ -927,6 +963,13 @@ class Accounts:
                 org.pk,
                 role,
             )
+        log.info(
+            "member role changed",
+            org=org.name,
+            account=user.pk,
+            role=role,
+            previous=user.roles[org.pk],
+        )
         user.roles[org.pk] = role
 
     async def remove_member(self, user: User, org: Org) -> None:
@@ -944,6 +987,7 @@ class Accounts:
             projects = await conn.fetch("SELECT pk FROM projects WHERE org_pk = $1", org.pk)
             await publish(conn, [close_message(pk) for (pk,) in projects])
         del user.roles[org.pk]
+        log.info("member removed", org=org.name, account=user.pk)
 
     # ------------------------------------------------------------------ invites
 
@@ -966,7 +1010,9 @@ class Accounts:
             self.store.settings.invite_ttl,
         )
         assert record is not None
-        return Invite(*record), token
+        invite = Invite(*record)
+        log.info("invitation created", org=org.name, invite_pk=invite.pk, role=role, user=by.pk)
+        return invite, token
 
     async def invites(self, org: Org) -> list[Invite]:
         """``org``'s invites that are still waiting to be accepted."""
@@ -993,6 +1039,7 @@ class Accounts:
         )
         if deleted is None:
             raise NotFound(f"invite {pk} not found")
+        log.info("invitation revoked", org=org.name, invite_pk=pk)
 
     @staticmethod
     async def _claim(conn: asyncpg.Connection, invite: Invite) -> None:
@@ -1005,6 +1052,17 @@ class Accounts:
         )
         if claimed is None:
             raise NotFound("this invitation was already used or withdrawn")
+
+    @staticmethod
+    def _log_accepted(invite: Invite, user: User, new_account: bool) -> None:
+        log.info(
+            "invitation accepted",
+            org_pk=invite.org,
+            invite_pk=invite.pk,
+            role=invite.role,
+            user=user.pk,
+            new_account=new_account,
+        )
 
     async def accept_invite(self, invite: Invite, user: User) -> None:
         """Add an existing account to the invite's org (the account must have its email)."""
@@ -1020,6 +1078,7 @@ class Accounts:
                 invite.role,
             )
         user.roles.setdefault(invite.org, invite.role)
+        self._log_accepted(invite, user, new_account=False)
 
     async def register(
         self,
@@ -1043,6 +1102,7 @@ class Accounts:
                 invite.role,
             )
         user.roles[invite.org] = invite.role
+        self._log_accepted(invite, user, new_account=True)
         self.store.avatars.gravatar_later(user)
         return user
 
@@ -1060,6 +1120,7 @@ class Accounts:
             by.pk,
             self.store.settings.reset_ttl,
         )
+        log.info("password reset link created", account=user.pk, user=by.pk)
         return token, expires_at
 
     async def find_reset(self, token: str) -> User | None:
@@ -1079,5 +1140,6 @@ class Accounts:
         user = await self.user(pk)
         if user is None:
             raise NotFound("this reset link is invalid, expired or already used")
+        log.info("password reset link used", user=user.pk)
         await self.set_password(user, password)
         return user

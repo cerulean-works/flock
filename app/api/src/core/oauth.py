@@ -128,7 +128,7 @@ class Google(Provider):
 
 class GitHub(Provider):
     """GitHub has no ID token, so its API says who signed in. The access token is used for that
-    and then forgotten: Flock keeps none and does nothing on GitHub (051)."""
+    and then forgotten: Flock keeps none and does nothing on GitHub (053)."""
 
     NAME = "github"
     LABEL = "GitHub"

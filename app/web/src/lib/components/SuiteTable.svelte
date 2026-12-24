@@ -22,7 +22,12 @@
 		loss_per_token: 'evals.lossPerToken',
 		perplexity: 'evals.perplexity'
 	} as const satisfies Record<Scale, MessageKey>;
-	export const scaleText = (s: Scale | null) => t(s === null ? 'evals.scaleUnknown' : SCALES[s]);
+	/** A scale in words. A task's metric named as a column by hand may be on none of them (`f1`,
+	 * `pass_rate`): it reads as its own name. */
+	export const scaleText = (s: string | null) => {
+		if (s === null) return t('evals.scaleUnknown');
+		return s in SCALES ? t(SCALES[s as Scale]) : s;
+	};
 </script>
 
 <!--

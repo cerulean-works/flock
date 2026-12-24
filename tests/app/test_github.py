@@ -1,4 +1,4 @@
-"""Signing in with GitHub (051): anyone may, and a new account belongs to no organization."""
+"""Signing in with GitHub (053): anyone may, and a new account belongs to no organization."""
 
 from __future__ import annotations
 

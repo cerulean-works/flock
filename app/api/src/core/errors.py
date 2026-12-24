@@ -44,3 +44,5 @@ class Invalid(ValueError):
 
 class BadGateway(Exception):
     """A server Flock relies on, such as the S3 server, refused or failed (HTTP 502)."""
+
+    loggable: str | None = None  # logged in place of a text that can quote data (D330)

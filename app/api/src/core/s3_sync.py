@@ -2,11 +2,12 @@
 
 import asyncio
 import contextlib
-import logging
+import time
 import weakref
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from app.api.src import telemetry
 from app.api.src.core.errors import BadGateway
 from app.api.src.core.key_provider import (
     Applied,
@@ -31,13 +32,14 @@ if TYPE_CHECKING:
 
     from app.api.src.core.store import Store
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 # What closes the buckets Flock owns (D97, D160), by their kind.
 GUARDS = {
     "models": (
         Guard("", allow_delete=False, message="flock-models is written through flock models push"),
     ),
+    "runs": (Guard("", allow_delete=False, message="flock-runs holds what runs uploaded"),),
     # Deletes are let through, so what a deleted project left can still be cleaned up.
     "datasets": (
         Guard("-projects/", allow_delete=True, message="{folder}/ isn't a project of this org"),
@@ -201,7 +203,7 @@ class S3Sync:
             answer = await call
         except Unavailable as e:
             if not self._down:
-                log.warning("changes to S3 access wait: %s", e)
+                log.warning("changes to S3 access wait", error=e)
             self._down = True
             raise
         except Refused:
@@ -224,7 +226,7 @@ class S3Sync:
         try:
             await self._ask(self.provider.check())
         except ProviderError as e:
-            log.warning("refused a change to S3 access: %s", e)
+            log.warning("refused a change to S3 access", error=e)
             raise BadGateway("the S3 service can't be reached, so nothing was changed") from None
 
     async def confirm(self, org_pk: int, done: str) -> None:
@@ -233,7 +235,7 @@ class S3Sync:
         try:
             await self._settle_org(org_pk)
         except ProviderError as e:
-            log.warning("a change to org %d waits for the S3 service: %s", org_pk, e)
+            log.warning("a change waits for the S3 service", org_pk=org_pk, error=e)
             raise BadGateway(
                 f"{done}, but the S3 service couldn't be told yet. It will be as soon as it "
                 "answers."
@@ -247,7 +249,7 @@ class S3Sync:
             async with asyncio.timeout(self.PROMPT):
                 await self._settle_org(org_pk)
         except (ProviderError, TimeoutError) as e:
-            log.warning("a change to org %d waits for the S3 service: %r", org_pk, e)
+            log.warning("a change waits for the S3 service", org_pk=org_pk, error=e)
 
     async def revoked(self, access_key_id: str) -> None:
         """Wait up to ``REVOKE_WAIT`` for the provider to hear that a key is gone."""
@@ -255,7 +257,9 @@ class S3Sync:
             async with asyncio.timeout(self.REVOKE_WAIT):
                 await self._settle_keys([access_key_id])
         except (ProviderError, TimeoutError) as e:
-            log.warning("revoking S3 key %s waits for the S3 service: %r", access_key_id, e)
+            log.warning(
+                "revoking an S3 key waits for the S3 service", access_key_id=access_key_id, error=e
+            )
 
     async def issue(self, org_pk: int, request: KeyRequest) -> Credential:
         """A new key. If the provider is behind on the org (or was never prepared), it's brought
@@ -299,8 +303,10 @@ class S3Sync:
                 org_pk,
             )
             if pks:
-                await self._put(org_pk)
+                applied, _ = await self._put(org_pk)
                 await self._delete(pks)
+                if changed := {kind: n for kind, n in applied.changed.items() if n}:
+                    log.info("S3 access changed", org_pk=org_pk, changed=changed)
 
     async def _settle_keys(self, access_key_ids: Sequence[str]) -> None:
         """Deliver what became of these keys: those that exist are adopted, others revoked. One
@@ -336,6 +342,7 @@ class S3Sync:
         gone = [akid for akid in dict.fromkeys(access_key_ids) if akid not in there]
         if gone:
             await self._ask(self.provider.revoke(gone))
+            log.debug("the S3 service revoked keys", count=len(gone))
         if records:
             await self._adopt(records)
         await self._delete(pks)
@@ -363,8 +370,14 @@ class S3Sync:
             self.LEASE,
             self.BATCH,
         )
-        if not rows:
-            return 0
+        if rows:
+            with telemetry.job("deliver S3 changes", count=len(rows)):
+                started = time.perf_counter()
+                await self._deliver(rows)
+                log.debug("S3 changes delivered", duration_ms=telemetry.since(started))
+        return len(rows)
+
+    async def _deliver(self, rows: Sequence[Any]) -> None:
         orgs: dict[int, list[int]] = {}
         keys: dict[int, dict[str, list[int]]] = {}
         for pk, org_pk, akid in rows:
@@ -375,14 +388,20 @@ class S3Sync:
         limit = asyncio.Semaphore(self.ORGS_AT_ONCE)
         failures: list[Exception] = []
 
-        async def settle(pks: Sequence[int], call: Callable[[], Awaitable[None]]) -> None:
+        async def settle(
+            org_pk: int, pks: Sequence[int], call: Callable[[], Awaitable[None]]
+        ) -> None:
             async with limit:
                 if failures:  # the rest would fail too
                     return
                 try:
                     await call()
                 except Refused as e:
-                    log.error("the S3 service refused a change, trying again later: %s", e)
+                    log.error(
+                        "the S3 service refused a change, trying again later",
+                        org_pk=org_pk,
+                        error=e,
+                    )
                     await self._defer(pks)
                 except Exception as e:  # noqa: BLE001 - raised below
                     failures.append(e)
@@ -391,17 +410,18 @@ class S3Sync:
             # Orgs first: a new org's keys need it. One org's refused keys don't hold up others'.
             await asyncio.gather(
                 *(
-                    settle(pks, lambda org_pk=org_pk: self._settle_org(org_pk))
+                    settle(org_pk, pks, lambda org_pk=org_pk: self._settle_org(org_pk))
                     for org_pk, pks in orgs.items()
                 )
             )
             await asyncio.gather(
                 *(
                     settle(
+                        org_pk,
                         [pk for pks in ids.values() for pk in pks],
                         lambda ids=ids: self._settle_keys(list(ids)),
                     )
-                    for ids in keys.values()
+                    for org_pk, ids in keys.items()
                 )
             )
         except asyncio.CancelledError:  # a shutdown: another replica needn't wait for the lease
@@ -411,7 +431,6 @@ class S3Sync:
         if failures:
             await self._release(rows)
             raise failures[0]
-        return len(rows)
 
     async def _release(self, rows: Sequence[Any]) -> None:
         await self.store.db.execute(
@@ -432,6 +451,7 @@ class S3Sync:
 
     async def _deliver_loop(self) -> None:
         delay, longest = self.RETRY
+        failing: type[Exception] | None = None  # what was logged, until it works again
         while True:
             self._wanted.clear()
             self._recovered.clear()
@@ -439,13 +459,18 @@ class S3Sync:
                 while await self.deliver():
                     delay = self.RETRY[0]
             except Exception as e:
-                if not isinstance(e, Unavailable):  # which was logged when it began
+                # Unavailable was logged when it began.
+                if not isinstance(e, Unavailable) and type(e) is not failing:
+                    failing = type(e)
                     log.exception("delivering changes to the S3 service failed")
                 # Not woken by new rows, which would only fail too.
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._recovered.wait(), delay)
                 delay = min(delay * 2, longest)
                 continue
+            if failing is not None:
+                failing = None
+                log.info("changes are delivered to the S3 service again")
             delay = self.RETRY[0]
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wanted.wait(), self.POLL)
@@ -455,6 +480,7 @@ class S3Sync:
     async def fill(self) -> None:
         """Send everything: the secret, every org, then every key, then say that's all (047,
         section 5). Anything that fails ends it, since the proxies serve once it's complete."""
+        started = time.perf_counter()
         await self._ask(self.provider.prepare(self.secret))
         orgs = await self.store.db.fetch("SELECT pk FROM orgs ORDER BY pk")
         for (org_pk,) in orgs:
@@ -462,7 +488,12 @@ class S3Sync:
         keys = await self._adopt_all()
         await self._confirm_data()
         self.filled.set()
-        log.info("the S3 service has all %d orgs (%d keys were new to it)", len(orgs), keys)
+        log.info(
+            "the S3 service has all orgs",
+            count=len(orgs),
+            new_keys=keys,
+            duration_ms=telemetry.since(started),
+        )
 
     async def _confirm_data(self) -> None:
         """Say that the provider has everything as of now, once it has what the outbox holds:
@@ -513,14 +544,14 @@ class S3Sync:
                 else:
                     complete = False
             except Refused as e:
-                log.error("the S3 service refused the state of org %d: %s", org_pk, e)
+                log.error("the S3 service refused the state of an org", org_pk=org_pk, error=e)
                 complete = False
                 continue
             changed = {kind: n for kind, n in applied.changed.items() if n}
             if changed and not pending:  # else a change just made may be all it is
-                log.warning("the S3 service had drifted for org %d: %s", org_pk, changed)
+                log.warning("the S3 service had drifted", org_pk=org_pk, changed=changed)
         if added := await self._adopt_all(pending=False):
-            log.warning("the S3 service was missing %d keys", added)
+            log.warning("the S3 service was missing keys", count=added)
         if complete:
             await self._confirm_data()
 
@@ -538,27 +569,44 @@ class S3Sync:
 
     async def _full_loop(self) -> None:
         delay, longest = self.RETRY
+        failing: type[Exception] | None = None  # what was logged
         while not self.filled.is_set():
-            try:
-                await self.fill()
-            except Exception as e:
-                if isinstance(e, ProviderError):
-                    log.warning("couldn't send everything to the S3 service, retrying: %s", e)
-                else:
-                    log.exception("couldn't send everything to the S3 service, retrying")
-                await asyncio.sleep(delay)
-                delay = min(delay * 2, longest)
+            with telemetry.job("fill the S3 service") as span:
+                try:
+                    await self.fill()
+                    break
+                except Exception as e:
+                    telemetry.failed(span, e)
+                    if type(e) is not failing:
+                        failing = type(e)
+                        log.warning(
+                            "couldn't send everything to the S3 service, trying again",
+                            exc_info=not isinstance(e, ProviderError),
+                            error=e,
+                        )
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, longest)
         while True:
             await asyncio.sleep(self.FULL_EVERY / 10)
             try:
-                if await self._claim_compare():
-                    await self.compare()
-            except Unavailable:
-                # Logged when it began. The next round is anyone's, not ten minutes away.
-                with contextlib.suppress(Exception):
-                    await self.store.db.execute("DELETE FROM meta WHERE key = 's3_compared_at'")
+                if not await self._claim_compare():
+                    continue
             except Exception:
-                log.exception("comparing with the S3 service failed")
+                log.exception("could not claim the comparison with the S3 service")
+                continue
+            with telemetry.job("compare with the S3 service") as span:
+                started = time.perf_counter()
+                try:
+                    await self.compare()
+                    log.debug("compared with the S3 service", duration_ms=telemetry.since(started))
+                except Unavailable as e:
+                    telemetry.failed(span, e)
+                    # Logged when it began. The next round is anyone's, not ten minutes away.
+                    with contextlib.suppress(Exception):
+                        await self.store.db.execute("DELETE FROM meta WHERE key = 's3_compared_at'")
+                except Exception as e:
+                    telemetry.failed(span, e)
+                    log.exception("comparing with the S3 service failed")
 
     # ------------------------------------------------------------------ usage
 
@@ -570,7 +618,7 @@ class S3Sync:
             async with asyncio.timeout(self.PROMPT):
                 return await self._ask(self.provider.key_usage(access_key_ids))
         except (ProviderError, TimeoutError) as e:
-            log.warning("couldn't read when S3 keys were last used: %r", e)
+            log.warning("couldn't read when S3 keys were last used", error=e)
             return {}
 
     async def upload_usage(self, org_pk: int, ulids: Sequence[str]) -> dict[str, float]:

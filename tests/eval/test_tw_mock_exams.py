@@ -218,3 +218,37 @@ def test_suite_is_the_plain_mean_of_the_subjects() -> None:
     assert SUITES["tw_mock_exams"].score(metrics) == pytest.approx(1 / 10)
     assert SUITES["tw_mock_exams:bpb"].score(metrics) == pytest.approx(1.1)
     assert SUITES["tw_mock_exams:all"].tasks == TW_MOCK_EXAMS.tasks
+
+
+def test_gsat_papers_take_the_mock_exams_prompt_and_math_has_its_own_shots() -> None:
+    gsat = SUITES["heldout:gsat"]
+    assert [task.name for task in gsat.tasks] == [
+        "gsat_english",
+        "gsat_social",
+        "gsat_chinese",
+        "gsat_science",
+        "gsat_math",
+    ]
+    assert gsat.scored and gsat.metric is None
+    for task in gsat.tasks:
+        assert isinstance(task, MultipleChoiceTask)
+        assert task.dataset.repo == "cerulean-works/gsat-exams"
+        assert task.dataset.subset == task.name.removeprefix("gsat_")
+        assert task.dataset.private
+        assert task.keep is None
+        assert task.primary_metric == "acc_per_char"
+        if task.name == "gsat_math":
+            # The mock exams have no mathematics: its own five shots, in the Chinese format.
+            assert task.description.startswith("以下是關於數學考試單選題")
+            assert task.to_doc is chinese_doc
+            shots = task.fewshot
+            assert shots is not None and shots.split == "dev" and len(set(shots.ids)) == 5
+            assert not set(shots.ids) & {shot for subject in SUBJECTS for shot in subject.shots}
+            continue
+        # The same header, format and shots as the mock exams: only the dataset and its rows differ.
+        mock = TASKS[task.name.replace("gsat_", "tw_mock_exams_")]
+        assert isinstance(mock, MultipleChoiceTask)
+        assert task.description == mock.description
+        assert task.to_doc is mock.to_doc
+        assert task.fewshot == mock.fewshot
+        assert task.unconditional_context == mock.unconditional_context

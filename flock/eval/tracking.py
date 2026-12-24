@@ -55,9 +55,12 @@ def log_to_tracker(
             The training step a Flock checkpoint was saved at, which the notes name. Left out of them if not set.
 
     Raises:
-        `ValueError`: if predictions of a task on a private dataset would go to a project that is public, or whose visibility can't be read (not signed in to Flock, or Flock refuses the query), or a `results_file` of schema 9 or later isn't a file named `results.json` or names one predictions file for two tasks, before the run is created.
+        `ValueError`: if predictions of a task on a private dataset would go to a project that is public, or whose visibility can't be read (not signed in to Flock, or Flock refuses the query), or a `results_file` of schema 9 or later isn't a file named `results.json` or names one predictions file for two tasks, or `results` is a quantized run's (its names end in `@<format>`), before the run is created.
         `click.ClickException`: if Flock can't be reached for that check.
     """
+    # A 4-bit run's names end in `@<format>`: its scores never sit beside BF16 ones on a board.
+    if any("@" in task["task"] for task in results["tasks"]):
+        raise ValueError("a quantized run isn't logged to the tracker")
     summary = tracker_summary(results)
     config = {
         **results["provenance"],

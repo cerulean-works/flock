@@ -12,7 +12,6 @@ import base64
 import contextlib
 import datetime as dt
 import decimal
-import logging
 import math
 import re
 import threading
@@ -27,6 +26,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import httpx
 import orjson
 
+from app.api.src import telemetry
 from app.api.src.core.errors import BadGateway, Conflict, Invalid, NotFound
 from app.api.src.core.forks import PIN
 from app.api.src.db.timeouts import lift_idle_timeout
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from app.api.src.core.s3 import Bucket
     from app.api.src.core.store import Org, Store
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 MIB = 1024 * 1024
 GIB = 1024 * MIB
@@ -575,7 +575,7 @@ class Datasets:
         try:
             await self._ensure_trash()
         except Exception:
-            log.exception("could not create the trash bucket %s", self.trash)
+            log.exception("could not create the trash bucket", bucket=self.trash)
         await self.store.s3.ensure_all_managed()
 
     async def _ensure_trash(self) -> str:
@@ -584,6 +584,7 @@ class Datasets:
             if not await upstream.bucket_exists(self.trash):
                 try:
                     await upstream.create_bucket(self.trash)
+                    log.info("trash bucket created", bucket=self.trash)
                 except UpstreamError as e:
                     if e.code not in ("BucketAlreadyExists", "BucketAlreadyOwnedByYou"):
                         raise
@@ -612,7 +613,9 @@ class Datasets:
             try:
                 found = await s3.ensure_managed(org)
             except (Conflict, BadGateway, Invalid) as e:
-                log.warning("could not create %s for %s: %s", s3.DATASETS, org.name, e)
+                log.warning(
+                    "could not create a managed bucket", org=org.name, bucket=s3.DATASETS, error=e
+                )
                 raise BadGateway(f"The {s3.DATASETS} bucket couldn't be created. {e}") from None
         if found is None:
             raise NotFound(f"{s3.DATASETS} doesn't exist yet")
@@ -677,11 +680,14 @@ class Datasets:
     async def _lance[T](call: Callable[[], T]) -> T:
         """A Lance call in a thread; its failures (other than ours) as 502 with its message."""
         try:
-            return await asyncio.to_thread(call)
+            with telemetry.span("lance"):
+                return await asyncio.to_thread(call)
         except NotFound, Conflict, Invalid, BadGateway:
             raise
-        except Exception as e:
-            raise LanceFailed(f"Lance couldn't read the dataset: {e}") from e
+        except Exception as e:  # noqa: BLE001 - raised as Flock's own
+            error = LanceFailed(f"Lance couldn't read the dataset: {e}")
+            error.loggable = f"Lance couldn't read the dataset ({type(e).__name__})"
+            raise error from None  # a traceback would show Lance's own text
 
     async def latest(self, bucket: str, path: str) -> tuple[ListedObject] | tuple[()] | None:
         """The newest manifest of ``path`` from one LIST (D87): ``(object,)``, or ``()`` when
@@ -798,7 +804,10 @@ class Datasets:
                     entry["size"] = await self._size(bucket, entry["path"], version)
                 except NotFound, BadGateway, Invalid, Conflict:
                     log.warning(
-                        "no size for dataset %s in %s", entry["path"], bucket, exc_info=True
+                        "could not read a dataset's size",
+                        dataset=entry["path"],
+                        bucket=bucket,
+                        exc_info=True,
                     )
 
         await asyncio.gather(*(fill(entry, found) for entry, found in datasets))
@@ -1224,6 +1233,7 @@ class Datasets:
         check_path(path)
         async with self._locked(bucket.upstream_name, [path]) as conn:
             was_public = await self.is_public(org, path)
+            old, new = ("private", "public") if public else ("public", "private")
             if public:
                 await conn.execute(
                     "DELETE FROM private_datasets WHERE org_pk = $1 AND path = $2",
@@ -1251,7 +1261,6 @@ class Datasets:
                     user.pk,
                 )
             if was_public != public:
-                old, new = ("private", "public") if public else ("public", "private")
                 await conn.execute(
                     "INSERT INTO visibility_events (org_pk, path, kind, from_visibility, "
                     "to_visibility, user_pk) VALUES ($1, $2, 'dataset_visibility', $3, $4, $5)",
@@ -1261,6 +1270,14 @@ class Datasets:
                     new,
                     user.pk,
                 )
+        if was_public != public:
+            log.info(
+                "dataset visibility changed",
+                org=org.name,
+                dataset=path,
+                visibility=new,
+                user=user.pk,
+            )
 
     async def _copy_private(self, org: Org, path: str, to: str) -> None:
         """Keep a private source private at its destination before copying any objects."""
@@ -1493,6 +1510,7 @@ class Datasets:
         self, org: Org, name: str, path: str, to: str, kind: str, public: bool = True
     ) -> None:
         """Move a dataset or folder tree, preserving each exact path's visibility."""
+        started = time.perf_counter()
         upstream = self._upstream()
         prefix = f"{path}/"
 
@@ -1541,6 +1559,16 @@ class Datasets:
                 org.pk,
                 path,
             )
+        log.info(
+            "dataset or folder moved",
+            org=org.name,
+            dataset=path,
+            to=to,
+            kind=kind,
+            count=len(objects),
+            bytes=sum(o.size for o in objects),
+            duration_ms=telemetry.since(started),
+        )
 
     async def move(
         self,
@@ -1619,17 +1647,17 @@ class Datasets:
 
         uri, options = self.uri(name, path), self.storage_options()
 
-        def write() -> None:
+        def write() -> bool:
             ds = lance.dataset(uri, storage_options=options)
             tags = ds.tags.list()
             if tag in tags:
                 current = tags[tag]["version"]
                 if current == version:
-                    return
+                    return False
                 if not move:
                     raise TagTaken(tag, current)
                 ds.tags.update(tag, version)
-                return
+                return True
             try:
                 ds.tags.create(tag, version)
             except ValueError as e:
@@ -1637,8 +1665,17 @@ class Datasets:
                     raise
                 now = lance.dataset(uri, storage_options=options).tags.list()
                 raise TagTaken(tag, now[tag]["version"] if tag in now else version) from None
+            return True
 
-        await self._lance(write)
+        if await self._lance(write):
+            log.info(
+                "dataset tagged",
+                org=org.name,
+                project=scope.name,
+                dataset=path,
+                tag=tag,
+                version=version,
+            )
         return {"tag": tag, "version": version}
 
     async def delete_tag(self, org: Org, path: str, tag: str, scope: Scope = GLOBAL) -> None:
@@ -1660,6 +1697,7 @@ class Datasets:
             ds.tags.delete(tag)
 
         await self._lance(write)
+        log.info("dataset tag removed", org=org.name, project=scope.name, dataset=path, tag=tag)
 
     # ------------------------------------------------------------------ the trash (D93, D132)
 
@@ -1728,6 +1766,7 @@ class Datasets:
     async def _delete(
         self, org: Org, name: str, path: str, user: User, scope: Scope
     ) -> dict[str, Any]:
+        started = time.perf_counter()
         scope.check(path)
         path = scope.key(path)
         if await self._kind(name, path) == "folder":
@@ -1749,6 +1788,7 @@ class Datasets:
             )
             await self.store.forks.trashed(conn, org, path, record[0])
         self._forget(name, path)
+        self._log_deleted(org, path, user, record, started)
         return self._entry(record)
 
     async def _delete_folder(
@@ -1756,6 +1796,7 @@ class Datasets:
     ) -> dict[str, Any]:
         """Move the folder at ``path`` to the trash as one entry (D132), its datasets each in
         D93's order, so none is ever broken."""
+        started = time.perf_counter()
         upstream = self._upstream()
         prefix = f"{path}/"
         seen = await self._call(upstream.list_all(name, prefix, self.MOVE_OBJECTS))
@@ -1774,7 +1815,23 @@ class Datasets:
             )
             await self.store.forks.trashed(conn, org, path, record[0])
         self._forget(name, path)
+        self._log_deleted(org, path, user, record, started)
         return self._entry(record)
+
+    @staticmethod
+    def _log_deleted(org: Org, path: str, user: User, record: Any, started: float) -> None:
+        log.info(
+            "dataset or folder deleted",
+            org=org.name,
+            project=record[10],
+            dataset=path,
+            kind=record[8],
+            trash_pk=record[0],
+            count=record[6],
+            bytes=record[7],
+            user=user.pk,
+            duration_ms=telemetry.since(started),
+        )
 
     async def _to_trash(
         self,
@@ -1849,6 +1906,7 @@ class Datasets:
         """Copy a deleted dataset or folder back to its path, or to ``to`` (``_versions/``
         last), then remove it from the trash. A folder comes back as a whole (D132). ``Taken``
         if something now exists at the path."""
+        started = time.perf_counter()
         bucket = await self.bucket(org)
         name = bucket.upstream_name
         trash = await self._call(self._ensure_trash())
@@ -1881,6 +1939,17 @@ class Datasets:
                 await self._copy_public(conn, org, path, target, folder=True)
             await conn.execute("DELETE FROM dataset_trash WHERE pk = $1", pk)
         self._forget(name, target)
+        log.info(
+            "dataset or folder restored",
+            org=org.name,
+            project=scope.name,
+            dataset=target,
+            kind=record[8],
+            trash_pk=pk,
+            count=len(objects),
+            bytes=record[7],
+            duration_ms=telemetry.since(started),
+        )
         return {"path": scope.rel(target), "project": scope.name}
 
     async def delete_now(self, org: Org, pk: int) -> None:
@@ -1888,9 +1957,18 @@ class Datasets:
         trash = await self._call(self._ensure_trash())
         async with self.store.db.pool.acquire() as conn, conn.transaction():
             await lift_idle_timeout(conn)
-            await self._claim(conn, org, pk)
-            await self._remove_prefix(trash, self._trash_prefix(org.pk, pk))
+            record = await self._claim(conn, org, pk)
+            count = await self._remove_prefix(trash, self._trash_prefix(org.pk, pk))
             await conn.execute("DELETE FROM dataset_trash WHERE pk = $1", pk)
+        log.info(
+            "deleted dataset or folder removed for good",
+            org=org.name,
+            project=record[10],
+            dataset=record[1],
+            trash_pk=pk,
+            count=count,
+            bytes=record[7],
+        )
         await self.store.forks.purged(org.pk, pk)
 
     async def purge_project(self, org_pk: int, project_pk: int) -> None:
@@ -1900,10 +1978,11 @@ class Datasets:
         # Before the files go, so the sources outside it can still be untagged (023, D173).
         await self.store.forks.project_purged(org_pk, Scope(project_pk).root)
         trash = await self._ensure_trash()
+        count = 0
         for (pk,) in await self.store.db.fetch(
             "SELECT pk FROM dataset_trash WHERE project_pk = $1", project_pk
         ):
-            await self._remove_prefix(trash, self._trash_prefix(org_pk, pk))
+            count += await self._remove_prefix(trash, self._trash_prefix(org_pk, pk))
             await self.store.db.execute("DELETE FROM dataset_trash WHERE pk = $1", pk)
         bucket = await self.store.db.fetchval(
             "SELECT upstream_name FROM s3_buckets WHERE org_pk = $1 AND managed = 'datasets' "
@@ -1911,7 +1990,14 @@ class Datasets:
             org_pk,
         )
         if bucket is not None:
-            await self._remove_prefix(bucket, Scope(project_pk).root)
+            count += await self._remove_prefix(bucket, Scope(project_pk).root)
+        if count:
+            log.info(
+                "deleted project's datasets removed for good",
+                org_pk=org_pk,
+                project_pk=project_pk,
+                count=count,
+            )
 
     async def project_storage(self, org: Org, project_pk: int) -> tuple[list[tuple[str, int]], int]:
         """A project's datasets with the bytes of each, by path, and the bytes under its
@@ -1956,10 +2042,19 @@ class Datasets:
         fallback if this is cut short)."""
 
         async def purge() -> None:
-            try:
-                await self._remove_prefix(await self._ensure_trash(), f"{org_pk:05d}/")
-            except Exception:
-                log.exception("could not empty the trash of org %d", org_pk)
+            with telemetry.job("empty a deleted organization's trash", org_pk=org_pk) as span:
+                started = time.perf_counter()
+                try:
+                    count = await self._remove_prefix(await self._ensure_trash(), f"{org_pk:05d}/")
+                except Exception as e:
+                    telemetry.failed(span, e)
+                    log.exception("could not empty a deleted organization's trash")
+                    return
+                log.info(
+                    "deleted organization's trash emptied",
+                    count=count,
+                    duration_ms=telemetry.since(started),
+                )
 
         self._spawn(purge())
 
@@ -1983,16 +2078,23 @@ class Datasets:
                 )
                 if record is None:
                     break
-                pk, org_pk, *_, moved, _, _ = record
+                pk, org_pk, path, _, moved, _, _ = record
+                fields = {"org_pk": org_pk, "dataset": path, "trash_pk": pk}
                 prefix = self._trash_prefix(org_pk, pk)
-                if moved:
-                    await self._remove_prefix(trash, prefix)
-                    await conn.execute("DELETE FROM dataset_trash WHERE pk = $1", pk)
-                    await self.store.forks.purged(org_pk, pk)
-                    done["expired"] += 1
-                    continue
-                await self._settle(conn, record, trash, prefix)
+                outcome = "removed"
+                with telemetry.job("sweep the dataset trash", **fields):
+                    if moved:
+                        await self._remove_prefix(trash, prefix)
+                        await conn.execute("DELETE FROM dataset_trash WHERE pk = $1", pk)
+                        await self.store.forks.purged(org_pk, pk)
+                    else:
+                        outcome = await self._settle(conn, record, trash, prefix)
+            if moved:
+                done["expired"] += 1
+                log.info("deleted dataset or folder expired", **fields)
+            else:
                 done["settled"] += 1
+                log.info("unfinished delete settled", outcome=outcome, **fields)
         done["orphans"] = await self._sweep_orphans(trash)
         return done
 
@@ -2002,17 +2104,17 @@ class Datasets:
         record: Any,
         trash: str,
         prefix: str,
-    ) -> None:
+    ) -> str:
         """A move to the trash whose request died: if the dataset is still at its path, undo
         it (the copy and the row go); otherwise finish it. A folder's move is undone unless its
-        copy is complete, since nothing is deleted from the folder until then."""
+        copy is complete, since nothing is deleted from the folder until then. Returns which."""
         pk, org_pk, path, deleted_at, _, kind, count = record
         org = await self.store.org_by_pk(org_pk)
         bucket = await self.store.s3.managed_bucket(org) if org is not None else None
         if org is None or bucket is None:
             await self._remove_prefix(trash, prefix)
             await conn.execute("DELETE FROM dataset_trash WHERE pk = $1", pk)
-            return
+            return "removed"
         name = bucket.upstream_name
         if kind == "folder":
             undo = len(await self._call(self._upstream().list_all(trash, prefix))) < count
@@ -2021,14 +2123,13 @@ class Datasets:
         if undo:
             await self._remove_prefix(trash, prefix)
             await conn.execute("DELETE FROM dataset_trash WHERE pk = $1", pk)
-            log.info("undid the unfinished delete of %s (trash %d)", path, pk)
-            return
+            return "undone"
         # Only what was there when it was deleted: anything written since is someone else's.
         await self._remove_prefix(name, f"{path}/", before=deleted_at)
         await conn.execute("UPDATE dataset_trash SET moved_at = now() WHERE pk = $1", pk)
         await self.store.forks.trashed(conn, org, path, pk)
         self._forget(name, path)
-        log.info("finished the delete of %s (trash %d)", path, pk)
+        return "finished"
 
     async def _sweep_orphans(self, trash: str) -> int:
         """Remove trash prefixes with no row whose objects are all older than a day."""
@@ -2048,7 +2149,9 @@ class Datasets:
                         continue
                     objects = await self._call(upstream.list_all(trash, entry))
                     if objects and all(o.last_modified <= cutoff for o in objects):
-                        await self._delete_all(trash, [o.key for o in objects], entry)
+                        with telemetry.job("remove orphaned trash", path=entry):
+                            await self._delete_all(trash, [o.key for o in objects], entry)
+                            log.info("orphaned trash removed", count=len(objects))
                         removed += 1
                 token = entries.cursor
                 if token is None:
@@ -2058,9 +2161,10 @@ class Datasets:
     async def _sweep_loop(self) -> None:
         while True:
             await asyncio.sleep(self.SWEEP_INTERVAL)
+            started = time.perf_counter()
             try:
                 done = await self.sweep()
                 if any(done.values()):
-                    log.info("swept the dataset trash: %s", done)
+                    log.info("dataset trash swept", **done, duration_ms=telemetry.since(started))
             except Exception:
-                log.exception("sweeping the dataset trash failed")
+                log.exception("could not sweep the dataset trash")

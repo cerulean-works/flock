@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 import dataclasses
 import hashlib
 import itertools
@@ -11,16 +12,16 @@ from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache, partial
-from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import orjson
 import pyarrow as pa
 import pyarrow.parquet as pq
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.api.src import telemetry
 from app.api.src.api.deps import (
     APIError,
     JSONResponse,
@@ -48,6 +49,8 @@ from app.api.src.core.store import RUN_COLUMNS, ImportedRun, Project, Run, Store
 from flock.eval.diff import check_instrument, diff
 from flock.eval.items import CELLS, RANKED, Item, items
 from flock.eval.results import WrittenResults, tokens_name
+
+log = telemetry.logger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["flock"], dependencies=[Depends(rest_user)])
 # Item comparisons (025, D185) run here, never in the default executor: each waits on file reads
@@ -456,7 +459,8 @@ async def query_history(
         return JSONResponse({"stream": body.stream, "x": x, "keys": body.keys, "runs": out})
 
     # Building a large JSON body takes long enough to stall other requests (#211, #213).
-    return await asyncio.to_thread(response)
+    with telemetry.span("sample curves"):
+        return await asyncio.to_thread(response)
 
 
 def _curve_values(
@@ -545,6 +549,7 @@ async def import_run(
     )
     if run is None:
         raise APIError(409, f"run {body.name} already exists")
+    log.info("run created", org=run.entity, project=run.project.name, run=run.name, state=run.state)
     created = await get_run(run, store, user)
     created.status_code = 201
     return created
@@ -684,7 +689,8 @@ async def get_run_history(
         return JSONResponse({"id": run.name, "stream": stream, "x": x, "series": series})
 
     # Building a large JSON body takes long enough to stall other requests (#211, #213).
-    return await asyncio.to_thread(response)
+    with telemetry.span("sample curves"):
+        return await asyncio.to_thread(response)
 
 
 @public.get("/projects/{entity}/{project}/runs/{run}/logs")
@@ -764,14 +770,20 @@ async def get_run_file(
         if not isinstance(metadata, dict):
             raise APIError(404, "file not found")
         return JSONResponse({k: v for k, v in metadata.items() if k not in PRIVATE_METADATA})
-    found = await store.files.get(run.pk, name) if parts else None
+    found = await store.files.get(run.project.org, run.pk, name) if parts else None
     if found is None:
         raise APIError(404, "file not found")
-    if isinstance(found, Path):
-        return FileResponse(found)
-    chunks, size = found  # from the s3 backend (D82), served as FileResponse would
+    chunks, size = found
     media_type = mimetypes.guess_type(name)[0] or "text/plain"
     return StreamingResponse(chunks, media_type=media_type, headers={"content-length": str(size)})
+
+
+async def in_diffs[T](name: str, work: Callable[[], T]) -> T:
+    """Run ``work`` in ``DIFFS`` as a span ``name``, with the request's context, which the file
+    reads it sends back to the event loop then have too."""
+    with telemetry.span(name):
+        context = contextvars.copy_context()
+        return await asyncio.get_running_loop().run_in_executor(DIFFS, context.run, work)
 
 
 async def eval_readers(
@@ -818,7 +830,6 @@ async def diff_runs(
     it: eval's ``ItemDiff`` (025, D185). The other run must be readable too; either one unknown
     or unreadable is the same 404. 404 if either has no ``results.json``, and 409 with eval's
     reason if the diff refuses the pair."""
-    loop = asyncio.get_running_loop()
     # The diff runs in a thread of its own pool and reads a file only when a task needs it, each
     # through this loop, so two runs' hundreds of files never travel to the client.
     pair = await eval_readers(run, other, store, viewer)
@@ -828,7 +839,7 @@ async def diff_runs(
         return diff(a, b).to_dict()
 
     try:
-        return JSONResponse(await loop.run_in_executor(DIFFS, compare))
+        return JSONResponse(await in_diffs("compare eval runs", compare))
     except FileNotFoundError as exc:
         raise APIError(404, str(exc)) from exc
     except ValueError as exc:  # another instrument, or files that don't match their results
@@ -897,7 +908,6 @@ async def run_items(
     By default the items most likely to tell something come first (D198): for two runs, the largest gap between their margins, for one run the largest margin either way. A run's margin is its gold choice's score minus the best wrong choice's, in the primary metric's own units. ``sort=doc`` keeps the dataset's order.
 
     One run keeps its ``wrong``, ``right`` or ``all`` docs; with ``with=``, two runs keep a cell of their diff. Access is the diff's: a private dataset's task has no predictions to anyone but the org's members. 404 if a run has no ``results.json``, and 409 with eval's reason when the items can't be read (another instrument, a run before schema 11, which holds no text)."""
-    loop = asyncio.get_running_loop()
     readers = await eval_readers(run, other, store, viewer)
 
     def read() -> bytes:
@@ -961,7 +971,7 @@ async def run_items(
         return orjson.dumps(page)  # off the event loop
 
     try:
-        return Response(await loop.run_in_executor(DIFFS, read), media_type="application/json")
+        return Response(await in_diffs("list eval items", read), media_type="application/json")
     except FileNotFoundError as exc:
         raise APIError(404, str(exc)) from exc
     except ValueError as exc:  # eval's refusal, which says how to get the items where it can
@@ -1032,7 +1042,7 @@ async def _suite_names(
         return orjson.dumps({"suites": rows})
 
     try:
-        answer = await asyncio.get_running_loop().run_in_executor(DIFFS, read)
+        answer = await in_diffs("list eval suites", read)
     except FileNotFoundError as exc:
         raise APIError(404, str(exc)) from exc
     except ValueError as exc:
@@ -1131,13 +1141,15 @@ async def run_items_suites(
 
     # Two first visits to one pair share one computation, rather than both queueing for the
     # worker; shielded, so one visitor leaving doesn't stop the other's.
-    running = SQUARES_RUNNING.get(key)
-    if running is None:
-        running = loop.run_in_executor(SQUARES, read)
-        SQUARES_RUNNING[key] = running
-        running.add_done_callback(lambda _: SQUARES_RUNNING.pop(key, None))
     try:
-        answer, whole = await asyncio.shield(running)
+        with telemetry.span("compute eval squares"):
+            running = SQUARES_RUNNING.get(key)
+            if running is None:
+                context = contextvars.copy_context()
+                running = loop.run_in_executor(SQUARES, context.run, read)
+                SQUARES_RUNNING[key] = running
+                running.add_done_callback(lambda _: SQUARES_RUNNING.pop(key, None))
+            answer, whole = await asyncio.shield(running)
     except FileNotFoundError as exc:
         raise APIError(404, str(exc)) from exc
     except ValueError as exc:
@@ -1167,7 +1179,6 @@ async def run_item(
     """One doc with its whole text and each run's answer, eval's ``Item`` as ``flock eval items --json`` prints it: what a row of ``.../items`` opens to (028). The id is a query parameter, so any id reaches it as written.
 
     Read and refused as ``.../items`` is, with 404 too if ``keep`` holds no doc ``doc``."""
-    loop = asyncio.get_running_loop()
     readers = await eval_readers(run, other, store, viewer)
 
     def read() -> bytes | None:
@@ -1176,7 +1187,7 @@ async def run_item(
         return None if found is None else orjson.dumps(found.to_dict())
 
     try:
-        found = await loop.run_in_executor(DIFFS, read)
+        found = await in_diffs("read eval item", read)
     except FileNotFoundError as exc:
         raise APIError(404, str(exc)) from exc
     except ValueError as exc:
@@ -1203,7 +1214,6 @@ async def run_item_tokens(
     """Each run's per-token values over each choice of one doc, from its sidecar (schema 12, ``predictions/<task>.tokens.parquet``): log-probability, rank and entropy per token, and each token's text from the run's tokenizer. What an opened row of ``.../items`` shows as heat (030).
 
     Per run, in order: ``choices`` (one entry per choice, its ``text`` pieces, ``logprob``, ``rank`` and ``entropy``) and ``note``. A run without values for the task (written before schema 12, or without them) has ``choices`` null and says why in ``note``; a run whose tokenizer can't be fetched, or doesn't give back the choices' text, has its values with ``text`` null, and ``note`` says why. Read and refused as ``.../item`` is."""
-    loop = asyncio.get_running_loop()
     readers = await eval_readers(run, other, store, viewer)
 
     def read() -> bytes | None:
@@ -1244,7 +1254,14 @@ async def run_item_tokens(
                     rows = scoped.tokens(task, [doc]) or []
             # (pyarrow's errors are these: `ArrowInvalid` a ValueError, `ArrowTypeError` a
             # TypeError, its I/O errors OSErrors.)
-            except ValueError, TypeError, KeyError, OSError:
+            except (ValueError, TypeError, KeyError, OSError) as exc:
+                # Its type alone: pyarrow's messages can hold values.
+                log.info(
+                    "could not read per-token values",
+                    source=written.source,
+                    task=task,
+                    error=type(exc).__name__,
+                )
                 rows = []
             # A file that isn't the writer's counts as none: a choice missing or twice, or not a
             # whole number; a column missing; arrays of other lengths or of other than numbers.
@@ -1304,7 +1321,7 @@ async def run_item_tokens(
         return orjson.dumps({"runs": answers})
 
     try:
-        found = await loop.run_in_executor(DIFFS, read)
+        found = await in_diffs("read eval tokens", read)
     except FileNotFoundError as exc:
         raise APIError(404, str(exc)) from exc
     except ValueError as exc:

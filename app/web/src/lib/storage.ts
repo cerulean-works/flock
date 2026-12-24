@@ -13,6 +13,8 @@ export const SINGLE_PUT_LIMIT = 100 * 1024 * 1024;
 export const UPLOAD_LIMIT = 50 * 1024 ** 3;
 /** How much of a text object a preview reads. */
 export const PREVIEW_BYTES = 1024 * 1024;
+/** The files runs uploaded, each run's under its id (D324). */
+export const RUNS_BUCKET = 'flock-runs';
 
 // ----------------------------------------------------------------------------------------------
 // URLs: `/storage/{org}`, `/storage/{org}/{bucket}`, a folder (ending in `/`), an object.

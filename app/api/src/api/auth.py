@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.api.src import telemetry
 from app.api.src.api.deps import (
     APIError,
     Email,
@@ -22,6 +23,8 @@ from app.api.src.api.deps import (
 from app.api.src.core.accounts import DeviceGrant, User
 from app.api.src.core.oauth import PROVIDERS
 from app.api.src.core.store import Store
+
+log = telemetry.logger(__name__)
 
 # Signing in, and the links that carry their own secret, take no credential. The rest is the
 # REST API, which wandb keys can't use (D72).
@@ -109,9 +112,11 @@ class UserUpdate(BaseModel):
     is_superadmin: bool
 
 
-async def signed_in(store: Store, user: User, status_code: int = 200) -> Response:
+async def signed_in(
+    store: Store, user: User, status_code: int = 200, method: str = "password"
+) -> Response:
     """Start a session: tokens plus the user's profile."""
-    tokens = await store.accounts.start_session(user)
+    tokens = await store.accounts.start_session(user, method)
     info = await store.accounts.info(user)
     return JSONResponse({**tokens, "user": info}, status_code=status_code)
 

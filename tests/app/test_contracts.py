@@ -232,7 +232,7 @@ def test_server_refuses_a_contract_newer_than_its_release(postgres: Any, tmp_pat
             await conn.close()
 
     async def start() -> None:
-        store = make_store(url, tmp_path)
+        store = make_store(url)
         await store.open()
         await store.close()
 
@@ -257,7 +257,7 @@ def test_the_api_registers_and_applies_due_contracts(
     monkeypatch.setattr(Store, "CONTRACT_INTERVAL", 0.05)
 
     async def scenario(pool: asyncpg.Pool) -> None:
-        store = make_store(url, tmp_path / "files", Migrations(directory), contract_delay=0)
+        store = make_store(url, Migrations(directory), contract_delay=0)
         await store.open()
         try:
             row = await pool.fetchrow("SELECT service, knows FROM flock_instances")
@@ -312,7 +312,7 @@ def test_a_migration_waiting_for_a_lock_is_tried_again(
 
     with caplog.at_level(logging.WARNING, logger="app.api.src.db.migrate"):
         run(url, scenario)
-    assert "timed out waiting for a lock" in caplog.text
+    assert "error=LockNotAvailableError" in caplog.text
 
 
 def test_a_deadlocked_migration_is_tried_again(
@@ -346,7 +346,7 @@ def test_a_deadlocked_migration_is_tried_again(
 
     with caplog.at_level(logging.WARNING, logger="app.api.src.db.migrate"):
         run(url, scenario)
-    assert "0003_alter.sql deadlocked (attempt 1 of 3)" in caplog.text
+    assert "migration=0003_alter attempt=1 attempts=3 error=DeadlockDetectedError" in caplog.text
 
 
 def test_a_migration_gives_up_after_its_attempts(postgres: Any, tmp_path: Path) -> None:
