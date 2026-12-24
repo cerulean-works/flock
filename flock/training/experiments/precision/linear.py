@@ -82,6 +82,8 @@ def _native_mxfp8(
     )
 
 
+# An opaque op: torch 2.14's compile-time check wants the 128 x 128 scales unpadded, cuBLAS padded.
+@torch.library.custom_op("flock_precision::native_fp8_tiles", mutates_args=())
 def _native_fp8_tiles(
     x: Tensor, x_scale: Tensor, w: Tensor, w_scale: Tensor, dtype: torch.dtype
 ) -> Tensor:
@@ -97,6 +99,11 @@ def _native_fp8_tiles(
         F.ScalingType.BlockWise128x128,
         output_dtype=dtype,
     )
+
+
+@_native_fp8_tiles.register_fake
+def _(x: Tensor, x_scale: Tensor, w: Tensor, w_scale: Tensor, dtype: torch.dtype) -> Tensor:
+    return x.new_empty(x.shape[0], w.shape[0], dtype=dtype)
 
 
 class _QuantizedMatmul(torch.autograd.Function):

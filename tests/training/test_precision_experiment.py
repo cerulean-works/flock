@@ -428,5 +428,8 @@ def test_the_native_forward_matches_the_emulated_one(
     w = torch.randn(256, 768, device="cuda", generator=generator) / 30
     emulated = _QuantizedMatmul.apply(x, w, form, True, None, False)
     native = _QuantizedMatmul.apply(x, w, form, True, None, True)
+    # Proxies train compiled, and the compiler checks the native call's shapes on its own.
+    compiled = torch.compile(_QuantizedMatmul.apply)(x, w, form, True, None, True)
     # The products are exact on both paths; only the accumulation differs.
-    assert (native - emulated).abs().max() <= tolerance * emulated.abs().max()
+    for out in (native, compiled):
+        assert (out - emulated).abs().max() <= tolerance * emulated.abs().max()
