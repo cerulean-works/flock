@@ -575,6 +575,21 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
     )
 
 
+def test_a_job_packs_the_runs_one_node_holds(tmp_path: Path) -> None:
+    config = make_config(tmp_path, node_gpus=4, budget_h200h=18.0)
+    # The node's size is where the plan runs, not what it trains: the digest stays.
+    assert config.digest == make_config(tmp_path).digest
+    plan(config)
+    build(config)
+    submit(config)
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert [len(job["runs"]) for job in ledger] == [4, 4, 1]
+
+    wide = config.sizes["tiny"].model_dump() | {"gpus": 8}
+    with pytest.raises(ValueError, match="past a node's 4"):
+        make_config(tmp_path, node_gpus=4, sizes={"tiny": wide})
+
+
 def test_watch_reports_a_rise_past_the_limit_and_a_nonfinite_loss(tmp_path: Path) -> None:
     config = make_config(tmp_path)
     plan(config)
