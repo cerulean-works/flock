@@ -399,32 +399,25 @@ export type SuiteSort = { key: string; best: boolean } | null;
 
 /**
  * Rows in a sort's order. Only ranked scores order a column; a row without one goes last either
- * way, as one without a mean rank does. Lower is better for ranks and every scale but accuracy.
+ * way, as one without a mean rank does. The ranks already say which way a column's scale reads.
  */
 export function sortSuiteRows<
 	R extends { cells: Record<string, EvalCellLike>; meanRank: number | null }
 >(rows: readonly R[], sort: SuiteSort, table: SuiteColumns, nameOf: (row: R) => string): R[] {
 	const out = [...rows];
 	const suite = sort?.key.startsWith('suite/') ? sort.key.slice('suite/'.length) : null;
-	const column = suite === null ? undefined : table.columns[suite];
-	if (!sort || (suite !== null && !column)) return out;
-	if (sort.key === 'name')
-		return out.sort((a, b) => (sort.best ? 1 : -1) * nameOf(a).localeCompare(nameOf(b)));
-	const valueOf = (row: R) => {
-		if (suite === null) return row.meanRank;
-		const cell = row.cells[suite];
-		return !cell || cell.rank === null ? null : cell.value;
-	};
-	const sign = (!column || column.scale !== 'accuracy') === sort.best ? 1 : -1;
+	if (!sort || (suite !== null && !table.columns[suite])) return out;
+	const sign = sort.best ? 1 : -1;
+	if (sort.key === 'name') return out.sort((a, b) => sign * nameOf(a).localeCompare(nameOf(b)));
+	const rankOf = (row: R) => (suite === null ? row.meanRank : (row.cells[suite]?.rank ?? null));
 	return out.sort((a, b) => {
-		const [x, y] = [valueOf(a), valueOf(b)];
+		const [x, y] = [rankOf(a), rankOf(b)];
 		if (x === null || y === null) return Number(x === null) - Number(y === null);
 		return sign * (x - y);
 	});
 }
 
-/** What a sorted cell needs: its value and whether it is ranked. */
+/** What a sorted cell needs: its rank, null where it isn't ranked. */
 interface EvalCellLike {
-	value: number | null;
 	rank: number | null;
 }

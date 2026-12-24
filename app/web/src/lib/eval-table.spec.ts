@@ -336,7 +336,8 @@ describe('shownSuites and sortSuiteRows', () => {
 		columns: {
 			bank: { scale: 'accuracy' as const, children: ['qa', 'lm'] },
 			qa: { scale: 'accuracy' as const, children: [] },
-			lm: { scale: 'bpb' as const, children: [] }
+			lm: { scale: 'bpb' as const, children: [] },
+			'qa/f1': { scale: null, children: [] }
 		},
 		top: ['bank', 'lm']
 	};
@@ -359,23 +360,37 @@ describe('shownSuites and sortSuiteRows', () => {
 		expect(parentsOf(table, 'bank')).toEqual([]);
 	});
 
-	const row = (name: string, qa: number | null, lm: number | null, meanRank: number | null) => ({
-		name,
-		meanRank,
-		cells: {
-			qa: { value: qa, rank: qa === null ? null : 1 },
-			lm: { value: lm, rank: lm === null ? null : 1 }
-		}
-	});
-	const rows = [row('b', 0.5, 1.2, 2), row('a', 0.7, 1.4, 1), row('c', null, null, null)];
+	const unranked = { value: null, rank: null };
+	const rows = [
+		{
+			name: 'b',
+			meanRank: 2,
+			cells: {
+				qa: { value: 0.5, rank: 2 },
+				lm: { value: 1.2, rank: 1 },
+				'qa/f1': { value: 0.3, rank: 2 }
+			}
+		},
+		{
+			name: 'a',
+			meanRank: 1,
+			cells: {
+				qa: { value: 0.7, rank: 1 },
+				lm: { value: 1.4, rank: 2 },
+				'qa/f1': { value: 0.4, rank: 1 }
+			}
+		},
+		{ name: 'c', meanRank: null, cells: { qa: unranked, lm: unranked, 'qa/f1': unranked } }
+	];
 	const names = (sort: { key: string; best: boolean }) =>
 		sortSuiteRows(rows, sort, table, (r) => r.name).map((r) => r.name);
 
-	it('sorts by mean rank, an accuracy (higher best) or bits per byte (lower best), unranked last', () => {
+	it("sorts by mean rank or by a column's ranks, whatever its scale, unranked last", () => {
 		expect(names({ key: 'mean', best: true })).toEqual(['a', 'b', 'c']);
 		expect(names({ key: 'suite/qa', best: true })).toEqual(['a', 'b', 'c']);
 		expect(names({ key: 'suite/lm', best: true })).toEqual(['b', 'a', 'c']);
 		expect(names({ key: 'suite/lm', best: false })).toEqual(['a', 'b', 'c']);
+		expect(names({ key: 'suite/qa/f1', best: true })).toEqual(['a', 'b', 'c']);
 		expect(names({ key: 'name', best: true })).toEqual(['a', 'b', 'c']);
 	});
 });

@@ -6,6 +6,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from app.api.src.core.history import History
 from app.api.src.core.leaderboard import (
@@ -18,11 +20,21 @@ from app.api.src.core.leaderboard import (
 )
 from app.api.src.core.search import command_score, search_score
 from app.api.src.core.store import Org, Project, Run
+from flock.eval.metrics import MULTIPLE_CHOICE_METRICS
+from flock.eval.tasks import TASKS
 
 if TYPE_CHECKING:
     from tests.app.conftest import Client, FlockServer
 
 BF16 = {"dtype": "bfloat16", "attention": "sdpa", "sdpa_backend": "flash", "batch_tokens": 16384}
+
+
+# Which way every metric a registered task reports reads, written out so that a new one has to
+# be given a direction here, and `loss`, which a training run logs beside them.
+HIGHER = {"acc_raw", "acc_per_token", "acc_per_char", "acc_per_byte", "acc_uncond", "acc_greedy"}
+HIGHER |= {"pass_at_1", "f1", "margin", "pass_rate"}
+LOWER = {"bpb", "bits_per_byte", "loss_per_token", "perplexity", "loss"}
+LOWER |= {"pass_at_1_stderr", "f1_stderr", "margin_stderr", "pass_rate_stderr"}
 
 
 def scored(
@@ -154,6 +166,28 @@ def test_competition_ranks_ties_and_mean_rank_order() -> None:
     assert [row["run"] for row in board["rows"]] == ["x", "y", "z"]
     assert rows["x"]["cells"]["b"]["heat"] == 1.0
     assert rows["y"]["cells"]["b"]["heat"] == 0.0
+
+
+def test_every_registered_metric_has_a_direction() -> None:
+    reported = {metric for task in TASKS.values() for metric in task.reported_metrics}
+
+    assert HIGHER | LOWER == reported | set(MULTIPLE_CHOICE_METRICS) | {"loss"}
+
+
+@pytest.mark.parametrize("metric", sorted(HIGHER | LOWER))
+@given(values=st.lists(st.floats(-1e6, 1e6), min_size=2, max_size=4))
+def test_a_tasks_metric_named_as_a_column_ranks_its_better_values_first(
+    metric: str, values: list[float]
+) -> None:
+    key = f"t/{metric}"
+    entries = [
+        scored(f"r{i}", {key: value}, members={}, hashes={}) for i, value in enumerate(values)
+    ]
+    rows = leaderboard(entries, [key])["rows"]
+
+    ranked = [row["cells"][key]["value"] for row in rows]
+    assert ranked == sorted(values, reverse=metric in HIGHER)
+    assert [row["mean_rank"] for row in rows] == [1 + ranked.index(value) for value in ranked]
 
 
 def test_one_row_per_model_at_its_newest_comparable_run() -> None:
