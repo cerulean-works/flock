@@ -1070,7 +1070,7 @@
       "scored": true
     },
     "heldout": {
-      "about": "OLMo 3's held-out benchmarks and our real 會考 and 學測 papers, reported at milestones to check that development did not overfit, never used for a decision.",
+      "about": "OLMo 3's held-out benchmarks and our real 會考, 學測 and civil-service papers, reported at milestones as a check on overfitting, never used for a decision.",
       "flat": false,
       "members": [
         "heldout:bbh",
@@ -1078,7 +1078,8 @@
         "heldout:deepmind_math",
         "heldout:lbpp",
         "heldout:cap",
-        "heldout:gsat"
+        "heldout:gsat",
+        "heldout:civil"
       ],
       "metric": null,
       "micro": false,
@@ -1129,6 +1130,25 @@
         "cap_math",
         "cap_science",
         "cap_social"
+      ],
+      "metric": null,
+      "micro": false,
+      "scored": true
+    },
+    "heldout:civil": {
+      "about": "Real 高考三級 and 普考 papers, Taiwan's civil-service exams, in TMMLU+'s prompt: held out, reported only and never used for a decision.",
+      "flat": false,
+      "members": [
+        "civil_chinese",
+        "civil_law_english",
+        "civil_administrative_law",
+        "civil_civil_criminal_law",
+        "civil_taxation",
+        "civil_accounting",
+        "civil_economics",
+        "civil_public_admin",
+        "civil_computer",
+        "civil_animal_physiology"
       ],
       "metric": null,
       "micro": false,
@@ -7303,6 +7323,456 @@
       },
       "sample": null,
       "to_doc": "flock.eval.tasks.zh_cn.ceval_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "civil_accounting": {
+      "about": "Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 會計學 questions, in Traditional Chinese, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/civil-exams",
+        "revision": "ea91661bc46397144c82e1441fcf39dbede9d5b9",
+        "row_index": false,
+        "split": "test",
+        "subset": "accounting"
+      },
+      "description": "以下是關於會計學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "2937a4ec9a29ea5f71b9e19322191049e2bea215",
+          "f1e469be86e363d790c63dc0a5ebb1ecdfa4c38d",
+          "c0e77d8db9b0d2a2af0cac3b92071e238a90c2e5",
+          "214b5321dcd9ce15d7e177370ccb62a04bc268e8",
+          "0f8c4d192f1703924272ff959690eb77e549e934"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "exam",
+          "subject",
+          "paper",
+          "number",
+          "source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "civil_administrative_law": {
+      "about": "Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 行政法 questions, in Traditional Chinese, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/civil-exams",
+        "revision": "ea91661bc46397144c82e1441fcf39dbede9d5b9",
+        "row_index": false,
+        "split": "test",
+        "subset": "administrative_law"
+      },
+      "description": "以下是關於行政法考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "6fa999ad0eb3a884500f0d1a03bb830189cf6275",
+          "8000f6b27b37f4ca22a03debacc170cb33f0cf7d",
+          "cd61a7a220ca33ce9fdc37a410abdb29d63d9d9d",
+          "30e0417ff865ed08dbc39abfc2ff4436e70ad873",
+          "6fe73fbb0c26f3eb3c6908d73f9dbb29d5b18054"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "exam",
+          "subject",
+          "paper",
+          "number",
+          "source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "civil_animal_physiology": {
+      "about": "Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 動物解剖生理學 questions, in Traditional Chinese, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/civil-exams",
+        "revision": "ea91661bc46397144c82e1441fcf39dbede9d5b9",
+        "row_index": false,
+        "split": "test",
+        "subset": "animal_physiology"
+      },
+      "description": "以下是關於動物解剖生理學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "421b30ea106a919ad4f5969707a5d4ddb36074ef",
+          "cf7a9936e2ba14e90dac32b43f9957efac77d46b",
+          "341c8050f6ac3adcc1a2c875fae7189d9ec4477d",
+          "f92e84be6985d1d68dbf044b1bc06f03e16c665a",
+          "b279c1806804697f8baa85a066c08dcfcbd78f9c"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "exam",
+          "subject",
+          "paper",
+          "number",
+          "source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "civil_chinese": {
+      "about": "Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 國文 questions, in Traditional Chinese, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/civil-exams",
+        "revision": "ea91661bc46397144c82e1441fcf39dbede9d5b9",
+        "row_index": false,
+        "split": "test",
+        "subset": "chinese"
+      },
+      "description": "以下是關於國文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "747755318cf0788f5ca0aa2936b171ae16535fb0",
+          "06df17a228ec3bf61faff794a4429eb18ec82c58",
+          "838e98394c1d5b19e70902d64c2202d9be0c8175",
+          "59625fcd3b1d599bff6a4ac5e1e81afb1a1169ba",
+          "d75e4ec47f28c4043b08146134725cd196e75fd2"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "exam",
+          "subject",
+          "paper",
+          "number",
+          "source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "civil_civil_criminal_law": {
+      "about": "Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 民法與刑法 questions, in Traditional Chinese, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/civil-exams",
+        "revision": "ea91661bc46397144c82e1441fcf39dbede9d5b9",
+        "row_index": false,
+        "split": "test",
+        "subset": "civil_criminal_law"
+      },
+      "description": "以下是關於民法與刑法考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "9312ec16214c40d79bdc1c754980abd1fdc657c4",
+          "096d248b1475ba0d02fd8e39163a684412bf9cd3",
+          "4b760c31398f1a699aa78af74c7070af53b8196e",
+          "964357616ac34201c1b26a5f5f0336ca4fedc4cb",
+          "a169897b80de1d5bb07c516fcfb469410be4f049"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "exam",
+          "subject",
+          "paper",
+          "number",
+          "source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "civil_computer": {
+      "about": "Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 資訊工程 questions, in Traditional Chinese, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/civil-exams",
+        "revision": "ea91661bc46397144c82e1441fcf39dbede9d5b9",
+        "row_index": false,
+        "split": "test",
+        "subset": "computer"
+      },
+      "description": "以下是關於資訊工程考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "e169e8f4ecb2b2154e8425a9457ac991295b2efd",
+          "27de2bcf2f1d0297d3bdbe261650903f5e118645",
+          "2582bb4fbb9ac09085a6979f1e6996ad73496062",
+          "60adacace400b304103226b7a063fb54782ba5a5",
+          "aca61fa238e3b1110b60d3dbd027ba5956daa410"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "exam",
+          "subject",
+          "paper",
+          "number",
+          "source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "civil_economics": {
+      "about": "Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 經濟學 questions, in Traditional Chinese, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/civil-exams",
+        "revision": "ea91661bc46397144c82e1441fcf39dbede9d5b9",
+        "row_index": false,
+        "split": "test",
+        "subset": "economics"
+      },
+      "description": "以下是關於經濟學考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "0cc48fcfb85595d74c84491007c0712d31a30521",
+          "7ee62bb67e3b45ac55604f2c4a6a72a24abf3e2c",
+          "6371877964865620cdc0cde4730ac1ba18df7928",
+          "2b2803a88e3bf7d780226842d7b5409624520fe6",
+          "f3d920521e6dfd33e113b9c159b9c9d3cd11d72e"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "exam",
+          "subject",
+          "paper",
+          "number",
+          "source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "civil_law_english": {
+      "about": "Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 法學知識與英文 questions, in Traditional Chinese, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/civil-exams",
+        "revision": "ea91661bc46397144c82e1441fcf39dbede9d5b9",
+        "row_index": false,
+        "split": "test",
+        "subset": "law_english"
+      },
+      "description": "以下是關於法學知識與英文考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "974c612494decba3770f24fb1c9210c8f6ddd34b",
+          "6725c7e930678b7fcafe44cdc3ea89aab05b961c",
+          "7a8844b3636d6a492b2e2434fc15fdce62d9a328",
+          "0225a63a6d4f74e9044675dfc011d274aa90a952",
+          "bc7e26eb4e0e971bedda6f327e519448ad49395c"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "exam",
+          "subject",
+          "paper",
+          "number",
+          "source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "civil_public_admin": {
+      "about": "Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 公共行政 questions, in Traditional Chinese, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/civil-exams",
+        "revision": "ea91661bc46397144c82e1441fcf39dbede9d5b9",
+        "row_index": false,
+        "split": "test",
+        "subset": "public_admin"
+      },
+      "description": "以下是關於公共行政考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "1141aee71a98cb4531c7cb80fac3d4bec2e267db",
+          "4eb23004e2fe1434a90d9110bdc3f3d29ad2e906",
+          "87213e09797e04898b2e95e0c850b17c64026469",
+          "4b62b8acce8eeb0b2ea31645aac43489d16a25a9",
+          "df7cbc1c06dd8e3ca968e38cb40dea6cf614a069"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "exam",
+          "subject",
+          "paper",
+          "number",
+          "source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
+      "type": "flock.eval.tasks.base.MultipleChoiceTask",
+      "unconditional_context": "答案："
+    },
+    "civil_taxation": {
+      "about": "Real 高考三級 and 普考 papers, Taiwan's civil-service exams: 稅務 questions, in Traditional Chinese, as multiple choice, held out and reported only.",
+      "dataset": {
+        "private": true,
+        "repo": "cerulean-works/civil-exams",
+        "revision": "ea91661bc46397144c82e1441fcf39dbede9d5b9",
+        "row_index": false,
+        "split": "test",
+        "subset": "taxation"
+      },
+      "description": "以下是關於稅務考試單選題，請選出正確的答案。\n\n",
+      "expand": null,
+      "fewshot": {
+        "ids": [
+          "c38863990d88e0bfff8932e018076d657bd1e424",
+          "7930f40ca4d26affd58c9953cc045441e30483bf",
+          "4a44db42a52b16052ba79552659a5a490604163c",
+          "7a29588dc8aca71fd635fbcbbcc12b6e61b22d64",
+          "6c03fbb17dae082f5ef50265ee3c220d15673684"
+        ],
+        "num_shots": null,
+        "rows": [],
+        "split": "dev"
+      },
+      "keep": null,
+      "metrics": null,
+      "primary_metric": "acc_per_char",
+      "row_fields": {
+        "meta": [
+          "year",
+          "exam",
+          "subject",
+          "paper",
+          "number",
+          "source",
+          "check"
+        ],
+        "native_id": null,
+        "subject": null
+      },
+      "sample": null,
+      "to_doc": "flock.eval.tasks.tw_mock_exams.chinese_doc",
       "type": "flock.eval.tasks.base.MultipleChoiceTask",
       "unconditional_context": "答案："
     },
