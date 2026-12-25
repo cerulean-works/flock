@@ -38,6 +38,7 @@ Every stage reads and writes the config's `workdir`. `plan.json` records the con
 - **A ladder** is several entries in `sizes`: every arm runs at every size. A size without a `floors` file reads "no floor measured".
 - **Early saves** are a size's `keep`: updates (multiples of the bench's `save_steps`, in order) whose saves are hard-linked to `runs/<run>/early/` as they are made and exported there after training, to score how an early save ranks. The scoring and readout stages read only the final export.
 - **Row filters:** a source's `exclude` lists row ordinals no arm draws (rows flagged for a phone number or email, or by a stored label).
+- **A size on fewer GPUs** sets `micro_batches`: a run on `gpus` GPUs with `micro_batches` parts an update reads and trains as one on `gpus * micro_batches` GPUs. Each rank joins the batches of its `micro_batches` virtual ranks, cuts the packed batch at document boundaries into that many parts, and weights each part's loss by its share of the update's targets across ranks, so the update, rows and data order are the wider run's and the gradient is the same up to the order of sums. Needs packed batches; left at 1 it changes no digest.
 - **Leave one out** is a `leave_one_out` block: one arm per value of a labelled column, each the base arm with that value's rows of one source never drawn (below).
 - **An arm-level label filter** is an arm's `keep`: per source, a rule on the source's label table (`LabelRule` of `experiments.mix`); the arm fills that source's share from the rows the rule keeps.
 
