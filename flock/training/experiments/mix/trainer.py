@@ -140,10 +140,10 @@ class StreamTrainer(Trainer):
         if loss_scale is not None:
             shares = shares * loss_scale
         loss_sum = token_sum = None
+        ddp = isinstance(self.training_model, DDP)
         for index, part in enumerate(parts):
             # Gradients are reduced between ranks once, after the last part.
             last = index == len(parts) - 1
-            ddp = isinstance(self.training_model, DDP)
             with nullcontext() if last or not ddp else self.training_model.no_sync():
                 losses, tokens = super()._forward_backward(part, shares[index])
             weighted = losses * tokens

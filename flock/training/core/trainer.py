@@ -531,14 +531,16 @@ class Trainer:
         inputs = {k: v.to(self.device, non_blocking=True) for k, v in batch.items()}
         with (
             self._autocast(),
-            # Ensure the compiled backward matches eager behavior by running backward outside autocast.
+            # Ensure the compiled backward matches eager behavior by running backward outside
+            # autocast.
             functorch_config.patch(backward_pass_autocast="off"),
         ):
             output: torch.Tensor = self.training_model(inputs)
             loss, losses, num_tokens = self._calc_batch_loss(output, inputs["labels"])
         if loss_scale is not None:
             loss = loss * loss_scale
-        # TODO: try compiled autograd to capture the whole backward once the forward has no graph breaks (right now it still does), but the total effect is uncertainty.
+        # TODO: try compiled autograd to capture the whole backward once the forward has no graph
+        # breaks (right now it still does), but the total effect is uncertainty.
         loss.backward()
         return losses, num_tokens
 
