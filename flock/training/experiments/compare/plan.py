@@ -48,7 +48,6 @@ class ArmPlan(BaseModel):
         cells (`dict[str, Cell]`): Drawn rows per source.
         batch_rows (`int`): Rows per rank per update, chosen so every arm takes the size's updates.
         gpus (`int`): Ranks of the run.
-        micro_batches (`int`, *optional*, defaults to `1`): Batches of `batch_rows` each rank joins in an update.
         updates (`int`): Updates of the run.
     """
 
@@ -60,7 +59,6 @@ class ArmPlan(BaseModel):
     batch_rows: int
     gpus: int
     updates: int
-    micro_batches: int = 1
 
     @property
     def rows(self) -> int:
@@ -75,7 +73,7 @@ class ArmPlan(BaseModel):
     @property
     def read(self) -> float:
         """Part of the drawn rows the run reads: whole batches of `batch_rows` on every rank."""
-        return self.batch_rows * self.gpus * self.micro_batches * self.updates / self.rows
+        return self.batch_rows * self.gpus * self.updates / self.rows
 
     @property
     def shares(self) -> dict[str, float]:
@@ -398,7 +396,7 @@ def plan(config: CompareConfig) -> Plan:
             }
             rows = sum(cell.rows * cell.passes for cell in arm_cells.values())
             # A few spare batches per rank: each stream rounds its rows down to whole batches.
-            batch_rows = rows // ((size.updates + bench.workers) * size.gpus * size.micro_batches)
+            batch_rows = rows // ((size.updates + bench.workers) * size.gpus)
             if batch_rows < 1:
                 raise ValueError(f"{arm_name} at {size_name} has too few rows for its updates")
             arm_plan = ArmPlan(
@@ -408,7 +406,6 @@ def plan(config: CompareConfig) -> Plan:
                 batch_rows=batch_rows,
                 gpus=size.gpus,
                 updates=size.updates,
-                micro_batches=size.micro_batches,
             )
             # The reader takes sources in proportion all run long, so the unread rows keep the
             # shares; only the total shrinks, and arms are compared at nearly equal totals.

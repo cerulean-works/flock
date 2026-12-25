@@ -46,7 +46,6 @@ class SizeConfig(_Frozen):
         updates (`int`): Optimizer updates of every run at this size.
         tokens_per_update (`int`): Mean trained targets per update; a run trains `updates * tokens_per_update` targets.
         gpus (`int`): GPUs per run, on one 8-GPU node.
-        micro_batches (`int`, *optional*, defaults to `1`): Parts each GPU trains an update in. A run reads and trains as one on `gpus * micro_batches` GPUs: the same rows in the same updates, with the same gradient up to the order of sums.
         seeds (`tuple[int, ...]`): Model initialization seeds; every seed reads the same rows.
         floors (`str`, *optional*): JSON file whose `floors` map each metric to its `pooled_sd`; `None` means no floor measured, and verdicts read so.
         h200_hours_per_run (`float`): Planned H200-h of one run, training and scoring, for the budget.
@@ -59,7 +58,6 @@ class SizeConfig(_Frozen):
     updates: int = Field(gt=0)
     tokens_per_update: int = Field(gt=0)
     gpus: int = Field(gt=0, le=8)
-    micro_batches: int = Field(default=1, gt=0)
     seeds: tuple[int, ...] = Field(min_length=1)
     floors: str | None = None
     h200_hours_per_run: float = Field(gt=0)
@@ -376,8 +374,6 @@ class CompareConfig(_Frozen):
         for size in decided["sizes"].values():
             if not size["keep"]:
                 del size["keep"]
-            if size["micro_batches"] == 1:
-                del size["micro_batches"]
         for arm in decided["arms"].values():
             if not arm["keep"]:
                 del arm["keep"]

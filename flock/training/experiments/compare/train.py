@@ -123,7 +123,8 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
     run = config.run_name(arm, size, seed)
     output = workdir / "runs" / run
     with distributed_run() as runtime:
-        if runtime.world_size != planned.gpus:
+        # Fewer GPUs than planned take the rest as micro-batches: the same update and rows.
+        if planned.gpus % runtime.world_size:
             raise ValueError(f"{size} is planned on {planned.gpus} GPUs, not {runtime.world_size}")
         trainer = CompareTrainer(
             config=TrainerConfig(
@@ -154,7 +155,7 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
             tokenizer=tokenizer,
             mix=mix,
             runtime=runtime,
-            micro_batches=planned.micro_batches,
+            micro_batches=planned.gpus // runtime.world_size,
             keep=shape.keep,
         )
         early = output / "early"

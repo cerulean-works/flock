@@ -221,25 +221,6 @@ def test_digest_ignores_key_order_and_operational_fields(tmp_path: Path) -> None
     )
 
 
-def test_a_size_on_fewer_gpus_with_micro_batches_plans_the_wider_runs_batches(
-    tmp_path: Path,
-) -> None:
-    tiny = make_config(tmp_path).sizes["tiny"].model_dump()
-    sizes = {"g2": tiny | {"gpus": 2}, "g1": tiny | {"gpus": 1, "micro_batches": 2}}
-    planned = plan(make_config(tmp_path, sizes=sizes))
-    for arm in ("base", "rep", "more"):
-        wide, narrow = planned.arm(arm, "g2"), planned.arm(arm, "g1")
-        # The same rows, saved under each size's own name.
-        assert {s: c.model_dump(exclude={"picked"}) for s, c in narrow.cells.items()} == {
-            s: c.model_dump(exclude={"picked"}) for s, c in wide.cells.items()
-        }
-        assert (narrow.batch_rows, narrow.gpus, narrow.micro_batches) == (wide.batch_rows, 1, 2)
-        assert narrow.read == wide.read
-    # Unset, micro-batches hash as before they existed.
-    one = make_config(tmp_path, sizes={"tiny": tiny | {"micro_batches": 1}})
-    assert one.digest == make_config(tmp_path).digest
-
-
 def test_plan_draws_nested_rows_holding_each_share_and_skips_excluded_rows(tmp_path: Path) -> None:
     config = make_config(tmp_path)
     planned = plan(config)
@@ -410,7 +391,7 @@ def test_leave_one_out_arms_drop_one_writer_refill_pro_rata_and_nest_with_the_ba
     for arm in dump["arms"].values():
         del arm["keep"]
     for size in dump["sizes"].values():
-        del size["keep"], size["micro_batches"]
+        del size["keep"]
     assert plain.digest == hashlib.sha256(json.dumps(dump, sort_keys=True).encode()).hexdigest()
 
     # The same block leaves one format out with no other change.
@@ -608,6 +589,26 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
     assert sorted(run for job in ledger for run in job["runs"]) == sorted(
         config.run_name(a, "tiny", s) for a in ("base", "more", "rep") for s in (0, 1, 2)
     )
+
+
+def test_submit_puts_a_sizes_runs_on_fewer_gpus_with_the_same_plan(tmp_path: Path) -> None:
+    tiny = make_config(tmp_path).sizes["tiny"].model_copy(update={"gpus": 2})
+    config = make_config(tmp_path, sizes={"tiny": tiny}).model_copy(update={"budget_h200h": 99.0})
+    plan(config)
+    build(config)
+    for shapes, match in (({"tiny": 3}, "on 3 GPUs"), ({"huge": 1}, "huge")):
+        with pytest.raises(ValueError, match=match):
+            submit(config, shapes=shapes)
+
+    # Planned on two GPUs, run on one: eight runs to a node, each on its own GPU and with twice
+    # the hours of a two-GPU run.
+    submit(config, shapes={"tiny": 1})
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert [(len(job["runs"]), job["gpus_per_run"]) for job in ledger] == [(8, 1), (1, 1)]
+    assert ledger[0]["answer"].startswith("submitted toy-tiny-000 8 3 bash ")
+    script = (Path(config.workdir) / "jobs" / "toy-tiny-000.sh").read_text()
+    assert script.count("--nproc-per-node=1 ") == 8
+    assert "CUDA_VISIBLE_DEVICES=${gpus[7]} torchrun " in script
 
 
 def test_a_failed_submit_logs_what_the_command_printed_and_keeps_the_jobs_before_it(
