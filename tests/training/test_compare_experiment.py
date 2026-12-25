@@ -592,28 +592,31 @@ def test_submit_packs_runs_refuses_past_the_budget_and_never_resubmits(tmp_path:
 
 
 def test_submit_puts_a_sizes_runs_on_fewer_gpus_with_the_same_plan(tmp_path: Path) -> None:
+    # A size's name may hold a hyphen, as the anneal sizes' do.
     tiny = make_config(tmp_path).sizes["tiny"].model_copy(update={"gpus": 2})
-    config = make_config(tmp_path, sizes={"tiny": tiny}).model_copy(update={"budget_h200h": 99.0})
+    config = make_config(tmp_path, sizes={"tiny-a1": tiny}).model_copy(
+        update={"budget_h200h": 99.0}
+    )
     plan(config)
     build(config)
-    for shapes, match in (({"tiny": 3}, "on 3 GPUs"), ({"huge": 1}, "huge")):
+    for shapes, match in (({"tiny-a1": 3}, "on 3 GPUs"), ({"huge": 1}, "huge")):
         with pytest.raises(ValueError, match=match):
             submit(config, shapes=shapes)
 
     # Planned on two GPUs, run on one: eight runs to a node, each on its own GPU and with twice
     # the hours of a two-GPU run.
-    submit(config, shapes={"tiny": 1})
+    submit(config, shapes={"tiny-a1": 1})
     ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
     assert [(len(job["runs"]), job["gpus_per_run"]) for job in ledger] == [(8, 1), (1, 1)]
-    assert ledger[0]["answer"].startswith("submitted toy-tiny-000 8 3 bash ")
-    script = (Path(config.workdir) / "jobs" / "toy-tiny-000.sh").read_text()
+    assert ledger[0]["answer"].startswith("submitted toy-tiny-a1-000 8 3 bash ")
+    script = (Path(config.workdir) / "jobs" / "toy-tiny-a1-000.sh").read_text()
     assert script.count("--nproc-per-node=1 ") == 8
     assert "CUDA_VISIBLE_DEVICES=${gpus[7]} torchrun " in script
     # A retried run keeps the width its saves were made at.
     run = ledger[0]["runs"][0]
     with pytest.raises(ValueError, match="trained on 1 GPUs a run"):
         submit(config, retry=(run,))
-    submit(config, retry=(run,), shapes={"tiny": 1})
+    submit(config, retry=(run,), shapes={"tiny-a1": 1})
 
 
 def test_a_failed_submit_logs_what_the_command_printed_and_keeps_the_jobs_before_it(

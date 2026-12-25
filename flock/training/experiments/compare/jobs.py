@@ -59,26 +59,26 @@ def submit(
         spent = sum(job["h200h"] for job in ledger)
 
         pending: dict[str, list[tuple[str, str, int]]] = {size: [] for size in config.sizes}
-        planned = set()
+        planned: dict[str, str] = {}
         for arm in plan.arms:
             if not (workdir / "arms" / arm.size / arm.arm / "manifest.json").exists():
                 raise ValueError(f"{arm.arm} at {arm.size} is not built; run the build stage")
             size = config.sizes[arm.size]
             for seed in size.seeds:
                 run = config.run_name(arm.arm, arm.size, seed)
-                planned.add(run)
+                planned[run] = arm.size
                 if arms and arm.arm not in arms:
                     continue
                 if run in retry or (
                     run not in submitted and not exported(config, run, size.updates)
                 ):
                     pending[arm.size].append((arm.arm, arm.size, seed))
-        if unknown := set(retry) - planned:
+        if unknown := set(retry) - planned.keys():
             raise ValueError(f"not planned: {sorted(unknown)}")
         # A retried run resumes from saves made at its last job's width, which a checkpoint keeps.
         width = {run: job.get("gpus_per_run") for job in ledger for run in job["runs"]}
         for run in retry:
-            size_name = run.rsplit("-", 2)[1]
+            size_name = planned[run]
             had = width.get(run) or config.sizes[size_name].gpus
             if had != shapes.get(size_name, config.sizes[size_name].gpus):
                 raise ValueError(f"{run} trained on {had} GPUs a run; retry it on as many")
