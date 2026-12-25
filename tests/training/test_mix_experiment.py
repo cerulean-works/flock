@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import hashlib
 import functools
+import hashlib
 import itertools
 import json
 import pickle
@@ -1074,9 +1074,13 @@ def test_a_micro_batched_update_has_the_whole_batchs_gradient_and_loss(
     mix = letters_mix(tmp_path)
     batch = packed([3, 1, 4, 1, 5, 2])
     batch["labels"][0, [2, 7, 8]] = -100  # Parts hold unequal targets.
+    trainers = [
+        packed_stream_trainer(mix, config, tokenizer, tmp_path, micro_batches)
+        for micro_batches in (1, 3)
+    ]
+    trainers[1].model.load_state_dict(trainers[0].model.state_dict())
     results = []
-    for micro_batches in (1, 3):
-        trainer = packed_stream_trainer(mix, config, tokenizer, tmp_path, micro_batches)
+    for trainer in trainers:
         losses, tokens = trainer._forward_backward(batch)
         grads = [p.grad for p in trainer.model.parameters()]
         results.append((losses, tokens, grads))

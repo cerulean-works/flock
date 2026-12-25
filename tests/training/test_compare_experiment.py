@@ -229,7 +229,10 @@ def test_a_size_on_fewer_gpus_with_micro_batches_plans_the_wider_runs_batches(
     planned = plan(make_config(tmp_path, sizes=sizes))
     for arm in ("base", "rep", "more"):
         wide, narrow = planned.arm(arm, "g2"), planned.arm(arm, "g1")
-        assert narrow.cells == wide.cells
+        # The same rows, saved under each size's own name.
+        assert {s: c.model_dump(exclude={"picked"}) for s, c in narrow.cells.items()} == {
+            s: c.model_dump(exclude={"picked"}) for s, c in wide.cells.items()
+        }
         assert (narrow.batch_rows, narrow.gpus, narrow.micro_batches) == (wide.batch_rows, 1, 2)
         assert narrow.read == wide.read
     # Unset, micro-batches hash as before they existed.
@@ -407,7 +410,7 @@ def test_leave_one_out_arms_drop_one_writer_refill_pro_rata_and_nest_with_the_ba
     for arm in dump["arms"].values():
         del arm["keep"]
     for size in dump["sizes"].values():
-        del size["keep"]
+        del size["keep"], size["micro_batches"]
     assert plain.digest == hashlib.sha256(json.dumps(dump, sort_keys=True).encode()).hexdigest()
 
     # The same block leaves one format out with no other change.
