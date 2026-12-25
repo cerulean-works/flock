@@ -79,7 +79,7 @@ def build(config: CompareConfig) -> None:
             manifest=manifest,
         )
         size = config.sizes[arm.size]
-        steps = mix.steps(arm.batch_rows, size.gpus, config.bench.workers)
+        steps = mix.steps(arm.batch_rows, size.gpus * size.micro_batches, config.bench.workers)
         if steps < size.updates:
             raise ValueError(f"{arm.arm} at {arm.size} gives {steps} updates, not {size.updates}")
         (root / "manifest.json").write_text(manifest.model_dump_json(indent=1) + "\n")

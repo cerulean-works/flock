@@ -1048,7 +1048,10 @@ def packed_stream_trainer(
 ) -> StreamTrainer:
     base = stream_trainer(mix, config, tokenizer, tmp_path / str(micro_batches), workers=0)
     return StreamTrainer(
-        config=base.config.model_copy(update={"pack_sequences": True}),
+        # FP32, so the parts' sums match the whole batch's to rounding.
+        config=base.config.model_copy(
+            update={"pack_sequences": True, "model_dtype": torch.float32}
+        ),
         model=Olmo2(replace(config, attn_implementation="packed-sdpa")),
         tokenizer=tokenizer,
         mix=mix,
