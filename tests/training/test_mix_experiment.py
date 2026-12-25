@@ -1123,7 +1123,7 @@ def test_micro_batches_read_and_train_the_wider_runs_rows(
     assert int(trainer.state.step.item()) == 5
 
 
-def test_micro_batches_need_packed_documents_and_no_balancing(
+def test_micro_batches_need_packed_documents_no_balancing_and_no_cuda_graphs(
     config: Olmo2Config,
     tokenizer: TokenizersBackend,
     tmp_path: Path,
@@ -1140,3 +1140,6 @@ def test_micro_batches_need_packed_documents_and_no_balancing(
     packed_config = unpacked.model_copy(update={"pack_sequences": True})
     with pytest.raises(ValueError, match="cannot be combined"):
         trainer(config=packed_config, balance_ranks=True)
+    graphs = packed_config.model_copy(update={"torch_compile_mode": "reduce-overhead"})
+    with pytest.raises(ValueError, match="without CUDA graphs"):
+        trainer(config=graphs)

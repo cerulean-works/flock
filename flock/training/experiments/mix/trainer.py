@@ -40,7 +40,7 @@ class StreamTrainer(Trainer):
         micro_batches (`int`, *optional*, defaults to `1`): Train as a run on `micro_batches` times the ranks: each rank reads the batches of that many of its ranks (`MixStream.batches`) and runs forward and backward over them in that many parts, cut between documents, before one update. The gradient is that of the wider run, since every target weighs the same in the loss and attention stays within a document. Needs `pack_sequences`.
 
     Raises:
-        `ValueError`: If `balance_ranks` or `micro_batches` above one is set without `pack_sequences`, both are set, or as `Trainer` does.
+        `ValueError`: If `balance_ranks` or `micro_batches` above one is set without `pack_sequences`, both are set, `micro_batches` above one meets a compile mode with CUDA graphs, or as `Trainer` does.
     """
 
     def __init__(
@@ -60,6 +60,10 @@ class StreamTrainer(Trainer):
             raise ValueError("micro_batches cuts packed batches; set pack_sequences=True")
         if micro_batches > 1 and balance_ranks:
             raise ValueError("micro_batches and balance_ranks cannot be combined")
+        # CUDA graphs replay every part into the same memory, which may hold the gradients the
+        # earlier parts built up.
+        if micro_batches > 1 and config.torch_compile_mode in ("reduce-overhead", "max-autotune"):
+            raise ValueError("micro_batches needs a compile mode without CUDA graphs")
         self.balance_ranks = balance_ranks
         self.micro_batches = micro_batches
         runtime = runtime if runtime is not None else DistributedRuntime.from_env()
