@@ -154,6 +154,7 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
             tokenizer=tokenizer,
             mix=mix,
             runtime=runtime,
+            micro_batches=planned.micro_batches,
             keep=shape.keep,
         )
         early = output / "early"

@@ -221,6 +221,22 @@ def test_digest_ignores_key_order_and_operational_fields(tmp_path: Path) -> None
     )
 
 
+def test_a_size_on_fewer_gpus_with_micro_batches_plans_the_wider_runs_batches(
+    tmp_path: Path,
+) -> None:
+    tiny = make_config(tmp_path).sizes["tiny"].model_dump()
+    sizes = {"g2": tiny | {"gpus": 2}, "g1": tiny | {"gpus": 1, "micro_batches": 2}}
+    planned = plan(make_config(tmp_path, sizes=sizes))
+    for arm in ("base", "rep", "more"):
+        wide, narrow = planned.arm(arm, "g2"), planned.arm(arm, "g1")
+        assert narrow.cells == wide.cells
+        assert (narrow.batch_rows, narrow.gpus, narrow.micro_batches) == (wide.batch_rows, 1, 2)
+        assert narrow.read == wide.read
+    # Unset, micro-batches hash as before they existed.
+    one = make_config(tmp_path, sizes={"tiny": tiny | {"micro_batches": 1}})
+    assert one.digest == make_config(tmp_path).digest
+
+
 def test_plan_draws_nested_rows_holding_each_share_and_skips_excluded_rows(tmp_path: Path) -> None:
     config = make_config(tmp_path)
     planned = plan(config)
