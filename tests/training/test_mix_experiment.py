@@ -1030,13 +1030,21 @@ def test_split_packed_cuts_whole_documents_near_equal_shares() -> None:
     assert [p["input_ids"].shape[1] for p in split_packed(packed([1, 1, 14]), 3)] == [1, 1, 14]
 
 
-def test_split_packed_refuses_an_unpacked_batch_or_too_few_documents() -> None:
-    batch = packed([2, 2])
-    with pytest.raises(ValueError, match="2 documents cannot fill 3 parts"):
-        split_packed(batch, 3)
-    del batch["cu_seq_lens"]
+def test_split_packed_fills_parts_without_targets_and_refuses_an_unpacked_batch() -> None:
+    # Too few documents, or the collator's batch with no targets: every rank still runs 3 parts.
+    no_targets = packed([1])
+    del no_targets["cu_seq_lens"]
+    no_targets["labels"] = torch.full((1, 1), -100)
+    cases: list[tuple[Batch, int]] = [(packed([2, 2]), 2), (no_targets, 0)]
+    for batch, kept in cases:
+        parts = split_packed(batch, 3)
+        assert len(parts) == 3
+        assert [int((p["labels"] != -100).sum()) for p in parts[kept:]] == [0] * (3 - kept)
+        assert all(p["cu_seq_lens"].tolist() == [0, 1] for p in parts[kept:])
+    unpacked = packed([2, 2])
+    del unpacked["cu_seq_lens"]
     with pytest.raises(ValueError, match="packed"):
-        split_packed(batch, 2)
+        split_packed(unpacked, 2)
 
 
 def packed_stream_trainer(

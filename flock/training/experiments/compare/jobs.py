@@ -34,7 +34,7 @@ def submit(
     A job holds as many runs of one size as fit on 8 GPUs. A run on fewer GPUs than its size plans trains the same updates on the same rows, the rest of its ranks as micro-batches (`train`), and gets its planned hours spread over the GPUs it has. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure. The job script holds only those runs: the cluster's settings (thread caps, network, compile caches, a check that the GPUs are free) belong to the `submit` command, which wraps the script.
 
     Raises:
-        `ValueError`: If a run to retry is not planned, a shape names no size or does not divide its size's `gpus`, an arm is not built, another submit holds the workdir, or the budget would be passed.
+        `ValueError`: If a run to retry is not planned or would move to another number of GPUs than its last job's, a shape names no size or does not divide its size's `gpus`, an arm is not built, another submit holds the workdir, or the budget would be passed.
         `subprocess.CalledProcessError`: If the `submit` command fails; what it printed is logged, and the jobs before it stay in the ledger.
     """
     plan = Plan.load(config)
@@ -75,6 +75,13 @@ def submit(
                     pending[arm.size].append((arm.arm, arm.size, seed))
         if unknown := set(retry) - planned:
             raise ValueError(f"not planned: {sorted(unknown)}")
+        # A retried run resumes from saves made at its last job's width, which a checkpoint keeps.
+        width = {run: job.get("gpus_per_run") for job in ledger for run in job["runs"]}
+        for run in retry:
+            size_name = run.rsplit("-", 2)[1]
+            had = width.get(run) or config.sizes[size_name].gpus
+            if had != shapes.get(size_name, config.sizes[size_name].gpus):
+                raise ValueError(f"{run} trained on {had} GPUs a run; retry it on as many")
         if unknown := set(arms) - {arm.arm for arm in plan.arms}:
             raise ValueError(f"not planned: {sorted(unknown)}")
 

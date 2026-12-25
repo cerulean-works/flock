@@ -609,6 +609,11 @@ def test_submit_puts_a_sizes_runs_on_fewer_gpus_with_the_same_plan(tmp_path: Pat
     script = (Path(config.workdir) / "jobs" / "toy-tiny-000.sh").read_text()
     assert script.count("--nproc-per-node=1 ") == 8
     assert "CUDA_VISIBLE_DEVICES=${gpus[7]} torchrun " in script
+    # A retried run keeps the width its saves were made at.
+    run = ledger[0]["runs"][0]
+    with pytest.raises(ValueError, match="trained on 1 GPUs a run"):
+        submit(config, retry=(run,))
+    submit(config, retry=(run,), shapes={"tiny": 1})
 
 
 def test_a_failed_submit_logs_what_the_command_printed_and_keeps_the_jobs_before_it(

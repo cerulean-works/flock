@@ -148,7 +148,8 @@ class StreamTrainer(Trainer):
                 losses, tokens = super()._forward_backward(part, shares[index])
             weighted = losses * tokens
             loss_sum = weighted if loss_sum is None else loss_sum + weighted
-            token_sum = tokens if token_sum is None else token_sum + tokens
+            # A copy: with CUDA graphs the next part's pass reuses this output's memory.
+            token_sum = tokens.clone() if token_sum is None else token_sum + tokens
         assert loss_sum is not None and token_sum is not None  # at least one part
         return loss_sum / token_sum.clamp_min(1), token_sum
 
@@ -216,26 +217,25 @@ class StreamTrainer(Trainer):
 
 
 def split_packed(batch: Batch, parts: int) -> list[Batch]:
-    """Cut a packed batch into `parts` batches of whole documents, each cut at the document boundary nearest an equal share of the tokens.
+    """Cut a packed batch into `parts` batches of whole documents, each cut at the document boundary nearest an equal share of the tokens. A batch of fewer documents, the collator's one with no targets included, is filled up with parts of one position and no target, so every rank runs as many passes and collectives as the others.
 
     Raises:
-        `ValueError`: If the batch is not packed or holds fewer documents than `parts`.
+        `ValueError`: If the batch has targets but is not packed.
     """
-    if "cu_seq_lens" not in batch:
+    if "cu_seq_lens" not in batch and (batch["labels"] != -100).any():
         raise ValueError("only a packed batch, with cu_seq_lens, can be cut between documents")
-    bounds = batch["cu_seq_lens"].tolist()
+    bounds = batch["cu_seq_lens"].tolist() if "cu_seq_lens" in batch else [0]
     documents, width = len(bounds) - 1, bounds[-1]
-    if documents < parts:
-        raise ValueError(f"{documents} documents cannot fill {parts} parts")
+    kept = min(documents, parts)
     cuts = [0]
-    for part in range(1, parts):
-        target = part * width / parts
+    for part in range(1, kept):
+        target = part * width / kept
         nearest = min(range(documents + 1), key=lambda i: abs(bounds[i] - target))
         # Every part keeps at least one document.
-        cuts.append(min(max(nearest, cuts[-1] + 1), documents - (parts - part)))
+        cuts.append(min(max(nearest, cuts[-1] + 1), documents - (kept - part)))
     cuts.append(documents)
     out: list[Batch] = []
-    for low, high in itertools.pairwise(cuts):
+    for low, high in itertools.pairwise(cuts if kept else []):
         start, end = bounds[low], bounds[high]
         out.append(
             {
@@ -246,4 +246,11 @@ def split_packed(batch: Batch, parts: int) -> list[Batch]:
                 "cu_seq_lens": batch["cu_seq_lens"][low : high + 1] - start,
             }
         )
-    return out
+    empty: Batch = {
+        "input_ids": batch["input_ids"][:, :1],
+        "attention_mask": torch.ones_like(batch["input_ids"][:, :1], dtype=torch.bool),
+        "labels": torch.full_like(batch["input_ids"][:, :1], -100),
+        "position_ids": torch.zeros_like(batch["input_ids"][:, :1]),
+        "cu_seq_lens": torch.tensor([0, 1], dtype=torch.int32),
+    }
+    return out + [empty] * (parts - kept)
