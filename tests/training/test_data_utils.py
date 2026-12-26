@@ -295,3 +295,9 @@ def test_split_joined_batch_gives_each_ranks_own_batch(tokenizer: TokenizersBack
         alone = collator.collate_fn(list(own))
         assert part.keys() == alone.keys()
         assert all(torch.equal(part[key], alone[key]) for key in alone)
+    # A row of one token has no document, so the cut moves by one, but every document is kept.
+    rows[0] = {"text": "a"}
+    joined = collator.collate_fn(rows)
+    parts = split_batch(joined, 3)
+    assert [len(part["cu_seq_lens"]) - 1 for part in parts] == [1, 2, 2]
+    assert torch.equal(torch.cat([part["input_ids"] for part in parts], dim=1), joined["input_ids"])

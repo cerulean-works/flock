@@ -306,6 +306,72 @@ def test_distributed_trainer_step_budget_and_final_log(
     )
 
 
+def _check_micro_batches_weigh_targets_across_ranks(
+    rank: int, directory: Path, config: Olmo2Config, tokenizer: TokenizersBackend
+) -> None:
+    torch.set_num_threads(1)
+    dist.init_process_group(
+        "gloo",
+        init_method=(directory / "rendezvous").as_uri(),
+        rank=rank,
+        world_size=2,
+        timeout=timedelta(seconds=30),
+    )
+    try:
+        # Unequal targets on each rank and in each part; rank 1's first part has no row.
+        rows = [["a b c d", "b c", "c d a b c", "d a"], ["d a b"]][rank]
+        batch = LanceBatchCollator(tokenizer, "text").collate_fn([{"text": t} for t in rows])
+        grads = []
+        for parts in (1, 2):
+            trainer = Trainer(
+                config=TrainerConfig(
+                    run_name="micro-batches",
+                    input_column="text",
+                    batch_size=4,
+                    micro_batches=parts,
+                    # The test model attends with SDPA, which can't keep packed documents apart.
+                    pack_sequences=False,
+                    optimizer_config=AdamWConfig(lr=0.01, betas=(0.8, 0.9)),
+                    lr_scheduler_config=LRSchedulerConfig(
+                        schedule=[
+                            LRScheduleSegment(start=0, end=1.0, start_ratio=1.0, end_ratio=0.1)
+                        ]
+                    ),
+                    dataloader_num_workers=0,
+                    dataloader_prefetch_factor=None,
+                    wandb_project="offline-test",
+                    wandb_mode="disabled",
+                    output_dir=str(directory / f"parts-{parts}"),
+                    model_dtype=torch.float32,
+                ),
+                model=Olmo2(config),
+                tokenizer=tokenizer,
+                dataset=cast("SafeLanceDataset", [{"text": "a b"}] * 8),
+                runtime=DistributedRuntime(rank, rank, 2, torch.device("cpu")),
+            )
+            losses, tokens = trainer._compute_gradients(batch)
+            # Nine targets on rank 0, two on rank 1.
+            assert tokens.tolist() == [9, 2]
+            grads.append(([p.grad for p in trainer.model.parameters()], losses))
+        (whole, whole_losses), (cut, cut_losses) = grads
+        torch.testing.assert_close(cut_losses, whole_losses)
+        for actual, expected in zip(cut, whole, strict=True):
+            torch.testing.assert_close(actual, expected, atol=1e-6, rtol=1e-5)
+    finally:
+        dist.destroy_process_group()
+
+
+def test_distributed_micro_batches_weigh_targets_across_ranks(
+    tmp_path: Path, config: Olmo2Config, tokenizer: TokenizersBackend
+) -> None:
+    mp.spawn(
+        _check_micro_batches_weigh_targets_across_ranks,
+        args=(tmp_path, config, tokenizer),
+        nprocs=2,
+        join=True,
+    )
+
+
 class _StochasticOlmo2(Olmo2):
     def _forward(
         self,
