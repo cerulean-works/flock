@@ -543,6 +543,56 @@ The other standard variables work too: `OTEL_EXPORTER_OTLP_HEADERS` for a collec
 
 If the collector is down, traces are dropped and requests aren't delayed. Statements are recorded with placeholders in place of their values, and paths, query strings and object keys aren't recorded.
 
+### Metrics[[metrics]]
+
+The API and the S3 proxy send metrics to the same collector, every minute or every `OTEL_METRIC_EXPORT_INTERVAL` milliseconds. Prometheus can also take them itself, with `--web.enable-otlp-receiver`:
+
+```bash
+OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://prometheus:9090/api/v1/otlp/v1/metrics
+```
+
+Set `OTEL_METRICS_EXPORTER=none` if `OTEL_EXPORTER_OTLP_ENDPOINT` only takes traces, or `OTEL_TRACES_EXPORTER=none` if it only takes metrics.
+
+These are the names Prometheus gives them. `job` is the service and `instance` the container's hostname. Durations are histograms, with `_bucket`, `_count` and `_sum`.
+
+| From the API | What it tells you |
+|---|---|
+| `http_server_request_duration_seconds` | Requests, errors and response times, by `http_route` and `http_response_status_code`. Event streams and health checks are left out. The S3 admin API has it too. |
+| `flock_ingest_lines_total`, `flock_ingest_bytes_total` | What runs log. Lines are by `stream`: `history`, `system` or `console`. Lines sent again count once. |
+| `flock_ingest_wait_seconds` | How long run logging waits for one of its `FLOCK_WRITE_CONNECTIONS`. |
+| `flock_runs_active`, `flock_runs_ended_total` | Runs being logged to, and runs that ended, by `state`: `finished`, `failed`, `crashed`, `killed` or `other`. Many `crashed` at once can mean Flock was unreachable. |
+| `db_client_connection_count`, `db_client_connection_max` | Pool connections, by `db_client_connection_state`, and the most there can be. The S3 proxy has them too. |
+| `db_client_connection_wait_time_seconds`, `db_client_connection_timeouts_total` | How long queries wait for a connection, and how many gave up. |
+| `http_client_request_duration_seconds` | Calls to other services, by `peer_service`, status and `error_type`. The S3 proxy has it for the S3 server. |
+| `flock_event_loop_delay_seconds` | How late the event loop is. High values mean something blocks every request. |
+| `flock_dashboards_open`, `flock_dashboards_dropped_total`, `flock_live_queue` | Open dashboards, those that fell behind, and live events not sent yet. |
+| `flock_job_duration_seconds` | Imports, compaction and other background jobs, by `job_name`. Failed ones have an `error_type`, also when a user's input was the cause. |
+| `flock_loop_overdue_seconds` | How long a repeated task, by `loop`, is past the time it should have succeeded. Normally 0. |
+| `flock_backlog_size`, `flock_backlog_age_seconds` | Work waiting in the database, by `queue`, and the age of the oldest S3 change. |
+
+| From the S3 proxy | What it tells you |
+|---|---|
+| `flock_s3_answer_duration_seconds` | Requests, errors and the time until an answer starts, by method and status. |
+| `flock_s3_sent_bytes_total`, `flock_s3_answers_cut_total` | Bytes sent, and answers cut short `by` the `client` or the `storage`. |
+| `flock_s3_connections`, `flock_s3_requests_active`, `flock_s3_upstream_waiting` | Open connections, requests in progress, and requests waiting for the S3 server. |
+| `process_open_file_descriptor_count`, `flock_s3_file_descriptors_max`, `flock_s3_accept_errors_total` | Open files against their limit. At the limit, connections are refused. |
+| `flock_s3_lookups_total` | Reads of keys and access, by `outcome`. `stale` ones were answered from memory because the database was away, and `refused` ones got 503. |
+| `flock_s3_listening` | 1 while the proxy hears of changes to keys. |
+
+`flock_runs_active` and `flock_backlog_…` come from the database, so every replica reports the same number: use `max`, not `sum`. They're missing while the database can't be read.
+
+Alerts to start with. Adjust the limits to what is normal for your installation:
+
+| Alert | Query |
+|---|---|
+| Requests fail | `sum by (job) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m])) / sum by (job) (rate(http_server_request_duration_seconds_count[5m])) > 0.05` |
+| Run logging waits | `histogram_quantile(0.95, sum by (le) (rate(flock_ingest_wait_seconds_bucket[5m]))) > 1` |
+| The database pool is too small | `histogram_quantile(0.95, sum by (le) (rate(db_client_connection_wait_time_seconds_bucket{job="flock-api"}[5m]))) > 0.5` |
+| Background work stopped | `max by (job, loop) (flock_loop_overdue_seconds) > 3600` |
+| Changes to S3 access don't arrive | `max(flock_backlog_age_seconds{queue="S3 changes"}) > 300` |
+| S3 storage fails | `sum(rate(http_client_request_duration_seconds_count{job="flock-s3",http_response_status_code!~"[1-4].."}[5m])) > 1` |
+| Flock sends no metrics | `absent(flock_loop_overdue_seconds)` |
+
 ## The S3 proxy's state[[s3-state]]
 
 The S3 proxy's `GET /healthz` answers 200 once the API has filled its database, and 503 before that or while it shuts down. The admin API's answers 200 as soon as it reaches the database. [When a part is down](s3-behavior#when-a-part-is-down) lists what each outage means for users.

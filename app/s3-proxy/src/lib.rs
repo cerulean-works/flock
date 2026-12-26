@@ -14,6 +14,7 @@ pub mod db;
 pub mod directory;
 pub mod error;
 pub mod logs;
+pub mod metrics;
 pub mod policy;
 pub mod proxy;
 pub mod s3xml;

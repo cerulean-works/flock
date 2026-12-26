@@ -26,6 +26,7 @@ nothing of Flock's database, nor of its models or projects.
 | `upstream.rs` | requests to the upstream |
 | `server.rs` | starting, accepting connections, draining on SIGTERM |
 | `telemetry.rs` | each request's log line, and the stats |
+| `metrics.rs` | metrics, sent over OTLP |
 | `logs.rs` | the format of log lines |
 | `traces.rs` | spans, and sending them |
 
@@ -51,7 +52,7 @@ The proxy:
 | `FLOCK_S3_TEST_HOOKS` | off | test-only endpoints: `/_flock/notifications`, and `/_flock/flush`, which writes when keys and grants were last used. Never in production |
 | `FLOCK_LOG_LEVEL` | `info` | |
 | `FLOCK_LOG_FORMAT` | `auto` | `json`, `text`, or `auto`: text on a terminal and JSON elsewhere |
-| `OTEL_*` | none | where to send traces ([below](#traces)) |
+| `OTEL_*` | none | where to send traces ([below](#traces)) and metrics ([below](#metrics)) |
 
 `admin` needs no upstream:
 
@@ -62,7 +63,7 @@ The proxy:
 | `FLOCK_S3_HOST`, `FLOCK_S3_ADMIN_PORT` | `0.0.0.0`, 8091 | where it listens (or `--host`, `--port`) |
 | `FLOCK_LOG_LEVEL` | `info` | |
 | `FLOCK_LOG_FORMAT` | `auto` | `json`, `text`, or `auto`: text on a terminal and JSON elsewhere |
-| `OTEL_*` | none | where to send traces ([below](#traces)) |
+| `OTEL_*` | none | where to send traces ([below](#traces)) and metrics ([below](#metrics)) |
 
 - **Starting.** Both listen at once, and answer 503 while they wait for their database, for as
   long as that takes: until it can be reached, its role and the database exist, and it's migrated.
@@ -125,6 +126,15 @@ keys and tenants that weren't in memory (`look up key`, `look up tenant`) and ea
 upstream until its headers (`s3 GET`). The proxy starts a trace of its own whatever a client's
 `traceparent` says. The admin API continues that of Flock's API. Spans never hold object keys,
 queries or signatures.
+
+## Metrics
+
+Both also send metrics ([053](../api/docs/agents/053-metrics.md)) every minute, once
+`OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` is set, unless
+`OTEL_METRICS_EXPORTER` is `none`. The proxy's are the counters and gauges of the `stats` line,
+the time until each answer started and the time the upstream took to answer. The admin API's are
+its requests. [Operations](../../docs/source/app/operations.md#metrics) lists them. Labels never
+hold a bucket, key or client.
 
 ## Building
 

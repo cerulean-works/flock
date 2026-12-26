@@ -7,7 +7,7 @@ import weakref
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from app.api.src import telemetry
+from app.api.src import metrics, telemetry
 from app.api.src.core.errors import BadGateway
 from app.api.src.core.key_provider import (
     Applied,
@@ -452,6 +452,7 @@ class S3Sync:
     async def _deliver_loop(self) -> None:
         delay, longest = self.RETRY
         failing: type[Exception] | None = None  # what was logged, until it works again
+        rounds = metrics.Loop("deliver S3 changes", self.POLL)
         while True:
             self._wanted.clear()
             self._recovered.clear()
@@ -468,6 +469,7 @@ class S3Sync:
                     await asyncio.wait_for(self._recovered.wait(), delay)
                 delay = min(delay * 2, longest)
                 continue
+            rounds.done()
             if failing is not None:
                 failing = None
                 log.info("changes are delivered to the S3 service again")
@@ -570,6 +572,7 @@ class S3Sync:
     async def _full_loop(self) -> None:
         delay, longest = self.RETRY
         failing: type[Exception] | None = None  # what was logged
+        rounds = metrics.Loop("compare with the S3 service", self.FULL_EVERY / 10)
         while not self.filled.is_set():
             with telemetry.job("fill the S3 service") as span:
                 try:
@@ -590,6 +593,7 @@ class S3Sync:
             await asyncio.sleep(self.FULL_EVERY / 10)
             try:
                 if not await self._claim_compare():
+                    rounds.done()
                     continue
             except Exception:
                 log.exception("could not claim the comparison with the S3 service")
@@ -598,6 +602,7 @@ class S3Sync:
                 started = time.perf_counter()
                 try:
                     await self.compare()
+                    rounds.done()
                     log.debug("compared with the S3 service", duration_ms=telemetry.since(started))
                 except Unavailable as e:
                     telemetry.failed(span, e)

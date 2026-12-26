@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import httpx
 import orjson
 
-from app.api.src import telemetry
+from app.api.src import metrics, telemetry
 from app.api.src.core.errors import BadGateway, Conflict, Invalid, NotFound
 from app.api.src.core.forks import PIN
 from app.api.src.db.timeouts import lift_idle_timeout
@@ -2159,11 +2159,13 @@ class Datasets:
         return removed
 
     async def _sweep_loop(self) -> None:
+        rounds = metrics.Loop("sweep datasets", self.SWEEP_INTERVAL)
         while True:
             await asyncio.sleep(self.SWEEP_INTERVAL)
             started = time.perf_counter()
             try:
                 done = await self.sweep()
+                rounds.done()
                 if any(done.values()):
                     log.info("dataset trash swept", **done, duration_ms=telemetry.since(started))
             except Exception:

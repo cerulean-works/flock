@@ -8,7 +8,7 @@ use opentelemetry::trace::{SpanBuilder, SpanKind, TraceContextExt};
 
 use crate::config::Settings;
 use crate::sigv4::{Signer, uri_encode};
-use crate::{telemetry, traces};
+use crate::{metrics, telemetry, traces};
 
 pub struct Upstream {
     client: reqwest::Client,
@@ -100,6 +100,7 @@ impl Upstream {
                 KeyValue::new("peer.service", "s3"),
             ])
         });
+        let name = method;
         let method = reqwest::Method::from_bytes(method.as_bytes()).expect("a valid method");
         let mut map = reqwest::header::HeaderMap::with_capacity(signed.len());
         for (name, value) in signed {
@@ -130,6 +131,8 @@ impl Upstream {
             }
             Err(e) => traces::fail(&span, telemetry::reqwest_kind(e)),
         }
+        let outcome = sent.as_ref().map(|r| r.status().as_u16()).map_err(telemetry::reqwest_kind);
+        metrics::upstream(name, outcome, took);
         telemetry::note(|info| {
             info.upstream = Some((sent.as_ref().map_or(0, |r| r.status().as_u16()), took));
         });

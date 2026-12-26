@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use flock_s3_proxy::config::{AdminSettings, Settings};
-use flock_s3_proxy::{logs, server, telemetry, traces};
+use flock_s3_proxy::{logs, metrics, server, telemetry, traces};
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -61,8 +61,24 @@ fn run(service: &'static str, workers: Option<usize>, serve: impl Future<Output 
     }
     let runtime = runtime.enable_all().thread_name("flock-s3").build().expect("a tokio runtime");
     let spans = traces::start(service, runtime.handle());
+    let measures = metrics::start(service, runtime.handle());
     let served = runtime.block_on(serve);
-    traces::stop(spans);
+    // On threads that aren't waited for past the deadline: the exporters try a collector that is
+    // down again, whatever timeout they're given.
+    let (done, sent) = std::sync::mpsc::channel();
+    let also_done = done.clone();
+    std::thread::spawn(move || {
+        traces::stop(spans);
+        let _ = done.send(());
+    });
+    std::thread::spawn(move || {
+        metrics::stop(measures);
+        let _ = also_done.send(());
+    });
+    let deadline = std::time::Instant::now() + traces::FLUSH;
+    for _ in 0..2 {
+        let _ = sent.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()));
+    }
     match served {
         Ok(()) => {
             tracing::info!("stopped");

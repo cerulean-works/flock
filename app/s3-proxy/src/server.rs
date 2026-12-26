@@ -20,6 +20,7 @@ use crate::bus::Bus;
 use crate::config::{ADMIN_PORT, AdminSettings, PORT, Settings};
 use crate::db;
 use crate::directory::{Directory, Limits};
+use crate::metrics;
 use crate::proxy::{Peer, Proxy};
 use crate::telemetry::{self, STATS};
 use crate::upstream::Upstream;
@@ -53,6 +54,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         },
         bus: settings.test_hooks.then(|| bus.clone()),
     });
+    metrics::observe(pool.clone(), directory.clone());
     let stats = (settings.stats_seconds > 0.0).then(|| {
         let (pool, directory, proxy) = (pool.clone(), directory.clone(), proxy.clone());
         let every = Duration::from_secs_f64(settings.stats_seconds);
@@ -73,10 +75,10 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
                         pool_waiting: status.waiting,
                         listening: directory.is_listening(),
                         cached: directory.cached_entries(),
-                        invalidations: directory.counters.invalidations.swap(0, Ordering::Relaxed),
-                        lookups: directory.counters.lookups.swap(0, Ordering::Relaxed),
-                        stale: directory.counters.stale.swap(0, Ordering::Relaxed),
-                        refused_lookups: directory.counters.refused.swap(0, Ordering::Relaxed),
+                        invalidations: directory.counters.invalidations.load(Ordering::Relaxed),
+                        lookups: directory.counters.lookups.load(Ordering::Relaxed),
+                        stale: directory.counters.stale.load(Ordering::Relaxed),
+                        refused_lookups: directory.counters.refused.load(Ordering::Relaxed),
                         ready: directory.ready(),
                         draining: proxy.draining.load(Ordering::Relaxed),
                     },

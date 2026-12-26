@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from starlette.middleware.base import RequestResponseEndpoint
 
-from app.api.src import telemetry
+from app.api.src import metrics, telemetry
 from app.api.src.api import (
     auth,
     avatars,
@@ -66,6 +66,7 @@ def create_app(store: Store) -> FastAPI:
 
         async def watch_crashed_runs(interval: float) -> None:
             failing = False
+            rounds = metrics.Loop("crash detection", interval)
             while True:
                 await asyncio.sleep(interval)
                 try:
@@ -75,6 +76,7 @@ def create_app(store: Store) -> FastAPI:
                         log.exception("crash detection failed")
                     failing = True
                 else:
+                    rounds.done()
                     if failing:
                         log.info("crash detection works again")
                     failing = False
@@ -114,7 +116,7 @@ def create_app(store: Store) -> FastAPI:
             with contextlib.suppress(asyncio.CancelledError):
                 await watcher
             await store.close()
-            telemetry.flush_traces()
+            telemetry.flush_export()
 
     app = FastAPI(
         title="Flock",
@@ -252,5 +254,5 @@ def create_app(store: Store) -> FastAPI:
 # The app `fastapi run app.py` serves, configured from FLOCK_* environment variables.
 settings = Settings.load()
 telemetry.configure_logging(settings.log_level, settings.log_format)
-telemetry.configure_tracing()
+telemetry.configure_export()
 app = create_app(Store(settings))

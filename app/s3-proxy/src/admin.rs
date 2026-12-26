@@ -26,7 +26,7 @@ use tokio_postgres::error::SqlState;
 use crate::db::{self, DbError, Lease, Trouble};
 use crate::directory::{CHANNEL, KEY_PREFIX, secret_for};
 use crate::policy::Guard;
-use crate::{telemetry, traces};
+use crate::{metrics, telemetry, traces};
 
 /// Importing a key takes about 250 bytes, so this fits over 100,000 of them.
 const MAX_BODY: usize = 32 * 1024 * 1024;
@@ -564,6 +564,8 @@ impl Admin {
             }
         };
         context.span().set_attribute(KeyValue::new("http.response.status_code", i64::from(status)));
+        let route = ROUTES.iter().find(|(route, _)| *route == path).map(|(route, _)| *route);
+        metrics::admin(method.as_str(), route, status, started.elapsed());
         response(status, &body)
     }
 

@@ -11,7 +11,9 @@ use flock_s3_proxy::sigv4::{Signer, UNSIGNED_PAYLOAD};
 use http_body_util::{BodyExt, Full};
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
+use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
+use opentelemetry_proto::tonic::metrics::v1::ResourceMetrics;
 use opentelemetry_proto::tonic::trace::v1::Span;
 use parking_lot::Mutex;
 use prost::Message;
@@ -462,25 +464,30 @@ async fn everyone_may_migrate_at_once() {
 }
 
 type Sent = Arc<Mutex<Vec<(String, Span)>>>;
+type Measured = Arc<Mutex<Vec<ResourceMetrics>>>;
 
-/// A collector: each span it's sent, with its service. It wants a header, as real ones do.
-async fn collector() -> (String, Sent) {
+/// A collector: each span it's sent, with its service, and the metrics. It wants a header, as real ones do.
+async fn collector() -> (String, Sent, Measured) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let sent = Sent::default();
-    let spans = sent.clone();
+    let measured = Measured::default();
+    let (spans, metrics) = (sent.clone(), measured.clone());
     tokio::spawn(async move {
         loop {
             let (stream, _) = listener.accept().await.unwrap();
-            let spans = spans.clone();
+            let (spans, metrics) = (spans.clone(), metrics.clone());
             let service = service_fn(move |request: http::Request<hyper::body::Incoming>| {
-                let spans = spans.clone();
+                let (spans, metrics) = (spans.clone(), metrics.clone());
                 async move {
-                    assert_eq!(
-                        (request.uri().path(), &request.headers()["x-token"]),
-                        ("/v1/traces", &"abc".parse().unwrap())
-                    );
+                    assert_eq!(request.headers()["x-token"], "abc");
+                    let path = request.uri().path().to_owned();
                     let body = request.into_body().collect().await.unwrap().to_bytes();
+                    if path == "/v1/metrics" {
+                        metrics.lock().extend(ExportMetricsServiceRequest::decode(body).unwrap().resource_metrics);
+                        return Ok::<_, Infallible>(http::Response::new(Full::new(bytes::Bytes::new())));
+                    }
+                    assert_eq!(path, "/v1/traces");
                     for batch in ExportTraceServiceRequest::decode(body).unwrap().resource_spans {
                         let attributes = batch.resource.unwrap().attributes;
                         let service = attributes.into_iter().find(|a| a.key == "service.name").unwrap().value;
@@ -488,16 +495,36 @@ async fn collector() -> (String, Sent) {
                         let new = batch.scope_spans.into_iter().flat_map(|s| s.spans);
                         spans.lock().extend(new.map(|span| (service.clone(), span)));
                     }
-                    Ok::<_, Infallible>(http::Response::new(Full::new(bytes::Bytes::new())))
+                    Ok(http::Response::new(Full::new(bytes::Bytes::new())))
                 }
             });
             tokio::spawn(hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), service));
         }
     });
-    (url, sent)
+    (url, sent, measured)
 }
 
-/// What both processes log and trace (052), and that no secret is in it.
+/// A collector that takes requests and never answers doesn't hold up the exit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hanging_collector() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free_port();
+    let env = [
+        ("FLOCK_S3_DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none".to_owned()),
+        ("FLOCK_S3_ADMIN_TOKEN", "admin-token".into()),
+        ("FLOCK_S3_ADMIN_PORT", port.to_string()),
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", format!("http://{}", listener.local_addr().unwrap())),
+    ];
+    let mut admin = start(&["admin"], &env);
+    let url = format!("http://127.0.0.1:{port}/v1/keys");
+    until("an answer to measure", async || reqwest::get(&url).await.is_ok()).await;
+    let stopping = std::time::Instant::now();
+    terminate(&mut admin);
+    let took = stopping.elapsed();
+    assert!(took < Duration::from_secs(8), "{took:?}");
+}
+
+/// What both processes log, trace (052) and measure (053), and that no secret is in it.
 #[tokio::test(flavor = "multi_thread")]
 async fn logs_and_spans() {
     let Some(server) = std::env::var("FLOCK_S3_TEST_DATABASE_URL").ok().filter(|url| !url.is_empty()) else {
@@ -508,7 +535,7 @@ async fn logs_and_spans() {
     let owner = db::pool(&server, 1).unwrap();
     owner.get().await.unwrap().batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
     let database = url_as_owner(&server, &name);
-    let ((upstream, _), (endpoint, sent)) = (upstream().await, collector().await);
+    let ((upstream, _), (endpoint, sent, measured)) = (upstream().await, collector().await);
     let (port, admin_port) = (free_port(), free_port());
     let otel = [
         ("FLOCK_LOG_LEVEL", "debug".to_owned()),
@@ -602,7 +629,29 @@ async fn logs_and_spans() {
     assert_eq!((hex(&issued.trace_id), hex(&issued.parent_span_id)), (theirs.into(), "b7ad6b7169203331".into()));
     assert!(named("flock-s3-admin", "postgres").iter().any(|span| span.parent_span_id == issued.span_id));
 
-    let recorded = format!("{spans:?}");
+    // Sent as the processes stopped.
+    let measured = measured.lock().clone();
+    let of = |service: &str, name: &str| -> String {
+        let service = format!("StringValue(\"{service}\")");
+        let mut found = measured.iter().filter(|m| format!("{:?}", m.resource).contains(&service));
+        let found = found.find_map(|m| m.scope_metrics.iter().flat_map(|s| &s.metrics).find(|m| m.name == name));
+        format!("{:?}", found.unwrap_or_else(|| panic!("no {name} of {service}: {measured:?}")))
+    };
+    for (service, name, label) in [
+        ("flock-s3", "flock.s3.answer.duration", "IntValue(200)"),
+        ("flock-s3", "http.client.request.duration", "StringValue(\"s3\")"),
+        ("flock-s3", "flock.s3.lookups", "StringValue(\"refused\")"),
+        ("flock-s3", "flock.s3.listening", "AsInt(1)"),
+        ("flock-s3", "db.client.connection.count", "StringValue(\"idle\")"),
+        ("flock-s3-admin", "http.server.request.duration", "StringValue(\"/v1/keys\")"),
+    ] {
+        let metric = of(service, name);
+        assert!(metric.contains(label), "{label} in {metric}");
+    }
+    assert!(!of("flock-s3", "flock.s3.sent").contains("AsInt(0)"));
+    assert!(measured.iter().all(|m| format!("{:?}", m.resource).contains("service.instance.id")));
+
+    let recorded = format!("{spans:?} {measured:?}");
     assert!(!recorded.contains("my-object") && !recorded.contains("healthz"), "{recorded}");
     let signature = regex::Regex::new("[0-9a-f]{64}").unwrap();
     let secret = key["secret_access_key"].as_str().unwrap();

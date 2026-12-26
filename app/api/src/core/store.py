@@ -3,15 +3,16 @@ import contextlib
 import secrets
 import string
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import AsyncGenerator, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Self
 
 import asyncpg
 import orjson
+from opentelemetry.metrics import Observation
 
-from app.api.src import telemetry
+from app.api.src import metrics, telemetry
 from app.api.src.core import gpus, live, values
 from app.api.src.core.accounts import Accounts, User
 from app.api.src.core.avatars import Avatars
@@ -57,6 +58,10 @@ def _log_state(old: str, state: str, **fields: Any) -> None:
     """Log that a run ended, or goes on after it had."""
     if state != old and state not in ACTIVE_STATES:
         log.info("run finished", state=state, **fields)
+        if old in ACTIVE_STATES:  # else it was counted, as crashed for one
+            # Clients can name any state.
+            known = state if state in ("finished", "failed", "crashed", "killed") else "other"
+            metrics.RUNS_ENDED.add(1, {"state": known})
     elif state in ACTIVE_STATES and old not in ACTIVE_STATES:
         log.info("run resumed", previous_state=old, **fields)
 
@@ -413,6 +418,7 @@ class Store:
         # Wakes this replica's background work early: a run finished, or runs were deleted.
         self._work_wanted = asyncio.Event()
         self._worker: asyncio.Task | None = None
+        self._meter: asyncio.Task | None = None
         # Runs whose compaction failed, and until when they are left out (D292).
         self._compaction_failed: dict[int, float] = {}
         # What has been logged as failing, so that it isn't again each time it's tried.
@@ -499,6 +505,8 @@ class Store:
             await self.forks.load()
             self._background(self._detect_missing_gpus())
             self._worker = asyncio.get_running_loop().create_task(self._work_loop())
+            if metrics.exporting:
+                self._meter = asyncio.get_running_loop().create_task(self._measure_loop())
             # With migrations on startup off, the migration Job applies contracts too.
             if self.settings.migrate_on_startup:
                 loop = asyncio.get_running_loop()
@@ -518,10 +526,11 @@ class Store:
         await self.datasets.close()
         await self.s3.close()
         await self.imports.close()
-        if self._worker is not None:
-            self._worker.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._worker
+        for task in (self._worker, self._meter):
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
         await self.avatars.flush()
         await self.accounts.flush()
         while self._tasks:
@@ -547,12 +556,14 @@ class Store:
     async def _contract_loop(self) -> None:
         """Apply the contract migrations that are due every ``CONTRACT_INTERVAL`` (D147). The
         advisory lock lets one process apply each, and the others skip that round."""
+        rounds = metrics.Loop("apply contract migrations", self.CONTRACT_INTERVAL)
         while True:
             await asyncio.sleep(self.CONTRACT_INTERVAL)
             try:
                 await self.migrations.apply_contracts(
                     self.settings.database_url, self.settings.contract_delay, wait=False
                 )
+                rounds.done()
             except Exception:
                 log.exception("applying contract migrations failed")
 
@@ -1115,6 +1126,14 @@ class Store:
             self._work_wanted.set()  # compact its chunks
         return old[9], state
 
+    @contextlib.asynccontextmanager
+    async def _write_slot(self) -> AsyncGenerator[None]:
+        """One of the connections run logging may use at once."""
+        started = time.perf_counter()
+        async with self._writers:
+            metrics.WRITE_WAIT.record(time.perf_counter() - started)
+            yield
+
     async def file_stream(
         self,
         entity: str,
@@ -1172,7 +1191,7 @@ class Store:
                 summary_raw = summary_raw.decode()
         now = time.time()
 
-        async with self._writers, self.db.pool.acquire() as conn, conn.transaction():
+        async with self._write_slot(), self.db.pool.acquire() as conn, conn.transaction():
             # Only UpsertBucket creates runs: a client still logging to a deleted run must not
             # bring back a partial copy of it.
             locked = await conn.fetchrow(self.LOCK_NAMED_RUN, entity, project_name, name)
@@ -1326,6 +1345,13 @@ class Store:
                     data["summary"] = summary_changed
                 messages.append(live.event_message(project_pk, name, "run", data))
             await live.publish(conn, messages)
+        for stream, new in (
+            ("history", history_count - old_history),
+            ("system", events_count - old_events),
+            ("console", log_count - old_logs),
+        ):
+            if new:
+                metrics.INGESTED_LINES.add(new, {"stream": stream})
         if state not in ACTIVE_STATES:
             self._unparseable.discard(path)
             if old_state in ACTIVE_STATES:
@@ -1350,7 +1376,7 @@ class Store:
         client numbers its system metric and console lines from 0 again; they go after those
         stored, until a client resumes the run from its line counts.
         """
-        async with self._writers, self.db.pool.acquire() as conn, conn.transaction():
+        async with self._write_slot(), self.db.pool.acquire() as conn, conn.transaction():
             locked = await conn.fetchrow(self.LOCK_NAMED_RUN, entity, project_name, name)
             if locked is None:
                 return None
@@ -1625,6 +1651,7 @@ class Store:
         self._work_wanted.set()
         for _, _, name, _, _, entity, project in records:
             log.info("run crashed", org=entity, project=project, run=name)
+            metrics.RUNS_ENDED.add(1, {"state": "crashed"})
         return [f"{entity}/{project}/{name}" for _, _, name, _, _, entity, project in records]
 
     # ------------------------------------------------------------------ projects and edits
@@ -2983,6 +3010,7 @@ class Store:
         """Every replica does background work every ``WORK_INTERVAL``, or sooner when one of
         its requests leaves some."""
         failing: type[Exception] | None = None
+        rounds = metrics.Loop("background work", self.WORK_INTERVAL)
         while True:
             self._work_wanted.clear()
             try:
@@ -2992,11 +3020,65 @@ class Store:
                     log.exception("background work failed")
                 failing = type(e)
             else:
+                rounds.done()
                 if failing is not None:
                     log.info("background work succeeds again")
                 failing = None
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._work_wanted.wait(), self.WORK_INTERVAL)
+
+    # Seconds between readings of the gauges that are read here.
+    MEASURE_INTERVAL: ClassVar[float] = 15.0
+
+    async def measure(self) -> None:
+        """Read the gauges (053). Those from the database are the same on every replica."""
+        pool = self.db.pool
+        idle = pool.get_idle_size()
+        for state, count in (("idle", idle), ("used", pool.get_size() - idle)):
+            metrics.CONNECTIONS.set(count, {"db.client.connection.state": state})
+        metrics.CONNECTIONS_MAX.set(pool.get_max_size())
+        metrics.DASHBOARDS.set(self.live.open)
+        metrics.LIVE_QUEUE.set(self.relay.waiting)
+        active, compaction, files, changes, oldest = await pool.fetchrow(
+            """
+            SELECT
+                (SELECT count(*) FROM runs
+                    WHERE state IN ('running', 'preempting') AND deleted_at IS NULL),
+                (SELECT count(*) FROM runs WHERE uncompacted > 0 AND deleted_at IS NULL
+                    AND (state NOT IN ('running', 'preempting') OR uncompacted >= $1)),
+                (SELECT count(*) FROM run_file_purges),
+                (SELECT count(*) FROM s3_outbox),
+                (SELECT coalesce(extract(epoch FROM now() - min(created_at)), 0)::float8
+                    FROM s3_outbox)
+            """,
+            self.COMPACT_AFTER,
+        )
+        metrics.Database.read(
+            {
+                "flock.runs.active": [Observation(active)],
+                "flock.backlog.size": [
+                    Observation(compaction, {"queue": "compaction"}),
+                    Observation(files, {"queue": "run files to delete"}),
+                    Observation(changes, {"queue": "S3 changes"}),
+                ],
+                "flock.backlog.age": [Observation(oldest, {"queue": "S3 changes"})],
+            }
+        )
+
+    async def _measure_loop(self) -> None:
+        failing = False
+        rounds = metrics.Loop("read gauges", self.MEASURE_INTERVAL)
+        while True:
+            try:
+                await self.measure()
+            except Exception:
+                if not failing:
+                    log.exception("could not read the gauges")
+                failing = True
+            else:
+                rounds.done()
+                failing = False
+            await asyncio.sleep(self.MEASURE_INTERVAL)
 
     async def flush(self) -> None:
         """Wait for background tasks, and do all background work there is (tests)."""

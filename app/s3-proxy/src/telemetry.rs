@@ -368,9 +368,23 @@ pub struct Snapshot {
     stream_errors: u64,
     aborts: u64,
     bytes: u64,
+    invalidations: u64,
+    lookups: u64,
+    stale: u64,
+    refused_lookups: u64,
 }
 
 impl Snapshot {
+    fn with(gauges: &Gauges) -> Self {
+        Self {
+            invalidations: gauges.invalidations,
+            lookups: gauges.lookups,
+            stale: gauges.stale,
+            refused_lookups: gauges.refused_lookups,
+            ..Self::take()
+        }
+    }
+
     pub fn take() -> Self {
         Self {
             at: Some(Instant::now()),
@@ -386,11 +400,12 @@ impl Snapshot {
             stream_errors: STATS.stream_errors.load(Relaxed),
             aborts: STATS.client_aborts.load(Relaxed),
             bytes: STATS.bytes_out.load(Relaxed),
+            ..Self::default()
         }
     }
 }
 
-/// What the database pool and directory look like, for the stats line.
+/// What the database pool and directory look like, and count, for the stats line.
 pub struct Gauges {
     pub pool_size: usize,
     pub pool_max: usize,
@@ -408,7 +423,7 @@ pub struct Gauges {
 
 /// Log the counters since `last`, and the gauges now; returns the new snapshot.
 pub fn stats_line(last: Snapshot, gauges: Gauges) -> Snapshot {
-    let now = Snapshot::take();
+    let now = Snapshot::with(&gauges);
     let seconds = last.at.map_or(1.0, |t| t.elapsed().as_secs_f64()).max(0.001);
     let fds = open_fds();
     let limit = STATS.fd_limit.load(Relaxed);
@@ -440,10 +455,10 @@ pub fn stats_line(last: Snapshot, gauges: Gauges) -> Snapshot {
                     pool_waiting = gauges.pool_waiting,
                     listening = gauges.listening,
                     cached = gauges.cached,
-                    invalidations = gauges.invalidations,
-                    lookups = gauges.lookups,
-                    stale = gauges.stale,
-                    refused_lookups = gauges.refused_lookups,
+                    invalidations = now.invalidations - last.invalidations,
+                    lookups = now.lookups - last.lookups,
+                    stale = now.stale - last.stale,
+                    refused_lookups = now.refused_lookups - last.refused_lookups,
                     ready = gauges.ready,
                     draining = gauges.draining,
                     "stats"
@@ -457,7 +472,7 @@ pub fn stats_line(last: Snapshot, gauges: Gauges) -> Snapshot {
     let short = limit > 0 && fds as u64 * 10 >= limit * 8;
     let warn = short
         || gauges.pool_waiting > 0
-        || gauges.stale + gauges.refused_lookups > 0
+        || now.stale + now.refused_lookups > last.stale + last.refused_lookups
         || now.accept_errors > last.accept_errors
         || !gauges.listening;
     line(if warn { tracing::Level::WARN } else { tracing::Level::INFO });
