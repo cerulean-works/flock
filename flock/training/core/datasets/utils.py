@@ -1,3 +1,4 @@
+import itertools
 from dataclasses import dataclass, field
 from typing import NotRequired
 
@@ -33,26 +34,27 @@ class Batch(TypedDict, closed=True):
 
 
 def split_batch(batch: Batch, parts: int) -> list[Batch]:
-    """Cut a batch into `parts` batches of consecutive whole documents (packed) or rows, their counts differing by at most one.
+    """Cut a batch into `parts` batches of consecutive whole documents (packed) or rows, each cut at the boundary nearest an equal share of the positions, so the parts are about as large as one another.
 
-    A part left with none, when the batch holds fewer documents than `parts`, is one position with no target, as the collator gives for a batch with no inputs, so every rank still runs `parts` passes.
+    Every part keeps at least one document. A batch of fewer documents than `parts` is filled up with parts of one position and no target, as the collator gives for a batch with no inputs, so every rank still runs `parts` passes.
     """
     bounds = batch.get("cu_seq_lens")
-    units = len(batch["input_ids"]) if bounds is None else len(bounds) - 1
+    if bounds is None:
+        rows, width = batch["input_ids"].shape
+        ends = [row * width for row in range(rows + 1)]
+    else:
+        ends = bounds.tolist()
+    units = len(ends) - 1
+    kept = min(units, parts)
+    cuts = [0]
+    for part in range(1, kept):
+        share = part * ends[-1] / kept
+        nearest = min(range(units + 1), key=lambda unit: abs(ends[unit] - share))
+        cuts.append(min(max(nearest, cuts[-1] + 1), units - (kept - part)))
+    cuts.append(units)
     out: list[Batch] = []
-    for part in range(parts):
-        low, high = part * units // parts, (part + 1) * units // parts
-        if low == high:
-            first = batch["input_ids"][:1, :1]
-            out.append(
-                {
-                    "input_ids": first,
-                    "attention_mask": torch.ones_like(first, dtype=torch.bool),
-                    "labels": torch.full_like(first, -100),
-                    "position_ids": torch.zeros_like(first),
-                }
-            )
-        elif bounds is None:
+    for low, high in itertools.pairwise(cuts if kept else []):
+        if bounds is None:
             out.append(
                 {
                     "input_ids": batch["input_ids"][low:high],
@@ -62,8 +64,8 @@ def split_batch(batch: Batch, parts: int) -> list[Batch]:
                 }
             )
         else:
-            # A packed batch is one row; its documents end to end, `bounds` marking each.
-            start, end = int(bounds[low]), int(bounds[high])
+            # A packed batch is one row of its documents end to end.
+            start, end = ends[low], ends[high]
             out.append(
                 {
                     "input_ids": batch["input_ids"][:, start:end],
@@ -73,7 +75,14 @@ def split_batch(batch: Batch, parts: int) -> list[Batch]:
                     "cu_seq_lens": bounds[low : high + 1] - start,
                 }
             )
-    return out
+    first = batch["input_ids"][:1, :1]
+    filler: Batch = {
+        "input_ids": first,
+        "attention_mask": torch.ones_like(first, dtype=torch.bool),
+        "labels": torch.full_like(first, -100),
+        "position_ids": torch.zeros_like(first),
+    }
+    return out + [filler] * (parts - kept)
 
 
 @dataclass(frozen=True, kw_only=True)

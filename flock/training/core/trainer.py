@@ -51,7 +51,7 @@ class TrainerConfig(PydanticBaseModel):
             This is not passed to `wandb.init` as the tracking run's name.
         input_column (`str`): Text column read from each Lance row.
         batch_size (`int`): Positive number of dataset rows per rank per optimizer update.
-        micro_batches (`int`, *optional*, defaults to `1`): Passes each rank's batch is cut into, each a forward and backward over whole documents (packed) or rows, before one optimizer update. Parts hold equal numbers of documents to within one, not equal tokens, so a part's activations are bounded as a batch of that many documents is. The update, its rows and every count stay those of the whole batch, so this trades time for memory and nothing else. At most `batch_size`; above one, it needs a compile mode without CUDA graphs.
+        micro_batches (`int`, *optional*, defaults to `1`): Passes each rank's batch is cut into, each a forward and backward over whole documents (packed) or rows, before one optimizer update. Each part is cut at the document boundary nearest an equal share of the batch's positions. The update, its rows and every count stay those of the whole batch, so this trades time for memory and nothing else. At most `batch_size`; above one, it needs a compile mode without CUDA graphs.
         ddp_bucket_cap_mb (`int`, *optional*, defaults to `256`): Positive gradient bucket capacity in MiB for DDP.
         max_steps (`int`, *optional*):
             Positive cap on optimizer updates. The run ends at the cap, or at the end of

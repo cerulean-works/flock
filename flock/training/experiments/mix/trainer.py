@@ -34,7 +34,7 @@ class StreamTrainer(Trainer):
         balance_ranks (`bool`, *optional*, defaults to `False`): Trade documents between ranks before
             each update so that all ranks do about the same work. An update keeps its
             documents, so this may change between a save and its resume. Needs `pack_sequences`.
-        joined_ranks (`int`, *optional*, defaults to `1`): Read rows as a run on `joined_ranks` times the ranks would: each rank's batch joins the batches of that many of its ranks, `batch_size / joined_ranks` rows each (`MixStream.batches`), so a run on fewer GPUs draws a wider run's rows in the same updates. With `micro_batches` equal to it, each micro-batch is one of those ranks' batches, except that a row of fewer than two tokens has no document and shifts the cut by one.
+        joined_ranks (`int`, *optional*, defaults to `1`): Read rows as a run on `joined_ranks` times the ranks would: each rank's batch joins the batches of that many of its ranks, `batch_size / joined_ranks` rows each (`MixStream.batches`), so a run on fewer GPUs draws a wider run's rows in the same updates.
 
     Raises:
         `ValueError`: If `balance_ranks` is set without `pack_sequences`, `joined_ranks` does not divide `batch_size`, or as `Trainer` does.
