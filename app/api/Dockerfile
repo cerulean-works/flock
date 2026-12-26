@@ -4,7 +4,10 @@
 
 FROM python:3.14-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13.0 /uv /bin/uv
+# CI resets every file's timestamp, and Python ignores compiled files whose source's timestamp
+# changed. So compiled files are matched by hash instead, unchecked since the sources never change.
 ENV UV_COMPILE_BYTECODE=1 \
+    PYC_INVALIDATION_MODE=UNCHECKED_HASH \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
 
@@ -29,7 +32,7 @@ COPY flock/cli/__init__.py flock/cli/credentials.py /app/flock/cli/
 # reader needs no torch (D186).
 COPY flock/eval/__init__.py flock/eval/dataset.py flock/eval/diff.py flock/eval/items.py \
     flock/eval/provenance.py flock/eval/results.py /app/flock/eval/
-RUN /opt/venv/bin/python -m compileall -q /app
+RUN /opt/venv/bin/python -m compileall -q --invalidation-mode unchecked-hash /app
 
 
 FROM python:3.14-slim

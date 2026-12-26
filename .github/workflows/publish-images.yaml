@@ -1,105 +1,88 @@
 name: Publish images
 
-# Builds flock-api, flock-ui and flock-s3 from the latest commit on main, pushes them to GHCR
-# tagged with the commit SHA, moves the `main` tag to them, then calls Dokploy's deploy webhook
-# (D141). The stack pulls `main`, and `docker stack deploy` resolves it to a digest on every
-# deploy, so a moved tag is an update and a rollback returns to the digest that ran before.
+# Every push to main builds flock-api, flock-ui and flock-s3 and publishes them to GHCR, with
+# flock-release, a small artifact listing their digests. Evergreen, our Kubernetes cluster, deploys
+# what flock-release lists. Until Flock moves there, the last job also deploys to Dokploy, whose
+# stack pulls the images' `main` tags (D141).
 #
-# An image in which nothing changed comes out of the build cache with the same digest, so its
-# service keeps running (049). Provenance would change the digest each time.
+# The building and publishing is the workflow all our apps share, in cerulean-works/.github. An
+# image in which nothing changed keeps its digest, so its service keeps running (049).
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  packages: write
+permissions: {}
 
-# Only the latest commit is built: a push cancels the run still building an older one, which
-# then never moves `main` or deploys.
+# Only the latest commit is built: a push cancels the run still building an older one.
 concurrency:
   group: publish-images
   cancel-in-progress: true
 
 jobs:
-  publish:
-    name: Build, push and deploy
-    runs-on: blacksmith-4vcpu-ubuntu-2604
-
+  inputs:
+    name: Check and collect the build arguments
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      proxy-version: ${{ steps.proxy.outputs.version }}
     steps:
-      - uses: actions/checkout@v7.0.1
-
       # An empty build argument would bake an empty dashboard origin into flock-ui.
       - name: Check the dashboard origin is set
         env:
           FLOCK_WEB_URL: ${{ vars.FLOCK_WEB_URL }}
         run: |
           if [ -z "$FLOCK_WEB_URL" ]; then
-            echo "Set the repository variable FLOCK_WEB_URL to the dashboard's public origin." >&2
+            echo "::error::Set the repository variable FLOCK_WEB_URL to the dashboard's public origin."
             exit 1
           fi
 
-      - name: Setup Blacksmith Builder
-        uses: useblacksmith/setup-docker-builder@v1
+      - uses: actions/checkout@v7.0.1
 
-      - name: Sign in to GHCR
-        uses: docker/login-action@v3.5.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      # The S3 proxy reports the hash of its sources as its version, since a commit would change
+      # every build.
+      - name: Get the S3 proxy's version
+        id: proxy
+        run: |
+          version=$(git rev-parse HEAD:app/s3-proxy)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push flock-api
-        uses: useblacksmith/build-push-action@v2
-        with:
-          context: .
+  release:
+    name: Release
+    needs: inputs
+    uses: cerulean-works/.github/.github/workflows/release.yml@main
+    permissions:
+      contents: read
+      packages: write
+    with:
+      app: flock
+      runner: blacksmith-4vcpu-ubuntu-2604
+      # Evergreen's manifests use these names: flock-api is FLOCK_API_IMAGE there.
+      images: |
+        - name: flock-api
           file: app/api/Dockerfile
-          push: true
-          provenance: false
-          tags: ghcr.io/${{ github.repository_owner }}/flock-api:${{ github.sha }}
-
-      - name: Build and push flock-ui
-        uses: useblacksmith/build-push-action@v2
-        with:
+        - name: flock-ui
           context: app/web
-          push: true
-          provenance: false
-          # The dashboard's public origin is baked into the image.
           build-args: |
             FLOCK_WEB_URL=${{ vars.FLOCK_WEB_URL }}
-          tags: ghcr.io/${{ github.repository_owner }}/flock-ui:${{ github.sha }}
-
-      # The S3 proxy and its admin API (D270, 047): one image. It brings its own migrations, and
-      # reports the hash of its sources as its version, since a commit would change every build.
-      - name: Get the S3 proxy's version
-        run: echo "PROXY_VERSION=$(git rev-parse HEAD:app/s3-proxy)" >> "$GITHUB_ENV"
-
-      - name: Build and push flock-s3
-        uses: useblacksmith/build-push-action@v2
-        with:
-          context: .
+        - name: flock-s3
           file: app/s3-proxy/Dockerfile
-          push: true
-          provenance: false
           build-args: |
-            FLOCK_COMMIT=${{ env.PROXY_VERSION }}
-          tags: ghcr.io/${{ github.repository_owner }}/flock-s3:${{ github.sha }}
+            FLOCK_COMMIT=${{ needs.inputs.outputs.proxy-version }}
 
-      # `main` moves only once every image is pushed, so the stack never pulls an API, a
-      # dashboard and a proxy from different commits.
-      - name: Move the main tag
-        env:
-          IMAGES: ghcr.io/${{ github.repository_owner }}
-        run: |
-          for image in flock-api flock-ui flock-s3; do
-            docker buildx imagetools create -t "$IMAGES/$image:main" "$IMAGES/$image:$GITHUB_SHA"
-          done
-
+  # Delete this job once Flock runs on Evergreen. Nothing else depends on it.
+  dokploy:
+    name: Deploy to Dokploy
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
       # Dokploy checks the branch of a GitHub-sourced service against the push it's sent, so the
       # call looks like one. Skipped until the secret is set.
-      - name: Deploy to Dokploy
+      - name: Call the deploy webhook
         env:
           DOKPLOY_WEBHOOK_URL: ${{ secrets.DOKPLOY_WEBHOOK_URL }}
           MESSAGE: ${{ github.event.head_commit.message || 'Publish images' }}

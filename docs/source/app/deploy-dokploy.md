@@ -34,12 +34,13 @@ It should print `overlay attachable=true`.
 
 ## 2. Publish the images
 
-A stack can't build images, so GitHub Actions builds them. The `Publish images` workflow (`.github/workflows/publish-images.yaml`) runs on every push to `main`:
+A stack can't build images, so GitHub Actions builds them. The `Publish images` workflow (`.github/workflows/publish-images.yaml`) runs on every push to `main`. It builds with [a workflow shared by all our apps](https://github.com/cerulean-works/.github/blob/main/.github/workflows/release.yml):
 
 1. It builds `flock-api`, `flock-ui` and the S3 proxy's `flock-s3` from the latest commit. A new push cancels a run that's still building an older commit, so only the newest one is published.
 2. It pushes them to GHCR as `ghcr.io/<owner>/flock-api`, `ghcr.io/<owner>/flock-ui` and `ghcr.io/<owner>/flock-s3`, tagged with the commit SHA.
-3. Once all three are pushed, it moves their `main` tag to them, so the stack never runs an API, a dashboard and a proxy from different commits.
-4. It calls Dokploy's deploy webhook, if it's set ([step 6](#6-turn-on-deploys-from-github)).
+3. Once all three are pushed, it moves their `main` tag to them, so the stack never runs an API, a dashboard and a proxy from different commits. If `main` has a newer commit by then, the tags stay where they are.
+4. It publishes `ghcr.io/<owner>/flock-release`, which lists the three images' digests. Our Kubernetes cluster deploys from it, and the stack doesn't use it.
+5. It calls Dokploy's deploy webhook, if it's set ([step 6](#6-turn-on-deploys-from-github)). If an earlier step fails, it doesn't, and the stack keeps running what it has.
 
 The dashboard's public origin is built into its image. In the repository's **Settings**, under **Secrets and variables** then **Actions**, add a **variable**:
 
@@ -47,7 +48,7 @@ The dashboard's public origin is built into its image. In the repository's **Set
 |---|---|
 | `FLOCK_WEB_URL` | The dashboard's public origin, such as `https://flock.example.com`, with no path. |
 
-Run the workflow once from the **Actions** tab (**Publish images**, then **Run workflow** on `main`), and check that all three packages appear under the owner's **Packages**. The workflow stops before building if `FLOCK_WEB_URL` isn't set.
+Run the workflow once from the **Actions** tab (**Publish images**, then **Run workflow** on `main`), and check that the three images and `flock-release` appear under the owner's **Packages**. The workflow stops before building if `FLOCK_WEB_URL` isn't set.
 
 If the packages are private, Dokploy needs to sign in to pull them. Create a GitHub token with the `read:packages` scope, and add it in Dokploy under **Registry** with the registry URL `ghcr.io` and your GitHub username.
 
