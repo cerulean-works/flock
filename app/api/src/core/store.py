@@ -10,6 +10,7 @@ from typing import Any, ClassVar, Self
 
 import asyncpg
 import orjson
+from opentelemetry.metrics import Observation
 
 from app.api.src import metrics, telemetry
 from app.api.src.core import gpus, live, values
@@ -57,7 +58,10 @@ def _log_state(old: str, state: str, **fields: Any) -> None:
     """Log that a run ended, or goes on after it had."""
     if state != old and state not in ACTIVE_STATES:
         log.info("run finished", state=state, **fields)
-        metrics.RUNS_ENDED.add(1, {"state": state})
+        if old in ACTIVE_STATES:  # else it was counted, as crashed for one
+            # Clients can name any state.
+            known = state if state in ("finished", "failed", "crashed", "killed") else "other"
+            metrics.RUNS_ENDED.add(1, {"state": known})
     elif state in ACTIVE_STATES and old not in ACTIVE_STATES:
         log.info("run resumed", previous_state=old, **fields)
 
@@ -3049,14 +3053,17 @@ class Store:
             """,
             self.COMPACT_AFTER,
         )
-        metrics.RUNS_ACTIVE.set(active)
-        for queue, size in (
-            ("compaction", compaction),
-            ("run files to delete", files),
-            ("S3 changes", changes),
-        ):
-            metrics.BACKLOG.set(size, {"queue": queue})
-        metrics.BACKLOG_AGE.set(oldest, {"queue": "S3 changes"})
+        metrics.Database.read(
+            {
+                "flock.runs.active": [Observation(active)],
+                "flock.backlog.size": [
+                    Observation(compaction, {"queue": "compaction"}),
+                    Observation(files, {"queue": "run files to delete"}),
+                    Observation(changes, {"queue": "S3 changes"}),
+                ],
+                "flock.backlog.age": [Observation(oldest, {"queue": "S3 changes"})],
+            }
+        )
 
     async def _measure_loop(self) -> None:
         failing = False

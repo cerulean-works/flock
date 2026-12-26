@@ -34,7 +34,7 @@ The S3 proxy measures until an answer *starts*. How long the rest takes depends 
 
 ### D337. Gauges are read every 15 seconds, by one query
 
-`Store.measure` reads the pool, the dashboards and, in one query on indexed rows, the active runs and the queues. It runs only if metrics are sent. What comes from the database is the same on every replica, so take its `max`, not its `sum`.
+`Store.measure` reads the pool, the dashboards and, in one query on indexed rows, the active runs and the queues. It runs only if metrics are sent. While the database can't be read, its gauges are left out after a minute rather than repeated. What comes from the database is the same on every replica, so take its `max`, not its `sum`.
 
 ## 3. How to use it
 

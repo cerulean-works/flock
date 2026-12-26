@@ -560,7 +560,7 @@ These are the names Prometheus gives them. `job` is the service and `instance` t
 | `http_server_request_duration_seconds` | Requests, errors and response times, by `http_route` and `http_response_status_code`. Event streams and health checks are left out. The S3 admin API has it too. |
 | `flock_ingest_lines_total`, `flock_ingest_bytes_total` | What runs log. Lines are by `stream`: `history`, `system` or `console`. Lines sent again count once. |
 | `flock_ingest_wait_seconds` | How long run logging waits for one of its `FLOCK_WRITE_CONNECTIONS`. |
-| `flock_runs_active`, `flock_runs_ended_total` | Runs being logged to, and runs that ended, by `state`. Many `crashed` at once can mean Flock was unreachable. |
+| `flock_runs_active`, `flock_runs_ended_total` | Runs being logged to, and runs that ended, by `state`: `finished`, `failed`, `crashed`, `killed` or `other`. Many `crashed` at once can mean Flock was unreachable. |
 | `db_client_connection_count`, `db_client_connection_max` | Pool connections, by `db_client_connection_state`, and the most there can be. The S3 proxy has them too. |
 | `db_client_connection_wait_time_seconds`, `db_client_connection_timeouts_total` | How long queries wait for a connection, and how many gave up. |
 | `http_client_request_duration_seconds` | Calls to other services, by `peer_service`, status and `error_type`. The S3 proxy has it for the S3 server. |
@@ -579,7 +579,7 @@ These are the names Prometheus gives them. `job` is the service and `instance` t
 | `flock_s3_lookups_total` | Reads of keys and access, by `outcome`. `stale` ones were answered from memory because the database was away, and `refused` ones got 503. |
 | `flock_s3_listening` | 1 while the proxy hears of changes to keys. |
 
-`flock_runs_active` and `flock_backlog_…` come from the database, so every replica reports the same number: use `max`, not `sum`.
+`flock_runs_active` and `flock_backlog_…` come from the database, so every replica reports the same number: use `max`, not `sum`. They're missing while the database can't be read.
 
 Alerts to start with. Adjust the limits to what is normal for your installation:
 

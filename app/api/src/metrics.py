@@ -56,9 +56,6 @@ INGESTED_LINES = METER.create_counter(
 INGESTED_BYTES = METER.create_counter(
     "flock.ingest.bytes", unit="By", description="Bytes of run logging requests, uncompressed."
 )
-RUNS_ACTIVE = METER.create_gauge(
-    "flock.runs.active", unit="{run}", description="Runs being logged to, in the database."
-)
 RUNS_ENDED = METER.create_counter(
     "flock.runs.ended", unit="{run}", description="Runs that ended, by state."
 )
@@ -85,12 +82,32 @@ JOB_DURATION = METER.create_histogram(
     description="Duration of background jobs by job.name, with error.type if they failed.",
     explicit_bucket_boundaries_advisory=JOBS,
 )
-BACKLOG = METER.create_gauge(
-    "flock.backlog.size", unit="{item}", description="Work waiting in the database, by queue."
-)
-BACKLOG_AGE = METER.create_gauge(
-    "flock.backlog.age", unit="s", description="Age of the oldest waiting item, by queue."
-)
+
+
+class Database:
+    """What was last read from the database. Sent only while it's recent: a gauge would go on
+    reporting its last value, such as an empty queue, while the database can't be read."""
+
+    FRESH = 60.0  # seconds
+    values: dict[str, list[Observation]] = {}  # noqa: RUF012 - by metric
+    at = 0.0
+
+    @classmethod
+    def read(cls, values: dict[str, list[Observation]]) -> None:
+        cls.values, cls.at = values, time.monotonic()
+
+    @classmethod
+    def gauge(cls, name: str, unit: str, description: str) -> None:
+        def observe(options: CallbackOptions) -> list[Observation]:
+            fresh = time.monotonic() - cls.at < cls.FRESH
+            return cls.values.get(name, []) if fresh else []
+
+        METER.create_observable_gauge(name, [observe], unit=unit, description=description)
+
+
+Database.gauge("flock.runs.active", "{run}", "Runs being logged to.")
+Database.gauge("flock.backlog.size", "{item}", "Work waiting, by queue.")
+Database.gauge("flock.backlog.age", "s", "Age of the oldest waiting item, by queue.")
 
 
 class Loop:

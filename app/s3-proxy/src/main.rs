@@ -63,11 +63,22 @@ fn run(service: &'static str, workers: Option<usize>, serve: impl Future<Output 
     let spans = traces::start(service, runtime.handle());
     let measures = metrics::start(service, runtime.handle());
     let served = runtime.block_on(serve);
-    // At once, so that a collector that is down delays the exit once.
-    std::thread::scope(|scope| {
-        scope.spawn(|| traces::stop(spans));
-        metrics::stop(measures);
+    // On threads that aren't waited for past the deadline: the exporters try a collector that is
+    // down again, whatever timeout they're given.
+    let (done, sent) = std::sync::mpsc::channel();
+    let also_done = done.clone();
+    std::thread::spawn(move || {
+        traces::stop(spans);
+        let _ = done.send(());
     });
+    std::thread::spawn(move || {
+        metrics::stop(measures);
+        let _ = also_done.send(());
+    });
+    let deadline = std::time::Instant::now() + traces::FLUSH;
+    for _ in 0..2 {
+        let _ = sent.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()));
+    }
     match served {
         Ok(()) => {
             tracing::info!("stopped");

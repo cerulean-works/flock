@@ -504,6 +504,26 @@ async fn collector() -> (String, Sent, Measured) {
     (url, sent, measured)
 }
 
+/// A collector that takes requests and never answers doesn't hold up the exit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hanging_collector() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free_port();
+    let env = [
+        ("FLOCK_S3_DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none".to_owned()),
+        ("FLOCK_S3_ADMIN_TOKEN", "admin-token".into()),
+        ("FLOCK_S3_ADMIN_PORT", port.to_string()),
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", format!("http://{}", listener.local_addr().unwrap())),
+    ];
+    let mut admin = start(&["admin"], &env);
+    let url = format!("http://127.0.0.1:{port}/v1/keys");
+    until("an answer to measure", async || reqwest::get(&url).await.is_ok()).await;
+    let stopping = std::time::Instant::now();
+    terminate(&mut admin);
+    let took = stopping.elapsed();
+    assert!(took < Duration::from_secs(8), "{took:?}");
+}
+
 /// What both processes log, trace (052) and measure (053), and that no secret is in it.
 #[tokio::test(flavor = "multi_thread")]
 async fn logs_and_spans() {
@@ -620,7 +640,6 @@ async fn logs_and_spans() {
     for (service, name, label) in [
         ("flock-s3", "flock.s3.answer.duration", "IntValue(200)"),
         ("flock-s3", "http.client.request.duration", "StringValue(\"s3\")"),
-        ("flock-s3", "flock.s3.sent", "AsInt("),
         ("flock-s3", "flock.s3.lookups", "StringValue(\"refused\")"),
         ("flock-s3", "flock.s3.listening", "AsInt(1)"),
         ("flock-s3", "db.client.connection.count", "StringValue(\"idle\")"),
@@ -629,6 +648,7 @@ async fn logs_and_spans() {
         let metric = of(service, name);
         assert!(metric.contains(label), "{label} in {metric}");
     }
+    assert!(!of("flock-s3", "flock.s3.sent").contains("AsInt(0)"));
     assert!(measured.iter().all(|m| format!("{:?}", m.resource).contains("service.instance.id")));
 
     let recorded = format!("{spans:?} {measured:?}");

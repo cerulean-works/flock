@@ -1,17 +1,24 @@
 """Metrics (053)."""
 
 import asyncio
+import gzip
 import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
-from typing import Any
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Self
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from opentelemetry import metrics as otel
+from opentelemetry.metrics import Observation
+from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
+    ExportMetricsServiceRequest,
+)
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from starlette.responses import StreamingResponse
@@ -19,6 +26,7 @@ from starlette.responses import StreamingResponse
 from app.api.src import metrics, telemetry
 from app.api.src.core.live import Subscriber
 from app.api.src.core.stalls import watch_stalls
+from app.api.src.core.store import _log_state
 from app.api.src.db.database import Database, PoolTimeout
 
 
@@ -42,9 +50,15 @@ class Reading:
     def get(self, name: str, **labels: Any) -> float:
         """The sum of the values (for a histogram, how many) whose labels include ``labels``, in
         which ``__`` is a dot."""
-        wanted = {key.replace("__", "."): value for key, value in labels.items()}
-        found = [p for p in self.points.get(name, ()) if wanted.items() <= p.attributes.items()]
+        found = self._find(name, labels)
         return sum(p.count if hasattr(p, "count") else p.value for p in found)
+
+    def has(self, name: str, **labels: Any) -> bool:
+        return bool(self._find(name, labels))
+
+    def _find(self, name: str, labels: dict[str, Any]) -> list[Any]:
+        wanted = {key.replace("__", "."): value for key, value in labels.items()}
+        return [p for p in self.points.get(name, ()) if wanted.items() <= p.attributes.items()]
 
 
 @pytest.fixture(autouse=True)
@@ -96,6 +110,7 @@ def test_a_job_that_fails_says_so() -> None:
 def test_a_loop_without_a_good_round_is_overdue(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(metrics.Loop, "running", {})
     loop = metrics.Loop("test", every=60)
+    assert Reading().has("flock.loop.overdue", loop="test")
     assert Reading().get("flock.loop.overdue", loop="test") == 0
     loop.last -= 100
     assert 40 <= Reading().get("flock.loop.overdue", loop="test") < 50
@@ -194,10 +209,14 @@ def test_run_logging_is_counted_once(make_flock: Any) -> None:
     assert grew(during, "flock.ingest.bytes") > 100
     assert grew(during, "flock.ingest.wait") == 2
     assert during.get("flock.runs.active") == 1
-    assert during.get("flock.dashboards.open") == 0
+    assert during.has("flock.dashboards.open") and during.get("flock.dashboards.open") == 0
+    assert during.get("flock.backlog.size", queue="S3 changes") == 0
+    assert during.has("flock.backlog.age", queue="S3 changes")
     assert during.get("db.client.connection.max") == server.store.settings.pool_size
     assert during.get("db.client.connection.count") >= 1
     assert during.get("flock.loop.overdue", loop="background work") < 60
+    for loop in ("background work", "crash detection", "sweep datasets", "purge buckets"):
+        assert during.has("flock.loop.overdue", loop=loop)
 
     client.stream("p", "r", complete=0)
     server.call(server.store.measure())
@@ -227,20 +246,99 @@ def test_metrics_are_sent_when_a_collector_is_set(
     assert telemetry._exports("METRICS") is sent
 
 
+class Collector(ThreadingHTTPServer):
+    """Keeps the metrics it's sent, or never answers."""
+
+    def __init__(self, hangs: bool = False) -> None:
+        self.sent: list[ExportMetricsServiceRequest] = []
+        self.closing = threading.Event()
+        collector = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                body = self.rfile.read(int(self.headers["content-length"]))
+                if hangs:
+                    collector.closing.wait(30)
+                    return
+                if self.headers.get("content-encoding") == "gzip":
+                    body = gzip.decompress(body)
+                if self.path == "/v1/metrics":
+                    collector.sent.append(ExportMetricsServiceRequest.FromString(body))
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+        super().__init__(("127.0.0.1", 0), Handler)
+
+    def __enter__(self) -> Self:
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+        return self
+
+    def server_close(self) -> None:
+        self.closing.set()
+        self.shutdown()
+        super().server_close()
+
+
+def export(collector: Collector, **variables: str) -> float:
+    """Measure something in a process that sends it there; returns how long the last send took."""
+    code = """
+import time
+from app.api.src import metrics, telemetry
+telemetry.configure_export()
+assert metrics.exporting
+metrics.INGESTED_BYTES.add(5)
+started = time.monotonic()
+telemetry.flush_export(timeout=1)
+print(time.monotonic() - started)
+"""
+    env = {
+        "PYTHONPATH": ":".join(sys.path),
+        "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{collector.server_port}",
+        **variables,
+    }
+    command = [sys.executable, "-c", code]
+    ran = subprocess.run(command, check=False, env=env, capture_output=True, text=True, timeout=30)
+    assert ran.returncode == 0, ran.stderr
+    return float(ran.stdout)
+
+
 @pytest.mark.parametrize(
     ("given", "instance"),
     [("", socket.gethostname()), ("service.instance.id=pod-1", "pod-1")],
 )
-def test_metrics_say_which_replica_they_are_from(given: str, instance: str) -> None:
-    code = """
-from opentelemetry import trace
-from app.api.src import telemetry
-telemetry.configure_export()
-attributes = trace.get_tracer_provider().resource.attributes
-print(attributes["service.name"], attributes["service.instance.id"])
-"""
-    env = {"PYTHONPATH": ":".join(sys.path), "OTEL_RESOURCE_ATTRIBUTES": given}
-    ran = subprocess.run(
-        [sys.executable, "-c", code], check=False, env=env, capture_output=True, text=True
-    )
-    assert ran.stdout.split() == ["flock-api", instance], ran.stderr
+def test_the_last_metrics_are_sent_with_their_replica(given: str, instance: str) -> None:
+    with Collector() as collector:
+        export(collector, OTEL_RESOURCE_ATTRIBUTES=given)
+        (request,) = collector.sent
+    (sent,) = request.resource_metrics
+    names = {a.key: a.value.string_value for a in sent.resource.attributes}
+    assert (names["service.name"], names["service.instance.id"]) == ("flock-api", instance)
+    found = {m.name: m for scope in sent.scope_metrics for m in scope.metrics}
+    assert found["flock.ingest.bytes"].sum.data_points[0].as_int == 5
+
+
+def test_a_hanging_collector_does_not_hold_up_the_exit() -> None:
+    with Collector(hangs=True) as collector:
+        started = time.monotonic()
+        assert 0.9 < export(collector) < 3
+        assert time.monotonic() - started < 15  # nor does anything after it
+
+
+def test_what_the_database_said_is_not_repeated_forever(monkeypatch: pytest.MonkeyPatch) -> None:
+    name = "flock.runs.active"
+    metrics.Database.read({name: [Observation(3)]})
+    assert Reading().get(name) == 3 and Reading().get(name) == 3
+    monkeypatch.setattr(metrics.Database, "at", time.monotonic() - 61)
+    assert not Reading().has(name)
+
+
+def test_a_run_that_ended_is_counted_once_and_by_known_states() -> None:
+    before, name = Reading(), "flock.runs.ended"
+    _log_state("running", "hunter2")
+    _log_state("crashed", "finished")
+    now = Reading()
+    assert now.get(name, state="other") == before.get(name, state="other") + 1
+    assert now.get(name) == before.get(name) + 1 and "hunter2" not in str(now.points)
