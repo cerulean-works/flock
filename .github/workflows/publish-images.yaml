@@ -2,8 +2,7 @@ name: Publish images
 
 # Every push to main builds flock-api, flock-ui and flock-s3 and publishes them to GHCR, with
 # flock-release, a small artifact listing their digests. Evergreen, our Kubernetes cluster, deploys
-# what flock-release lists. Until Flock moves there, the last job also deploys to Dokploy, whose
-# stack pulls the images' `main` tags (D141).
+# what flock-release lists.
 #
 # The building and publishing is the workflow all our apps share, in cerulean-works/.github. An
 # image in which nothing changed keeps its digest, so its service keeps running (049).
@@ -72,36 +71,3 @@ jobs:
           file: app/s3-proxy/Dockerfile
           build-args: |
             FLOCK_COMMIT=${{ needs.inputs.outputs.proxy-version }}
-
-  # Delete this job once Flock runs on Evergreen. Nothing else depends on it.
-  dokploy:
-    name: Deploy to Dokploy
-    needs: release
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      # Dokploy checks the branch of a GitHub-sourced service against the push it's sent, so the
-      # call looks like one. Skipped until the secret is set.
-      - name: Call the deploy webhook
-        env:
-          DOKPLOY_WEBHOOK_URL: ${{ secrets.DOKPLOY_WEBHOOK_URL }}
-          MESSAGE: ${{ github.event.head_commit.message || 'Publish images' }}
-        run: |
-          if [ -z "$DOKPLOY_WEBHOOK_URL" ]; then
-            echo "DOKPLOY_WEBHOOK_URL isn't set, so nothing is deployed."
-            exit 0
-          fi
-          set -euo pipefail
-          body=$(mktemp)
-          trap 'rm -f "$body"' EXIT
-          # Dokploy refuses with a 301 status (not a redirect) when the branch doesn't match.
-          status=$(jq -n --arg sha "$GITHUB_SHA" --arg message "$MESSAGE" \
-            '{ref: "refs/heads/main", head_commit: {id: $sha, message: ($message | split("\n")[0])}}' |
-            curl --silent --show-error --output "$body" --write-out '%{http_code}' \
-              -H "x-github-event: push" -H "Content-Type: application/json" \
-              --data @- "$DOKPLOY_WEBHOOK_URL")
-          if [ "$status" != 200 ]; then
-            echo "Dokploy answered $status: $(cat "$body")" >&2
-            exit 1
-          fi
-          echo "Deploying $GITHUB_SHA."

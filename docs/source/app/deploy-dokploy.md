@@ -40,7 +40,6 @@ A stack can't build images, so GitHub Actions builds them. The `Publish images` 
 2. It pushes them to GHCR as `ghcr.io/<owner>/flock-api`, `ghcr.io/<owner>/flock-ui` and `ghcr.io/<owner>/flock-s3`, tagged with the commit SHA.
 3. Once all three are pushed, it moves their `main` tag to them, so the stack never runs an API, a dashboard and a proxy from different commits. If `main` has a newer commit by then, the tags stay where they are.
 4. It publishes `ghcr.io/<owner>/flock-release`, which lists the three images' digests. Our Kubernetes cluster deploys from it, and the stack doesn't use it.
-5. It calls Dokploy's deploy webhook, if it's set ([step 6](#6-turn-on-deploys-from-github)). If an earlier step fails, it doesn't, and the stack keeps running what it has.
 
 The dashboard's public origin is built into its image. In the repository's **Settings**, under **Secrets and variables** then **Actions**, add a **variable**:
 
@@ -136,22 +135,18 @@ curl --fail https://s3.flock.example.com/healthz
 
 Open the dashboard, [create the first account](deploy#create-the-first-account), then [log a first run](log-runs#log-a-run) and list a bucket with the [S3 credentials](../cli/s3-access) of your account.
 
-## 6. Turn on deploys from GitHub
+## 6. Deploy a new release
 
-1. In the service's **General** tab, turn on **Autodeploy**. Dokploy refuses webhook calls without it.
-2. Copy the webhook URL from the service's **Deployments** tab. It looks like `https://dokploy.example.com/api/deploy/compose/<token>`.
-3. In the repository's Actions settings, add it as a **secret** named `DOKPLOY_WEBHOOK_URL`.
+The workflow publishes images but doesn't deploy them to Dokploy. When its run for a merge has finished, click **Deploy** in the service's **General** tab. Each deploy resolves `main` to the image it points at, so Swarm sees a moved tag as a change and updates only the services whose image changed. A rollback returns to the image that ran before.
 
-From now on, every merge to `main` publishes new images and redeploys the stack. Each deploy resolves `main` to the image it points at, so Swarm sees a moved tag as a change and updates only the services whose image changed. A rollback returns to the image that ran before.
-
-If the service takes its Compose file from GitHub, Dokploy also deploys on the push itself, before the images are built. The application tags still point to the previous release during that deploy. If that release can't run with the new stack file, its new tasks never become healthy, and the old ones keep serving. The workflow deploys again once the images are available.
+If the service takes its Compose file from GitHub, turn **Autodeploy** off. Otherwise Dokploy may deploy on the push itself, before the images are built.
 
 ## 7. Test a redeploy
 
 Check that a run survives a redeploy before relying on it:
 
 1. Start a run that logs every second or so, from a training machine.
-2. Merge a change to `main`, or click **Deploy** in Dokploy.
+2. Click **Deploy** in Dokploy after a change to `main` has been published.
 3. Watch the API service update:
 
    ```bash
@@ -365,7 +360,7 @@ If Flock already runs as a Dokploy Compose service, the move has one short outag
 
 2. [Back up](operate#back-up-and-restore) the database and the buckets.
 3. In Dokploy, note the Compose service's domains, then stop it and remove them.
-4. Follow steps [1](#1-check-dokploys-traefik), [2](#2-publish-the-images), [4](#4-set-the-environment), [5](#5-deploy-and-check-it) and [6](#6-turn-on-deploys-from-github), skipping [step 3](#3-create-the-volume). Set `FLOCK_POSTGRES_VOLUME` to the name you noted, such as `flock-app_postgres-data`, so the stack keeps the existing data. Add the domains you noted to the stack, and keep the Compose service's other settings.
+4. Follow steps [1](#1-check-dokploys-traefik), [2](#2-publish-the-images), [4](#4-set-the-environment), [5](#5-deploy-and-check-it) and [6](#6-deploy-a-new-release), skipping [step 3](#3-create-the-volume). Set `FLOCK_POSTGRES_VOLUME` to the name you noted, such as `flock-app_postgres-data`, so the stack keeps the existing data. Add the domains you noted to the stack, and keep the Compose service's other settings.
 5. Once the stack works, delete the Compose service in Dokploy. Don't delete its volumes with it, since the stack uses them now.
 
 ## Migrations during a redeploy
@@ -384,8 +379,6 @@ The old and new release share the database for a minute or more while the new on
 | The S3 proxies stay on the previous release after a deploy | Their update rolled back, because the API didn't fill their database in time. See [The S3 proxy's own database](operations#s3-database-upgrade). |
 | `flock-s3-admin` never becomes healthy | It can't reach its database, and its log says why. If the log says the password is wrong, check that `FLOCK_S3_DB_PASSWORD` has only letters and digits. |
 | The API task keeps restarting during a deploy | The new release fails its health check, and Swarm rolls back to the old one, which keeps serving. Read the failed task's logs with `docker service logs`, as in [step 5](#5-deploy-and-check-it). |
-| The workflow fails at **Deploy to Dokploy** with `Dokploy answered 301` | Dokploy's branch check failed. Check that the service's branch is `main`. |
-| The workflow fails at **Deploy to Dokploy** with `Dokploy answered 400` | **Autodeploy** is off for the service. |
 | The API refuses to start with `database has contract migrations this release doesn't know` | A release older than the database's schema was deployed. Deploy `main`, or a later commit. |
 | An edge node answers with Traefik's default certificate, `TRAEFIK DEFAULT CERT` | Its Traefik couldn't get a certificate. Read why with `docker service logs flock-stack-abc123_flock-s3-edge-traefik`. Check the settings from [step 3](#3-set-the-certificates-settings), and that the Cloudflare token can edit the zone's DNS. |
 | An edge node answers 404 | Its Traefik has no healthy proxy on the same node. Check the node's `flock-s3-edge` task with `docker service ps`. |
