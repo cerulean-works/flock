@@ -162,11 +162,11 @@ class MixStream:
         workers: int,
         skip: int = 0,
         max_batches: int | None = None,
-        micro_batches: int = 1,
+        joined_ranks: int = 1,
     ) -> MixStreamBatches:
         """Return this rank's batches for a loader with `workers` workers.
 
-        With `micro_batches` above one, each batch joins the batches of that many ranks of a run on `world_size * micro_batches` ranks, so fewer ranks read the same rows in the same updates.
+        With `joined_ranks` above one, each batch joins the batches of that many ranks of a run on `world_size * joined_ranks` ranks, so fewer ranks read the same rows in the same updates.
 
         Args:
             batch_size (`int`): Rows per batch.
@@ -176,9 +176,9 @@ class MixStream:
             workers (`int`): Loader workers of this rank; `0` reads in the training process.
             skip (`int`, *optional*, defaults to `0`): Batches of this rank already trained on.
             max_batches (`int`, *optional*): Stop after this many batches of this rank.
-            micro_batches (`int`, *optional*, defaults to `1`): Ranks of the wider run each batch joins.
+            joined_ranks (`int`, *optional*, defaults to `1`): Ranks of the wider run each batch joins.
         """
-        steps = self.steps(batch_size, world_size * micro_batches, workers)
+        steps = self.steps(batch_size, world_size * joined_ranks, workers)
         return MixStreamBatches(
             self,
             batch_size=batch_size,
@@ -188,14 +188,14 @@ class MixStream:
             workers=workers,
             skip=skip,
             max_batches=steps if max_batches is None else min(max_batches, steps),
-            micro_batches=micro_batches,
+            joined_ranks=joined_ranks,
         )
 
 
 class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
     """Yield one rank's batches of a [`MixStream`], each a list of rows.
 
-    Rank `r` with `W` workers owns streams `r * W` to `r * W + W - 1`. Its batch `k` is batch `k // W` of stream `r * W + k % W`. With `M` micro-batches the run reads as one on `M` times the ranks: rank `r` reads as ranks `r * M` to `r * M + M - 1` would, and its batch `k` joins their batches `k`, in rank order. A `DataLoader` with `batch_size=None` takes items from its workers in turn, from worker 0, so after skipping `skip` batches worker `w` reads stream `r * W + (w + skip) % W`. A stream reads its own stretch of every fragment of every source, pass by pass: each fragment is cut into one stretch per stream. A pass visits the stretches in a fragment order seeded by `(seed, source, pass)`, each stream starting at its own place in it (stream `s` of `S` at position `s * F // S` of `F` fragments), and reads each front to back, and the stream cuts that sequence into `fragment_lanes` parts (lanes) read side by side. The stream cuts its rows into blocks of about `block_rows`. A block holds each source's share of the stream in proportion to the rows that source has in it, taken from its lanes in turn, so every source ends with the stream, and its rows are shuffled with a generator seeded by `(seed, stream, block)`. A thread reads the next block while the current one is served. A resume rereads the block it stopped in.
+    Rank `r` with `W` workers owns streams `r * W` to `r * W + W - 1`. Its batch `k` is batch `k // W` of stream `r * W + k % W`. With `M` joined ranks the run reads as one on `M` times the ranks: rank `r` reads as ranks `r * M` to `r * M + M - 1` would, and its batch `k` joins their batches `k`, in rank order. A `DataLoader` with `batch_size=None` takes items from its workers in turn, from worker 0, so after skipping `skip` batches worker `w` reads stream `r * W + (w + skip) % W`. A stream reads its own stretch of every fragment of every source, pass by pass: each fragment is cut into one stretch per stream. A pass visits the stretches in a fragment order seeded by `(seed, source, pass)`, each stream starting at its own place in it (stream `s` of `S` at position `s * F // S` of `F` fragments), and reads each front to back, and the stream cuts that sequence into `fragment_lanes` parts (lanes) read side by side. The stream cuts its rows into blocks of about `block_rows`. A block holds each source's share of the stream in proportion to the rows that source has in it, taken from its lanes in turn, so every source ends with the stream, and its rows are shuffled with a generator seeded by `(seed, stream, block)`. A thread reads the next block while the current one is served. A resume rereads the block it stopped in.
     """
 
     def __init__(
@@ -209,12 +209,12 @@ class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
         workers: int,
         skip: int,
         max_batches: int,
-        micro_batches: int = 1,
+        joined_ranks: int = 1,
     ) -> None:
         if not 0 <= rank < world_size:
             raise ValueError(f"rank must lie in [0, {world_size}), got {rank}")
-        if micro_batches < 1:
-            raise ValueError(f"micro_batches must be at least 1, got {micro_batches}")
+        if joined_ranks < 1:
+            raise ValueError(f"joined_ranks must be at least 1, got {joined_ranks}")
         self.mix = mix
         self.batch_size = batch_size
         # NumPy seeds must be nonnegative, while the Trainer's may be any integer.
@@ -222,7 +222,7 @@ class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
         self.rank = rank
         self.world_size = world_size
         self.workers = workers
-        self.micro_batches = micro_batches
+        self.joined_ranks = joined_ranks
         self.skip = skip
         self.max_batches = max_batches
 
@@ -240,17 +240,17 @@ class MixStreamBatches(IterableDataset[list[dict[str, str]]]):
         # The loader takes its first batch from worker 0, so after `skip` batches worker
         # `worker` serves the rank's batches k with k % workers == lane.
         lane = (worker + self.skip) % workers
-        streams = self.world_size * self.micro_batches * workers
+        streams = self.world_size * self.joined_ranks * workers
         first = (self.skip - lane + workers - 1) // workers
         last = (self.max_batches - lane + workers - 1) // workers
         if first >= last:
             return
-        # Micro-batch `part` reads as rank `rank * micro_batches + part` of the wider run would.
+        # Part `part` reads as rank `rank * joined_ranks + part` of the wider run would.
         parts = [
             self._stream_batches(
-                (self.rank * self.micro_batches + part) * workers + lane, streams, first, last
+                (self.rank * self.joined_ranks + part) * workers + lane, streams, first, last
             )
-            for part in range(self.micro_batches)
+            for part in range(self.joined_ranks)
         ]
         for batches in zip(*parts, strict=True):
             yield [row for batch in batches for row in batch]
