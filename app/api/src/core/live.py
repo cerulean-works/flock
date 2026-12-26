@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import numpy as np
 import orjson
 
-from app.api.src import telemetry
+from app.api.src import metrics, telemetry
 from app.api.src.core.history import History
 from app.api.src.utils import parse_rows
 
@@ -91,6 +91,7 @@ class Subscriber:
         except asyncio.QueueFull:
             # Too slow to keep up: end the stream; the client reconnects and replays.
             log.warning("a dashboard fell behind, ending its stream", waiting=self.QUEUE_SIZE)
+            metrics.DASHBOARDS_DROPPED.add(1)
             self.close()
 
     def close(self) -> None:
@@ -115,6 +116,11 @@ class Hub:
     def idle(self) -> bool:
         """Whether no dashboard is connected to this replica."""
         return not self._subscribers
+
+    @property
+    def open(self) -> int:
+        """How many dashboards are connected to this replica."""
+        return sum(len(subs) for subs in self._subscribers.values())
 
     @staticmethod
     def event(name: str, data: Any) -> bytes:
@@ -211,6 +217,11 @@ class Relay:
         if self.hub.idle:
             return  # nothing here to deliver to
         self._queue.put_nowait(payload)
+
+    @property
+    def waiting(self) -> int:
+        """Messages not yet delivered."""
+        return self._queue.qsize()
 
     def reset(self) -> None:
         while not self._queue.empty():

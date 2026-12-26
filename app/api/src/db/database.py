@@ -6,7 +6,7 @@ from typing import Any
 import asyncpg
 from asyncpg.pool import PoolAcquireContext
 
-from app.api.src import telemetry
+from app.api.src import metrics, telemetry
 from app.api.src.db import backfill
 from app.api.src.db.migrate import Migrations, SchemaError
 
@@ -32,7 +32,10 @@ class TimedPool(asyncpg.Pool):
             telemetry.waited_for_connection(since)
             return conn
         except TimeoutError:
+            metrics.CONNECTION_TIMEOUTS.add(1)
             raise PoolTimeout(f"no database connection came free in {timeout:g}s") from None
+        finally:
+            metrics.CONNECTION_WAIT.record(max(0.0, time.time() - since))
 
 
 class Database:

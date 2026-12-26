@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import httpx
 import orjson
 
-from app.api.src import telemetry
+from app.api.src import metrics, telemetry
 from app.api.src.core.datasets import GLOBAL, TAG, Scope
 from app.api.src.core.errors import BadGateway, Conflict, Forbidden, Invalid, NotFound
 from app.api.src.core.key_provider import ProviderError
@@ -2585,11 +2585,13 @@ class Models:
                 return found
 
     async def _sweep_loop(self) -> None:
+        rounds = metrics.Loop("sweep models", self.SWEEP_INTERVAL)
         while True:
             await asyncio.sleep(self.SWEEP_INTERVAL)
             started = time.perf_counter()
             try:
                 done = await self.sweep()
+                rounds.done()
                 if any(done.values()):
                     log.info("models swept", **done, duration_ms=telemetry.since(started))
             except Exception:

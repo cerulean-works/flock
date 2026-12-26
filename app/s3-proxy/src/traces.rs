@@ -17,27 +17,19 @@ use tokio::runtime::Handle;
 use crate::db::Trouble;
 use crate::telemetry::causes;
 
-/// How long the last spans may take to be sent before the process ends.
-const FLUSH: Duration = Duration::from_secs(5);
+/// How long the last spans and metrics may take to be sent before the process ends.
+pub const FLUSH: Duration = Duration::from_secs(5);
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 static TRACER: OnceLock<SdkTracer> = OnceLock::new();
 
 /// Send spans as the standard `OTEL_*` variables say, if they name a collector.
 pub fn start(service: &'static str, runtime: &Handle) -> Option<SdkTracerProvider> {
-    let set = |name: &str| std::env::var_os(name).is_some();
-    if !set("OTEL_EXPORTER_OTLP_ENDPOINT") && !set("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") {
+    if !exports("TRACES") {
         return None;
     }
-    let is = |name: &str, value: &str| std::env::var(name).is_ok_and(|given| given.eq_ignore_ascii_case(value));
-    if is("OTEL_SDK_DISABLED", "true") || is("OTEL_TRACES_EXPORTER", "none") {
-        return None;
-    }
-    let collector = reqwest::Client::builder().timeout(TIMEOUT).build().map_err(anyhow::Error::from);
-    let exporter = collector.and_then(|http| {
-        let collector = Collector { http, runtime: runtime.clone(), trouble: Mutex::default() };
-        Ok(SpanExporter::builder().with_http().with_http_client(collector).build()?)
-    });
+    let exporter = Collector::new("spans", runtime)
+        .and_then(|collector| Ok(SpanExporter::builder().with_http().with_http_client(collector).build()?));
     let exporter = match exporter {
         Ok(exporter) => exporter,
         Err(e) => {
@@ -45,15 +37,36 @@ pub fn start(service: &'static str, runtime: &Handle) -> Option<SdkTracerProvide
             return None;
         }
     };
+    let provider = SdkTracerProvider::builder().with_resource(resource(service)).with_batch_exporter(exporter).build();
+    let _ = TRACER.set(provider.tracer("flock-s3"));
+    Some(provider)
+}
+
+/// Whether the standard `OTEL_*` variables say where to send `signal`.
+pub fn exports(signal: &str) -> bool {
+    let set = |name: &str| std::env::var_os(name).is_some();
+    let is = |name: &str, value: &str| std::env::var(name).is_ok_and(|given| given.eq_ignore_ascii_case(value));
+    (set("OTEL_EXPORTER_OTLP_ENDPOINT") || set(&format!("OTEL_EXPORTER_OTLP_{signal}_ENDPOINT")))
+        && !is("OTEL_SDK_DISABLED", "true")
+        && !is(&format!("OTEL_{signal}_EXPORTER"), "none")
+}
+
+/// Who sends them. `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` win over the names given
+/// here. The instance keeps replicas' metrics apart.
+pub fn resource(service: &'static str) -> Resource {
+    let given = std::env::var("OTEL_RESOURCE_ATTRIBUTES").unwrap_or_default();
     let mut resource = Resource::builder();
     if let Ok(name) = std::env::var("OTEL_SERVICE_NAME") {
         resource = resource.with_service_name(name);
-    } else if !std::env::var("OTEL_RESOURCE_ATTRIBUTES").is_ok_and(|given| given.contains("service.name=")) {
+    } else if !given.contains("service.name=") {
         resource = resource.with_service_name(service);
     }
-    let provider = SdkTracerProvider::builder().with_resource(resource.build()).with_batch_exporter(exporter).build();
-    let _ = TRACER.set(provider.tracer("flock-s3"));
-    Some(provider)
+    if !given.contains("service.instance.id=")
+        && let Ok(host) = std::fs::read_to_string("/proc/sys/kernel/hostname")
+    {
+        resource = resource.with_attribute(KeyValue::new("service.instance.id", host.trim().to_owned()));
+    }
+    resource.build()
 }
 
 /// Send the last spans.
@@ -65,13 +78,21 @@ pub fn stop(provider: Option<SdkTracerProvider>) {
     }
 }
 
-/// Sends spans with the proxy's own HTTP client, on its runtime: they are batched on a thread
-/// that has none.
+/// Sends spans or metrics with the proxy's own HTTP client, on its runtime: they are batched on a
+/// thread that has none.
 #[derive(Debug)]
-struct Collector {
+pub struct Collector {
+    what: &'static str,
     http: reqwest::Client,
     runtime: Handle,
     trouble: Mutex<Trouble>,
+}
+
+impl Collector {
+    pub fn new(what: &'static str, runtime: &Handle) -> anyhow::Result<Self> {
+        let http = reqwest::Client::builder().timeout(TIMEOUT).build()?;
+        Ok(Self { what, http, runtime: runtime.clone(), trouble: Mutex::default() })
+    }
 }
 
 #[async_trait]
@@ -97,8 +118,10 @@ impl HttpClient for Collector {
         };
         let mut trouble = self.trouble.lock();
         match error {
-            Some(error) if trouble.is_news(&error) => tracing::warn!(error, "sending spans failed; dropping some"),
-            None if trouble.over() => tracing::info!("the trace collector answers again"),
+            Some(error) if trouble.is_news(&error) => {
+                tracing::warn!(error, what = self.what, "sending to the collector failed; dropping some")
+            }
+            None if trouble.over() => tracing::info!(what = self.what, "the collector answers again"),
             _ => {}
         }
         Ok(sent?)

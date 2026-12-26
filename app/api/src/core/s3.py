@@ -23,7 +23,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 import orjson
 
-from app.api.src import telemetry
+from app.api.src import metrics, telemetry
 from app.api.src.core.errors import BadGateway, Conflict, Forbidden, Invalid, NotFound
 from app.api.src.core.key_provider import (
     Credential,
@@ -403,11 +403,13 @@ class S3:
         return len(deleted)
 
     async def _sweep_loop(self) -> None:
+        rounds = metrics.Loop("sweep S3 keys", self.SWEEP_INTERVAL)
         while True:
             try:
                 if swept := await self.sweep():
                     log.info("expired S3 keys deleted", count=swept)
                 await self._forget_browser_keys()
+                rounds.done()
             except Exception:
                 log.exception("sweeping expired S3 keys failed")
             await asyncio.sleep(self.SWEEP_INTERVAL)
@@ -823,6 +825,7 @@ class S3:
         """Purges after each deletion, at startup (resuming what a restart cut short), and again
         after ``PURGE_RETRY`` while purges fail."""
         failing: type[Exception] | None = None  # what was logged
+        rounds = metrics.Loop("purge buckets", self.PURGE_RETRY)
         while True:
             self._purge_wanted.clear()
             try:
@@ -835,6 +838,7 @@ class S3:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._purge_wanted.wait(), self.PURGE_RETRY)
                 continue
+            rounds.done()
             failing = None
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._purge_wanted.wait(), self.PURGE_RETRY)

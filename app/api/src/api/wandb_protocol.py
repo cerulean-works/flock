@@ -10,7 +10,7 @@ import orjson
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
-from app.api.src import telemetry
+from app.api.src import metrics, telemetry
 from app.api.src.api.deps import (
     APIError,
     JSONResponse,
@@ -391,6 +391,7 @@ async def file_stream(
         await store.file_stream(entity, project, run, payload, owner=user.pk, admin=admin)
     except NotFound as exc:
         raise APIError(404, str(exc)) from exc
+    metrics.INGESTED_BYTES.add(len(body))
     return JSONResponse({"exitcode": None, "limits": {}})
 
 

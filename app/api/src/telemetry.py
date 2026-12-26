@@ -1,4 +1,4 @@
-"""Flock's logs and traces (052).
+"""Flock's logs and traces (052), and what sends its metrics (053).
 
 Every module logs through ``telemetry.logger(__name__)``: a fixed message, and what it is about
 as fields, so that a line can be found by either. Spans are exported over OTLP when
@@ -10,6 +10,7 @@ import contextlib
 import logging
 import os
 import re
+import socket
 import sys
 import threading
 import time
@@ -26,7 +27,7 @@ from fastapi import Request
 from fastapi.telemetry import TelemetryConfig
 from opentelemetry import context, propagate, trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk.resources import SERVICE_NAME, Resource
+from opentelemetry.sdk.resources import SERVICE_INSTANCE_ID, SERVICE_NAME, Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.sdk.trace.sampling import ALWAYS_OFF
@@ -35,6 +36,8 @@ from starlette.datastructures import MutableHeaders
 from starlette.requests import ClientDisconnect
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.api.src import metrics
 
 TRACER = trace.get_tracer("flock")
 
@@ -231,38 +234,64 @@ def configure_logging(level: str, form: str = "auto") -> None:
 # -------------------------------------------------------------------------------- traces
 
 
-def configure_tracing(service: str = "flock-api") -> None:
-    """Export spans as the standard ``OTEL_*`` variables say, once per process."""
-    for name in [n for n, value in os.environ.items() if n.startswith("OTEL_") and not value]:
-        del os.environ[name]  # Compose passes the ones that aren't set as ""
-    exports = (
+def _exports(signal: str) -> bool:
+    """Whether the standard ``OTEL_*`` variables say where to send ``signal``."""
+    return (
         any(
             os.environ.get(name)
-            for name in ("OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+            for name in ("OTEL_EXPORTER_OTLP_ENDPOINT", f"OTEL_EXPORTER_OTLP_{signal}_ENDPOINT")
         )
         and os.environ.get("OTEL_SDK_DISABLED", "").lower() != "true"
-        and os.environ.get("OTEL_TRACES_EXPORTER") != "none"
+        and os.environ.get(f"OTEL_{signal}_EXPORTER") != "none"
     )
-    # OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES win over the name given here.
+
+
+def configure_export(service: str = "flock-api") -> None:
+    """Export spans and metrics as the standard ``OTEL_*`` variables say, once per process."""
+    for name in [n for n, value in os.environ.items() if n.startswith("OTEL_") and not value]:
+        del os.environ[name]  # Compose passes the ones that aren't set as ""
+    # OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES win over the names given here.
     resource = Resource({SERVICE_NAME: service}).merge(Resource.create())
+    if f"{SERVICE_INSTANCE_ID}=" not in os.environ.get("OTEL_RESOURCE_ATTRIBUTES", ""):
+        # Keeps replicas' metrics apart. The container's name, not the SDK's random id.
+        resource = resource.merge(Resource({SERVICE_INSTANCE_ID: socket.gethostname()}))
     if resource.attributes[SERVICE_NAME] in ("unknown_service", "unknown_service:python"):
         resource = resource.merge(Resource({SERVICE_NAME: service}))
-    if exports:
+    if _exports("TRACES"):
         provider = TracerProvider(resource=resource)
         provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
     else:
         provider = TracerProvider(resource=resource, sampler=ALWAYS_OFF)
     trace.set_tracer_provider(provider)
+    if _exports("METRICS"):
+        metrics.configure(resource)
 
 
-def flush_traces(timeout: float = 5.0) -> None:
-    """Send the last spans before the process ends, waiting ``timeout`` seconds at most."""
+def flush_export(timeout: float = 5.0) -> None:
+    """Send the last spans and metrics before the process ends, waiting ``timeout`` seconds at
+    most."""
     provider = trace.get_tracer_provider()
+    ends = [metrics.shutdown]
     if isinstance(provider, TracerProvider):
-        # Not joined past the timeout: a collector that's down must not hold up a shutdown.
-        flush = threading.Thread(target=provider.shutdown, name="flush-traces", daemon=True)
+        ends.append(provider.shutdown)
+    # Not joined past the timeout: a collector that's down must not hold up a shutdown.
+    flushes = [threading.Thread(target=end, name="flush-export", daemon=True) for end in ends]
+    for flush in flushes:
         flush.start()
-        flush.join(timeout)
+    until = time.monotonic() + timeout
+    for flush in flushes:
+        flush.join(max(0.0, until - time.monotonic()))
+
+
+class _Job:
+    """The job being done, for how it ended."""
+
+    def __init__(self, span: Span) -> None:
+        self.span = span
+        self.error: str | None = None
+
+
+_job: ContextVar[_Job | None] = ContextVar("flock_job", default=None)
 
 
 def failed(span: Span, error: BaseException) -> None:
@@ -270,6 +299,9 @@ def failed(span: Span, error: BaseException) -> None:
     in the log line with the same trace id."""
     span.set_attribute("error.type", type(error).__name__)
     span.set_status(StatusCode.ERROR)
+    job = _job.get()
+    if job is not None and job.span is span:
+        job.error = type(error).__name__
 
 
 @contextlib.contextmanager
@@ -292,11 +324,13 @@ def span(name: str, /, kind: SpanKind = SpanKind.INTERNAL, **attributes: Any) ->
 @contextlib.contextmanager
 def job(name: str, /, **fields: Any) -> Generator[Span]:
     """Background work as a trace of its own, linked to the request that started it, with
-    ``fields`` on each of its lines. Open it around work that was found, not around polling."""
+    ``fields`` on each of its lines, and its duration as a metric. Open it around work that was
+    found, not around polling."""
     cause = trace.get_current_span().get_span_context()
     links = [trace.Link(cause)] if cause.is_valid else None
     attached = context.attach(trace.set_span_in_context(trace.INVALID_SPAN))
     bound = _bound.set({"job": name, **fields})
+    started = time.perf_counter()
     try:
         with TRACER.start_as_current_span(
             name,
@@ -305,11 +339,18 @@ def job(name: str, /, **fields: Any) -> Generator[Span]:
             record_exception=False,
             set_status_on_exception=False,
         ) as current:
+            doing = _Job(current)
+            token = _job.set(doing)
             try:
                 yield current
             except Exception as e:
                 failed(current, e)
                 raise
+            finally:
+                _job.reset(token)
+                # Not `job`: Prometheus names the service so.
+                ended = {"job.name": name} | ({"error.type": doing.error} if doing.error else {})
+                metrics.JOB_DURATION.record(time.perf_counter() - started, ended)
     finally:
         _bound.reset(bound)
         context.detach(attached)
@@ -372,7 +413,7 @@ def waited_for_connection(since: float, least: float = 0.005) -> None:
 
 
 class TracedClient(httpx.AsyncClient):
-    """Records each request to ``peer``, a fixed name such as ``s3``. Never its URL, which may be
+    """Records and measures each request to ``peer``, a fixed name such as ``s3``. Never its URL, which may be
     signed. ``propagate`` sends the trace along, for services of Flock's own."""
 
     def __init__(self, peer: str, *, propagate: bool = False, **kwargs: Any) -> None:
@@ -381,6 +422,20 @@ class TracedClient(httpx.AsyncClient):
         self._propagates = propagate
 
     async def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+        """Until the answer's headers if ``stream``, else its whole body."""
+        labels = {"peer.service": self._peer, "http.request.method": request.method}
+        started = time.perf_counter()
+        try:
+            response = await self._send(request, **kwargs)
+        except Exception as e:
+            labels["error.type"] = type(e).__name__
+            metrics.CLIENT_REQUESTS.record(time.perf_counter() - started, labels)
+            raise
+        status = {"http.response.status_code": response.status_code}
+        metrics.CLIENT_REQUESTS.record(time.perf_counter() - started, labels | status)
+        return response
+
+    async def _send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
         if not trace.get_current_span().is_recording():  # such as a poll that finds nothing
             if self._propagates:
                 propagate.inject(request.headers)
@@ -410,12 +465,12 @@ class TracedClient(httpx.AsyncClient):
 
 
 def untraced(scope: Mapping[str, Any]) -> bool:
-    """Requests FastAPI records no span for: health checks, and event streams, which stay open
+    """Requests FastAPI neither records a span for nor measures: health checks, and event streams, which stay open
     for hours."""
     return scope["path"] in ("/healthz", "/readyz") or scope["path"].endswith("/stream")
 
 
-# FastAPI makes the span of each request. Flock's logs say what failed, and spans for each
+# FastAPI makes the span of each request, and measures it by route. Flock's logs say what failed, and spans for each
 # dependency would bury the queries.
 FASTAPI: TelemetryConfig = {
     "auto_configure": False,

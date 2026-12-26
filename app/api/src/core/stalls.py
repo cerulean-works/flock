@@ -13,7 +13,7 @@ import time
 import traceback
 from collections.abc import Callable
 
-from app.api.src import telemetry
+from app.api.src import metrics, telemetry
 
 log = telemetry.logger(__name__)
 
@@ -26,15 +26,17 @@ def watch_stalls(threshold: float = 1.0, again: float = 10.0) -> Callable[[], No
     loop_thread = threading.get_ident()
     last = time.monotonic()
     stop = threading.Event()
+    every = threshold / 10
 
     async def beat() -> None:
         nonlocal last
         while True:
             now = time.monotonic()
+            metrics.LOOP_DELAY.record(max(0.0, now - last - every))
             if now - last > threshold:
                 log.warning("the event loop was blocked", duration_ms=round((now - last) * 1000))
             last = now
-            await asyncio.sleep(threshold / 10)
+            await asyncio.sleep(every)
 
     def watch() -> None:
         reported = 0.0  # how far into the current stall its stack was last logged

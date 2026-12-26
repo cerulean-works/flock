@@ -24,6 +24,7 @@ use sha2::Sha256;
 use crate::chunked::{self, DecodeError};
 use crate::directory::{Caller, Directory};
 use crate::error::{Failure, S3Error};
+use crate::metrics;
 use crate::policy::{Bucket, Decision, Tenant, Write};
 use crate::s3xml;
 use crate::sigv4::{self, EMPTY_SHA256, STREAMING_UNSIGNED_TRAILER, UNSIGNED_PAYLOAD, uri_encode};
@@ -246,12 +247,16 @@ impl Proxy {
             .with_context(trace.spans.clone())
             .instrument(span)
             .await;
-        trace.info.lock().answered = Some(started.elapsed());
+        let answered = started.elapsed();
+        trace.info.lock().answered = Some(answered);
         let (mut parts, body) = response.into_parts();
         if let Ok(id) = HeaderValue::from_str(&trace.id) {
             parts.headers.insert("x-amz-request-id", id);
         }
         let status = parts.status.as_u16();
+        if trace.path != "/healthz" {
+            metrics::answered(&trace.method, status, answered);
+        }
         let length =
             parts.headers.get(http::header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
         Response::from_parts(parts, Logged::new(body, trace, status, length, self.log).boxed_unsync())

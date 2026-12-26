@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use flock_s3_proxy::config::{AdminSettings, Settings};
-use flock_s3_proxy::{logs, server, telemetry, traces};
+use flock_s3_proxy::{logs, metrics, server, telemetry, traces};
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -61,8 +61,13 @@ fn run(service: &'static str, workers: Option<usize>, serve: impl Future<Output 
     }
     let runtime = runtime.enable_all().thread_name("flock-s3").build().expect("a tokio runtime");
     let spans = traces::start(service, runtime.handle());
+    let measures = metrics::start(service, runtime.handle());
     let served = runtime.block_on(serve);
-    traces::stop(spans);
+    // At once, so that a collector that is down delays the exit once.
+    std::thread::scope(|scope| {
+        scope.spawn(|| traces::stop(spans));
+        metrics::stop(measures);
+    });
     match served {
         Ok(()) => {
             tracing::info!("stopped");
