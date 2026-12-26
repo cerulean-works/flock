@@ -575,15 +575,17 @@ class Trainer:
             dist.all_reduce(counts)
         shares = counts / counts.sum().clamp_min(1)
         ddp = isinstance(self.training_model, DDP)
-        loss_sums, token_sums = [], []
+        passes = []
         for index, (part, share) in enumerate(zip(parts, shares, strict=True)):
+            # DDP reduces gradients between ranks on the last part's backward only.
             last = index == len(parts) - 1
             with nullcontext() if last or not ddp else self.training_model.no_sync():
-                losses, tokens = self._forward_backward(part, loss_scale=share)
-            loss_sums.append(losses * tokens)
-            token_sums.append(tokens)
-        tokens = torch.stack(token_sums).sum(0)
-        return torch.stack(loss_sums).sum(0) / tokens.clamp_min(1), tokens
+                passes.append(self._forward_backward(part, loss_scale=share))
+        losses = torch.stack([loss for loss, _ in passes])
+        tokens = torch.stack([count for _, count in passes])
+        total = tokens.sum(0)
+        # Each rank's mean loss over the update: its parts' means weighted by their targets.
+        return (losses * tokens).sum(0) / total.clamp_min(1), total
 
     def _inner_training_loop(self, dataloader: Iterable[Batch], start_step: int) -> None:
         """Update once per batch, then log, save and evaluate at configured intervals.

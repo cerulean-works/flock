@@ -53,7 +53,7 @@ def split_batch(batch: Batch, parts: int) -> list[Batch]:
         cuts.append(min(max(nearest, cuts[-1] + 1), units - (kept - part)))
     cuts.append(units)
     out: list[Batch] = []
-    for low, high in itertools.pairwise(cuts if kept else []):
+    for low, high in itertools.pairwise(cuts):
         if bounds is None:
             out.append(
                 {
