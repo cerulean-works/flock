@@ -32,6 +32,50 @@ class Batch(TypedDict, closed=True):
     cu_seq_lens: NotRequired[torch.Tensor]
 
 
+def split_batch(batch: Batch, parts: int) -> list[Batch]:
+    """Cut a batch into `parts` batches of consecutive whole documents (packed) or rows, their counts differing by at most one.
+
+    A part left with none, when the batch holds fewer documents than `parts`, is one position with no target, as the collator gives for a batch with no inputs, so every rank still runs `parts` passes.
+    """
+    bounds = batch.get("cu_seq_lens")
+    units = len(batch["input_ids"]) if bounds is None else len(bounds) - 1
+    out: list[Batch] = []
+    for part in range(parts):
+        low, high = part * units // parts, (part + 1) * units // parts
+        if low == high:
+            first = batch["input_ids"][:1, :1]
+            out.append(
+                {
+                    "input_ids": first,
+                    "attention_mask": torch.ones_like(first, dtype=torch.bool),
+                    "labels": torch.full_like(first, -100),
+                    "position_ids": torch.zeros_like(first),
+                }
+            )
+        elif bounds is None:
+            out.append(
+                {
+                    "input_ids": batch["input_ids"][low:high],
+                    "attention_mask": batch["attention_mask"][low:high],
+                    "labels": batch["labels"][low:high],
+                    "position_ids": batch["position_ids"][low:high],
+                }
+            )
+        else:
+            # A packed batch is one row; its documents end to end, `bounds` marking each.
+            start, end = int(bounds[low]), int(bounds[high])
+            out.append(
+                {
+                    "input_ids": batch["input_ids"][:, start:end],
+                    "attention_mask": batch["attention_mask"][:, start:end],
+                    "labels": batch["labels"][:, start:end],
+                    "position_ids": batch["position_ids"][:, start:end],
+                    "cu_seq_lens": bounds[low : high + 1] - start,
+                }
+            )
+    return out
+
+
 @dataclass(frozen=True, kw_only=True)
 class DatasetConfig:
     """Select a Lance dataset and pin the version opened by training.
