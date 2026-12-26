@@ -617,8 +617,11 @@ impl Proxy {
 
     /// An upstream error, passed on with the bucket called by the client's name.
     fn upstream_error(call: &Call<'_>, status: u16, body: &[u8]) -> Response<Body> {
-        let (code, message) =
-            s3xml::parse_error(body).unwrap_or_else(|| ("InternalError".into(), "the storage backend failed".into()));
+        let (code, message) = s3xml::parse_error(body).unwrap_or_else(|| match status {
+            // The answer to a HEAD has no body to say so.
+            404 => ("NotFound".into(), "Not Found".into()),
+            _ => ("InternalError".into(), "the storage backend failed".into()),
+        });
         let message = message.replace(&call.bucket.upstream_name, &call.bucket.name);
         let named = (code == "NoSuchBucket").then_some(call.bucket.name.as_str());
         error(&code, &message, status, &call.resource, call.head(), named)

@@ -90,7 +90,9 @@ pub struct Collector {
 
 impl Collector {
     pub fn new(what: &'static str, runtime: &Handle) -> anyhow::Result<Self> {
-        let http = reqwest::Client::builder().timeout(TIMEOUT).build()?;
+        // A new connection each time. Sends are a minute apart, which is also how long the
+        // collector keeps an idle connection, so it would close many just as they're used again.
+        let http = reqwest::Client::builder().timeout(TIMEOUT).pool_max_idle_per_host(0).build()?;
         Ok(Self { what, http, runtime: runtime.clone(), trouble: Mutex::default() })
     }
 }
@@ -105,7 +107,7 @@ impl HttpClient for Collector {
             let mut answer = http::Response::new(Bytes::new());
             *answer.status_mut() = response.status();
             *answer.headers_mut() = std::mem::take(response.headers_mut());
-            // Read to its end, for the connection to be used again.
+            // Read to its end, so that the collector can finish its answer.
             while response.chunk().await?.is_some() {}
             Ok::<_, reqwest::Error>(answer)
         });
