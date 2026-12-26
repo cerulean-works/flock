@@ -423,6 +423,8 @@ Where the build differs from the sections above:
   the tag to a digest on every deploy, so a moved tag is an update and a rollback returns to the
   digest before. For migrations, a skipped release is the one risk, so the step between an
   expand and its contract keeps the old and new columns in step with a trigger, not in code.
+  The building and tagging now happen in the release workflow our apps share, which also
+  publishes `flock-release` for Evergreen, our Kubernetes cluster.
 - **Only Traefik's Swarm labels (D140).** The stack first set both `traefik.swarm.*` and
   `traefik.docker.*`, expecting Traefik to ignore whichever didn't apply. Traefik v3 instead
   skips a service that has both ("both Docker and Swarm labels are defined"), which left every
