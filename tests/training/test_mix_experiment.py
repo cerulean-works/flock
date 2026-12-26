@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import functools
 import hashlib
+import itertools
 import json
 import pickle
 from collections import Counter
@@ -16,8 +18,9 @@ import pyarrow.parquet as pq
 import pytest
 import torch
 
+from flock.training.core.attention import AttentionInterface
 from flock.training.core.datasets.samplers import BasicBatchSampler
-from flock.training.core.datasets.utils import DatasetConfig, get_dataset
+from flock.training.core.datasets.utils import Batch, DatasetConfig, get_dataset
 from flock.training.core.lr_scheduler import LRSchedulerConfig, LRScheduleSegment
 from flock.training.core.models.olmo2 import Olmo2
 from flock.training.core.optimizers import AdamWConfig
@@ -37,6 +40,7 @@ from flock.training.experiments.mix import (
     open_stream,
     streaming,
 )
+from flock.training.experiments.mix.trainer import split_packed
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -272,6 +276,7 @@ def rank_batches(
     batch_size: int = 1,
     seed: int = 0,
     skip: int = 0,
+    micro_batches: int = 1,
 ) -> list[list[str]]:
     """Read one rank's batches the way a `DataLoader` takes them from its workers in turn."""
     batches = mix.batches(
@@ -281,6 +286,7 @@ def rank_batches(
         world_size=world_size,
         workers=workers,
         skip=skip,
+        micro_batches=micro_batches,
     )
     per_worker = []
     for worker in range(max(workers, 1)):
@@ -528,6 +534,39 @@ def test_resume_yields_the_tail_of_an_uncut_run(
         uncut = rank_batches(mix, monkeypatch, **options)
         for skip in range(len(uncut) + 1):
             assert rank_batches(mix, monkeypatch, skip=skip, **options) == uncut[skip:]
+
+
+@pytest.mark.parametrize("world_size, micro_batches, workers", [(1, 2, 0), (1, 4, 2), (2, 2, 3)])
+def test_micro_batches_join_the_batches_of_the_wider_runs_ranks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    world_size: int,
+    micro_batches: int,
+    workers: int,
+) -> None:
+    mix = two_source_stream(tmp_path, block_rows=5)
+    wide = world_size * micro_batches
+    for rank in range(world_size):
+        options = {"rank": rank, "world_size": world_size, "workers": workers, "batch_size": 2}
+        joined = rank_batches(mix, monkeypatch, micro_batches=micro_batches, **options)
+        parts = [
+            rank_batches(
+                mix,
+                monkeypatch,
+                rank=rank * micro_batches + part,
+                world_size=wide,
+                workers=workers,
+                batch_size=2,
+            )
+            for part in range(micro_batches)
+        ]
+        assert joined == [list(itertools.chain(*batches)) for batches in zip(*parts, strict=True)]
+        assert len(joined) == mix.steps(batch_size=2, world_size=wide, workers=workers)
+        for skip in (1, len(joined) - 1):
+            resumed = rank_batches(
+                mix, monkeypatch, micro_batches=micro_batches, skip=skip, **options
+            )
+            assert resumed == joined[skip:]
 
 
 def test_a_loader_with_another_worker_count_is_refused(
@@ -963,3 +1002,144 @@ def test_a_resume_under_another_rule_is_refused(
     trainer.mix = mixes[1]
     with pytest.raises(ValueError, match="manifest"):
         trainer.validate_state_dict(saved)
+
+
+def packed(lengths: list[int]) -> Batch:
+    """A packed batch of documents of `lengths` tokens with distinct ids and targets."""
+    width = sum(lengths)
+    ids = torch.arange(width)[None] % 6
+    return {
+        "input_ids": ids,
+        "attention_mask": torch.ones_like(ids, dtype=torch.bool),
+        "labels": (ids + 1) % 6,
+        "position_ids": torch.cat([torch.arange(n) for n in lengths])[None],
+        "cu_seq_lens": torch.tensor([0, *itertools.accumulate(lengths)], dtype=torch.int32),
+    }
+
+
+def test_split_packed_cuts_whole_documents_near_equal_shares() -> None:
+    batch = packed([3, 1, 4, 1, 5, 2])
+    parts = split_packed(batch, 3)
+    # 16 tokens: cuts at the boundaries nearest 5.3 and 10.7, which are 4 and 9.
+    assert [part["input_ids"].shape[1] for part in parts] == [4, 5, 7]
+    for key in ("input_ids", "attention_mask", "labels", "position_ids"):
+        assert torch.equal(torch.cat([part[key] for part in parts], dim=1), batch[key])
+    assert [part["cu_seq_lens"].tolist() for part in parts] == [[0, 3, 4], [0, 4, 5], [0, 5, 7]]
+    assert all(part["cu_seq_lens"].dtype == torch.int32 for part in parts)
+    # Every part keeps a document, even where the nearest boundaries coincide.
+    assert [p["input_ids"].shape[1] for p in split_packed(packed([1, 1, 14]), 3)] == [1, 1, 14]
+
+
+def test_split_packed_fills_parts_without_targets_and_refuses_an_unpacked_batch() -> None:
+    # Too few documents, or the collator's batch with no targets: every rank still runs 3 parts.
+    no_targets = packed([1])
+    del no_targets["cu_seq_lens"]
+    no_targets["labels"] = torch.full((1, 1), -100)
+    cases: list[tuple[Batch, int]] = [(packed([2, 2]), 2), (no_targets, 0)]
+    for batch, kept in cases:
+        parts = split_packed(batch, 3)
+        assert len(parts) == 3
+        assert [int((p["labels"] != -100).sum()) for p in parts[kept:]] == [0] * (3 - kept)
+        assert all(p["cu_seq_lens"].tolist() == [0, 1] for p in parts[kept:])
+    unpacked = packed([2, 2])
+    del unpacked["cu_seq_lens"]
+    with pytest.raises(ValueError, match="packed"):
+        split_packed(unpacked, 2)
+
+
+def packed_stream_trainer(
+    mix: MixStream,
+    config: Olmo2Config,
+    tokenizer: TokenizersBackend,
+    tmp_path: Path,
+    micro_batches: int,
+) -> StreamTrainer:
+    base = stream_trainer(mix, config, tokenizer, tmp_path / str(micro_batches), workers=0)
+    return StreamTrainer(
+        # FP32, so the parts' sums match the whole batch's to rounding.
+        config=base.config.model_copy(
+            update={"pack_sequences": True, "model_dtype": torch.float32}
+        ),
+        model=Olmo2(replace(config, attn_implementation="packed-sdpa")),
+        tokenizer=tokenizer,
+        mix=mix,
+        micro_batches=micro_batches,
+    )
+
+
+@pytest.fixture
+def packed_sdpa(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Accept packed batches on the CPU under a name the Trainer does not refuse."""
+    mapping = AttentionInterface._global_mapping
+    monkeypatch.setitem(mapping, "packed-sdpa", mapping["sdpa"])
+
+
+@pytest.mark.usefixtures("packed_sdpa")
+def test_a_micro_batched_update_has_the_whole_batchs_gradient_and_loss(
+    config: Olmo2Config,
+    tokenizer: TokenizersBackend,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    mix = letters_mix(tmp_path)
+    batch = packed([3, 1, 4, 1, 5, 2])
+    batch["labels"][0, [2, 7, 8]] = -100  # Parts hold unequal targets.
+    trainers = [
+        packed_stream_trainer(mix, config, tokenizer, tmp_path, micro_batches)
+        for micro_batches in (1, 3)
+    ]
+    trainers[1].model.load_state_dict(trainers[0].model.state_dict())
+    results = []
+    for trainer in trainers:
+        losses, tokens = trainer._forward_backward(batch)
+        grads = [p.grad for p in trainer.model.parameters()]
+        results.append((losses, tokens, grads))
+    (whole_loss, whole_tokens, whole), (loss, tokens, parts) = results
+    torch.testing.assert_close(loss, whole_loss)
+    assert int(tokens) == int(whole_tokens) == 13
+    for a, b in zip(parts, whole, strict=True):
+        torch.testing.assert_close(a, b, atol=1e-6, rtol=1e-5)
+
+
+@pytest.mark.usefixtures("packed_sdpa")
+def test_micro_batches_read_and_train_the_wider_runs_rows(
+    config: Olmo2Config,
+    tokenizer: TokenizersBackend,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    mix = letters_mix(tmp_path)
+    trainer = packed_stream_trainer(mix, config, tokenizer, tmp_path, micro_batches=2)
+    # As two ranks: streams of 10 and 11 rows give five updates of two batches of two.
+    assert trainer.total_steps == 5
+    assert trainer.stream_contract["stream_micro_batches"] == 2
+    assert (
+        "stream_micro_batches"
+        not in stream_trainer(mix, config, tokenizer, tmp_path / "one", workers=0).stream_contract
+    )
+    trainer.train()
+    assert int(trainer.state.step.item()) == 5
+
+
+def test_micro_batches_need_packed_documents_no_balancing_and_no_cuda_graphs(
+    config: Olmo2Config,
+    tokenizer: TokenizersBackend,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    mix = letters_mix(tmp_path)
+    unpacked = stream_trainer(mix, config, tokenizer, tmp_path, workers=0).config
+    trainer = functools.partial(
+        StreamTrainer, model=Olmo2(config), tokenizer=tokenizer, mix=mix, micro_batches=2
+    )
+    with pytest.raises(ValueError, match="pack_sequences"):
+        trainer(config=unpacked)
+    packed_config = unpacked.model_copy(update={"pack_sequences": True})
+    with pytest.raises(ValueError, match="cannot be combined"):
+        trainer(config=packed_config, balance_ranks=True)
+    graphs = packed_config.model_copy(update={"torch_compile_mode": "reduce-overhead"})
+    with pytest.raises(ValueError, match="without CUDA graphs"):
+        trainer(config=graphs)

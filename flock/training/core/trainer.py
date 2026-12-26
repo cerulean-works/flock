@@ -519,6 +519,31 @@ class Trainer:
         self.optimizer.step()
         return grad_norm
 
+    def _forward_backward(
+        self, batch: Batch, loss_scale: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Move one batch to the device, run its forward and backward passes and return its per-rank mean losses and target counts.
+
+        Args:
+            batch (`Batch`): The batch, on the host.
+            loss_scale (`torch.Tensor`, *optional*): Factor applied to the loss before the backward pass; `None` leaves it as is.
+        """
+        inputs = {k: v.to(self.device, non_blocking=True) for k, v in batch.items()}
+        with (
+            self._autocast(),
+            # Ensure the compiled backward matches eager behavior by running backward outside
+            # autocast.
+            functorch_config.patch(backward_pass_autocast="off"),
+        ):
+            output: torch.Tensor = self.training_model(inputs)
+            loss, losses, num_tokens = self._calc_batch_loss(output, inputs["labels"])
+        if loss_scale is not None:
+            loss = loss * loss_scale
+        # TODO: try compiled autograd to capture the whole backward once the forward has no graph
+        # breaks (right now it still does), but the total effect is uncertainty.
+        loss.backward()
+        return losses, num_tokens
+
     def _inner_training_loop(self, dataloader: Iterable[Batch], start_step: int) -> None:
         """Update once per batch, then log, save and evaluate at configured intervals.
 
@@ -538,19 +563,7 @@ class Trainer:
             if self.torch_compile:
                 torch.compiler.cudagraph_mark_step_begin()
             self.optimizer.zero_grad()
-
-            batch = {k: v.to(self.device, non_blocking=True) for k, v in batch.items()}
-
-            with (
-                self._autocast(),
-                # Ensure the compiled backward matches eager behavior by running backward outside autocast.
-                functorch_config.patch(backward_pass_autocast="off"),
-            ):
-                output: torch.Tensor = self.training_model(batch)
-                loss, losses, num_tokens = self._calc_batch_loss(output, batch["labels"])
-
-            # TODO: try compiled autograd to capture the whole backward once the forward has no graph breaks (right now it still does), but the total effect is uncertainty.
-            loss.backward()
+            losses, num_tokens = self._forward_backward(batch)
             grad_norm = self._clip_and_step()
 
             log = step % self.logging_steps == 0 or step == self.total_steps

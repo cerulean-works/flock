@@ -6,6 +6,7 @@ import shlex
 import statistics
 import subprocess
 import sys
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -26,17 +27,22 @@ def submit(
     retry: tuple[str, ...] = (),
     dry_run: bool = False,
     arms: tuple[str, ...] = (),
+    shapes: Mapping[str, int] | None = None,
 ) -> None:
-    """Submit every planned run that has no export and was never submitted, plus `retry`, packed onto 8-GPU nodes; with `arms`, only those arms' runs.
+    """Submit every planned run that has no export and was never submitted, plus `retry`, packed onto 8-GPU nodes; with `arms`, only those arms' runs; with `shapes`, a size's runs on that many GPUs each instead of its `gpus`.
 
-    A job holds as many runs of one size as fit on 8 GPUs. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure. The job script holds only those runs: the cluster's settings (thread caps, network, compile caches, a check that the GPUs are free) belong to the `submit` command, which wraps the script.
+    A job holds as many runs of one size as fit on 8 GPUs. A run on fewer GPUs than its size plans trains the same updates on the same rows, the rest of its ranks as micro-batches (`train`), and gets its planned hours spread over the GPUs it has. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure. The job script holds only those runs: the cluster's settings (thread caps, network, compile caches, a check that the GPUs are free) belong to the `submit` command, which wraps the script.
 
     Raises:
-        `ValueError`: If a run to retry is not planned, an arm is not built, another submit holds the workdir, or the budget would be passed.
+        `ValueError`: If a run to retry is not planned or would move with its saves to another number of GPUs than its last job's, a shape names no size or does not divide its size's `gpus`, an arm is not built, another submit holds the workdir, or the budget would be passed.
         `subprocess.CalledProcessError`: If the `submit` command fails; what it printed is logged, and the jobs before it stay in the ledger.
     """
     plan = Plan.load(config)
     workdir = Path(config.workdir)
+    shapes = dict(shapes or {})
+    for size_name, gpus in shapes.items():
+        if size_name not in config.sizes or gpus < 1 or config.sizes[size_name].gpus % gpus:
+            raise ValueError(f"no run of {size_name} trains on {gpus} GPUs")
     # One submitter at a time: two reading the same ledger would both pass the budget.
     with open(workdir / "submit.lock", "a") as lock:
         try:
@@ -53,22 +59,31 @@ def submit(
         spent = sum(job["h200h"] for job in ledger)
 
         pending: dict[str, list[tuple[str, str, int]]] = {size: [] for size in config.sizes}
-        planned = set()
+        planned: dict[str, str] = {}
         for arm in plan.arms:
             if not (workdir / "arms" / arm.size / arm.arm / "manifest.json").exists():
                 raise ValueError(f"{arm.arm} at {arm.size} is not built; run the build stage")
             size = config.sizes[arm.size]
             for seed in size.seeds:
                 run = config.run_name(arm.arm, arm.size, seed)
-                planned.add(run)
+                planned[run] = arm.size
                 if arms and arm.arm not in arms:
                     continue
                 if run in retry or (
                     run not in submitted and not exported(config, run, size.updates)
                 ):
                     pending[arm.size].append((arm.arm, arm.size, seed))
-        if unknown := set(retry) - planned:
+        if unknown := set(retry) - planned.keys():
             raise ValueError(f"not planned: {sorted(unknown)}")
+        # A retried run with saves resumes from them, made at its last job's width.
+        width = {run: job.get("gpus_per_run") for job in ledger for run in job["runs"]}
+        for run in retry:
+            if not any((workdir / "runs" / run / "checkpoints").glob("checkpoint-*")):
+                continue
+            size_name = planned[run]
+            had = width.get(run) or config.sizes[size_name].gpus
+            if had != shapes.get(size_name, config.sizes[size_name].gpus):
+                raise ValueError(f"{run} trained on {had} GPUs a run; retry it on as many")
         if unknown := set(arms) - {arm.arm for arm in plan.arms}:
             raise ValueError(f"not planned: {sorted(unknown)}")
 
@@ -79,7 +94,8 @@ def submit(
         snapshot.write_text(config.model_dump_json(indent=1) + "\n")
         for size_name, runs in pending.items():
             size = config.sizes[size_name]
-            per_job = max(8 // size.gpus, 1)
+            run_gpus = shapes.get(size_name, size.gpus)
+            per_job = 8 // run_gpus
             for first in range(0, len(runs), per_job):
                 group = runs[first : first + per_job]
                 names = [config.run_name(*run) for run in group]
@@ -96,11 +112,11 @@ def submit(
                     "pids=()",
                 ]
                 for index, (arm, size_label, seed) in enumerate(group):
-                    first = index * size.gpus
-                    devices = ",".join(f"${{gpus[{first + g}]}}" for g in range(size.gpus))
+                    first = index * run_gpus
+                    devices = ",".join(f"${{gpus[{first + g}]}}" for g in range(run_gpus))
                     train = [
                         "torchrun",
-                        f"--nproc-per-node={size.gpus}",
+                        f"--nproc-per-node={run_gpus}",
                         "--standalone",
                         "-m",
                         "flock.training.experiments.compare",
@@ -121,10 +137,10 @@ def submit(
                 script = workdir / "jobs" / f"{job}.sh"
                 script.write_text("\n".join(lines) + "\n")
                 # Wall hours: the runs' planned GPU-hours per GPU, with half again for margin.
-                hours = math.ceil(1.5 * size.h200_hours_per_run / size.gpus)
+                hours = math.ceil(1.5 * size.h200_hours_per_run / run_gpus)
                 command = config.submit.format(
                     name=job,
-                    gpus=len(group) * size.gpus,
+                    gpus=len(group) * run_gpus,
                     hours=hours,
                     command=shlex.join(["bash", str(script)]),
                 )
@@ -145,6 +161,7 @@ def submit(
                     "job": job,
                     "runs": names,
                     "h200h": cost,
+                    "gpus_per_run": run_gpus,
                     "command": command,
                     "answer": answer.stdout.strip(),
                     "submitted": datetime.now(UTC).isoformat(),
