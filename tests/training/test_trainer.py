@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import math
 import os
@@ -8,7 +9,7 @@ import random
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Never, Self, cast
 
 import lance
@@ -137,6 +138,7 @@ def trainer_factory(
         logging_steps: int = 1,
         num_workers: int = 1,
         prefetch_factor: int | None = 1,
+        model: BaseModel | None = None,
         **config_overrides: Any,
     ) -> TrainerBundle:
         run = RecordingRun()
@@ -183,7 +185,7 @@ def trainer_factory(
                     **config_overrides,
                 },
             ),
-            model=Olmo2(config),
+            model=Olmo2(config) if model is None else model,
             tokenizer=tokenizer,
             # A local list deliberately supplies the same map-style Dataset protocol.
             dataset=cast(SafeLanceDataset, dataset),
@@ -266,6 +268,155 @@ def test_training_logs_throughput(trainer_factory: TrainerFactory) -> None:
         )
         assert perf["perf/padded_tokens_per_second"] >= perf["perf/tokens_per_second"]
         assert "perf/mfu_percent" not in perf  # The CPU has no peak to compare with.
+
+
+def random_batch(generator: random.Random, rows: int, packed: bool) -> Batch:
+    """A batch of `rows` documents of random tokens, some targets ignored and maybe a document with none."""
+    lengths = [generator.randint(1, 5) for _ in range(rows)]
+    ids = [[generator.randrange(32) for _ in range(n)] for n in lengths]
+    labels = [[t if generator.random() > 0.3 else -100 for t in doc] for doc in ids]
+    if generator.random() < 0.5:
+        empty = generator.randrange(rows)
+        labels[empty] = [-100] * lengths[empty]
+    if packed:
+        flat = torch.tensor([[t for doc in ids for t in doc]])
+        return {
+            "input_ids": flat,
+            "attention_mask": torch.ones_like(flat, dtype=torch.bool),
+            "labels": torch.tensor([[t for doc in labels for t in doc]]),
+            "position_ids": torch.cat([torch.arange(n) for n in lengths])[None],
+            "cu_seq_lens": torch.tensor([0, *itertools.accumulate(lengths)], dtype=torch.int32),
+        }
+    width = max(lengths)
+    mask = torch.tensor([[i < n for i in range(width)] for n in lengths])
+    return {
+        "input_ids": torch.tensor([doc + [0] * (width - len(doc)) for doc in ids]),
+        "attention_mask": mask,
+        "labels": torch.tensor([doc + [-100] * (width - len(doc)) for doc in labels]),
+        "position_ids": (mask.long().cumsum(-1) - 1).clamp_min(0),
+    }
+
+
+@pytest.mark.usefixtures("packed_sdpa")
+@pytest.mark.parametrize("seed", range(12))
+def test_micro_batches_give_the_whole_batchs_gradients_and_loss(
+    trainer_factory: TrainerFactory, config: Olmo2Config, seed: int
+) -> None:
+    generator = random.Random(seed)
+    packed = seed % 2 == 0
+    batch_size = generator.randint(2, 6)
+    # A final batch may hold fewer documents than parts, which then run without targets.
+    batch = random_batch(generator, generator.randint(1, batch_size), packed)
+    micro_batches = generator.randint(2, batch_size)
+    attention = "packed-sdpa" if packed else "sdpa"
+    results = []
+    for parts in (1, micro_batches):
+        torch.manual_seed(seed)
+        trainer, _, _ = trainer_factory(
+            model=Olmo2(replace(config, attn_implementation=attention)),
+            batch_size=batch_size,
+            micro_batches=parts,
+            pack_sequences=packed,
+            # FP32, so the parts' sums match the whole batch's to rounding.
+            model_dtype=torch.float32,
+        )
+        losses, tokens = trainer._compute_gradients(batch)
+        results.append((losses, tokens, [p.grad for p in trainer.model.parameters()]))
+    (whole_loss, whole_tokens, whole), (loss, tokens, parts) = results
+    assert int(tokens) == int(whole_tokens) == int((batch["labels"] != -100).sum())
+    torch.testing.assert_close(loss, whole_loss)
+    for actual, expected in zip(parts, whole, strict=True):
+        torch.testing.assert_close(actual, expected, atol=1e-6, rtol=1e-5)
+
+
+def test_one_micro_batch_is_one_plain_pass(
+    trainer_factory: TrainerFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    batch = random_batch(random.Random(0), 2, packed=False)
+    trainer, _, _ = trainer_factory()
+    reference, _, _ = trainer_factory()
+    calls = []
+    plain = trainer._forward_backward
+
+    def recording_pass(*args: Any, **kwargs: Any) -> tuple[torch.Tensor, torch.Tensor]:
+        calls.append((args, kwargs))
+        return plain(*args, **kwargs)
+
+    monkeypatch.setattr(trainer, "_forward_backward", recording_pass)
+    # Not cut: a call would fail.
+    monkeypatch.setattr(trainer_module, "split_batch", None)
+    trainer._compute_gradients(batch)
+    reference._forward_backward(batch)
+    assert calls == [((batch,), {})]
+    for actual, expected in zip(
+        trainer.model.parameters(), reference.model.parameters(), strict=True
+    ):
+        assert torch.equal(actual.grad, expected.grad)
+
+
+@pytest.fixture
+def twin_runs(trainer_factory: TrainerFactory) -> Callable[..., list[TrainerBundle]]:
+    """Train the same rows with the whole batch and with it cut in two, in FP32."""
+
+    def train(**overrides: Any) -> list[TrainerBundle]:
+        bundles = []
+        for parts in (1, 2):
+            bundle = trainer_factory(
+                num_workers=0,
+                prefetch_factor=None,
+                micro_batches=parts,
+                model_dtype=torch.float32,
+                **overrides,
+            )
+            bundle[0].train()
+            bundles.append(bundle)
+        return bundles
+
+    return train
+
+
+def test_micro_batches_keep_the_update_count(twin_runs: Callable[..., list[TrainerBundle]]) -> None:
+    for trainer, run, _ in twin_runs(save_steps=2):
+        # Five rows, two per update: three updates, saves and logs counted in updates.
+        assert trainer.total_steps == int(trainer.state.step.item()) == 3
+        assert [metrics["global_step"] for metrics in run.metrics] == [1, 2, 3]
+        assert sorted(p.name for p in trainer.output_dir.glob("checkpoint-*")) == [
+            "checkpoint-2",
+            "checkpoint-3",
+        ]
+        state = trainer.state_dict()
+        assert state["rank_states"][0]["data_state"] == {"batch_cursor": 3}
+
+
+def test_micro_batches_step_the_schedule_once_an_update(
+    twin_runs: Callable[..., list[TrainerBundle]],
+) -> None:
+    (whole, whole_run, _), (cut, cut_run, _) = twin_runs()
+    assert cut.lr_scheduler.completed_steps == whole.lr_scheduler.completed_steps == 3
+    lrs = [[m["train/lr_adamw"] for m in run.metrics] for run in (whole_run, cut_run)]
+    assert lrs[0] == lrs[1]
+    assert lrs[0][0] > lrs[0][-1]
+
+
+def test_micro_batches_clip_the_summed_gradient_once(
+    twin_runs: Callable[..., list[TrainerBundle]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    norms: list[float] = []
+    clip = torch.nn.utils.clip_grad_norm_
+
+    def recording_clip(*args: Any, **kwargs: Any) -> torch.Tensor:
+        norm = clip(*args, **kwargs)
+        norms.append(float(norm))
+        return norm
+
+    monkeypatch.setattr(torch.nn.utils, "clip_grad_norm_", recording_clip)
+    (whole, _, _), (cut, _, _) = twin_runs()
+    # One clip an update, on the whole batch's gradient, which is above `max_norm`.
+    assert len(norms) == 6
+    assert norms[:3] == pytest.approx(norms[3:], rel=1e-5)
+    assert min(norms) > whole.max_norm
+    for actual, expected in zip(cut.model.parameters(), whole.model.parameters(), strict=True):
+        torch.testing.assert_close(actual, expected, atol=1e-6, rtol=1e-5)
 
 
 @pytest.mark.parametrize("max_steps", [3, 100])

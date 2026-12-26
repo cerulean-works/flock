@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING, Never
 
 import pytest
@@ -8,12 +9,14 @@ import torch
 from flock.training.core.datasets import utils as data_utils
 from flock.training.core.datasets.collators import LanceBatchCollator
 from flock.training.core.datasets.samplers import BasicBatchSampler
-from flock.training.core.datasets.utils import DatasetConfig
+from flock.training.core.datasets.utils import DatasetConfig, split_batch
 
 if TYPE_CHECKING:
     from typing import Any
 
     from transformers import TokenizersBackend
+
+    from flock.training.core.datasets.utils import Batch
 
 
 @pytest.mark.parametrize(
@@ -220,3 +223,75 @@ def test_sampler_cap_keeps_the_seeded_order(
     )
     assert len(sampler) == (3 if max_batches is None else min(3, max_batches))
     assert list(sampler) == [full[index] for index in expected]
+
+
+def packed(lengths: list[int]) -> Batch:
+    """A packed batch of documents of `lengths` tokens with distinct ids and targets."""
+    width = sum(lengths)
+    ids = torch.arange(width)[None] % 6
+    return {
+        "input_ids": ids,
+        "attention_mask": torch.ones_like(ids, dtype=torch.bool),
+        "labels": (ids + 1) % 6,
+        "position_ids": torch.cat([torch.arange(n) for n in lengths])[None],
+        "cu_seq_lens": torch.tensor([0, *itertools.accumulate(lengths)], dtype=torch.int32),
+    }
+
+
+def test_split_batch_cuts_whole_documents_in_counts_differing_by_one() -> None:
+    batch = packed([3, 1, 4, 1, 5, 2])
+    parts = split_batch(batch, 4)
+    # Six documents in four parts: 1, 2, 1 and 2 of them.
+    assert [part["cu_seq_lens"].tolist() for part in parts] == [
+        [0, 3],
+        [0, 1, 5],
+        [0, 1],
+        [0, 5, 7],
+    ]
+    assert all(part["cu_seq_lens"].dtype == torch.int32 for part in parts)
+    for key in ("input_ids", "attention_mask", "labels", "position_ids"):
+        assert torch.equal(torch.cat([part[key] for part in parts], dim=1), batch[key])
+    (whole,) = split_batch(batch, 1)
+    assert all(torch.equal(whole[key], batch[key]) for key in batch)
+
+
+def test_split_batch_cuts_a_padded_batch_by_rows() -> None:
+    ids = torch.arange(15).reshape(5, 3)
+    batch: Batch = {
+        "input_ids": ids,
+        "attention_mask": ids % 4 != 0,
+        "labels": ids + 1,
+        "position_ids": ids % 3,
+    }
+    parts = split_batch(batch, 2)
+    assert [len(part["input_ids"]) for part in parts] == [2, 3]
+    assert all("cu_seq_lens" not in part for part in parts)
+    for key in ("input_ids", "attention_mask", "labels", "position_ids"):
+        assert torch.equal(torch.cat([part[key] for part in parts]), batch[key])
+
+
+def test_split_batch_fills_parts_it_cannot_fill_with_no_target_positions(
+    tokenizer: TokenizersBackend,
+) -> None:
+    # Fewer documents than parts, or the collator's batch with no inputs: still three parts.
+    no_inputs = LanceBatchCollator(tokenizer, "text").collate_fn([])
+    for batch, documents in [(packed([2, 2]), 2), (no_inputs, 1)]:
+        parts = split_batch(batch, 3)
+        assert len(parts) == 3
+        fillers = [part for part in parts if part["input_ids"].shape == (1, 1)]
+        assert len(fillers) >= 3 - documents
+        for part in fillers:
+            assert part.keys() == no_inputs.keys()
+            assert (part["labels"] == -100).all() and part["attention_mask"].all()
+    real = [part for part in split_batch(packed([2, 2]), 3) if "cu_seq_lens" in part]
+    assert [part["cu_seq_lens"].tolist() for part in real] == [[0, 2], [0, 2]]
+
+
+def test_split_joined_batch_gives_each_ranks_own_batch(tokenizer: TokenizersBackend) -> None:
+    collator = LanceBatchCollator(tokenizer, "text", pack_sequences=True)
+    rows = [{"text": text} for text in ["a b c", "b c", "c d a b", "d a", "a b", "c c d"]]
+    parts = split_batch(collator.collate_fn(rows), 3)
+    for part, own in zip(parts, itertools.batched(rows, 2), strict=True):
+        alone = collator.collate_fn(list(own))
+        assert part.keys() == alone.keys()
+        assert all(torch.equal(part[key], alone[key]) for key in alone)
