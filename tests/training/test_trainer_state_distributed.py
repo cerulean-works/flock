@@ -182,6 +182,7 @@ def _check_distributed_step_budget(
     config: Olmo2Config,
     tokenizer: TokenizersBackend,
     max_steps: int | None,
+    micro_batches: int,
 ) -> None:
     torch.set_num_threads(1)
     dist.init_process_group(
@@ -203,6 +204,7 @@ def _check_distributed_step_budget(
                         run_name="step-budget",
                         input_column="text",
                         batch_size=2,
+                        micro_batches=micro_batches,
                         # The test model attends with SDPA, which can't keep packed documents apart.
                         pack_sequences=False,
                         ddp_bucket_cap_mb=100,
@@ -287,13 +289,18 @@ def _check_distributed_step_budget(
         dist.destroy_process_group()
 
 
-@pytest.mark.parametrize("max_steps", [None, 1, 100])
+# Two micro-batches a rank: a rank with one row, or none, runs parts without targets.
+@pytest.mark.parametrize("max_steps, micro_batches", [(None, 1), (1, 1), (100, 1), (None, 2)])
 def test_distributed_trainer_step_budget_and_final_log(
-    tmp_path: Path, config: Olmo2Config, tokenizer: TokenizersBackend, max_steps: int | None
+    tmp_path: Path,
+    config: Olmo2Config,
+    tokenizer: TokenizersBackend,
+    max_steps: int | None,
+    micro_batches: int,
 ) -> None:
     mp.spawn(
         _check_distributed_step_budget,
-        args=(tmp_path, config, tokenizer, max_steps),
+        args=(tmp_path, config, tokenizer, max_steps, micro_batches),
         nprocs=2,
         join=True,
     )
