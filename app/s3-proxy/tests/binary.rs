@@ -64,7 +64,8 @@ async fn until(what: &str, mut check: impl AsyncFnMut() -> bool) {
 
 type Seen = Arc<Mutex<Vec<(String, String, Option<String>)>>>;
 
-/// An S3 server that answers everything with 200, and notes the method, path and copy source.
+/// An S3 server that answers everything with 200, except 404 for keys named `missing`, and notes the
+/// method, path and copy source.
 async fn upstream() -> (String, Seen) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -77,7 +78,14 @@ async fn upstream() -> (String, Seen) {
             let service = service_fn(move |request: http::Request<hyper::body::Incoming>| {
                 let source = request.headers().get("x-amz-copy-source").map(|v| v.to_str().unwrap().to_owned());
                 log.lock().push((request.method().to_string(), request.uri().to_string(), source));
-                async { Ok::<_, Infallible>(http::Response::new(Full::new(bytes::Bytes::from("<Result/>")))) }
+                let missing = request.uri().path().ends_with("/missing");
+                async move {
+                    let mut response = http::Response::new(Full::new(bytes::Bytes::from("<Result/>")));
+                    if missing {
+                        *response.status_mut() = http::StatusCode::NOT_FOUND;
+                    }
+                    Ok::<_, Infallible>(response)
+                }
             });
             tokio::spawn(hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), service));
         }
@@ -524,6 +532,41 @@ async fn a_hanging_collector() {
     assert!(took < Duration::from_secs(8), "{took:?}");
 }
 
+/// Each send to the collector has a connection of its own: the collector may close an idle one just
+/// as it's used again, and what was sent is lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_per_send() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut env = proxy_env("postgresql://nobody@127.0.0.1:1/none".into(), free_port());
+    env.extend([
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", format!("http://{}", listener.local_addr().unwrap())),
+        ("OTEL_METRIC_EXPORT_INTERVAL", "100".into()),
+    ]);
+    let requests: Arc<Mutex<Vec<usize>>> = Arc::default(); // of each connection
+    let counts = requests.clone();
+    tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let connection = counts.lock().len();
+            counts.lock().push(0);
+            let counts = counts.clone();
+            let service = service_fn(move |request: http::Request<hyper::body::Incoming>| {
+                let counts = counts.clone();
+                async move {
+                    request.into_body().collect().await.unwrap();
+                    counts.lock()[connection] += 1;
+                    Ok::<_, Infallible>(http::Response::new(Full::new(bytes::Bytes::new())))
+                }
+            });
+            tokio::spawn(hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), service));
+        }
+    });
+    let _proxy = start(&[], &env);
+    until("several sends", async || requests.lock().iter().sum::<usize>() >= 5).await;
+    let requests = requests.lock().clone();
+    assert!(requests.iter().all(|&n| n <= 1), "{requests:?}");
+}
+
 /// What both processes log, trace (052) and measure (053), and that no secret is in it.
 #[tokio::test(flavor = "multi_thread")]
 async fn logs_and_spans() {
@@ -580,6 +623,8 @@ async fn logs_and_spans() {
     until("readiness", async || healthy(&[], "FLOCK_S3_PORT", port)).await;
     let client = Client::new(port, &key);
     assert_eq!(client.send("GET", "/data/my-object", &[], None).await.0, 200);
+    let missing = client.send_as_is("HEAD", "/data/missing").await;
+    assert!(missing.starts_with("HTTP/1.1 404") && missing.contains("x-amz-error-code: NotFound"), "{missing}");
     let signed = "X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=hunter2&X%2DAmz%2DSecurity-Token=hunter2";
     let url = format!("http://127.0.0.1:{port}/data/my-object?{signed}&Signature=hunter2");
     assert!(http.get(url).header("traceparent", &traceparent).send().await.unwrap().status().is_client_error());
@@ -599,6 +644,7 @@ async fn logs_and_spans() {
     assert_eq!((&got["level"], &got["status"], &got["principal"]), (&json!("debug"), &json!(200), &json!("u7")));
     assert_eq!((&got["access_key_id"], &got["upstream_status"]), (&key["access_key_id"], &json!(200)));
     assert!(got["duration_ms"].is_f64() && got["bytes"].is_u64() && got["request_id"].is_string(), "{got}");
+    assert_eq!(line("request", "status", json!(404))["error"], "NotFound: Not Found");
     assert_eq!(line("looked up", "lookup", json!("look up key"))["level"], "debug");
     assert_eq!(line("tenant changed", "buckets", json!(1))["trace_id"], theirs);
     assert_eq!(line("key issued", "access_key_id", key["access_key_id"].clone())["level"], "info");
