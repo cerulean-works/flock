@@ -3,6 +3,7 @@ import logging
 import math
 import random
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import nullcontext
 from pathlib import Path
 from time import perf_counter
 from typing import Any, Literal, Self
@@ -29,7 +30,7 @@ from flock.training.core.checkpoint import CheckpointManager
 from flock.training.core.compilation import compile_if_enabled
 from flock.training.core.datasets.collators import LanceBatchCollator
 from flock.training.core.datasets.samplers import BasicBatchSampler
-from flock.training.core.datasets.utils import Batch
+from flock.training.core.datasets.utils import Batch, split_batch
 from flock.training.core.distributed import DistributedRuntime, master_broadcast, master_only
 from flock.training.core.lr_scheduler import LRSchedulerConfig, StepLRScheduler
 from flock.training.core.models import BaseModel
@@ -50,6 +51,7 @@ class TrainerConfig(PydanticBaseModel):
             This is not passed to `wandb.init` as the tracking run's name.
         input_column (`str`): Text column read from each Lance row.
         batch_size (`int`): Positive number of dataset rows per rank per optimizer update.
+        micro_batches (`int`, *optional*, defaults to `1`): Passes each rank's batch is cut into, each a forward and backward over whole documents (packed) or rows, before one optimizer update. Each part is cut at the document boundary nearest an equal share of the batch's positions. The update, its rows and every count stay those of the whole batch, so this trades time for memory and nothing else. At most `batch_size`; above one, it needs a compile mode without CUDA graphs.
         ddp_bucket_cap_mb (`int`, *optional*, defaults to `256`): Positive gradient bucket capacity in MiB for DDP.
         max_steps (`int`, *optional*):
             Positive cap on optimizer updates. The run ends at the cap, or at the end of
@@ -129,6 +131,7 @@ class TrainerConfig(PydanticBaseModel):
 
     input_column: str
     batch_size: int = Field(gt=0)
+    micro_batches: int = Field(default=1, gt=0)
     ddp_bucket_cap_mb: int = Field(default=256, gt=0)
     max_steps: int | None = Field(default=None, gt=0)
     pack_sequences: bool = Field(default=True)
@@ -199,6 +202,21 @@ class TrainerConfig(PydanticBaseModel):
             )
         return self
 
+    @model_validator(mode="after")
+    def validate_micro_batches(self) -> Self:
+        """Require a batch that can fill every micro-batch, and no CUDA graphs across them."""
+        if self.micro_batches > self.batch_size:
+            raise ValueError("micro_batches must not exceed batch_size")
+        # A graph replay writes into the same memory each pass, which may hold the gradients the
+        # earlier micro-batches built up.
+        graphs = self.torch_compile and self.torch_compile_mode in (
+            "reduce-overhead",
+            "max-autotune",
+        )
+        if self.micro_batches > 1 and graphs:
+            raise ValueError("micro_batches above one needs a compile mode without CUDA graphs")
+        return self
+
 
 class Trainer:
     """Train a causal model for one pass or `max_steps` updates on one device or across ranks.
@@ -228,8 +246,7 @@ class Trainer:
         `ValueError`: If the learning-rate schedule does not fit the planned updates,
             or `pack_sequences` is set for a model running SDPA attention.
 
-    There is no gradient accumulation or automatic dtype
-    conversion. Use a main-module guard when starting spawned loader workers.
+    There is no automatic dtype conversion. Use a main-module guard when starting spawned loader workers.
     """
 
     def __init__(
@@ -291,6 +308,7 @@ class Trainer:
         self.dataset = dataset
         self.ds_input_column = config.input_column
         self.batch_size = config.batch_size
+        self.micro_batches = config.micro_batches
         self.pack_sequences = config.pack_sequences
 
         self.dataloader_prefetch_factor = config.dataloader_prefetch_factor
@@ -544,6 +562,31 @@ class Trainer:
         loss.backward()
         return losses, num_tokens
 
+    def _compute_gradients(self, batch: Batch) -> tuple[torch.Tensor, torch.Tensor]:
+        """Build the update's gradients over `micro_batches` parts of the batch and return its per-rank mean losses and target counts.
+
+        Each part's loss is a mean over its targets on all ranks, so it is weighted by its share of the update's targets on all ranks, and the summed gradient is the whole batch's. In DDP, gradients are reduced once, after the last part.
+        """
+        if self.micro_batches == 1:
+            return self._forward_backward(batch)
+        parts = split_batch(batch, self.micro_batches)
+        counts = torch.stack([(part["labels"] != -100).sum() for part in parts]).to(self.device)
+        if self.runtime.enabled:
+            dist.all_reduce(counts)
+        shares = counts / counts.sum().clamp_min(1)
+        ddp = isinstance(self.training_model, DDP)
+        passes = []
+        for index, (part, share) in enumerate(zip(parts, shares, strict=True)):
+            # DDP reduces gradients between ranks on the last part's backward only.
+            last = index == len(parts) - 1
+            with nullcontext() if last or not ddp else self.training_model.no_sync():
+                passes.append(self._forward_backward(part, loss_scale=share))
+        losses = torch.stack([loss for loss, _ in passes])
+        tokens = torch.stack([count for _, count in passes])
+        total = tokens.sum(0)
+        # Each rank's mean loss over the update: its parts' means weighted by their targets.
+        return (losses * tokens).sum(0) / total.clamp_min(1), total
+
     def _inner_training_loop(self, dataloader: Iterable[Batch], start_step: int) -> None:
         """Update once per batch, then log, save and evaluate at configured intervals.
 
@@ -563,7 +606,7 @@ class Trainer:
             if self.torch_compile:
                 torch.compiler.cudagraph_mark_step_begin()
             self.optimizer.zero_grad()
-            losses, num_tokens = self._forward_backward(batch)
+            losses, num_tokens = self._compute_gradients(batch)
             grad_norm = self._clip_and_step()
 
             log = step % self.logging_steps == 0 or step == self.total_steps

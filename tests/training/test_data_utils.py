@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING, Never
 
 import pytest
@@ -8,12 +9,14 @@ import torch
 from flock.training.core.datasets import utils as data_utils
 from flock.training.core.datasets.collators import LanceBatchCollator
 from flock.training.core.datasets.samplers import BasicBatchSampler
-from flock.training.core.datasets.utils import DatasetConfig
+from flock.training.core.datasets.utils import DatasetConfig, split_batch
 
 if TYPE_CHECKING:
     from typing import Any
 
     from transformers import TokenizersBackend
+
+    from flock.training.core.datasets.utils import Batch
 
 
 @pytest.mark.parametrize(
@@ -220,3 +223,63 @@ def test_sampler_cap_keeps_the_seeded_order(
     )
     assert len(sampler) == (3 if max_batches is None else min(3, max_batches))
     assert list(sampler) == [full[index] for index in expected]
+
+
+def packed(lengths: list[int]) -> Batch:
+    """A packed batch of documents of `lengths` tokens with distinct ids and targets."""
+    width = sum(lengths)
+    ids = torch.arange(width)[None] % 6
+    return {
+        "input_ids": ids,
+        "attention_mask": torch.ones_like(ids, dtype=torch.bool),
+        "labels": (ids + 1) % 6,
+        "position_ids": torch.cat([torch.arange(n) for n in lengths])[None],
+        "cu_seq_lens": torch.tensor([0, *itertools.accumulate(lengths)], dtype=torch.int32),
+    }
+
+
+def test_split_batch_cuts_whole_documents_near_equal_shares() -> None:
+    batch = packed([3, 1, 4, 1, 5, 2])
+    parts = split_batch(batch, 3)
+    # 16 positions: cuts at the boundaries nearest 5.3 and 10.7, which are 4 and 9.
+    assert [part["cu_seq_lens"].tolist() for part in parts] == [[0, 3, 4], [0, 4, 5], [0, 5, 7]]
+    assert all(part["cu_seq_lens"].dtype == torch.int32 for part in parts)
+    for key in ("input_ids", "attention_mask", "labels", "position_ids"):
+        assert torch.equal(torch.cat([part[key] for part in parts], dim=1), batch[key])
+    # Every part keeps a document, even where the nearest boundaries coincide.
+    widths = [part["input_ids"].shape[1] for part in split_batch(packed([1, 1, 14]), 3)]
+    assert widths == [1, 1, 14]
+    (whole,) = split_batch(batch, 1)
+    assert all(torch.equal(whole[key], batch[key]) for key in batch)
+
+
+def test_split_batch_cuts_a_padded_batch_by_rows() -> None:
+    ids = torch.arange(15).reshape(5, 3)
+    batch: Batch = {
+        "input_ids": ids,
+        "attention_mask": ids % 4 != 0,
+        "labels": ids + 1,
+        "position_ids": ids % 3,
+    }
+    parts = split_batch(batch, 2)
+    assert [len(part["input_ids"]) for part in parts] == [2, 3]
+    assert all("cu_seq_lens" not in part for part in parts)
+    for key in ("input_ids", "attention_mask", "labels", "position_ids"):
+        assert torch.equal(torch.cat([part[key] for part in parts]), batch[key])
+
+
+def test_split_batch_fills_parts_it_cannot_fill_with_no_target_positions(
+    tokenizer: TokenizersBackend,
+) -> None:
+    # Fewer documents than parts, or the collator's batch with no inputs: still three parts.
+    no_inputs = LanceBatchCollator(tokenizer, "text").collate_fn([])
+    for batch, documents in [(packed([2, 2]), 2), (no_inputs, 1)]:
+        parts = split_batch(batch, 3)
+        assert len(parts) == 3
+        for part in parts[documents:]:
+            assert part.keys() == batch.keys()
+            assert part["input_ids"].shape == (1, 1)
+            assert (part["labels"] == -100).all() and part["attention_mask"].all()
+    parts = split_batch(packed([2, 2]), 3)
+    assert [part["cu_seq_lens"].tolist() for part in parts] == [[0, 2], [0, 2], [0, 1]]
+    assert parts[2]["cu_seq_lens"].dtype == torch.int32
