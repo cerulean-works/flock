@@ -277,8 +277,9 @@ def test_split_batch_fills_parts_it_cannot_fill_with_no_target_positions(
         parts = split_batch(batch, 3)
         assert len(parts) == 3
         for part in parts[documents:]:
-            assert part.keys() == no_inputs.keys()
+            assert part.keys() == batch.keys()
             assert part["input_ids"].shape == (1, 1)
             assert (part["labels"] == -100).all() and part["attention_mask"].all()
-    real = split_batch(packed([2, 2]), 3)[:2]
-    assert [part["cu_seq_lens"].tolist() for part in real] == [[0, 2], [0, 2]]
+    parts = split_batch(packed([2, 2]), 3)
+    assert [part["cu_seq_lens"].tolist() for part in parts] == [[0, 2], [0, 2], [0, 1]]
+    assert parts[2]["cu_seq_lens"].dtype == torch.int32

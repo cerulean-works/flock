@@ -36,7 +36,7 @@ class Batch(TypedDict, closed=True):
 def split_batch(batch: Batch, parts: int) -> list[Batch]:
     """Cut a batch into `parts` batches of consecutive whole documents (packed) or rows, each cut at the boundary nearest an equal share of the positions, so the parts are about as large as one another.
 
-    Every part keeps at least one document. A batch of fewer documents than `parts` is filled up with parts of one position and no target, as the collator gives for a batch with no inputs, so every rank still runs `parts` passes.
+    Every part keeps at least one document. A batch of fewer documents than `parts` is filled up with parts of one position and no target (a packed one, if the batch is), so every rank still runs `parts` passes.
     """
     bounds = batch.get("cu_seq_lens")
     if bounds is None:
@@ -82,6 +82,9 @@ def split_batch(batch: Batch, parts: int) -> list[Batch]:
         "labels": torch.full_like(first, -100),
         "position_ids": torch.zeros_like(first),
     }
+    if bounds is not None:
+        # The same inputs as a packed part, so a compiled model takes the same path.
+        filler["cu_seq_lens"] = torch.tensor([0, 1], dtype=torch.int32)
     return out + [filler] * (parts - kept)
 
 
