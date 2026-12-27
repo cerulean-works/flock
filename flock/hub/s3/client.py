@@ -62,8 +62,8 @@ def _client(pid: int, host: str, token: str) -> httpx.Client:
         base_url=host,
         headers={"Authorization": f"Bearer {token}"},
         timeout=30,
-        # Idle connections go well before the server drops them (uvicorn: 5 s), so a call never
-        # goes out on one that is closing.
+        # Idle connections go well before Flock's API, or a proxy in front of it, drops them, so a
+        # call never goes out on one that is closing.
         limits=httpx.Limits(keepalive_expiry=2),
     )
 

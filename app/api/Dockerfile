@@ -49,4 +49,6 @@ WORKDIR /data
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=60s \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]
-CMD ["uvicorn", "app.api.app:app", "--host", "0.0.0.0", "--port", "8080"]
+# Stay above the 90 s Traefik keeps idle connections: if uvicorn closes one just as Traefik sends a
+# POST on it, the client gets a 502.
+CMD ["uvicorn", "app.api.app:app", "--host", "0.0.0.0", "--port", "8080", "--timeout-keep-alive", "100"]
