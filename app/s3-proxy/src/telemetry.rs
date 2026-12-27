@@ -294,7 +294,10 @@ fn log(trace: &Trace, status: u16, outcome: &str, bytes: u64, failure: Option<St
     let info = trace.info.lock();
     let elapsed = trace.started.elapsed();
     let answered = info.answered.unwrap_or(elapsed);
-    let slow = answered >= policy.slow;
+    // A POST's answer is small, and slow only if the storage backend is; how long others take to send
+    // is up to the client.
+    let took = if trace.method == "POST" { elapsed } else { answered };
+    let slow = took >= policy.slow;
     let healthz = trace.path == "/healthz";
     let error = failure.as_deref().or(info.error.as_deref());
     let span = trace.spans.span();

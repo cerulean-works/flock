@@ -48,7 +48,7 @@ The proxy:
 | `FLOCK_S3_DRAIN_SECONDS` | 0 | on SIGTERM, how long `/healthz` fails while it keeps serving, before it stops taking connections (or `--drain`). `/healthz` also fails while `FLOCK_DRAIN_MARKER` exists |
 | `FLOCK_S3_ACCESS_LOG` | off | a log line for every request; failed and slow ones are always logged |
 | `FLOCK_S3_STATS_SECONDS` | 30 | seconds between stats lines (0: none) |
-| `FLOCK_S3_SLOW_SECONDS` | 10 | a request whose answer takes this long to start is logged as slow |
+| `FLOCK_S3_SLOW_SECONDS` | 10 | a request whose answer takes this long to start is logged as slow; for a POST, to end |
 | `FLOCK_S3_TEST_HOOKS` | off | test-only endpoints: `/_flock/notifications`, and `/_flock/flush`, which writes when keys and grants were last used. Never in production |
 | `FLOCK_LOG_LEVEL` | `info` | |
 | `FLOCK_LOG_FORMAT` | `auto` | `json`, `text`, or `auto`: text on a terminal and JSON elsewhere |
