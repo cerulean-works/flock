@@ -20,15 +20,6 @@ export const variables = defineEnvVars({
 			'Canopy as people open it, for Home to link to its /slurm and /burn pages (default: FLOCK_CANOPY_URL).',
 		schema: (value) => value?.replace(/\/+$/, '') || undefined
 	},
-	FLOCK_CANOPY_ACCESS_ID: {
-		description:
-			'A Cloudflare Access service token id for Canopy, when this server reaches it through Access.',
-		schema: (value) => value || undefined
-	},
-	FLOCK_CANOPY_ACCESS_SECRET: {
-		description: 'The service token secret that goes with FLOCK_CANOPY_ACCESS_ID.',
-		schema: (value) => value || undefined
-	},
 	FLOCK_CANOPY_BURN_PROJECT: {
 		description:
 			"The iService workspace id Canopy's Burn reads (default: Canopy's own default workspace, not its BURN_PROJECT; set it to the same id when the two must match).",

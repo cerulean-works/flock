@@ -134,8 +134,6 @@ def test_compose_configuration(compose: str, configured: bool) -> None:
             # Home's cluster cell and Canopy's wallet, off unless Canopy is configured.
             "FLOCK_CANOPY_URL": "",
             "FLOCK_CANOPY_PUBLIC_URL": "",
-            "FLOCK_CANOPY_ACCESS_ID": "",
-            "FLOCK_CANOPY_ACCESS_SECRET": "",
             "FLOCK_CANOPY_BURN_PROJECT": "",
             "FLOCK_CANOPY_BURN_TOKEN": "",
             "FLOCK_LOG_LEVEL": "",
