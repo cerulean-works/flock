@@ -42,7 +42,9 @@ impl Upstream {
             .connect_timeout(Duration::from_secs(60))
             .read_timeout(Duration::from_secs(300))
             .pool_max_idle_per_host(256)
-            .pool_idle_timeout(Duration::from_secs(60))
+            // Well below the 10 s after which NCHC closes idle connections: a request sent on one as it
+            // closes fails.
+            .pool_idle_timeout(Duration::from_secs(5))
             .tcp_nodelay(true)
             .http1_only()
             .build()?;
