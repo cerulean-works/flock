@@ -9,8 +9,6 @@ export const NOT_WORDS: Record<string, string[]> = {
 		'Flock as the wandb SDK on your machines reaches it, shown in setup instructions (default: FLOCK_API_URL).',
 		"Canopy (cerulean-works/canopy), as this server reaches it, e.g. on Dokploy's internal network: Home shows its cluster glance, and Home and the org's runs show its NCHC wallet in place of Flock's GPU budget. Unset, Home leaves the cluster out and they show Flock's budget.",
 		'Canopy as people open it, for Home to link to its /slurm and /burn pages (default: FLOCK_CANOPY_URL).',
-		'A Cloudflare Access service token id for Canopy, when this server reaches it through Access.',
-		'The service token secret that goes with FLOCK_CANOPY_ACCESS_ID.',
 		"The iService workspace id Canopy's Burn reads (default: Canopy's own default workspace, not its BURN_PROJECT; set it to the same id when the two must match).",
 		"Canopy's BURN_API_TOKEN, when it sets one.",
 		'What this server logs: debug, info, warning or error (default: info).',
