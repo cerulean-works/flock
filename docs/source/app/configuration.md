@@ -64,7 +64,7 @@ Flock needs an S3 server for [S3 storage](s3-behavior). The API refuses to start
 | `FLOCK_S3_POOL_SIZE` | `16` | Maximum number of connections of each S3 proxy to its database, shared by its threads. See [Database connections](operations#database-connections). |
 | `FLOCK_S3_ACCESS_LOG` | off | Log every request the S3 proxy answers. Failed and slow requests are logged either way. |
 | `FLOCK_S3_STATS_SECONDS` | `30` | Seconds between the S3 proxy's stats lines: requests by status, errors, throughput, connections, open files and database pool. `0` turns them off. |
-| `FLOCK_S3_SLOW_SECONDS` | `10` | The S3 proxy logs a request as slow when its answer takes this long to start. |
+| `FLOCK_S3_SLOW_SECONDS` | `10` | The S3 proxy logs a request as slow when its answer takes this long to start, or, for a POST, to end. |
 | `FLOCK_S3_TRASH_BUCKET` | `FLOCK_S3_BUCKET_PREFIX` then `flock-trash` | The bucket on the S3 server where datasets deleted from the Datasets tab wait for 14 days. Flock creates it at startup if it's missing. No S3 key can reach it. |
 
 `FLOCK_S3_STORE_REPLICAS=0` leaves the included S3 server out of the Compose files, once you use your own. The S3 proxy no longer reads `FLOCK_DATABASE_URL`, `FLOCK_LISTEN_DATABASE_URL` and `FLOCK_POOL_SIZE`.

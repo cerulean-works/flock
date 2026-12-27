@@ -702,7 +702,9 @@ impl Proxy {
         self.renamed(call, upstream, None).await
     }
 
-    /// DeleteObjects; the body is buffered to send it with its MD5, which S3 requires.
+    /// DeleteObjects; the body is buffered to send it with its MD5, which S3 requires. The answer
+    /// names no bucket and is streamed: the storage backend writes each key's result as it's
+    /// deleted, which can take longer in all than clients wait in silence.
     async fn delete_objects(&self, call: &mut Call<'_>) -> Result<Response<Body>, Failure> {
         Self::writable(call)?;
         if let Some(message) = call.bucket.no_multi_delete() {
@@ -715,7 +717,7 @@ impl Proxy {
         let params: Params = [("delete".to_owned(), String::new())].into_iter().collect();
         let errors = BodyError::default();
         let upstream = self.send(call, "POST", None, &params, headers, Some(body.into()), &hash, &errors).await?;
-        self.renamed(call, upstream, None).await
+        Self::relay(call, upstream).await
     }
 
     // ------------------------------------------------------------------ objects

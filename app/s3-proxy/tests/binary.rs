@@ -708,3 +708,136 @@ async fn logs_and_spans() {
         assert!(!signature.is_match(&text), "{text}");
     }
 }
+
+/// DeleteObjects' answer is passed on as the storage backend writes it, with its errors: each key's,
+/// one instead of the answer, and an answer cut off.
+#[tokio::test(flavor = "multi_thread")]
+async fn delete_objects_streams() {
+    let Some(server) = std::env::var("FLOCK_S3_TEST_DATABASE_URL").ok().filter(|url| !url.is_empty()) else {
+        eprintln!("SKIPPED: FLOCK_S3_TEST_DATABASE_URL isn't set, so nothing was tested");
+        return;
+    };
+    const FIRST: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><DeleteResult><Deleted><Key>a</Key></Deleted>";
+    const REST: &str =
+        "<Error><Key>b</Key><Code>AccessDenied</Code><Message>AccessDenied</Message></Error></DeleteResult>";
+    let chunk = |text: &str| format!("{:x}\r\n{text}\r\n", text.len());
+    // Answers as Ceph does: the headers and the first key at once, the rest when told to.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream = format!("http://{}", listener.local_addr().unwrap());
+    let go = Arc::new(tokio::sync::Notify::new());
+    let told = go.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let told = told.clone();
+            tokio::spawn(async move {
+                let mut request = Vec::new();
+                while !request.ends_with(b"</Delete>") {
+                    if stream.read_buf(&mut request).await.unwrap() == 0 {
+                        return;
+                    }
+                }
+                let request = String::from_utf8(request).unwrap();
+                if request.starts_with("POST /1-gone?") {
+                    let body = "<Error><Code>NoSuchBucket</Code><Message>no 1-gone</Message><BucketName>1-gone</BucketName></Error>";
+                    let head = format!(
+                        "HTTP/1.1 404 Not Found\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    return stream.write_all((head + body).as_bytes()).await.unwrap();
+                }
+                let head = "HTTP/1.1 200 OK\r\ncontent-type: application/xml\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n";
+                stream.write_all((head.to_owned() + &chunk(FIRST)).as_bytes()).await.unwrap();
+                told.notified().await;
+                if !request.contains("<Key>cut</Key>") {
+                    stream.write_all((chunk(REST) + "0\r\n\r\n").as_bytes()).await.unwrap();
+                }
+            });
+        }
+    });
+
+    let name = format!("t{:016x}", rand::random::<u64>());
+    let owner = db::pool(&server, 1).unwrap();
+    owner.get().await.unwrap().batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
+    let database = url_as_owner(&server, &name);
+    let (port, admin_port) = (free_port(), free_port());
+    let admin_env = [
+        ("FLOCK_S3_DATABASE_URL", database.clone()),
+        ("FLOCK_S3_ADMIN_TOKEN", "token".into()),
+        ("FLOCK_S3_ADMIN_PORT", admin_port.to_string()),
+    ];
+    let _admin = start(&["admin"], &admin_env);
+    let logs = std::env::temp_dir().join(format!("flock-s3-proxy-{name}.log"));
+    let mut env = proxy_env(database, port);
+    env[2].1 = upstream;
+    env.push(("FLOCK_S3_SLOW_SECONDS", "0.5".into()));
+    let mut proxy = start_to(&[], &env, std::fs::File::create(&logs).unwrap().into());
+    until("a healthy admin API", async || healthy(&["--admin"], "FLOCK_S3_ADMIN_PORT", admin_port)).await;
+    let http = reqwest::Client::new();
+    let admin = async |method: &str, path: &str, body: Value| -> Value {
+        let url = format!("http://127.0.0.1:{admin_port}/v1/{path}");
+        let request = http.request(method.parse().unwrap(), url).bearer_auth("token").body(body.to_string());
+        serde_json::from_str(&request.send().await.unwrap().text().await.unwrap()).unwrap()
+    };
+    admin("PUT", "key-secret", json!({"secret": "s"})).await;
+    let bucket = |name: &str| json!({"name": name, "upstream_name": format!("1-{name}"), "created_at": 1});
+    let tenant = json!({
+        "tenant": "org:1", "version": 1, "key_max_ttl": null, "principals": ["u7"], "grants": [],
+        "buckets": [bucket("data"), bucket("gone")],
+    });
+    admin("PUT", "tenant", tenant).await;
+    let key = json!({"tenant": "org:1", "principal": "u7", "name": "", "read_only": false, "expires_at": null});
+    let key = admin("POST", "keys", key).await;
+    admin("POST", "ready", json!(null)).await;
+    until("readiness", async || healthy(&[], "FLOCK_S3_PORT", port)).await;
+    let client = Client::new(port, &key);
+    let delete = async |bucket: &str, key: &str| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+        let (path, params) = (format!("/{bucket}"), [("delete".to_owned(), String::new())]);
+        let headers = client.signer.sign("POST", &client.host, &path, &params, vec![], UNSIGNED_PAYLOAD, now);
+        let body = format!("<Delete><Object><Key>{key}</Key></Object></Delete>");
+        let mut request = client.http.post(format!("http://{}{path}?delete=", client.host)).body(body);
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        // Without waiting for the storage backend to finish, which waits for this.
+        tokio::time::timeout(Duration::from_secs(5), request.send()).await.expect("an answer at once").unwrap()
+    };
+
+    let mut answer = delete("data", "b").await;
+    assert_eq!(
+        (answer.status().as_u16(), &answer.headers()["content-type"]),
+        (200, &"application/xml".parse().unwrap())
+    );
+    let mut body = Vec::new();
+    while body.len() < FIRST.len() {
+        let next = tokio::time::timeout(Duration::from_secs(5), answer.chunk()).await.expect("the first key at once");
+        body.extend_from_slice(&next.unwrap().unwrap());
+    }
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    go.notify_one();
+    body.extend_from_slice(&answer.bytes().await.unwrap());
+    assert_eq!(String::from_utf8(body).unwrap(), format!("{FIRST}{REST}"));
+
+    // Not mistaken for a complete one.
+    let answer = delete("data", "cut").await;
+    assert_eq!(answer.status().as_u16(), 200);
+    go.notify_one();
+    assert!(answer.bytes().await.is_err());
+
+    let answer = delete("gone", "b").await;
+    assert_eq!(answer.status().as_u16(), 404);
+    let body = answer.text().await.unwrap();
+    assert!(body.contains("<BucketName>gone</BucketName>") && !body.contains("1-gone"), "{body}");
+
+    drop(client);
+    terminate(&mut proxy);
+    let text = std::fs::read_to_string(&logs).unwrap();
+    let _ = std::fs::remove_file(&logs);
+    let lines: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).expect(line)).collect();
+    let line = |outcome: &str| lines.iter().find(|l| l["outcome"] == outcome && l["status"] == 200).expect(&text);
+    // Slow for how long all of it took, though it started at once.
+    let slow = line("complete");
+    assert!(slow["headers_ms"].as_f64() < Some(500.0) && slow["duration_ms"].as_f64() >= Some(500.0), "{slow}");
+    assert_eq!(line("failed")["level"], "warning");
+}
