@@ -29,9 +29,9 @@ def submit(
     arms: tuple[str, ...] = (),
     shapes: Mapping[str, int] | None = None,
 ) -> None:
-    """Submit every planned run that has no export and was never submitted, plus `retry`, packed onto 8-GPU nodes; with `arms`, only those arms' runs; with `shapes`, a size's runs on that many GPUs each instead of its `gpus`.
+    """Submit every planned run that has no export and was never submitted, plus `retry`, packed onto nodes; with `arms`, only those arms' runs; with `shapes`, a size's runs on that many GPUs each instead of its `gpus`.
 
-    A job holds as many runs of one size as fit on 8 GPUs. A run on fewer GPUs than its size plans trains the same updates on the same rows, the rest of its ranks as micro-batches (`train`), and gets its planned hours spread over the GPUs it has. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure. The job script holds only those runs: the cluster's settings (thread caps, network, compile caches, a check that the GPUs are free) belong to the `submit` command, which wraps the script.
+    A job holds as many runs of one size as fit on one node (`node_gpus`). A run on fewer GPUs than its size plans trains the same updates on the same rows, the rest of its ranks as micro-batches (`train`), and gets its planned hours spread over the GPUs it has. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure. The job script holds only those runs: the cluster's settings (thread caps, network, compile caches, a check that the GPUs are free) belong to the `submit` command, which wraps the script.
 
     Raises:
         `ValueError`: If a run to retry is not planned or would move with its saves to another number of GPUs than its last job's, a shape names no size or does not divide its size's `gpus`, an arm is not built, another submit holds the workdir, or the budget would be passed.
@@ -95,7 +95,7 @@ def submit(
         for size_name, runs in pending.items():
             size = config.sizes[size_name]
             run_gpus = shapes.get(size_name, size.gpus)
-            per_job = 8 // run_gpus
+            per_job = config.node_gpus // run_gpus
             for first in range(0, len(runs), per_job):
                 group = runs[first : first + per_job]
                 names = [config.run_name(*run) for run in group]
