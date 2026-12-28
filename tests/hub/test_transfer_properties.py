@@ -148,7 +148,7 @@ def patched(patch: pytest.MonkeyPatch, store: Store, home: Path) -> None:
     patch.setattr(upload, "Registry", lambda: store)
     patch.setattr(upload, "s3_client", lambda *_, **__: store)
     patch.setattr(cache, "s3_client", lambda *_, **__: store)
-    patch.setattr(cache, "PART_SIZE", PART)
+    patch.setattr(cache, "RANGE_SIZE", PART)
 
 
 def until_done(run: Callable[[], Any]) -> Any:

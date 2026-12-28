@@ -14,8 +14,7 @@ from flock.hub._scope import scope_params, split_project, split_shorthand
 from flock.hub.s3.client import S3Credentials, S3Error, _Api, segment
 
 PART_SIZE = 64 * 2**20
-"""What files are uploaded in when the API doesn't say (D101), and the size of each ranged GET
-of a download."""
+"""What files are uploaded in when the API doesn't say (D101)."""
 
 CONCURRENCY = 32
 """Part requests in flight at once, across every file (`FLOCK_MODELS_CONCURRENCY`)."""
@@ -310,14 +309,10 @@ class Registry(_Api):
 
 
 def s3_client(org: str, read_only: bool = False, pool: int | None = None) -> Any:
-    """A boto3 client on the proxy for `org`'s buckets, renewing its key by itself, with
-    botocore's standard retries and room for `pool` connections."""
+    """A boto3 client on the proxy for `org`'s buckets, with room for `pool` connections."""
     from botocore.config import Config
 
-    config = Config(
-        retries={"mode": "standard", "max_attempts": 5},
-        max_pool_connections=pool or concurrency(),
-    )
+    config = Config(max_pool_connections=pool or concurrency())
     try:
         return S3Credentials(org, read_only=read_only).boto3_client(config=config)
     except S3Error as error:

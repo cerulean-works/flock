@@ -14,7 +14,9 @@ all a job needs. httpx, boto3 and the rest are imported when first used, so impo
 
 import datetime as dt
 import functools
+import itertools
 import os
+import random
 import threading
 import time
 from collections.abc import Collection
@@ -29,6 +31,18 @@ if TYPE_CHECKING:
 RENEW_BEFORE = 300.0
 """Keys are renewed once fewer than this many seconds are left (or half their lifetime, for
 keys shorter than 10 minutes)."""
+
+PATIENCE = 15.0
+"""Seconds of waiting between tries before a failure stands: five tries. A batch job that should outlast a restart of the hub asks for more."""
+
+CONNECTIONS = 32
+"""Connections a boto3 client keeps. botocore's 10 make more threads than that open a new one for most requests."""
+
+
+def pause(failures: int, patience: float) -> float | None:
+    """Seconds to wait after `failures` failures in a row, or None once `patience` is spent. Waits double from 1 to 30 seconds; each is cut at random by up to half, so that readers stopped together don't return together."""
+    waits = [min(30, 2 ** min(n, 5)) for n in range(failures)]
+    return random.uniform(0.5, 1) * waits[-1] if sum(waits) <= patience else None
 
 
 class S3Error(RuntimeError):
@@ -82,7 +96,9 @@ class _Api:
     Error: type[S3Error] = S3Error
     """What a refusal or a failed call raises."""
 
-    def __init__(self, host: str | None = None, token: str | None = None) -> None:
+    def __init__(
+        self, host: str | None = None, token: str | None = None, patience: float = PATIENCE
+    ) -> None:
         try:
             found = flock_credentials.resolve(host, token)
         except ValueError as error:
@@ -92,6 +108,7 @@ class _Api:
             raise self.Error(f"Not logged in{where}: run flock login, or set FLOCK_TOKEN.")
         self.host = found.host
         self.client = _client(os.getpid(), found.host, found.token)
+        self.patience = patience
 
     def call(
         self,
@@ -100,13 +117,22 @@ class _Api:
         body: Any = None,
         ok: int | Collection[int] = 200,
         params: dict[str, Any] | None = None,
+        repeat: bool = False,
     ) -> Any:
+        """The answer to one request. One that fails on the way, or behind the API's proxy, is sent again if it's a GET or `repeat` says that sending it twice does no harm."""
         import httpx
 
-        try:
-            response = self.client.request(method, f"/api/v1/{path}", json=body, params=params)
-        except httpx.HTTPError as error:
-            raise self.Error(f"Couldn't reach {self.host}: {error}") from None
+        for failures in itertools.count(1):
+            wait = pause(failures, self.patience) if repeat or method == "GET" else None
+            try:
+                response = self.client.request(method, f"/api/v1/{path}", json=body, params=params)
+            except httpx.HTTPError as error:
+                if wait is None or not isinstance(error, httpx.TransportError):
+                    raise self.Error(f"Couldn't reach {self.host}: {error}") from None
+            else:
+                if wait is None or response.status_code not in (502, 503, 504):
+                    break
+            time.sleep(wait)
         if response.status_code not in ((ok,) if isinstance(ok, int) else ok):
             try:
                 answer = response.json()
@@ -150,6 +176,9 @@ class S3Credentials:
             Seconds each key lives, at most the org's ephemeral key lifetime (the default).
         read_only (`bool`, *optional*, defaults to `False`):
             Ask for keys that can only read.
+        patience (`float`, *optional*, defaults to 15):
+            Seconds of waiting between tries before a failure to reach Flock or its S3 proxy
+            stands, for the keys and for the clients made here. A batch job may ask for 900.
     """
 
     def __init__(
@@ -159,12 +188,14 @@ class S3Credentials:
         token: str | None = None,
         ttl: float | None = None,
         read_only: bool = False,
+        patience: float = PATIENCE,
     ) -> None:
         self.org = org
         self.host = host
         self.token = token
         self.ttl = ttl
         self.read_only = read_only
+        self.patience = patience
         self._lock = threading.Lock()
         self._current: dict[str, Any] | None = None
         self._issued_at = 0.0
@@ -198,9 +229,9 @@ class S3Credentials:
             body["org"] = self.org
         if self.ttl is not None:
             body["ttl"] = self.ttl
-        api = _Api(self.host, self.token)
+        api = _Api(self.host, self.token, self.patience)
         issued_at = time.time()
-        current = api.call("POST", "s3/credentials", body)
+        current = api.call("POST", "s3/credentials", body, repeat=True)
         self.org = current["org"]
         self._current, self._issued_at = current, issued_at
         return current
@@ -290,9 +321,10 @@ class S3Credentials:
         }
 
     def boto3_client(self, **kwargs: Any) -> Any:
-        """A boto3 S3 client on the proxy, path-style, that renews its key by itself and
-        spreads its connections over all of the proxy's addresses. `kwargs` go to
-        `Session.client`."""
+        """A boto3 S3 client on the proxy, path-style, that renews its key by itself, sends a
+        request again while the proxy is out of reach (for `patience` seconds, unless a `config`
+        sets `retries`) and spreads its connections over all of the proxy's addresses. `kwargs`
+        go to `Session.client`."""
         try:
             import boto3
             from botocore.config import Config
@@ -326,20 +358,42 @@ class S3Credentials:
         refreshable._mandatory_refresh_timeout = min(RENEW_BEFORE / 5, lifetime / 4)
         session = get_session()
         session._credentials = refreshable
-        config = Config(s3={"addressing_style": "path"})
+        config = Config(s3={"addressing_style": "path"}, max_pool_connections=CONNECTIONS)
         if "config" in kwargs:
             config = config.merge(kwargs.pop("config"))
+        ours = config.retries is None  # ty: ignore[unresolved-attribute]
+        if ours:
+            config = config.merge(Config(retries={"mode": "standard", "total_max_attempts": 1}))
+        from flock.hub.s3._retry import retry
         from flock.hub.s3._spread import spread
 
-        return spread(
-            boto3.Session(botocore_session=session).client(
-                "s3",
-                endpoint_url=current["endpoint"],
-                region_name=current["region"],
-                config=config,
-                **kwargs,
-            )
+        client = boto3.Session(botocore_session=session).client(
+            "s3",
+            endpoint_url=current["endpoint"],
+            region_name=current["region"],
+            config=config,
+            **kwargs,
         )
+        if ours:
+            retry(client, refreshable, self.patience)
+        return spread(client)
+
+
+def read(client: Any, bucket: str, key: str, span: tuple[int, int] | None = None) -> bytes:
+    """An object's bytes, or those from `span`'s first offset up to its second. A connection that drops while they arrive costs a new request, which a client's own retries don't make."""
+    from botocore.exceptions import BotoCoreError
+
+    ranged = {} if span is None else {"Range": f"bytes={span[0]}-{span[1] - 1}"}
+    for failures in itertools.count(1):
+        body = client.get_object(Bucket=bucket, Key=key, **ranged)["Body"]
+        try:
+            return body.read()
+        except BotoCoreError:
+            wait = pause(failures, PATIENCE)
+            if wait is None:
+                raise
+        time.sleep(wait)
+    raise AssertionError
 
 
 def iso(timestamp: float) -> str:
@@ -408,6 +462,7 @@ def credentials(
     token: str | None = None,
     ttl: float | None = None,
     read_only: bool = False,
+    patience: float = PATIENCE,
 ) -> S3Credentials:
     """
     S3 access to `org`'s buckets, renewed before it expires. A key is fetched now, so a
@@ -424,11 +479,14 @@ def credentials(
             Seconds each key lives, at most the org's ephemeral key lifetime (the default).
         read_only (`bool`, *optional*, defaults to `False`):
             Ask for keys that can only read.
+        patience (`float`, *optional*, defaults to 15):
+            Seconds of waiting between tries before a failure to reach Flock or its S3 proxy
+            stands. A batch job that should outlast a restart may ask for 900.
 
     Raises:
         `S3Error`: without a sign-in, on an older server without S3, or when it refuses.
     """
-    creds = S3Credentials(org, host, token, ttl, read_only)
+    creds = S3Credentials(org, host, token, ttl, read_only, patience)
     creds.current()
     return creds
 
