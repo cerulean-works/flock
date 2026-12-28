@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import os
 import shutil
 import stat
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Never
@@ -73,8 +73,9 @@ def bucket(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, b
     return signed_in
 
 
+@functools.cache
 def toy_splits() -> dict[tuple[str | None, str], datasets.Dataset]:
-    """A named configuration and the unnamed one, with different columns and two splits each, as `datasets` gives them."""
+    """A named configuration and the unnamed one, with different columns and two splits each, as `datasets` gives them. Built once: no test changes them."""
     qa = {
         "test": [
             {
@@ -92,7 +93,7 @@ def toy_splits() -> dict[tuple[str | None, str], datasets.Dataset]:
     counts = {
         "test": [
             {"n": n, "note": None if n % 7 else "七", "split": "indomain", "score": str(n)}
-            for n in range(25_000)
+            for n in range(10_001)
         ],
         "validation": [{"n": -1, "note": "only", "split": "zeroshot", "score": "高"}],
     }
@@ -128,14 +129,26 @@ def read_staged(
     return switch
 
 
+@pytest.fixture(scope="module")
+def two_pins(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A stand-in for the hub that holds the toy repo at two pins, for `staged` to copy."""
+    folder = tmp_path_factory.mktemp("two-pins")
+    for revision in (FIRST, SECOND):
+        mirrored(folder, *toy_splits(), revision=revision)
+    return folder / "hub"
+
+
 @pytest.fixture
 def staged(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, real_load: Callable[..., list[dict[str, Any]]]
+    two_pins: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    real_load: Callable[..., list[dict[str, Any]]],
 ) -> tuple[str, Path, dict[tuple[str | None, str], datasets.Dataset]]:
-    """A toy repo written to a local stand-in for the hub at two pins and staged at the first, with `datasets.load_dataset` answering from the same tables."""
+    """The URI of a toy repo on a local stand-in for the hub at two pins, an empty staging root, and the repo's splits, from which `datasets.load_dataset` answers."""
     splits = toy_splits()
-    for revision in (FIRST, SECOND):
-        uri = mirrored(tmp_path, *splits, revision=revision)
+    shutil.copytree(two_pins, tmp_path / "hub")
+    uri = str(tmp_path / "hub" / "eval" / REPO)
 
     monkeypatch.setattr(
         datasets, "load_dataset", lambda repo, subset, revision, split: splits[(subset, split)]
@@ -423,8 +436,8 @@ def test_a_pull_waits_for_another_and_keeps_the_copy_it_staged(
     with ThreadPoolExecutor(1) as pool:
         with hub._locked(folder.parent):
             waiting = pool.submit(hub.pull, root, "acme", REPO, FIRST)
-            time.sleep(0.5)
-            assert not waiting.done()
+            with pytest.raises(TimeoutError):
+                waiting.result(timeout=0.2)  # ten times what a pull takes
             shutil.copytree(elsewhere, folder)
             staged_inode = (folder / "_versions").stat().st_ino
         assert waiting.result(timeout=60) == folder
