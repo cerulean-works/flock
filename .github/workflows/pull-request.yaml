@@ -141,7 +141,7 @@ jobs:
             -e POSTGRES_USER=flock -e POSTGRES_PASSWORD=flock \
             -p 127.0.0.1:5432:5432 \
             --tmpfs /var/lib/postgresql:rw,noexec,nosuid,size=4g \
-            public.ecr.aws/docker/library/postgres:19 \
+            mirror.gcr.io/library/postgres:19 \
             -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
             -c max_connections=500 \
             -c max_wal_size=128MB -c min_wal_size=32MB \
@@ -182,7 +182,7 @@ jobs:
     # For the integration tests, which make databases of their own on it (047, D304).
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:19
+        image: mirror.gcr.io/library/postgres:19
         env:
           POSTGRES_PASSWORD: postgres
         ports:
