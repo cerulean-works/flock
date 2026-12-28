@@ -46,6 +46,6 @@ They count what is read (files, runs, queries), not seconds. Each fails if the r
 
 ## 4. Known gaps
 
-- A first visit to a pair still parses every predictions file, which is most of its time now. A small file of outcomes, written when the eval is logged, would avoid that.
+- A first visit to a pair still reads and parses every predictions file, hundreds of megabytes for a large suite. A small file of outcomes, written when the eval is logged, would avoid that.
 - What is kept is per replica, and gone at a restart.
 - `GET .../storage` of a large project reads its whole listing for each visit. Only the delete dialog asks for it.
