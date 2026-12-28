@@ -2,6 +2,7 @@
 	import { Icon, hint } from '@cerulean-works/ui';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import { sortTags, versionHref } from '#lib/models.ts';
 	import type { ModelVersion } from '#lib/types.ts';
 
@@ -36,9 +37,10 @@
 					{v.project ? v.model : v.name}@{v.number}
 				</a>
 				<MetaRow class="ml-auto flex-nowrap justify-end gap-x-2.5 overflow-hidden text-small">
-					{#if v.primary}<MetaItem chip class="h-4.5 px-1.5 text-micro">Primary</MetaItem>{/if}
+					{#if v.primary}<MetaItem chip class="h-4.5 px-1.5 text-micro">{t('run.primary')}</MetaItem
+						>{/if}
 					{#if v.step !== null}<MetaItem class="flex-none"
-							>step {v.step.toLocaleString('en-US')}</MetaItem
+							>{t('run.modelStep', { step: v.step })}</MetaItem
 						>{/if}
 					{#if tags.length}<MetaItem icon="tag">{tags.join(', ')}</MetaItem>{/if}
 				</MetaRow>

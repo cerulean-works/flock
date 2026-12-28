@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from flock.eval.tasks import SUITES, TASKS, Suite
+from flock.eval.tasks import SUITES, TASKS, PerplexityTask, Suite
 
 from .toy import TASK
 
@@ -167,6 +167,29 @@ def test_registry_suites_hold_registered_tasks() -> None:
     assert SUITES["base_easy:qa_bpb"].metric == "bpb"
     for suite in SUITES.values():
         assert all(TASKS[task.name] is task for task in suite.tasks)
+
+
+def test_every_registered_suite_and_task_says_what_it_is_in_one_short_line() -> None:
+    # A reader meets the sentence on a run's page and in the eval workflow's log, beside the name.
+    unsaid = []
+    for kind, registry in (("task", TASKS), ("suite", SUITES)):
+        for name, item in registry.items():
+            about = item.about
+            if not about.strip() or "\n" in about or len(about) > 160:
+                unsaid.append(f"{kind} {name}: {len(about)} characters, {about!r}")
+    assert not unsaid, "\n".join(unsaid)
+
+
+def test_no_registered_task_hash_moves_with_its_about() -> None:
+    # Without docs, the hash is the definition's alone, so it is read without any dataset.
+    for task in TASKS.values():
+        reworded = dataclasses.replace(task, about="Reworded.")
+        if isinstance(task, PerplexityTask):
+            assert isinstance(reworded, PerplexityTask)
+            assert reworded.task_hash([]) == task.task_hash([]), task.name
+        else:
+            assert not isinstance(reworded, PerplexityTask)
+            assert reworded._hash([], []) == task._hash([], []), task.name
 
 
 def test_zh_tw_suites_count_each_benchmark_once() -> None:

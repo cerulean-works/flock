@@ -137,8 +137,6 @@ async def start_import(org: OrgDep, body: HFImportBody, user: UserDep, store: St
     the server's limit answers 409 with ``too_large`` and the ``command`` to run instead. The
     token is used by this import only, and never stored. Follow it with ``GET {id}``.
     """
-    s3 = store.s3
-    s3.require()
     hf = store.hf_imports
     scope = await scope_of(store, org, body.project)
     try:

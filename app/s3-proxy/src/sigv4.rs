@@ -5,8 +5,7 @@
 //! taken from `x-amz-content-sha256` rather than computed. Of the streaming (aws-chunked)
 //! payloads, only unsigned ones with a trailer are accepted (see `chunked`).
 //!
-//! A port of `app/api/src/s3_proxy/sigv4.py`. Header values are kept as the Python proxy reads
-//! them: each byte as one character (latin-1), hashed as UTF-8.
+//! Header values are kept with each byte as one character (latin-1), and hashed as UTF-8.
 
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
@@ -469,26 +468,119 @@ mod tests {
         );
     }
 
-    /// AWS's documented example: GET /test.txt with a range, signed for examplebucket.
+    const HOST: &str = "examplebucket.s3.amazonaws.com";
+    const SECRET: &str = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
+    const DATE: &str = "20130524T000000Z";
+
+    /// The headers of AWS's documented examples, with their `Authorization`.
+    fn example(more: &[(&str, &str)], payload: &str, signed: &str, signature: &str) -> Vec<(String, String)> {
+        let authorization = format!(
+            "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request,\
+             SignedHeaders={signed},Signature={signature}"
+        );
+        let headers = [("host", HOST), ("x-amz-date", DATE), ("x-amz-content-sha256", payload)];
+        let headers = headers.iter().chain(more).copied().chain([("authorization", authorization.as_str())]);
+        headers.map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
+    }
+
+    fn get_object() -> Vec<(String, String)> {
+        example(
+            &[("range", "bytes=0-9")],
+            EMPTY_SHA256,
+            "host;range;x-amz-content-sha256;x-amz-date",
+            "f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41",
+        )
+    }
+
+    fn code(refused: Result<SignedRequest, S3Error>) -> (String, u16) {
+        refused.map(|_| ()).map_err(|e| (e.code.into_owned(), e.status)).unwrap_err()
+    }
+
+    /// "Signature Calculations for the Authorization Header" in S3's documentation.
     #[test]
-    fn aws_example_get_object() {
-        let headers: Vec<(String, String)> = vec![
-            ("host".into(), "examplebucket.s3.amazonaws.com".into()),
-            ("range".into(), "bytes=0-9".into()),
-            ("x-amz-content-sha256".into(), EMPTY_SHA256.into()),
-            ("x-amz-date".into(), "20130524T000000Z".into()),
+    fn aws_header_examples() {
+        let now = parse_time(DATE).unwrap();
+        let hash = sha256_hex(b"Welcome to Amazon S3.");
+        let put = [("date", "Fri, 24 May 2013 00:00:00 GMT"), ("x-amz-storage-class", "REDUCED_REDUNDANCY")];
+        let plain = "host;x-amz-content-sha256;x-amz-date";
+        for (method, path, query, headers) in [
+            ("GET", "/test.txt", "", get_object()),
             (
-                "authorization".into(),
-                "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request,\
-                 SignedHeaders=host;range;x-amz-content-sha256;x-amz-date,\
-                 Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"
-                    .into(),
+                "PUT",
+                "/test%24file.text",
+                "",
+                example(
+                    &put,
+                    &hash,
+                    "date;host;x-amz-content-sha256;x-amz-date;x-amz-storage-class",
+                    "98ad721746da40c64f1a55b78f14c238d841ea1380cd77a1b5971af0ece108bd",
+                ),
             ),
-        ];
-        let now = parse_time("20130524T000000Z").unwrap();
-        let signed = parse_request("GET", "/test.txt", "", &headers, now).unwrap();
-        assert!(signed.verify("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"));
-        assert!(!signed.verify("wrong"));
+            (
+                "GET",
+                "/",
+                "lifecycle",
+                example(&[], EMPTY_SHA256, plain, "fea454ca298b7da1c68078a5d1bdbfbbe0d65c699e0f91ac7a200a0136783543"),
+            ),
+            (
+                "GET",
+                "/",
+                "max-keys=2&prefix=J",
+                example(&[], EMPTY_SHA256, plain, "34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"),
+            ),
+        ] {
+            let signed = parse_request(method, path, query, &headers, now).unwrap();
+            assert_eq!(signed.access_key_id, "AKIAIOSFODNN7EXAMPLE");
+            assert!(signed.verify(SECRET), "{method} {path}?{query}");
+            assert!(!signed.verify("wrong"));
+            let elsewhere = parse_request(method, &format!("{path}x"), query, &headers, now).unwrap();
+            assert!(!elsewhere.verify(SECRET));
+        }
+        // Any change to what was signed breaks it.
+        for (name, value) in [("range", "bytes=0-10"), ("x-amz-content-sha256", UNSIGNED_PAYLOAD)] {
+            let mut headers = get_object();
+            headers.iter_mut().find(|(n, _)| n == name).unwrap().1 = value.into();
+            assert!(!parse_request("GET", "/test.txt", "", &headers, now).unwrap().verify(SECRET), "{name}");
+        }
+    }
+
+    /// "Authenticating Requests: Using Query Parameters" in S3's documentation.
+    #[test]
+    fn aws_presigned_example() {
+        let query = format!(
+            "X-Amz-Algorithm=AWS4-HMAC-SHA256\
+             &X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20130524%2Fus-east-1%2Fs3%2Faws4_request\
+             &X-Amz-Date={DATE}&X-Amz-Expires=86400&X-Amz-SignedHeaders=host\
+             &X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404"
+        );
+        let host = [("host".to_owned(), HOST.to_owned())];
+        let at = |seconds: f64| parse_request("GET", "/test.txt", &query, &host, parse_time(DATE).unwrap() + seconds);
+        let signed = at(3600.0).unwrap();
+        assert!(signed.verify(SECRET));
+        assert_eq!(signed.payload_hash, UNSIGNED_PAYLOAD);
+        assert_eq!(code(at(86401.0)), ("AccessDenied".into(), 403));
+        assert_eq!(code(at(-16.0 * 60.0)), ("AccessDenied".into(), 403));
+    }
+
+    #[test]
+    fn requests_refused_before_their_key_is_looked_up() {
+        let now = parse_time(DATE).unwrap();
+        let parse = |headers: &[(String, String)], now: f64| parse_request("GET", "/test.txt", "", headers, now);
+        assert!(parse(&get_object(), now + 14.0 * 60.0).unwrap().verify(SECRET));
+        assert_eq!(code(parse(&get_object(), now + 16.0 * 60.0)), ("RequestTimeTooSkewed".into(), 403));
+        let with = |name: &str, change: fn(&str) -> String| {
+            let mut headers = get_object();
+            let value = &mut headers.iter_mut().find(|(n, _)| n == name).unwrap().1;
+            *value = change(value);
+            code(parse(&headers, now))
+        };
+        let streaming = with("x-amz-content-sha256", |_| "STREAMING-AWS4-HMAC-SHA256-PAYLOAD".into());
+        assert_eq!(streaming, ("NotImplemented".into(), 501));
+        assert_eq!(with("x-amz-content-sha256", |_| "abc".into()), ("InvalidArgument".into(), 400));
+        assert_eq!(with("authorization", |_| "AWS AKID:sig".into()).0, "AccessDenied");
+        assert_eq!(with("authorization", |v| v.replace("host;", "")).0, "AccessDenied"); // host not signed
+        assert_eq!(with("authorization", |v| v.replace("/s3/", "/ec2/")).0, "AccessDenied");
+        assert_eq!(code(parse(&[("host".into(), HOST.into())], now)).0, "AccessDenied"); // not signed
     }
 
     #[test]

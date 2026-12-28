@@ -44,6 +44,20 @@ def normalize_host(host: str) -> str:
     return host if "://" in host else f"https://{host}"
 
 
+def clean_token(token: str) -> str:
+    """
+    `token` without the whitespace around it, such as the newline a secret's file ends with.
+
+    Raises:
+        `ValueError`: when no request can carry it. An HTTP client's own error would print the
+            token, so this one is raised first and doesn't.
+    """
+    token = token.strip()
+    if not token or not token.isascii() or not token.isprintable():
+        raise ValueError("The Flock token is empty or holds a character that no token has.")
+    return token
+
+
 def config_dir() -> Path:
     """`FLOCK_CONFIG_DIR`, else `$XDG_CONFIG_HOME/flock`, else `~/.config/flock`."""
     if configured := os.environ.get("FLOCK_CONFIG_DIR"):
@@ -66,12 +80,11 @@ def load() -> dict[str, Any] | None:
     """
     try:
         saved = json.loads(credentials_path().read_text())
-    except OSError, ValueError:
+        saved["host"] = normalize_host(saved["host"])
+        saved["token"] = clean_token(saved["token"])
+    except OSError, ValueError, KeyError, TypeError, AttributeError:
         return None
-    if not isinstance(saved, dict) or not saved.get("host") or not saved.get("token"):
-        return None
-    saved["host"] = normalize_host(saved["host"])
-    return saved
+    return saved if saved["host"] else None
 
 
 def save(host: str, token: str, user: dict[str, Any], **extra: Any) -> Path:
@@ -131,8 +144,11 @@ def resolve(host: str | None = None, token: str | None = None) -> Credentials | 
     Picks the first that exists:
 
     1. explicit arguments: `token`, sent to `host`;
-    2. the `FLOCK_TOKEN` environment variable (a CLI token: `flock token`), sent to `host`;
+    2. the `FLOCK_TOKEN` environment variable (a CLI token: `flock token`), unless it's empty,
+       sent to `host`;
     3. the sign-in `flock login` saved, unless it's for another server than `host`.
+
+    Whitespace around a token, such as the newline a secret's file ends with, is dropped.
 
     `host` defaults to `FLOCK_HOST`. In the first two cases, without either, it is
     [`DEFAULT_HOST`].
@@ -141,14 +157,18 @@ def resolve(host: str | None = None, token: str | None = None) -> Credentials | 
         host (`str`, *optional*):
             The Flock API to talk to.
         token (`str`, *optional*):
-            A token to use as is.
+            A token to use.
+
+    Raises:
+        `ValueError`: when the argument or `FLOCK_TOKEN` is set to something that can't be a
+            token. No other credential is used in its place.
     """
     wanted = host or os.environ.get("FLOCK_HOST")
     wanted = normalize_host(wanted) if wanted else None
-    if token:
-        return Credentials(wanted or DEFAULT_HOST, token, "argument")
+    if token is not None:
+        return Credentials(wanted or DEFAULT_HOST, clean_token(token), "argument")
     if env := os.environ.get("FLOCK_TOKEN"):
-        return Credentials(wanted or DEFAULT_HOST, env, "env")
+        return Credentials(wanted or DEFAULT_HOST, clean_token(env), "env")
     saved = load()
     if saved is not None and wanted in (None, saved["host"]):
         return Credentials(saved["host"], saved["token"], "file")

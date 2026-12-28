@@ -1,16 +1,21 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+import json
+import time
+from typing import TYPE_CHECKING, Any
+
+import pytest
 
 from app.api.src.api.dashboard import Snapshot
 from app.api.src.api.runs import RunSelection
+from app.api.src.core.errors import BadGateway
 from tests.app.utils import history_rows, system_samples
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from tests.app.conftest import Client, EventStream, Flocks
+    from tests.app.conftest import Client, EventStream, Flocks, FlockServer
 
 
 RUNS = "/api/v1/projects/flock/p/runs"
@@ -109,7 +114,7 @@ def test_delete_runs(make_flock: Flocks, events: Callable[..., EventStream]) -> 
 
     assert api.delete(f"{RUNS}/r0").status == 204
     assert live.next_of("deleted") == {"runs": ["r0"]}
-    assert not (server.files_dir / str(pk0)).exists()
+    assert server.run_files(pk0) == []
     assert api.workspace()["metrics"] == ["loss"]  # no run logs only0 any more
 
     refused = api.post(f"{RUNS}/delete", {"filter": {"config.i": {"$gte": 3}}})
@@ -167,17 +172,30 @@ def test_delete_while_reading(make_flock: Flocks) -> None:
     assert [r["id"] for r in api.workspace()["runs"]] == ["r9", "r7", "r5", "r3", "r1"]
 
 
-def test_files_of_deleted_runs_are_swept_on_startup(make_flock: Flocks) -> None:
+def test_files_of_a_deleted_run_go_once_the_s3_server_answers(
+    make_flock: Flocks, monkeypatch: pytest.MonkeyPatch, wait_for: Callable[..., Any]
+) -> None:
+    """The run is deleted all the same, and its files stay queued (D325), over a restart too."""
     server = make_flock()
+    store = server.store
     api = server.client()
     api.create_run("p", "r1")
-    orphan = server.files_dir / "987654"  # a run whose delete committed before a crash
-    orphan.mkdir()
-    (orphan / "output.log").write_text("x")
+    run = server.call(store.get_run("flock", "p", "r1"))
+    server.call(store.save_file(run, "config.yaml", b"x"))
+
+    async def down(*_: object) -> None:
+        raise BadGateway("the S3 server couldn't be reached")
+
+    monkeypatch.setattr(store.files, "delete", down)
+    api.stream("p", "r1", complete=0)
+    assert api.delete(f"{RUNS}/r1").status == 204
+    assert api.get(f"{RUNS}/r1").status == 404
+    assert server.run_files(run.pk) == ["config.yaml"]
     server.stop()
+
     restarted = make_flock(reuse=server)
-    restarted.call(restarted.store.flush())  # part of the background purge (D81)
-    assert not orphan.exists()
+    restarted.call(restarted.store.flush())
+    wait_for(lambda: not restarted.run_files(run.pk))
 
 
 # ---------------------------------------------------------------------- moves
@@ -242,3 +260,73 @@ def test_move_runs(make_flock: Flocks, events: Callable[..., EventStream]) -> No
 
     server.stop()
     check(make_flock(reuse=server).client())
+
+
+# ---------------------------------------------------------------------- imports
+
+
+def test_import_adds_a_finished_run_with_its_own_times(flock: FlockServer, api: Client) -> None:
+    alice = flock.add_user("alice@lab.test")
+    api.create_run("p", "r1")
+    body = {
+        "name": "nest1",
+        "created_at": 1_766_000_000.0,
+        "heartbeat_at": 1_766_003_600.0,
+        "config": {"run_name": "w2-200m-s0"},
+        "summary": {"train/loss": 2.5},
+        "display_name": "",
+        "tags": ["backfilled", "backfilled"],
+        "history": [
+            {"_step": 1, "train/loss": 3.0, "val/loss": 2.9},
+            {"_step": 2, "train/loss": 2.5, "val/loss": None},
+        ],
+        "gpu_type": "H200",
+        "gpu_count": 8,
+    }
+    resp = alice.api.post(f"{RUNS}/import", body)
+    assert resp.status == 201, resp.body
+    run = resp.json()
+    assert (run["state"], run["tags"], run["owner"]) == ("finished", ["backfilled"], alice.id)
+    assert run["display_name"] is None  # shown by its id, as a run with no name
+    assert run["config"] == {"run_name": "w2-200m-s0"}
+    assert (run["runtime"], run["gpu_hours"]) == (3600, 8)
+    assert (run["gpu_type"], run["history_line_count"]) == ("H200", 2)
+    assert "train/loss" in run["history_keys"]
+
+    # Each metric's last value: a null in a later row is not a value.
+    assert (run["summary"]["train/loss"], run["summary"]["val/loss"]) == (2.5, 2.9)
+
+    assert alice.api.post(f"{RUNS}/import", body).status == 409  # ids stay unique
+    refused = [
+        {"state": "running"},
+        {"heartbeat_at": body["created_at"] - 1},
+        {"heartbeat_at": time.time() + 86_400},
+        {"gpu_count": None},
+        {"history": [{"train/loss": 3.0}]},
+        {"history": [{"_step": 2}, {"_step": 1}]},
+        {"history": [{"_step": True}]},
+        {"tags": ["a\x00b"]},
+        {"config": {"opt": {"l\x00r": 1}}},
+    ]
+    for change in refused:
+        assert alice.api.post(f"{RUNS}/import", body | {"name": "x"} | change).status == 422
+    # Past 64 bits: sent as text, since the test client writes JSON with orjson.
+    big = json.dumps(body | {"name": "x", "config": {"seed": 2**64}}).encode()
+    assert alice.api.post(f"{RUNS}/import", big).status == 422
+    assert api.post("/api/v1/orgs", {"name": "lab"}).status == 201
+    outsider = flock.add_user("o@x.io", org="lab")
+    assert outsider.api.post(f"{RUNS}/import", body | {"name": "y"}).status == 404
+
+
+def test_import_keeps_what_a_logged_run_keeps(api: Client) -> None:
+    api.create_run("p", "r1")
+    row = '{"_step": 1, "train/loss": NaN}'  # what the SDK writes for a diverged loss
+    body = (
+        '{"name": "cpu", "created_at": 1766000000, "heartbeat_at": 1766000060,'
+        f' "gpu_count": 0, "history": [{row}]}}'
+    )
+    resp = api.post(f"{RUNS}/import", body.encode())
+    assert resp.status == 201, resp.body
+    run = resp.json()
+    assert (run["gpu_count"], run["gpu_hours"]) == (0, 0)  # no GPU, not unknown ones
+    assert "train/loss" in run["history_keys"]  # kept, not turned into a null

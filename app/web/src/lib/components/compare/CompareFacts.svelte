@@ -2,6 +2,7 @@
 	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import { byDifference, pairRows, sameValue, type PairRow } from '#lib/compare.ts';
 	import { formatScore } from '#lib/evals.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { RunDetail } from '#lib/types.ts';
 	import { dateTime, duration, formatNumber, formatValue, gpus, hours } from '#lib/utils.ts';
 
@@ -70,27 +71,27 @@
 	let showSame = $state(false);
 
 	// System: the run's own facts, in the run page's order.
-	const facts = (r: RunDetail): [string, unknown][] => [
-		['Project', `${r.entity}/${r.project}`],
-		['State', r.state],
-		['Job type', r.job_type],
-		['Created', dateTime(r.created_at)],
-		['Runtime', r.runtime ? duration(r.runtime) : null],
-		['GPUs', gpus(r.gpu_type, r.gpu_count)],
-		['GPU hours', r.gpu_hours ? hours(r.gpu_hours) : null],
-		['Host', r.host],
-		['Program', r.program],
-		['Commit', r.commit],
-		['Group', r.group],
-		['Tags', r.tags.length ? r.tags.join(', ') : null],
-		['Owner', r.owner_user?.name ?? null]
+	const facts = (r: RunDetail): [key: string, label: string, value: unknown][] => [
+		['project', t('common.project'), `${r.entity}/${r.project}`],
+		['state', t('compare.state'), t('compare.stateIs', { state: r.state })],
+		['job_type', t('compare.jobType'), r.job_type],
+		['created', t('common.created'), dateTime(r.created_at)],
+		['runtime', t('compare.runtime'), r.runtime ? duration(r.runtime) : null],
+		['gpus', t('compare.gpus'), gpus(r.gpu_type, r.gpu_count)],
+		['gpu_hours', t('compare.gpuHours'), r.gpu_hours ? hours(r.gpu_hours) : null],
+		['host', t('compare.host'), r.host],
+		['program', t('compare.program'), r.program],
+		['commit', t('compare.commit'), r.commit],
+		['group', t('common.group'), r.group],
+		['tags', t('common.tags'), r.tags.length ? r.tags.join(', ') : null],
+		['owner', t('compare.owner'), r.owner_user?.name ?? null]
 	];
-	const system = $derived.by((): PairRow[] => {
-		const right = new Map(facts(b));
-		return facts(a).map(([key, x]) => {
+	const system = $derived.by((): (PairRow & { label: string })[] => {
+		const right = new Map(facts(b).map(([key, , value]) => [key, value]));
+		return facts(a).map(([key, label, x]) => {
 			const y = right.get(key);
 			const same = sameValue(x ?? null, y ?? null);
-			return { key, a: x, b: y, same, delta: null, spread: same ? 0 : 1 };
+			return { key, label, a: x, b: y, same, delta: null, spread: same ? 0 : 1 };
 		});
 	});
 
@@ -98,7 +99,7 @@
 
 	/** Full precision on hover, where the cell rounds or cuts. */
 	const exact = (v: unknown) =>
-		v === undefined ? 'Not logged' : typeof v === 'number' ? String(v) : formatValue(v);
+		v === undefined ? t('compare.notLogged') : typeof v === 'number' ? String(v) : formatValue(v);
 	const shown = (v: unknown, key = '') =>
 		v === undefined
 			? '—'
@@ -167,7 +168,7 @@
 								onclick={() => (order = 'key')}
 								aria-pressed={order === 'key'}
 							>
-								{view === 'scores' ? 'Score' : 'Key'}
+								{view === 'scores' ? t('evals.score') : t('compare.key')}
 								<Icon
 									name="arrow-up-down"
 									size="xs"
@@ -185,7 +186,7 @@
 								class="group/sort inline-flex items-center gap-1 hover:text-foreground"
 								onclick={() => (order = 'difference')}
 								aria-pressed={order === 'difference'}
-								{@attach hint('Most different first')}
+								{@attach hint(t('compare.mostDifferentFirst'))}
 							>
 								A − B
 								<Icon
@@ -227,16 +228,16 @@
 					{#each [['A', scored.onlyA], ['B', scored.onlyB]] as const as [label, keys] (label)}
 						{#if keys.length}
 							<span {@attach hint(keys.join('\n'))}>
-								Only {label} scored {keys.length === 1 ? keys[0] : `${keys.length} metrics`}
+								{t('compare.onlyScored', { side: label, metrics: keys })}
 							</span>
 						{/if}
 					{/each}
 				</p>
 			{/if}
 		{:else if view === 'scores'}
-			{@render empty(query.trim() ? 'No scores match.' : 'No score was logged by both runs.')}
+			{@render empty(query.trim() ? t('compare.noScoresMatch') : t('compare.noScoreInBoth'))}
 		{:else}
-			{@render empty(query.trim() ? 'No summary keys match.' : 'Neither run has a summary.')}
+			{@render empty(query.trim() ? t('compare.noSummaryMatch') : t('compare.noSummary'))}
 		{/if}
 	{:else if view === 'config'}
 		{#if config.length}
@@ -248,7 +249,7 @@
 					<col />
 					<col />
 				</colgroup>
-				{@render head([{ label: 'Key' }, { label: 'A' }, { label: 'B' }])}
+				{@render head([{ label: t('compare.key') }, { label: 'A' }, { label: 'B' }])}
 				<tbody>
 					{#each differs as r (r.key)}
 						<tr class="h-9 border-b border-divider">
@@ -258,7 +259,9 @@
 						</tr>
 					{:else}
 						<tr class="h-9 border-b border-divider">
-							<td colspan="3" class="px-3 py-1.5 text-muted-foreground">No differences</td>
+							<td colspan="3" class="px-3 py-1.5 text-muted-foreground"
+								>{t('compare.noDifferences')}</td
+							>
 						</tr>
 					{/each}
 					{#if agrees.length}
@@ -273,7 +276,7 @@
 									aria-expanded={showSame}
 									onclick={() => (showSame = !showSame)}
 								>
-									{agrees.length} the same
+									{t('compare.theSame', { n: agrees.length })}
 								</Button>
 							</td>
 						</tr>
@@ -291,7 +294,7 @@
 				</tbody>
 			</table>
 		{:else}
-			{@render empty(query.trim() ? 'No config keys match.' : 'Neither run has a config.')}
+			{@render empty(query.trim() ? t('compare.noConfigMatch') : t('compare.noConfig'))}
 		{/if}
 	{:else}
 		<table
@@ -306,9 +309,9 @@
 			<tbody>
 				{#each system as r (r.key)}
 					<tr class="h-9 border-b border-divider">
-						<td class="px-3 py-1.5 text-muted-foreground">{r.key}</td>
-						{@render value(r.a ?? undefined, r.same, r.key === 'Commit')}
-						{@render value(r.b ?? undefined, r.same, r.key === 'Commit')}
+						<td class="px-3 py-1.5 text-muted-foreground">{r.label}</td>
+						{@render value(r.a ?? undefined, r.same, r.key === 'commit')}
+						{@render value(r.b ?? undefined, r.same, r.key === 'commit')}
 					</tr>
 				{/each}
 			</tbody>

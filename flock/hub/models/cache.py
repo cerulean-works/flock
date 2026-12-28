@@ -1,11 +1,13 @@
 """Download and load versions from the local cache.
 
 Processes share a lock per digest. Ranged GETs append to partial files, which are
-checked against the registry's SHA-256 before they are installed in the cache.
+hashed as they grow and checked against the registry's SHA-256 before they are installed
+in the cache.
 """
 
 import fcntl
 import fnmatch
+import hashlib
 import json
 import os
 import shutil
@@ -18,25 +20,28 @@ from typing import TYPE_CHECKING, Any
 
 from flock.hub.models._common import (
     BUCKET,
-    PART_SIZE,
     TRAINING_STATE,
     ModelError,
     ModelFile,
     ModelVersion,
     Progress,
+    Ref,
     Registry,
     TransferPool,
     cache_root,
     concurrency,
     parse_ref,
     s3_client,
-    sha256_file,
 )
+from flock.hub.s3.client import read
 
 if TYPE_CHECKING:
     import torch
 
     from flock.training.core.models.base import BaseModel
+
+RANGE_SIZE = 16 * 2**20
+"""The size of each ranged GET. Larger ones leave the last few of a file to fewer connections."""
 
 PARTIAL = ".partial"
 LOCK = ".lock"
@@ -108,6 +113,8 @@ class _DownloadFile:
     target: Path
     partial: Path
     next_offset: int
+    digest: Any
+    """The sha256 of the bytes already in `partial`."""
     ready_to_append: threading.Condition = field(default_factory=threading.Condition)
 
 
@@ -126,27 +133,33 @@ class _DownloadTransfer:
 
     def _download_file(self, file: ModelFile) -> None:
         target = self.folder / file.path
-        partial = target.with_name(target.name + PARTIAL)
+        # In a folder of their own, so a version may hold both `a` and `a.partial`.
+        partial = self.folder / PARTIAL / file.path
         target.parent.mkdir(parents=True, exist_ok=True)
+        partial.parent.mkdir(parents=True, exist_ok=True)
+        # Where an older client left it, unless that's a file of this version.
+        old = target.with_name(target.name + PARTIAL)
+        paths = {self.folder / known.path for known in self.version.files or ()}
+        if old.is_file() and old not in paths and not partial.exists():
+            os.replace(old, partial)
         offset = partial.stat().st_size if partial.exists() else 0
         if offset > file.size:
             partial.unlink()
             offset = 0
         partial.touch()
-        download = _DownloadFile(file, target, partial, offset)
+        with partial.open("rb") as kept:
+            digest = hashlib.file_digest(kept, "sha256")
+        download = _DownloadFile(file, target, partial, offset, digest)
         if offset == file.size:
             self._verify_and_install(download)
             return
-        for start in range(offset, file.size, PART_SIZE):
-            end = min(start + PART_SIZE, file.size)
+        for start in range(offset, file.size, RANGE_SIZE):
+            end = min(start + RANGE_SIZE, file.size)
             self.pool.submit(self._download_range, download, start, end)
 
     def _download_range(self, download: _DownloadFile, start: int, end: int) -> None:
         file = download.file
-        got = self.s3.get_object(
-            Bucket=BUCKET, Key=self.version.prefix + file.path, Range=f"bytes={start}-{end - 1}"
-        )
-        data = got["Body"].read()
+        data = read(self.s3, BUCKET, self.version.prefix + file.path, (start, end))
         if len(data) != end - start:
             raise ModelError(f"{file.path} came back with {len(data)} bytes, not {end - start}")
         # Fetch in parallel, then append in offset order so a partial file has no holes.
@@ -158,6 +171,7 @@ class _DownloadTransfer:
                 download.ready_to_append.wait(1)
             with download.partial.open("ab") as out:
                 out.write(data)
+            download.digest.update(data)
             download.next_offset = end
             download.ready_to_append.notify_all()
         if self.progress is not None:
@@ -166,7 +180,9 @@ class _DownloadTransfer:
             self._verify_and_install(download)
 
     def _verify_and_install(self, download: _DownloadFile) -> None:
-        if sha256_file(download.partial) != download.file.sha256:
+        # The digest is of the bytes received; the size tells if another writer added to the file.
+        size = download.partial.stat().st_size
+        if size != download.file.size or download.digest.hexdigest() != download.file.sha256:
             download.partial.unlink(missing_ok=True)
             raise ModelError(
                 f"{download.file.path} of {self.version} didn't match its sha256, so it was deleted. "
@@ -199,11 +215,11 @@ def fetch(
     return folder
 
 
-def resolve(ref: str, *, project: str | None = None, org: str | None = None) -> ModelVersion:
+def resolve(ref: str | Ref, *, project: str | None = None, org: str | None = None) -> ModelVersion:
     """The version `ref` names, with its files."""
     parsed = parse_ref(ref, project=project, org=org)
-    with Registry() as registry:
-        return registry.resolve(parsed)
+    registry = Registry()
+    return registry.resolve(parsed)
 
 
 def download(

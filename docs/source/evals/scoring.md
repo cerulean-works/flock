@@ -56,6 +56,20 @@ So compare runs only when they used the same:
 
 `results.json` records all of them: `limit` with each task, and the rest in its provenance. See [Results files](results#provenance).
 
+## 4-bit formats
+
+`--quant FORMAT` (`EvalConfig.quant`) scores a model as Blackwell's FP4 tensor cores would run it: every linear layer but the output head takes 4-bit weights, and with a `w4a4` format 4-bit inputs too. Embeddings, norms, attention and the output head stay in BF16. The formats are emulated in PyTorch, so a run says nothing about speed, only about the scores such a model would give.
+
+| Format | Weights | Inputs |
+| --- | --- | --- |
+| `w4_nvfp4` | NVFP4 | BF16 |
+| `w4a4_nvfp4` | NVFP4 | NVFP4, one tensor scale per token |
+| `w4_flip256` | each 256 x 64 tile E2M1 or E0M3, as a map learned for the model picks | BF16 |
+
+NVFP4 keeps one FP32 scale per tensor, one E4M3 scale per block of 16 values and each value on the E2M1 grid, rounded to the nearest with ties to the even code. `w4_flip256` follows FlipQuant ([arXiv 2611.18769](https://arxiv.org/abs/2611.18769)): before scoring, the run learns which tiles read better on the uniform E0M3 grid, by matching the BF16 model's next-token distribution on 1,024 pinned texts of web mathematics and Python, which adds a few minutes and one backward pass per step. The 256 x 64 tile is the one a GB200 runs at about NVFP4's speed.
+
+Every task and suite of a quantized run is named `<name>@<format>`, such as `tw_text@w4_nvfp4`, and so has its own hash. A comparison with an unquantized run finds no shared names, so a 4-bit score can't stand in for a BF16 one in any table. Weights load in BF16, where every 4-bit value is exact, and a quantized run isn't sharded, logged to the tracker or, for `w4_flip256`, resumed.
+
 ## The request store
 
 Before a run scores anything, it reads each task's rows and tokenizes every request. Neither depends on the model, only on the suite and the tokenizer. Set `FLOCK_EVAL_STORE` to a folder, and a run keeps both there: the next run of the same suite with the same tokenizer reads them from the folder instead. Scores don't change: a stored entry holds the same rows and the same token ids the run would have made, so the batches are the same too.

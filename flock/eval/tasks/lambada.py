@@ -28,4 +28,8 @@ LAMBADA = GoldOnlyTask(
     # same requests (`oe_eval/configs/tasks.py`), so one task reports both.
     primary_metric="acc_greedy",
     metrics=("acc_greedy", "bpb"),
+    about=(
+        "Language Modeling: LAMBADA's last word of a passage from a novel, which needs the whole "
+        "passage, in English, by greedy match and by bits per byte."
+    ),
 )

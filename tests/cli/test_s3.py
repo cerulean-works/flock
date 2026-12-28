@@ -250,23 +250,12 @@ def test_credentials_formats(
     assert len(keys_of(flock, alice)) == 3
 
 
-def test_errors_exit_1(
-    make_flock: Flocks, flock_cli: Callable[..., Result], flock: S3Flock
-) -> None:
+def test_errors_exit_1(flock_cli: Callable[..., Result], flock: S3Flock) -> None:
     signed_out = flock_cli("s3", "credentials")
     assert signed_out.exit_code == 1
     assert "Not logged in" in signed_out.output
 
-    plain = make_flock()
-    user = plain.add_user("bob@lab.test")
-    token = cli_login(plain, plain.client(token=user.signup["access_token"]))
-    credentials.save(plain.url, token, {})
-    for args in (["credentials"], ["buckets", "list"], ["configure"]):
-        off = flock_cli("s3", *args)
-        assert off.exit_code == 1, off.output
-        assert "S3 isn't enabled" in off.output
-
-    credentials.save(plain.url, "flock_cli_revoked", {})
+    credentials.save(flock.url, "flock_cli_revoked", {})
     refused = flock_cli("s3", "credentials")
     assert refused.exit_code == 1
     assert "run flock login" in refused.output
@@ -334,7 +323,7 @@ def test_set_profile_keeps_what_follows() -> None:
 def test_buckets_commands(
     flock: S3Flock, alice: User, signed_in: str, flock_cli: Callable[..., Result]
 ) -> None:
-    # Every org has flock-datasets and flock-models, which Flock manages (013, 014).
+    # Every org has flock-datasets, flock-models and flock-runs, which Flock manages.
     managed = flock_cli("s3", "buckets", "list")
     assert managed.exit_code == 0
     assert managed.output.startswith("flock-datasets\t") and "managed by Flock" in managed.output
@@ -346,6 +335,7 @@ def test_buckets_commands(
         "checkpoints",
         "flock-datasets",
         "flock-models",
+        "flock-runs",
         "shards",
     ]
     assert "by alice@lab.test" in listed.output
@@ -367,6 +357,7 @@ def test_buckets_commands(
         "checkpoints",
         "flock-datasets",
         "flock-models",
+        "flock-runs",
     ]
 
 
@@ -384,7 +375,7 @@ def test_credentials_renew_before_they_expire(
     first = creds.access_key_id
     assert creds.org == "flock"
     assert creds.access_key_id == first  # not yet due: half its lifetime is left
-    wall.advance(61)
+    wall.advance(100)  # past half of it, however long the server took to issue the key
     second = creds.access_key_id
     assert second != first
     assert creds.uri("checkpoints", "run-1/", "model.pt") == "s3://checkpoints/run-1/model.pt"
@@ -425,7 +416,7 @@ def test_boto3_clients_renew_their_key(
     assert len({k["access_key_id"] for k in keys_of(flock, alice)} - used) == 1
     assert s3.create_bucket("more")["name"] == "more"
     names = [b["Name"] for b in client.list_buckets()["Buckets"]]
-    assert names == ["data", "flock-datasets", "flock-models", "more"]
+    assert names == ["data", "flock-datasets", "flock-models", "flock-runs", "more"]
 
 
 def test_lance_native_profile_renews_after_expiry(

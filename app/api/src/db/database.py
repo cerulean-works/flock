@@ -1,8 +1,12 @@
+import contextlib
+import time
+from collections.abc import AsyncGenerator
 from typing import Any
 
 import asyncpg
 from asyncpg.pool import PoolAcquireContext
 
+from app.api.src import metrics, telemetry
 from app.api.src.db import backfill
 from app.api.src.db.migrate import Migrations, SchemaError
 
@@ -22,10 +26,16 @@ class TimedPool(asyncpg.Pool):
         return super().acquire(timeout=self.acquire_timeout if timeout is None else timeout)
 
     async def _acquire(self, timeout: float | None) -> Any:
+        since = time.time()
         try:
-            return await super()._acquire(timeout)
+            conn = await super()._acquire(timeout)
+            telemetry.waited_for_connection(since)
+            return conn
         except TimeoutError:
+            metrics.CONNECTION_TIMEOUTS.add(1)
             raise PoolTimeout(f"no database connection came free in {timeout:g}s") from None
+        finally:
+            metrics.CONNECTION_WAIT.record(max(0.0, time.time() - since))
 
 
 class Database:
@@ -91,7 +101,7 @@ class Database:
             max_queries=50000,
             max_inactive_connection_lifetime=300.0,
             loop=None,
-            connection_class=asyncpg.Connection,
+            connection_class=telemetry.TracedConnection,
             record_class=asyncpg.Record,
             server_settings=server_settings,
         )
@@ -114,3 +124,10 @@ class Database:
 
     async def execute(self, query: str, *args: Any) -> str:
         return await self.pool.execute(query, *args)
+
+    @contextlib.asynccontextmanager
+    async def untimed(self) -> AsyncGenerator[asyncpg.Connection]:
+        """A transaction without the statement timeout, for background work and startup."""
+        async with self.pool.acquire() as conn, conn.transaction():
+            await conn.execute("SET LOCAL statement_timeout = 0")
+            yield conn

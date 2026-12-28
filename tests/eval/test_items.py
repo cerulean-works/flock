@@ -6,17 +6,12 @@ import math
 from typing import TYPE_CHECKING
 
 import pytest
-import torch
 from click.testing import CliRunner
-from transformers import LlamaForCausalLM
 
-from flock.eval import run
 from flock.eval.cli import main
 from flock.eval.diff import diff
 from flock.eval.items import CELLS, items
-from flock.eval.model import ScoringModel
 from flock.eval.results import read_results
-from flock.eval.run import EvalConfig, evaluate
 from flock.eval.tasks import MultipleChoiceTask
 
 from .toy import PROMPT_PATHS, PROVENANCE, write_run
@@ -24,29 +19,11 @@ from .toy import PROMPT_PATHS, PROVENANCE, write_run
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from transformers import PreTrainedTokenizerFast
-
 
 def test_two_models_items_carry_the_scored_text_and_follow_the_diffs_cells(
-    monkeypatch: pytest.MonkeyPatch,
-    lm: LlamaForCausalLM,
-    tokenizer: PreTrainedTokenizerFast,
-    tmp_path: Path,
+    two_runs: list[Path],
 ) -> None:
-    torch.manual_seed(1)
-    other = LlamaForCausalLM(lm.config).eval()
-    scorers = {
-        "tiny@0": ScoringModel(lm, tokenizer, name="tiny@0"),
-        "tiny@1": ScoringModel(other, tokenizer, name="tiny@1"),
-    }
-    monkeypatch.setattr(ScoringModel, "from_pretrained", lambda name, **kwargs: scorers[name])
-    for task in PROMPT_PATHS:
-        monkeypatch.setitem(run.TASKS, task.name, task)
-    names = tuple(task.name for task in PROMPT_PATHS)
-    # `toy:generative_code` runs the tiny models' text as programs, which fail harmlessly.
-    for name in scorers:
-        evaluate(EvalConfig(model=name, tasks=names, out=tmp_path / name, run_code=True))
-    a, b = read_results(str(tmp_path / "tiny@0")), read_results(str(tmp_path / "tiny@1"))
+    a, b = (read_results(str(folder)) for folder in two_runs)
 
     by_name = {task.name: task for task in PROMPT_PATHS}
     for found in diff(a, b).tasks:
@@ -58,9 +35,8 @@ def test_two_models_items_carry_the_scored_text_and_follow_the_diffs_cells(
 
         # The text rebuilds each scored request: the prompt the header holds, the examples the
         # doc was shown, then its question (or its choice's own context) and the choice.
-        header = json.loads(
-            (tmp_path / "tiny@0/predictions" / f"{task.name}.jsonl").open().readline()
-        )
+        with (two_runs[0] / "predictions" / f"{task.name}.jsonl").open() as rows:
+            header = json.loads(rows.readline())
         shots = [shot["text"] for shot in header["prompt"]["shots"]]
         conditional = iter(built.requests)
         for item, shown in zip(every, built.shown, strict=True):

@@ -1,13 +1,34 @@
 <script lang="ts">
-	import { Button, CopyButton, Icon, hint, toast } from '@cerulean-works/ui';
+	import {
+		Button,
+		CopyButton,
+		DataTable,
+		EmptyState,
+		Icon,
+		hint,
+		listKeys,
+		toast,
+		type DataTableColumn
+	} from '@cerulean-works/ui';
+	import Message from '#lib/components/Message.svelte';
+	import { t } from '#lib/i18n/index.ts';
+	import { ORDER, pageKeymap, pagePalette } from '#lib/palette/context.svelte.ts';
 	import { untrack } from 'svelte';
-	import DataTable, { type Column, ROW_LINK } from '#lib/components/DataTable.svelte';
 	import BarSearch from '#lib/components/BarSearch.svelte';
 	import ListPage from '#lib/components/ListPage.svelte';
 	import { Selection } from '#lib/selection.svelte.ts';
-	import { PAGE, bucketCall, entries, nameOf, objectHref, s3Uri, typeLabel } from '#lib/storage.ts';
+	import {
+		PAGE,
+		bucketCall,
+		entries,
+		nameOf,
+		objectHref,
+		s3Uri,
+		typeLabel,
+		type Entry
+	} from '#lib/storage.ts';
 	import { DATASETS_BUCKET, PROJECTS, datasetsHref } from '#lib/datasets.ts';
-	import { headerTrail, type Crumb } from '#lib/storage.ts';
+	import { RUNS_BUCKET, headerTrail, type Crumb } from '#lib/storage.ts';
 	import type { Listing, Presigned, ProjectInfo } from '#lib/types.ts';
 	import {
 		UploadQueue,
@@ -17,7 +38,7 @@
 		type Picked
 	} from '#lib/uploads.svelte.ts';
 	import { MODELS_BUCKET, modelsHref } from '#lib/models.ts';
-	import { bytes, count, dateTime, relativeTime } from '#lib/utils.ts';
+	import { bytes, dateTime, relativeTime } from '#lib/utils.ts';
 	import RowMenuItems from '../RowMenuItems.svelte';
 	import CreateFolderDialog from './CreateFolderDialog.svelte';
 	import DeleteObjectsDialog from './DeleteObjectsDialog.svelte';
@@ -60,19 +81,20 @@
 		const name = projectFolders ? byId.get(nameOf(key)) : undefined;
 		if (name === undefined) return null;
 		const scope = { org, project: name };
-		const tab = bucket === MODELS_BUCKET ? 'Models' : 'Datasets';
-		const href = bucket === MODELS_BUCKET ? modelsHref(scope) : datasetsHref(scope);
-		return { name, tab, href };
+		return bucket === MODELS_BUCKET
+			? { label: t('storage.modelsOf', { project: name }), href: modelsHref(scope) }
+			: { label: t('storage.datasetsOf', { project: name }), href: datasetsHref(scope) };
 	}
 
 	/** At a managed bucket's top, `-projects/` (projects' own data, D160) reads as Projects. */
 	function shownName(key: string) {
 		const managed = bucket === DATASETS_BUCKET || bucket === MODELS_BUCKET;
-		return managed && prefix === '' && key === `${PROJECTS}/` ? 'Projects' : nameOf(key);
+		return managed && prefix === '' && key === `${PROJECTS}/` ? t('common.projects') : nameOf(key);
 	}
 
-	/** flock-models changes only through `flock models push` and the Models tab (D97). */
-	const readOnly = $derived(bucket === MODELS_BUCKET);
+	/** flock-models changes only through `flock models push` and the Models tab (D97), and
+	 *  flock-runs only through its runs (D324). */
+	const readOnly = $derived(bucket === MODELS_BUCKET || bucket === RUNS_BUCKET);
 
 	// The listing: the server's first page, then pages loaded here ("Load more", the filter,
 	// a refresh). A new folder starts over from its own first page.
@@ -138,16 +160,49 @@
 	function many(keys: readonly string[]): string | null {
 		if (keys.length < 2) return null;
 		const folders = keys.filter((k) => k.endsWith('/')).length;
-		const noun = !folders ? 'file' : folders === keys.length ? 'folder' : 'item';
-		return count(keys.length, noun);
+		const n = keys.length;
+		if (!folders) return t('storage.fileCount', { n });
+		return folders === n ? t('storage.folderCount', { n }) : t('storage.itemCount', { n });
 	}
 
-	// Set widths, not the content's: going down the tree, the columns stay where they were.
-	const COLUMNS: Column[] = [
-		{ id: 'name', label: 'Name', width: 'minmax(0,1fr)' },
-		{ id: 'type', label: 'Type', from: 'md', width: '7rem' },
-		{ id: 'size', label: 'Size', align: 'end', from: 'sm', width: '6rem' },
-		{ id: 'modified', label: 'Updated', align: 'end', from: 'sm', width: '7rem' }
+	// Set widths on the right, so going down the tree the size and date stay where they were.
+	// Paged by cursor: a header click would sort only the rows read so far.
+	const columns: DataTableColumn<Entry>[] = [
+		{
+			id: 'name',
+			label: t('common.name'),
+			sortable: false,
+			value: (row) => shownName(row.key),
+			cell: name,
+			hideable: false
+		},
+		{
+			id: 'type',
+			label: t('common.type'),
+			sortable: false,
+			value: (row) => typeLabel(row.key),
+			from: 'md'
+		},
+		{
+			id: 'size',
+			label: t('common.size'),
+			sortable: false,
+			value: (row) => (row.kind === 'folder' ? undefined : row.size),
+			format: (row) => (row.kind === 'folder' ? '' : bytes(row.size)),
+			align: 'end',
+			from: 'sm',
+			width: 96
+		},
+		{
+			id: 'modified',
+			label: t('common.updated'),
+			sortable: false,
+			value: (row) => (row.kind === 'folder' ? undefined : row.last_modified),
+			cell: modified,
+			align: 'end',
+			from: 'sm',
+			width: 112
+		}
 	];
 
 	// Uploads, and refreshing the listing once they're done.
@@ -168,27 +223,43 @@
 	}
 
 	let creatingFolder = $state(false);
+	// The bar's two actions in ⌘K too, for those who may change the bucket.
+	const palette = pagePalette();
+	$effect(() => {
+		if (readOnly) return;
+		return palette.source({
+			id: 'objects',
+			order: ORDER.page,
+			items: () => [
+				{
+					id: 'new-folder',
+					label: t('storage.newFolderMore'),
+					group: t('palette.thisPage'),
+					keywords: ['new', 'folder', 'create', 'add'],
+					icon: 'folder-plus',
+					run: () => (creatingFolder = true)
+				},
+				{
+					id: 'upload',
+					label: t('storage.uploadFiles'),
+					group: t('palette.thisPage'),
+					keywords: ['upload', 'files'],
+					icon: 'upload',
+					run: () => picker?.click()
+				}
+			]
+		});
+	});
 	let folderButton = $state<HTMLElement | null>(null);
 	// The header leads with the org: Storage › bucket › folders, the last the title.
 	const header = $derived(headerTrail(crumbs, title));
 	let deleting = $state(false);
+	// J, K, Enter, X and / on the table's rows; the ? sheet lists them while it shows.
+	const keymap = pageKeymap();
 </script>
 
 {#snippet actions()}
-	{#if !readOnly}
-		<Button
-			variant={creatingFolder ? 'quiet-on' : 'quiet'}
-			size="bar"
-			bind:ref={folderButton}
-			onclick={() => (creatingFolder = !creatingFolder)}
-			icon="folder-plus"
-		>
-			<span class="max-sm:sr-only">New folder</span>
-		</Button>
-		<Button variant="quiet" size="bar" onclick={() => picker?.click()} icon="upload">
-			<span class="max-sm:sr-only">Upload</span>
-		</Button>
-	{/if}
+	<!-- The picker first: the bar's last button ends on the page's right edge. -->
 	<input
 		bind:this={picker}
 		type="file"
@@ -200,16 +271,33 @@
 			input.value = '';
 		}}
 	/>
+	{#if !readOnly}
+		<Button
+			variant={creatingFolder ? 'quiet-on' : 'quiet'}
+			size="bar"
+			bind:ref={folderButton}
+			onclick={() => (creatingFolder = !creatingFolder)}
+			icon="folder-plus"
+		>
+			<span class="max-sm:sr-only">{t('models.newFolder')}</span>
+		</Button>
+		<Button variant="quiet" size="bar" onclick={() => picker?.click()} icon="upload">
+			<span class="max-sm:sr-only">{t('storage.upload')}</span>
+		</Button>
+	{/if}
 {/snippet}
 
 <!-- The folder's S3 URI to copy, and the search by name prefix: the bar's search, as on Runs. -->
 {#snippet controls()}
 	<!-- The trail already says where this is; the URI is for copying, named in the hint. -->
-	<CopyButton text={s3Uri(bucket, prefix)} label="Copy {s3Uri(bucket, prefix)}" />
+	<CopyButton
+		text={s3Uri(bucket, prefix)}
+		label={t('storage.copyText', { text: s3Uri(bucket, prefix) })}
+	/>
 	<BarSearch
 		bind:value={filter}
 		things="objects"
-		placeholder="Search by prefix…"
+		placeholder={t('storage.searchPrefix')}
 		oninput={filtered}
 	/>
 {/snippet}
@@ -222,7 +310,7 @@
 	{actions}
 	{controls}
 	class={dragging ? 'outline-2 -outline-offset-4 outline-primary outline-dashed' : undefined}
-	aria-label="Objects in {s3Uri(bucket, prefix)}"
+	aria-label={t('storage.objectsIn', { uri: s3Uri(bucket, prefix) })}
 	ondragenter={(e) => {
 		if (readOnly || !e.dataTransfer?.types.includes('Files')) return;
 		e.preventDefault();
@@ -242,8 +330,15 @@
 		<div class="grid gap-3 px-5 pt-4 pb-1">
 			{#if readOnly}
 				<p class="text-body text-muted-foreground">
-					Versions are added with <code class="font-mono">flock models push</code> and deleted in
-					<a class="text-link underline-offset-3 hover:underline" href={modelsHref(org)}>Models</a>.
+					<Message
+						text={bucket === RUNS_BUCKET ? t('storage.runsReadOnly') : t('storage.modelsReadOnly')}
+					>
+						{#snippet code(inner)}<code class="font-mono">{inner}</code>{/snippet}
+						{#snippet models(inner)}<a
+								class="text-link underline-offset-3 hover:underline"
+								href={modelsHref(org)}>{inner}</a
+							>{/snippet}
+					</Message>
 				</p>
 			{/if}
 			<UploadList {queue} />
@@ -251,58 +346,52 @@
 	{/if}
 
 	<DataTable
-		columns={COLUMNS}
+		{@attach listKeys({ keymap })}
+		class="min-h-0 flex-1"
+		{columns}
 		{rows}
 		key={(row) => row.key}
-		name={(row) => nameOf(row.key)}
-		{selection}
-		label="Objects"
+		href={(row) => objectHref(org, bucket, row.key)}
+		rowLabel={(row) => nameOf(row.key)}
+		bind:selected={() => [...selection.selected], (keys) => (selection.selected = new Set(keys))}
+		label={t('storage.objects')}
 		menu={rowMenu}
 		hasMenu={(row) => !readOnly || row.kind !== 'folder'}
-		dense
 		empty={failed || loading ? undefined : none}
 		footer={failed || rows.length || cursor ? more : undefined}
 	>
 		{#snippet lead(row)}
 			{#if row.kind === 'folder'}<Icon name="folder" />{:else}<Icon name="file" />{/if}
 		{/snippet}
-		{#snippet cell(row, column)}
-			{#if column === 'name'}
-				{@const link = row.kind === 'folder' ? projectLink(row.key) : null}
-				<div class="flex min-w-0 items-center gap-3">
-					<span class="flex min-w-0 items-center gap-2">
-						<a
-							class={['truncate hover:text-link', ROW_LINK]}
-							href={objectHref(org, bucket, row.key)}
-							{@attach hint(row.key)}
-						>
-							{shownName(row.key)}
-						</a>
-					</span>
-					{#if link}
-						<a
-							class="relative z-1 min-w-0 truncate text-small text-muted-foreground underline-offset-3 hover:text-link hover:underline"
-							href={link.href}>{link.name} in {link.tab}</a
-						>
-					{/if}
-				</div>
-			{:else if column === 'size'}
-				<span class="text-muted-foreground">{row.kind === 'folder' ? '' : bytes(row.size)}</span>
-			{:else if column === 'type'}
-				<span class="block truncate text-muted-foreground">{typeLabel(row.key)}</span>
-			{:else if row.kind === 'folder'}
-				<!-- A folder has no size or date of its own. -->
-			{:else}
-				<span class="text-muted-foreground" {@attach hint(dateTime(row.last_modified))}>
-					{relativeTime(row.last_modified, now)}
-				</span>
-			{/if}
-		{/snippet}
 	</DataTable>
 </ListPage>
 
-<!-- A row's menu (its ⋯ or a right-click): the row's, or every row checked when it's one. -->
-{#snippet rowMenu(row: (typeof rows)[number])}
+{#snippet name(row: Entry)}
+	{@const link = row.kind === 'folder' ? projectLink(row.key) : null}
+	<span class="flex min-w-0 items-center gap-3">
+		<span class="truncate group-hover/row:text-link" {@attach hint(row.key)}>
+			{shownName(row.key)}
+		</span>
+		{#if link}
+			<a
+				class="min-w-0 truncate text-small text-muted-foreground underline-offset-3 hover:text-link hover:underline"
+				href={link.href}>{link.label}</a
+			>
+		{/if}
+	</span>
+{/snippet}
+
+<!-- A folder has no size or date of its own. -->
+{#snippet modified(row: Entry)}
+	{#if row.kind !== 'folder'}
+		<span class="text-muted-foreground" {@attach hint(dateTime(row.last_modified))}>
+			{relativeTime(row.last_modified, now)}
+		</span>
+	{/if}
+{/snippet}
+
+<!-- A row's menu: the row's, or every row checked when it's one. -->
+{#snippet rowMenu(row: Entry)}
 	{@const on = selection.targetsFor(row.key)}
 	<RowMenuItems
 		many={many(on)}
@@ -317,29 +406,37 @@
 {/snippet}
 
 {#snippet none()}
-	{filter
-		? `Nothing here starts with “${filter}”.`
-		: readOnly
-			? 'This folder is empty.'
-			: 'This folder is empty. Drop files here, or upload them.'}
+	<EmptyState
+		compact
+		title={filter
+			? t('storage.nothingStartsWith', { prefix: filter })
+			: readOnly
+				? t('storage.emptyFolder')
+				: t('storage.emptyFolderUpload')}
+	/>
 {/snippet}
 
 {#snippet more()}
-	{#if failed}
-		<p class="text-body text-destructive" role="alert">{failed}</p>
-	{/if}
-	<!-- Counted only while there's more to load. -->
-	{#if rows.length && cursor}
-		<span class="text-body text-muted-foreground tabular-nums">
-			{count(rows.length, 'entry', 'entries')} so far
-		</span>
-	{/if}
-	{#if cursor}
-		<Button variant="outline" size="sm" onclick={() => load(true)} pending={loading}>
-			Load more
-		</Button>
-	{/if}
+	<div class="flex items-center gap-3 px-3 pt-4">
+		{#if failed}
+			<p class="text-body text-destructive" role="alert">{failed}</p>
+		{/if}
+		<!-- Counted only while there's more to load. -->
+		{#if rows.length && cursor}
+			<span class="text-body text-muted-foreground tabular-nums">
+				{t('storage.entriesSoFar', { n: rows.length })}
+			</span>
+		{/if}
+		{#if cursor}
+			<Button variant="outline" size="sm" onclick={() => load(true)} pending={loading}>
+				{t('common.loadMore')}
+			</Button>
+		{/if}
+	</div>
 {/snippet}
+
+<!-- Escape clears the rows checked (D130), unless a dialog or menu takes it. -->
+<svelte:window onkeydown={selection.onkeydown} />
 
 <CreateFolderDialog
 	bind:open={creatingFolder}

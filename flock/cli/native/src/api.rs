@@ -1,0 +1,198 @@
+//! The saved sign-in, as `flock.cli.credentials` finds it, and calls to Flock's API with it.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::names::escape;
+
+/// What changes how httpx connects, so Python makes those calls.
+const HTTPX_SETTINGS: &[&str] = &[
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+];
+
+/// Whether System Settings on a Mac names a proxy, which Python uses too.
+fn mac_proxy() -> bool {
+    cfg!(target_os = "macos")
+        && std::process::Command::new("/usr/sbin/scutil").arg("--proxy").output().map_or(true, |found| {
+            let text = String::from_utf8_lossy(&found.stdout);
+            text.contains("HTTPEnable : 1") || text.contains("HTTPSEnable : 1")
+        })
+}
+
+pub struct Credentials {
+    pub host: String,
+    pub token: String,
+    /// Where it came from, as `flock whoami` says it.
+    pub from: String,
+    /// The same, in a word.
+    pub source: &'static str,
+}
+
+/// An environment variable that's set to something.
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+fn credentials_path() -> Option<PathBuf> {
+    let folder = match (env("FLOCK_CONFIG_DIR"), env("XDG_CONFIG_HOME")) {
+        (Some(folder), _) => folder,
+        (None, Some(folder)) => format!("{folder}/flock"),
+        (None, None) => format!("{}/.config/flock", env("HOME")?),
+    };
+    // A `~` or an odd path is left to Python's own rules.
+    let plain = folder.starts_with('/') && !folder.contains("//") && !folder.contains("/./") && !folder.ends_with('/');
+    plain.then(|| PathBuf::from(folder).join("credentials.json"))
+}
+
+/// `host` as a URL without a trailing slash. `None` for anything but a plain one.
+fn normalize_host(host: &str) -> Option<String> {
+    let host = host.trim_end_matches('/');
+    let host = if host.contains("://") { host.to_string() } else { format!("https://{host}") };
+    let rest = host.strip_prefix("https://").or(host.strip_prefix("http://"))?;
+    let plain = !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._:/[]".contains(&b));
+    plain.then_some(host)
+}
+
+/// The credential to use, or `None` when there's none or Python should look: it says what's wrong.
+pub fn resolve(host: Option<&str>) -> Option<Credentials> {
+    let unreadable = |name: &&str| std::env::var_os(name).is_some_and(|value| value.to_str().is_none());
+    if ["FLOCK_TOKEN", "FLOCK_HOST", "FLOCK_CONFIG_DIR", "XDG_CONFIG_HOME"].iter().any(unreadable) {
+        return None;
+    }
+    let wanted = match host.map(String::from).or_else(|| env("FLOCK_HOST")) {
+        Some(host) => Some(normalize_host(&host)?),
+        None => None,
+    };
+    let found = if let Some(token) = env("FLOCK_TOKEN") {
+        let host = wanted.unwrap_or_else(|| "https://flock-api.cerulean.works".to_string());
+        Credentials { host, token, from: "FLOCK_TOKEN".to_string(), source: "env" }
+    } else {
+        let path = credentials_path()?;
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?;
+        let host = normalize_host(saved["host"].as_str()?)?;
+        if wanted.is_some_and(|wanted| wanted != host) {
+            return None;
+        }
+        let from = format!("flock login ({})", path.display());
+        Credentials { host, token: saved["token"].as_str()?.to_string(), from, source: "file" }
+    };
+    // What a header can hold. Python says so without printing the token.
+    (!found.token.is_empty() && found.token.bytes().all(|b| b.is_ascii_graphic())).then_some(found)
+}
+
+pub enum Failure {
+    /// Flock refused or can't be reached: why, and its answer.
+    Refused(String, Value),
+    /// An answer this program doesn't know.
+    Strange,
+}
+
+pub struct Api {
+    pub credentials: Credentials,
+    agent: ureq::Agent,
+    /// Whether anything but a read was sent, so that a command isn't run again by Python.
+    pub wrote: bool,
+}
+
+impl Api {
+    pub fn new(host: Option<&str>) -> Option<Api> {
+        if HTTPX_SETTINGS.iter().any(|name| env(name).is_some()) || mac_proxy() {
+            return None;
+        }
+        let limit = Some(Duration::from_secs(30));
+        let config = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .proxy(None)
+            .timeout_resolve(limit)
+            .timeout_connect(limit)
+            .timeout_send_request(limit)
+            .timeout_send_body(limit)
+            .timeout_recv_response(limit)
+            .timeout_recv_body(limit)
+            .build();
+        Some(Api { credentials: resolve(host)?, agent: config.into(), wrote: false })
+    }
+
+    /// Sends a request; returns the status and the answer, null when it's empty and `None` when it isn't JSON.
+    pub fn send(
+        &mut self,
+        method: &str,
+        route: &str,
+        params: &[(&str, &str)],
+        body: Option<&Value>,
+    ) -> Result<(u16, Option<Value>), Failure> {
+        self.wrote |= method != "GET";
+        let host = &self.credentials.host;
+        let query: Vec<String> = params.iter().map(|(name, value)| format!("{name}={}", escape(value))).collect();
+        let mark = if query.is_empty() { "" } else { "?" };
+        let request = ureq::http::Request::builder()
+            .method(method)
+            .uri(format!("{host}/api/v1/{route}{mark}{}", query.join("&")))
+            .header("Authorization", format!("Bearer {}", self.credentials.token));
+        let answered = match body {
+            Some(body) => request
+                .header("Content-Type", "application/json")
+                .body(body.to_string())
+                .map_err(ureq::Error::from)
+                .and_then(|request| self.agent.run(request)),
+            None => request.body(()).map_err(ureq::Error::from).and_then(|request| self.agent.run(request)),
+        };
+        let unreachable = |error: ureq::Error| Failure::Refused(format!("Couldn't reach {host}: {error}"), Value::Null);
+        let mut answer = answered.map_err(unreachable)?;
+        let text = answer.body_mut().with_config().limit(u64::MAX).read_to_string().map_err(unreachable)?;
+        let read = if text.is_empty() { Some(Value::Null) } else { serde_json::from_str(&text).ok() };
+        Ok((answer.status().as_u16(), read))
+    }
+
+    /// Sends a request that Flock should answer with one of the statuses `ok`, and returns the answer.
+    pub fn call(
+        &mut self,
+        method: &str,
+        route: &str,
+        params: &[(&str, &str)],
+        body: Option<&Value>,
+        ok: &[u16],
+    ) -> Result<Value, Failure> {
+        let (status, answer) = self.send(method, route, params, body)?;
+        if ok.contains(&status) {
+            return answer.ok_or(Failure::Strange);
+        }
+        let answer = answer.unwrap_or(Value::Null);
+        let host = &self.credentials.host;
+        let reason = answer["error"].as_str();
+        let message = match (status, reason.filter(|reason| !reason.is_empty())) {
+            (401, _) => {
+                format!("{host} refused your credential ({}): run flock login", reason.unwrap_or("None"))
+            }
+            (_, Some(reason)) => reason.to_string(),
+            (status, None) => format!("{host} answered {status}"),
+        };
+        Err(Failure::Refused(message, answer))
+    }
+
+    /// The org to use: the one given, else the user's default.
+    pub fn org(&mut self, given: Option<&str>) -> Result<String, Failure> {
+        if let Some(org) = given {
+            return Ok(org.to_string());
+        }
+        let me = self.call("GET", "me", &[], None, &[200])?;
+        match me.as_object().ok_or(Failure::Strange)?.get("default_org") {
+            Some(Value::String(org)) => Ok(org.clone()),
+            None | Some(Value::Null) => {
+                Err(Failure::Refused("You don't belong to any organization.".to_string(), Value::Null))
+            }
+            _ => Err(Failure::Strange),
+        }
+    }
+}

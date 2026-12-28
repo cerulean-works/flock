@@ -7,6 +7,7 @@
 	import AutoGroups from '#lib/components/groups/AutoGroups.svelte';
 	import GroupEditor from '#lib/components/groups/GroupEditor.svelte';
 	import { fromFlockFilter, groupsHref, newGroupHref, rowsOf, type Proposal } from '#lib/groups.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -62,22 +63,18 @@
 </script>
 
 <svelte:head>
-	<title>New group · {project} · {data.shell.orgName ?? entity}</title>
+	<title>{t('groups.newGroup')} · {project} · {data.shell.orgName ?? entity}</title>
 </svelte:head>
 
 <!-- The two ways in: underline tabs at the view bar's start, Auto's or the editor's. -->
 {#snippet tabs()}
 	<Tabs.Root value={tab} onValueChange={(v) => show(v as Tab)}>
-		<Tabs.List aria-label="How to make groups">
-			<Tabs.Trigger value="auto" icon="sparkles" {@attach hint('The assistant proposes groups')}>
-				Auto
+		<Tabs.List aria-label={t('groups.howToMake')}>
+			<Tabs.Trigger value="auto" icon="sparkles" {@attach hint(t('groups.autoHint'))}>
+				{t('groups.auto')}
 			</Tabs.Trigger>
-			<Tabs.Trigger
-				value="manual"
-				icon="sliders-horizontal"
-				{@attach hint('Pick runs with filters and by hand')}
-			>
-				Manual
+			<Tabs.Trigger value="manual" icon="sliders-horizontal" {@attach hint(t('groups.manualHint'))}>
+				{t('groups.manual')}
 			</Tabs.Trigger>
 		</Tabs.List>
 	</Tabs.Root>
@@ -87,9 +84,9 @@
 	{#if autoOpened}
 		<div class={['min-h-0 flex-1 flex-col', tab === 'auto' ? 'flex' : 'hidden']}>
 			<PageHeader
-				title="New group"
-				breadcrumbs={trailTo('New group', {
-					steps: [{ label: 'Groups', href: groupsHref(entity, project) }]
+				title={t('groups.newGroup')}
+				breadcrumbs={trailTo(t('groups.newGroup'), {
+					steps: [{ label: t('common.groups'), href: groupsHref(entity, project) }]
 				})}
 				toolbar={tabs}
 			/>

@@ -1,5 +1,6 @@
 /** S3 keys, lifetimes and buckets, as the account and organization pages show them. */
 
+import { t } from './i18n/index.ts';
 import type { S3Key } from './types.ts';
 
 const HOUR = 3600;
@@ -12,38 +13,28 @@ export interface Lifetime {
 }
 
 /** Expiries a long-lived key can have (D60). */
-export const KEY_EXPIRIES: Lifetime[] = [
-	{ label: '8 hours', seconds: 8 * HOUR },
-	{ label: '1 day', seconds: DAY },
-	{ label: '7 days', seconds: 7 * DAY },
-	{ label: '30 days', seconds: 30 * DAY },
-	{ label: '90 days', seconds: 90 * DAY },
-	{ label: '365 days', seconds: 365 * DAY },
-	{ label: 'Never', seconds: null }
+export const KEY_EXPIRIES: Lifetime['seconds'][] = [
+	8 * HOUR,
+	DAY,
+	7 * DAY,
+	30 * DAY,
+	90 * DAY,
+	365 * DAY,
+	null
 ];
 
 /** What an org's maximum key lifetime can be set to (D56). */
-export const MAX_LIFETIMES: Lifetime[] = KEY_EXPIRIES.filter((l) => l.seconds !== 8 * HOUR);
+export const MAX_LIFETIMES = KEY_EXPIRIES.filter((seconds) => seconds !== 8 * HOUR);
 
 /** What an org's ephemeral key lifetime can be set to, before the maximum caps it. */
-export const EPHEMERAL_LIFETIMES: Lifetime[] = [
-	{ label: '1 hour', seconds: HOUR },
-	{ label: '4 hours', seconds: 4 * HOUR },
-	{ label: '8 hours', seconds: 8 * HOUR },
-	{ label: '12 hours', seconds: 12 * HOUR },
-	{ label: '1 day', seconds: DAY },
-	{ label: '7 days', seconds: 7 * DAY },
-	{ label: '30 days', seconds: 30 * DAY }
-];
+export const EPHEMERAL_LIFETIMES = [HOUR, 4 * HOUR, 8 * HOUR, 12 * HOUR, DAY, 7 * DAY, 30 * DAY];
 
 /** `seconds` in words: "8 hours", "30 days", "never" (null). */
 export function lifetimeLabel(seconds: number | null): string {
-	if (seconds === null) return 'never';
-	const preset = [...KEY_EXPIRIES, ...EPHEMERAL_LIFETIMES].find((l) => l.seconds === seconds);
-	if (preset) return preset.label;
-	if (seconds % DAY === 0) return `${seconds / DAY} days`;
-	if (seconds % HOUR === 0) return `${seconds / HOUR} hours`;
-	return `${Math.round(seconds / 60)} minutes`;
+	if (seconds === null) return t('s3.never');
+	if (seconds % DAY === 0) return t('s3.days', { n: seconds / DAY });
+	if (seconds % HOUR === 0) return t('s3.hours', { n: seconds / HOUR });
+	return t('s3.minutes', { n: Math.round(seconds / 60) });
 }
 
 /** Whether a lifetime of `seconds` (null: never) fits under `max` (null: no limit). */
@@ -52,20 +43,20 @@ export const fits = (seconds: number | null, max: number | null) =>
 
 /** The expiries a new key for an org with maximum `max` can have, with why others can't. */
 export function expiryChoices(max: number | null): (Lifetime & { disabled: string | null })[] {
-	return KEY_EXPIRIES.map((l) => ({
-		...l,
-		disabled: fits(l.seconds, max)
-			? null
-			: `This organization’s keys last at most ${lifetimeLabel(max)}`
+	return KEY_EXPIRIES.map((seconds) => ({
+		label: seconds === null ? t('s3.neverChoice') : lifetimeLabel(seconds),
+		seconds,
+		disabled: fits(seconds, max) ? null : t('s3.overMaximum', { max: lifetimeLabel(max) })
 	}));
 }
 
 /** The ephemeral lifetimes an org with maximum `max` can choose, keeping `current` listed. */
 export function ephemeralChoices(max: number | null, current: number): Lifetime[] {
-	const choices = EPHEMERAL_LIFETIMES.filter((l) => fits(l.seconds, max));
-	if (!choices.some((l) => l.seconds === current))
-		choices.push({ label: lifetimeLabel(current), seconds: current });
-	return choices.sort((a, b) => (a.seconds ?? Infinity) - (b.seconds ?? Infinity));
+	const choices = EPHEMERAL_LIFETIMES.filter((seconds) => fits(seconds, max));
+	if (!choices.includes(current)) choices.push(current);
+	return choices
+		.sort((a, b) => a - b)
+		.map((seconds) => ({ label: lifetimeLabel(seconds), seconds }));
 }
 
 /** A machine's (or API key's) ephemeral keys, shown as one line. */
@@ -92,7 +83,7 @@ export function groupKeys(keys: S3Key[]): { longLived: S3Key[]; ephemeral: Ephem
 		if (!group) {
 			group = {
 				id,
-				source: key.source ?? (machine ? 'a browser' : 'an API key'),
+				source: key.source ?? (machine ? t('s3.fromBrowser') : t('s3.fromApiKey')),
 				kind: machine ? 'machine' : 'api key',
 				keys: []
 			};
@@ -111,7 +102,7 @@ export function keySnippets(
 	const { access_key_id: id, secret_access_key: secret, endpoint, region } = key;
 	return [
 		{
-			label: 'AWS CLI profile (~/.aws/config)',
+			label: t('s3.cliProfile'),
 			code: [
 				`[profile ${profile}]`,
 				`aws_access_key_id = ${id}`,
@@ -139,7 +130,7 @@ export function keySnippets(
 			].join('\n')
 		},
 		{
-			label: 'Environment variables',
+			label: t('s3.environment'),
 			code: [
 				`export AWS_ACCESS_KEY_ID=${id}`,
 				`export AWS_SECRET_ACCESS_KEY=${secret}`,
@@ -155,11 +146,10 @@ export function keySnippets(
  * left of S3's 63 after the organization's prefix).
  */
 export function bucketNameError(name: string, limit: number): string | null {
-	if (!name) return 'Enter a name';
-	if (name.length > limit) return `Use at most ${limit} characters`;
-	if (!/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(name))
-		return 'Use lowercase letters, digits, hyphens and dots, starting and ending with a letter or digit';
-	if (name.includes('..')) return 'Don’t use two dots in a row';
+	if (!name) return t('models.enterName');
+	if (name.length > limit) return t('models.nameTooLong', { limit });
+	if (!/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(name)) return t('s3.bucketLetters');
+	if (name.includes('..')) return t('s3.bucketDots');
 	return null;
 }
 
@@ -172,21 +162,17 @@ export function eventVia(detail: {
 }): string {
 	switch (detail.via) {
 		case 'ui':
-			return 'from the dashboard';
+			return t('s3.viaUi');
 		case 'cli':
-			return detail.machine
-				? `from the command line on ${detail.machine}`
-				: 'from the command line';
+			return t('s3.viaCli', { machine: detail.machine });
 		case 'api':
-			return detail.key_name ? `with the API key ${detail.key_name}` : 'through the API';
+			return t('s3.viaApi', { key: detail.key_name });
 		case 'org':
-			return 'with its organization';
+			return t('s3.viaOrg');
 		case 'flock':
-			return 'by Flock';
+			return t('s3.viaFlock');
 		case 'purge':
-			return detail.objects === undefined
-				? 'emptied and removed'
-				: `emptied (${detail.objects.toLocaleString('en-US')} ${detail.objects === 1 ? 'object' : 'objects'}) and removed`;
+			return t('s3.viaPurge', { objects: detail.objects });
 		default:
 			return '';
 	}

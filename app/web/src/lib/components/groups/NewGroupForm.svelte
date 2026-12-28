@@ -11,6 +11,7 @@
 		toFlockFilter,
 		type Group
 	} from '#lib/groups.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { newGroup } from '#lib/workspace/new-group.svelte.ts';
 	import type { Workspace } from '#lib/workspace/workspace.svelte.ts';
 
@@ -35,7 +36,7 @@
 	async function create() {
 		const trimmed = name.trim();
 		if (!trimmed) {
-			error = 'Name the group';
+			error = t('groups.nameTheGroup');
 			return;
 		}
 		const { entity, project } = ws.meta;
@@ -52,11 +53,11 @@
 			for (const id of ids) ws.selected.delete(id);
 			newGroup.open = false;
 			const href = groupHref(entity, project, created.id);
-			toast.success(`Created ${created.name} · ${ids.length} run${ids.length === 1 ? '' : 's'}`, {
-				action: { label: 'Open', onClick: () => void goto(href) }
+			toast.success(t('groups.createdWithRuns', { name: created.name, n: ids.length }), {
+				action: { label: t('common.open'), onClick: () => void goto(href) }
 			});
 		} catch (e) {
-			error = e instanceof GroupsError ? e.message : 'Couldn’t create the group';
+			error = e instanceof GroupsError ? e.message : t('groups.couldntCreate');
 		} finally {
 			pending = false;
 		}
@@ -66,8 +67,8 @@
 <AnchoredForm
 	bind:open={newGroup.open}
 	anchor={newGroup.anchor}
-	title="New group"
-	submit="Create · {newGroup.ids.length} run{newGroup.ids.length === 1 ? '' : 's'}"
+	title={t('groups.newGroup')}
+	submit={t('groups.createRuns', { n: newGroup.ids.length })}
 	{pending}
 	{error}
 	align="start"
@@ -76,8 +77,8 @@
 	<Input
 		bind:value={name}
 		oninput={() => (error = null)}
-		aria-label="Group name"
-		placeholder="Group name"
+		aria-label={t('groups.groupName')}
+		placeholder={t('groups.groupName')}
 		autocomplete="off"
 		spellcheck="false"
 		aria-invalid={!!error}

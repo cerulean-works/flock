@@ -5,6 +5,7 @@
  * Keys are wandb's (`symon/src/*.rs`, `core/internal/leet/systemmetrics.go`, and the System
  * Metrics reference in wandb/docs); titles and legend labels follow the W&B workspace.
  */
+import { t, type MessageKey } from '#lib/i18n/index.ts';
 import type { MetricFormat } from '#lib/types.ts';
 
 export interface SystemSeries {
@@ -40,7 +41,8 @@ export type SystemGroup = (typeof SYSTEM_GROUPS)[number];
 
 interface ChartDef {
 	id: string;
-	title: string;
+	/** Read as the charts are made, in the reader's language. */
+	title: () => string;
 	group: SystemGroup;
 	format: MetricFormat;
 }
@@ -60,7 +62,7 @@ const MEASURES = new Map<string, Measure>();
 
 function define(
 	id: string,
-	title: string,
+	title: () => string,
 	group: SystemGroup,
 	format: MetricFormat,
 	series: [pattern: string, label: (device: string) => string][]
@@ -71,56 +73,53 @@ function define(
 }
 
 /** A single-series chart for one key. */
-const single = (key: string, title: string, group: SystemGroup, format: MetricFormat) =>
-	define(key, title, group, format, [[key, () => title]]);
+const single = (key: string, title: () => string, group: SystemGroup, format: MetricFormat) =>
+	define(key, title, group, format, [[key, title]]);
 
-/** Per-GPU measures: metric, chart title, legend label after `GPU {i}`, format. */
-const GPU: [string, string, string, MetricFormat][] = [
-	['gpu', 'GPU Utilization (%)', 'Utilization (%)', 'pct'],
-	['temp', 'GPU Temperature (℃)', 'Temperature (℃)', 'num'],
-	['powerWatts', 'GPU Power Usage (W)', 'Power Usage (W)', 'num'],
-	['powerPercent', 'GPU Power Usage (%)', 'Power Usage (%)', 'pct'],
-	['enforcedPowerLimitWatts', 'GPU Enforced Power Limit (W)', 'Enforced Power Limit (W)', 'num'],
-	['smClock', 'GPU Streaming Multiprocessor (SM) Clock Speed (MHz)', 'SM Clock Speed (MHz)', 'int'],
-	['memoryClock', 'GPU Memory Clock Speed (MHz)', 'Memory Clock Speed (MHz)', 'int'],
-	['graphicsClock', 'GPU Graphics Clock Speed (MHz)', 'Graphics Clock Speed (MHz)', 'int'],
-	['freq', 'GPU Frequency (MHz)', 'Frequency (MHz)', 'int'],
-	['memoryAllocatedBytes', 'GPU Memory Allocated', 'Memory Allocated', 'bytes'],
-	['memoryAllocated', 'GPU Memory Allocated (%)', 'Memory Allocated (%)', 'pct'],
-	['memoryUsed', 'GPU Memory Used', 'Memory Used', 'bytes'],
-	['memoryUsedBytes', 'GPU Memory Used', 'Memory Used', 'bytes'],
-	['memory', 'GPU Time Spent Accessing Memory (%)', 'Time Spent Accessing Memory (%)', 'pct'],
-	[
-		'memoryReadWriteActivity',
-		'GPU Memory Read/Write Activity (%)',
-		'Memory Read/Write Activity (%)',
-		'pct'
-	],
-	['memoryOverDrive', 'GPU Memory OverDrive (%)', 'Memory OverDrive (%)', 'pct'],
-	['correctedMemoryErrors', 'GPU Corrected Memory Errors', 'Corrected Memory Errors', 'int'],
-	['uncorrectedMemoryErrors', 'GPU Uncorrected Memory Errors', 'Uncorrected Memory Errors', 'int'],
-	['encoderUtilization', 'GPU Encoder Utilization (%)', 'Encoder Utilization (%)', 'pct'],
-	['fanSpeed', 'GPU Fan Speed (%)', 'Fan Speed (%)', 'pct'],
-	['energyJoules', 'GPU Energy (J)', 'Energy (J)', 'si'],
-	['recoveryCount', 'GPU Recovery Count', 'Recovery Count', 'int'],
-	['pcieLinkGen', 'GPU PCIe Link Gen', 'PCIe Link Gen', 'int'],
-	['maxPcieLinkGen', 'GPU Max PCIe Link Gen', 'Max PCIe Link Gen', 'int'],
-	['pcieLinkSpeed', 'GPU PCIe Link Speed (bits/s)', 'PCIe Link Speed (bits/s)', 'si'],
-	['pcieLinkWidth', 'GPU PCIe Link Width', 'PCIe Link Width', 'int'],
-	['maxPcieLinkWidth', 'GPU Max PCIe Link Width', 'Max PCIe Link Width', 'int'],
+type GpuMessage = Extract<MessageKey, `charts.gpu${string}`>;
+
+/** Per-GPU measures: metric, chart title, format, and the legend label where it isn't the title. */
+const GPU: [metric: string, title: GpuMessage, format: MetricFormat, label?: GpuMessage][] = [
+	['gpu', 'charts.gpuUtilization', 'pct'],
+	['temp', 'charts.gpuTemperature', 'num'],
+	['powerWatts', 'charts.gpuPower', 'num'],
+	['powerPercent', 'charts.gpuPowerPercent', 'pct'],
+	['enforcedPowerLimitWatts', 'charts.gpuPowerLimit', 'num'],
+	['smClock', 'charts.gpuSmClock', 'int', 'charts.gpuSmClockShort'],
+	['memoryClock', 'charts.gpuMemoryClock', 'int'],
+	['graphicsClock', 'charts.gpuGraphicsClock', 'int'],
+	['freq', 'charts.gpuFrequency', 'int'],
+	['memoryAllocatedBytes', 'charts.gpuMemoryAllocated', 'bytes'],
+	['memoryAllocated', 'charts.gpuMemoryAllocatedPercent', 'pct'],
+	['memoryUsed', 'charts.gpuMemoryUsed', 'bytes'],
+	['memoryUsedBytes', 'charts.gpuMemoryUsed', 'bytes'],
+	['memory', 'charts.gpuMemoryTime', 'pct'],
+	['memoryReadWriteActivity', 'charts.gpuMemoryActivity', 'pct'],
+	['memoryOverDrive', 'charts.gpuMemoryOverDrive', 'pct'],
+	['correctedMemoryErrors', 'charts.gpuCorrectedErrors', 'int'],
+	['uncorrectedMemoryErrors', 'charts.gpuUncorrectedErrors', 'int'],
+	['encoderUtilization', 'charts.gpuEncoder', 'pct'],
+	['fanSpeed', 'charts.gpuFan', 'pct'],
+	['energyJoules', 'charts.gpuEnergy', 'si'],
+	['recoveryCount', 'charts.gpuRecoveries', 'int'],
+	['pcieLinkGen', 'charts.gpuPcieGen', 'int'],
+	['maxPcieLinkGen', 'charts.gpuMaxPcieGen', 'int'],
+	['pcieLinkSpeed', 'charts.gpuPcieSpeed', 'si'],
+	['pcieLinkWidth', 'charts.gpuPcieWidth', 'int'],
+	['maxPcieLinkWidth', 'charts.gpuMaxPcieWidth', 'int'],
 	// NVML GPM / DCGM profiling metrics: titles from the key, as W&B derives them.
-	['pcieTxBytes', 'GPU PCIe Tx', 'PCIe Tx', 'bytes'],
-	['pcieRxBytes', 'GPU PCIe Rx', 'PCIe Rx', 'bytes'],
-	['nvlinkTxBytes', 'GPU NVLink Tx', 'NVLink Tx', 'bytes'],
-	['nvlinkRxBytes', 'GPU NVLink Rx', 'NVLink Rx', 'bytes'],
-	['smActive', 'GPU SM Active', 'SM Active (%)', 'pct'],
-	['smOccupancy', 'GPU SM Occupancy', 'SM Occupancy (%)', 'pct'],
-	['dramActive', 'GPU DRAM Active', 'DRAM Active (%)', 'pct'],
-	['pipeTensorActive', 'GPU Pipe Tensor Active', 'Pipe Tensor Active (%)', 'pct'],
-	['pipeTensorHmmaActive', 'GPU Pipe Tensor HMMA Active', 'Pipe Tensor HMMA Active (%)', 'pct'],
-	['pipeFp64Active', 'GPU Pipe FP64 Active', 'Pipe FP64 Active (%)', 'pct'],
-	['pipeFp32Active', 'GPU Pipe FP32 Active', 'Pipe FP32 Active (%)', 'pct'],
-	['pipeFp16Active', 'GPU Pipe FP16 Active', 'Pipe FP16 Active (%)', 'pct']
+	['pcieTxBytes', 'charts.gpuPcieTx', 'bytes'],
+	['pcieRxBytes', 'charts.gpuPcieRx', 'bytes'],
+	['nvlinkTxBytes', 'charts.gpuNvlinkTx', 'bytes'],
+	['nvlinkRxBytes', 'charts.gpuNvlinkRx', 'bytes'],
+	['smActive', 'charts.gpuSm', 'pct', 'charts.gpuSmPercent'],
+	['smOccupancy', 'charts.gpuSmOccupancy', 'pct', 'charts.gpuSmOccupancyPercent'],
+	['dramActive', 'charts.gpuDram', 'pct', 'charts.gpuDramPercent'],
+	['pipeTensorActive', 'charts.gpuTensor', 'pct', 'charts.gpuTensorPercent'],
+	['pipeTensorHmmaActive', 'charts.gpuTensorHmma', 'pct', 'charts.gpuTensorHmmaPercent'],
+	['pipeFp64Active', 'charts.gpuFp64', 'pct', 'charts.gpuFp64Percent'],
+	['pipeFp32Active', 'charts.gpuFp32', 'pct', 'charts.gpuFp32Percent'],
+	['pipeFp16Active', 'charts.gpuFp16', 'pct', 'charts.gpuFp16Percent']
 ];
 
 /** Other spellings of GPU metrics (the reference docs spell this one so). */
@@ -137,93 +136,95 @@ const FAMILIES: Record<string, { name: string; group: SystemGroup }> = {
 
 // Charts sharing a title (`memoryUsed`, `memoryUsedBytes`) share a chart.
 for (const family of ['gpu', 'gpu.process']) {
-	const byTitle = new Map<string, ChartDef>();
-	const { name } = FAMILIES[family];
-	for (const [metric, title, label, format] of GPU) {
-		const full = family === 'gpu' ? title : `Process ${title}`;
+	const byTitle = new Map<GpuMessage, ChartDef>();
+	const named = (gpu: string) => (family === 'gpu' ? gpu : t('charts.processGpu', { gpu }));
+	for (const [metric, title, format, label = title] of GPU) {
 		const pattern = `${family}.#.${metric}`;
-		const shared = byTitle.get(full);
+		const legend = (d: string) => t(label, { gpu: named(`GPU ${d}`) });
+		const shared = byTitle.get(title);
 		if (shared) {
-			MEASURES.set(pattern, { chart: shared, label: (d) => `${name} ${d} ${label}`, sub: 0 });
+			MEASURES.set(pattern, { chart: shared, label: legend, sub: 0 });
 			continue;
 		}
-		define(`${family}.${metric}`, full, 'GPU', format, [[pattern, (d) => `${name} ${d} ${label}`]]);
-		byTitle.set(full, KNOWN[KNOWN.length - 1]);
+		define(`${family}.${metric}`, () => t(title, { gpu: named('GPU') }), 'GPU', format, [
+			[pattern, legend]
+		]);
+		byTitle.set(title, KNOWN[KNOWN.length - 1]);
 	}
 }
 
-define('cpu.cpu_percent', 'CPU Core Utilization (%)', 'CPU', 'pct', [
-	['cpu.#.cpu_percent', (d) => `CPU ${d} Utilization (%)`]
+define('cpu.cpu_percent', () => t('charts.cpuCores'), 'CPU', 'pct', [
+	['cpu.#.cpu_percent', (d) => t('charts.cpuCore', { core: d })]
 ]);
-single('cpu.pcpu_percent', 'Apple P-core Utilization (%)', 'CPU', 'pct');
-single('cpu.ecpu_percent', 'Apple E-core Utilization (%)', 'CPU', 'pct');
-single('cpu.pcpu_freq', 'Apple P-core Frequency (MHz)', 'CPU', 'int');
-single('cpu.ecpu_freq', 'Apple E-core Frequency (MHz)', 'CPU', 'int');
-single('cpu.avg_temp', 'CPU Temperature (℃)', 'CPU', 'num');
-single('cpu.powerWatts', 'CPU Power Usage (W)', 'CPU', 'num');
+single('cpu.pcpu_percent', () => t('charts.pCores'), 'CPU', 'pct');
+single('cpu.ecpu_percent', () => t('charts.eCores'), 'CPU', 'pct');
+single('cpu.pcpu_freq', () => t('charts.pCoreFrequency'), 'CPU', 'int');
+single('cpu.ecpu_freq', () => t('charts.eCoreFrequency'), 'CPU', 'int');
+single('cpu.avg_temp', () => t('charts.cpuTemperature'), 'CPU', 'num');
+single('cpu.powerWatts', () => t('charts.cpuPower'), 'CPU', 'num');
 
 // `memory` is what wandb logged before `memory_percent`.
-define('memory_percent', 'System Memory Utilization (%)', 'Memory', 'pct', [
-	['memory_percent', () => 'System Memory Utilization (%)'],
-	['memory', () => 'System Memory Utilization (%)']
+define('memory_percent', () => t('charts.memoryUtilization'), 'Memory', 'pct', [
+	['memory_percent', () => t('charts.memoryUtilization')],
+	['memory', () => t('charts.memoryUtilization')]
 ]);
-single('memory.used', 'System Memory Used', 'Memory', 'bytes');
-single('memory.used_percent', 'System Memory Used (%)', 'Memory', 'pct');
-single('swap.used', 'Swap Used', 'Memory', 'bytes');
-single('swap.used_percent', 'Swap Used (%)', 'Memory', 'pct');
+single('memory.used', () => t('charts.memoryUsed'), 'Memory', 'bytes');
+single('memory.used_percent', () => t('charts.memoryUsedPercent'), 'Memory', 'pct');
+single('swap.used', () => t('charts.swapUsed'), 'Memory', 'bytes');
+single('swap.used_percent', () => t('charts.swapUsedPercent'), 'Memory', 'pct');
 
 // `disk` is what wandb logged before per-path usage.
-define('disk.usagePercent', 'Disk Utilization (%)', 'Disk', 'pct', [
-	['disk', () => 'Disk Utilization (%)'],
-	['disk.*.usagePercent', (d) => `Disk ${d} Utilization (%)`]
+define('disk.usagePercent', () => t('charts.diskUtilization'), 'Disk', 'pct', [
+	['disk', () => t('charts.diskUtilization')],
+	['disk.*.usagePercent', (d) => t('charts.diskUtilizationOf', { disk: d })]
 ]);
-define('disk.usageGB', 'Disk Space Used', 'Disk', 'gb', [
-	['disk.*.usageGB', (d) => `Disk ${d} Space Used`]
+define('disk.usageGB', () => t('charts.diskSpace'), 'Disk', 'gb', [
+	['disk.*.usageGB', (d) => t('charts.diskSpaceOf', { disk: d })]
 ]);
-define('disk.io', 'Disk I/O', 'Disk', 'mb', [
-	['disk.in', () => 'Disk Read'],
-	['disk.out', () => 'Disk Write'],
-	['disk.*.in', (d) => `Disk ${d} Read`],
-	['disk.*.out', (d) => `Disk ${d} Write`]
+define('disk.io', () => t('charts.diskIo'), 'Disk', 'mb', [
+	['disk.in', () => t('charts.diskRead')],
+	['disk.out', () => t('charts.diskWrite')],
+	['disk.*.in', (d) => t('charts.diskReadOf', { disk: d })],
+	['disk.*.out', (d) => t('charts.diskWriteOf', { disk: d })]
 ]);
-define('disk.ioRate', 'Disk I/O Rate', 'Disk', 'bytes/s', [
-	['disk.*.readBps', (d) => `Disk ${d} Read`],
-	['disk.*.writeBps', (d) => `Disk ${d} Write`]
+define('disk.ioRate', () => t('charts.diskIoRate'), 'Disk', 'bytes/s', [
+	['disk.*.readBps', (d) => t('charts.diskReadOf', { disk: d })],
+	['disk.*.writeBps', (d) => t('charts.diskWriteOf', { disk: d })]
 ]);
 
-define('network.traffic', 'Network Traffic', 'Network', 'bytes', [
-	['network.recv', () => 'Network Traffic Received'],
-	['network.sent', () => 'Network Traffic Sent']
+define('network.traffic', () => t('charts.networkTraffic'), 'Network', 'bytes', [
+	['network.recv', () => t('charts.networkReceived')],
+	['network.sent', () => t('charts.networkSent')]
 ]);
-define('network.rate', 'Network Traffic Rate', 'Network', 'bytes/s', [
-	['network.recvBps', () => 'Network Traffic Received'],
-	['network.sentBps', () => 'Network Traffic Sent']
+define('network.rate', () => t('charts.networkRate'), 'Network', 'bytes/s', [
+	['network.recvBps', () => t('charts.networkReceived')],
+	['network.sentBps', () => t('charts.networkSent')]
 ]);
-single('network.tcpRetransmits', 'Network TCP Retransmits', 'Network', 'int');
+single('network.tcpRetransmits', () => t('charts.tcpRetransmits'), 'Network', 'int');
 
-single('cpu', 'Process CPU Utilization (%)', 'Process', 'pct');
-single('proc.cpu.threads', 'Process CPU Threads In Use', 'Process', 'int');
-single('proc.cpu.throttledPercent', 'Process CPU Throttled (%)', 'Process', 'pct');
-single('proc.memory.rssMB', 'Process Memory In Use', 'Process', 'mb');
-single('proc.memory.percent', 'Process Memory In Use (%)', 'Process', 'pct');
-single('proc.memory.availableMB', 'Process Memory Available', 'Process', 'mb');
-single('proc.memory.oomKills', 'Process OOM Kills', 'Process', 'int');
-single('wandb.cpu', 'W&B CPU Utilization (%)', 'Process', 'pct');
-single('wandb.memory.rssMB', 'W&B Memory In Use', 'Process', 'mb');
+single('cpu', () => t('charts.processCpu'), 'Process', 'pct');
+single('proc.cpu.threads', () => t('charts.processThreads'), 'Process', 'int');
+single('proc.cpu.throttledPercent', () => t('charts.processThrottled'), 'Process', 'pct');
+single('proc.memory.rssMB', () => t('charts.processMemory'), 'Process', 'mb');
+single('proc.memory.percent', () => t('charts.processMemoryPercent'), 'Process', 'pct');
+single('proc.memory.availableMB', () => t('charts.processMemoryAvailable'), 'Process', 'mb');
+single('proc.memory.oomKills', () => t('charts.processOomKills'), 'Process', 'int');
+single('wandb.cpu', () => t('charts.wandbCpu'), 'Process', 'pct');
+single('wandb.memory.rssMB', () => t('charts.wandbMemory'), 'Process', 'mb');
 
-single('system.powerWatts', 'System Power Usage (W)', 'Other', 'num');
-single('ane.power', 'Neural Engine Power Usage (W)', 'Other', 'num');
-for (const [metric, title, label, format] of [
-	['tensorcoreUtilization', 'TPU TensorCore Utilization (%)', 'TensorCore Utilization (%)', 'pct'],
-	['dutyCycle', 'TPU Duty Cycle (%)', 'Duty Cycle (%)', 'pct'],
-	['hbmCapacityUsage', 'TPU HBM Usage', 'HBM Usage', 'bytes'],
-	['hbmCapacityTotal', 'TPU HBM Capacity', 'HBM Capacity', 'bytes']
+single('system.powerWatts', () => t('charts.systemPower'), 'Other', 'num');
+single('ane.power', () => t('charts.anePower'), 'Other', 'num');
+for (const [metric, title, format] of [
+	['tensorcoreUtilization', 'charts.tpuTensorCore', 'pct'],
+	['dutyCycle', 'charts.tpuDutyCycle', 'pct'],
+	['hbmCapacityUsage', 'charts.tpuHbmUsage', 'bytes'],
+	['hbmCapacityTotal', 'charts.tpuHbmCapacity', 'bytes']
 ] as const)
-	define(`tpu.${metric}`, title, 'Other', format, [
-		[`tpu.#.${metric}`, (d) => `TPU ${d} ${label}`]
+	define(`tpu.${metric}`, () => t(title, { tpu: 'TPU' }), 'Other', format, [
+		[`tpu.#.${metric}`, (d) => t(title, { tpu: `TPU ${d}` })]
 	]);
-define('trn.neuroncore_utilization', 'NeuronCore Utilization (%)', 'Other', 'pct', [
-	['trn.#.neuroncore_utilization', (d) => `NeuronCore ${d} Utilization (%)`]
+define('trn.neuroncore_utilization', () => t('charts.neuronCores'), 'Other', 'pct', [
+	['trn.#.neuroncore_utilization', (d) => t('charts.neuronCore', { core: d })]
 ]);
 
 const RANK = new Map(KNOWN.map((c, i) => [c.id, i]));
@@ -296,7 +297,10 @@ const GROUP_OF: Record<string, SystemGroup> = {
 	proc: 'Process'
 };
 
-/** A measure for a key nothing describes, still one chart per measure across devices. */
+/**
+ * A measure for a key nothing describes, still one chart per measure across devices. Its name is
+ * the key's own words, so it reads the same in every language.
+ */
 function unknown(
 	id: string,
 	title: string,
@@ -306,7 +310,7 @@ function unknown(
 ): Measure {
 	// Never merge into a known chart that happens to have this id.
 	if (RANK.has(id)) id = `key:${id}`;
-	return { chart: { id, title, group, format: guessFormat(metric) }, label, sub: 0 };
+	return { chart: { id, title: () => title, group, format: guessFormat(metric) }, label, sub: 0 };
 }
 
 interface Parsed {
@@ -404,11 +408,12 @@ export function systemCharts(keys: readonly string[]): SystemChart[] {
 			(a, b) =>
 				group(a.def) - group(b.def) ||
 				rank(a.def) - rank(b.def) ||
-				collator.compare(a.def.title, b.def.title) ||
+				collator.compare(a.def.title(), b.def.title()) ||
 				(a.def.id < b.def.id ? -1 : a.def.id > b.def.id ? 1 : 0)
 		)
 		.map(({ def, series }) => ({
 			...def,
+			title: def.title(),
 			series: series
 				.sort(
 					(a, b) =>

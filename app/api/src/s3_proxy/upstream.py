@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from app.api.src import telemetry
 from app.api.src.s3_proxy import s3xml, sigv4
 from app.api.src.settings import Settings
 
@@ -87,7 +88,8 @@ class Upstream:
         self.region = settings.s3_upstream_region
         self.access_key_id = settings.s3_upstream_access_key_id or ""
         self.secret_access_key = settings.s3_upstream_secret_access_key or ""
-        self.client = httpx.AsyncClient(
+        self.client = telemetry.TracedClient(
+            "s3",
             timeout=httpx.Timeout(60.0, read=300.0),
             limits=httpx.Limits(
                 max_connections=max_connections, max_keepalive_connections=max_connections // 4

@@ -1,26 +1,26 @@
+import { t } from './i18n/index.ts';
 import type { BudgetWarning, DeletedProject } from './types.ts';
-import { count, hours, monthName } from './utils.ts';
+import { hours, monthName } from './utils.ts';
 
 /** What a budget warning says, without the link that goes with it. */
 export function warningText(w: BudgetWarning): string {
 	if (w.kind === 'unpriced')
-		return `No price for ${w.gpu_types
-			.map((t) => `${t.gpu_type} (${hours(t.gpu_hours)} h)`)
-			.join(', ')}: counted as free.`;
-	return `${count(w.runs, 'run')} (${hours(w.hours)} h) with unknown GPUs.`;
+		return t('settings.unpriced', {
+			gpus: w.gpu_types.map((g) => ({ type: g.gpu_type, hours: hours(g.gpu_hours) }))
+		});
+	return t('settings.unknownGpus', { n: w.runs, hours: hours(w.hours) });
 }
 
 /** Who dismissed a warning and when, if known: `Dismissed by Ana, Oct 27, 14:02`. */
 export function dismissedBy(w: BudgetWarning, when: (ts: number) => string): string {
-	const parts = ['Dismissed'];
-	if (w.dismissed_by) parts.push(`by ${w.dismissed_by.name}`);
-	const text = parts.join(' ');
-	return w.dismissed_at != null ? `${text}, ${when(w.dismissed_at)}` : text;
+	return t('settings.dismissedBy', {
+		name: w.dismissed_by?.name,
+		when: w.dismissed_at != null ? when(w.dismissed_at) : undefined
+	});
 }
 
 /** A deleted project's name, or what stands for the ones deleted before names were kept. */
-export const deletedProjectName = (p: DeletedProject) =>
-	p.name ?? 'Projects deleted earlier (names not kept)';
+export const deletedProjectName = (p: DeletedProject) => p.name ?? t('settings.namelessProjects');
 
 /** The months a deleted project spent in: `October 2026`, or `August – October 2026`. */
 export function monthSpan(months: { month: string }[]): string {

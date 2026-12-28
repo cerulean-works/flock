@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { ITEMS_SCHEMA, RESULT_SCHEMAS, itemTasks } from '#lib/evals.ts';
 import { pairCurveParams } from '#lib/data/run.ts';
+import { t } from '#lib/i18n/index.ts';
 import { snapshotBase64 } from '#lib/server/snapshot.ts';
 import { readEvalResults } from '#lib/server/evals.ts';
 import { flock, flockAnswer, projectPath } from '#lib/server/flock.ts';
@@ -65,6 +66,7 @@ export const load: PageServerLoad = async ({ params, url, isDataRequest }) => {
 	const org = params.org;
 	const sideA = parseSide(url.searchParams.get('a'));
 	const sideB = parseSide(url.searchParams.get('b'));
+	// In English, as Flock's own 404s: the error page reads what's missing from it.
 	if (url.searchParams.get('a') && !sideA) error(404, 'run not found');
 	if (url.searchParams.get('b') && !sideB) error(404, 'run not found');
 	const empty = { org, b: null, compared: null, single: null, curves: null, scores: null };
@@ -117,8 +119,11 @@ export const load: PageServerLoad = async ({ params, url, isDataRequest }) => {
 			const body = (await res.json().catch(() => null)) as { error?: string } | null;
 			// With both runs readable, a 404 means a run has no results file.
 			if (res.status !== 404 && res.status !== 409)
-				error(res.status as 500, body?.error ?? `Flock responded ${res.status}`);
-			return { diff: null, refusal: body?.error ?? `Flock responded ${res.status}` };
+				error(res.status as 500, body?.error ?? t('evals.flockResponded', { status: res.status }));
+			return {
+				diff: null,
+				refusal: body?.error ?? t('evals.flockResponded', { status: res.status })
+			};
 		}
 	);
 	// SvelteKit catches a streamed promise only once it renders. A diff failing before then would

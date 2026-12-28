@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { RESULT_SCHEMAS, evalScores } from '#lib/evals.ts';
+import { t } from '#lib/i18n/index.ts';
 import { type Scope, scopeQuery } from '../scope.ts';
 import type {
 	Access,
@@ -11,7 +12,6 @@ import type {
 	ModelVersionDetail,
 	RunDetail
 } from '../types.ts';
-import { authConfig } from './auth.ts';
 import { relayAnswer } from './datasets.ts';
 import { readEvalResults } from './evals.ts';
 import { flock, flockAnswer, projectPath } from './flock.ts';
@@ -37,9 +37,7 @@ export async function loadModels(
 	url: URL,
 	viewer: Promise<Access>
 ): Promise<ModelsPath> {
-	const [{ s3 }, access] = await Promise.all([authConfig(), viewer]);
-	if (!s3) error(404, { message: 'This Flock server has no S3 storage', noS3: true });
-	if (access === 'public' && scope.project !== null) error(404, 'Not found');
+	if ((await viewer) === 'public' && scope.project !== null) error(404, t('models.notFound'));
 	const query = scopeQuery(scope);
 	const at = (await flock(
 		`${modelsPath(scope.org)}?${new URLSearchParams({ folder: path, ...query })}`
@@ -139,7 +137,7 @@ export async function evalRuns(scope: Scope, name: string, number: number): Prom
 async function relayRefusal(res: Response): Promise<Response> {
 	const json = (await res.json().catch(() => null)) as { error?: string } | null;
 	return Response.json(
-		{ message: json?.error ?? `Flock answered ${res.status}` },
+		{ message: json?.error ?? t('models.flockAnswered', { status: res.status }) },
 		{ status: res.status, headers: { 'cache-control': 'no-store' } }
 	);
 }

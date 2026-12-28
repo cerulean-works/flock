@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { DropdownMenu } from '@cerulean-works/ui';
 	import { editGroupHref } from '#lib/groups.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import DeleteGroupDialog from './DeleteGroupDialog.svelte';
 
 	/** A group's menu in the sidebar, as a project's: edit it, or delete it. */
@@ -23,15 +24,15 @@
 		size="icon-xs"
 		icon="ellipsis"
 		class={className}
-		aria-label="{group.name} actions"
+		aria-label={t('groups.actionsOf', { name: group.name })}
 	/>
 	<DropdownMenu.Content align="end" class="w-44">
 		<DropdownMenu.Item href={editGroupHref(entity, project, group.id)} icon="pencil">
-			Edit group…
+			{t('groups.editGroupMore')}
 		</DropdownMenu.Item>
 		<DropdownMenu.Separator />
 		<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
-			Delete group…
+			{t('groups.deleteGroupMore')}
 		</DropdownMenu.Item>
 	</DropdownMenu.Content>
 </DropdownMenu.Root>

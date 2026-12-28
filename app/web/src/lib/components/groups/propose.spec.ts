@@ -208,7 +208,7 @@ describe('autoPrompts', () => {
 			run('crashed', { 'config.optimizer': 'sgd', 'config.x': 1 }),
 			run('finished', { 'config.optimizer': 'adam', 'config.x': 1 })
 		];
-		expect(autoPrompts(rows)).toEqual([
+		expect(autoPrompts(rows).map((p) => p.value)).toEqual([
 			'Split by optimizer',
 			'Leave out crashed runs',
 			'Only runs from this week'
@@ -216,7 +216,7 @@ describe('autoPrompts', () => {
 	});
 
 	it('falls back when the runs say little', () => {
-		expect(autoPrompts([])).toEqual([
+		expect(autoPrompts([]).map((p) => p.value)).toEqual([
 			'Split by optimizer',
 			'Only finished runs',
 			'Only runs from this week'

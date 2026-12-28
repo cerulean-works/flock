@@ -4,9 +4,9 @@
 import sys
 import time
 from collections.abc import Mapping, Sequence
-from typing import Any, Self
+from typing import Any
 
-from flock.hub.datasets._common import DatasetError
+from flock.hub.datasets._common import DatasetError, DatasetsApi, call
 
 DEFAULT_SEED = 42
 """The seed a blend uses when none is given, as the UI fills in."""
@@ -24,45 +24,20 @@ def null() -> dict[str, Any]:
     return {"null": True}
 
 
-def _api_call(org: str | None, method: str, route: str, body: Any = None) -> Any:
-    with _Session(org) as session:
-        return session.call(method, route, body)
-
-
 class _Session:
-    """One signed-in API client for an org's dataset routes, raising `DatasetError`."""
+    """An org's dataset routes, as one user for as long as a job is waited for."""
 
     def __init__(self, org: str | None) -> None:
-        self.org = org
-        self.api: Any = None
-
-    def __enter__(self) -> Self:
-        from flock.hub.s3 import S3Error
-        from flock.hub.s3.client import _Api
-
-        try:
-            self.api = _Api(None, None)
-            self.org = self.api.default_org(self.org)
-        except S3Error as error:
-            if self.api is not None:
-                self.api.client.close()
-            raise DatasetError(str(error), error.status, error.body) from None
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        self.api.client.close()
+        self.api = DatasetsApi()
+        self.org = self.api.default_org(org)
 
     def call(self, method: str, route: str, body: Any = None) -> Any:
-        from flock.hub.s3 import S3Error
-
         try:
-            return self.api.call(
-                method, f"orgs/{self.org}/datasets/{route}", body, ok=(200, 201, 202)
-            )
-        except S3Error as error:
-            message = str(error)
-            if isinstance(error.body, dict) and error.body.get("command"):
-                message += f"\nRun instead: {error.body['command']}"
+            return call(method, route, org=self.org, body=body, ok=(200, 201, 202), api=self.api)
+        except DatasetError as error:
+            if not (isinstance(error.body, dict) and error.body.get("command")):
+                raise
+            message = f"{error}\nRun instead: {error.body['command']}"
             raise DatasetError(message, error.status, error.body) from None
 
     def wait(self, job: dict[str, Any]) -> dict[str, Any]:
@@ -195,7 +170,7 @@ def fork(
         [`~hub.datasets.DatasetError`]: without a sign-in, or when Flock refuses.
     """
     body = {"path": path.strip("/"), "to": to.strip("/"), "version": version}
-    return _api_call(org, "POST", "fork", body)
+    return _Session(org).call("POST", "fork", body)
 
 
 def blend_preview(
@@ -213,10 +188,10 @@ def blend_preview(
     map, the source columns no output uses, and every `problems` that would refuse it.
     Takes [`blend`]'s arguments.
     """
-    with _Session(org) as session:
-        body = _body(sources, to, total, seed, replace, None)
-        body["columns"] = _resolve_columns(session, body, columns)
-        return session.call("POST", "blend/preview", body)
+    session = _Session(org)
+    body = _body(sources, to, total, seed, replace, None)
+    body["columns"] = _resolve_columns(session, body, columns)
+    return session.call("POST", "blend/preview", body)
 
 
 def blend(
@@ -280,11 +255,11 @@ def blend(
         [`~hub.datasets.DatasetError`]: naming every problem when it can't be made as asked,
         and when the blend fails.
     """
-    with _Session(org) as session:
-        body = _body(sources, to.strip("/"), total, seed, replace, None)
-        body["columns"] = _resolve_columns(session, body, columns)
-        job = session.call("POST", "blend", body)
-        return session.wait(job) if wait else job
+    session = _Session(org)
+    body = _body(sources, to.strip("/"), total, seed, replace, None)
+    body["columns"] = _resolve_columns(session, body, columns)
+    job = session.call("POST", "blend", body)
+    return session.wait(job) if wait else job
 
 
 def make_independent(path: str, *, org: str | None = None, wait: bool = True) -> dict[str, Any]:
@@ -308,6 +283,6 @@ def make_independent(path: str, *, org: str | None = None, wait: bool = True) ->
         [`~hub.datasets.DatasetError`]: when Flock refuses (such as over the size limit, with
         the command to run instead) or the rewrite fails.
     """
-    with _Session(org) as session:
-        job = session.call("POST", "independent", {"path": path.strip("/")})
-        return session.wait(job) if wait else job
+    session = _Session(org)
+    job = session.call("POST", "independent", {"path": path.strip("/")})
+    return session.wait(job) if wait else job

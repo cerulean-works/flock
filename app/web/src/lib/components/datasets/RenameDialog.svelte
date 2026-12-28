@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Input, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { goto } from '$app/navigation';
 	import { datasetCall, datasetsApi, datasetsHref, pathError } from '#lib/datasets.ts';
@@ -52,7 +53,7 @@
 				method: 'POST',
 				body: { path, to: target }
 			});
-			toast.success(`Renamed to ${target}`);
+			toast.success(t('datasets.renamedTo', { path: target }));
 			open = false;
 			if (onrenamed) await onrenamed(target);
 			else await goto(datasetsHref(scope, target), { replace: true });
@@ -69,8 +70,8 @@
 	bind:open
 	{anchor}
 	wide
-	title="Rename {path}{folder ? '/' : ''}"
-	submit="Rename"
+	title={t('datasets.renamePath', { path: `${path}${folder ? '/' : ''}` })}
+	submit={t('common.rename')}
 	{pending}
 	{error}
 	onsubmit={submit}
@@ -80,8 +81,8 @@
 	}}
 >
 	<Input
-		aria-label="New path"
-		placeholder="e.g., eval/mmlu-v2"
+		aria-label={t('datasets.newPath')}
+		placeholder={t('datasets.example', { example: 'eval/mmlu-v2' })}
 		class="font-mono text-large sm:text-body"
 		bind:value={to}
 		disabled={pending}
@@ -90,7 +91,7 @@
 		aria-invalid={!!error}
 	/>
 	{#snippet note()}
-		{#if folder}Everything in it moves with it.{/if}
-		Anything still writing to the old path will create a new dataset there.
+		{#if folder}{t('datasets.renameFolderHint')}{/if}
+		{t('datasets.renameHint')}
 	{/snippet}
 </AnchoredForm>

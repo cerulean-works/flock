@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { Button, Input, Label, Select, hint } from '@cerulean-works/ui';
+	import Message from '#lib/components/Message.svelte';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { expiryChoices } from '#lib/s3.ts';
 	import type { S3KeyCreated } from '#lib/types.ts';
 	import { dateTime, formText } from '#lib/utils.ts';
@@ -33,8 +35,8 @@
 	// Shown once: Flock stores no secret.
 	let created = $state<S3KeyCreated | null>(null);
 	const mutation = new Mutation<{ s3Key: S3KeyCreated }>({
-		validate: (form) => (formText(form, 'name') ? null : 'Name the key'),
-		success: ({ s3Key }) => `Created S3 key “${s3Key.name}”`,
+		validate: (form) => (formText(form, 'name') ? null : t('s3.nameKey')),
+		success: ({ s3Key }) => t('s3.keyCreated', { name: s3Key.name }),
 		done: (data) => {
 			created = data.s3Key;
 			open = false;
@@ -43,7 +45,7 @@
 	let open = $state(false);
 	// Read and write unless the key is made read only.
 	let permissions = $state<'write' | 'read'>('write');
-	const PERMISSIONS = { write: 'Read & write', read: 'Read only' } as const;
+	const PERMISSIONS = { write: t('s3.readWrite'), read: t('s3.readOnly') } as const;
 
 	const orgLabel = (name: string) => orgs.find((o) => o.name === name)?.display_name ?? name;
 </script>
@@ -51,18 +53,24 @@
 {#if created}
 	<div class="grid gap-3 rounded-lg border border-divider p-4">
 		<p>
-			Created <span class="font-medium">{created.name}</span> for {orgLabel(created.org ?? '')}.
-			{created.read_only ? 'It’s read-only and ' : 'It '}{created.expires_at === null
-				? 'never expires.'
-				: `expires ${dateTime(created.expires_at)}.`}
+			<Message
+				text={t('s3.keyCreatedBody', {
+					name: created.name,
+					org: orgLabel(created.org ?? ''),
+					readOnly: created.read_only,
+					expires: created.expires_at === null ? null : dateTime(created.expires_at)
+				})}
+			>
+				{#snippet name(inner)}<span class="font-medium">{inner}</span>{/snippet}
+			</Message>
 		</p>
-		<SecretField label="Access key ID" value={created.access_key_id} copy />
-		<SecretField label="Secret access key" value={created.secret_access_key} copy />
-		<SecretField label="Endpoint" value={created.endpoint} />
-		<p class="text-body text-muted-foreground">Copy the secret now. It won’t be shown again.</p>
+		<SecretField label={t('s3.accessKeyId')} value={created.access_key_id} copy />
+		<SecretField label={t('s3.secretAccessKey')} value={created.secret_access_key} copy />
+		<SecretField label={t('storage.endpoint')} value={created.endpoint} />
+		<p class="text-body text-muted-foreground">{t('s3.copySecret')}</p>
 		<div>
 			<Button variant="outline" onclick={() => (created = null)} icon="key-round">
-				Create another
+				{t('s3.createAnother')}
 			</Button>
 		</div>
 	</div>
@@ -70,8 +78,8 @@
 	<!-- In a small form opened from the button, as a wandb key is (Harry): the same fields. -->
 	<AnchoredForm
 		bind:open
-		title="New S3 key"
-		submit="Create key"
+		title={t('s3.newKey')}
+		submit={t('s3.createKey')}
 		action="/account?/createS3Key"
 		enhance={mutation.enhance}
 		pending={mutation.pending}
@@ -82,20 +90,22 @@
 		onclosed={() => mutation.reset()}
 	>
 		{#snippet trigger(props)}
-			<Button {...props} variant="outline" icon="key-round">Create S3 key</Button>
+			<Button {...props} variant="outline" icon="key-round">{t('s3.createS3Key')}</Button>
 		{/snippet}
 		<div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-body">
-			<Label for="s3-key-name" class="text-body font-normal text-muted-foreground">Name</Label>
+			<Label for="s3-key-name" class="text-body font-normal text-muted-foreground"
+				>{t('common.name')}</Label
+			>
 			<Input
 				id="s3-key-name"
 				name="name"
 				class="h-8"
-				placeholder="e.g., notebook"
+				placeholder={t('s3.keyExample')}
 				autocomplete="off"
 				maxlength={128}
 			/>
 			<Label for="s3-key-org" class="text-body font-normal text-muted-foreground">
-				Organization
+				{t('common.organization')}
 			</Label>
 			<div>
 				<input type="hidden" name="org" value={org} />
@@ -111,13 +121,13 @@
 				</Select.Root>
 			</div>
 			<Label for="s3-key-expiry" class="text-body font-normal text-muted-foreground">
-				Expires after
+				{t('s3.expiresAfter')}
 			</Label>
 			<div>
 				<input type="hidden" name="ttl" value={ttl} />
 				<Select.Root type="single" bind:value={ttl}>
 					<Select.Trigger id="s3-key-expiry" class="w-full"
-						>{chosen?.label ?? 'Choose'}</Select.Trigger
+						>{chosen?.label ?? t('s3.choose')}</Select.Trigger
 					>
 					<Select.Content>
 						{#each choices as choice (choice.label)}
@@ -134,7 +144,7 @@
 				</Select.Root>
 			</div>
 			<Label for="s3-key-permissions" class="text-body font-normal text-muted-foreground">
-				Permissions
+				{t('s3.permissions')}
 			</Label>
 			<div>
 				{#if permissions === 'read'}<input type="hidden" name="read_only" value="on" />{/if}

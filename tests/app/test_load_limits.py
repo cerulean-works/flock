@@ -81,6 +81,32 @@ def test_a_request_without_a_free_connection_is_answered_503(make_flock: Flocks)
     assert api.runs("p")["total"] == 1
 
 
+def test_starting_isn_t_held_to_the_statement_limit(make_flock: Flocks) -> None:
+    """What Flock awaits before it serves may wait longer than a request's statement, on a busy
+    database say, rather than end the process."""
+    url = make_flock.postgres.create()
+    locked = threading.Event()
+
+    async def hold() -> None:
+        conn = await asyncpg.connect(url)
+        try:
+            async with conn.transaction():
+                await conn.execute("LOCK TABLE org_imports, hf_imports, dataset_jobs")
+                locked.set()
+                await asyncio.sleep(1)
+        finally:
+            await conn.close()
+
+    holder = threading.Thread(target=lambda: asyncio.run(hold()))
+    holder.start()
+    try:
+        assert locked.wait(10)
+        flock = make_flock(database_url=url, statement_timeout=0.3)
+    finally:
+        holder.join(10)
+    assert flock.client().get("/api/v1/me").status == 200
+
+
 def test_a_statement_over_the_limit_is_cancelled(make_flock: Flocks) -> None:
     flock = make_flock(statement_timeout=0.3)
     api = flock.client()

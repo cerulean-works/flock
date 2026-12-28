@@ -65,6 +65,10 @@ GSM8K_BPB = GoldOnlyTask(
     ),
     to_doc=gsm8k_doc,
     fewshot=Fewshot(rows=GSM8K_SHOTS),
+    about=(
+        "Math: GSM8K's grade-school math word problems, in English, read by bits per byte of the "
+        "gold worked solution."
+    ),
 )
 
 
@@ -125,4 +129,8 @@ GSM8K = GenerativeTask(
     ),
     samples=8,
     grade=gsm8k_grade,
+    about=(
+        "Math: GSM8K's grade-school math word problems, in English, with sampled solutions graded "
+        "on their final number, as OLMo 3's Base Main suite scores it."
+    ),
 )

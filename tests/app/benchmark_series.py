@@ -21,7 +21,7 @@ import orjson
 from app.api.src.db.migrate import Migrations
 from tests.app.conftest import Client, EventStream, FlockServer
 
-IMAGE = "timescale/timescaledb:2.32.1-pg18@sha256:70e6526ad8e31e3f4833f2c5863b50b92d7a6bee4d432ad1f660e2c6dd956d94"
+IMAGE = "postgres:19.0-trixie"
 BASE = "/api/v1/projects/flock/bench"
 BATCH = 50
 READ_REPEATS = 5
@@ -61,8 +61,6 @@ def database() -> Generator[str]:
             "work_mem=32MB",
             "-c",
             "jit=off",
-            "-c",
-            "timescaledb.telemetry_level=off",
         ],
         text=True,
     ).strip()
@@ -291,8 +289,8 @@ def run(count: int, rows: int, rounds: int, batches: int, output: Path, profile:
     def record(row: dict[str, Any]) -> None:
         emit(output, {"layout": "chunks", "runs": count, "profile": profile, **row})
 
-    with database() as dsn, tempfile.TemporaryDirectory() as directory:
-        server = FlockServer(dsn, Path(directory))
+    with database() as dsn:
+        server = FlockServer(dsn)
         names = [f"run{i}" for i in range(count)]
         try:
             with closing(server.client()) as api:

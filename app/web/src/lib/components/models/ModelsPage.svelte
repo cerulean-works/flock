@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ListPage from '#lib/components/ListPage.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import { headerTrail } from '#lib/storage.ts';
 	import HFImportButton from '#lib/components/imports/HFImportButton.svelte';
 	import HFImportRows from '#lib/components/imports/HFImportRows.svelte';
@@ -27,7 +28,7 @@
 
 	const project = $derived(scope.project);
 	const trail = $derived(
-		scopeCrumbs(scope, shell.orgName ?? scope.org, 'Models', data.path, modelsHref)
+		scopeCrumbs(scope, shell.orgName ?? scope.org, t('common.models'), data.path, modelsHref)
 	);
 	// The subtitle's trail, under the title "Models": an org's leaves out its own "Models".
 	// Models › folders: without the org's crumb, or the project's, which the header leads with.
@@ -43,12 +44,12 @@
 	});
 	const projects = $derived(shell.projects.map((p) => p.name));
 	// The header leads with the org (and project) by itself: Models › folders, the last the title.
-	const header = $derived(headerTrail(subtrail, 'Models'));
+	const header = $derived(headerTrail(subtrail, t('common.models')));
 </script>
 
 <svelte:head>
 	<title
-		>{data.path ? `${nameOf(data.path)} · Models` : 'Models'}{project === null
+		>{data.path ? `${nameOf(data.path)} · ` : ''}{t('common.models')}{project === null
 			? ''
 			: ` · ${project}`} · {shell.orgName}</title
 	>

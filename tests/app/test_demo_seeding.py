@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 from app.api.scripts.seed_demo import ADMIN_EMAIL, PASSWORD, simulate
 
 if TYPE_CHECKING:
-    from pathlib import Path
     from typing import Any
 
     from tests.app.conftest import Flocks
@@ -16,15 +15,10 @@ if TYPE_CHECKING:
 MID_MONTH = dt.datetime(2026, 10, 15, tzinfo=dt.UTC).timestamp()  # spend is counted per UTC month
 
 
-def test_a_simulated_month_loads_into_the_flock(
-    postgres: Any, make_flock: Flocks, tmp_path: Path
-) -> None:
+def test_a_simulated_month_loads_into_the_flock(postgres: Any, make_flock: Flocks) -> None:
     """A small simulated month: Flock loads it as written, with nothing to rebuild."""
     url = postgres.create()
-    files = tmp_path / "flock-files-0"  # where the first flock of ``make_flock`` looks
-    stats = asyncio.run(
-        simulate(url, scale=0.03, seed=7, now=MID_MONTH, files_dir=files, log=lambda _: None)
-    )
+    stats = asyncio.run(simulate(url, scale=0.03, seed=7, now=MID_MONTH, log=lambda _: None))
     assert stats["runs"] > 100 and stats["points"] > 0 and stats["gpu_hours"] > 0
 
     server = make_flock(database_url=url, api_key=stats["api_key"])
@@ -56,7 +50,7 @@ def test_a_simulated_month_loads_into_the_flock(
     assert budget["spent"] > 0 and budget["budget"] is not None
     assert budget["top_runs"] and budget["projects"]
 
-    # A finished training run reads back with its curves, GPUs and metadata file.
+    # A finished training run reads back with its curves, and GPUs.
     name = server.call(
         store.db.fetchval(
             "SELECT r.name FROM runs r JOIN projects p ON p.pk = r.project_pk "
@@ -73,4 +67,3 @@ def test_a_simulated_month_loads_into_the_flock(
     assert len(curve["x"]) == run.history_line_count
     system = api.run_history("lr-sweep", run.name, stream="system", keys="system.gpu.0.gpu")
     assert system["system.gpu.0.gpu"]["y"]
-    assert api.get(f"{path}/files/wandb-metadata.json").status == 200

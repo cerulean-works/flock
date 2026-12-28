@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { jobText, jobsAt } from '#lib/forks.ts';
 	import type { DatasetJobList } from '#lib/forks.svelte.ts';
 	import type { Scope } from '#lib/scope.ts';
@@ -32,7 +33,7 @@
 
 {#if rows.length}
 	<!-- One muted line a job, over the folder's table: no fill, a × to hide it; one that went well is a toast instead. -->
-	<ul class="mb-3 grid gap-0.5" aria-label="Blends">
+	<ul class="mb-3 grid gap-0.5" aria-label={t('datasets.jobs')}>
 		{#each rows as job (job.id)}
 			<li class="group/job flex min-h-7 items-center gap-3 text-body text-muted-foreground">
 				<p class="min-w-0 truncate tabular-nums">
@@ -42,7 +43,7 @@
 					<div
 						class="h-1 w-24 flex-none overflow-hidden rounded-full bg-muted"
 						role="progressbar"
-						aria-label="Progress of {job.dest}"
+						aria-label={t('datasets.jobProgress', { dest: job.dest })}
 						aria-valuemin={0}
 						aria-valuemax={100}
 						aria-valuenow={Math.round(job.progress * 100)}
@@ -59,7 +60,7 @@
 							onclick={() => cancel(job)}
 							pending={cancelling === job.id}
 						>
-							Cancel
+							{t('common.cancel')}
 						</Button>
 					{/if}
 				{:else}
@@ -68,7 +69,7 @@
 						variant="quiet"
 						size="icon-bar"
 						class="size-6"
-						aria-label="Hide"
+						aria-label={t('common.hide')}
 						onclick={() => list.hide(job.id)}
 						icon="x"
 					/>

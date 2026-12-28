@@ -1,4 +1,5 @@
 import type { ColumnKind, SortOrder } from '#lib/types.ts';
+import { t } from '#lib/i18n/index.ts';
 
 /** Words in a metric's name that mean lower is better: a loss, an error, a time taken. */
 const LOWER =
@@ -31,7 +32,8 @@ export function naturalOrder(key: string, kind?: ColumnKind): SortOrder {
 
 /** How each way reads for a column: "Lowest first", "Newest first", "A to Z". */
 export function orderWords(kind?: ColumnKind): Record<SortOrder, string> {
-	if (kind === 'time') return { asc: 'Oldest first', desc: 'Newest first' };
-	if (kind === 'num' || kind === 'duration') return { asc: 'Lowest first', desc: 'Highest first' };
-	return { asc: 'A to Z', desc: 'Z to A' };
+	if (kind === 'time') return { asc: t('lists.oldestFirst'), desc: t('lists.newestFirst') };
+	if (kind === 'num' || kind === 'duration')
+		return { asc: t('lists.lowestFirst'), desc: t('lists.highestFirst') };
+	return { asc: t('lists.aToZ'), desc: t('lists.zToA') };
 }

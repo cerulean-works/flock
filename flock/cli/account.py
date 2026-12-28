@@ -12,7 +12,10 @@ SOURCES = {"file": "flock login", "env": "FLOCK_TOKEN", "argument": "an argument
 
 
 def _resolve(host: str | None) -> Credentials:
-    found = credentials.resolve(host)
+    try:
+        found = credentials.resolve(host)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from None
     if found is None:
         where = f" to {credentials.normalize_host(host)}" if host else ""
         raise click.ClickException(f"Not logged in{where}. Run flock login.")

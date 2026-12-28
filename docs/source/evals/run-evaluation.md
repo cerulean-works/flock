@@ -255,6 +255,33 @@ Each shard loads the model and prepares its own tasks, so eight shards finish in
 
 A shard's own `results.json` holds its tasks and no suite score, so read only the merged folder. `flock eval merge` refuses shards whose provenance differs in anything but the start time and command (another commit, model, dtype or GPU type), a task scored by two shards, and shards that leave out a task of the suites you name or hold one outside them. The merged provenance records the first folder's command, which names its `--shard`, and the earliest start. Log the merged folder with [`flock eval log`](commands#flock-eval-log); a shard is never logged.
 
+The folders can also come from runs without `--shard`. If one task is far longer than the others, give it a run of its own with `--task`, then merge its folder with the rest, naming every task and suite they cover. Score them all from one commit with no uncommitted changes: merging compares the recorded commit, not the code.
+
+## Resume a killed run
+
+A run keeps its finished tasks in `partial.json`, in its `--out` folder, until it writes `results.json`. If it is killed, by a job's time limit for example, run the same command again with `--resume`:
+
+```bash
+uv run flock eval run \
+  --model allenai/OLMo-2-0425-1B@a1847dff35000b4271fa70afc5db10fd29fedbdf \
+  --suite base_easy --out results/olmo2-base-easy \
+  --resume
+```
+
+The finished tasks are kept and the others are scored. The task that was being scored starts again from its first doc, so a task that needs more time than the job has never finishes this way. `--resume` on a new or empty folder starts a run as usual, so a job script can pass it from the first attempt. A finished run is refused: if only its upload with `--wandb-project` failed, log it with [`flock eval log`](commands#flock-eval-log). Use one folder from one process at a time.
+
+The run must be the same one. It stops, and leaves the folder as it was, if anything the scores depend on differs:
+- a provenance field other than the start time and command, such as the model, dtype, flock commit, GPU type or a library version
+- the finished tasks, which must be the first tasks of the new command, in order, with the same `--limit`
+- a finished task's hash, which is computed again from its dataset
+- a finished task's files: missing predictions, or per-token values where the new command has `--no-tokens`
+
+A run whose flock commit is `unknown` or ends in `-dirty` can't be resumed, since the label doesn't say which code ran. Commit your changes before a long run. If you set `FLOCK_COMMIT` yourself, that label is trusted: don't change the code between attempts.
+
+Only finished tasks are compared. The tasks still to score and the suites are those of the new command, so repeat every `--task` and `--suite` of the first one, or the run finishes without them. A run that had finished no task starts over, whatever changed.
+
+A shard resumes the same way, with its own `--shard` and `--out`.
+
 ## Log to Flock
 
 [Sign in](../cli/sign-in) and accept the wandb SDK setup. Add `--wandb-project model-evals` to the evaluation command. The SDK uses your default organization, just as a training script does.

@@ -2,8 +2,9 @@
 	import { Icon } from '@cerulean-works/ui';
 	import MetaItem from '#lib/components/MetaItem.svelte';
 	import MetaRow from '#lib/components/MetaRow.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import type { ProjectInfo } from '#lib/types.ts';
-	import { count, dateTime, relativeTime } from '#lib/utils.ts';
+	import { dateTime, relativeTime } from '#lib/utils.ts';
 	import { projectHref } from '#lib/workspace/url.ts';
 
 	interface Props {
@@ -34,7 +35,7 @@
 {/snippet}
 
 <section aria-labelledby="public-projects">
-	{@render heading('public-projects', 'Projects', projects.length)}
+	{@render heading('public-projects', t('common.projects'), projects.length)}
 	<ul>
 		{#each projects as p (p.name)}
 			<li class={ROW}>
@@ -49,12 +50,14 @@
 					{/if}
 				</div>
 				<MetaRow class="flex-nowrap justify-end gap-x-3">
-					<MetaItem icon="play">{count(p.run_count, 'run')}</MetaItem>
+					<MetaItem icon="play">{t('home.runCount', { n: p.run_count })}</MetaItem>
 					<MetaItem title={dateTime(p.updated_at)}>{relativeTime(p.updated_at, now)}</MetaItem>
 				</MetaRow>
 			</li>
 		{:else}
-			<li class="border-b border-divider px-5 py-6 text-muted-foreground">No public projects.</li>
+			<li class="border-b border-divider px-5 py-6 text-muted-foreground">
+				{t('home.noPublicProjects')}
+			</li>
 		{/each}
 	</ul>
 </section>

@@ -15,6 +15,7 @@ import argparse
 import asyncio
 import os
 
+from app.api.src import telemetry
 from app.api.src.db.backfill import backfill
 
 
@@ -28,7 +29,8 @@ def main() -> None:
         help="PostgreSQL URL (default: FLOCK_DATABASE_URL)",
     )
     args = parser.parse_args()
-    done = asyncio.run(backfill(args.database_url, report=print))
+    telemetry.configure_logging("info")
+    done = asyncio.run(backfill(args.database_url))
     print(f"backfilled {done} runs" if done else "nothing to backfill")
 
 

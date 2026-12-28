@@ -13,6 +13,7 @@
 
 <script lang="ts">
 	import { CopyButton } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { ClassValue } from 'svelte/elements';
 
 	interface Props {
@@ -26,7 +27,7 @@
 		class?: ClassValue;
 	}
 
-	let { code, lang, label = 'Copy code', wrap = false, class: className }: Props = $props();
+	let { code, lang, label = t('lists.copyCode'), wrap = false, class: className }: Props = $props();
 
 	const html = $derived(hljs.highlight(code, { language: lang }).value);
 </script>

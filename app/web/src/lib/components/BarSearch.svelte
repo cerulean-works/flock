@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Icon, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { tick, type Snippet } from 'svelte';
 
 	/**
@@ -10,7 +11,7 @@
 
 	interface Props {
 		value: string;
-		/** What's searched, for the placeholder and labels: `runs` reads "Search runs…". */
+		/** What's searched, in the reader's language, for the placeholder and labels: `runs` reads "Search runs…". */
 		things: string;
 		/** The placeholder when "Search <things>…" doesn't fit, e.g. "Search by prefix…". */
 		placeholder?: string;
@@ -40,7 +41,7 @@
 	let {
 		value = $bindable(),
 		things,
-		placeholder = `Search ${things}…`,
+		placeholder = t('lists.search', { things }),
 		keys = '/',
 		slash = true,
 		open = false,
@@ -147,8 +148,8 @@
 				size="icon-xs"
 				icon="x"
 				class="flex-none"
-				aria-label="Clear the search"
-				{@attach hint('Clear the search')}
+				aria-label={t('lists.clearSearch')}
+				{@attach hint(t('lists.clearSearch'))}
 				onmousedown={(e) => e.preventDefault()}
 				onclick={() => {
 					clear();

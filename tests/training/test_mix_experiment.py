@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import pickle
 from collections import Counter
@@ -272,6 +273,7 @@ def rank_batches(
     batch_size: int = 1,
     seed: int = 0,
     skip: int = 0,
+    joined_ranks: int = 1,
 ) -> list[list[str]]:
     """Read one rank's batches the way a `DataLoader` takes them from its workers in turn."""
     batches = mix.batches(
@@ -281,6 +283,7 @@ def rank_batches(
         world_size=world_size,
         workers=workers,
         skip=skip,
+        joined_ranks=joined_ranks,
     )
     per_worker = []
     for worker in range(max(workers, 1)):
@@ -528,6 +531,39 @@ def test_resume_yields_the_tail_of_an_uncut_run(
         uncut = rank_batches(mix, monkeypatch, **options)
         for skip in range(len(uncut) + 1):
             assert rank_batches(mix, monkeypatch, skip=skip, **options) == uncut[skip:]
+
+
+@pytest.mark.parametrize("world_size, joined_ranks, workers", [(1, 2, 0), (1, 4, 2), (2, 2, 3)])
+def test_joined_ranks_join_the_batches_of_the_wider_runs_ranks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    world_size: int,
+    joined_ranks: int,
+    workers: int,
+) -> None:
+    mix = two_source_stream(tmp_path, block_rows=5)
+    wide = world_size * joined_ranks
+    for rank in range(world_size):
+        options = {"rank": rank, "world_size": world_size, "workers": workers, "batch_size": 2}
+        joined = rank_batches(mix, monkeypatch, joined_ranks=joined_ranks, **options)
+        parts = [
+            rank_batches(
+                mix,
+                monkeypatch,
+                rank=rank * joined_ranks + part,
+                world_size=wide,
+                workers=workers,
+                batch_size=2,
+            )
+            for part in range(joined_ranks)
+        ]
+        assert joined == [list(itertools.chain(*batches)) for batches in zip(*parts, strict=True)]
+        assert len(joined) == mix.steps(batch_size=2, world_size=wide, workers=workers)
+        for skip in (1, len(joined) - 1):
+            resumed = rank_batches(
+                mix, monkeypatch, joined_ranks=joined_ranks, skip=skip, **options
+            )
+            assert resumed == joined[skip:]
 
 
 def test_a_loader_with_another_worker_count_is_refused(
@@ -963,3 +999,67 @@ def test_a_resume_under_another_rule_is_refused(
     trainer.mix = mixes[1]
     with pytest.raises(ValueError, match="manifest"):
         trainer.validate_state_dict(saved)
+
+
+def packed_stream_trainer(
+    mix: MixStream,
+    config: Olmo2Config,
+    tokenizer: TokenizersBackend,
+    tmp_path: Path,
+    joined_ranks: int,
+) -> StreamTrainer:
+    base = stream_trainer(mix, config, tokenizer, tmp_path / str(joined_ranks), workers=0)
+    return StreamTrainer(
+        config=base.config.model_copy(
+            update={
+                "batch_size": base.config.batch_size * joined_ranks,
+                "micro_batches": joined_ranks,
+                "pack_sequences": True,
+            }
+        ),
+        model=Olmo2(replace(config, attn_implementation="packed-sdpa")),
+        tokenizer=tokenizer,
+        mix=mix,
+        joined_ranks=joined_ranks,
+    )
+
+
+@pytest.mark.usefixtures("packed_sdpa")
+def test_joined_ranks_read_and_train_the_wider_runs_rows(
+    config: Olmo2Config,
+    tokenizer: TokenizersBackend,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    mix = letters_mix(tmp_path)
+    trainer = packed_stream_trainer(mix, config, tokenizer, tmp_path, joined_ranks=2)
+    # As two ranks: streams of 10 and 11 rows give five updates of two batches of two.
+    assert trainer.total_steps == 5
+    assert trainer.stream_contract["stream_joined_ranks"] == 2
+    assert (
+        "stream_joined_ranks"
+        not in stream_trainer(mix, config, tokenizer, tmp_path / "one", workers=0).stream_contract
+    )
+    trainer.train()
+    assert int(trainer.state.step.item()) == 5
+
+
+def test_joined_ranks_must_divide_the_batch(
+    config: Olmo2Config,
+    tokenizer: TokenizersBackend,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    mix = letters_mix(tmp_path)
+    batch_of_two = stream_trainer(mix, config, tokenizer, tmp_path, workers=0).config
+    for joined_ranks in (0, 3):
+        with pytest.raises(ValueError, match="joined_ranks must divide batch_size"):
+            StreamTrainer(
+                config=batch_of_two,
+                model=Olmo2(config),
+                tokenizer=tokenizer,
+                mix=mix,
+                joined_ranks=joined_ranks,
+            )

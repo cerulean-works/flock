@@ -1,3 +1,5 @@
+import { t } from '#lib/i18n/index.ts';
+
 /**
  * One run's curve for one metric: steps (`x`) and values (`y`), growable for live runs.
  *
@@ -264,25 +266,64 @@ export const SMOOTHING_METHODS: Record<
 	SmoothingType,
 	{ label: string; param: string; min: number; max: number; step: number; start: number }
 > = {
-	none: { label: 'No smoothing', param: '', min: 0, max: 0, step: 1, start: 0 },
+	none: {
+		get label() {
+			return t('charts.smoothingNone');
+		},
+		param: '',
+		min: 0,
+		max: 0,
+		step: 1,
+		start: 0
+	},
 	ema: {
-		label: 'Exponential moving average',
-		param: 'Weight',
+		get label() {
+			return t('charts.smoothingEma');
+		},
+		get param() {
+			return t('charts.smoothingWeight');
+		},
 		min: 0,
 		max: 0.99,
 		step: 0.01,
 		start: 0.6
 	},
 	twema: {
-		label: 'Time weighted EMA',
-		param: 'Weight',
+		get label() {
+			return t('charts.smoothingTwema');
+		},
+		get param() {
+			return t('charts.smoothingWeight');
+		},
 		min: 0,
 		max: 0.99,
 		step: 0.01,
 		start: 0.6
 	},
-	average: { label: 'Running average', param: 'Window', min: 1, max: 100, step: 1, start: 10 },
-	gaussian: { label: 'Gaussian', param: 'Sigma', min: 0.1, max: 100, step: 0.1, start: 10 }
+	average: {
+		get label() {
+			return t('charts.smoothingAverage');
+		},
+		get param() {
+			return t('charts.smoothingWindow');
+		},
+		min: 1,
+		max: 100,
+		step: 1,
+		start: 10
+	},
+	gaussian: {
+		get label() {
+			return t('charts.smoothingGaussian');
+		},
+		get param() {
+			return t('charts.smoothingSigma');
+		},
+		min: 0.1,
+		max: 100,
+		step: 0.1,
+		start: 10
+	}
 };
 
 export const SMOOTHING_TYPES = Object.keys(SMOOTHING_METHODS) as SmoothingType[];

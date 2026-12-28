@@ -2,6 +2,7 @@
 	import { Button, Checkbox, hint } from '@cerulean-works/ui';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { compareHref, evalRows, formatScore } from '#lib/evals.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { modelApi, modelCall, shellWord } from '#lib/models.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import type { ModelEvalRun, ModelVersionDetail } from '#lib/types.ts';
@@ -48,11 +49,11 @@
 {#if !version.evals?.length}
 	<!-- The empty pages' look: a muted line, then the command in a code block to copy. -->
 	<div class="grid max-w-[68ch] gap-3 text-body text-muted-foreground">
-		<p>No eval runs have scored this version yet. Score it with:</p>
+		<p>{t('models.noEvals')}</p>
 		<CodeSample
 			code="flock eval run --model {ref} --suite base_easy --wandb-project model-evals --out results"
 			lang="bash"
-			label="Copy command"
+			label={t('models.copyCommand')}
 			wrap
 		/>
 	</div>
@@ -61,7 +62,7 @@
 {:else if runs === null}
 	<Skeleton />
 {:else if !runs.length}
-	<p class="text-body text-muted-foreground">The eval runs of this version can’t be read.</p>
+	<p class="text-body text-muted-foreground">{t('models.evalsUnreadable')}</p>
 {:else}
 	<div class="mb-3 flex min-h-9 items-center gap-3 text-body text-muted-foreground">
 		{#if pair.length === 2}
@@ -72,17 +73,17 @@
 				href={compareHref(pair[0].entity, pair[0].project, pair[0].id, pair[1].path)}
 				icon="git-compare-arrows"
 			>
-				Compare items
+				{t('models.compareItems')}
 			</Button>
 		{:else}
-			<span>Check two runs to compare them doc by doc.</span>
+			<span>{t('models.checkTwo')}</span>
 		{/if}
 	</div>
 	<div class="overflow-x-auto">
 		<table class="w-full border-collapse text-body">
 			<thead>
 				<tr class="h-9 border-b border-divider text-left text-small text-muted-foreground">
-					<th class="px-2 font-medium">Score</th>
+					<th class="px-2 font-medium">{t('models.score')}</th>
 					{#each runs as run (run.path)}
 						<th class="px-2 text-right font-medium whitespace-nowrap">
 							<span class="inline-flex items-center gap-2">
@@ -90,7 +91,7 @@
 									checked={checked.has(run.path)}
 									disabled={!checked.has(run.path) && checked.size >= 2}
 									onCheckedChange={(on) => (on ? checked.add(run.path) : checked.delete(run.path))}
-									aria-label="Compare {run.display_name ?? run.id}"
+									aria-label={t('models.compareRun', { name: run.display_name ?? run.id })}
 								/>
 								<a
 									class="text-link underline-offset-3 hover:underline"
@@ -110,7 +111,7 @@
 						<th scope="row" class="px-2 text-left font-normal">
 							<span class="font-mono text-small">{row.name}</span>
 							<span class="ml-1.5 text-small text-faint" {@attach hint(row.hash)}>
-								{row.kind === 'suite' ? 'suite' : row.metric}{uses[row.name] > 1
+								{row.kind === 'suite' ? t('models.suite') : row.metric}{uses[row.name] > 1
 									? ` · ${row.hash.slice(0, 12)}`
 									: ''}
 							</span>
@@ -128,7 +129,7 @@
 				{:else}
 					<tr>
 						<td class="px-2 py-3 text-muted-foreground" colspan={runs.length + 1}>
-							No results file of these runs scores this version, so there are no scores to show.
+							{t('models.noScores')}
 						</td>
 					</tr>
 				{/each}

@@ -4,6 +4,7 @@
  * time), up to 50 GiB a file.
  */
 
+import { t } from './i18n/index.ts';
 import { SINGLE_PUT_LIMIT, UPLOAD_LIMIT, bucketCall } from './storage.ts';
 import type { PresignRequest, Presigned } from './types.ts';
 import { bytes } from './utils.ts';
@@ -85,7 +86,7 @@ export class UploadQueue {
 			const upload = new Upload(key, file);
 			if (file.size > UPLOAD_LIMIT) {
 				upload.state = 'failed';
-				upload.error = `Files over ${bytes(UPLOAD_LIMIT)} have to be uploaded with aws s3 cp.`;
+				upload.error = t('storage.tooLarge', { limit: bytes(UPLOAD_LIMIT) });
 			}
 			this.uploads.push(upload);
 		}
@@ -144,9 +145,9 @@ export class UploadQueue {
 	}
 
 	async #multipart(upload: Upload) {
-		const t = this.#transport;
+		const transport = this.#transport;
 		const { key } = upload;
-		const started = await t.presign({
+		const started = await transport.presign({
 			method: 'multipart',
 			key,
 			size: upload.size,
@@ -164,7 +165,7 @@ export class UploadQueue {
 					{ length: Math.min(PARALLEL_PARTS, count - first + 1) },
 					(_, i) => first + i
 				);
-				const { parts } = await t.presign({
+				const { parts } = await transport.presign({
 					method: 'parts',
 					key,
 					upload_id: uploadId,
@@ -173,7 +174,7 @@ export class UploadQueue {
 				await Promise.all(
 					numbers.map(async (n) => {
 						const chunk = upload.file.slice((n - 1) * partSize, n * partSize);
-						const etag = await t.put(
+						const etag = await transport.put(
 							parts![String(n)],
 							chunk,
 							null,
@@ -183,17 +184,17 @@ export class UploadQueue {
 							},
 							upload.controller.signal
 						);
-						if (!etag) throw new Error('The S3 proxy didn’t return the part’s ETag');
+						if (!etag) throw new Error(t('storage.noEtag'));
 						etags[n - 1] = etag;
 					})
 				);
 			}
 			if (upload.controller.signal.aborted) throw new Cancelled();
-			const { url } = await t.presign({ method: 'complete', key, upload_id: uploadId });
-			await t.complete(url!, completion(etags), upload.controller.signal);
+			const { url } = await transport.presign({ method: 'complete', key, upload_id: uploadId });
+			await transport.complete(url!, completion(etags), upload.controller.signal);
 		} catch (e) {
 			// Parts already stored would otherwise wait on the S3 server for nothing.
-			await t.presign({ method: 'abort', key, upload_id: uploadId }).catch(() => {});
+			await transport.presign({ method: 'abort', key, upload_id: uploadId }).catch(() => {});
 			throw e;
 		}
 	}
@@ -222,7 +223,7 @@ export function s3ErrorMessage(body: string): string | null {
 
 /** Why a request to the proxy at `url` failed without an answer. */
 export const unreachable = (url: string) =>
-	`Couldn’t reach the S3 proxy at ${/^[a-z]+:\/\/[^/?#]+/i.exec(url)?.[0] ?? url}.`;
+	t('storage.proxyUnreachable', { origin: /^[a-z]+:\/\/[^/?#]+/i.exec(url)?.[0] ?? url });
 
 /** A file to upload, with its path under the folder it goes in. */
 export interface Picked {
@@ -278,7 +279,10 @@ export function browserTransport(org: string, bucket: string): Transport {
 					if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.getResponseHeader('etag'));
 					else
 						reject(
-							new Error(s3ErrorMessage(xhr.responseText) ?? `The S3 proxy answered ${xhr.status}`)
+							new Error(
+								s3ErrorMessage(xhr.responseText) ??
+									t('storage.proxyAnswered', { status: xhr.status })
+							)
 						);
 				};
 				xhr.onerror = () => reject(new Error(unreachable(url)));
@@ -304,7 +308,9 @@ export function browserTransport(org: string, bucket: string): Transport {
 			const text = await res.text();
 			const failed = /<Error>/.test(text) ? s3ErrorMessage(text) : null;
 			if (!res.ok || failed)
-				throw new Error(failed ?? s3ErrorMessage(text) ?? `The S3 proxy answered ${res.status}`);
+				throw new Error(
+					failed ?? s3ErrorMessage(text) ?? t('storage.proxyAnswered', { status: res.status })
+				);
 		}
 	};
 }

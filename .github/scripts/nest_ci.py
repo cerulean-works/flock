@@ -9,6 +9,8 @@
 """Runs calls on Nest from GitHub Actions: `hello` proves the job's sign-in on one GPU; `submit`, `wait` and `cancel` run one eval of a model on a suite across the GPUs of one node; `watch` starts the evals of the checkpoints [`flock.eval.watch.missing`] lists and leaves them to run: the next cycle finds each by its key; `gpu-tests` starts the GPU tests of `tests/training`, for `wait` and `cancel` to follow.
 
 Run it with `uv run --script`, so only Nest and an HTTP client are installed on the runner. The job signs in with the OIDC token GitHub issues for the run (`.github/workflows/nest.yml` sets the `NEST_*` variables). The eval reads its tasks from the Flock hub's eval copies and its weights from Hugging Face, or from Flock for a checkpoint saved there, so the worker needs no shared filesystem. Its shards, one per GPU, are balanced by `seconds/<suite>.json`, each task's scoring seconds from a run of OLMo 2 1B on one H200 at the bank's settings; a suite without one is split by task count. With `--project`, the finished run is also logged there as `flock eval log` logs it, on the leaderboards `--leaderboard` names.
+
+The worker says what it scores in plain lines of its own log, marked `SAY` or `SUMMARY`: the suite and what it measures, each task a shard starts and what it measures, and on a failure the task and the reason. `wait` copies only those lines to the public log, and the `SUMMARY` ones to the job summary too; `watch` shows the last one of each eval it finds. Every other line of the worker's log names hosts and paths and stays on Nest.
 """
 
 import argparse
@@ -51,6 +53,11 @@ BANK = "bank-evals"
 CALLS = 2
 WATCH_GPUS = 4
 TRIES = 3
+# The marks of the worker's lines meant for the public log, and also for the job summary. Each
+# line is written here and says nothing of the model, its project or the node: a model's name
+# may be private, and a watched checkpoint's always may.
+SAY = "flock-eval: "
+SUMMARY = "flock-eval-summary: "
 
 
 def with_session[T](call: Callable[[], T]) -> T:
@@ -83,7 +90,7 @@ class TestsFailed(Exception):
 
 
 class ShardFailed(Exception):
-    """A shard's `flock eval run` exited with an error. Its message names only the shard and its exit code, so the public log prints it."""
+    """A shard's `flock eval run` exited with an error. Its message names only the shard, the task it was on with that task's `about`, and the reason by kind (out of GPU memory, a signal or an exit code), so the public log prints it."""
 
 
 @nest.remote(gpu=1, cpu=1, time="0:05:00", source=False)
@@ -301,6 +308,8 @@ def evaluate(
         if project:
             refuse_unless_private()
 
+        # The training step a checkpoint was saved at, which the row's notes name.
+        step = None
         if model.startswith("flock:"):
             # By number from here on, so a tag moved while the shards load changes nothing.
             version = models.cache.resolve(model.removeprefix("flock:"))
@@ -311,6 +320,7 @@ def evaluate(
             small = ["flock.json", "config.json"]
             folder = models.download(model.removeprefix("flock:"), allow=small)
             saved = json.loads(Path(folder, "flock.json").read_text())
+            step = saved.get("step")
             if saved["architecture"] not in AT_PARITY:
                 raise NotAtParity(f"{saved['architecture']} has no parity on record")
             config = json.loads(Path(folder, "config.json").read_text())
@@ -372,7 +382,21 @@ def evaluate(
             banked.write_bytes(written)
 
         tasks = list(by_name(SUITES[suite].tasks).values())
-        planned = [len(shard) for shard in shard_tasks(tasks, gpus, seconds.get(suite, {}))]
+        # A shard scores its tasks in this order, so its first task without predictions is the
+        # one it is on.
+        sharded = shard_tasks(tasks, gpus, seconds.get(suite, {}))
+        planned = [len(shard) for shard in sharded]
+        named = f"{len(tasks)} task{'' if len(tasks) == 1 else 's'}"
+        on = f"{named} on {gpus} GPU{'' if gpus == 1 else 's'}"
+        print(f"{SUMMARY}Scoring {suite}, {on}: {SUITES[suite].about}", flush=True)
+        if bank:
+            print(
+                f"{SAY}Then its scores are compared with the bank's run of this model.", flush=True
+            )
+        if project:
+            print(
+                f"{SAY}Then it is logged as a row, with notes saying what was scored.", flush=True
+            )
         # Opened before anything is staged, so a refused key fails first. It ends failed if
         # the call raises.
         with wandb.init(
@@ -408,6 +432,7 @@ def evaluate(
             target.put(readme, f"{destination.rpartition('/')[0]}/README.md")
 
             # Staged and downloaded once, for every shard.
+            print(f"{SAY}Copying the tasks' datasets from the hub's eval copies.", flush=True)
             staged = Path(scratch, "evalhub")
             for repo, revision in sorted(pins(tasks)):
                 for attempt in range(5):
@@ -420,6 +445,7 @@ def evaluate(
                             raise
                         time.sleep(10 * 2**attempt)
             stages["staging"], clock = time.monotonic() - clock, time.monotonic()
+            print(f"{SAY}Downloading the model's weights.", flush=True)
             if model.startswith("flock:"):
                 folder = models.download(model.removeprefix("flock:"))
                 # The tokenizer's repo, which the shards load offline.
@@ -451,6 +477,11 @@ def evaluate(
                 "HF_DATASETS_OFFLINE": "1",
                 "HF_HUB_OFFLINE": "1",
                 "TMPDIR": scratch,
+                # Qwen3.5's reference kernel pads each row to a multiple of 64 tokens, so one
+                # batch of 5,461 three-token requests peaks at 118 GiB. That fits a shard's H200
+                # only if earlier tasks left the cache unfragmented; expandable segments change
+                # no score.
+                "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
                 # The call's CPUs, shared out by shard. Every pool is capped: left to size
                 # itself by the node's CPUs, eight shards' pools passed the account's thread
                 # limit and a tokenizer could not start its own.
@@ -493,11 +524,22 @@ def evaluate(
 
                 # A task writes its predictions once it is scored, so their count is its shard's
                 # progress.
+                told = [-1] * gpus
                 while True:
                     time.sleep(30)
                     done = [len(list(folder.glob("predictions/*.jsonl"))) for folder in folders]
                     progress = {f"shard_{i}/tasks_done": n for i, n in enumerate(done, start=1)}
                     run.log({"tasks_done": sum(done), "tasks": sum(planned), **progress})
+                    # Each time a shard has moved on, the task it is on now and what it measures.
+                    for index, shard in enumerate(sharded, start=1):
+                        count = done[index - 1]
+                        if count < len(shard) and told[index - 1] != count:
+                            told[index - 1] = count
+                            print(
+                                f"{SAY}{sum(done)} of {named} done; shard {index} "
+                                f"scores {shard[count].name}: {shard[count].about}",
+                                flush=True,
+                            )
                     codes = [shard.poll() for shard in shards]
                     failed = [(i, code) for i, code in enumerate(codes, start=1) if code]
                     if failed:
@@ -508,9 +550,28 @@ def evaluate(
                         copy.parent.mkdir(exist_ok=True)
                         shutil.copy(Path(scratch, f"shard-{index}.log"), copy)
                         run.save(str(copy), base_path=run.dir, policy="now")
-                        raise ShardFailed(f"shard {index} of {gpus} exited with {code}")
+                        # Only these words leave the log: which task, and the reason by kind.
+                        shard, count = sharded[index - 1], done[index - 1]
+                        where = "after its last task"
+                        if count < len(shard):
+                            where = f"while scoring {shard[count].name} ({shard[count].about})"
+                        if "OutOfMemoryError" in copy.read_text(errors="replace"):
+                            reason = "the GPU ran out of memory"
+                        elif code < 0:
+                            reason = f"it was stopped by signal {-code}"
+                        else:
+                            reason = f"it exited with code {code}"
+                        left = []
+                        for shard, count in zip(sharded, done, strict=True):
+                            left.extend(task.name for task in shard[count:])
+                        scored = f"{sum(done)} of {named} scored"
+                        print(f"{SUMMARY}{scored}; left: {', '.join(left)}.", flush=True)
+                        failure = ShardFailed(f"shard {index} of {gpus} stopped {where}: {reason}")
+                        print(f"{SUMMARY}Failed: {failure}.", flush=True)
+                        raise failure
                     if all(code == 0 for code in codes):
                         break
+                print(f"{SUMMARY}All {named} scored.", flush=True)
             finally:
                 for shard in shards:
                     if shard.poll() is None:
@@ -553,6 +614,9 @@ def evaluate(
                     listed = ", ".join(moved[:20]) or "no task in both files"
                     raise Regressed(f"against {ORG}/{bank}/{reference[0]}: {listed}")
                 run.summary["compared_with"] = f"{ORG}/{bank}/{reference[0]}"
+                listed = f"; {len(found.changed)} scored differently on purpose were only listed"
+                same = f"No score moved against the bank's run{listed if found.changed else ''}."
+                print(f"{SUMMARY}{same}", flush=True)
 
             # A second run, in the project people read: the scores, the results file and every
             # task's predictions, a private task's under `private/`. It refuses a public
@@ -567,9 +631,33 @@ def evaluate(
                     leaderboards=leaderboards,
                     display_name=display_name or None,
                     notes=notes or None,
+                    gpus=gpus,
+                    step=step,
                 )
                 run.summary["stage_seconds/logging"] = time.monotonic() - clock
+                print(f"{SUMMARY}Logged as a row, its notes saying what was scored.", flush=True)
     return stages
+
+
+def public_lines(job: Execution, offset: int) -> tuple[list[tuple[str, str]], int]:
+    """
+    Reads `job`'s log from `offset` to its end and returns its whole lines marked `SAY` or `SUMMARY`, each as `(mark, text)`, and the offset after the last whole line, where the next read starts.
+    """
+    data = b""
+    while True:
+        at = offset + len(data)
+        part = with_session(lambda at=at: job.logs(1 << 20, offset=at))
+        data += part.data
+        if not part.exists or part.next_offset >= part.size or not part.data:
+            break
+    # A line the worker is still writing is read whole on the next call.
+    whole = data[: data.rfind(b"\n") + 1]
+    lines = []
+    for line in whole.decode(errors="replace").splitlines():
+        for mark in (SAY, SUMMARY):
+            if line.startswith(mark):
+                lines.append((mark, line.removeprefix(mark)))
+    return lines, offset + len(whole)
 
 
 def admitted(call: Callable[[], Execution]) -> Execution:
@@ -703,12 +791,25 @@ def main() -> None:
                 TIME,
             )
         )
+        # Why it runs, in words. The model is named only by the masked input, never here.
+        if os.environ["GITHUB_EVENT_NAME"] == "push":
+            why = (
+                f"A push to main changed the eval code or what it runs on, so the reference "
+                f"model is scored on "
+                f"{args.suite} again and must give the bank's scores."
+            )
+        else:
+            chosen = "the suite its size picks" if args.suite == "auto" else args.suite
+            why = f"Started by hand: the model given is scored on {chosen}"
+            if args.bank:
+                why += " and must give the bank's scores"
+            why += ", logged as a row too." if args.project else "."
         # This step ends here, so GitHub serves its log, and the id with it, while the call runs.
         where = f"execution {job.id}, tracker run {ORG}/eval-ci/{key}, results {args.destination}"
-        print(where, flush=True)
+        print(f"{why}\n{where}", flush=True)
         print(f"::notice title=Nest call::{where}")
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-            summary.write(f"{where}\n")
+            summary.write(f"{why}\n\n{where}\n\n")
         return
 
     if args.step == "watch":
@@ -728,6 +829,12 @@ def main() -> None:
 
         # A run is named by its id and a checkpoint by its step: a private project's name and
         # its models' paths stay out of this log.
+        print(
+            "Each finished training run tagged board:<name> has its last checkpoint scored on "
+            "its board's suite, and one tagged eval:all or eval:step-<n> its checkpoints as it "
+            "trains, unless a row of them is already there.",
+            flush=True,
+        )
         lines = [f"run {run.rpartition('/')[2]}: left out, {why}" for run, why in skipped]
         # The evals are left to run: nothing here waits for them or cancels them, so a cycle
         # takes seconds and one that fails halfway stops no eval an earlier one started. The
@@ -743,19 +850,28 @@ def main() -> None:
                     job = with_session(lambda key=key: Execution.find(key))
                     if job is not None:
                         status = with_session(job.status)
+                        # What its worker said last: how far it got, or why it failed. A log
+                        # that can't be read changes nothing here.
+                        try:
+                            said, _ = public_lines(job, 0)
+                        except Exception:  # noqa: BLE001
+                            said = []
+                        last = f": {said[-1][1]}" if said else ""
                         # Not a failure: the call may still run, and an operator reconciles it.
                         if status.state == "UNKNOWN":
                             lines.append(f"{label}: Nest does not know its eval's state ({key})")
                             break
                         if status.terminal and not status.succeeded:
-                            lines.append(f"{label}: try {attempt} ended {status.state} ({key})")
+                            lines.append(
+                                f"{label}: try {attempt} ended {status.state} ({key}){last}"
+                            )
                             continue
                         state = (
                             "is scored and its row is not linked yet"
                             if status.succeeded
                             else "runs"
                         )
-                        lines.append(f"{label}: its eval {state} ({key})")
+                        lines.append(f"{label}: its eval {state} ({key}){last}")
                         break
                     if taken or started == CALLS:
                         lines.append(f"{label}: waits for a later cycle")
@@ -777,7 +893,10 @@ def main() -> None:
                         )
                         break
                     started += 1
-                    lines.append(f"{label}: started, try {attempt} of {TRIES}, execution {job.id}")
+                    lines.append(
+                        f"{label}: started on {checkpoint.suite}, try {attempt} of {TRIES}, "
+                        f"execution {job.id}"
+                    )
                     break
                 else:
                     lines.append(f"{label}: its eval failed {TRIES} times and is not tried again")
@@ -821,9 +940,12 @@ def main() -> None:
         return
 
     # The calls run at once on Nest, so waiting for them in turn takes as long as the longest.
-    failed = []
+    failed, said_already = [], []
+    summary = open(os.environ["GITHUB_STEP_SUMMARY"], "a")  # noqa: SIM115 - kept for the step
     for key in sent:
-        start_time, state, lost, job = time.monotonic(), None, 0, None
+        start_time, state, lost, job, offset = time.monotonic(), None, 0, None, 0
+        # Whether the worker's own words for a failure reached the summary.
+        worded = False
         while True:
             try:
                 job = job or with_session(lambda key=key: Execution.find(key))
@@ -841,11 +963,35 @@ def main() -> None:
                     break
                 time.sleep(30)
                 continue
+            # The worker's plain lines since the last look; a log that can't be read now is read
+            # at the next look, and it holds nothing the call's state depends on.
+            try:
+                said, offset = public_lines(job, offset)
+            except Exception as error:  # noqa: BLE001
+                said = []
+                print(f"{key}: its log could not be read ({type(error).__name__})", flush=True)
+            for mark, text in said:
+                print(text, flush=True)
+                if mark == SUMMARY:
+                    summary.write(f"- {text}\n")
+                    worded = worded or text.startswith("Failed:")
+            summary.flush()
             if status.state != state:
                 state = status.state
                 print(f"{key} {time.monotonic() - start_time:6.0f} s  {state}", flush=True)
-            # `UNKNOWN` is final for the caller too: an operator reconciles it.
+            # `UNKNOWN` is final for the caller too: an operator reconciles it. The worker's last
+            # lines may reach its log after its state does, so the log is read once more.
             if status.terminal or state == "UNKNOWN":
+                time.sleep(15)
+                try:
+                    said, offset = public_lines(job, offset)
+                except Exception:  # noqa: BLE001
+                    said = []
+                for mark, text in said:
+                    print(text, flush=True)
+                    if mark == SUMMARY:
+                        summary.write(f"- {text}\n")
+                        worded = worded or text.startswith("Failed:")
                 break
             time.sleep(30)
         if job is None:
@@ -863,6 +1009,9 @@ def main() -> None:
                 )
                 message = error.remote_message if ours else ""
                 failed.append(f"execution {job.id}: {error.remote_type} {message}")
+                # A shard's failure the worker already put in the summary is not written twice.
+                if worded and error.remote_type.endswith(".ShardFailed"):
+                    said_already.append(failed[-1])
                 break
             except Exception as error:  # noqa: BLE001
                 # A call that did not succeed raises the same each time; only a lost read is new.
@@ -871,6 +1020,10 @@ def main() -> None:
                     continue
                 failed.append(f"execution {job.id}: {type(error).__name__}")
                 break
+    for failure in failed:
+        if failure not in said_already:
+            summary.write(f"- **Failed:** {failure}\n")
+    summary.close()
     if failed:
         raise SystemExit("\n".join(failed))
 

@@ -1,4 +1,5 @@
 import { fail, isHttpError, redirect } from '@sveltejs/kit';
+import { t } from '#lib/i18n/index.ts';
 import { authConfig, refreshUser, signIn } from '#lib/server/auth.ts';
 import { change, refused, flock } from '#lib/server/flock.ts';
 import type { Role } from '#lib/types.ts';
@@ -42,8 +43,8 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const name = formText(form, 'name');
 		const password = String(form.get('password') ?? '');
-		if (!name) return fail(400, { name, error: 'Enter your name' });
-		if (password.length < 8) return fail(400, { name, error: 'Use at least 8 characters' });
+		if (!name) return fail(400, { name, error: t('settings.enterYourName') });
+		if (password.length < 8) return fail(400, { name, error: t('settings.min8') });
 		const org = formText(form, 'org');
 		const res = await signIn(
 			cookies,
@@ -56,7 +57,7 @@ export const actions: Actions = {
 
 	/** Join with the signed-in account (the invited email's). */
 	join: async ({ locals, params, request }) => {
-		if (!locals.user) return fail(401, { error: 'Sign in first' });
+		if (!locals.user) return fail(401, { error: t('settings.signInFirst') });
 		const org = formText(await request.formData(), 'org');
 		const res = await change('POST', `${invitePath(params.token)}/accept`, {});
 		if (refused(res)) return res;

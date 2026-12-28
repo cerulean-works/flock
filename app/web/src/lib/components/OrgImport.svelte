@@ -5,6 +5,8 @@
 
 <script lang="ts">
 	import { Button, FormError, StateMark, hint, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
+	import Message from '#lib/components/Message.svelte';
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import MetaItem from '#lib/components/MetaItem.svelte';
@@ -12,7 +14,7 @@
 	import WandbImportFields from '#lib/components/WandbImportFields.svelte';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import type { ImportState } from '#lib/types.ts';
-	import { count, dateTime, relativeTime } from '#lib/utils.ts';
+	import { dateTime, relativeTime } from '#lib/utils.ts';
 	import { pollImport, wandbImport } from '#lib/wandb.ts';
 
 	interface Props {
@@ -44,18 +46,18 @@
 		const mark = job ? `${job.state}/${job.current_project}/${job.projects_done}` : null;
 		if (seen !== null && mark !== seen) {
 			if (seen.startsWith('running/') && job?.state === 'finished')
-				toast.success(`Imported ${count(job.runs_done, 'run')} from ${job.entity}`);
+				toast.success(t('imports.runsImportedFrom', { n: job.runs_done, entity: job.entity }));
 			invalidateAll();
 		}
 		seen = mark;
 	});
 
 	const STATES: Record<ImportState, { label: string; tone: string }> = {
-		running: { label: 'Importing', tone: 'bg-state-running' },
-		finished: { label: 'Finished', tone: 'bg-state-finished' },
-		failed: { label: 'Failed', tone: 'bg-state-failed' },
-		cancelled: { label: 'Cancelled', tone: 'bg-faint' },
-		interrupted: { label: 'Interrupted', tone: 'bg-faint' }
+		running: { label: t('imports.stateRunning'), tone: 'bg-state-running' },
+		finished: { label: t('imports.stateFinished'), tone: 'bg-state-finished' },
+		failed: { label: t('imports.stateFailed'), tone: 'bg-state-failed' },
+		cancelled: { label: t('imports.stateCancelled'), tone: 'bg-faint' },
+		interrupted: { label: t('imports.stateInterrupted'), tone: 'bg-faint' }
 	};
 
 	// Copied and skipped runs are both done with; the total can grow as runs are listed.
@@ -63,7 +65,6 @@
 	const share = $derived(
 		shown && shown.runs_total > 0 ? Math.min(1, handled / shown.runs_total) : 0
 	);
-	const n = (v: number) => v.toLocaleString('en-US');
 
 	let resuming = $state(false);
 	const starting = new Mutation({
@@ -71,14 +72,14 @@
 			const wandb = wandbImport(form, org);
 			return wandb && 'error' in wandb ? wandb.error : null;
 		},
-		success: () => 'Import started',
+		success: () => t('imports.started'),
 		done: () => (resuming = false)
 	});
 	// It may have ended on its own just before the cancel arrived.
 	const cancelling = new Mutation<{ import: Job }>({
 		toastErrors: true,
 		success: (data) =>
-			data.import.state === 'cancelled' ? 'Import cancelled' : 'The import had already ended'
+			data.import.state === 'cancelled' ? t('imports.cancelled') : t('imports.alreadyEnded')
 	});
 </script>
 
@@ -87,19 +88,23 @@
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
 			<StateMark state={shown.state} label={STATES[shown.state].label} />
 			<span class="min-w-0 truncate">
-				From <span class="font-medium">{shown.entity}</span>
-				{#if shown.base_url !== 'https://api.wandb.ai'}
-					<span class="text-muted-foreground">on {shown.base_url}</span>
-				{/if}
+				<Message
+					text={shown.base_url === 'https://api.wandb.ai'
+						? t('imports.from', { entity: shown.entity })
+						: t('imports.fromServer', { entity: shown.entity, server: shown.base_url })}
+				>
+					{#snippet name(inner)}<span class="font-medium">{inner}</span>{/snippet}
+					{#snippet server(inner)}<span class="text-muted-foreground">{inner}</span>{/snippet}
+				</Message>
 			</span>
 			<span
 				class="ml-auto text-body text-muted-foreground"
 				{@attach hint(dateTime(shown.started_at))}
 			>
 				{#if shown.finished_at}
-					Ended {relativeTime(shown.finished_at, now)}
+					{t('imports.endedAt', { time: relativeTime(shown.finished_at, now) })}
 				{:else}
-					Started {relativeTime(shown.started_at, now)}
+					{t('imports.startedAt', { time: relativeTime(shown.started_at, now) })}
 				{/if}
 			</span>
 		</div>
@@ -107,7 +112,7 @@
 		<div
 			class="h-1.5 overflow-hidden rounded-full bg-muted"
 			role="progressbar"
-			aria-label="Runs imported"
+			aria-label={t('imports.runsImported')}
 			aria-valuemin={0}
 			aria-valuemax={shown.runs_total}
 			aria-valuenow={handled}
@@ -120,36 +125,39 @@
 
 		<MetaRow>
 			<MetaItem icon="activity" class="text-foreground">
-				{n(handled)} of {count(shown.runs_total, 'run')}
+				{t('imports.runsDone', { done: handled, total: shown.runs_total })}
 			</MetaItem>
 			<MetaItem icon="folder">
-				{n(shown.projects_done)} of {count(shown.projects_total, 'project')}
+				{t('imports.projectsDone', { done: shown.projects_done, total: shown.projects_total })}
 			</MetaItem>
 			{#if running && shown.current_project}
 				<MetaItem icon="folder-input">
-					Copying <span class="text-foreground">{shown.current_project}</span>
+					<Message text={t('imports.copying', { project: shown.current_project })}>
+						{#snippet name(inner)}<span class="text-foreground">{inner}</span>{/snippet}
+					</Message>
 				</MetaItem>
 			{/if}
 			{#if shown.runs_skipped}
-				<MetaItem icon="circle-check">{n(shown.runs_skipped)} already here</MetaItem>
+				<MetaItem icon="circle-check"
+					>{t('imports.alreadyHere', { n: shown.runs_skipped })}</MetaItem
+				>
 			{/if}
 			{#if shown.runs_failed}
 				<MetaItem icon="triangle-exclamation-point" class="text-destructive">
-					{n(shown.runs_failed)} failed
+					{t('imports.nFailed', { n: shown.runs_failed })}
 				</MetaItem>
 			{/if}
 		</MetaRow>
 
 		{#if shown.error}
 			<p class="text-body break-words text-destructive">
-				{shown.state === 'failed' ? 'Stopped by an error.' : 'Last error.'}
+				{shown.state === 'failed' ? t('imports.stoppedByError') : t('imports.lastError')}
 				{shown.error}
 			</p>
 		{/if}
 		{#if shown.state === 'interrupted'}
 			<p class="text-body text-muted-foreground">
-				Flock restarted during the import and doesn’t keep the API key. Resume it with the key and
-				the runs already copied are skipped.
+				{t('imports.interruptedHint')}
 			</p>
 		{/if}
 
@@ -157,13 +165,13 @@
 			{#if running}
 				<form method="POST" action="?/cancelImport" use:enhance={cancelling.enhance}>
 					<Button type="submit" variant="outline" pending={cancelling.pending}>
-						Cancel import
+						{t('imports.cancel')}
 					</Button>
 				</form>
 			{:else if !resuming}
 				<div>
 					<Button variant="outline" onclick={() => (resuming = true)} icon="download">
-						Resume import
+						{t('imports.resume')}
 					</Button>
 				</div>
 			{/if}
@@ -171,11 +179,11 @@
 	</div>
 {:else if superadmin && !resuming}
 	<p class="mt-2 text-muted-foreground">
-		Copy every project and run from a W&B team or user into {label}.
+		{t('imports.copyEverything', { org: label })}
 	</p>
 	<div class="mt-4">
 		<Button variant="outline" onclick={() => (resuming = true)} icon="download">
-			Import from W&B
+			{t('imports.fromWandb')}
 		</Button>
 	</div>
 {/if}
@@ -189,13 +197,13 @@
 			url={job?.base_url ?? ''}
 			always
 		/>
-		<p class="text-body text-muted-foreground">Runs already in {label} are skipped.</p>
+		<p class="text-body text-muted-foreground">{t('imports.runsSkipped', { org: label })}</p>
 		<FormError error={starting.error} />
 		<div class="flex gap-2">
 			<Button variant="primary" type="submit" pending={starting.pending}>
-				{shown ? 'Resume import' : 'Start import'}
+				{shown ? t('imports.resume') : t('imports.start')}
 			</Button>
-			<Button variant="outline" onclick={() => (resuming = false)}>Cancel</Button>
+			<Button variant="outline" onclick={() => (resuming = false)}>{t('common.cancel')}</Button>
 		</div>
 	</form>
 {/if}

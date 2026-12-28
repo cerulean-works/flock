@@ -8,6 +8,7 @@
 
 import { error } from '@sveltejs/kit';
 import type { ResolvedPathname } from '$app/types';
+import { t } from './i18n/index.ts';
 import type { ColumnKind } from './types.ts';
 import {
 	flockFilter,
@@ -365,8 +366,8 @@ export async function groupsCall<T>(url: string, init: CallInit = {}, fetchFn: F
 		const body = (json ?? {}) as { message?: string; error?: string };
 		const message =
 			res.status === 409
-				? 'A group with this name exists'
-				: (body.message ?? body.error ?? `Flock answered ${res.status}`);
+				? t('groups.nameTaken')
+				: (body.message ?? body.error ?? t('groups.flockAnswered', { status: res.status }));
 		throw new GroupsError(res.status, message);
 	}
 	return json as T;
@@ -761,6 +762,7 @@ export function fixedState(filters: readonly RunFilter[]): string | null {
  * A new group's name (D225): `lr × batch_size` for two Varies keys, `qk_norm on / off` for one
  * boolean, `data_mix: web-v2, web-v3` for one key with up to 3 values; `N runs` when nothing
  * varies. A W&B group's name comes first, and `, finished` follows when the filters fix the state.
+ * It is saved with the group and read by everyone, so it stays English in every language.
  */
 export function groupName(
 	configs: readonly Record<string, unknown>[],
@@ -909,11 +911,16 @@ export const chartKey = (key: string) => key.replace(/^summary\./, '');
 
 /** `val/loss ↓`: the metric and its direction, lowest (↓) or highest (↑) is best. */
 export const bestLabel = (key: string | null, order: BestOrder | null) =>
-	key ? `${metricLabel(key)} ${order === 'desc' ? '↑' : '↓'}` : 'Not set';
+	key ? `${metricLabel(key)} ${order === 'desc' ? '↑' : '↓'}` : t('groups.notSet');
 
 /** `val/loss, lowest`: the same in words, for tooltips and screen readers. */
-export const bestWords = (key: string | null, order: BestOrder | null) =>
-	key ? `${metricLabel(key)}, ${order === 'desc' ? 'highest' : 'lowest'}` : 'Not set';
+export function bestWords(key: string | null, order: BestOrder | null) {
+	if (!key) return t('groups.notSet');
+	const metric = metricLabel(key);
+	return order === 'desc'
+		? t('groups.metricHighest', { metric })
+		: t('groups.metricLowest', { metric });
+}
 
 /** A value's change from another's, signed with a real minus: `−0.055`. */
 export function formatDelta(v: number): string {

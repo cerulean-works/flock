@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { t } from '#lib/i18n/index.ts';
 import { flockAnswer } from '#lib/server/flock.ts';
 import type { Board } from '#lib/leaderboard.ts';
 import type { PageServerLoad } from './$types';
@@ -14,9 +15,10 @@ export const load: PageServerLoad = async ({ params, url }) => {
 	const res = await flockAnswer(
 		`/api/v1/orgs/${encodeURIComponent(params.org)}/leaderboard${board ? `?board=${encodeURIComponent(board)}` : ''}`
 	);
+	// A 404's message stays English: the error page reads what's missing from it (not-found.ts).
 	if (res.status === 404)
 		error(404, board ? `leaderboard ${board} not found` : `organization ${params.org} not found`);
-	if (!res.ok) error(res.status as 500, `Flock responded ${res.status}`);
+	if (!res.ok) error(res.status as 500, t('evals.flockResponded', { status: res.status }));
 	const answer = (await res.json()) as Board;
 	const base = `/api/v1/orgs/${encodeURIComponent(params.org)}/leaderboard?board=`;
 	// A board deleted between the two reads is left out.

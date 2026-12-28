@@ -2,6 +2,7 @@
  * dialogs fill in, and how an import reads in its row. */
 
 import { nameOf, parentOf } from './datasets.ts';
+import { t } from './i18n/index.ts';
 import { type Scope, asScope } from './scope.ts';
 import type { HFDatasetPreview, HFImport } from './types.ts';
 import { bytes } from './utils.ts';
@@ -24,9 +25,9 @@ const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 /** Why `repo` isn't a Hub repository id, or null. */
 export function repoError(repo: string): string | null {
-	if (!repo) return 'Enter a repository';
+	if (!repo) return t('imports.repoEmpty');
 	if (!REPO.test(repo) || repo.split('/').some((p) => p === '.' || p === '..'))
-		return 'Enter the repository as owner/name';
+		return t('imports.repoShape');
 	return null;
 }
 
@@ -132,36 +133,37 @@ export function importsAt(
 
 /** What a running import is doing, for its row. */
 export function progressText(job: HFImport): string {
-	const done = `${bytes(job.bytes_done)} of ${bytes(job.bytes_total)}`;
+	const moved = { done: bytes(job.bytes_done), total: bytes(job.bytes_total) };
 	switch (job.phase) {
 		case 'downloading':
-			return `Downloading. ${done}`;
+			return t('imports.downloading', moved);
 		case 'converting':
-			return `Converting to Lance. ${job.files_done} of ${job.files_total} files`;
+			return t('imports.converting', { done: job.files_done, total: job.files_total });
 		case 'uploading':
-			return `Uploading. ${done}`;
+			return t('imports.uploading', moved);
 		case 'committing':
-			return 'Checking the files';
+			return t('imports.checking');
 		default:
-			return 'Starting';
+			return t('imports.starting');
 	}
 }
 
 /** How an import that ended reads, for its row. */
 export function endedText(job: HFImport): string {
+	const { repo } = job;
 	switch (job.state) {
 		case 'finished':
 			return job.result?.existing
-				? `${job.repo} was already imported as version ${job.result.version}.`
-				: `Imported ${job.repo}.`;
+				? t('imports.existing', { repo, version: job.result.version })
+				: t('imports.imported', { repo });
 		case 'failed':
-			return `The import of ${job.repo} failed.`;
+			return t('imports.importFailed', { repo });
 		case 'cancelled':
-			return `The import of ${job.repo} was cancelled.`;
+			return t('imports.importCancelled', { repo });
 		case 'interrupted':
-			return `The import of ${job.repo} stopped when the server restarted. Start it again.`;
+			return t('imports.importInterrupted', { repo });
 		default:
-			return `Importing ${job.repo}`;
+			return t('imports.importing', { repo });
 	}
 }
 
@@ -171,7 +173,7 @@ export class HFError extends Error {
 	body: Record<string, unknown>;
 
 	constructor(status: number, body: Record<string, unknown>) {
-		super(String(body.message ?? `Flock answered ${status}`));
+		super(String(body.message ?? t('datasets.answered', { status })));
 		this.status = status;
 		this.body = body;
 	}

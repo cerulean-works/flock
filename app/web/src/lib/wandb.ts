@@ -1,4 +1,5 @@
 import { invalidate } from '$app/navigation';
+import { t } from './i18n/index.ts';
 import type { OrgImport as Job } from './types.ts';
 import { formText } from './utils.ts';
 
@@ -41,10 +42,9 @@ export function wandbImport(
 	const chosen = formText(form, WANDB_FIELDS.entity) || entity;
 	const api_key = formText(form, WANDB_FIELDS.key);
 	const base_url = formText(form, WANDB_FIELDS.url);
-	if (!chosen) return { error: 'Enter the W&B entity to import' };
-	if (!api_key) return { error: 'Enter a W&B API key' };
-	if (base_url && !/^https?:\/\/\S+$/.test(base_url))
-		return { error: 'Enter the W&B server as an http(s) URL' };
+	if (!chosen) return { error: t('settings.enterEntity') };
+	if (!api_key) return { error: t('settings.enterWandbKey') };
+	if (base_url && !/^https?:\/\/\S+$/.test(base_url)) return { error: t('settings.wandbUrl') };
 	return { value: { entity: chosen, api_key, ...(base_url ? { base_url } : {}) } };
 }
 

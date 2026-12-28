@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { t } from '#lib/i18n/index.ts';
 import { flockAnswer } from '#lib/server/flock.ts';
 import type { RequestHandler } from './$types';
 
@@ -10,7 +11,7 @@ import type { RequestHandler } from './$types';
 const ROUTES = /^(|runs|runs\/[^/]+\/[^/]+|suites|boards\/[^/]+)$/;
 
 const relay: RequestHandler = async ({ params, request, url }) => {
-	if (!ROUTES.test(params.op)) error(404, 'Not found');
+	if (!ROUTES.test(params.op)) error(404, t('evals.notFound'));
 	const op = params.op.split('/').map(encodeURIComponent).join('/');
 	const body =
 		request.method === 'GET' || request.method === 'DELETE' ? undefined : await request.text();

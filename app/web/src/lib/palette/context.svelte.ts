@@ -1,4 +1,5 @@
 import { Keymap, PaletteController, getKeymap, getPalette } from '@cerulean-works/ui';
+import { preloadData } from '$app/navigation';
 
 /**
  * Where each source's rows sit at the palette's top with nothing typed, lowest first: what is
@@ -42,6 +43,14 @@ export function pageKeymap(): Keymap {
 	} catch {
 		return new Keymap({ navigate: () => {} });
 	}
+}
+
+/**
+ * Reads the page of the row resting in the palette's cursor ahead, so Enter is no slower than a
+ * click on a link. Only Flock's own pages: a site elsewhere (Canopy, Nest) is left alone.
+ */
+export function preloadPlace(href: string) {
+	if (href.startsWith('/') && !href.startsWith('//')) void preloadData(href).catch(() => {});
 }
 
 /** Home's own command field: ⌘K puts the cursor there instead of opening the dialog. */

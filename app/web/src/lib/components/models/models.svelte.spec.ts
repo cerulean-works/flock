@@ -422,9 +422,10 @@ describe('ModelView', () => {
 
 	it('lists the Versions with the Primary badge, run, step and row menu', async () => {
 		serve({ [`${API}/olmo2-1b/-/versions`]: () => page(versions) });
+		// The run column shows on wider tables.
+		await screen.viewport(1280, 800);
 		view('http://flock.test/models/acme/olmo2-1b?tab=versions');
 		const row = screen.getByRole('row').filter({ hasText: 'checkpoint-12000' });
-		// (The run column shows on wider screens.)
 		await expect.element(row).toBeInTheDocument();
 		const run = row.element().querySelector('a[href="/acme/pretrain/runs/3k9x2"]');
 		expect(run?.textContent).toBe('3k9x2');
@@ -435,7 +436,7 @@ describe('ModelView', () => {
 			'checkpoint-900'
 		]);
 		const primaryRow = screen.getByRole('row').filter({ hasText: 'Primary' });
-		expect(primaryRow.element().getAttribute('aria-current')).toBe('true');
+		expect(primaryRow.element().querySelector('[aria-current="true"]')?.textContent).toBe('v12');
 
 		await screen.getByRole('button', { name: 'Actions for Version 14' }).click();
 		const menu = screen.getByRole('menu');
@@ -444,10 +445,11 @@ describe('ModelView', () => {
 				.getByRole('menuitem')
 				.all()
 				.map((i) => i.element().textContent!.trim())
-		).toEqual(['View', 'Make primary', 'Add tag…', 'Delete…']);
+		).toEqual(['View', 'Make primary', 'Add tag…', 'Remove tag checkpoint-12000…', 'Delete…']);
 		expect(menu.getByRole('menuitem', { name: 'View' }).element().getAttribute('href')).toBe(
 			'/models/acme/olmo2-1b?tab=versions&version=14'
-		);
+		); // Back to the phone the later tests expect.
+		await screen.viewport(414, 896);
 	});
 
 	it('makes a version primary from the row menu and keeps the version shown', async () => {
@@ -910,8 +912,8 @@ describe('DeletedModels', () => {
 			[`${API}/-/trash/versions/9`]: () => new Response(null, { status: 204 })
 		});
 		render(DeletedModels, { org: 'acme', entries: [deletedVersion], now: NOW });
-		await screen.getByRole('button', { name: 'Delete now' }).click();
-		const confirm = screen.getByRole('button', { name: 'Delete for good' });
+		await screen.getByRole('button', { name: 'Delete for good…' }).click();
+		const confirm = screen.getByRole('button', { name: 'Delete for good', exact: true });
 		await expect.element(confirm).toBeDisabled();
 		await screen.getByLabelText('Type acme/olmo2-1b@7 to confirm').fill('acme/olmo2-1b@7');
 		await confirm.click();

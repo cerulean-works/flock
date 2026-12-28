@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Input, Select, Switch, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import {
 		addedColumn,
 		cellMark,
@@ -27,7 +28,12 @@
 		preview?.sources.find((s) => s.path === source)?.schema ?? [];
 	const problems = $derived(preview?.problems ?? []);
 	const names = $derived(new Set(columns.map((c) => c.name)));
-	const MARKS = { renamed: 'renamed', cast: 'cast', null: 'null', value: 'value' } as const;
+	const MARKS = {
+		renamed: t('datasets.markRenamed'),
+		cast: t('datasets.markCast'),
+		null: 'null',
+		value: t('datasets.markValue')
+	};
 
 	/** One source shown at a time on small screens. */
 	let shownSource = $state(0);
@@ -76,9 +82,9 @@
 		!f ? '' : 'null' in f ? 'null' : 'value' in f ? 'value' : `col:${f.column}`;
 
 	function label(f: ColumnFrom | undefined): string {
-		if (!f) return 'Choose…';
-		if ('null' in f) return 'Null';
-		if ('value' in f) return 'Value';
+		if (!f) return t('datasets.choose');
+		if ('null' in f) return t('datasets.null');
+		if ('value' in f) return t('datasets.value');
 		return f.column;
 	}
 
@@ -92,7 +98,11 @@
 
 <div class="grid gap-3">
 	{#if sources.length > 1}
-		<div class="flex flex-wrap gap-1 sm:hidden" role="tablist" aria-label="Source shown">
+		<div
+			class="flex flex-wrap gap-1 sm:hidden"
+			role="tablist"
+			aria-label={t('datasets.sourceShown')}
+		>
 			{#each sources as s, k (s)}
 				<Button
 					size="sm"
@@ -108,7 +118,7 @@
 		<table class="w-full border-collapse text-body">
 			<thead>
 				<tr class="border-b text-left text-small text-muted-foreground">
-					<th class="min-w-56 px-2 py-2 font-medium">Column in the blend</th>
+					<th class="min-w-56 px-2 py-2 font-medium">{t('datasets.columnInBlend')}</th>
 					{#each sources as s, k (s)}
 						<th
 							class={[
@@ -119,7 +129,7 @@
 							<span class="block truncate font-mono" {@attach hint(s)}>{s}</span>
 						</th>
 					{/each}
-					<th class="w-24"><span class="sr-only">Order and remove</span></th>
+					<th class="w-24"><span class="sr-only">{t('datasets.orderAndRemove')}</span></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -131,7 +141,7 @@
 								<Input
 									class="h-8 font-mono text-small"
 									value={column.name}
-									aria-label="Name of column {i + 1}"
+									aria-label={t('datasets.nameOfColumn', { n: i + 1 })}
 									{disabled}
 									oninput={(e) => update(i, { name: e.currentTarget.value })}
 								/>
@@ -145,14 +155,14 @@
 										<Select.Trigger
 											size="sm"
 											class="h-7 min-w-0 flex-1 font-mono text-small"
-											aria-label="Type of {column.name}"
+											aria-label={t('datasets.typeOf', { column: column.name })}
 										>
 											<span class="truncate">{column.type}</span>
 										</Select.Trigger>
 										<Select.Content>
-											{#each typeChoices(preview, column.type) as t (t)}
-												<Select.Item value={t} label={t}
-													><span class="font-mono text-small">{t}</span></Select.Item
+											{#each typeChoices(preview, column.type) as type (type)}
+												<Select.Item value={type} label={type}
+													><span class="font-mono text-small">{type}</span></Select.Item
 												>
 											{/each}
 										</Select.Content>
@@ -161,10 +171,10 @@
 										<Switch
 											checked={column.nullable}
 											onCheckedChange={(on) => update(i, { nullable: on })}
-											aria-label="{column.name} can be null"
+											aria-label={t('datasets.canBeNull', { column: column.name })}
 											{disabled}
 										/>
-										Nullable
+										{t('datasets.nullable')}
 									</label>
 								</div>
 								{#each own as p (p)}
@@ -192,7 +202,7 @@
 												'h-8 w-full font-mono text-small',
 												bad && 'border-destructive text-destructive'
 											]}
-											aria-label="{column.name} from {s}"
+											aria-label={t('datasets.columnFrom', { column: column.name, source: s })}
 										>
 											<span class="truncate">{label(from)}</span>
 										</Select.Trigger>
@@ -206,21 +216,25 @@
 															? f.type
 															: ok
 																? `${f.type} → ${column.type}`
-																: `${f.type}, can’t become ${column.type}`}
+																: t('datasets.cannotBecome', { from: f.type, to: column.type })}
 													</span>
 												</Select.Item>
 											{/each}
 											<Select.Separator />
-											<Select.Item value="null" label="Null">Null</Select.Item>
-											<Select.Item value="value" label="Value">Value…</Select.Item>
+											<Select.Item value="null" label={t('datasets.null')}
+												>{t('datasets.null')}</Select.Item
+											>
+											<Select.Item value="value" label={t('datasets.value')}
+												>{t('datasets.valueMore')}</Select.Item
+											>
 										</Select.Content>
 									</Select.Root>
 									{#if from && 'value' in from}
 										<Input
 											class="h-7 font-mono text-small"
 											value={String(from.value)}
-											placeholder="Value for every row"
-											aria-label="Value of {column.name} for {s}"
+											placeholder={t('datasets.valueEveryRow')}
+											aria-label={t('datasets.valueOf', { column: column.name, source: s })}
 											{disabled}
 											oninput={(e) =>
 												setFrom(i, s, { value: parseValue(e.currentTarget.value, column.type) })}
@@ -243,7 +257,7 @@
 							<Button
 								variant="ghost"
 								size="icon-sm"
-								aria-label="Move {column.name} up"
+								aria-label={t('datasets.moveUp', { name: column.name })}
 								disabled={disabled || i === 0}
 								onclick={() => move(i, -1)}
 								icon="arrow-up"
@@ -251,7 +265,7 @@
 							<Button
 								variant="ghost"
 								size="icon-sm"
-								aria-label="Move {column.name} down"
+								aria-label={t('datasets.moveDown', { name: column.name })}
 								disabled={disabled || i === columns.length - 1}
 								onclick={() => move(i, 1)}
 								icon="arrow-down"
@@ -259,7 +273,7 @@
 							<Button
 								variant="ghost"
 								size="icon-sm"
-								aria-label="Remove {column.name}"
+								aria-label={t('datasets.removeColumn', { name: column.name })}
 								{disabled}
 								onclick={() => (columns = columns.filter((_, j) => j !== i))}
 								icon="trash"
@@ -280,14 +294,14 @@
 			onclick={() => (columns = [...columns, sourceColumn(sources, names)])}
 			icon="plus"
 		>
-			Add a column naming each row’s source
+			{t('datasets.addSourceColumn')}
 		</Button>
 	{/if}
 
 	{#if unused.length}
 		<div>
-			<h4 class="text-small font-medium text-muted-foreground">Not in the blend</h4>
-			<ul class="mt-1 flex flex-wrap gap-1.5" aria-label="Source columns not in the blend">
+			<h4 class="text-small font-medium text-muted-foreground">{t('datasets.notInBlend')}</h4>
+			<ul class="mt-1 flex flex-wrap gap-1.5" aria-label={t('datasets.columnsNotInBlend')}>
 				{#each unused as u (`${u.source}:${u.name}`)}
 					<li>
 						<Button
@@ -295,7 +309,7 @@
 							size="sm"
 							class="h-7 text-small"
 							{disabled}
-							{@attach hint(`Add ${u.name} from ${u.source}, null for the other sources`)}
+							{@attach hint(t('datasets.addColumnFrom', { column: u.name, source: u.source }))}
 							onclick={() =>
 								(columns = [...columns, addedColumn(u.name, u.type, u.source, sources, names)])}
 							icon="plus"

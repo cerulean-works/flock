@@ -483,7 +483,7 @@ def test_a_failing_run_doesnt_hold_up_the_others(
     monkeypatch.setattr(Store, "_compact_run", failing)
     with caplog.at_level("ERROR"):
         assert flock.call(flock.store.compact()) is True  # r fails
-    assert f"compacting run {bad} failed" in caplog.text
+    assert "compacting a run failed" in caplog.text and f"run_pk={bad}" in caplog.text
     assert flock.call(flock.store.compact()) is True  # s still compacts
     assert flock.call(flock.store.compact()) is False  # r waits out COMPACT_RETRY
     counts = flock.call(flock.store.db.fetch("SELECT name, count(*) FROM series_chunks "

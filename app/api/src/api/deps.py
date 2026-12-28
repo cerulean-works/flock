@@ -7,6 +7,7 @@ from fastapi import Depends, Request
 from fastapi.responses import Response
 from pydantic import AfterValidator, Field
 
+from app.api.src import telemetry
 from app.api.src.core.accounts import Session, User
 from app.api.src.core.errors import Forbidden
 from app.api.src.core.store import Org, Project, Run, Store
@@ -106,6 +107,7 @@ async def current_user(request: Request, store: StoreDep) -> User:
             if session is None or user is None:
                 raise APIError(401, "invalid or expired access token")
             request.state.session, request.state.credential = session, "browser"
+            telemetry.bind(user=user.pk, credential="browser")
             return user
         if credentials.startswith(accounts.CLI_TOKEN_PREFIX):
             session = await accounts.session_for_cli_token(credentials)
@@ -113,6 +115,7 @@ async def current_user(request: Request, store: StoreDep) -> User:
             if session is None or user is None:
                 raise APIError(401, "invalid or expired CLI token: run flock login again")
             request.state.session, request.state.credential = session, "cli"
+            telemetry.bind(user=user.pk, credential="cli")
             return user
         key = credentials
     api_key = await accounts.api_key(key) if key else None
@@ -120,6 +123,7 @@ async def current_user(request: Request, store: StoreDep) -> User:
     if user is None:
         raise APIError(401, "invalid or missing access token, CLI token or wandb key")
     request.state.api_key, request.state.credential = api_key, "wandb"
+    telemetry.bind(user=user.pk, credential="wandb")
     return user
 
 

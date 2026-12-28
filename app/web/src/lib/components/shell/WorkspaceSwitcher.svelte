@@ -5,6 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { datasetsHref } from '#lib/datasets.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { modelsHref } from '#lib/models.ts';
 	import { storageHref } from '#lib/storage.ts';
 	import type { OrgEntry } from '#lib/types.ts';
@@ -61,8 +62,8 @@
 			'group h-auto justify-start gap-3 rounded-lg text-left font-normal hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent',
 			compact ? 'p-1.5' : 'w-full px-2 py-2'
 		)}
-		aria-label="{label ?? 'No organization'}, signed in as {me.name}"
-		{@attach hint(compact ? `${label ?? 'No organization'}, signed in as ${me.name}` : undefined)}
+		aria-label={t('shell.signedInAs', { org: label, name: me.name })}
+		{@attach hint(compact ? t('shell.signedInAs', { org: label, name: me.name }) : undefined)}
 	>
 		<span class="relative flex-none">
 			{#if label}
@@ -84,7 +85,7 @@
 			<span class="grid min-w-0 flex-1 leading-tight">
 				<span class="truncate font-medium">{label ?? me.name}</span>
 				<span class="truncate text-small text-muted-foreground">
-					{label ? me.name : orgs.length ? me.email : 'No organization yet'}
+					{label ? me.name : orgs.length ? me.email : t('shell.noOrganization')}
 				</span>
 			</span>
 			<Icon name="chevrons-up-down" class="flex-none text-muted-foreground" />
@@ -98,7 +99,7 @@
 		{#if orgs.length}
 			<DropdownMenu.Group>
 				<DropdownMenu.GroupHeading class="text-small font-normal text-muted-foreground">
-					Organizations
+					{t('common.organizations')}
 				</DropdownMenu.GroupHeading>
 				{#each orgs as o (o.name)}
 					<DropdownMenu.Item onSelect={() => choose(o.name)} {@attach hint(o.name)}>
@@ -113,7 +114,7 @@
 				{/each}
 				{#if org}
 					<DropdownMenu.Item href={orgHref(org)} icon="settings" class={LINK}>
-						Settings
+						{t('common.settings')}
 					</DropdownMenu.Item>
 				{/if}
 			</DropdownMenu.Group>
@@ -130,16 +131,16 @@
 				</span>
 			</DropdownMenu.GroupHeading>
 			<DropdownMenu.Item href={resolve('/(app)/account')} icon="key-round" class={LINK}>
-				Account and keys
+				{t('shell.accountAndKeys')}
 			</DropdownMenu.Item>
 			{#if me.is_superadmin}
 				<DropdownMenu.Item href={resolve('/(app)/admin')} icon="shield" class={LINK}>
-					Super admin
+					{t('shell.superAdmin')}
 				</DropdownMenu.Item>
 			{/if}
 			{#if session}
 				<DropdownMenu.Item icon="log-out" class={LINK} onSelect={() => signOut?.requestSubmit()}>
-					Sign out
+					{t('shell.signOut')}
 				</DropdownMenu.Item>
 			{/if}
 		</DropdownMenu.Group>

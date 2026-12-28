@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { postAction } from '#lib/data/post-action.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Member } from '#lib/types.ts';
 	import ResetLinkDialog from './ResetLinkDialog.svelte';
 
@@ -24,8 +25,10 @@
 		toastErrors: true,
 		submit: (form) => (asked = String(form.get('role'))),
 		success: () => {
-			const as = asked === 'admin' ? 'an admin' : 'a member';
-			return self ? `You’re now ${as} of ${org}` : `${member.name} is now ${as}`;
+			const admin = asked === 'admin';
+			return self
+				? t('settings.youAreNow', { org, admin })
+				: t('settings.memberIsNow', { name: member.name, admin });
 		}
 	});
 	let roleForm = $state<HTMLFormElement>();
@@ -41,28 +44,28 @@
 			variant="ghost"
 			size="icon-sm"
 			icon="ellipsis"
-			aria-label="{member.name} actions"
+			aria-label={t('settings.actionsOf', { name: member.name })}
 			disabled={changing.pending}
 		/>
 		<DropdownMenu.Content align="end" class="w-56">
 			{#if admin}
 				<DropdownMenu.Item onSelect={() => roleForm?.requestSubmit()} icon="user-cog">
 					{#if self}
-						{role === 'admin' ? 'Make me an admin' : 'Step down to member'}
+						{role === 'admin' ? t('settings.makeMeAdmin') : t('settings.stepDown')}
 					{:else}
-						{role === 'admin' ? 'Make admin' : 'Make member'}
+						{role === 'admin' ? t('settings.makeAdmin') : t('settings.makeMember')}
 					{/if}
 				</DropdownMenu.Item>
 				{#if !self}
 					<DropdownMenu.Item onSelect={() => (resetting = true)} icon="key-round">
-						Password reset link…
+						{t('settings.passwordResetMore')}
 					</DropdownMenu.Item>
 				{/if}
 				<DropdownMenu.Separator />
 			{/if}
 			{#if self}
 				<DropdownMenu.Item variant="destructive" onSelect={() => (removing = true)} icon="log-out">
-					Leave {org}…
+					{t('settings.leaveMore', { org })}
 				</DropdownMenu.Item>
 			{:else}
 				<DropdownMenu.Item
@@ -70,7 +73,7 @@
 					onSelect={() => (removing = true)}
 					icon="user-minus"
 				>
-					Remove from {org}…
+					{t('settings.removeFromMore', { org })}
 				</DropdownMenu.Item>
 			{/if}
 		</DropdownMenu.Content>
@@ -83,15 +86,17 @@
 	<ResetLinkDialog bind:open={resetting} user={member} action="?/reset" />
 	<ConfirmDialog
 		bind:open={removing}
-		title={self ? `Leave ${org}?` : `Remove ${member.name} from ${org}?`}
-		description={self
-			? `You’ll lose access to its projects, but your runs stay. Rejoining takes a new invite.`
-			: `They’ll lose access to its projects, but their runs stay.`}
-		confirmLabel={self ? 'Leave' : 'Remove'}
+		title={self
+			? t('settings.leaveTitle', { org })
+			: t('settings.removeTitle', { name: member.name, org })}
+		description={self ? t('settings.leaveNote') : t('settings.removeNote')}
+		confirmLabel={self ? t('settings.leave') : t('common.remove')}
 		danger
 		onconfirm={async () => {
 			await postAction('?/remove', { user: member.id });
-			toast.success(self ? `You left ${org}` : `Removed ${member.name}`);
+			toast.success(
+				self ? t('settings.youLeft', { org }) : t('settings.memberRemoved', { name: member.name })
+			);
 		}}
 	/>
 {/if}

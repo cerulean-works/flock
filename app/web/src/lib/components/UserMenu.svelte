@@ -4,6 +4,7 @@
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
 	import { postAction } from '#lib/data/post-action.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { UserInfo } from '#lib/types.ts';
 	import ResetLinkDialog from './ResetLinkDialog.svelte';
 
@@ -14,8 +15,8 @@
 		toastErrors: true,
 		success: () =>
 			user.is_superadmin
-				? `${user.name} is now a super admin`
-				: `${user.name} is no longer a super admin`
+				? t('settings.nowSuperAdmin', { name: user.name })
+				: t('settings.noLongerSuperAdmin', { name: user.name })
 	});
 	let promote = $state<HTMLFormElement>();
 	let demotingSelf = $state(false);
@@ -28,13 +29,13 @@
 		variant="ghost"
 		size="icon-sm"
 		icon="ellipsis"
-		aria-label="{user.name} actions"
+		aria-label={t('settings.actionsOf', { name: user.name })}
 		disabled={promoting.pending}
 	/>
 	<DropdownMenu.Content align="end" class="w-56">
 		{#if !user.is_superadmin}
 			<DropdownMenu.Item onSelect={() => promote?.requestSubmit()} icon="shield">
-				Make super admin
+				{t('settings.makeSuperAdmin')}
 			</DropdownMenu.Item>
 		{:else if self}
 			<DropdownMenu.Item onSelect={() => (demotingSelf = true)}>
@@ -42,7 +43,8 @@
 					size={16}
 					strokeWidth={1.75}
 					class="mr-1.5 inline align-[-3px] text-muted-foreground"
-				/> Stop being a super admin…
+				/>
+				{t('settings.stopSuperAdminMore')}
 			</DropdownMenu.Item>
 		{:else}
 			<DropdownMenu.Item onSelect={() => promote?.requestSubmit()}>
@@ -50,16 +52,17 @@
 					size={16}
 					strokeWidth={1.75}
 					class="mr-1.5 inline align-[-3px] text-muted-foreground"
-				/> Remove super admin
+				/>
+				{t('settings.removeSuperAdmin')}
 			</DropdownMenu.Item>
 		{/if}
 		{#if !self}
 			<DropdownMenu.Item onSelect={() => (resetting = true)} icon="key-round">
-				Password reset link…
+				{t('settings.passwordResetMore')}
 			</DropdownMenu.Item>
 			<DropdownMenu.Separator />
 			<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)} icon="trash">
-				Delete account…
+				{t('settings.deleteAccountMore')}
 			</DropdownMenu.Item>
 		{/if}
 	</DropdownMenu.Content>
@@ -78,26 +81,26 @@
 {#if self}
 	<ConfirmDialog
 		bind:open={demotingSelf}
-		title="Stop being a super admin?"
-		description="You keep your organization roles but lose this page. Only another super admin can undo this."
-		confirmLabel="Stop being a super admin"
+		title={t('settings.stopSuperAdminTitle')}
+		description={t('settings.stopSuperAdminNote')}
+		confirmLabel={t('settings.stopSuperAdmin')}
 		danger
 		onconfirm={async () => {
 			await postAction('?/superadmin', { user: user.id, value: 'false' });
-			toast.success('You’re no longer a super admin');
+			toast.success(t('settings.stoppedSuperAdmin'));
 		}}
 	/>
 {:else}
 	<ResetLinkDialog bind:open={resetting} {user} action="?/reset" />
 	<ConfirmDialog
 		bind:open={deleting}
-		title="Delete {user.name}’s account?"
-		description="They can’t sign in and their wandb keys stop working. Their runs stay. There is no undo."
-		confirmLabel="Delete account"
+		title={t('settings.deleteAccountTitle', { name: user.name })}
+		description={t('settings.deleteAccountNote')}
+		confirmLabel={t('settings.deleteAccount')}
 		danger
 		onconfirm={async () => {
 			await postAction('?/deleteUser', { user: user.id });
-			toast.success(`Deleted ${user.name}’s account`);
+			toast.success(t('settings.accountDeleted', { name: user.name }));
 		}}
 	/>
 {/if}

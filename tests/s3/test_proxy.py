@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import base64
 import os
 import shutil
 import subprocess
 import threading
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 from urllib.parse import unquote
@@ -15,17 +17,10 @@ import httpx
 import pytest
 from botocore.exceptions import ClientError
 
-from tests.app.conftest import RustProxyServer
 from tests.s3.conftest import Creds, S3Env, code, status
-from tests.s3.test_chunked import crc32, frame
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-    from contextlib import AbstractContextManager
     from pathlib import Path
-    from typing import Any
-
-    from tests.conftest import Clock
 
 
 def test_objects_round_trip(env: S3Env) -> None:
@@ -111,6 +106,22 @@ def test_listings_with_prefixes_and_pagination(env: S3Env) -> None:
     assert v1["IsTruncated"]
     rest = s3.list_objects(Bucket=bucket, Prefix="a/", Marker="a/03")
     assert [o["Key"] for o in rest["Contents"]] == ["a/04", "a/05", "a/06"]
+
+
+def crc32(data: bytes) -> str:
+    return base64.b64encode(zlib.crc32(data).to_bytes(4, "big")).decode()
+
+
+def frame(data: bytes, size: int = 4096, trailer: str | None = None) -> bytes:
+    """``data`` aws-chunked, with a CRC32 trailer if given."""
+    out = b"".join(
+        b"%x\r\n%s\r\n" % (len(data[i : i + size]), data[i : i + size])
+        for i in range(0, len(data), size)
+    )
+    out += b"0\r\n"
+    if trailer is not None:
+        out += f"x-amz-checksum-crc32:{trailer}\r\n".encode()
+    return out + b"\r\n"
 
 
 def test_aws_chunked_uploads_are_decoded(env: S3Env) -> None:
@@ -307,35 +318,31 @@ def test_bad_credentials_are_refused(env: S3Env) -> None:
     assert unsigned.status_code == 403
 
 
-def test_an_expired_key_is_refused(env: S3Env, clock: Callable[[str], Clock]) -> None:
-    # The Rust proxy runs in its own process, with the real clock.
-    rust = isinstance(env.flock.proxy, RustProxyServer)
-    wall = None if rust else clock("app.api.src.s3_proxy.app")
+def test_an_expired_key_is_refused(env: S3Env) -> None:
     bucket = env.bucket()
     creds = env.key("alice", ttl=1)
     env.s3(creds).put_object(Bucket=bucket, Key="x", Body=b"x")
-    if wall is None:
-        time.sleep(2)
-    else:
-        wall.advance(2)
+    time.sleep(1.1)
     with pytest.raises(ClientError) as error:
         env.s3(creds).get_object(Bucket=bucket, Key="x")
     assert code(error.value) == "ExpiredToken"
 
 
-def test_lowering_the_maximum_refuses_older_keys_at_once(
-    env: S3Env, invalidates: Callable[[str], AbstractContextManager[None]]
-) -> None:
+def test_lowering_the_maximum_refuses_older_keys_at_once(env: S3Env) -> None:
     bucket = env.bucket(org="lab")
     old, new = env.key("olga"), env.key("olga")
     env.s3(old).put_object(Bucket=bucket, Key="x", Body=b"x")
-    env.sql("UPDATE s3_keys SET created_at = now() - interval '2 days' "
-            "WHERE access_key_id = $1", old.access_key_id)  # fmt: skip
+    env.proxy_sql(
+        "UPDATE keys SET created_at = now() - interval '2 days' WHERE access_key_id = $1 "
+        "RETURNING pg_notify('flock_s3', 'key:' || access_key_id)",
+        old.access_key_id,
+    )
+    env.settle()
     env.s3(old).get_object(Bucket=bucket, Key="x")  # still within 30 days
     lab = env.api("admin")
     try:
-        with invalidates("orgs"):
-            assert lab.patch("/api/v1/orgs/lab", {"s3_key_max_ttl": 86400}).status == 200
+        assert lab.patch("/api/v1/orgs/lab", {"s3_key_max_ttl": 86400}).status == 200
+        env.settle()
         with pytest.raises(ClientError) as error:
             env.s3(old).get_object(Bucket=bucket, Key="x")
         assert code(error.value) == "ExpiredToken"
@@ -344,9 +351,7 @@ def test_lowering_the_maximum_refuses_older_keys_at_once(
         lab.patch("/api/v1/orgs/lab", {"s3_key_max_ttl": 30 * 86400})
 
 
-def test_a_revoked_key_is_cut_off_at_once(
-    env: S3Env, invalidates: Callable[[str], AbstractContextManager[None]]
-) -> None:
+def test_a_revoked_key_is_cut_off_at_once(env: S3Env) -> None:
     bucket = env.bucket()
     creds = env.key("alice")
     s3 = env.s3(creds)
@@ -358,16 +363,14 @@ def test_a_revoked_key_is_cut_off_at_once(
         for k in alice.get("/api/v1/me/s3-keys").json()["keys"]
         if k["access_key_id"] == creds.access_key_id
     )
-    with invalidates("s3_keys"):
-        assert alice.delete(f"/api/v1/me/s3-keys/{key_id}").status == 204
+    assert alice.delete(f"/api/v1/me/s3-keys/{key_id}").status == 204
+    env.settle()
     with pytest.raises(ClientError) as error:
         s3.get_object(Bucket=bucket, Key="x")
     assert code(error.value) == "InvalidAccessKeyId"
 
 
-def test_a_removed_member_is_cut_off_at_once(
-    env: S3Env, invalidates: Callable[[str], AbstractContextManager[None]]
-) -> None:
+def test_a_removed_member_is_cut_off_at_once(env: S3Env) -> None:
     user = env.flock.add_user(f"{env.name('leaver')}@flock.test")
     bucket = env.bucket()
     creds = Creds(**{
@@ -376,9 +379,9 @@ def test_a_removed_member_is_cut_off_at_once(
     })  # fmt: skip
     s3 = env.s3(creds)
     s3.put_object(Bucket=bucket, Key="x", Body=b"x")
-    with invalidates("memberships"):
-        removed = env.api("admin").delete(f"/api/v1/orgs/flock/members/{user.id}")
+    removed = env.api("admin").delete(f"/api/v1/orgs/flock/members/{user.id}")
     assert removed.status == 204
+    env.settle()
     with pytest.raises(ClientError) as error:
         s3.get_object(Bucket=bucket, Key="x")
     assert code(error.value) == "AccessDenied"
@@ -402,23 +405,24 @@ def test_read_only_keys_cannot_write(env: S3Env) -> None:
         assert code(error.value) == "AccessDenied"
 
 
-def test_last_used_is_recorded_once_a_minute(env: S3Env, wait_for: Callable[..., Any]) -> None:
+def test_when_a_key_was_last_used(env: S3Env) -> None:
     bucket = env.bucket()
     creds = env.key("alice")
     s3 = env.s3(creds)
 
-    def last_used() -> Any:
-        rows = env.sql(
-            "SELECT last_used_at FROM s3_keys WHERE access_key_id = $1", creds.access_key_id
-        )
-        return rows[0]["last_used_at"]
+    def last_used() -> float | None:
+        keys = env.api("alice").get("/api/v1/me/s3-keys").json()["keys"]
+        return next(k["last_used_at"] for k in keys if k["access_key_id"] == creds.access_key_id)
 
     assert last_used() is None
+    before = time.time()
     s3.put_object(Bucket=bucket, Key="x", Body=b"x")
-    first = wait_for(last_used)
+    env.flock.proxy.flush()  # which it does every minute (D307)
+    first = last_used()
+    assert first is not None and before - 1 < first < time.time() + 1
     s3.get_object(Bucket=bucket, Key="x")
     env.flock.proxy.flush()
-    assert last_used() == first
+    assert (last_used() or 0) > first
 
 
 def test_the_aws_cli(env: S3Env, tmp_path: Path) -> None:

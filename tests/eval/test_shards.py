@@ -2,19 +2,22 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
+import shutil
+import stat
 from typing import TYPE_CHECKING
 
 import pytest
 from click.testing import CliRunner
 
 from flock.eval import cli, run
-from flock.eval.model import ScoringModel
 from flock.eval.run import EvalConfig, evaluate, merge_shards, shard_tasks
 from flock.eval.tasks import Suite
 
-from .toy import TASK, TEXT_TASK
+from .toy import TASK, TEXT_TASK, comparable
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
     from typing import Any
 
@@ -36,30 +39,23 @@ SECONDS = {"toy": 9.0, "other": 8.0, "toy_0": 1.0, "toy_text": 3.0, "toy_text_2"
 
 
 @pytest.fixture(autouse=True)
-def offline_suite(monkeypatch: pytest.MonkeyPatch, scorer: ScoringModel) -> None:
+def offline_suite(offline_model: None, monkeypatch: pytest.MonkeyPatch) -> None:
     for task in TASKS:
         monkeypatch.setitem(run.TASKS, task.name, task)
     for suite in (*GROUP.suites, GROUP):
         monkeypatch.setitem(run.SUITES, suite.name, suite)
-    monkeypatch.setattr(ScoringModel, "from_pretrained", lambda *args, **kwargs: scorer)
-    monkeypatch.setenv("FLOCK_COMMIT", "abc123")
 
 
-def comparable(folder: Path) -> dict[str, Any]:
-    """A run's results without what differs between two runs of one instrument: when and how it was started, and its clock."""
-    data = json.loads((folder / "results.json").read_text())
-    del data["provenance"]["created_at"], data["provenance"]["command"]
-    for task in data["tasks"]:
-        del task["seconds"], task["stages"], task["docs_per_second"]
-    return data
+@pytest.fixture
+def serial(offline_suite: None, scored_once: Callable[[str, EvalConfig], Path]) -> Path:
+    """The folder of the suite's run on one device."""
+    return scored_once("shards-serial", EvalConfig(model="tiny@0", suites=("toys",)))
 
 
 @pytest.mark.parametrize("count", [1, 2, 8, 12])
 def test_merged_shards_are_the_run_on_one_device_value_for_value(
-    tmp_path: Path, count: int
+    serial: Path, tmp_path: Path, count: int
 ) -> None:
-    evaluate(EvalConfig(model="tiny@0", suites=("toys",), out=tmp_path / "serial"))
-
     folders = [tmp_path / f"shard-{i}" for i in range(1, count + 1)]
     for index, folder in enumerate(folders, start=1):
         shard = (index, count)
@@ -75,13 +71,43 @@ def test_merged_shards_are_the_run_on_one_device_value_for_value(
     if count == 12:
         assert sizes[0] == 0  # a shard with no task still writes its provenance
     assert [suite.suite for suite in merged.suites] == ["toy:rc", "toy:bpb", "toy:text", "toys"]
-    assert comparable(tmp_path / "merged") == comparable(tmp_path / "serial")
+    assert comparable(tmp_path / "merged") == comparable(serial)
     # Every predictions file and per-token file, byte for byte.
-    serial = sorted(p.name for p in (tmp_path / "serial" / "predictions").iterdir())
-    assert sorted(p.name for p in (tmp_path / "merged" / "predictions").iterdir()) == serial
-    for name in serial:
+    names = sorted(p.name for p in (serial / "predictions").iterdir())
+    assert sorted(p.name for p in (tmp_path / "merged" / "predictions").iterdir()) == names
+    for name in names:
         merged_bytes = (tmp_path / "merged" / "predictions" / name).read_bytes()
-        assert merged_bytes == (tmp_path / "serial" / "predictions" / name).read_bytes(), name
+        assert merged_bytes == (serial / "predictions" / name).read_bytes(), name
+
+
+def test_plain_runs_of_a_suites_tasks_merge_into_the_suite(serial: Path, tmp_path: Path) -> None:
+    names = [task.name for task in TASKS]
+    evaluate(EvalConfig(model="tiny@0", tasks=(names[3],), out=tmp_path / "long"))
+    rest = tuple(name for name in names if name != names[3])
+    evaluate(EvalConfig(model="tiny@0", tasks=rest, out=tmp_path / "rest"))
+
+    merge_shards([tmp_path / "rest", tmp_path / "long"], tmp_path / "merged", suites=("toys",))
+
+    assert comparable(tmp_path / "merged") == comparable(serial)
+
+
+def test_a_private_tasks_rows_are_never_open_to_others_while_merging(
+    two_shards: list[Path], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for folder in two_shards:
+        for path in (folder / "predictions").iterdir():
+            path.chmod(0o600)
+    modes = []
+    copy = shutil.copyfileobj
+
+    def record(source: Any, target: Any) -> None:
+        modes.append(stat.S_IMODE(os.fstat(target.fileno()).st_mode))
+        copy(source, target)
+
+    monkeypatch.setattr(shutil, "copyfileobj", record)
+    merge_shards(two_shards, tmp_path / "merged", suites=("toys",))
+
+    assert modes and set(modes) == {0o600}
 
 
 def test_suite_members_land_on_different_shards() -> None:
@@ -148,10 +174,15 @@ def test_a_config_refuses_a_shard_it_cant_run(kwargs: dict[str, Any], match: str
 
 
 @pytest.fixture
-def two_shards(tmp_path: Path) -> list[Path]:
-    folders = [tmp_path / "shard-1", tmp_path / "shard-2"]
-    for index, folder in enumerate(folders, start=1):
-        evaluate(EvalConfig(model="tiny@0", suites=("toys",), out=folder, shard=(index, 2)))
+def two_shards(
+    offline_suite: None, scored_once: Callable[[str, EvalConfig], Path], tmp_path: Path
+) -> list[Path]:
+    """A copy of the suite's two shards, which a test may change."""
+    folders = []
+    for index in (1, 2):
+        config = EvalConfig(model="tiny@0", suites=("toys",), shard=(index, 2))
+        shard = scored_once(f"shards-{index}-of-2", config)
+        folders.append(shutil.copytree(shard, tmp_path / f"shard-{index}"))
     return folders
 
 

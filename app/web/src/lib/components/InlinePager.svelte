@@ -1,8 +1,16 @@
+<script lang="ts" module>
+	/** A floating pager's pill, under a list that loads in place (Home's feed, a dataset's rows).
+	 * It drops ui Pager's room for the widest range ("8,888–8,888"): in a pill, that room reads
+	 * as a gap before "of N". */
+	export const PAGER_PILL =
+		'flex h-10 items-center gap-1 rounded-xl bg-popover py-1 pr-1 pl-3.5 text-body tabular-nums shadow-popover dark:ring-1 dark:ring-border [&_[data-widest]]:hidden';
+</script>
+
 <script lang="ts">
 	import { Button, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import PageSizeMenu from './PageSizeMenu.svelte';
 	import PagerRange from './PagerRange.svelte';
-	import { PAGER_PILL } from './Pager.svelte';
 
 	interface Props {
 		/** The rows shown, 1-based, and how many there are (`many` while more can load). */
@@ -33,7 +41,7 @@
 		failed = false,
 		size,
 		sizes = [],
-		sizeLabel = 'Rows per page',
+		sizeLabel = t('lists.rowsPerPage'),
 		onsize
 	}: Props = $props();
 
@@ -49,18 +57,18 @@
 <!-- The runs table's floating pager (Gate 2), for a list that loads as it pages: the same pill,
      the same buttons. Its place (pinned at the scroll's foot) is the page's to set. -->
 <nav bind:this={nav} class={PAGER_PILL} aria-label={label}>
-	<PagerRange {from} {to} most={total === 'many' ? to : Number(total)} />
+	<PagerRange {from} {to} />
 	<!-- A total only once it's known: the feed loads as it pages. -->
 	{#if total !== 'many'}<span class="mr-1 text-muted-foreground"
-			>of {Number(total).toLocaleString('en-US')}</span
+			>{t('lists.ofTotal', { total: Number(total) })}</span
 		>{:else}<span class="mr-1"></span>{/if}
 	<Button
 		variant="ghost"
 		size="icon-sm"
 		disabled={!onprev}
 		class="disabled:opacity-40"
-		aria-label="Previous page"
-		{@attach hint('Previous page')}
+		aria-label={t('lists.previousPage')}
+		{@attach hint(t('lists.previousPage'))}
 		onclick={() => turn(onprev)}
 		icon="chevron-left"
 	/>
@@ -70,13 +78,13 @@
 		disabled={!onnext}
 		class="disabled:opacity-40"
 		{pending}
-		aria-label="Next page"
-		{@attach hint('Next page')}
+		aria-label={t('lists.nextPage')}
+		{@attach hint(t('lists.nextPage'))}
 		onclick={() => turn(onnext)}
 		icon="chevron-right"
 	/>
 	{#if size && onsize}
 		<PageSizeMenu {size} {sizes} label={sizeLabel} onsize={(n) => turn(() => onsize(n))} />
 	{/if}
-	{#if failed}<span class="px-2 text-destructive">Couldn’t load more</span>{/if}
+	{#if failed}<span class="px-2 text-destructive">{t('lists.moreFailed')}</span>{/if}
 </nav>

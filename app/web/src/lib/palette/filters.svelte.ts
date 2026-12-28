@@ -9,6 +9,7 @@ import { SvelteURLSearchParams } from 'svelte/reactivity';
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import type { FilterValue } from '#lib/components/ColumnFilter.svelte';
+import { t } from '#lib/i18n/index.ts';
 import { shortcut } from '#lib/keys/registry.ts';
 import type { ColumnKind, SortOrder } from '#lib/types.ts';
 import type { ColumnFilterProps } from '#lib/workspace/column-filter.ts';
@@ -72,12 +73,12 @@ const KIND_ICONS: Partial<Record<string, IconName>> = {
 function summary(p: ColumnFilterProps): string | undefined {
 	if (!p.active) return undefined;
 	if (p.kind === 'range') {
-		const parts = [];
-		if (p.range?.min) parts.push(`${p.date ? 'from' : '≥'} ${p.range.min.replace('T', ' ')}`);
-		if (p.range?.max) parts.push(`${p.date ? 'to' : '≤'} ${p.range.max.replace('T', ' ')}`);
-		return parts.join(', ');
+		const from = p.range?.min?.replace('T', ' ');
+		const to = p.range?.max?.replace('T', ' ');
+		if (p.date) return t('palette.dates', { from, to });
+		return [from && `≥ ${from}`, to && `≤ ${to}`].filter(Boolean).join(', ');
 	}
-	if (p.kind === 'text') return `contains ${p.text}`;
+	if (p.kind === 'text') return t('palette.containsText', { text: p.text ?? '' });
 	const names = (p.selected ?? []).map((v) => p.values?.find((o) => o.value === v)?.label ?? v);
 	return names.length > 2
 		? `${names.slice(0, 2).join(', ')} +${names.length - 2}`
@@ -105,7 +106,7 @@ export function filterLevel(f: PaletteFilters): Level {
 	let dropped = $state<string[]>([]);
 	return {
 		id: 'filter',
-		label: 'Filter',
+		label: t('palette.filter'),
 		refresh: () => {
 			usedAtOpen = inUse();
 			matchAtOpen = usedAtOpen.size > 1;
@@ -123,7 +124,7 @@ export function filterLevel(f: PaletteFilters): Level {
 				return {
 					id: c.key,
 					label: c.label,
-					group: usedAtOpen.has(c.key) ? 'In use' : 'Filter by',
+					group: usedAtOpen.has(c.key) ? t('palette.inUse') : t('palette.filterBy'),
 					keywords: [c.key],
 					detail: k >= 0 ? f.describe(chips[k]) : undefined,
 					icon: KIND_ICONS[c.kind ?? 'str'] ?? 'list-filter',
@@ -150,35 +151,35 @@ export function filterLevel(f: PaletteFilters): Level {
 					id: 'match',
 					label:
 						mode === 'any'
-							? 'Match any filter'
+							? t('palette.matchAny')
 							: mode === 'all'
-								? 'Match all filters'
-								: 'Match some with or',
-					group: 'Match',
-					keywords: ['and', 'or', 'any', 'all', 'match'],
-					detail: mode === 'all' ? 'and' : 'or',
+								? t('palette.matchAll')
+								: t('palette.matchMixed'),
+					group: t('palette.match'),
+					keywords: ['and', 'or', 'any', 'all', 'match', 'filter', 'filters'],
+					detail: mode === 'all' ? t('palette.and') : t('palette.or'),
 					icon: 'arrow-left-right',
 					stay: true,
 					run: () => f.set(joinSegments(mode === 'all' ? [chips] : chips.map((x) => [x])))
 				});
 			}
 			const columns = f.columns().map(column);
-			out.push(...columns.filter((c) => c.group === 'In use'));
-			out.push(...columns.filter((c) => c.group !== 'In use'));
+			out.push(...columns.filter((c) => usedAtOpen.has(c.id)));
+			out.push(...columns.filter((c) => !usedAtOpen.has(c.id)));
 			out.push({
 				id: 'advanced',
-				label: 'Advanced (and / or)…',
-				group: 'More',
-				keywords: ['group'],
+				label: t('palette.advanced'),
+				group: t('palette.more'),
+				keywords: ['group', 'advanced', 'and', 'or'],
 				run: f.advanced,
 				icon: 'braces'
 			});
 			if (f.active())
 				out.push({
 					id: 'clear',
-					label: 'Clear all filters',
-					group: 'More',
-					keywords: ['reset'],
+					label: t('palette.clearFilters'),
+					group: t('palette.more'),
+					keywords: ['reset', 'clear', 'all', 'filters'],
 					run: f.clear,
 					icon: 'x',
 					stay: true
@@ -201,8 +202,9 @@ function columnFilterLevel(f: PaletteFilters, c: PaletteColumn, opened: () => vo
 			? [
 					{
 						id: 'clear',
-						label: `Clear ${c.label} filter`,
+						label: t('palette.clearFilter', { column: c.label }),
 						group: ' ',
+						keywords: ['clear', 'filter', c.key],
 						run: clear,
 						icon: 'x',
 						stay: true
@@ -260,8 +262,16 @@ function columnFilterLevel(f: PaletteFilters, c: PaletteColumn, opened: () => vo
 	return {
 		...level,
 		input: {
-			ops: range ? (date ? ['from', 'to'] : ['≥', '≤']) : ['contains'],
-			placeholder: date ? '7d, yesterday, 2026-11-20…' : range ? 'A number…' : 'Text…',
+			ops: range
+				? date
+					? [t('palette.from'), t('palette.to')]
+					: ['≥', '≤']
+				: [t('palette.contains')],
+			placeholder: date
+				? t('palette.dateExample')
+				: range
+					? t('palette.aNumber')
+					: t('palette.aText'),
 			apply: (text, op) => {
 				const p = props();
 				if (!range) return void p.ontext?.(text.trim());
@@ -275,7 +285,7 @@ function columnFilterLevel(f: PaletteFilters, c: PaletteColumn, opened: () => vo
 			const now = summary(p);
 			return now
 				? [
-						{ id: 'now', label: `${c.label} ${now}`, group: 'Now', icon: 'list-filter' },
+						{ id: 'now', label: `${c.label} ${now}`, group: t('palette.now'), icon: 'list-filter' },
 						...clearRow(p)
 					]
 				: [];
@@ -299,8 +309,8 @@ export function filterCommands(
 			items: () => [
 				{
 					id: 'filter',
-					label: 'Filter…',
-					group: 'This page',
+					label: t('palette.filterMore'),
+					group: t('palette.thisPage'),
 					keywords: ['filter', 'where'],
 					keys: keymap.lookup('filter'),
 					icon: 'list-filter',
@@ -337,25 +347,25 @@ function runViews(show: (mine: boolean, failed: boolean) => void): CommandItem[]
 	return [
 		{
 			id: 'mine',
-			label: 'My runs',
-			group: 'Views',
-			keywords: ['mine', 'show'],
+			label: t('palette.myRuns'),
+			group: t('palette.views'),
+			keywords: ['mine', 'show', 'my', 'runs'],
 			run: () => show(true, false),
 			icon: 'user'
 		},
 		{
 			id: 'mine-failed',
-			label: 'My failed runs',
-			group: 'Views',
-			keywords: ['mine', 'crashed', 'show'],
+			label: t('palette.myFailedRuns'),
+			group: t('palette.views'),
+			keywords: ['mine', 'crashed', 'show', 'my', 'failed', 'runs'],
 			run: () => show(true, true),
 			icon: 'activity'
 		},
 		{
 			id: 'failed',
-			label: 'Failed runs',
-			group: 'Views',
-			keywords: ['crashed', 'show', 'errors'],
+			label: t('palette.failedRuns'),
+			group: t('palette.views'),
+			keywords: ['crashed', 'show', 'errors', 'failed', 'runs'],
 			run: () => show(false, true),
 			icon: 'activity'
 		}
@@ -392,14 +402,14 @@ export function sortLevel(s: PaletteSort): Level {
 	const firstAtOpen = s.current().key;
 	return {
 		id: 'sort',
-		label: 'Sort',
+		label: t('palette.sort'),
 		items: () => {
 			const now = s.current();
 			const cols = s.columns();
 			const column = (c: PaletteColumn): CommandItem => ({
 				id: c.key,
 				label: c.label,
-				group: 'Sort by',
+				group: t('palette.sortBy'),
 				keywords: [c.key],
 				detail: c.key === now.key ? orderWords(c.kind)[now.order] : undefined,
 				checked: c.key === now.key,
@@ -412,9 +422,9 @@ export function sortLevel(s: PaletteSort): Level {
 			if (!now.byDefault)
 				out.push({
 					id: 'reset',
-					label: 'Reset sort',
-					group: 'More',
-					keywords: ['default'],
+					label: t('palette.resetSort'),
+					group: t('palette.more'),
+					keywords: ['default', 'reset', 'sort'],
 					run: s.reset,
 					icon: 'x'
 				});
@@ -439,7 +449,7 @@ function sortColumnLevel(s: PaletteSort, c: PaletteColumn): Level {
 				group: c.label,
 				keywords: [o === 'asc' ? 'ascending' : 'descending'],
 				icon: o === 'asc' ? 'arrow-up' : 'arrow-down',
-				detail: now.key === c.key && now.order === o ? 'Now' : undefined,
+				detail: now.key === c.key && now.order === o ? t('palette.now') : undefined,
 				run: () => s.set(c.key, o)
 			}));
 		}
@@ -459,8 +469,8 @@ export function sortCommands(
 			items: () => [
 				{
 					id: 'sort',
-					label: 'Sort…',
-					group: 'This page',
+					label: t('palette.sortMore'),
+					group: t('palette.thisPage'),
 					keywords: ['sort', 'order'],
 					keys: keymap.lookup('sort'),
 					icon: 'arrow-up-down',

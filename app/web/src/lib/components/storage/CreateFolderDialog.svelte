@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { Input } from '@cerulean-works/ui';
+	import Message from '#lib/components/Message.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import { bucketCall, folderNameError, s3Uri } from '#lib/storage.ts';
 	import AnchoredForm from '../AnchoredForm.svelte';
 
@@ -41,8 +43,8 @@
 <AnchoredForm
 	bind:open
 	{anchor}
-	title="New folder"
-	submit="Create folder"
+	title={t('models.newFolder')}
+	submit={t('models.createFolder')}
 	{pending}
 	{error}
 	onsubmit={create}
@@ -53,14 +55,15 @@
 >
 	<Input
 		bind:value={name}
-		aria-label="Name"
-		placeholder="Name"
+		aria-label={t('common.name')}
+		placeholder={t('common.name')}
 		autocomplete="off"
 		spellcheck="false"
 		aria-invalid={!!error}
 	/>
 	{#snippet note()}
-		In <span class="font-mono">{s3Uri(bucket, prefix)}</span>. It stays empty until you upload into
-		it.
+		<Message text={t('storage.folderNote', { uri: s3Uri(bucket, prefix) })}>
+			{#snippet uri(inner)}<span class="font-mono">{inner}</span>{/snippet}
+		</Message>
 	{/snippet}
 </AnchoredForm>

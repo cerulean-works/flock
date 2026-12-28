@@ -1,3 +1,4 @@
+import { t, type MessageKey } from '#lib/i18n/index.ts';
 import { evalsCompareHref } from '#lib/leaderboard.ts';
 import { formatNumber } from './utils.ts';
 import type {
@@ -142,10 +143,10 @@ export function formatScore(value: number | null | undefined, metric: string | n
 export const ITEMS_SCHEMA = 11;
 
 /** One run's items are read by these keeps, the first by default. */
-export const RUN_KEEPS: { keep: ItemKeep; label: string }[] = [
-	{ keep: 'wrong', label: 'Wrong' },
-	{ keep: 'right', label: 'Right' },
-	{ keep: 'all', label: 'All' }
+export const runKeeps = (): { keep: ItemKeep; label: string }[] => [
+	{ keep: 'wrong', label: t('evals.wrong') },
+	{ keep: 'right', label: t('evals.right') },
+	{ keep: 'all', label: t('evals.all') }
 ];
 
 /**
@@ -162,15 +163,18 @@ export function itemTasks(results: EvalResults) {
 		});
 }
 
-/** Why eval's diff didn't compare a task, in words. */
-export const NOT_COMPARED: Record<string, string> = {
-	only_a: 'Scored by A only',
-	only_b: 'Scored by B only',
-	task_hash: 'Scored differently: another task hash',
-	not_accuracy: 'Its primary metric isn’t an accuracy, so its docs have no right or wrong',
-	no_predictions: 'A run has no predictions file you can read for it',
-	no_outcome: 'A run’s predictions are older than schema 9, with no right or wrong per doc'
-};
+const NOT_COMPARED = {
+	only_a: 'compare.onlyAScored',
+	only_b: 'compare.onlyBScored',
+	task_hash: 'compare.otherTaskHash',
+	not_accuracy: 'compare.notAccuracy',
+	no_predictions: 'compare.noPredictions',
+	no_outcome: 'compare.noOutcome'
+} as const satisfies Record<string, MessageKey>;
+
+/** Why eval's diff didn't compare a task, in words; a reason it doesn't know, as it came. */
+export const notCompared = (reason: string) =>
+	reason in NOT_COMPARED ? t(NOT_COMPARED[reason as keyof typeof NOT_COMPARED]) : reason;
 
 /**
  * The compare page for run A, and B as `entity/project/id` when picked (E26: in the org's Evals,
@@ -225,7 +229,7 @@ export function docIdParts(id: string): [string, string] {
  * error from its hub) says only that its source is unavailable.
  */
 export const tokenNote = (note: string) =>
-	/https?:\/\/|huggingface|\b[45]\d\d\b/i.test(note) ? 'Source unavailable' : note;
+	/https?:\/\/|huggingface|\b[45]\d\d\b/i.test(note) ? t('evals.sourceUnavailable') : note;
 
 /**
  * Whether a key belongs to what it was typed in, not to a page's shortcuts: a field, a select or

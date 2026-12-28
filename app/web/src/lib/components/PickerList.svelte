@@ -1,5 +1,6 @@
 <script lang="ts" generics="T">
 	import { Icon } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Snippet } from 'svelte';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
 
@@ -128,11 +129,12 @@
 		<p class="px-2 py-2 text-small text-destructive" role="alert">{error}</p>
 	{:else if loading}
 		<p class="flex items-center gap-2 px-2 py-2 text-small text-muted-foreground">
-			<Icon name="loader-circle" size="sm" class="animate-spin" /> Loading…
+			<Icon name="loader-circle" size="sm" class="animate-spin" />
+			{t('lists.loadingMore')}
 		</p>
 	{:else if !options.length}
 		<p class="px-2 py-2 text-small text-muted-foreground">
-			{`No ${noun} ${query.trim() ? 'match' : 'here'}.`}
+			{t(query.trim() ? 'lists.noneMatch' : 'lists.noneHere', { noun })}
 		</p>
 	{/if}
 </div>

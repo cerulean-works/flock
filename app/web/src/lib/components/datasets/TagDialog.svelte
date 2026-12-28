@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Input, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { DatasetError, datasetCall, datasetsApi, tagError } from '#lib/datasets.ts';
 	import AnchoredForm from '../AnchoredForm.svelte';
@@ -44,7 +45,9 @@
 				method: 'PUT',
 				body: { path, version, move }
 			});
-			toast.success(move ? `Moved ${name} to version ${version}` : `Tagged version ${version}`);
+			toast.success(
+				move ? t('datasets.tagMoved', { tag: name, version }) : t('datasets.tagged', { version })
+			);
 			open = false;
 			ontagged();
 		} catch (e) {
@@ -60,8 +63,8 @@
 <AnchoredForm
 	bind:open
 	{anchor}
-	title="Tag version {version}"
-	submit={taken !== null ? 'Move tag' : 'Add tag'}
+	title={t('datasets.tagVersion', { version })}
+	submit={taken !== null ? t('datasets.moveTag') : t('datasets.addTag')}
 	{pending}
 	{error}
 	onsubmit={() => submit(taken !== null)}
@@ -70,8 +73,8 @@
 	<Input
 		bind:value={name}
 		oninput={() => (taken = null)}
-		aria-label="Name"
-		placeholder="e.g., v1.0"
+		aria-label={t('common.name')}
+		placeholder={t('datasets.example', { example: 'v1.0' })}
 		autocomplete="off"
 		spellcheck="false"
 		aria-invalid={!!error}
@@ -79,10 +82,10 @@
 	{#snippet note()}
 		{#if taken !== null}
 			<p class="text-foreground" role="status">
-				{name} is on version {taken}. Move it to version {version}?
+				{t('datasets.tagTaken', { tag: name, on: taken, version })}
 			</p>
 		{:else}
-			<p>Lance keeps tagged versions when it cleans up old ones.</p>
+			<p>{t('datasets.tagHint')}</p>
 		{/if}
 	{/snippet}
 </AnchoredForm>

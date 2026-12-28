@@ -1,178 +1,96 @@
-"""Run files (D3, D82): what clients upload next to a run (``wandb-metadata.json``,
-``config.yaml``, ...), on storage every replica sees.
-
-Two backends, chosen by ``FLOCK_FILES_BACKEND``:
-
-- ``local``: a directory (``FLOCK_FILES_DIR``), one subdirectory per run. Right for one
-  replica, or for several on a volume they all mount (a ``ReadWriteMany`` volume such as
-  CephFS), since every write is a temporary file renamed into place.
-- ``s3``: the bucket ``FLOCK_FILES_BUCKET`` on the upstream S3 server the proxy uses, with
-  keys ``runs/<run pk>/<name>``. Files not found there are read from the directory, so a
-  server keeps serving while ``scripts/migrate_files.py`` copies the directory over.
+"""Run files (D3, D324): what clients upload next to a run (``wandb-metadata.json``, eval
+predictions, ...), in its org's managed bucket ``flock-runs``, as ``<run pk>/<name>``. Only their
+bytes are there: PostgreSQL's ``run_files`` lists them.
 """
 
-import asyncio
-import logging
-import shutil
-from collections.abc import AsyncGenerator, Iterable
-from pathlib import Path
+from __future__ import annotations
 
-from app.api.src.s3_proxy.upstream import Upstream, UpstreamError
-from app.api.src.settings import Settings
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING, ClassVar
 
-log = logging.getLogger(__name__)
+import httpx
 
-# A file found: a local path (served as is) or its bytes as chunks, with its size.
-Found = Path | tuple[AsyncGenerator[bytes], int]
+from app.api.src.core.errors import BadGateway, Conflict, Invalid, NotFound
 
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
 
-class FileStore:
-    """Where run files live; ``names`` are checked relative paths (``Store.file_parts``)."""
-
-    async def open(self) -> None:
-        pass
-
-    async def close(self) -> None:
-        pass
-
-    async def put(self, run_pk: int, name: str, data: bytes) -> None:
-        raise NotImplementedError
-
-    async def get(self, run_pk: int, name: str) -> Found | None:
-        raise NotImplementedError
-
-    async def delete_runs(self, run_pks: Iterable[int]) -> None:
-        raise NotImplementedError
-
-    async def runs(self) -> list[int]:
-        """Pks of the runs that have files (to find those of runs that don't exist)."""
-        raise NotImplementedError
+    from app.api.src.core.store import Org, Store
 
 
-class LocalFiles(FileStore):
-    def __init__(self, root: Path) -> None:
-        self.root = root
+class RunFiles:
+    """The bytes of run files. ``names`` are checked relative paths (``Store.file_parts``)."""
 
-    async def open(self) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
+    CHUNK: ClassVar[int] = 1 << 16
 
-    def path(self, run_pk: int, name: str) -> Path:
-        return self.root / str(run_pk) / name
+    def __init__(self, store: Store) -> None:
+        self.store = store
 
-    async def put(self, run_pk: int, name: str, data: bytes) -> None:
-        path = self.path(run_pk, name)
+    @staticmethod
+    def key(run_pk: int, name: str) -> str:
+        # As a path, so `a//b` and `./a/b` stay the one file `a/b`.
+        return f"{run_pk}/{PurePosixPath(name)}"
 
-        def write() -> None:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(path.name + ".tmp")
-            tmp.write_bytes(data)
-            tmp.replace(path)
+    async def _bucket(self, org_pk: int) -> str | None:
+        return await self.store.db.fetchval(
+            "SELECT upstream_name FROM s3_buckets "
+            "WHERE org_pk = $1 AND managed = 'runs' AND deleted_at IS NULL",
+            org_pk,
+        )
 
-        await asyncio.to_thread(write)
-
-    async def get(self, run_pk: int, name: str) -> Found | None:
-        path = self.path(run_pk, name)
-        return path if await asyncio.to_thread(path.is_file) else None
-
-    async def delete_runs(self, run_pks: Iterable[int]) -> None:
-        def remove() -> None:
-            for pk in run_pks:
-                shutil.rmtree(self.root / str(pk), ignore_errors=True)
-
-        await asyncio.to_thread(remove)
-
-    async def runs(self) -> list[int]:
-        def list_runs() -> list[int]:
-            if not self.root.is_dir():
-                return []
-            return [int(p.name) for p in self.root.iterdir() if p.name.isdigit()]
-
-        return await asyncio.to_thread(list_runs)
-
-
-class S3Files(FileStore):
-    PREFIX = "runs/"
-    CHUNK = 1 << 16
-    DELETE_BATCH = 1000
-
-    def __init__(self, settings: Settings) -> None:
-        if not settings.files_bucket:
-            raise RuntimeError("FLOCK_FILES_BUCKET must be set with FLOCK_FILES_BACKEND=s3")
-        self.bucket = settings.files_bucket
-        self.upstream = Upstream(settings)
-        # Files written before the move to S3, until scripts/migrate_files.py copies them.
-        self.fallback = LocalFiles(settings.files_dir)
-
-    async def open(self) -> None:
-        if not await self.upstream.bucket_exists(self.bucket):
+    async def put(self, org: Org, run_pk: int, name: str, data: bytes) -> None:
+        s3 = self.store.s3
+        bucket = await self._bucket(org.pk)
+        if bucket is None:
             try:
-                await self.upstream.create_bucket(self.bucket)
-            except UpstreamError as exc:
-                if exc.code not in ("BucketAlreadyOwnedByYou", "BucketAlreadyExists"):
-                    raise  # another replica may have created it meanwhile
+                bucket = (await s3.ensure_managed(org, "runs")).upstream_name
+            except (Conflict, Invalid) as e:
+                raise BadGateway(f"The {s3.RUNS} bucket couldn't be created. {e}") from None
+        try:
+            await s3.call(s3.upstream.put_object(bucket, self.key(run_pk, name), data))
+        except NotFound as e:  # the bucket, not the run: the client should try again
+            raise BadGateway(str(e)) from None
 
-    async def close(self) -> None:
-        await self.upstream.close()
-
-    def key(self, run_pk: int, name: str) -> str:
-        return f"{self.PREFIX}{run_pk}/{name}"
-
-    async def put(self, run_pk: int, name: str, data: bytes) -> None:
-        await self.upstream.put_object(self.bucket, self.key(run_pk, name), data)
-
-    async def get(self, run_pk: int, name: str) -> Found | None:
-        response = await self.upstream.get_object(self.bucket, self.key(run_pk, name))
+    async def get(
+        self, org: Org, run_pk: int, name: str
+    ) -> tuple[AsyncGenerator[bytes], int] | None:
+        """A file's bytes as chunks, with its size; None if there's no such file."""
+        bucket = await self._bucket(org.pk)
+        if bucket is None:
+            return None
+        s3 = self.store.s3
+        response = await s3.call(s3.upstream.get_object(bucket, self.key(run_pk, name)))
         if response is None:
-            return await self.fallback.get(run_pk, name)
-        size = int(response.headers.get("content-length", 0))
+            return None
 
         async def chunks() -> AsyncGenerator[bytes]:
             try:
+                yield b""
                 async for chunk in response.aiter_bytes(self.CHUNK):
                     yield chunk
+            except httpx.HTTPError as e:
+                raise BadGateway(f"the S3 server stopped answering: {e}") from None
             finally:
                 await response.aclose()
 
-        return chunks(), size
+        # Started here, as only a started generator runs its `finally`: whoever closes or drops
+        # it unread still gives the connection back.
+        started = chunks()
+        await anext(started)
+        return started, int(response.headers.get("content-length", 0))
 
-    async def _keys(self, prefix: str) -> list[str]:
-        keys, token = [], None
-        while True:
-            listing = await self.upstream.list_objects(self.bucket, prefix, token=token)
-            keys += [item.key for item in listing.objects]
-            token = listing.cursor
-            if token is None:
-                return keys
-
-    async def delete_runs(self, run_pks: Iterable[int]) -> None:
-        pks = list(run_pks)
-        for pk in pks:
-            keys = await self._keys(f"{self.PREFIX}{pk}/")
-            for start in range(0, len(keys), self.DELETE_BATCH):
-                await self.upstream.delete_keys(
-                    self.bucket, keys[start : start + self.DELETE_BATCH]
-                )
-        await self.fallback.delete_runs(pks)
-
-    async def runs(self) -> list[int]:
-        found, token = set(), None
-        while True:
-            listing = await self.upstream.list_objects(
-                self.bucket, self.PREFIX, delimiter="/", token=token
-            )
-            for prefix in listing.prefixes:
-                pk = prefix[len(self.PREFIX) :].rstrip("/")
-                if pk.isdigit():
-                    found.add(int(pk))
-            token = listing.cursor
-            if token is None:
-                break
-        return sorted(found | set(await self.fallback.runs()))
-
-
-def file_store(settings: Settings) -> FileStore:
-    if settings.files_backend == "local":
-        return LocalFiles(settings.files_dir)
-    if settings.files_backend == "s3":
-        return S3Files(settings)
-    raise RuntimeError(f"FLOCK_FILES_BACKEND must be local or s3, not {settings.files_backend!r}")
+    async def delete(self, org_pk: int, run_pk: int) -> None:
+        """Remove every file of a run. Nothing to do once the bucket is gone, as when its org is
+        deleted."""
+        bucket = await self._bucket(org_pk)
+        if bucket is None:
+            return
+        s3 = self.store.s3
+        while True:  # listed from the start each time: the page before is gone
+            try:
+                page = await s3.call(s3.upstream.list_objects(bucket, f"{run_pk}/"))
+                if not page.objects:
+                    return
+                await s3.call(s3.upstream.delete_keys(bucket, [o.key for o in page.objects]))
+            except NotFound:
+                return

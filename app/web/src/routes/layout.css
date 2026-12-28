@@ -51,3 +51,73 @@
 		@apply h-full overflow-hidden;
 	}
 }
+
+/*
+ * One edge each side for a page (Harry, 2026-12-22): the header's trail, the view tabs under it
+ * and the first cell of every row start on the same line, 20px into the page. ui's header text sits
+ * there; its toolbar tabs and table cells fall short of it, so they are brought to it here.
+ */
+/* The view bar under the header: its tabs and first control start on the trail's edge, its
+   last icon's glyph ends on the right one (ui insets the row 12px; tabs and buttons add 2). */
+[data-slot='page-header'] > div:nth-child(2) > div {
+	padding-left: 1.125rem;
+}
+[data-slot='data-table'] [role='row'] > :first-child {
+	padding-left: 1.25rem;
+}
+/* The right edge too: a row's last cell, and the header's last control, whose own inset of
+   about 8px is pulled into the 20px margin so its text or icon ends on the line. */
+[data-slot='data-table'] [role='row'] > :last-child {
+	padding-right: 1.25rem;
+}
+/* A ⋯ column ends the row: its button's icon, not its box, meets the line. */
+[data-slot='data-table'] [role='row'] > :last-child.justify-center {
+	justify-content: flex-end;
+	padding-right: 1rem;
+}
+/* With a ⋯ column, a right-aligned time or number before it runs on under the ⋯ to the edge, and
+   gives way while ui shows the ⋯ (row hovered, the ⋯ focused by key or its menu open), as Linear's
+   row ends do. Faded, not hidden, so a screen reader still reads it. On touch the ⋯ always
+   shows, so the value keeps its own cell. */
+@media (pointer: fine) {
+	[data-slot='data-table']
+		[role='row']
+		> .justify-end:nth-last-child(2):has(
+			+ :is(.justify-center, [role='columnheader']:not([data-column])):last-child
+		) {
+		margin-right: -2.25rem;
+		padding-right: 1.25rem;
+	}
+	[data-slot='data-table']
+		[role='row']:is(
+			:hover:has(> :last-child [aria-label^='Actions for']),
+			:has(> :last-child [aria-label^='Actions for']:is(:focus-visible, [aria-expanded='true']))
+		)
+		> :nth-last-child(2).justify-end {
+		opacity: 0;
+	}
+}
+[data-slot='page-header']
+	> div:first-child
+	> div
+	> .ml-auto:has(> :last-child:is([data-slot='button'], [data-slot='dropdown-menu-trigger'])) {
+	margin-right: -0.5rem;
+}
+
+/* A table that fills its page runs to the window's foot; its last rows scroll clear of the
+   pager floating over them (Harry, 2026-12-22: overlap, never a band that crops the table). */
+[data-slot='data-table'].flex-1 {
+	padding-bottom: 4rem;
+}
+
+/* The properties pane at Linear's width: ui's (280px, up to 400px) leaves a run's charts one to
+   a row at 1280. Here 264px there and 340px at most, so two charts share a row on a laptop. */
+aside.pane[aria-label] {
+	--pane-width: clamp(264px, 20.6vw, 340px);
+}
+
+/* ui's Properties is a one-column grid whose rows keep their content's min width: a long tag chip
+   pushed every row past the pane. Rows shrink to the pane, so long values truncate (for ui). */
+[data-slot='properties'] > [data-slot='property'] {
+	min-width: 0;
+}

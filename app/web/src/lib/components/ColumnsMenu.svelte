@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Checkbox, Icon, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { tick } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -61,7 +62,7 @@
 	});
 	const tree = $derived(columnTree(listed));
 	const searching = $derived(query.trim() !== '');
-	const nodes = $derived(filterTree(tree, query));
+	const nodes = $derived(filterTree(tree, query, (leaf) => leafName(leaf.key, leaf.name)));
 	const hidden = $derived(ws.hiddenColumns);
 	const total = $derived(listed.length);
 	const hiddenCount = $derived(
@@ -245,7 +246,12 @@
 			drawn.set(parent, at + 1);
 			await tick();
 		}
-		if (at !== from) status = `${n.name} moved to ${at + 1} of ${list.length}`;
+		if (at !== from)
+			status = t('runs.columnMoved', {
+				name: n.kind === 'leaf' ? leafName(n.key, n.name) : n.name,
+				at: at + 1,
+				total: list.length
+			});
 		scroller?.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"] [data-grip]`)?.focus();
 	}
 
@@ -265,12 +271,12 @@
 	const indent = (depth: number) => `${4 + depth * 16}px`;
 </script>
 
-<!-- The handle of a movable row, or what holds its place. -->
+<!-- The handle of a movable row (`label` names it for screen readers), or what holds its place. -->
 {#snippet grip(parent: string, n: ColumnNode, label: string)}
 	{#if n.kind === 'leaf' && n.locked}
 		<span
 			class="grid size-5 flex-none place-items-center text-faint"
-			{@attach hint('Always shown, always first')}
+			{@attach hint(t('runs.alwaysFirst'))}
 		>
 			<Icon name="lock" size="xs" />
 		</span>
@@ -280,8 +286,8 @@
 		<button
 			class="grid size-5 flex-none cursor-[inherit] touch-none place-items-center rounded-xs text-faint hover:text-muted-foreground"
 			data-grip
-			aria-label="Move {label} (arrow keys)"
-			{@attach hint('Drag to move')}
+			aria-label={label}
+			{@attach hint(t('runs.dragToMove'))}
 			onkeydown={(e) => nudge(e, parent, n)}
 		>
 			<Icon name="grip-vertical" size="sm" />
@@ -321,14 +327,18 @@
 					style:padding-left={indent(depth)}
 					onpointerdown={(e) => grab(e, parent, id)}
 				>
-					{@render grip(parent, n, parent ? `folder ${n.name}` : `the ${n.name} group`)}
+					{@render grip(
+						parent,
+						n,
+						t(parent ? 'runs.moveFolder' : 'runs.moveColumnGroup', { name: n.name })
+					)}
 					<Button
 						variant="quiet"
 						size="icon-xs"
 						icon="chevron-right"
 						class={['size-5 flex-none aria-expanded:bg-transparent', isOpen && '[&_svg]:rotate-90']}
 						aria-expanded={isOpen}
-						aria-label="{isOpen ? 'Collapse' : 'Expand'} {n.name}"
+						aria-label={t(isOpen ? 'runs.collapse' : 'runs.expand', { name: n.name })}
 						disabled={searching}
 						onclick={() => toggle(expanded, n.id)}
 					/>
@@ -337,7 +347,7 @@
 						indeterminate={state === 'some'}
 						disabled={!n.keys.length}
 						onCheckedChange={() => ws.setColumnsHidden(n.keys, state === 'all')}
-						aria-label="Show every column in {n.name}"
+						aria-label={t('runs.showColumnsIn', { name: n.name })}
 					/>
 					<Button
 						variant="link"
@@ -366,14 +376,14 @@
 					style:padding-left={indent(depth)}
 					onpointerdown={(e) => !n.locked && grab(e, parent, id)}
 				>
-					{@render grip(parent, n, n.key)}
+					{@render grip(parent, n, t('runs.moveColumn', { name: n.key }))}
 					<span class="size-5 flex-none"></span>
 					<Checkbox
 						checked={shown}
 						disabled={n.locked}
 						onCheckedChange={(v) => ws.setColumnsHidden([n.key], !v)}
-						aria-label={n.locked ? `${n.key} is always shown` : `Show ${n.key}`}
-						{@attach hint(n.locked ? 'Always shown' : undefined)}
+						aria-label={t(n.locked ? 'runs.columnAlwaysShown' : 'runs.showColumn', { name: n.key })}
+						{@attach hint(n.locked ? t('runs.alwaysShown') : undefined)}
 					/>
 					<Button
 						variant="link"
@@ -381,7 +391,7 @@
 							'min-w-0 flex-1 justify-start font-normal',
 							shown ? 'text-foreground' : 'text-muted-foreground'
 						]}
-						{@attach hint(`Jump to ${n.key}`)}
+						{@attach hint(t('runs.jumpTo', { name: n.key }))}
 						onclick={() => jump(n.key)}
 					>
 						<span class="truncate">{leafName(n.key, n.name)}</span>
@@ -401,7 +411,7 @@
 				style:padding-left={indent(depth + 3)}
 				onclick={() => drawn.set(parent, rows + ROWS)}
 			>
-				Show {Math.min(ROWS, rest)} more of {rest.toLocaleString('en-US')}
+				{t('runs.showMoreOf', { n: Math.min(ROWS, rest), rest })}
 			</button>
 		</li>
 	{/if}
@@ -412,21 +422,23 @@
 		bind:ref={search}
 		autofocus
 		bind:value={query}
-		placeholder={searching ? 'Clear the search to reorder' : 'Search columns…'}
-		label="Search columns"
+		placeholder={t(searching ? 'runs.clearToReorder' : 'lists.searchColumnsMore')}
+		label={t('lists.searchColumns')}
 		onkeydown={onsearchkey}
 	/>
 	<div class="min-h-0 flex-1 overflow-y-auto p-2 text-body" bind:this={scroller}>
 		{#if nodes.length}
-			<ul class="relative" aria-label="Columns">{@render level(nodes, '', 0)}</ul>
+			<ul class="relative" aria-label={t('common.columns')}>{@render level(nodes, '', 0)}</ul>
 		{:else}
-			<p class="px-2 py-3 text-muted-foreground">No column’s key contains “{query.trim()}”.</p>
+			<p class="px-2 py-3 text-muted-foreground">
+				{t('runs.noColumnKey', { query: query.trim() })}
+			</p>
 		{/if}
 	</div>
 	<p class="sr-only" aria-live="polite">{status}</p>
 	<div class="flex flex-wrap items-center gap-1 border-t py-1.5 pr-1.5 pl-3">
 		<span class="mr-auto text-small text-muted-foreground tabular-nums">
-			{total - hiddenCount} of {total} shown
+			{t('runs.columnsShown', { shown: total - hiddenCount, total })}
 		</span>
 		<Button
 			variant="quiet"
@@ -434,10 +446,10 @@
 			disabled={!moved}
 			onclick={() => {
 				ws.resetColumnOrder(keys);
-				status = 'Columns back in their default order';
+				status = t('runs.columnsReset');
 			}}
 		>
-			Reset order
+			{t('runs.resetOrder')}
 		</Button>
 		<Button
 			variant="quiet"
@@ -445,7 +457,7 @@
 			disabled={!hiddenCount}
 			onclick={() => (keys ? ws.setColumnsHidden(keys, false) : ws.showAllColumns())}
 		>
-			Show all
+			{t('runs.showAllColumns')}
 		</Button>
 	</div>
 {/snippet}

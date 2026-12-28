@@ -4,6 +4,7 @@
 	import { runCurves, type Curve } from '#lib/home/curves.ts';
 	import { mainMetric } from '#lib/home/pins.svelte.ts';
 	import type { HomeRun } from '#lib/home/runs.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { LIVE_STATES } from '#lib/types.ts';
 	import { duration, formatNumber, relativeTime } from '#lib/utils.ts';
 	import { runHref } from '#lib/workspace/url.ts';
@@ -32,7 +33,10 @@
 		crashed: 'bg-state-failed',
 		failed: 'bg-state-failed'
 	};
-	const ENDED: Record<string, string> = { failed: 'Failed', crashed: 'Crashed' };
+	const ENDED: Record<string, string> = {
+		failed: t('home.failed'),
+		crashed: t('home.crashed')
+	};
 	const keyOf = (r: HomeRun) => `${r.project}/${r.id}`;
 
 	// A live row draws its main curve (its loss), read again while the tab is visible.
@@ -91,7 +95,7 @@
 			<a
 				href={runHref(r.org, r.project, r.id)}
 				class={[
-					'flex h-11 min-w-0 items-center gap-2.5 rounded-md px-2 text-body transition-colors duration-300 hover:bg-muted/70',
+					'flex h-11 min-w-0 items-center gap-2.5 rounded-md px-2 text-body transition-colors hover:bg-muted/70',
 					on && 'bg-muted/70',
 					joinUp && 'rounded-t-none',
 					joinDown && 'rounded-b-none'
@@ -116,7 +120,7 @@
 					<span class="truncate">{r.name}</span>
 					<span class="truncate text-small text-muted-foreground">
 						{who && r.owner
-							? `${r.owner.id === me ? 'You' : r.owner.name.split(' ')[0]} · ${r.project}`
+							? `${r.owner.id === me ? t('home.you') : r.owner.name.split(' ')[0]} · ${r.project}`
 							: r.project}
 					</span>
 				</span>
@@ -128,7 +132,7 @@
 					>
 					<span
 						class="w-14 flex-none text-right text-small text-muted-foreground tabular-nums"
-						{@attach hint(r.gpus ?? 'GPUs not known')}>{duration(r.runtime)}</span
+						{@attach hint(r.gpus ?? t('home.gpusUnknown'))}>{duration(r.runtime)}</span
 					>
 				{:else}
 					{#if ENDED[r.state]}

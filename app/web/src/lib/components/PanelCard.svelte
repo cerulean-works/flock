@@ -2,6 +2,8 @@
 	import { Button, Icon, hint } from '@cerulean-works/ui';
 	import type { ResolvedPathname } from '$app/types';
 	import { downloadCsv, downloadPng } from '#lib/chart/export.ts';
+	import { t } from '#lib/i18n/index.ts';
+	import { sectionLabel } from '#lib/workspace/layout.ts';
 	import { getWorkspace, MAX_PLOT_H, MIN_PLOT_H } from '#lib/workspace/workspace.svelte.ts';
 	import LinePlot from './LinePlot.svelte';
 	import PanelLegend from './PanelLegend.svelte';
@@ -111,8 +113,8 @@
 					dragging ? 'opacity-100' : 'opacity-0 group-hover/card:opacity-100'
 				]}
 				data-grip
-				aria-label="Move {view.title} (arrow keys)"
-				{@attach hint('Drag to move')}
+				aria-label={t('charts.movePanel', { title: view.title })}
+				{@attach hint(t('charts.dragToMove'))}
 				onkeydown={gripKey}
 			>
 				<Icon name="grip-vertical" size="sm" />
@@ -126,7 +128,7 @@
 					name="pin"
 					size="xs"
 					class="ml-1.5 flex-none text-muted-foreground"
-					aria-label="Pinned"
+					aria-label={t('charts.pinned')}
 				/>
 			{/if}
 		</div>
@@ -138,14 +140,16 @@
 			]}
 		>
 			{#if zoomed}
-				<Button variant="link" size="xs" onclick={() => ws.setZoom(panel, null)}>Reset zoom</Button>
+				<Button variant="link" size="xs" onclick={() => ws.setZoom(panel, null)}
+					>{t('charts.resetZoom')}</Button
+				>
 			{/if}
 			<Button
 				variant="ghost"
 				size="icon-sm"
 				onclick={() => ws.togglePinned(panel)}
-				{@attach hint(pinned ? 'Unpin' : 'Pin to the front')}
-				aria-label={pinned ? `Unpin ${view.title}` : `Pin ${view.title} to the front`}
+				{@attach hint(t(pinned ? 'charts.unpin' : 'charts.pinToFront'))}
+				aria-label={t(pinned ? 'charts.unpinPanel' : 'charts.pinPanel', { title: view.title })}
 				aria-pressed={pinned}
 			>
 				{#if pinned}<Icon name="pin-off" />{:else}<Icon name="pin" />{/if}
@@ -155,8 +159,8 @@
 				size="icon-sm"
 				href={fullscreenHref}
 				onclick={onfullscreen}
-				{@attach hint('Full screen')}
-				aria-label="{view.title} full screen"
+				{@attach hint(t('charts.fullScreen'))}
+				aria-label={t('charts.panelFullScreen', { title: view.title })}
 				icon="maximize-2"
 			/>
 			<PanelMenu
@@ -183,12 +187,12 @@
 		]}
 		role="separator"
 		aria-orientation="horizontal"
-		aria-label="Resize {section} panels"
+		aria-label={t('charts.resizePanels', { section: sectionLabel(section) })}
 		aria-valuenow={height}
 		aria-valuemin={MIN_PLOT_H}
 		aria-valuemax={MAX_PLOT_H}
 		tabindex="0"
-		{@attach hint('Drag to resize, or double-click to reset')}
+		{@attach hint(t('charts.dragToResize'))}
 		onpointerdown={startResize}
 		ondblclick={() => ws.setHeight(section, null)}
 		onkeydown={resizeKey}

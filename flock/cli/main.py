@@ -1,6 +1,7 @@
 """The `flock` command line."""
 
 import importlib
+import sys
 
 import click
 
@@ -17,6 +18,10 @@ COMMANDS = {
     "token": "flock.cli.account:token",
     "whoami": "flock.cli.account:whoami",
 }
+
+# httpx imports its own command line when rich and pygments are installed, which takes as long as
+# the rest of it. With the module marked as missing, httpx goes on without it.
+sys.modules.setdefault("httpx._main", None)  # ty: ignore[no-matching-overload]
 
 
 class LazyGroup(click.Group):

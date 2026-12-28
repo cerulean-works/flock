@@ -1,18 +1,18 @@
 import asyncio
-import logging
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 import orjson
 
+from app.api.src import metrics, telemetry
 from app.api.src.core.history import History
 from app.api.src.utils import parse_rows
 
 if TYPE_CHECKING:
     import asyncpg
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 # Every replica's ``Hub`` is fed by notifications on this channel (D79), sent by writers inside
 # their write transactions, so a dashboard on any replica sees a write on any other.
@@ -90,6 +90,8 @@ class Subscriber:
             self.queue.put_nowait(event)
         except asyncio.QueueFull:
             # Too slow to keep up: end the stream; the client reconnects and replays.
+            log.warning("a dashboard fell behind, ending its stream", waiting=self.QUEUE_SIZE)
+            metrics.DASHBOARDS_DROPPED.add(1)
             self.close()
 
     def close(self) -> None:
@@ -114,6 +116,11 @@ class Hub:
     def idle(self) -> bool:
         """Whether no dashboard is connected to this replica."""
         return not self._subscribers
+
+    @property
+    def open(self) -> int:
+        """How many dashboards are connected to this replica."""
+        return sum(len(subs) for subs in self._subscribers.values())
 
     @staticmethod
     def event(name: str, data: Any) -> bytes:
@@ -210,6 +217,11 @@ class Relay:
         if self.hub.idle:
             return  # nothing here to deliver to
         self._queue.put_nowait(payload)
+
+    @property
+    def waiting(self) -> int:
+        """Messages not yet delivered."""
+        return self._queue.qsize()
 
     def reset(self) -> None:
         while not self._queue.empty():

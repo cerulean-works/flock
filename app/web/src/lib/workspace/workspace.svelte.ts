@@ -25,7 +25,7 @@ import {
 	type SectionDef
 } from '#lib/types.ts';
 import { clickSelect } from '#lib/storage.ts';
-import { scheme } from '#lib/theme.svelte.ts';
+import { appearance } from '#lib/appearance.svelte.ts';
 import { toggle } from '#lib/utils.ts';
 import type { People } from './filters.ts';
 import {
@@ -76,7 +76,7 @@ export type { PanelView } from './panels.ts';
  */
 const read = { dark: false, colors: [] as string[] };
 function palette(): string[] {
-	const dark = scheme.dark;
+	const dark = appearance.dark;
 	if (read.colors.length && read.dark === dark) return read.colors;
 	const style = typeof document === 'undefined' ? null : getComputedStyle(document.documentElement);
 	const colors = Array.from({ length: SERIES_SLOTS }, (_, i) => {

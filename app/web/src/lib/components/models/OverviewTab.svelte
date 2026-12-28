@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { flatten } from '#lib/data/run.ts';
 	import { readText } from '#lib/models.ts';
@@ -59,7 +60,7 @@
 		{:else if 'error' in read}
 			<p class="mt-2 text-body text-destructive" role="alert">{read.error}</p>
 		{:else if rows === null}
-			<p class="mt-2 text-body text-muted-foreground">This file isn’t a JSON object.</p>
+			<p class="mt-2 text-body text-muted-foreground">{t('models.notJsonObject')}</p>
 		{:else}
 			<table class="mt-1 w-full border-collapse font-mono text-small">
 				<tbody>
@@ -81,7 +82,7 @@
 <div class="max-w-3xl">
 	{#if !has('README.md')}
 		<p class="mb-8 text-body text-muted-foreground">
-			No README. Add a README.md to the folder you push to describe it.
+			{t('models.noReadme')}
 		</p>
 	{:else if readme === null}
 		<Skeleton shape="lines" count={6} class="mb-8" />

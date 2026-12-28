@@ -3,11 +3,12 @@
 	import { tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { showPanelCurves, warmPanels } from '#lib/data/page-reads.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { RunPage } from '#lib/types.ts';
 	import { flip } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type { ResolvedPathname } from '$app/types';
-	import { pageStart, ROWS_MAX, ROWS_MIN } from '#lib/workspace/layout.ts';
+	import { pageStart, ROWS_MAX, ROWS_MIN, sectionLabel } from '#lib/workspace/layout.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import PanelCard from './PanelCard.svelte';
 	import { BAND_H, HEAD_H } from './RunsTable.svelte';
@@ -540,6 +541,7 @@
 		{@attach observeColumns}
 	>
 		{#each ws.sections as sec (sec.key)}
+			{@const name = sectionLabel(sec.key)}
 			{@const count = sec.panels.length}
 			{@const per = perPage(sec.key)}
 			{@const from = pageStart(ws.sectionStart[sec.key] ?? 0, per, count)}
@@ -577,8 +579,8 @@
 							moving ? 'opacity-100' : 'opacity-0 group-hover/section:opacity-100'
 						]}
 						data-grip
-						aria-label="Move section {sec.key} (arrow keys)"
-						{@attach hint('Drag to move')}
+						aria-label={t('charts.moveSection', { section: name })}
+						{@attach hint(t('charts.dragToMove'))}
 						onkeydown={(e) => nudgeSection(e, sec.key)}
 					>
 						<Icon name="grip-vertical" size="sm" />
@@ -593,19 +595,19 @@
 							name="chevron-down"
 							class={['text-muted-foreground transition-transform', !open && '-rotate-90']}
 						/>
-						<h2 class="truncate text-body font-medium" {@attach hint(sec.key)}>
-							{sec.key}
+						<h2 class="truncate text-body font-medium" {@attach hint(name)}>
+							{name}
 						</h2>
 						<span class="text-body font-normal text-muted-foreground tabular-nums">{count}</span>
 					</Button>
 					{#if open && count > per}
 						<span class="mr-1 text-body text-muted-foreground tabular-nums">
-							{from + 1}–{from + slice.length} of {count}
+							{t('charts.shownOf', { from: from + 1, to: from + slice.length, total: count })}
 						</span>
 						<Button
 							variant="quiet"
 							size="icon-bar"
-							aria-label="Previous panels"
+							aria-label={t('charts.previousPanels')}
 							disabled={from === 0}
 							onclick={() => showFrom(sec.key, from - per)}
 							icon="chevron-left"
@@ -613,7 +615,7 @@
 						<Button
 							variant="quiet"
 							size="icon-bar"
-							aria-label="Next panels"
+							aria-label={t('charts.nextPanels')}
 							disabled={from + per >= count}
 							onclick={() => showFrom(sec.key, from + per)}
 							icon="chevron-right"
@@ -677,13 +679,13 @@
 							]}
 							role="separator"
 							aria-orientation="horizontal"
-							aria-label="Rows of {sec.key} panels"
+							aria-label={t('charts.rowsOf', { section: name })}
 							aria-valuenow={rows}
-							aria-valuetext="{rows} {rows === 1 ? 'row' : 'rows'}"
+							aria-valuetext={t('charts.rows', { n: rows })}
 							aria-valuemin={ROWS_MIN}
 							aria-valuemax={rowsFor(count)}
 							tabindex="0"
-							{@attach hint('Drag to show more or fewer rows, or double-click to reset')}
+							{@attach hint(t('charts.dragRows'))}
 							onpointerdown={(e) => resizeRows(e, sec.key, count)}
 							ondblclick={() => ws.setSectionRows(sec.key, null)}
 							onkeydown={(e) => rowsKey(e, sec.key, count)}
@@ -697,8 +699,7 @@
 								]}
 								aria-hidden="true"
 							>
-								{rows}
-								{rows === 1 ? 'row' : 'rows'}
+								{t('charts.rows', { n: rows })}
 							</span>
 						</div>
 					{/if}
@@ -716,11 +717,11 @@
 			if (!open) ws.answerUnpin(false);
 		}
 	}
-	title="Unpin this panel?"
+	title={t('charts.unpinTitle')}
 	description={ws.unpinAsk
-		? `Moving ${ws.panels[ws.unpinAsk.panel].title} after panels that aren't pinned will unpin it.`
+		? t('charts.unpinBody', { title: ws.panels[ws.unpinAsk.panel].title })
 		: undefined}
-	confirmLabel="Unpin"
-	cancelLabel="Keep pinned"
+	confirmLabel={t('charts.unpin')}
+	cancelLabel={t('charts.keepPinned')}
 	onconfirm={() => ws.answerUnpin(true)}
 />

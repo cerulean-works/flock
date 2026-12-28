@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { ConfirmDialog, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { modelApi, modelCall, modelRef } from '#lib/models.ts';
 
@@ -21,17 +22,19 @@
 			method: 'PUT',
 			body: { version: number }
 		});
-		toast.success(`Version ${number} is primary`);
+		toast.success(t('models.isPrimary', { version: number }));
 		onchanged();
 	}
 </script>
 
 <ConfirmDialog
 	bind:open
-	title="Make version {number} primary?"
-	description={current !== null && current !== number
-		? `Loading ${modelRef(scope, name)} without a version will give version ${number} instead of ${current}.`
-		: `Loading ${modelRef(scope, name)} without a version will give version ${number}.`}
-	confirmLabel="Make primary"
+	title={t('models.makePrimaryTitle', { version: number })}
+	description={t('models.makePrimaryBody', {
+		model: modelRef(scope, name),
+		version: number,
+		current: current === number ? null : current
+	})}
+	confirmLabel={t('models.makePrimary')}
 	onconfirm={promote}
 />

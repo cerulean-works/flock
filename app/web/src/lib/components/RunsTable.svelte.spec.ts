@@ -84,6 +84,8 @@ describe('a run row’s right-click', () => {
 
 		await expect.element(menu()).toBeVisible();
 		await expect.element(menu().getByRole('menuitem', { name: 'Edit run…' })).toBeVisible();
+		// The run page's menu has the same items: Compare with… among them.
+		await expect.element(menu().getByRole('menuitem', { name: 'Compare with…' })).toBeVisible();
 		await expect.element(menu().getByRole('menuitem', { name: 'Delete run…' })).toBeVisible();
 		// Opened from the point clicked: its anchor sits there.
 		const anchor = document.querySelector<HTMLElement>('.fixed[aria-label="Actions for llama"]')!;

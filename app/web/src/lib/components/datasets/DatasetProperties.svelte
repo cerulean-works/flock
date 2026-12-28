@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Chip, Properties, Property } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { refHref } from '#lib/datasets.ts';
 	import type { DatasetInfo } from '#lib/types.ts';
@@ -26,13 +27,15 @@
 		!live
 			? ''
 			: rows > live
-				? `${(rows / live).toFixed(1)}× its rows`
-				: `${((rows / live) * 100).toFixed(rows / live < 0.1 ? 2 : 1)}% of its rows`;
+				? t('datasets.timesItsRows', { times: (rows / live).toFixed(1) })
+				: t('datasets.percentOfItsRows', {
+						percent: ((rows / live) * 100).toFixed(rows / live < 0.1 ? 2 : 1)
+					});
 	const sourceFacts = (s: { fraction?: number; version: number; rows: number; live: number }) =>
 		[
 			s.fraction === undefined ? '' : `${Math.round(s.fraction * 1000) / 10}%`,
 			`v${s.version}`,
-			`${fmt(s.rows)} rows`,
+			t('datasets.nRows', { n: s.rows }),
 			share(s.rows, s.live)
 		]
 			.filter(Boolean)
@@ -42,15 +45,15 @@
 
 <!-- The version's facts in the page's properties pane (D6): its numbers, where it came from, and
      what reads it. -->
-<Properties label="Version {info.version}">
-	<Property label="Rows">{fmt(info.rows)}</Property>
-	<Property label="Columns">{fmt(info.columns)}</Property>
-	<Property label="Fragments">{fmt(info.fragments)}</Property>
-	<Property label="Data size">{bytes(info.data_size)}</Property>
-	<Property label="Written">{dateTime(info.timestamp)}</Property>
+<Properties label={t('datasets.versionN', { version: info.version })}>
+	<Property label={t('datasets.rows')}>{fmt(info.rows)}</Property>
+	<Property label={t('common.columns')}>{fmt(info.columns)}</Property>
+	<Property label={t('datasets.fragments')}>{fmt(info.fragments)}</Property>
+	<Property label={t('datasets.dataSize')}>{bytes(info.data_size)}</Property>
+	<Property label={t('datasets.written')}>{dateTime(info.timestamp)}</Property>
 	{#if tags.length}
-		<Property label={tags.length === 1 ? 'Tag' : 'Tags'}>
-			<ul class="flex flex-wrap gap-1" aria-label="Tags">
+		<Property label={tags.length === 1 ? t('datasets.tag') : t('common.tags')}>
+			<ul class="flex flex-wrap gap-1" aria-label={t('common.tags')}>
 				{#each tags as tag (tag)}
 					<li class="flex min-w-0"><Chip label={tag} dot /></li>
 				{/each}
@@ -60,9 +63,9 @@
 </Properties>
 
 {#if origin}
-	<Properties label={origin.kind === 'fork' ? 'Fork' : 'Blend'}>
+	<Properties label={origin.kind === 'fork' ? t('datasets.fork') : t('datasets.blend')}>
 		{#if origin.kind === 'fork'}
-			<Property label="Forked from">
+			<Property label={t('datasets.forkedFrom')}>
 				<a
 					class={['font-mono text-small break-all', LINK]}
 					href={refHref(scope.org, origin.source.path, origin.source.version)}
@@ -71,15 +74,16 @@
 				<span class="text-muted-foreground">v{origin.source.version}</span>
 			</Property>
 		{:else}
-			<Property label="Seed">{origin.seed}</Property>
-			<Property label="Split">
+			<Property label={t('datasets.seed')}>{origin.seed}</Property>
+			<Property label={t('datasets.split')}>
 				{origin.spec.mode === 'fraction'
-					? `By percentage of ${fmt(origin.spec.total)}`
-					: 'By row count'}
+					? t('datasets.byPercentage', { total: origin.spec.total })
+					: t('datasets.byRowCount')}
 			</Property>
-			{#if origin.replace}<Property label="Oversampled">Yes</Property>{/if}
-			<Property label="Sources" stack>
-				<ul class="grid gap-2" aria-label="Sources">
+			{#if origin.replace}<Property label={t('datasets.oversampled')}>{t('datasets.yes')}</Property
+				>{/if}
+			<Property label={t('datasets.sources')} stack>
+				<ul class="grid gap-2" aria-label={t('datasets.sources')}>
 					{#each origin.sources as s (s.path)}
 						<li>
 							<a
@@ -93,16 +97,18 @@
 			</Property>
 		{/if}
 		{#if origin.independent}
-			<p class="py-1.5 text-body text-muted-foreground">It has its own copy of the rows now.</p>
+			<p class="py-1.5 text-body text-muted-foreground">{t('datasets.ownCopy')}</p>
 		{/if}
 		{#if (onblendagain && origin.kind === 'blend') || (onindependent && !origin.independent)}
 			<div class="flex flex-wrap gap-x-3 gap-y-1 py-1.5 text-body">
 				{#if onblendagain && origin.kind === 'blend'}
-					<Button variant="link" class="font-normal" onclick={onblendagain}>Blend again…</Button>
+					<Button variant="link" class="font-normal" onclick={onblendagain}
+						>{t('datasets.blendAgain')}</Button
+					>
 				{/if}
 				{#if onindependent && !origin.independent}
 					<Button variant="link" class="font-normal" onclick={onindependent}>
-						Make independent…
+						{t('datasets.makeIndependentMore')}
 					</Button>
 				{/if}
 			</div>
@@ -112,24 +118,26 @@
 
 {#if info.dependents?.count}
 	{@const d = info.dependents}
-	<Properties label="Datasets reading this one">
-		<Property label="Read by" stack>
-			<ul class="grid gap-1" aria-label="Datasets reading this one">
+	<Properties label={t('datasets.dependents')}>
+		<Property label={t('datasets.readBy')} stack>
+			<ul class="grid gap-1" aria-label={t('datasets.dependents')}>
 				{#each d.paths as p (p)}
 					<li>
 						<a class={['font-mono text-small break-all', LINK]} href={refHref(scope.org, p)}>{p}</a>
 					</li>
 				{/each}
 				{#if d.trashed}
-					<li class="text-muted-foreground">{d.trashed} in the trash</li>
+					<li class="text-muted-foreground">{t('datasets.inTrash', { n: d.trashed })}</li>
 				{/if}
 				{#if d.count - d.trashed > d.paths.length}
-					<li class="text-muted-foreground">and {d.count - d.trashed - d.paths.length} more</li>
+					<li class="text-muted-foreground">
+						{t('datasets.andMore', { n: d.count - d.trashed - d.paths.length })}
+					</li>
 				{/if}
 			</ul>
 		</Property>
 		<p class="py-1.5 text-small text-muted-foreground">
-			It can’t be renamed, moved or deleted while they read it.
+			{t('datasets.heldInPlace')}
 		</p>
 	</Properties>
 {/if}

@@ -10,20 +10,19 @@ also deletes their ``backfill`` rows, so an interrupted backfill resumes where i
 does a server that applies migrations on startup; ``app/api/scripts/backfill.py`` runs it alone.
 """
 
-import logging
 import time
-from collections.abc import Callable
 from typing import Any
 
 import asyncpg
 import orjson
 
+from app.api.src import telemetry
 from app.api.src.core import values
 from app.api.src.core.history import History, write_chunks
 from app.api.src.core.metric_defs import parse_metric_defs
 from app.api.src.utils import loads_lenient, parse_rows
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 BATCH = 200
 # Raw line tables of the series streams.
@@ -115,7 +114,7 @@ async def pending(conn: asyncpg.Connection) -> bool:
     return await conn.fetchval("SELECT EXISTS (SELECT FROM backfill)")
 
 
-async def backfill(dsn: str, report: Callable[[str], None] = log.info, batch: int = BATCH) -> int:
+async def backfill(dsn: str, batch: int = BATCH) -> int:
     """Backfill every run listed in ``backfill``, ``batch`` runs per transaction; returns how
     many there were."""
     conn = await asyncpg.connect(dsn)
@@ -123,7 +122,7 @@ async def backfill(dsn: str, report: Callable[[str], None] = log.info, batch: in
         if not await pending(conn):
             return 0
         total = await conn.fetchval("SELECT count(*) FROM backfill")
-        report(f"backfilling the run table and series of {total} runs")
+        log.info("backfilling the run table and series", total=total)
         started, done, after = time.perf_counter(), 0, 0
         while True:
             async with conn.transaction():
@@ -157,7 +156,9 @@ async def backfill(dsn: str, report: Callable[[str], None] = log.info, batch: in
                 pass
             after = pks[-1]
             done += len(records)
-            report(f"  {done}/{total} runs in {time.perf_counter() - started:.0f}s")
+            log.info(
+                "backfill progress", done=done, total=total, duration_ms=telemetry.since(started)
+            )
         return done
     finally:
         await conn.close()

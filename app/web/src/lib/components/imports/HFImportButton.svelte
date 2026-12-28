@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, hint, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { HFImportList } from '#lib/hf.svelte.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import type { HFImport } from '#lib/types.ts';
@@ -22,7 +23,7 @@
 
 	function started(job: HFImport) {
 		list.add(job);
-		toast.success(`Importing ${job.repo}`);
+		toast.success(t('imports.importing', { repo: job.repo }));
 	}
 </script>
 
@@ -30,10 +31,10 @@
 <Button
 	variant="quiet"
 	size="bar"
-	{@attach hint('Import from Hugging Face')}
+	{@attach hint(t('imports.fromHuggingFace'))}
 	onclick={() => (open = true)}
 	icon="download"
-	><span class="max-sm:sr-only">Import from HF</span>
+	><span class="max-sm:sr-only">{t('imports.fromHF')}</span>
 </Button>
 {#if kind === 'dataset'}
 	<HFDatasetDialog bind:open {scope} {folder} onstarted={started} />

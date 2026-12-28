@@ -32,6 +32,10 @@ The standard error describes one model's score. Two models scored on the same do
 
 Sampling is reproducible on one machine. Each sample's random draws come from a seed made of the task's name and sampling settings, the doc's id and prompt, and the sample's index, so they don't depend on the batch, its order, the batch size or the other docs scored: a run with `--limit` writes the full run's samples for its docs. Across GPUs or batch sizes, BF16 logits round differently, and a continuation can change at a near-tie.
 
+## Behaviour
+
+A [`~eval.tasks.BehaviourTask`] reads each doc's grid of choices with its own measure, which gives each doc a margin and a pass rate. It reports `margin`, `pass_rate` and the standard error over docs of each, `margin_stderr` and `pass_rate_stderr`, computed as a generative task's are. Higher is better for both. Each test's margin has its own unit, listed in [Reading behaviour tests](behaviour#the-four-tests), so two tests' margins never average.
+
 ## Functions
 
 [[autodoc]] eval.metrics.multiple_choice

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from flock.hub.models._common import ModelError, ModelVersion, Progress, parse_ref
+from flock.hub.models._common import ModelError, ModelVersion, Progress, Ref, parse_ref
 from flock.hub.models._upload_journal import STAGING_PREFIX, journals, uploads_root
 from flock.hub.models.files import FORMAT, INDEX, SINGLE, flock_commit
 from flock.hub.models.headers import (
@@ -390,7 +390,7 @@ def import_from_hf(
 
 def import_model(
     repo: str,
-    name: str,
+    name: str | Ref,
     *,
     revision: str | None = None,
     tags: Sequence[str] = (),

@@ -1,5 +1,6 @@
 import { AxisCurve, definitionOf, noAxes, type RunAxes } from '#lib/chart/axes.ts';
 import { Series } from '#lib/chart/series.ts';
+import { groupLabel } from '#lib/workspace/columns.ts';
 import { systemCharts } from './system-metrics.ts';
 import type {
 	ColumnDef,
@@ -111,19 +112,13 @@ export function columnDef(key: string, kind: ColumnKind, heldout = false): Colum
 	return { key, label, group, kind, width, ...(heldout ? { heldout } : {}) };
 }
 
-const GROUP_LABELS: Record<ColumnGroup, string> = {
-	info: 'Run',
-	config: 'Config',
-	summary: 'Summary'
-};
-
 /** Contiguous column groups, in schema order. */
 export function columnGroups(columns: ColumnDef[]): ColumnGroupSpan[] {
 	const out: ColumnGroupSpan[] = [];
 	columns.forEach((c, i) => {
 		const last = out[out.length - 1];
 		if (last?.key === c.group) last.end = i + 1;
-		else out.push({ key: c.group, label: GROUP_LABELS[c.group], start: i, end: i + 1 });
+		else out.push({ key: c.group, label: groupLabel(c.group), start: i, end: i + 1 });
 	});
 	return out;
 }

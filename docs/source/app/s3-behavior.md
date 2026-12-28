@@ -4,9 +4,23 @@ Look up bucket naming, key lifetimes, permissions and protocol support here. To 
 
 ## How it fits together
 
-- **The proxy** is a second service, `flock-s3`, a Rust program built from `app/s3-proxy` into an image of its own. It speaks the S3 API. It checks each request's signature against a Flock key, checks the key's user still belongs to its organization, renames the bucket, and forwards the request re-signed with the global key. Bodies stream through it both ways.
-- **The API** keeps the records: which buckets exist, who may use them, and the keys. It creates and deletes buckets on the S3 server.
-- **The database** is shared. The proxy reads keys, memberships, buckets and key lifetimes from the API's PostgreSQL, caches them for 10 seconds, and drops its cache as soon as any of them changes (`LISTEN s3_invalidate`). It writes nothing but each key's `last_used_at`. It takes no lock, so you can run as many proxies as you need.
+- **The proxy** is a second service, `flock-s3`, a Rust program built from `app/s3-proxy` into an image of its own. It speaks the S3 API. It checks each request's signature against a key, checks the key's user still belongs to its organization, renames the bucket, and forwards the request re-signed with the global key. Bodies stream through it both ways.
+- **The API** decides who may use what: it keeps the organizations, their members, their buckets and the list of keys. It creates and deletes buckets on the S3 server.
+- **The proxy's database**, `flock_s3`, is a second database on Flock's PostgreSQL server, with a login of its own. It holds what the proxy needs to answer a request: keys, buckets, and who may read and write where. The proxy never reads Flock's own database. It doesn't store secrets, only what derives them.
+- **The admin API**, `flock-s3-admin`, is the same program started with `admin`. The API issues and revokes keys through it, and tells it about every change to members, buckets, projects and uploads. It's private: only the API holds its token.
+
+The API writes each change down in the transaction that makes it, sends it to the admin API right away, and tries again until it's confirmed. Every proxy hears of it through PostgreSQL within moments. Every 10 minutes the API also compares everything, and repairs any difference.
+
+You can run as many proxies as you need.
+
+### When a part is down
+
+| Down | Effect |
+|---|---|
+| The API | S3 keeps working. No new keys. |
+| The admin API | S3 keeps working. Issuing a key, creating a bucket, and starting or finishing a model upload fail with a 502. Revocations wait until it's back. |
+| PostgreSQL | A key that a proxy has already checked keeps working for up to 15 minutes. That includes one revoked meanwhile. Other keys get a 503, which S3 clients retry. |
+| A proxy | Its clients reconnect to another one, if there is one. |
 
 
 ## Buckets
@@ -22,12 +36,12 @@ Each organization has its own buckets. Any member can create one, from the dashb
 
 Buckets created on the S3 server outside Flock aren't adopted, and creating a bucket whose name already exists there answers 409.
 
-Names starting with `flock-` are reserved for buckets Flock manages, such as `flock-datasets` (see [Datasets](#datasets)) and `flock-models` (see [Models](#models)). Buckets that already had such a name keep working.
+Names starting with `flock-` are reserved for buckets Flock manages, such as `flock-datasets` (see [Datasets](#datasets)), `flock-models` (see [Models](#models)) and `flock-runs` (see [Run files](#run-files)). Buckets that already had such a name keep working.
 
 
 ## Keys
 
-An S3 key covers all the buckets of one organization. Its secret is derived from the key's id and a server secret in the database's `meta` table, so it's stored nowhere and a database dump without `meta` leaks no keys. Flock shows it once, when the key is made.
+An S3 key covers all the buckets of one organization. Its secret is derived from the key's id and a server secret. That secret is in Flock's `meta` table and in the proxy's `settings` table, so key secrets are stored nowhere, and a dump of either database without that table leaks no keys. Flock shows it once, when the key is made.
 
 There are two ways to get one:
 
@@ -38,7 +52,7 @@ There are two ways to get one:
 | Lifetime | the organization's ephemeral lifetime, or less if asked | anything up to the organization's maximum, including never if it allows |
 | Ends with | the CLI sign-in it was made for (`flock logout`, revoking the machine, a password change or reset) | revoking it on the account page; it survives password changes, as wandb keys do |
 
-Because only a browser can make long-lived keys, a leaked CLI token can only mint keys that expire within the ephemeral lifetime, and a leaked wandb key can't mint any. The account page lists every key, with the ephemeral ones folded into one line per machine, and each can be revoked. Expired keys are deleted every hour.
+Because only a browser can make long-lived keys, a leaked CLI token can only mint keys that expire within the ephemeral lifetime, and a leaked wandb key can't mint any. The account page lists every key, with the ephemeral ones folded into one line per machine, and each can be revoked. A revoked key stops working at once. Expired keys are deleted every hour.
 
 
 ## Key lifetimes
@@ -63,7 +77,7 @@ Each organization has two settings, which its admins change on its page or with 
 | Member | yes | yes, with a key that isn't read-only | yes | no |
 | Anyone else | no | no | no | no |
 
-The proxy checks memberships on every request (through its cache), so removing someone from an organization stops their keys at once. Super admins count as admins of every organization.
+The proxy checks on every request that the key's user is still a member, so removing someone from an organization stops their keys at once. Super admins count as admins of every organization.
 
 
 ## The Storage tab
@@ -107,10 +121,18 @@ Every organization also has a bucket named `flock-models`, which holds the versi
 
 - **Anyone in the organization reads it** with any key, through the proxy, the Storage tab or an S3 client.
 - **Only uploads write to it.** The proxy refuses every write and delete in the bucket with `AccessDenied` ("flock-models is written through flock models push"), except the writes of an open upload into its own folder by the user who opened it. Copies into the bucket are refused even inside an upload.
-- **The Storage tab only reads it.** It has no upload, folder or delete actions there, and the API's object delete and folder endpoints answer 403 for it.
+- **The Storage tab only reads it.** It has no upload, folder or delete actions there, and the API's object delete, folder and presigned upload endpoints answer 403 for it.
 - **Versions are deleted through the registry,** from the Models tab or the [model endpoints](api/models#deleting), so a version can't change under an eval that scored it. Deleted versions wait 14 days in the trash.
 
 The dashboard's **Models** item, at `/models/{org}`, lists the models. [Browse and manage models](browse-models) shows how to use it.
+
+## Run files
+
+Every organization also has a bucket named `flock-runs`, which holds the files its runs upload, such as `config.yaml` and `requirements.txt`. Each run's are in the folder named after the run's internal id. Flock creates, adopts and protects it as it does `flock-datasets`.
+
+- **Anyone in the organization reads it** with any key, through the proxy, the Storage tab or an S3 client.
+- **Only Flock writes to it.** The proxy refuses every write and delete in the bucket with `AccessDenied` ("flock-runs holds what runs uploaded"), and the API's object delete, folder and presigned upload endpoints answer 403 for it.
+- **A run's files go with the run,** when it's deleted.
 
 ## What the proxy supports
 
@@ -128,7 +150,7 @@ Clients address buckets path-style: `<endpoint>/<bucket>/<key>`. boto3, the AWS 
 - **CreateBucket and DeleteBucket** answer `NotImplemented`: buckets are created and deleted in Flock.
 - **Anything else** (ACLs, versioning, lifecycle rules, policies) answers 501 `NotImplemented`.
 
-Refusals are S3 XML errors: `InvalidAccessKeyId`, `SignatureDoesNotMatch`, `ExpiredToken` for an expired key, `AccessDenied` (a read-only key writing, or a user no longer in the organization) and `NoSuchBucket`. Errors from the S3 server pass through with the bucket called by its short name.
+Refusals are S3 XML errors: `InvalidAccessKeyId`, `SignatureDoesNotMatch`, `ExpiredToken` for an expired key, `AccessDenied` (a read-only key writing, or a user no longer in the organization), `NoSuchBucket`, and `ServiceUnavailable` when the proxy can't look a key up. Errors from the S3 server pass through with the bucket called by its short name.
 
 > [!NOTE]
 > The proxy authenticates Flock's users. Anyone holding the global key can still reach the buckets on the S3 server directly.

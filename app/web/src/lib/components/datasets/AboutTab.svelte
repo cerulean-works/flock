@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Scope } from '#lib/scope.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { DatasetError, datasetCall, datasetsApi } from '#lib/datasets.ts';
 	import Markdown from '../Markdown.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -38,14 +39,14 @@
 <div class="max-w-3xl">
 	{#if missing}
 		<p class="text-body text-muted-foreground">
-			No README. Add a README.md to its folder to describe it.
+			{t('datasets.noReadme')}
 		</p>
 	{:else if failed}
 		<p class="text-body text-destructive" role="alert">{failed}</p>
 	{:else if readme}
 		<Markdown text={readme.text} />
 		{#if readme.truncated}
-			<p class="mt-4 text-body text-muted-foreground">Showing the first 1 MB of README.md.</p>
+			<p class="mt-4 text-body text-muted-foreground">{t('datasets.readmeCut')}</p>
 		{/if}
 	{:else}
 		<Skeleton shape="lines" count={6} />

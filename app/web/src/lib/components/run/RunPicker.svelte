@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button, Icon, Popover, hint } from '@cerulean-works/ui';
 	import { tick, type Snippet } from 'svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import type { ProjectInfo, RunChoice } from '#lib/types.ts';
 	import { relativeTime } from '#lib/utils.ts';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -35,7 +36,7 @@
 		ticked?: (choice: RunChoice) => boolean;
 		/** Stays open after a pick. */
 		stay?: boolean;
-		/** The list's label in place of `Search runs for {side}`. */
+		/** The list's label in place of the side's own. */
 		label?: string;
 	}
 
@@ -91,7 +92,9 @@
 						{ signal: controller.signal }
 					);
 					if (!res.ok)
-						throw new Error(`Couldn’t list the runs of ${p ? `${e}/${p}` : e} (${res.status})`);
+						throw new Error(
+							t('evals.listRunsFailed', { project: p ? `${e}/${p}` : e, status: res.status })
+						);
 					const got = ((await res.json()) as { runs: RunChoice[] }).runs;
 					runs = got.filter((c) => `${c.entity}/${c.project}/${c.id}` !== exclude);
 					failed = null;
@@ -206,7 +209,7 @@
 			variant="quiet"
 			size="bar"
 			class="max-w-full min-w-0 shrink justify-start"
-			{@attach hint(`Change run ${side}  ${side}`)}
+			{@attach hint(t('evals.changeRun', { side }))}
 		>
 			<span class="flex-none text-muted-foreground">{side}</span>
 			<span class="min-w-0 truncate">{@render children?.()}</span>
@@ -228,8 +231,10 @@
 			aria-expanded="true"
 			aria-controls="{id}-list"
 			aria-activedescendant={count ? `${id}-${mode}-${active}` : undefined}
-			label={mode === 'runs' ? (label ?? `Search runs for ${side}`) : 'Search projects'}
-			placeholder={mode === 'runs' ? 'Search runs…' : 'Search projects…'}
+			label={mode === 'runs'
+				? (label ?? t('evals.searchRunsFor', { side }))
+				: t('evals.searchProjectsLabel')}
+			placeholder={mode === 'runs' ? t('evals.searchRuns') : t('evals.searchProjects')}
 			bind:value={query}
 			oninput={() => (active = 0)}
 			{onkeydown}
@@ -250,12 +255,12 @@
 						class="max-w-40 min-w-0 font-normal [&_svg]:text-muted-foreground"
 						{@attach hint(
 							scope.project
-								? `Runs of ${scope.entity}/${scope.project}: click, or Backspace, to change project`
-								: 'Runs of every project: click, or Backspace, to pick one'
+								? t('evals.runsOfProject', { project: `${scope.entity}/${scope.project}` })
+								: t('evals.runsOfEveryProject')
 						)}
 						onclick={toProjects}
 					>
-						<span class="truncate">{scope.project || 'All projects'}</span>
+						<span class="truncate">{scope.project || t('evals.allProjects')}</span>
 						{#if scope.project}<Icon name="x" size="xs" />{/if}
 					</Button>
 				{:else}
@@ -263,8 +268,8 @@
 						variant="quiet"
 						size="icon-xs"
 						icon="arrow-left"
-						aria-label="Back to the runs"
-						{@attach hint('Back to the runs')}
+						aria-label={t('evals.backToRuns')}
+						{@attach hint(t('evals.backToRuns'))}
 						onclick={() => {
 							mode = 'runs';
 							refocus();
@@ -315,7 +320,11 @@
 				{:else}
 					{#if runs}
 						<p class="px-2 py-2 text-small text-muted-foreground">
-							No runs {query.trim() ? 'match' : scope.project ? 'in this project' : 'yet'}.
+							{query.trim()
+								? t('evals.noRunsMatch')
+								: scope.project
+									? t('evals.noRunsInProject')
+									: t('evals.noRunsYet')}
 						</p>
 					{/if}
 				{/each}
@@ -341,7 +350,7 @@
 				{:else}
 					{#if projects}
 						<p class="px-2 py-2 text-small text-muted-foreground">
-							{query.trim() ? 'No projects match.' : 'No projects have runs.'}
+							{query.trim() ? t('evals.noProjectsMatch') : t('evals.noProjectsWithRuns')}
 						</p>
 					{/if}
 				{/each}

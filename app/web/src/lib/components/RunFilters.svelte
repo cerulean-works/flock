@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, FormError, Popover, Select, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 
 	import MenuSearch from './MenuSearch.svelte';
 	import { columnLabel } from '#lib/workspace/columns.ts';
@@ -70,14 +71,14 @@
 	});
 
 	const KINDS: Record<ColumnKind, string> = {
-		num: 'number',
-		time: 'date',
-		duration: 'duration',
-		user: 'person',
-		str: 'text',
-		state: 'state',
-		bool: 'true/false',
-		json: 'list'
+		num: t('filters.kindNumber'),
+		time: t('filters.kindDate'),
+		duration: t('filters.kindDuration'),
+		user: t('filters.kindPerson'),
+		str: t('filters.kindText'),
+		state: t('filters.kindState'),
+		bool: t('filters.kindBool'),
+		json: t('filters.kindList')
 	};
 
 	const columns = $derived(
@@ -213,7 +214,7 @@
 			}
 			const parsed = parseValue(d.text, kindOf(key), people);
 			if ('error' in parsed) {
-				error = `${key}: ${parsed.error}`;
+				error = t('filters.errorIn', { column: key, error: parsed.error });
 				return null;
 			}
 			out.push({ key, op: d.op, value: parsed.value });
@@ -335,8 +336,8 @@
 		<MenuSearch
 			bind:ref={findInput}
 			bind:value={find}
-			placeholder="Search columns…"
-			label="Search columns"
+			placeholder={t('lists.searchColumnsMore')}
+			label={t('lists.searchColumns')}
 			onkeydown={(e) => {
 				if (e.key === 'Enter' && fields.length) {
 					e.preventDefault();
@@ -344,7 +345,7 @@
 				}
 			}}
 		/>
-		<ul class="max-h-72 overflow-y-auto p-1" aria-label="Fields">
+		<ul class="max-h-72 overflow-y-auto p-1" aria-label={t('filters.fields')}>
 			{#each fields as f (f.key)}
 				<li>
 					<Button
@@ -356,7 +357,7 @@
 					</Button>
 				</li>
 			{:else}
-				<li class="px-2 py-2 text-body text-muted-foreground">No column matches</li>
+				<li class="px-2 py-2 text-body text-muted-foreground">{t('filters.noColumn')}</li>
 			{/each}
 		</ul>
 		<div class="flex items-center border-t border-divider p-1">
@@ -369,20 +370,20 @@
 						show([]);
 					}}
 				>
-					Clear all
+					{t('filters.clearAll')}
 				</Button>
 			{/if}
 			<span class="flex-1"></span>
 			<Button
 				variant="quiet"
 				size="bar"
-				{@attach hint('Groups of conditions, joined by and or or')}
+				{@attach hint(t('filters.advancedHint'))}
 				onclick={() => {
 					mode = 'build';
 					onOpenChange(true);
 				}}
 			>
-				Advanced
+				{t('filters.advanced')}
 			</Button>
 		</div>
 	{:else}
@@ -400,23 +401,23 @@
      repeated on the rest. -->
 {#snippet joiner(g: DraftGroup, i: number, isRoot: boolean)}
 	{#if i === 0}
-		{isRoot ? 'where' : ''}
+		{isRoot ? t('filters.where') : ''}
 	{:else if i === 1}
 		<Select.Root type="single" value={g.match} onValueChange={(v) => (g.match = v as FilterMatch)}>
 			<Select.Trigger
 				size="sm"
 				class="h-6 gap-1 px-1.5 text-small"
-				aria-label="Join conditions with"
+				aria-label={t('filters.joinWith')}
 			>
-				{g.match === 'any' ? 'or' : 'and'}
+				{t(g.match === 'any' ? 'filters.or' : 'filters.and')}
 			</Select.Trigger>
 			<Select.Content>
-				<Select.Item value="all" label="and">and</Select.Item>
-				<Select.Item value="any" label="or">or</Select.Item>
+				<Select.Item value="all" label={t('filters.and')}>{t('filters.and')}</Select.Item>
+				<Select.Item value="any" label={t('filters.or')}>{t('filters.or')}</Select.Item>
 			</Select.Content>
 		</Select.Root>
 	{:else}
-		{g.match === 'any' ? 'or' : 'and'}
+		{t(g.match === 'any' ? 'filters.or' : 'filters.and')}
 	{/if}
 {/snippet}
 
@@ -432,13 +433,13 @@
 			value={d.key}
 			options={columns}
 			onValueChange={(key) => setKey(d, key)}
-			placeholder="e.g., config.lr"
-			aria-label="Column"
+			placeholder={t('filters.columnExample')}
+			aria-label={t('filters.column')}
 			class="font-mono text-small"
 			mono
 		/>
 		<Select.Root type="single" value={d.op} onValueChange={(v) => (d.op = v as FilterOp)}>
-			<Select.Trigger class="w-full" aria-label="Condition">
+			<Select.Trigger class="w-full" aria-label={t('filters.condition')}>
 				{ops.find((o) => o.op === d.op)?.label ?? opLabel(d.op)}
 			</Select.Trigger>
 			<Select.Content>
@@ -456,17 +457,17 @@
 				: kind === 'time'
 					? 'YYYY-MM-DD'
 					: kind === 'num' || kind === 'duration'
-						? 'Number'
+						? t('filters.number')
 						: kind === 'user'
-							? 'Email'
-							: 'Value'}
-			aria-label="Value"
+							? t('filters.email')
+							: t('filters.value')}
+			aria-label={t('filters.value')}
 		/>
 		<Button
 			variant="ghost"
 			size="icon"
-			aria-label="Remove condition"
-			{@attach hint('Remove')}
+			aria-label={t('filters.removeCondition')}
+			{@attach hint(t('common.remove'))}
 			onclick={() => remove(g, d.id, parent)}
 			icon="x"
 		/>
@@ -493,7 +494,7 @@
 						{@render items(d, g)}
 						<div class="flex items-center justify-between">
 							<Button variant="ghost" size="xs" onclick={() => addCondition(d)} icon="plus">
-								Add condition
+								{t('filters.addCondition')}
 							</Button>
 							<Button
 								variant="ghost"
@@ -501,7 +502,7 @@
 								class="text-muted-foreground"
 								onclick={() => remove(g, d.id, parent)}
 							>
-								Remove group
+								{t('filters.removeGroup')}
 							</Button>
 						</div>
 					</div>
@@ -520,8 +521,8 @@
 			size="icon-bar"
 			icon="list-filter"
 			class="relative"
-			aria-label={count ? `Filter runs, ${count} applied` : 'Filter runs'}
-			{@attach hint(count ? describeFilters(applied, kindOf, true, people) : 'Filter  F')}
+			aria-label={count ? t('filters.filterRunsApplied', { n: count }) : t('filters.filterRuns')}
+			{@attach hint(count ? describeFilters(applied, kindOf, true, people) : t('filters.hint'))}
 		>
 			{#if count}
 				<span
@@ -559,16 +560,16 @@
 					<FormError {error} />
 					<div class="flex items-center gap-1">
 						<Button variant="quiet" size="bar" onclick={() => addCondition(root)} icon="plus">
-							Add condition
+							{t('filters.addCondition')}
 						</Button>
 						<Button
 							variant="quiet"
 							size="bar"
-							{@attach hint('Conditions that hold together, or any one of them')}
+							{@attach hint(t('filters.addGroupHint'))}
 							onclick={addGroup}
 							icon="brackets"
 						>
-							Add group
+							{t('filters.addGroup')}
 						</Button>
 						<span class="flex-1"></span>
 						{#if count}
@@ -580,10 +581,10 @@
 									show([]);
 								}}
 							>
-								Clear all
+								{t('filters.clearAll')}
 							</Button>
 						{/if}
-						<Button variant="primary" type="submit" size="sm">Apply</Button>
+						<Button variant="primary" type="submit" size="sm">{t('filters.apply')}</Button>
 					</div>
 				</form>
 			{/if}

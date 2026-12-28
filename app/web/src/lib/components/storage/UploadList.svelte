@@ -1,27 +1,28 @@
 <script lang="ts">
 	import { Button, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { nameOf } from '#lib/storage.ts';
 	import type { UploadQueue } from '#lib/uploads.svelte.ts';
-	import { bytes, count } from '#lib/utils.ts';
+	import { bytes } from '#lib/utils.ts';
 
 	let { queue }: { queue: UploadQueue } = $props();
 
 	const STATES = {
-		queued: 'Waiting',
+		queued: t('storage.queued'),
 		uploading: '',
-		done: 'Done',
-		failed: 'Failed',
-		cancelled: 'Cancelled'
+		done: t('storage.done'),
+		failed: t('storage.failed'),
+		cancelled: t('storage.cancelled')
 	};
 	const active = $derived(queue.active.length);
 </script>
 
 <!-- One row per file: its progress, and a way to cancel it while it runs. -->
 {#if queue.uploads.length}
-	<section class="bg-card px-4 py-3" aria-label="Uploads">
+	<section class="bg-card px-4 py-3" aria-label={t('storage.uploads')}>
 		<div class="flex h-7 items-center gap-2 text-body">
 			<h2 class="font-medium">
-				{active ? `Uploading ${count(active, 'file')}` : 'Uploads'}
+				{active ? t('storage.uploadingFiles', { n: active }) : t('storage.uploads')}
 			</h2>
 			{#if queue.uploads.length > active}
 				<Button
@@ -30,7 +31,7 @@
 					class="ml-auto text-muted-foreground"
 					onclick={() => queue.clear()}
 				>
-					Clear finished
+					{t('storage.clearFinished')}
 				</Button>
 			{/if}
 		</div>
@@ -50,9 +51,9 @@
 								]}
 							>
 								{#if upload.state === 'uploading'}
-									{bytes(upload.sent)} of {bytes(upload.size)}
+									{t('storage.sent', { sent: bytes(upload.sent), size: bytes(upload.size) })}
 									{#if upload.multipart}
-										<span class="ml-2 text-faint">in parts</span>
+										<span class="ml-2 text-faint">{t('storage.inParts')}</span>
 									{/if}
 								{:else}
 									{STATES[upload.state]}
@@ -63,7 +64,7 @@
 							<div
 								class="mt-1 h-1.5 overflow-hidden rounded-full bg-muted"
 								role="progressbar"
-								aria-label="Uploading {nameOf(upload.key)}"
+								aria-label={t('storage.uploading', { name: nameOf(upload.key) })}
 								aria-valuemin={0}
 								aria-valuemax={100}
 								aria-valuenow={Math.round(share * 100)}
@@ -82,8 +83,8 @@
 							variant="ghost"
 							size="icon-xs"
 							class="text-muted-foreground"
-							aria-label="Cancel uploading {nameOf(upload.key)}"
-							{@attach hint('Cancel')}
+							aria-label={t('storage.cancelUpload', { name: nameOf(upload.key) })}
+							{@attach hint(t('common.cancel'))}
 							onclick={() => upload.cancel()}
 							icon="x"
 						/>

@@ -1,12 +1,14 @@
 import argparse
 import asyncio
-import logging
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
 import asyncpg
 
-log = logging.getLogger(__name__)
+from app.api.src import telemetry
+
+log = telemetry.logger(__name__)
 
 # The first line of a migration that runs outside a transaction (D149).
 NO_TRANSACTION = "-- flock: no-transaction"
@@ -155,7 +157,9 @@ class Migrations:
                     if migration.version in applied:
                         continue
                     if not migration.contract:
-                        log.info("contract migrations wait for %s to be applied", migration.version)
+                        log.info(
+                            "contract migrations wait for another", migration=migration.version
+                        )
                         break
                     await conn.execute("SELECT pg_advisory_lock($1)", self.INSTANCES_LOCK)
                     try:
@@ -211,7 +215,8 @@ class Migrations:
         record = "INSERT INTO schema_migrations (version) VALUES ($1)"
         attempt = 1
         while True:
-            log.info("applying migration %s", migration.path.name)
+            log.info("applying migration", migration=migration.version, attempt=attempt)
+            started = time.perf_counter()
             try:
                 if migration.transaction:
                     async with conn.transaction():
@@ -227,6 +232,11 @@ class Migrations:
                     finally:
                         await conn.execute("RESET lock_timeout")
                     await conn.execute(record, migration.version)
+                log.info(
+                    "migration applied",
+                    migration=migration.version,
+                    duration_ms=telemetry.since(started),
+                )
                 return
             # A deadlock is a wait for a lock that can't end: PostgreSQL rolls one side back,
             # and the file is tried again like one that waited too long.
@@ -234,13 +244,11 @@ class Migrations:
                 if attempt >= self.attempts:
                     raise
                 log.warning(
-                    "migration %s %s (attempt %d of %d), trying again",
-                    migration.path.name,
-                    "deadlocked"
-                    if isinstance(error, asyncpg.DeadlockDetectedError)
-                    else "timed out waiting for a lock",
-                    attempt,
-                    self.attempts,
+                    "migration waits for a lock, trying again",
+                    migration=migration.version,
+                    attempt=attempt,
+                    attempts=self.attempts,
+                    error=error,
                 )
                 attempt += 1
                 await asyncio.sleep(self.retry_delay)
@@ -268,18 +276,16 @@ async def main(argv: list[str] | None = None, migrations: Migrations | None = No
     if args.force and not args.contract:
         parser.error("--force only goes with --contract")
     settings = Settings.load()
-    logging.basicConfig(
-        level=settings.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
+    telemetry.configure_logging(settings.log_level, settings.log_format)
     migrations = migrations or Migrations()
     if args.contract:
         applied = await migrations.apply_contracts(
             settings.database_url, settings.contract_delay, force=args.force
         )
-        log.info("applied %d contract migrations", len(applied))
+        log.info("contract migrations done", count=len(applied))
         return
     applied = await migrations.apply(settings.database_url)
-    log.info("applied %d migrations", len(applied))
+    log.info("migrations done", count=len(applied))
     await backfill(settings.database_url)
 
 

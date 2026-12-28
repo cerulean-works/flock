@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button, Icon, Picker, type PickerItem } from '@cerulean-works/ui';
 	import { SYSTEM_X_AXES, X_AXES, axisChoiceLabel } from '#lib/chart/axes.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { MetricStream } from '#lib/types.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 
@@ -30,12 +31,12 @@
 		if (inherit) out.push({ value: INHERIT, label: inherit });
 		for (const a of X_AXES)
 			if (stream === 'history' || SYSTEM_X_AXES.includes(a.value))
-				out.push({ value: a.value, label: a.label });
+				out.push({ value: a.value, label: a.label, keywords: [a.value] });
 		if (stream === 'history') {
 			const taken = new Set(out.flatMap((o) => [o.value, o.label]));
 			for (const m of ws.meta.metrics)
 				if (m.stream === 'history' && !taken.has(m.key))
-					out.push({ value: m.key, label: m.key, detail: 'metric' });
+					out.push({ value: m.key, label: m.key, detail: t('charts.metricDetail') });
 		}
 		return out;
 	});
@@ -44,8 +45,8 @@
 <Picker
 	value={value ?? (inherit ? INHERIT : null)}
 	{items}
-	label="X axis"
-	placeholder="Step, time or a metric"
+	label={t('charts.xAxis')}
+	placeholder={t('charts.xAxisSearch')}
 	onchange={(next) => {
 		const picked = next === INHERIT ? null : next;
 		if (picked !== value) onchange(picked);

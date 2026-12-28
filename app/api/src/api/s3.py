@@ -16,6 +16,7 @@ from app.api.src.api.deps import (
     visible_org,
 )
 from app.api.src.core.accounts import User
+from app.api.src.core.key_provider import Credential
 from app.api.src.core.s3 import S3, Bucket, Key, TooMany
 from app.api.src.core.store import Org, Store
 
@@ -95,13 +96,12 @@ async def key_info(store: Store, key: Key) -> dict[str, Any]:
     }
 
 
-async def with_secret(store: Store, key: Key, secret: str) -> dict[str, Any]:
-    config = store.s3.config() or {}
+async def with_secret(store: Store, key: Key, made: Credential) -> dict[str, Any]:
     return {
         **(await key_info(store, key)),
-        "secret_access_key": secret,
-        "endpoint": config.get("endpoint"),
-        "region": config.get("region"),
+        "secret_access_key": made.secret_access_key,
+        "endpoint": made.endpoint,
+        "region": made.region,
     }
 
 
@@ -132,24 +132,22 @@ async def s3_credentials(
 
     It covers ``org``'s buckets and lives ``ttl`` seconds, or the org's ephemeral lifetime if
     that is shorter. It's revoked with the credential that asked for it. Each call makes a new
-    key. 404 when this server has no S3.
+    key.
     """
-    store.s3.require()
     org = await key_org(store, user, body.org)
     session = request.state.session
     # The key is named after the machine of a CLI sign-in.
     name = (session.name if session.kind == "cli" else None) or "browser"
-    key, secret = await store.s3.issue_ephemeral(
+    key, made = await store.s3.issue_ephemeral(
         user, org, name, body.ttl, body.read_only, session=session.pk
     )
-    config = store.s3.config() or {}
     return JSONResponse(
         {
-            "endpoint": config.get("endpoint"),
-            "region": config.get("region"),
+            "endpoint": made.endpoint,
+            "region": made.region,
             "org": org.name,
             "access_key_id": key.access_key_id,
-            "secret_access_key": secret,
+            "secret_access_key": made.secret_access_key,
             "read_only": key.read_only,
             "expires_at": key.expires_at,
         }
@@ -160,7 +158,6 @@ async def s3_credentials(
 async def list_s3_keys(user: UserDep, store: StoreDep) -> Response:
     """Your S3 keys that still work: long-lived ones, and the ephemeral ones your CLI
     sign-ins (and, before D72, your wandb keys) were issued."""
-    store.s3.require()
     keys = await store.s3.keys(user)
     return JSONResponse({"keys": [await key_info(store, key) for key in keys]})
 
@@ -170,16 +167,15 @@ async def create_s3_key(body: KeyCreate, user: SessionUserDep, store: StoreDep) 
     """A long-lived S3 key for ``org``, living ``ttl`` seconds (null: forever) within the org's
     maximum key lifetime. Its secret is shown only now. Only a signed-in browser can create one,
     so a leaked CLI token can't mint keys that outlive the ephemeral lifetime."""
-    store.s3.require()
     org = await key_org(store, user, body.org)
-    key, secret = await store.s3.create_key(user, org, body.name, body.read_only, body.ttl)
-    return JSONResponse(await with_secret(store, key, secret), status_code=201)
+    key, made = await store.s3.create_key(user, org, body.name, body.read_only, body.ttl)
+    return JSONResponse(await with_secret(store, key, made), status_code=201)
 
 
 @router.delete("/me/s3-keys/{key_id}", status_code=204)
 async def delete_s3_key(key_id: int, user: UserDep, store: StoreDep) -> Response:
-    """Revoke one of your S3 keys: the proxy refuses it from its next request."""
-    store.s3.require()
+    """Revoke one of your S3 keys. It stops working at once, or as soon as the S3 service can be
+    told if it's down."""
     await store.s3.delete_key(user, key_id)
     return Response(status_code=204)
 
@@ -191,7 +187,6 @@ async def delete_s3_key(key_id: int, user: UserDep, store: StoreDep) -> Response
 async def list_buckets(org: OrgDep, store: StoreDep, deleting: bool = False) -> Response:
     """The organization's S3 buckets, by name. With ``deleting``, buckets deleted but still
     being emptied are listed too, with their ``deleted_at``: their names can't be used yet."""
-    store.s3.require()
     buckets = await store.s3.buckets(org, deleting)
     return JSONResponse(
         {
@@ -206,7 +201,8 @@ async def create_bucket(
     org: OrgDep, body: BucketCreate, request: Request, user: UserDep, store: StoreDep
 ) -> Response:
     """Create a bucket (any member). Names are lowercase letters, digits, hyphens and dots,
-    unique in the organization; see ``name_limit`` in the listing for their length."""
+    unique in the organization; see ``name_limit`` in the listing for their length. 502, with
+    nothing changed, while the S3 service is down."""
     bucket = await store.s3.create_bucket(org, body.name, user, via(request))
     return JSONResponse(await bucket_info(store, bucket), status_code=201)
 
@@ -214,7 +210,6 @@ async def create_bucket(
 @router.get("/orgs/{org}/buckets/{name}")
 async def get_bucket(org: OrgDep, name: str, store: StoreDep) -> Response:
     """A bucket, with its history: who created it, and how."""
-    store.s3.require()
     bucket = await store.s3.bucket(org, name)
     events = await store.s3.events(org, name)
     actors = await store.accounts.briefs(event["user"] for event in events)
@@ -279,14 +274,12 @@ async def list_objects(
 ) -> Response:
     """One level of the bucket under ``prefix``: its folders (keys up to their next ``/``) and
     objects, ``limit`` entries a page. ``cursor`` is the next page's, null on the last."""
-    store.s3.require()
     return JSONResponse(await store.s3.list_objects(org, name, prefix, cursor, limit))
 
 
 @router.get("/orgs/{org}/buckets/{name}/object")
 async def head_object(org: OrgDep, name: str, key: str, store: StoreDep) -> Response:
     """An object's size, last modification, ETag, content type and user metadata."""
-    store.s3.require()
     return JSONResponse(await store.s3.head_object(org, name, key))
 
 
@@ -294,7 +287,6 @@ async def head_object(org: OrgDep, name: str, key: str, store: StoreDep) -> Resp
 async def delete_objects(org: OrgDep, name: str, body: ObjectsDelete, store: StoreDep) -> Response:
     """Delete objects (``keys``) and everything under folders (``prefixes``); any member can.
     More than 10,000 objects in all is refused with 409, naming the CLI command to use."""
-    store.s3.require()
     try:
         deleted = await store.s3.delete_objects(org, name, body.keys, body.prefixes)
     except TooMany as e:
@@ -305,7 +297,6 @@ async def delete_objects(org: OrgDep, name: str, body: ObjectsDelete, store: Sto
 @router.post("/orgs/{org}/buckets/{name}/folders", status_code=201)
 async def create_folder(org: OrgDep, name: str, body: FolderCreate, store: StoreDep) -> Response:
     """An empty folder: the empty object ``prefix`` (ending in ``/``), as S3 consoles make."""
-    store.s3.require()
     await store.s3.create_folder(org, name, body.prefix)
     return JSONResponse({"prefix": body.prefix}, status_code=201)
 
@@ -322,8 +313,7 @@ async def presign(
     bytes and returns its ``upload_id``, ``part_size`` and ``part_count``; ``parts`` signs up to
     100 of its parts; ``complete`` signs its completion; ``abort`` cancels it.
     """
-    store.s3.require()
     if body.method in ("parts", "complete", "abort") and not body.upload_id:
         raise APIError(422, f"{body.method} needs the upload_id")
-    out = await store.s3.presign(user, org, name, body.model_dump(), request.state.session.pk, None)
+    out = await store.s3.presign(user, org, name, body.model_dump(), request.state.session.pk)
     return JSONResponse(out)

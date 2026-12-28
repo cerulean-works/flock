@@ -6,6 +6,7 @@
 	import GoogleButton from '#lib/components/GoogleButton.svelte';
 	import OrgIdentityFields from '#lib/components/OrgIdentityFields.svelte';
 	import WandbImportFields from '#lib/components/WandbImportFields.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import type { PageProps, SubmitFunction } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -27,12 +28,16 @@
 </script>
 
 <svelte:head>
-	<title>Set up Flock</title>
+	<title>{t('settings.setUp')}</title>
 </svelte:head>
 
-<AuthShell title={step === 0 ? 'Set up Flock' : 'Create your workspace'}>
+<AuthShell title={step === 0 ? t('settings.setUp') : t('settings.createYourWorkspace')}>
 	<!-- Where the walkthrough is: one bar per step, filled once reached. -->
-	<div class="mx-auto mt-4 flex w-16 gap-1.5" role="img" aria-label="Step {step + 1} of {STEPS}">
+	<div
+		class="mx-auto mt-4 flex w-16 gap-1.5"
+		role="img"
+		aria-label={t('settings.stepOf', { step: step + 1, steps: STEPS })}
+	>
 		{#each { length: STEPS }, i (i)}
 			<span class={['h-1 flex-1 rounded-full', i <= step ? 'bg-foreground' : 'bg-border']}></span>
 		{/each}
@@ -41,7 +46,7 @@
 	{#if data.step === 'account'}
 		{#if data.google}
 			<div class="mt-7">
-				<GoogleButton label="Set up with Google" />
+				<GoogleButton label={t('settings.setUpGoogle')} />
 			</div>
 			<AuthDivider />
 		{/if}
@@ -53,7 +58,7 @@
 			use:enhance={submit}
 		>
 			<div class="grid gap-1.5">
-				<Label for="name" class="text-body">Name</Label>
+				<Label for="name" class="text-body">{t('common.name')}</Label>
 				<Input
 					id="name"
 					name="name"
@@ -64,7 +69,7 @@
 				/>
 			</div>
 			<div class="grid gap-1.5">
-				<Label for="email" class="text-body">Email</Label>
+				<Label for="email" class="text-body">{t('settings.email')}</Label>
 				<Input
 					id="email"
 					name="email"
@@ -76,7 +81,7 @@
 				/>
 			</div>
 			<div class="grid gap-1.5">
-				<Label for="password" class="text-body">Password</Label>
+				<Label for="password" class="text-body">{t('settings.password')}</Label>
 				<Input
 					id="password"
 					name="password"
@@ -89,11 +94,11 @@
 			</div>
 			{#if form?.error}
 				<p class="text-body text-destructive" role="alert">
-					{form.error.charAt(0).toUpperCase() + form.error.slice(1)}.
+					{t('settings.errorSentence', { error: form.error })}
 				</p>
 			{/if}
 			<Button variant="primary" type="submit" class="mt-2 h-9 w-full" {pending}
-				>Create account</Button
+				>{t('settings.createAccount')}</Button
 			>
 		</form>
 	{:else}
@@ -102,11 +107,11 @@
 			<WandbImportFields org={orgId.trim()} bind:on={importing} entity={form?.entity ?? ''} large />
 			{#if form?.error}
 				<p class="text-body text-destructive" role="alert">
-					{form.error.charAt(0).toUpperCase() + form.error.slice(1)}.
+					{t('settings.errorSentence', { error: form.error })}
 				</p>
 			{/if}
 			<Button variant="primary" type="submit" class="mt-2 h-9 w-full" {pending}
-				>Create workspace</Button
+				>{t('settings.createWorkspace')}</Button
 			>
 		</form>
 	{/if}

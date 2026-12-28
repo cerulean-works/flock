@@ -3,6 +3,7 @@ import { AxisCurve, noAxes } from '#lib/chart/axes.ts';
 import { Series, slotOf } from '#lib/chart/series.ts';
 import { columnDef, metricSections } from '#lib/data/snapshot.ts';
 import type { MetricDefinition, ProjectMeta, RunInfo, RunPage } from '#lib/types.ts';
+import { runActions } from './run-actions.ts';
 import { NEWEST_SHOWN, SYSTEM_SECTION, Workspace } from './workspace.svelte.ts';
 
 const steps = (n: number) => Float64Array.from({ length: n }, (_, i) => i);
@@ -388,5 +389,23 @@ describe('the system section (D241)', () => {
 		);
 		ws.moveSection(SYSTEM_SECTION, 0);
 		expect(ws.sections.map((s) => s.key)).toEqual(['train', SYSTEM_SECTION]);
+	});
+});
+
+describe('run actions', () => {
+	it('offers Compare for two runs and Compare with… for one, under their own keys', () => {
+		const ws = workspace([
+			{ defs: [], logged: [] },
+			{ defs: [], logged: [] }
+		]);
+		const one = runActions(ws, [0], true);
+		const two = runActions(ws, [0, 1], true);
+		// The palette pairs two runs only on 'compare': one run must never read as a pair.
+		expect(one.map((a) => a.key)).toContain('compare-with');
+		expect(one.map((a) => a.key)).not.toContain('compare');
+		expect(two.map((a) => a.key)).toContain('compare');
+		expect(one.find((a) => a.key === 'compare-with')?.href).toBe(
+			'/evals/flock/compare?a=midterm-nanogpt/r0'
+		);
 	});
 });

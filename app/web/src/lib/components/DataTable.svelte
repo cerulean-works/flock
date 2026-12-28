@@ -34,8 +34,10 @@
 
 <script lang="ts" generics="T">
 	import type { Snippet } from 'svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import RowCheckbox from '#lib/components/RowCheckbox.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
+	import { pageKeymap } from '#lib/palette/context.svelte.ts';
 	import type { Selection } from '#lib/selection.svelte.ts';
 
 	interface Props {
@@ -94,6 +96,8 @@
 		label,
 		head
 	}: Props = $props();
+	// The list keys show in the ? sheet while this list does.
+	const keymap = pageKeymap();
 
 	// The grid's tracks at each width, from the columns shown there: an edge on each side, so
 	// rows and their hover reach the page's edges while the gaps keep the content in from them.
@@ -111,8 +115,8 @@
 				[
 					'0px',
 					...columns.filter((c) => RANK[c.from ?? 'base'] <= RANK[at]).map(track),
-					// A little more room on the right, matching the header's buttons above.
-					'0.5rem'
+					// With the 20px gap before it, the last column ends on the header's right edge.
+					'0px'
 				].join(' ')
 			])
 		)
@@ -232,7 +236,7 @@
 	<div
 		class="col-span-full grid grid-cols-subgrid"
 		role="rowgroup"
-		{@attach listKeys()}
+		{@attach listKeys({ keymap })}
 		{oncontextmenu}
 		onmousedown={(e) => shiftRow(e) && e.preventDefault()}
 		onclickcapture={(e) => {
@@ -314,7 +318,7 @@
 						touch screens.
 					-->
 					<span
-						class="absolute inset-y-0 right-0 z-1 flex items-center pr-6 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:bg-none pointer-coarse:pr-0.5 pointer-coarse:pl-0 pointer-coarse:opacity-100"
+						class="absolute inset-y-0 right-0 z-1 flex items-center pr-4 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:bg-none pointer-coarse:pr-0.5 pointer-coarse:pl-0 pointer-coarse:opacity-100"
 						role="cell"
 					>
 						<RowMenu name={name(row)}>{@render menu(row)}</RowMenu>
@@ -324,7 +328,7 @@
 		{:else}
 			{#if empty}
 				<div class={[ROW, 'border-b border-divider py-6 text-muted-foreground']} role="row">
-					<span class="col-span-full pr-7 pl-5" role="cell">{@render empty()}</span>
+					<span class="col-span-full pr-5 pl-5" role="cell">{@render empty()}</span>
 				</div>
 			{/if}
 		{/each}
@@ -338,7 +342,7 @@
 			class="pointer-events-none fixed size-px opacity-0"
 			style="left: {at.x}px; top: {at.y}px"
 			tabindex={-1}
-			aria-label="Actions for {name(at.row)}"
+			aria-label={t('common.actionsFor', { name: name(at.row) })}
 		/>
 		<DropdownMenu.Content align="start" sideOffset={2} class="w-48">
 			{@render menu(at.row)}
@@ -346,5 +350,5 @@
 	</DropdownMenu.Root>
 {/if}
 {#if footer}
-	<div class="flex items-center gap-3 pt-4 pr-7 pl-5">{@render footer()}</div>
+	<div class="flex items-center gap-3 pt-4 pr-5 pl-5">{@render footer()}</div>
 {/if}

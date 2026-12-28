@@ -6,6 +6,7 @@
 	import { reading, runCurves, type Curve } from '#lib/home/curves.ts';
 	import { mainMetric } from '#lib/home/pins.svelte.ts';
 	import type { HomeRun } from '#lib/home/runs.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { LIVE_STATES } from '#lib/types.ts';
 	import { formatNumber } from '#lib/utils.ts';
 	import { runHref } from '#lib/workspace/url.ts';
@@ -22,11 +23,9 @@
 		hovered: string | null;
 		/** Told the runs shown now, so the Runs list can light their rows. */
 		onshow?: (keys: string[]) => void;
-		/** Its place in Home's arrival. */
-		index?: number;
 	}
 
-	let { runs, me, hovered, onshow, index }: Props = $props();
+	let { runs, me, hovered, onshow }: Props = $props();
 
 	/** Runs side by side, and seconds a pair shows before the next. */
 	const PER = 2;
@@ -93,11 +92,12 @@
      value, then its curve on its own range. -->
 <Tile
 	kind="plot"
-	title={runs.every(isLive) ? 'Live runs' : 'Recent runs'}
+	title={runs.every(isLive) ? t('home.liveRuns') : t('home.recentRuns')}
 	bare
-	{index}
 	onpointerenter={() => (held = true)}
 	onpointerleave={() => (held = false)}
+	onfocusin={() => (held = true)}
+	onfocusout={() => (held = false)}
 >
 	<div class="grid min-h-0 flex-1 grid-cols-2 gap-5">
 		{#each pair as run (keyOf(run))}
@@ -108,9 +108,9 @@
 			<a
 				href="{runHref(run.org, run.project, run.id)}?tab=charts"
 				class="flex min-w-0 flex-col"
-				in:swapIn={{ duration: 300, delay: 150 }}
+				in:swapIn={{ duration: 180, delay: 0 }}
 				{@attach hint(
-					`${run.owner?.id === me ? 'You' : (run.owner?.name ?? '')} · ${run.project} · ${c.metric}`
+					`${run.owner?.id === me ? t('home.you') : (run.owner?.name ?? '')} · ${run.project} · ${c.metric}`
 				)}
 			>
 				<!-- The name has the line to itself; the reading sits by the curve's end (Harry). -->
@@ -120,9 +120,11 @@
 					{/if}
 					<span class="min-w-0 truncate">{run.name}</span>
 				</span>
-				<Spark curve={c.curve} dot draw live={isLive(run)} class="mt-3 mr-1 min-h-12 flex-1">
+				<Spark curve={c.curve} dot live={isLive(run)} class="mt-3 mr-1 min-h-12 flex-1">
 					{#snippet end()}
-						<span class="block text-large font-semibold tabular-nums"
+						<!-- The reading names its metric: a bare 2.023 says nothing (audit b.1 9). -->
+						<span class="block max-w-28 truncate text-micro text-muted-foreground">{c.metric}</span>
+						<span class="block text-large font-medium tabular-nums"
 							>{formatNumber(r.last ?? NaN)}</span
 						>
 						{#if r.delta != null && r.delta !== 0}

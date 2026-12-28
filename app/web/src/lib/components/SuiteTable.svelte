@@ -1,6 +1,7 @@
 <script lang="ts" module>
-	import { Button, Icon, hint } from '@cerulean-works/ui';
+	import { Button, Icon, heatFill, hint } from '@cerulean-works/ui';
 	import type { Scale } from '#lib/eval-table.ts';
+	import { t, type MessageKey } from '#lib/i18n/index.ts';
 
 	/** A row as the table draws it: its cells by column, and its mean rank. */
 	export interface SuiteRow {
@@ -15,13 +16,18 @@
 		sub?: boolean;
 	}
 
-	const SCALES: Record<Scale, string> = {
-		accuracy: 'accuracy',
-		bpb: 'bits per byte',
-		loss_per_token: 'loss per token',
-		perplexity: 'perplexity'
+	const SCALES = {
+		accuracy: 'evals.accuracy',
+		bpb: 'evals.bitsPerByte',
+		loss_per_token: 'evals.lossPerToken',
+		perplexity: 'evals.perplexity'
+	} as const satisfies Record<Scale, MessageKey>;
+	/** A scale in words. A task's metric named as a column by hand may be on none of them (`f1`,
+	 * `pass_rate`): it reads as its own name. */
+	export const scaleText = (s: string | null) => {
+		if (s === null) return t('evals.scaleUnknown');
+		return s in SCALES ? t(SCALES[s as Scale]) : s;
 	};
-	export const scaleText = (s: Scale | null) => (s === null ? 'scale unknown' : SCALES[s]);
 </script>
 
 <!--
@@ -184,7 +190,7 @@
 					<th
 						class="sticky left-72 z-1 w-32 border-r border-divider bg-background px-3 py-1.5 align-bottom font-normal max-sm:left-44 max-sm:w-24"
 					>
-						{@render header('mean', 'Mean rank', meanCaption, meanHelp)}
+						{@render header('mean', t('evals.meanRank'), meanCaption, meanHelp)}
 					</th>
 					{#each shown as { suite, depth } (suite)}
 						{@const column = table.columns[suite]}
@@ -197,15 +203,17 @@
 							data-suite={suite}
 						>
 							{#snippet opener()}
-								{@const verb = open.has(suite) ? 'Close' : 'Open'}
+								{@const toggle = open.has(suite)
+									? t('evals.closeSuites', { suite })
+									: t('evals.openSuites', { suite })}
 								<Button
 									variant="quiet"
 									size="icon-xs"
 									icon="chevron-right"
 									class="absolute top-0 -left-1 size-5 aria-expanded:[&_svg]:rotate-90"
 									aria-expanded={open.has(suite)}
-									aria-label="{verb} {suite}'s suites"
-									{@attach hint(`${verb} ${suite}'s suites`)}
+									aria-label={toggle}
+									{@attach hint(toggle)}
 									onclick={() => (open.has(suite) ? open.delete(suite) : open.add(suite))}
 								/>
 							{/snippet}
@@ -249,18 +257,15 @@
 									'px-3 text-center whitespace-nowrap',
 									depth && (cell?.heat ?? null) === null && 'bg-card'
 								]}
-								style:background-color={cell?.heat == null || row.sub
-									? undefined
-									: `color-mix(in srgb, var(--primary) ${Math.round(4 + 32 * cell.heat)}%, var(--background))`}
+								style:background-color={row.sub ? undefined : heatFill(cell?.heat ?? null)}
 							>
 								{#if !cell || cell.value === null}
 									<span class="text-faint">–</span>
 								{:else if cell.otherHash !== null}
 									<span
 										class="text-faint"
-										{@attach hint(
-											`Scored under another hash (${cell.otherHash.slice(0, 12) || 'none'}), so not comparable`
-										)}>–</span
+										{@attach hint(t('evals.otherHash', { hash: cell.otherHash.slice(0, 12) }))}
+										>–</span
 									>
 								{:else}
 									<!-- As wide as the rank after it, so the score sits in the middle. -->

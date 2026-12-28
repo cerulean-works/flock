@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { Button, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
+	import Message from '#lib/components/Message.svelte';
 	import { datasetsHref } from '#lib/datasets.ts';
 	import { endedText, importsAt, progressText } from '#lib/hf.ts';
 	import type { HFImportList } from '#lib/hf.svelte.ts';
@@ -44,15 +46,16 @@
 </script>
 
 {#if rows.length}
-	<ul class="mb-5 grid gap-2" aria-label="Imports from Hugging Face">
+	<ul class="mb-5 grid gap-2" aria-label={t('imports.rows')}>
 		{#each rows as job (job.id)}
 			<li class="bg-card px-3 py-2.5 text-body">
 				{#if job.state === 'running'}
 					<div class="flex items-center gap-3">
 						<div class="min-w-0 flex-1">
 							<p class="truncate">
-								Importing <span class="font-mono text-small">{job.repo}</span> into
-								<span class="font-mono text-small">{job.dest}</span>
+								<Message text={t('imports.importingInto', { repo: job.repo, dest: job.dest })}>
+									{#snippet code(inner)}<span class="font-mono text-small">{inner}</span>{/snippet}
+								</Message>
 							</p>
 							<p class="mt-0.5 text-small text-muted-foreground tabular-nums">
 								{progressText(job)}
@@ -64,13 +67,13 @@
 							onclick={() => cancel(job)}
 							pending={cancelling === job.id}
 						>
-							Cancel
+							{t('common.cancel')}
 						</Button>
 					</div>
 					<div
 						class="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"
 						role="progressbar"
-						aria-label="Progress of the import of {job.repo}"
+						aria-label={t('imports.progressOf', { repo: job.repo })}
 						aria-valuemin={0}
 						aria-valuemax={100}
 						aria-valuenow={Math.round(job.progress * 100)}
@@ -88,7 +91,7 @@
 								{endedText(job)}
 								{#if job.state === 'finished'}
 									<a class="text-link underline-offset-3 hover:underline" href={resultHref(job)}
-										>Open</a
+										>{t('common.open')}</a
 									>
 								{/if}
 							</p>
@@ -101,7 +104,7 @@
 							variant="ghost"
 							size="icon"
 							class="size-7"
-							aria-label="Hide"
+							aria-label={t('common.hide')}
 							onclick={() => list.hide(job.id)}
 							icon="x"
 						/>

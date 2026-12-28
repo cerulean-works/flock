@@ -16,8 +16,7 @@ from app.api.src.db import migrate
 from app.api.src.db.database import Database, SchemaError
 from app.api.src.db.instances import Instance
 from app.api.src.db.migrate import Migrations
-from app.api.src.s3_proxy.app import Proxy
-from app.api.src.settings import Settings
+from tests.app.conftest import make_store
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -233,7 +232,7 @@ def test_server_refuses_a_contract_newer_than_its_release(postgres: Any, tmp_pat
             await conn.close()
 
     async def start() -> None:
-        store = Store(Settings(database_url=url, files_dir=tmp_path))
+        store = make_store(url)
         await store.open()
         await store.close()
 
@@ -256,10 +255,9 @@ def test_the_api_registers_and_applies_due_contracts(
         "ALTER TABLE scratch DROP COLUMN old;"
     )
     monkeypatch.setattr(Store, "CONTRACT_INTERVAL", 0.05)
-    settings = Settings(database_url=url, files_dir=tmp_path / "files", contract_delay=0)
 
     async def scenario(pool: asyncpg.Pool) -> None:
-        store = Store(settings, Migrations(directory))
+        store = make_store(url, Migrations(directory), contract_delay=0)
         await store.open()
         try:
             row = await pool.fetchrow("SELECT service, knows FROM flock_instances")
@@ -274,29 +272,6 @@ def test_the_api_registers_and_applies_due_contracts(
         assert await pool.fetchval("SELECT count(*) FROM flock_instances") == 0
 
     run(url, scenario)
-
-
-def test_the_s3_proxy_registers(postgres: Any, flock: Any) -> None:
-    settings = Settings(
-        database_url=flock.database_url,
-        s3_upstream_endpoint="http://127.0.0.1:9",
-        s3_upstream_access_key_id="key",
-        s3_upstream_secret_access_key="secret",
-    )
-
-    async def scenario(pool: asyncpg.Pool) -> None:
-        proxy = Proxy(settings)
-        await proxy.start()
-        try:
-            row = await pool.fetchrow(
-                "SELECT service, knows FROM flock_instances WHERE service = 's3'"
-            )
-            assert tuple(row) == ("s3", f"{Migrations().last:04d}")
-        finally:
-            await proxy.close()
-        assert await pool.fetchval("SELECT count(*) FROM flock_instances WHERE service = 's3'") == 0
-
-    run(flock.database_url, scenario)
 
 
 # ------------------------------------------------------------------ the runner (D149)
@@ -337,7 +312,7 @@ def test_a_migration_waiting_for_a_lock_is_tried_again(
 
     with caplog.at_level(logging.WARNING, logger="app.api.src.db.migrate"):
         run(url, scenario)
-    assert "timed out waiting for a lock" in caplog.text
+    assert "error=LockNotAvailableError" in caplog.text
 
 
 def test_a_deadlocked_migration_is_tried_again(
@@ -371,7 +346,7 @@ def test_a_deadlocked_migration_is_tried_again(
 
     with caplog.at_level(logging.WARNING, logger="app.api.src.db.migrate"):
         run(url, scenario)
-    assert "0003_alter.sql deadlocked (attempt 1 of 3)" in caplog.text
+    assert "migration=0003_alter attempt=1 attempts=3 error=DeadlockDetectedError" in caplog.text
 
 
 def test_a_migration_gives_up_after_its_attempts(postgres: Any, tmp_path: Path) -> None:

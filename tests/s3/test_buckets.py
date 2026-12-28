@@ -213,8 +213,8 @@ def test_deleting_a_bucket(
     )
     release = block_purges(env.flock)
 
-    with env.invalidates("s3_buckets"):
-        assert env.api("carol").delete(f"{BUCKETS.format(org='flock')}/{name}").status == 204
+    assert env.api("carol").delete(f"{BUCKETS.format(org='flock')}/{name}").status == 204
+    env.settle()
     assert name not in buckets_of(env)
     with pytest.raises(ClientError) as error:
         s3.get_object(Bucket=name, Key="x")

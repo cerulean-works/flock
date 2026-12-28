@@ -87,6 +87,11 @@ describe('filterTree', () => {
 		expect(shape(filterTree(tree, 'summary.'))).toEqual([{ Summary: [{ eval: ['acc'] }, 'loss'] }]);
 	});
 
+	it('matches the name shown, whatever its language', () => {
+		const chinese = (leaf: { key: string }) => (leaf.key === 'state' ? '狀態' : leaf.key);
+		expect(leafKeys(filterTree(tree, '狀態', chinese))).toEqual(['state']);
+	});
+
 	it('keeps everything for an empty query, and nothing without a match', () => {
 		expect(filterTree(tree, '  ')).toEqual(tree);
 		expect(filterTree(tree, 'nope')).toEqual([]);

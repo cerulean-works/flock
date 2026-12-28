@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { StateMark } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 
 	/** Whether a group page's live stream is connected (D228). */
 	let { connection }: { connection: 'connecting' | 'live' | 'offline' } = $props();
@@ -8,7 +9,11 @@
 		connection === 'live' ? 'finished' : connection === 'offline' ? 'preempting' : 'idle'
 	);
 	const label = $derived(
-		connection === 'live' ? 'Live' : connection === 'offline' ? 'Reconnecting…' : 'Connecting…'
+		connection === 'live'
+			? t('groups.live')
+			: connection === 'offline'
+				? t('groups.reconnecting')
+				: t('groups.connecting')
 	);
 </script>
 

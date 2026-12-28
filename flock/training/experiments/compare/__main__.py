@@ -22,6 +22,8 @@ def main() -> None:
         stage.add_argument("--dry-run", action="store_true")
     stages.choices["submit"].add_argument("--retry", nargs="*", default=())
     stages.choices["submit"].add_argument("--arms", nargs="*", default=())
+    # SIZE=GPUS: that size's runs on fewer GPUs each, the rest of their ranks as micro-batches.
+    stages.choices["submit"].add_argument("--gpus", nargs="*", default=(), metavar="SIZE=GPUS")
     stage = stages.add_parser("train")
     stage.add_argument("config", type=Path)
     stage.add_argument("arm")
@@ -63,7 +65,8 @@ def main() -> None:
     elif args.stage == "build":
         build(config)
     elif args.stage == "submit":
-        submit(config, tuple(args.retry), args.dry_run, tuple(args.arms))
+        shapes = {size: int(gpus) for size, gpus in (shape.split("=") for shape in args.gpus)}
+        submit(config, tuple(args.retry), args.dry_run, tuple(args.arms), shapes)
     elif args.stage == "train":
         train(config, args.arm, args.size, args.seed)
     elif args.stage == "watch":

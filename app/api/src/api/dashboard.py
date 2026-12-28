@@ -1,5 +1,4 @@
 import asyncio
-import logging
 import re
 import struct
 import time
@@ -11,6 +10,7 @@ import orjson
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response, StreamingResponse
 
+from app.api.src import telemetry
 from app.api.src.api.deps import APIError, ReadableProjectDep, ReadableRunDep, StoreDep, ViewerDep
 from app.api.src.api.runs import RunSelection, zoom_range
 from app.api.src.core import query
@@ -22,7 +22,6 @@ from app.api.src.core.store import Project, Run, Store
 
 # The dashboard's reads answer outsiders too, on public projects (D112).
 public = APIRouter(prefix="/api/v1", tags=["dashboard"])
-log = logging.getLogger(__name__)
 
 
 # A kept Piece (D246): n_raw, kind, base and dx, then x values (f32, u32 or f64 by kind, none
@@ -473,36 +472,37 @@ class Snapshot:
                 ]
                 return out, maps
 
-            for r, hist, sys in zip(unread, hists, syss, strict=True):
-                run = runs[r]
-                streams = {"history": hist, "system": sys}
-                raw = sum(s.n for h in (hist, sys) if h for s in h.series.values())
-                if raw > cls.OFFLOAD_POINTS:
-                    # Long curves take a while to sample: keep the event loop free (#211).
-                    sampled, sampled_knots = await asyncio.to_thread(sample, streams)
-                else:
-                    # Let other requests (and /healthz) run between runs.
-                    await asyncio.sleep(0)
-                    sampled, sampled_knots = sample(streams)
-                curves, maps = slot_keys(r)
-                pieces[r], knots[r] = sampled, sampled_knots
-                kept = not run.active
-                for m, (stream, key, _) in enumerate(curve_slots):
-                    name = curves[m]
-                    piece = pieces[r][m]
-                    if kept and name is not None and lookup(name) is cache.MISSING:
-                        data = Piece.encode(piece)
-                        cache.put(name, piece, 64 + len(data))
-                        if x_range is None:
-                            keep_rows.append((run.pk, stream, "c", key, name[5], name[3], data))
-                for a, (stream, key, _) in enumerate(mapping_slots):
-                    name = maps[a]
-                    cap = mapping_cap(stream, key)
-                    knot = knots[r][a]
-                    if kept and name is not None and lookup(name) is cache.MISSING:
-                        data = Piece.encode_knots(knot)
-                        cache.put(name, knot, 64 + len(data))
-                        keep_rows.append((run.pk, stream, "m", key, cap, name[3], data))
+            with telemetry.span("sample curves", runs=len(unread)):
+                for r, hist, sys in zip(unread, hists, syss, strict=True):
+                    run = runs[r]
+                    streams = {"history": hist, "system": sys}
+                    raw = sum(s.n for h in (hist, sys) if h for s in h.series.values())
+                    if raw > cls.OFFLOAD_POINTS:
+                        # Long curves take a while to sample: keep the event loop free (#211).
+                        sampled, sampled_knots = await asyncio.to_thread(sample, streams)
+                    else:
+                        # Let other requests (and /healthz) run between runs.
+                        await asyncio.sleep(0)
+                        sampled, sampled_knots = sample(streams)
+                    curves, maps = slot_keys(r)
+                    pieces[r], knots[r] = sampled, sampled_knots
+                    kept = not run.active
+                    for m, (stream, key, _) in enumerate(curve_slots):
+                        name = curves[m]
+                        piece = pieces[r][m]
+                        if kept and name is not None and lookup(name) is cache.MISSING:
+                            data = Piece.encode(piece)
+                            cache.put(name, piece, 64 + len(data))
+                            if x_range is None:
+                                keep_rows.append((run.pk, stream, "c", key, name[5], name[3], data))
+                    for a, (stream, key, _) in enumerate(mapping_slots):
+                        name = maps[a]
+                        cap = mapping_cap(stream, key)
+                        knot = knots[r][a]
+                        if kept and name is not None and lookup(name) is cache.MISSING:
+                            data = Piece.encode_knots(knot)
+                            cache.put(name, knot, 64 + len(data))
+                            keep_rows.append((run.pk, stream, "m", key, cap, name[3], data))
             store.keep_samples_later(keep_rows)
 
         # ---- curves: per run, every history metric against _step, then (if requested) every

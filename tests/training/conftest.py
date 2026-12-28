@@ -10,6 +10,7 @@ import torch
 from tokenizers import Tokenizer, models, pre_tokenizers
 from transformers import TokenizersBackend
 
+from flock.training.core.attention import AttentionInterface
 from flock.training.core.models.llama32 import Llama32Config
 from flock.training.core.models.olmo2 import Olmo2Config
 
@@ -41,6 +42,13 @@ def one_thread() -> Iterator[None]:
         yield
     finally:
         torch.set_num_threads(threads)
+
+
+@pytest.fixture
+def packed_sdpa(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Accept packed batches on the CPU under a name the Trainer does not refuse."""
+    mapping = AttentionInterface._global_mapping
+    monkeypatch.setitem(mapping, "packed-sdpa", mapping["sdpa"])
 
 
 @pytest.fixture

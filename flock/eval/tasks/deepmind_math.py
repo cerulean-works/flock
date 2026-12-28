@@ -199,9 +199,21 @@ DEEPMIND_MATH_TASKS = tuple(
         ),
         samples=1,
         grade=deepmind_math_grade,
+        about=(
+            f"Math: DeepMind Mathematics' {category} questions, in English, graded on a sampled "
+            "answer."
+        ),
     )
     for category in DEEPMIND_MATH_SHOTS
 )
 
 # OLMES's `deepmind_math::olmo3:heldout`, the micro average over categories.
-DEEPMIND_MATH = Suite("heldout:deepmind_math", DEEPMIND_MATH_TASKS, micro=True)
+DEEPMIND_MATH = Suite(
+    "heldout:deepmind_math",
+    DEEPMIND_MATH_TASKS,
+    micro=True,
+    about=(
+        "DeepMind Mathematics: OLMo 3's held-out math check, the pass rate of sampled answers to "
+        "school math questions over all categories."
+    ),
+)

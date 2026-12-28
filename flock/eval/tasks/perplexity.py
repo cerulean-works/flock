@@ -46,6 +46,8 @@ class PerplexityTask:
             The most tokens in one model input. It is part of the task, not the model, so every model is scored with the same context. A model whose `max_length` is smaller raises.
         primary_metric (`str`, *optional*, defaults to `"bits_per_byte"`):
             The metric to read first, one of `reported_metrics`. It changes no request, so the task hash leaves it out.
+        about (`str`, *optional*, defaults to `""`):
+            One plain sentence for a reader who doesn't know the task, as [`~eval.tasks.MultipleChoiceTask`]'s. Not in the task hash.
 
     Raises:
         `ValueError`: if `window` is less than 1 or `primary_metric` isn't reported.
@@ -56,6 +58,7 @@ class PerplexityTask:
     domain: str | None = None
     window: int = 2048
     primary_metric: str = "bits_per_byte"
+    about: str = ""
 
     def __post_init__(self) -> None:
         if self.window < 1:
@@ -97,10 +100,11 @@ class PerplexityTask:
 
     def task_hash(self, docs: Sequence[TextDoc]) -> str:
         """Returns the sha256 of the definition and every doc's id and text, as [Results files](results#the-task-hash) defines it."""
-        # The hash covers what decides the requests. Which metric is read first changes none, and
-        # leaving it out keeps the hashes of tasks defined before the field existed.
+        # The hash covers what decides the requests. Which metric is read first changes none, nor
+        # does the sentence telling a reader what the task is, and leaving them out keeps the
+        # hashes of tasks defined before the fields existed.
         definition = dataclasses.asdict(self)
-        del definition["primary_metric"]
+        del definition["primary_metric"], definition["about"]
         # Who may read the rows changes no request either.
         del definition["dataset"]["private"]
         digest = hashlib.sha256(json.dumps(definition, sort_keys=True).encode())

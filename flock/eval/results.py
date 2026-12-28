@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from types import NoneType
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any
 
 from flock.eval.dataset import Dataset
 from flock.eval.provenance import Provenance
@@ -32,10 +32,18 @@ if TYPE_CHECKING:
 # test holds its list to this one.
 READ_SCHEMAS = (8, 9, 10, 11, 12, 13)
 
+# The file an unfinished run keeps its finished tasks in, beside where `results.json` will be.
+PARTIAL = "partial.json"
+
 
 def scale(metric: str) -> str:
     """Returns the scale a metric's scores average on: `accuracy` for every `acc_*` metric, otherwise the metric's own name, such as `bpb`. A mean over two scales, an accuracy (higher is better) and a `bpb` (lower is better), has no meaning."""
     return "accuracy" if metric.startswith("acc_") else metric
+
+
+def lower_is_better(metric: str) -> bool:
+    """Returns whether the lower of two values of a metric, or of a [`scale`], is the better one: false of accuracies, `pass_at_1`, `f1`, `margin` and `pass_rate`, true of `bpb`, the perplexity metrics, every standard error and any other name, such as the `loss` a training run logs."""
+    return scale(metric) not in ("accuracy", "pass_at_1", "f1", "margin", "pass_rate")
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,13 +119,13 @@ class SuiteResult:
         suite (`str`):
             The suite's registry name.
         suite_hash (`str`):
-            sha256 of the suite's name, `metric`, `scored` and each member's name and hash (a task's `task_hash`, a suite's `suite_hash`), as [Results files](results#suites) defines it. Equal hashes mean the same members scored the same requests.
+            sha256 of the suite's name, `metric`, `scored`, `micro` or `flat` where set, and each member's name and hash (a task's `task_hash`, a suite's `suite_hash`), as [Results files](results#suites) defines it. Equal hashes mean the same members scored the same requests.
         members (`list[str]`):
             Its members' names, tasks and suites, each with an entry of its own in the results.
         metric (`str`, *optional*):
             The metric read from each member task, or `None` for each task's primary metric.
         score (`float`, *optional*):
-            The unweighted mean of the members' scores, or `None` for a suite that only groups others.
+            The unweighted mean of the members' scores, for a `micro` suite their mean weighted by docs, for a `flat` one the mean of every task under it, or `None` for a suite that only groups others.
     """
 
     suite: str
@@ -161,8 +169,20 @@ class Results:
         Writes `results.json` into `out`, creating it if needed, and returns its path.
 
         Raises:
-            `FileExistsError`: if `out` already holds a `results.json`, so two runs never write one file.
+            `FileExistsError`: if `out` already holds a `results.json`.
         """
+        path = out / "results.json"
+        if path.exists():
+            raise FileExistsError(f"{path} exists")
+        self._write_whole(path)
+        return path
+
+    def write_partial(self, out: Path) -> None:
+        """Writes the tasks finished so far to `out/partial.json`, in the layout of `results.json`, replacing the file whole: a run killed at any time leaves the old one or the new one."""
+        self._write_whole(out / PARTIAL)
+
+    def _write_whole(self, path: Path) -> None:
+        """Writes the results to a temporary file beside `path`, then renames it, so `path` never holds half a file."""
         # JSON has no Infinity or NaN (RFC 8259 sec. 6), so a non-finite metric, such as a
         # diverged checkpoint's perplexity, is written as null and stays non-finite in memory.
         data = self.to_dict()
@@ -174,13 +194,19 @@ class Results:
             if entry["score"] is not None and not math.isfinite(entry["score"]):
                 entry["score"] = None
 
-        # Serialized before the file is created, so a failure leaves no empty file to block a rerun.
         text = json.dumps(data, indent=2, allow_nan=False) + "\n"
-        out.mkdir(parents=True, exist_ok=True)
-        path = out / "results.json"
-        with path.open("x") as f:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(f"{path.name}.tmp")
+        with temporary.open("w") as f:
             f.write(text)
-        return path
+            _to_disk(f)
+        temporary.replace(path)
+
+
+def _to_disk(file: IO[Any]) -> None:
+    """Waits until what was written to `file` is on disk. `partial.json` names a task only after its predictions, so a node that dies can't leave a finished task with half a file."""
+    file.flush()
+    os.fsync(file.fileno())
 
 
 def write_predictions(
@@ -278,6 +304,7 @@ def write_tokens(
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if private else 0o666)
     with open(descriptor, "wb") as f:
         pq.write_table(table, f, compression="zstd")
+        _to_disk(f)
 
 
 def write_perplexity_predictions(
@@ -309,6 +336,7 @@ def _write_rows(path: Path, rows: Sequence[dict[str, Any]], mode: int = 0o666) -
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
     with open(descriptor, "w", encoding="utf-8") as f:
         f.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+        _to_disk(f)
 
 
 def prediction_rows(

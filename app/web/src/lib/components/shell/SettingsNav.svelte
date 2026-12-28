@@ -2,11 +2,12 @@
 	import { Icon, type IconName } from '@cerulean-works/ui';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { t } from '#lib/i18n/index.ts';
 	import {
-		ACCOUNT_SECTIONS,
-		ADMIN_SECTIONS,
 		accountHref,
+		accountSections,
 		adminHref,
+		adminSections,
 		orgSections,
 		orgSettingsHref,
 		type AccountSection,
@@ -23,14 +24,13 @@
 		org: string | null;
 		orgs: OrgEntry[];
 		superadmin: boolean;
-		s3: boolean;
 		/** A sidebar row's classes, so these rows match the app's. */
 		item: string;
 		/** After a jump within the page (the phone drawer closes). */
 		onjump?: () => void;
 	}
 
-	let { org, orgs, superadmin, s3, item, onjump }: Props = $props();
+	let { org, orgs, superadmin, item, onjump }: Props = $props();
 
 	/** An entry on the page in view: the section the page is scrolled to marks it. */
 	const here = (href: string) => href.split('#')[0].split('?')[0] === page.url.pathname;
@@ -48,6 +48,7 @@
 		keys: 'key-round',
 		'sign-ins': 'terminal',
 		appearance: 'sun-moon',
+		language: 'globe',
 		general: 'settings',
 		members: 'users',
 		budget: 'wallet',
@@ -68,14 +69,14 @@
 			? []
 			: page.params.org === org && page.data.sections
 				? (page.data.sections as SettingsSection[])
-				: orgSections({ admin: entry?.role === 'admin' || superadmin, s3, importing: superadmin })
+				: orgSections({ admin: entry?.role === 'admin' || superadmin, importing: superadmin })
 	);
 
 	const groups = $derived(
 		[
 			{
-				label: 'Account',
-				sections: ACCOUNT_SECTIONS,
+				label: t('settings.account'),
+				sections: accountSections(),
 				href: (s: string) => accountHref(s as AccountSection)
 			},
 			org &&
@@ -85,8 +86,8 @@
 					href: (s: string) => orgSettingsHref(org, s as OrgSection)
 				},
 			superadmin && {
-				label: 'Super admin',
-				sections: ADMIN_SECTIONS,
+				label: t('settings.superAdmin'),
+				sections: adminSections(),
 				href: (s: string) => adminHref(s as AdminSection)
 			}
 		].filter((g) => !!g)
@@ -100,7 +101,8 @@
 -->
 <div class="grid gap-px">
 	<a class={item} href={org ? entityHref(org) : resolve('/(app)')}>
-		<Icon name="chevron-left" /> Back
+		<Icon name="chevron-left" />
+		{t('common.back')}
 	</a>
 </div>
 {#each groups as group (group.label)}

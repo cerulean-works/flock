@@ -15,7 +15,6 @@ import argparse
 import asyncio
 import json
 import statistics
-import tempfile
 import time
 from contextlib import closing
 from pathlib import Path
@@ -50,7 +49,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True, help="append a JSON line")
     args = parser.parse_args()
 
-    with database() as dsn, tempfile.TemporaryDirectory() as directory:
+    with database() as dsn:
 
         async def prepare() -> None:
             conn = await asyncpg.connect(dsn)
@@ -60,7 +59,7 @@ def main() -> None:
                 await conn.close()
 
         asyncio.run(prepare())
-        server = FlockServer(dsn, Path(directory))
+        server = FlockServer(dsn)
         store = server.store
 
         async def compact() -> None:

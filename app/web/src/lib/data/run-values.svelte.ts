@@ -1,7 +1,9 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { projectUrl } from '#lib/data/cache.ts';
 import type { FilterValue as ColumnValue } from '#lib/components/ColumnFilter.svelte';
+import { t } from '#lib/i18n/index.ts';
 import type { ColumnKind, Owner } from '#lib/types.ts';
+import { stateLabel } from '#lib/utils.ts';
 
 /** Per column, each value its runs have and how many have it, most first. */
 export type RunValues = Record<string, { value: string | number; runs: number }[]>;
@@ -80,7 +82,7 @@ export function columnChoices(
 		const runs = (s: string) => found.find((f) => f.value === s)?.runs ?? 0;
 		return RUN_STATES.map((s) => ({
 			value: s,
-			label: s[0].toUpperCase() + s.slice(1),
+			label: stateLabel(s),
 			count: runs(s),
 			dot: STATE_DOT[s]
 		}));
@@ -91,7 +93,8 @@ export function columnChoices(
 		const who = people.get(Number(f.value));
 		return {
 			value,
-			label: Number(f.value) === me ? 'Me' : (who?.name ?? `user ${value}`),
+			label:
+				Number(f.value) === me ? t('run.me') : (who?.name ?? t('run.unknownUser', { id: value })),
 			count: f.runs,
 			person: who ? { name: who.name, avatar_url: who.avatar_url } : undefined
 		};

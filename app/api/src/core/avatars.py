@@ -5,10 +5,13 @@ when an account is created."""
 import asyncio
 import hashlib
 import http.client
-import logging
 import urllib.error
 import urllib.request
 from typing import TYPE_CHECKING, ClassVar
+
+from opentelemetry.trace import SpanKind
+
+from app.api.src import telemetry
 
 if TYPE_CHECKING:
     import asyncpg
@@ -16,7 +19,7 @@ if TYPE_CHECKING:
     from app.api.src.core.accounts import User
     from app.api.src.core.store import Org, Store
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
 
 
 class ImageError(ValueError):
@@ -129,6 +132,7 @@ class Avatars:
             old, user.avatar, user.avatar_source = user.avatar, digest, source_value
             if old != digest:
                 await self._release(conn, old)
+        log.info("user avatar changed", user=user.pk, source=source_value, removed=digest is None)
 
     async def set_org(self, org: Org, data: bytes | None) -> None:
         async with self.store.db.pool.acquire() as conn, conn.transaction():
@@ -144,6 +148,7 @@ class Avatars:
             old, org.avatar = org.avatar, digest
             if old != digest:
                 await self._release(conn, old)
+        log.info("organization avatar changed", org=org.name, removed=digest is None)
 
     async def release(self, digest: bytes | None) -> None:
         """Clean up after the user or org using ``digest`` was deleted."""
@@ -171,7 +176,8 @@ class Avatars:
     async def gravatar(self, user: User, keep_existing: bool = False) -> bool:
         """Set the user's avatar to their Gravatar; False if they have none. With
         ``keep_existing``, an avatar the user already has (or set meanwhile) wins."""
-        data = await asyncio.to_thread(self._download, user.email)
+        with telemetry.span("gravatar GET", kind=SpanKind.CLIENT):
+            data = await asyncio.to_thread(self._download, user.email)
         if data is None:
             return False
         self.check(data)
@@ -186,13 +192,13 @@ class Avatars:
             return
 
         async def fetch() -> None:
-            try:
-                found = await self.gravatar(user, keep_existing=True)
-            except (OSError, ValueError, http.client.HTTPException) as e:
-                log.warning("could not fetch the Gravatar of %s: %s", user.email, e)
-                return
-            if found:
-                log.info("set the avatar of %s from Gravatar", user.email)
+            with telemetry.job("fetch gravatar", user=user.pk):
+                try:
+                    await self.gravatar(user, keep_existing=True)
+                except (OSError, ValueError, http.client.HTTPException) as e:
+                    log.warning("could not fetch a Gravatar", error=e)
+                except Exception:
+                    log.exception("could not set a Gravatar")
 
         task = asyncio.get_running_loop().create_task(fetch())
         self._tasks.add(task)

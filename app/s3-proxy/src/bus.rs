@@ -1,12 +1,7 @@
-//! PostgreSQL's `LISTEN`/`NOTIFY` (D79, D84): one listening connection, with reconnects, as
-//! `app/api/src/core/bus.py` has it.
-//!
-//! What the proxy derives from notifications (its directory) is only correct while it hears
-//! every one of them. So whenever the listening connection is made or lost, the directory drops
-//! everything, and `listening` says whether to cache at all: while it is false, nothing is.
+//! Hearing of changes (047, D307): one connection that listens on `flock_s3`, with reconnects.
+//! The directory is told of each notification, and when it can't hear them.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -14,18 +9,16 @@ use futures_util::stream::poll_fn;
 use tokio::sync::{Notify, mpsc};
 use tokio_postgres::{AsyncMessage, NoTls};
 
-use crate::directory::Directory;
+use crate::db::Trouble;
+use crate::directory::{CHANNEL, Directory};
 
-/// Seconds between reconnect attempts, and between checks that an idle connection is alive
-/// (a dead network may never close the socket).
+/// Between attempts to connect, and between checks that an idle connection is alive (a dead
+/// network may never close the socket).
 const RETRY: Duration = Duration::from_secs(1);
-const KEEPALIVE: Duration = Duration::from_secs(10);
-
-pub const CHANNELS: [&str; 2] = [crate::directory::CHANNEL, crate::directory::UPLOADS_CHANNEL];
+const KEEPALIVE: Duration = Duration::from_secs(5);
 
 pub struct Bus {
     dsn: String,
-    pub listening: Arc<AtomicBool>,
     directory: Arc<Directory>,
     /// Every notification received, for tests (`FLOCK_S3_TEST_HOOKS`).
     pub log: Option<parking_lot::Mutex<Vec<(String, String)>>>,
@@ -33,24 +26,11 @@ pub struct Bus {
 
 impl Bus {
     pub fn new(dsn: String, directory: Arc<Directory>, keep_log: bool) -> Arc<Self> {
-        Arc::new(Self {
-            dsn,
-            listening: directory.listening.clone(),
-            directory,
-            log: keep_log.then(|| parking_lot::Mutex::new(Vec::new())),
-        })
-    }
-
-    fn reset(&self) {
-        self.directory.invalidate();
+        Arc::new(Self { dsn, directory, log: keep_log.then(|| parking_lot::Mutex::new(Vec::new())) })
     }
 
     fn dispatch(&self, channel: &str, payload: &str) {
-        match channel {
-            crate::directory::CHANNEL => self.directory.invalidate(),
-            crate::directory::UPLOADS_CHANNEL => self.directory.forget_upload(payload),
-            _ => {}
-        }
+        self.directory.changed(payload);
         if let Some(log) = &self.log {
             log.lock().push((channel.to_owned(), payload.to_owned()));
         }
@@ -68,20 +48,23 @@ impl Bus {
     }
 
     async fn run(self: Arc<Self>, connected: Arc<Notify>) {
+        let mut trouble = Trouble::default();
         loop {
-            if let Err(e) = self.listen_once(&connected).await {
-                tracing::error!("listening on {} failed; retrying: {e}", CHANNELS.join(", "));
+            if let Err(e) = self.listen_once(&connected, &mut trouble).await {
+                let error = format!("{e:#}");
+                if trouble.is_news(&error) {
+                    tracing::warn!(error, "listening for changes failed; still trying");
+                }
                 connected.notify_one();
             }
-            if self.listening.swap(false, Ordering::SeqCst) {
-                self.reset();
-            }
+            self.directory.deaf();
             tokio::time::sleep(RETRY).await;
         }
     }
 
-    async fn listen_once(&self, connected: &Notify) -> anyhow::Result<()> {
-        let (client, mut connection) = tokio_postgres::connect(&self.dsn, NoTls).await?;
+    async fn listen_once(&self, connected: &Notify, trouble: &mut Trouble) -> anyhow::Result<()> {
+        let (client, mut connection) =
+            tokio::time::timeout(KEEPALIVE, tokio_postgres::connect(&self.dsn, NoTls)).await??;
         let (tx, mut rx) = mpsc::unbounded_channel();
         // The connection only makes progress while polled: forward its notifications, and end
         // when it closes.
@@ -90,30 +73,34 @@ impl Bus {
             while let Some(message) = messages.next().await {
                 match message {
                     Ok(AsyncMessage::Notification(n)) => {
-                        if tx.send((n.channel().to_owned(), n.payload().to_owned())).is_err() {
+                        if tx.send(Ok((n.channel().to_owned(), n.payload().to_owned()))).is_err() {
                             break;
                         }
                     }
                     Ok(_) => {}
                     Err(e) => {
-                        tracing::warn!("listening connection failed: {e}");
+                        let _ = tx.send(Err(e));
                         break;
                     }
                 }
             }
         });
         let result = async {
-            let listens: String = CHANNELS.iter().map(|c| format!("LISTEN \"{c}\";")).collect();
-            client.batch_execute(&listens).await?;
-            self.listening.store(true, Ordering::SeqCst);
-            self.reset(); // anything derived before now may have missed a notification
+            tokio::time::timeout(KEEPALIVE, client.batch_execute(&format!("LISTEN {CHANNEL}"))).await??;
+            self.directory.listening();
+            if trouble.over() {
+                tracing::info!("listening for changes again");
+            }
             connected.notify_one();
             let mut keepalive = tokio::time::interval(KEEPALIVE);
             keepalive.tick().await;
             loop {
                 tokio::select! {
                     message = rx.recv() => match message {
-                        Some((channel, payload)) => self.dispatch(&channel, &payload),
+                        Some(message) => {
+                            let (channel, payload) = message?;
+                            self.dispatch(&channel, &payload);
+                        }
                         None => anyhow::bail!("the listening connection closed"),
                     },
                     _ = keepalive.tick() => {

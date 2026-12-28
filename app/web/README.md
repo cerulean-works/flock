@@ -29,15 +29,17 @@ no email, so you pass the link on. More organizations are created on the **Super
 
 The SvelteKit server talks to Flock; the browser only talks to SvelteKit. Configure it with:
 
-| Variable                                               | Default                    | Purpose                                                                                                                                                                                                                                                                                                                                         |
-| ------------------------------------------------------ | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FLOCK_API_URL`                                        | `http://127.0.0.1:8080`    | Flock, as this server reaches it                                                                                                                                                                                                                                                                                                                |
-| `FLOCK_API_PUBLIC_URL`                                 | `FLOCK_API_URL`            | Flock as the wandb SDK on your machines reaches it, for the `wandb login --host` line the setup shows                                                                                                                                                                                                                                           |
-| `FLOCK_CANOPY_URL`                                     | unset                      | [Canopy](https://github.com/cerulean-works/canopy), as this server reaches it (on Dokploy, its container on `dokploy-network`, port 3000). Home shows its GPUs in use and queue, and Home and the org's runs show its NCHC wallet in place of Flock's GPU budget; unset, the cluster cell says no cluster is connected and Flock's budget shows |
-| `FLOCK_CANOPY_PUBLIC_URL`                              | `FLOCK_CANOPY_URL`         | Canopy as people open it, for Home's links to its `/slurm` and `/burn` pages                                                                                                                                                                                                                                                                    |
-| `FLOCK_CANOPY_ACCESS_ID`, `FLOCK_CANOPY_ACCESS_SECRET` | unset                      | A Cloudflare Access service token, when this server reaches Canopy through Access                                                                                                                                                                                                                                                               |
-| `FLOCK_CANOPY_BURN_PROJECT`                            | Canopy's default workspace | The iService workspace id Canopy's Burn reads; Canopy's `BURN_PROJECT` is not inherited, so set the same id when the two must match                                                                                                                                                                                                             |
-| `FLOCK_CANOPY_BURN_TOKEN`                              | unset                      | Canopy's `BURN_API_TOKEN`, when it sets one                                                                                                                                                                                                                                                                                                     |
+| Variable                      | Default                    | Purpose                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FLOCK_API_URL`               | `http://127.0.0.1:8080`    | Flock, as this server reaches it                                                                                                                                                                                                                                                                                                                |
+| `FLOCK_API_PUBLIC_URL`        | `FLOCK_API_URL`            | Flock as the wandb SDK on your machines reaches it, for the `wandb login --host` line the setup shows                                                                                                                                                                                                                                           |
+| `FLOCK_CANOPY_URL`            | unset                      | [Canopy](https://github.com/cerulean-works/canopy), as this server reaches it (on Dokploy, its container on `dokploy-network`, port 3000). Home shows its GPUs in use and queue, and Home and the org's runs show its NCHC wallet in place of Flock's GPU budget; unset, the cluster cell says no cluster is connected and Flock's budget shows |
+| `FLOCK_CANOPY_PUBLIC_URL`     | `FLOCK_CANOPY_URL`         | Canopy as people open it, for Home's links to its `/slurm` and `/burn` pages                                                                                                                                                                                                                                                                    |
+| `FLOCK_CANOPY_BURN_PROJECT`   | Canopy's default workspace | The iService workspace id Canopy's Burn reads; Canopy's `BURN_PROJECT` is not inherited, so set the same id when the two must match                                                                                                                                                                                                             |
+| `FLOCK_CANOPY_BURN_TOKEN`     | unset                      | Canopy's `BURN_API_TOKEN`, when it sets one                                                                                                                                                                                                                                                                                                     |
+| `FLOCK_LOG_LEVEL`             | `info`                     | What this server logs: `debug`, `info`, `warning` or `error`                                                                                                                                                                                                                                                                                    |
+| `FLOCK_LOG_FORMAT`            | `auto`                     | `json`, `text`, or `auto` for text on a terminal and JSON elsewhere                                                                                                                                                                                                                                                                             |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset                      | An OpenTelemetry collector that takes OTLP over HTTP, such as `http://collector:4318`. See [Logs and traces](#logs-and-traces)                                                                                                                                                                                                                  |
 
 Set the API's `FLOCK_WEB_URL` to this dashboard's public origin for invitation, password reset
 and Google sign-in links. The development Compose file defaults it to `http://localhost:5173`.
@@ -46,6 +48,21 @@ For a production web build, supply the same `FLOCK_WEB_URL` at build time:
 ```sh
 FLOCK_WEB_URL=https://flock.example.com pnpm build
 ```
+
+### Logs and traces
+
+This server follows [Flock's standard](../api/docs/agents/052-logs-and-traces.md): one line for each
+event on standard output, through `logger` in `src/lib/server/telemetry.ts`. A successful request is a
+`debug` line, a refused or slow one `info`, and a 5xx answer `warning`. A request is named by its
+route (`/invite/[token]`), as its path can hold a token.
+
+With a collector set, each request is a trace that continues in Flock's API. Without one, both
+services' lines still share its `trace_id`. The other standard variables work too:
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `_HEADERS`, `_TIMEOUT` and `_COMPRESSION`, `OTEL_SERVICE_NAME`
+(`flock-ui` by default), `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_TRACES_SAMPLER` and its `_ARG`,
+`OTEL_BSP_*`, `OTEL_TRACES_EXPORTER=none` and `OTEL_SDK_DISABLED`. The protocol is always
+HTTP/protobuf. Use `call` for requests to other services, so that they are traced and their failures
+logged.
 
 ### Against a hosted Flock
 
@@ -115,6 +132,25 @@ Google Fonts in `app.html`) everywhere; there is no serif. All styling is Tailwi
 ```sh
 pnpm dlx shadcn-svelte@latest add <component>   # aliases already point at #lib
 ```
+
+## Languages
+
+The interface is in English and Traditional Chinese. A page opens in the language picked on the
+account page, on the sign-in card or in ⌘K (kept in the `flock-locale` cookie), else in the
+browser's, else in English. A page loads one language and keeps it; picking another reloads.
+
+Every string lives in `src/lib/i18n/en/<area>.ts`, with its translation under the same key in
+`src/lib/i18n/zh-TW/<area>.ts`, and is drawn with `t('runs.empty')`:
+
+- A message with values is a function of them (`({ n }) => …`), so each language orders the whole
+  sentence. Never join translated parts. `Message.svelte` draws one with links or code inside.
+- Call `t` where the text is drawn, never as a module loads: the server answers readers of both.
+- Never compare, store or send a translated string; keep an id beside it.
+- What the shared components say themselves is in `zh-TW/ui.ts`.
+
+A key missing from either language fails `pnpm check`. `src/lib/i18n/messages.spec.ts` fails on text
+written outside the message files; what isn't a message (code samples, product names) is listed in
+`src/lib/testing/not-words.ts`. Errors from Flock's API stay in English.
 
 ## What is implemented
 

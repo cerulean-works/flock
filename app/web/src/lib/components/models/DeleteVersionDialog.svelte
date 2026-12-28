@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { AlertDialog, Button, FormError, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Scope } from '#lib/scope.ts';
 	import { goto } from '$app/navigation';
 	import { TRASH_DAYS, isCheckpoint, modelApi, modelCall, modelsHref } from '#lib/models.ts';
 	import type { ModelVersion } from '#lib/types.ts';
-	import { count } from '#lib/utils.ts';
 	import ConfirmField from '../ConfirmField.svelte';
 
 	interface Props {
@@ -25,9 +25,9 @@
 		!version
 			? null
 			: version.primary
-				? `Version ${version.number} is the primary version. Make another version primary first.`
+				? t('models.versionIsPrimary', { version: version.number })
 				: kept.length
-					? `Version ${version.number} is tagged ${kept.join(', ')}. Move or remove the tags first.`
+					? t('models.versionIsTagged', { version: version.number, tags: kept.join(', ') })
 					: null
 	);
 
@@ -45,7 +45,7 @@
 			await modelCall(modelApi(scope, version.name, `versions/${version.number}`), {
 				method: 'DELETE'
 			});
-			toast.success(`Deleted ${ref}`);
+			toast.success(t('common.deleted', { name: ref }));
 			open = false;
 			if (shown) await goto(modelsHref(scope, version.name), { replace: true });
 			else ondeleted();
@@ -67,14 +67,16 @@
 >
 	<AlertDialog.Content class="sm:max-w-md">
 		<AlertDialog.Header>
-			<AlertDialog.Title>Delete version {version?.number}?</AlertDialog.Title>
+			<AlertDialog.Title
+				>{t('models.deleteVersionTitle', { version: version?.number ?? '' })}</AlertDialog.Title
+			>
 			<AlertDialog.Description>
-				{refusal ?? `Org admins can restore it for ${TRASH_DAYS} days.`}
+				{refusal ?? t('models.deleteVersionBody', { days: TRASH_DAYS })}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		{#if refusal}
 			<AlertDialog.Footer>
-				<AlertDialog.Cancel>Close</AlertDialog.Cancel>
+				<AlertDialog.Cancel>{t('common.close')}</AlertDialog.Cancel>
 			</AlertDialog.Footer>
 		{:else}
 			<form
@@ -86,16 +88,15 @@
 			>
 				{#if version?.eval_runs}
 					<p class="bg-card px-3 py-2.5 text-body" role="status">
-						{count(version.eval_runs, 'eval run')} scored this version. Their results stay, but the version
-						they name can’t be loaded after it’s deleted.
+						{t('models.versionScored', { n: version.eval_runs })}
 					</p>
 				{/if}
 				<ConfirmField id="delete-version-ref" text={ref} bind:value={typed} disabled={pending} />
 				<FormError {error} />
 				<AlertDialog.Footer>
-					<AlertDialog.Cancel disabled={pending}>Cancel</AlertDialog.Cancel>
+					<AlertDialog.Cancel disabled={pending}>{t('common.cancel')}</AlertDialog.Cancel>
 					<Button type="submit" variant="destructive" disabled={typed !== ref || pending} {pending}>
-						Delete version
+						{t('models.deleteVersion')}
 					</Button>
 				</AlertDialog.Footer>
 			</form>

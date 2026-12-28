@@ -1,4 +1,5 @@
 import { toast } from '@cerulean-works/ui';
+import { t } from '#lib/i18n/index.ts';
 import type { SubmitFunction } from '$app/forms';
 import { goto } from '$app/navigation';
 import type { ResolvedPathname } from '$app/types';
@@ -37,8 +38,11 @@ export function refusal(
 	label: (id: string) => string = (id) => id
 ): string | null {
 	if (!error || !ids.length) return error;
-	const more = ids.length > NAMED ? ` and ${ids.length - NAMED} more` : '';
-	return `${error}: ${ids.slice(0, NAMED).map(label).join(', ')}${more}`;
+	return t('runs.refusedFor', {
+		error,
+		names: ids.slice(0, NAMED).map(label),
+		more: Math.max(0, ids.length - NAMED)
+	});
 }
 
 /**
@@ -78,8 +82,8 @@ export class Mutation<T = Record<string, unknown>> {
 				if (result.type === 'failure' || result.type === 'error') {
 					this.error =
 						result.type === 'failure'
-							? String(result.data?.error ?? 'Something went wrong')
-							: (result.error?.message ?? 'Something went wrong');
+							? String(result.data?.error ?? t('common.somethingWrong'))
+							: (result.error?.message ?? t('common.somethingWrong'));
 					if (result.type === 'failure')
 						this.ids = (result.data?.ids as string[] | undefined) ?? [];
 					if (this.#opts.toastErrors)

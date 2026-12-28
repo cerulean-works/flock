@@ -16,6 +16,34 @@ Run `uv run flock COMMAND` from the repository root, or `flock COMMAND` in the a
 | `flock datasets fork`, `blend`, `make-independent` | Fork and blend datasets without copying them | [Forks and blends](../hub/forks-and-blends#commands) |
 | `flock eval run`, `flock eval compare` | Score models and compare results | [Evals commands](../evals/commands) |
 
+## A faster `flock`
+
+Python takes a tenth of a second or more to start. `flock/cli/native` is a small Rust program that answers the commands that make a call or two, and hands every other command to Python's `flock`. It's optional. To install it, with [Rust](https://rustup.rs) on the machine, run this from the repository root:
+
+```bash
+cargo install --locked --path flock/cli/native
+```
+
+This puts `flock` in `~/.cargo/bin`. An activated environment comes before that folder on `PATH`, so `flock` is then Python's as before.
+
+Linux has another `flock`, which locks files. Arguments that are for that one (an option such as `-n`, a path with a `/`, a number, or the name of a file in this folder) go to `/usr/bin/flock`. A lock file that doesn't exist yet and is named without a `/` doesn't, so write `./name.lock` or call `/usr/bin/flock`. If yours is somewhere else, as Homebrew's is, call it by its path.
+
+| It answers | Python answers |
+|---|---|
+| `flock whoami`, `flock token` | `flock login`, `flock logout` |
+| `flock s3 credentials`, `flock s3 buckets list`, `create`, `delete --yes` | `flock s3 configure`, a delete that asks first |
+| `flock datasets list`, `fork`, `move` | `flock datasets import`, `download`, `convert`, `blend`, `make-independent` |
+| `flock models list`, `versions`, `primary`, `tag`, `untag`, `move` | `flock models push`, `pull`, `import`, `uploads` |
+
+Python also answers `--help`, `flock eval`, a mistake in the arguments, a missing sign-in, and any command while a proxy or a certificate file is set in the environment.
+
+| Variable | Meaning |
+|---|---|
+| `FLOCK_PYTHON` | The Python `flock` to hand commands to. Default: the active environment's, else the first on `PATH`. An absolute path. |
+| `FLOCK_NATIVE` | `0` hands every command to Python. |
+
+The Python command is the reference. A change to what one of these commands sends or prints is made in both, and `tests/hub/test_native.py` fails until they agree.
+
 For account and storage commands, see [Credential resolution](credentials). Local evaluations need no Flock sign-in unless they log to the tracker.
 
 ## flock login

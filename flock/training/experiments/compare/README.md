@@ -38,6 +38,7 @@ Every stage reads and writes the config's `workdir`. `plan.json` records the con
 - **A ladder** is several entries in `sizes`: every arm runs at every size. A size without a `floors` file reads "no floor measured".
 - **Early saves** are a size's `keep`: updates (multiples of the bench's `save_steps`, in order) whose saves are hard-linked to `runs/<run>/early/` as they are made and exported there after training, to score how an early save ranks. The scoring and readout stages read only the final export.
 - **Row filters:** a source's `exclude` lists row ordinals no arm draws (rows flagged for a phone number or email, or by a stored label).
+- **A run on fewer GPUs** than its size's `gpus` (`submit --gpus SIZE=N`, N dividing `gpus`) trains the same update on the same rows: each rank reads the batches of `gpus / N` planned ranks and cuts them into as many micro-batches (the Trainer's `micro_batches`), so the gradient is the planned run's up to the order of sums. The plan and digest do not change; the ledger names each job's `gpus_per_run`, and its hours are the size's spread over the GPUs it has. The update matches only up to rounding, and over a run that acts like a small change of seed: in a test of 200M and 400M runs at 8, 2 and 1 GPUs, scores moved by less than a seed's spread, but verdicts near a floor flipped. So keep every run of a size at one width, and do not read runs of one width against a base trained at another.
 - **Leave one out** is a `leave_one_out` block: one arm per value of a labelled column, each the base arm with that value's rows of one source never drawn (below).
 - **An arm-level label filter** is an arm's `keep`: per source, a rule on the source's label table (`LabelRule` of `experiments.mix`); the arm fills that source's share from the rows the rule keeps.
 
@@ -74,6 +75,18 @@ A comparison with `start` continues an earlier one: every run of size `200m-a10`
 - **The save must be taken at the peak:** between the earlier run's warm-up end and decay start, and kept by its size's `keep`. `plan` refuses a save that is missing, of another shape or bench, not kept, outside that window, or of a seed the earlier size lacks, and a start that continues another comparison itself.
 - **Rows are fresh:** `plan` draws no row the earlier arm drew from the same source (a local path is compared resolved) and refuses another version of that source, whose rows sit at other ordinals, so a control on the base's mix reads more of that mix, not the same rows again.
 - **The saves are pinned:** `plan.json` records each size and seed's save with a digest of its files, `train` refuses a save that changed since, and each results row names its saves under `start`.
+
+### A start from weights: a warm-up on other text
+
+```json
+"start": {"config": "compare/warmup-dyck.json", "arm": "dyck", "mode": "weights", "saves": {"200m": {"size": "200m", "update": 509}}}
+```
+
+With `"mode": "weights"` a run takes only the save's weights and trains with a fresh optimizer on the bench's own warm-up, hold and decay, as a run from initialization would. This measures a warm-up stage, such as pre-pretraining on a formal language, before the mix: the earlier comparison is the warm-up, with `warmup` at `1.0` and `decay` at `0` so that its rate ramps to its size's `lr` and `muon_lr` and stops there.
+
+- **The save is any kept update or the last:** the final save (`checkpoints/checkpoint-<updates>`, which retention keeps beside the export) needs no `keep`, and no peak window applies.
+- **Only the model must match:** the context and tokenizer are the save's; the optimizer's settings are this comparison's own.
+- **A phase of no width is left out** of any schedule, so a bench of `warmup` `1.0` and `decay` `0` is a warm-up alone; a phase of some width still needs a whole update.
 
 Rows are drawn by one seeded number per row and source: every arm takes the shortest prefix of that order holding its targets, so arms that share a source share rows, and a smaller draw is inside a larger one.
 

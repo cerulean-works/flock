@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunRow } from '#lib/groups.ts';
-import { FALLBACK_PROMPTS, suggestPrompts } from './editor.ts';
+import { fallbackPrompts, suggestPrompts } from './editor.ts';
 
 const run = (name: string, state: string, cells: Record<string, unknown> = {}): RunRow => ({
 	id: name,
@@ -11,6 +11,8 @@ const run = (name: string, state: string, cells: Record<string, unknown> = {}): 
 	cells
 });
 
+const sent = (prompts: ReturnType<typeof suggestPrompts>) => prompts.map((p) => p.value);
+
 describe('suggestPrompts', () => {
 	it('reads a state, a varying number and a run from the project', () => {
 		const rows = [
@@ -18,7 +20,7 @@ describe('suggestPrompts', () => {
 			run('calm-fox', 'finished', { 'config.lr': 0.001, 'config.seed': 1 }),
 			run('wise-owl', 'crashed', { 'config.lr': 0.0003, 'config.seed': 1 })
 		];
-		expect(suggestPrompts(rows, rows.slice(1))).toEqual([
+		expect(sent(suggestPrompts(rows, rows.slice(1)))).toEqual([
 			'Only finished runs',
 			'Only lr up to 0.001',
 			'Add calm-fox too'
@@ -27,15 +29,15 @@ describe('suggestPrompts', () => {
 
 	it('takes the commonest state when no run finished', () => {
 		const rows = [run('a', 'crashed'), run('b', 'running'), run('c', 'running')];
-		expect(suggestPrompts(rows, [])[0]).toBe('Only running runs');
+		expect(suggestPrompts(rows, [])[0].value).toBe('Only running runs');
 	});
 
 	it('falls back when the project says too little', () => {
-		expect(suggestPrompts([], [])).toEqual([...FALLBACK_PROMPTS]);
+		expect(suggestPrompts([], [])).toEqual(fallbackPrompts());
 		const rows = [
 			run('a', 'finished', { 'config.lr': 1 }),
 			run('b', 'finished', { 'config.lr': 2 })
 		];
-		expect(suggestPrompts(rows, [])[1]).toBe(FALLBACK_PROMPTS[1]);
+		expect(suggestPrompts(rows, [])[1]).toEqual(fallbackPrompts()[1]);
 	});
 });

@@ -1,6 +1,7 @@
 /** Forks and blends (023): the rules and wording the dialogs share with the API. */
 
 import { nameOf, parentOf, refScope } from './datasets.ts';
+import { t } from './i18n/index.ts';
 import type { Scope } from './scope.ts';
 import type { BlendColumn, BlendPreview, ColumnFrom, DatasetJob } from './types.ts';
 
@@ -130,20 +131,41 @@ export function parseValue(text: string, type: string): string | number | boolea
 	return text;
 }
 
+/** What a running job is doing; a phase not known here reads as the API names it. */
+function phaseText(phase: string | null): string {
+	if (!phase) return t('datasets.phaseStarting');
+	if (phase === 'sampling') return t('datasets.phaseSampling');
+	return phase === 'copying' ? t('datasets.phaseCopying') : phase;
+}
+
 /** One line of a running or ended job, for its row above the listing. */
 export function jobText(job: DatasetJob): string {
-	const what = job.kind === 'blend' ? 'Blend' : 'Making independent';
-	if (job.state === 'running') {
-		const pct = Math.round(job.progress * 100);
-		return `${what} ${job.dest}: ${job.phase ?? 'starting'}, ${pct}%`;
+	const { dest } = job;
+	const blend = job.kind === 'blend';
+	switch (job.state) {
+		case 'running': {
+			const now = { dest, phase: phaseText(job.phase), pct: Math.round(job.progress * 100) };
+			return blend ? t('datasets.blendRunning', now) : t('datasets.independentRunning', now);
+		}
+		case 'finished': {
+			const rows = job.result?.rows.toLocaleString('en-US') ?? '';
+			return blend
+				? t('datasets.blendFinished', { dest, rows })
+				: t('datasets.independentFinished', { dest });
+		}
+		case 'cancelled':
+			return blend
+				? t('datasets.blendCancelled', { dest })
+				: t('datasets.independentCancelled', { dest });
+		case 'interrupted':
+			return blend
+				? t('datasets.blendInterrupted', { dest })
+				: t('datasets.independentInterrupted', { dest });
+		default:
+			return blend
+				? t('datasets.blendFailed', { dest })
+				: t('datasets.independentFailed', { dest });
 	}
-	if (job.state === 'finished')
-		return job.kind === 'blend'
-			? `Blended ${job.result?.rows.toLocaleString('en-US') ?? ''} rows into ${job.dest}.`
-			: `${job.dest} is now independent.`;
-	if (job.state === 'cancelled') return `${what} ${job.dest} was cancelled.`;
-	if (job.state === 'interrupted') return `${what} ${job.dest} stopped when the server restarted.`;
-	return `${what} ${job.dest} failed.`;
 }
 
 /** The jobs whose dataset is in `folder` of `scope` (a job names it as `datasetRef` does). */

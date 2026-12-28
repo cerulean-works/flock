@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { Button, Dialog, FormError, Label, toast } from '@cerulean-works/ui';
 	import { nameOf, parentOf } from '#lib/datasets.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { modelApi, modelCall, modelNameError } from '#lib/models.ts';
 	import { type Scope, scopeLabel } from '#lib/scope.ts';
 	import type { ModelMove } from '#lib/types.ts';
-	import { count } from '#lib/utils.ts';
 	import FolderPicker from '../FolderPicker.svelte';
 	import ItemFailures from '../ItemFailures.svelte';
 	import LeavingProject from '../LeavingProject.svelte';
@@ -47,7 +47,8 @@
 	const across = $derived(toProject !== scope.project);
 	/** Each model keeps its last segment (D166). */
 	const moveTo = (name: string) => (target ? `${target}/${nameOf(name)}` : nameOf(name));
-	const label = $derived(names.length === 1 ? nameOf(names[0]) : count(names.length, 'model'));
+	/** The model's name when it moves alone. */
+	const only = $derived(names.length === 1 ? nameOf(names[0]) : null);
 
 	// Models move one request each (D166), in turn; one refused leaves the rest going.
 	async function submit() {
@@ -57,7 +58,7 @@
 			return;
 		}
 		if (!across && names.every((n) => parentOf(n) === target)) {
-			error = names.length === 1 ? 'It’s already in this folder' : 'They’re already in this folder';
+			error = t('models.alreadyInFolder', { n: names.length });
 			return;
 		}
 		error = null;
@@ -83,8 +84,15 @@
 			pending = false;
 		}
 		if (moved) {
-			const where = `${target || scopeLabel(toProject)}${across && target ? ` in ${scopeLabel(toProject)}` : ''}`;
-			toast.success(`Moved ${moved === names.length ? label : count(moved, 'model')} to ${where}`);
+			const project = scopeLabel(toProject);
+			toast.success(
+				t('models.moved', {
+					n: moved,
+					name: only,
+					to: target || project,
+					project: across && target ? project : null
+				})
+			);
 		}
 		if (!failures.length) open = false;
 	}
@@ -102,11 +110,11 @@
 		interactOutsideBehavior={pending ? 'ignore' : 'close'}
 	>
 		<Dialog.Header>
-			<Dialog.Title class="break-all">Move {label}</Dialog.Title>
+			<Dialog.Title class="break-all"
+				>{t('models.moveTitle', { n: names.length, name: only ?? '' })}</Dialog.Title
+			>
 			<Dialog.Description>
-				To another folder, here or in another project. Code that loads {names.length === 1
-					? 'it'
-					: 'them'} by the old name stops working.
+				{t('models.moveBody', { n: names.length })}
 			</Dialog.Description>
 		</Dialog.Header>
 		<form
@@ -117,10 +125,10 @@
 			}}
 		>
 			{#if failures.length}
-				<ItemFailures {failures} summary="{count(failures.length, 'model')} didn’t move." />
+				<ItemFailures {failures} summary={t('models.notMoved', { n: failures.length })} />
 			{:else}
 				<div class="grid gap-2">
-					<Label for="move-models-scope">Project</Label>
+					<Label for="move-models-scope">{t('common.project')}</Label>
 					<ScopePicker
 						id="move-models-scope"
 						bind:value={toProject}
@@ -129,7 +137,7 @@
 					/>
 				</div>
 				<div class="grid gap-2">
-					<Label for="move-models-to">Folder</Label>
+					<Label for="move-models-to">{t('models.folder')}</Label>
 					<FolderPicker
 						id="move-models-to"
 						bind:value={to}
@@ -145,12 +153,14 @@
 			<FormError {error} />
 			<Dialog.Footer>
 				{#if failures.length}
-					<Button variant="primary" type="button" onclick={() => (open = false)}>Close</Button>
+					<Button variant="primary" type="button" onclick={() => (open = false)}
+						>{t('common.close')}</Button
+					>
 				{:else}
 					<Button type="button" variant="outline" disabled={pending} onclick={() => (open = false)}>
-						Cancel
+						{t('common.cancel')}
 					</Button>
-					<Button variant="primary" type="submit" {pending}>Move</Button>
+					<Button variant="primary" type="submit" {pending}>{t('common.move')}</Button>
 				{/if}
 			</Dialog.Footer>
 		</form>

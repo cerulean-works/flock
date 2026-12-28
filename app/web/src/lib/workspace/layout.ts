@@ -10,6 +10,7 @@ import {
 	type Smoothing,
 	type SmoothingType
 } from '#lib/chart/series.ts';
+import { t } from '#lib/i18n/index.ts';
 
 /**
  * How the viewer set up one panel (W&B's "Edit panel"). Everything is optional: what is unset
@@ -80,6 +81,17 @@ export const CUSTOM_PREFIX = 'custom:';
 
 /** The section of the panels the viewer added, first in the workspace by default. */
 export const CUSTOM_SECTION = 'Custom panels';
+
+/** The sections the app names itself; every other is named by its metrics' prefix. */
+const SECTION_LABELS = {
+	[CUSTOM_SECTION]: 'charts.sectionCustom',
+	charts: 'charts.sectionLogged',
+	system: 'charts.sectionSystem'
+} as const;
+
+/** What a section is called. Its key is saved with the arrangement, so it stays as it is. */
+export const sectionLabel = (key: string) =>
+	Object.hasOwn(SECTION_LABELS, key) ? t(SECTION_LABELS[key as keyof typeof SECTION_LABELS]) : key;
 
 export const isCustomPanel = (id: string) => id.startsWith(CUSTOM_PREFIX);
 

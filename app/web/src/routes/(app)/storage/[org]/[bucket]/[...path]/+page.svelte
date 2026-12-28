@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ObjectBrowser from '#lib/components/storage/ObjectBrowser.svelte';
 	import ObjectView from '#lib/components/storage/ObjectView.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import { crumbs as crumbsFor, headerTrail, nameOf } from '#lib/storage.ts';
 	import type { PageProps } from './$types';
 
@@ -16,7 +17,10 @@
 </script>
 
 <svelte:head>
-	<title>{data.key ? nameOf(data.key) : params.bucket} · Storage · {data.shell.orgName}</title>
+	<title
+		>{data.key ? nameOf(data.key) : params.bucket} · {t('common.storage')} · {data.shell
+			.orgName}</title
+	>
 </svelte:head>
 
 {#if data.kind === 'folder'}

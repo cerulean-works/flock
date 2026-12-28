@@ -1,4 +1,5 @@
 import { fail, isHttpError } from '@sveltejs/kit';
+import { t } from '#lib/i18n/index.ts';
 import { signIn } from '#lib/server/auth.ts';
 import { flock } from '#lib/server/flock.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -20,7 +21,7 @@ export const actions: Actions = {
 	/** Set the password and sign in; the account's other sign-ins end. */
 	default: async ({ cookies, params, request }) => {
 		const password = String((await request.formData()).get('password') ?? '');
-		if (password.length < 8) return fail(400, { error: 'Use at least 8 characters' });
+		if (password.length < 8) return fail(400, { error: t('settings.min8') });
 		const res = await signIn(cookies, resetPath(params.token), { password });
 		return fail(res.status, res.data);
 	}

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { Button, Dialog, FormError, Input, Label, toast } from '@cerulean-works/ui';
 	import { goto } from '$app/navigation';
+	import Message from '#lib/components/Message.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import { evalsHref, type Board } from '#lib/leaderboard.ts';
 
 	/**
@@ -35,7 +37,7 @@
 		// Saving is one request for a new board and a changed one, so a taken name is refused here:
 		// it would change someone's board.
 		if (!current && board.boards.some((b) => b.name === name)) {
-			failed = `${name} already exists. Open it to change it.`;
+			failed = t('leaderboard.nameTaken', { name });
 			return;
 		}
 		pending = true;
@@ -52,11 +54,13 @@
 			if (!res.ok)
 				throw new Error(
 					res.status === 422
-						? 'A name is lowercase letters, digits, dots, dashes and underscores; a suite and a key column hold no spaces.'
-						: `Flock responded ${res.status}`
+						? t('leaderboard.nameRules')
+						: t('evals.flockResponded', { status: res.status })
 				);
 			open = false;
-			toast.success(current ? `${name} saved` : `${name} created`);
+			toast.success(
+				current ? t('leaderboard.saved', { name }) : t('leaderboard.created', { name })
+			);
 			await goto(evalsHref(org, name), { invalidateAll: true });
 		} catch (e) {
 			failed = (e as Error).message;
@@ -69,19 +73,20 @@
 <Dialog.Root bind:open onOpenChange={(o) => o || (failed = null)}>
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>{current ? 'Edit leaderboard' : 'New leaderboard'}</Dialog.Title>
+			<Dialog.Title>{current ? t('leaderboard.edit') : t('leaderboard.new')}</Dialog.Title>
 			<Dialog.Description>
-				A run joins it by naming it in its config, as <code>leaderboards: [name]</code>, or when
-				someone adds it here.
+				<Message text={t('leaderboard.joins')}>
+					{#snippet code(inner)}<code>{inner}</code>{/snippet}
+				</Message>
 			</Dialog.Description>
 		</Dialog.Header>
 		<form class="grid gap-4" onsubmit={save}>
 			<div class="grid gap-2">
-				<Label for="board-name">Name</Label>
+				<Label for="board-name">{t('common.name')}</Label>
 				<Input
 					id="board-name"
 					bind:value={name}
-					placeholder="e.g., canary"
+					placeholder={t('leaderboard.example', { name: 'canary' })}
 					autocomplete="off"
 					spellcheck="false"
 					required
@@ -91,31 +96,31 @@
 				/>
 			</div>
 			<div class="grid gap-2">
-				<Label for="board-suite">Suite</Label>
+				<Label for="board-suite">{t('evals.suite')}</Label>
 				<Input
 					id="board-suite"
 					bind:value={suite}
 					list="board-suites"
-					placeholder="e.g., report"
+					placeholder={t('leaderboard.example', { name: 'report' })}
 					autocomplete="off"
 					spellcheck="false"
 					required
 				/>
-				<p class="text-small text-muted-foreground">Its columns: the suite, or what it holds.</p>
+				<p class="text-small text-muted-foreground">{t('leaderboard.suiteHelp')}</p>
 			</div>
 			<div class="grid gap-2">
-				<Label for="board-key">Key column</Label>
+				<Label for="board-key">{t('leaderboard.keyColumn')}</Label>
 				<Input
 					id="board-key"
 					bind:value={key}
 					list="board-suites"
-					placeholder="e.g., report:en"
+					placeholder={t('leaderboard.example', { name: 'report:en' })}
 					autocomplete="off"
 					spellcheck="false"
 					required
 				/>
 				<p class="text-small text-muted-foreground">
-					Orders the board: a suite, or a task’s metric as task/metric.
+					{t('leaderboard.keyColumnHelp')}
 				</p>
 			</div>
 			<datalist id="board-suites">
@@ -125,9 +130,9 @@
 			</datalist>
 			<FormError error={failed} />
 			<Dialog.Footer>
-				<Dialog.Close>Cancel</Dialog.Close>
+				<Dialog.Close>{t('common.cancel')}</Dialog.Close>
 				<Button variant="primary" type="submit" {pending}>
-					{current ? 'Save' : 'Create leaderboard'}
+					{current ? t('common.save') : t('leaderboard.create')}
 				</Button>
 			</Dialog.Footer>
 		</form>

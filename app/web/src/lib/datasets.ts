@@ -2,6 +2,7 @@
 
 import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
+import { t } from './i18n/index.ts';
 import { type Scope, asScope, scopeQuery } from './scope.ts';
 import { objectHref } from './storage.ts';
 import type { Cell } from './types.ts';
@@ -81,7 +82,7 @@ export interface Crumb {
  * project, Project › Datasets › folders › dataset, at its root too.
  */
 export function crumbs(scope: Scope | string, orgLabel: string, path: string): Crumb[] {
-	return scopeCrumbs(scope, orgLabel, 'Datasets', path, datasetsHref);
+	return scopeCrumbs(scope, orgLabel, t('common.datasets'), path, datasetsHref);
 }
 
 /** The breadcrumbs of a scope's datasets or models, which `href` links to. */
@@ -142,7 +143,7 @@ export class DatasetError extends Error {
 	body: Record<string, unknown>;
 
 	constructor(status: number, body: Record<string, unknown>) {
-		super(String(body.message ?? body.error ?? `Flock answered ${status}`));
+		super(String(body.message ?? body.error ?? t('datasets.answered', { status })));
 		this.status = status;
 		this.body = body;
 	}
@@ -195,12 +196,12 @@ const SEGMENT = /^[A-Za-z0-9._-]+$/;
 
 /** Why a path can't be a dataset's new path (D95), or null. */
 export function pathError(path: string): string | null {
-	if (!path) return 'Enter a path';
-	if (path.length > 512) return 'Use at most 512 characters';
+	if (!path) return t('datasets.pathEmpty');
+	if (path.length > 512) return t('datasets.pathLong');
 	const parts = path.split('/');
 	if (parts.some((p) => !SEGMENT.test(p) || p === '.' || p === '..'))
-		return 'Use letters, digits, dots, hyphens and underscores, with / between folders';
-	if (parts.includes('_versions')) return 'A folder can’t be named _versions';
+		return t('datasets.pathCharacters');
+	if (parts.includes('_versions')) return t('datasets.pathVersions');
 	return null;
 }
 
@@ -208,12 +209,10 @@ const TAG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 /** Why a tag name can't be used (D96), or null. */
 export function tagError(name: string): string | null {
-	if (!name) return 'Enter a name';
+	if (!name) return t('datasets.tagEmpty');
 	if (!TAG.test(name))
-		return name.length > 100
-			? 'Use at most 100 characters'
-			: 'Use letters, digits, dots, hyphens and underscores, starting with a letter or digit';
-	if (/^\d+$/.test(name)) return 'Add a letter, since numbers alone are versions';
+		return name.length > 100 ? t('datasets.tagLong') : t('datasets.tagCharacters');
+	if (/^\d+$/.test(name)) return t('datasets.tagDigits');
 	return null;
 }
 
@@ -251,7 +250,10 @@ export function cellText(cell: Cell): string {
 		case 'json':
 			return cell.v;
 		case 'image':
-			return `${cell.mime.replace('image/', '').toUpperCase()} image, ${bytes(cell.size)}`;
+			return t('datasets.imageCell', {
+				format: cell.mime.replace('image/', '').toUpperCase(),
+				size: bytes(cell.size)
+			});
 		case 'bin':
 			return bytes(cell.size);
 		case 'blob':

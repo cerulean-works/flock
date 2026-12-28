@@ -11,7 +11,17 @@
 </script>
 
 <script lang="ts">
-	import { Button, Chip, EmptyState, Icon, PageHeader, Tabs, hint } from '@cerulean-works/ui';
+	import {
+		Button,
+		Chip,
+		EmptyState,
+		Icon,
+		PageHeader,
+		Pager,
+		Tabs,
+		hint
+	} from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { untrack, type ComponentProps, type Snippet } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -38,8 +48,8 @@
 		type RunFilter
 	} from '#lib/workspace/filters.ts';
 	import { columnLabel } from '#lib/workspace/columns.ts';
-	import { applyRunQuery, runHref } from '#lib/workspace/url.ts';
-	import { pagePalette } from '#lib/palette/context.svelte.ts';
+	import { applyRunQuery, PAGE_SIZES, rememberSize, runHref } from '#lib/workspace/url.ts';
+	import { ORDER, pageKeymap, pagePalette } from '#lib/palette/context.svelte.ts';
 	import {
 		compareSource,
 		pickSource,
@@ -56,11 +66,11 @@
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import { MediaQuery } from 'svelte/reactivity';
 	import ViewSettings, { type DisplaySetting } from './ViewSettings.svelte';
+	import { PAGER_PILL } from './InlinePager.svelte';
 	import DeleteRunsDialog from './DeleteRunsDialog.svelte';
 	import EditRunDialog from './EditRunDialog.svelte';
 	import EvalsTable from './EvalsTable.svelte';
 	import MoveRunsDialog from './MoveRunsDialog.svelte';
-	import Pager from './Pager.svelte';
 	import ResizeHandle from './ResizeHandle.svelte';
 	import RunFilters from './RunFilters.svelte';
 	import RunSearch from './RunSearch.svelte';
@@ -293,6 +303,19 @@
 		return ws.href(params);
 	}
 
+	/** A page of runs: the same query at another page or size. */
+	function pageHref(changes: { page: number; size?: number }): ResolvedPathname {
+		const params = new URLSearchParams(page.url.search);
+		applyRunQuery(params, { ...ws.page.query, ...changes });
+		return ws.href(params);
+	}
+	/** A new page size keeps the first run shown on screen; every project opens at it from now on. */
+	function resize(size: number) {
+		const first = (ws.page.query.page - 1) * ws.meta.pageSize;
+		rememberSize(size);
+		void goto(pageHref({ size, page: Math.floor(first / size) + 1 }), { reset: false });
+	}
+
 	const viewHref = (v: ProjectView) => hrefWith({ view: v === plainView ? null : v });
 	/** A panel full screen, over the charts: from the table, over the charts alone. */
 	const panelHref = (p: number) => {
@@ -394,18 +417,26 @@
 
 	// What this page offers the palette (Cmd+K): its views, its filter and its runs.
 	const palette = pagePalette();
+	const keymap = pageKeymap();
+	/** The ticked runs' dialogs that have keys, in the `?` sheet's words. */
+	const RUN_KEYS = {
+		edit: { label: t('runs.keyEdit'), keys: 'E' },
+		move: { label: t('runs.keyMove'), keys: 'M' },
+		delete: { label: t('runs.keyDelete'), keys: '⌘ ⌫' }
+	};
 	$effect(() =>
 		palette.source(
 			viewSource([
-				{ label: 'Table', key: 't', set: () => setView('table'), on: view === 'table' },
+				{ label: t('runs.viewTable'), key: 't', set: () => setView('table'), on: view === 'table' },
 				{
-					label: 'Visualize',
+					label: t('runs.viewVisualize'),
 					key: 'v',
 					set: () => setView('visualize'),
 					on: view === 'visualize',
 					// Its two layouts, as a second click on its tab flips them.
 					layouts: [false, true].map((stack) => ({
-						label: stack ? 'stacked' : 'side by side',
+						label: t(stack ? 'runs.layoutStacked' : 'runs.layoutSideBySide'),
+						stacked: stack,
 						on: view === 'visualize' && stacked === stack,
 						set: () => {
 							setView('visualize');
@@ -413,7 +444,7 @@
 						}
 					}))
 				},
-				{ label: 'Charts', key: 'c', set: () => setView('charts'), on: view === 'charts' }
+				{ label: t('common.charts'), key: 'c', set: () => setView('charts'), on: view === 'charts' }
 			])
 		)
 	);
@@ -431,7 +462,7 @@
 		if (!ids.length) return;
 		const rows = ws.rowsOf(ids);
 		const { entity, project } = ws.meta;
-		const what = ids.length === 1 ? ws.nameOf(rows[0]) : `${ids.length} runs`;
+		const what = ids.length === 1 ? ws.nameOf(rows[0]) : t('runs.nRuns', { n: ids.length });
 		return selectionCommands(palette, {
 			count: ids.length,
 			tags: () => {
@@ -466,12 +497,38 @@
 			pair: runActions(ws, rows, true).some((a) => a.key === 'compare')
 				? { a: paletteRun(rows[0]), b: paletteRun(rows[1]) }
 				: null,
-			leaderboard: ((board) =>
-				board ? { pinned: board.label.startsWith('Remove'), run: () => board.run?.() } : null)(
+			leaderboard: ((board) => (board ? { pinned: board.pinned, run: () => board.run?.() } : null))(
 				leaderboardAction(ws, rows)
+			),
+			actions: runActions(ws, rows, true).flatMap((a) =>
+				a.run && a.key in RUN_KEYS
+					? [
+							{
+								id: a.key,
+								label: a.label,
+								icon: a.icon,
+								shortcut: `run-${a.key}`,
+								run: a.run,
+								danger: a.destructive
+							}
+						]
+					: []
 			)
 		});
 	});
+	// The same, as keys on the runs ticked: E edits one, M moves, ⌘⌫ deletes.
+	$effect(() =>
+		keymap.register({
+			shortcuts: Object.entries(RUN_KEYS).map(([kind, { label, keys }]) => ({
+				id: `run-${kind}`,
+				label,
+				keys,
+				group: t('common.runs'),
+				when: () => (kind === 'edit' ? ws.selected.size === 1 : ws.selected.size > 0),
+				run: () => ws.openDialog(kind as keyof typeof RUN_KEYS)
+			}))
+		})
+	);
 	// The page's runs, to tick in the palette (Tag runs…, Add runs to group…): the table's selection.
 	$effect(() =>
 		palette.source(
@@ -497,7 +554,7 @@
 	$effect(() => {
 		const { entity, project } = ws.meta;
 		return palette.source(
-			runsSource(
+			runsSource(() =>
 				ws.page.runs.map((r, i) => ({
 					label: ws.nameOf(i),
 					href: runHref(entity, project, r.id),
@@ -553,14 +610,33 @@
 
 	const noMatch = $derived.by(() => {
 		const { search, filters } = ws.page.query;
-		if (!filters.length) return `No run’s name or id contains “${search}”.`;
+		if (!filters.length) return t('runs.noneNamed', { search });
 		const where = describeFilters(filters, kindOf, false, ws.people);
-		if (!search) return `No run matches ${where}.`;
-		return `No run matching “${search}” has ${where}.`;
+		if (!search) return t('runs.noneWhere', { where });
+		return t('runs.noneNamedWhere', { search, where });
 	});
 
 	const tableShown = $derived(view !== 'charts');
 	const chartsShown = $derived(view !== 'table');
+	// Add panel in ⌘K too, wherever its + shows.
+	$effect(() => {
+		// As the bar's +: not on a project with no runs to plot.
+		if (!chartsShown || !(ws.page.total > 0 || narrowed)) return;
+		return palette.source({
+			id: 'add-panel',
+			order: ORDER.page,
+			items: () => [
+				{
+					id: 'add-panel',
+					label: t('runs.addPanelMore'),
+					group: t('palette.thisPage'),
+					keywords: ['chart', 'plot', 'new'],
+					icon: 'plus',
+					run: () => ws.newPanel()
+				}
+			]
+		});
+	});
 	/** Where the charts start: past the names, or past the table beside them. */
 	/** A phone: Visualize always stacks, and Charts takes the whole width, without the names. */
 	const phone = new MediaQuery('(max-width: 639px)');
@@ -601,8 +677,10 @@
 		{#snippet toolbar()}
 			<Tabs.Root value={view} onValueChange={(v) => setView(v as ProjectView)}>
 				<!-- No counts, so the toggle keeps its width from page to page. -->
-				<Tabs.List aria-label="View">
-					<Tabs.Trigger value="table" {@attach hint('Table  T')}>Table</Tabs.Trigger>
+				<Tabs.List aria-label={t('common.view')}>
+					<Tabs.Trigger value="table" {@attach hint(t('runs.hintTable'))}
+						>{t('runs.viewTable')}</Tabs.Trigger
+					>
 					<!-- Clicked again while on, it flips the table and charts between side by side and
 					     stacked; its icon shows which. -->
 					<Tabs.Trigger
@@ -617,35 +695,37 @@
 								setTimeout(() => (flippedByKey = false));
 							}
 						}}
-						{@attach hint(
-							stacked
-								? 'Table above the charts  V\nClick again for side by side'
-								: 'Table and charts side by side  V\nClick again to stack them'
-						)}
+						{@attach hint(t(stacked ? 'runs.hintStacked' : 'runs.hintSideBySide'))}
 					>
 						<!-- The layout mark only while Visualize is open, where a second click flips it. -->
 						{#if view === 'visualize'}
 							{#if stacked}<Icon name="rows-2" />{:else}<Icon name="columns-2" />{/if}
 						{/if}
-						Visualize
+						{t('runs.viewVisualize')}
 					</Tabs.Trigger>
-					<Tabs.Trigger value="charts" {@attach hint('Charts  C')}>Charts</Tabs.Trigger>
+					<Tabs.Trigger value="charts" {@attach hint(t('runs.hintCharts'))}
+						>{t('common.charts')}</Tabs.Trigger
+					>
 				</Tabs.List>
 			</Tabs.Root>
 			<span class="flex-1"></span>
 
 			<!-- Before the icons: its words change width (Show / Hide), so the icons stay put. -->
 			{#if evalsShown && evalsView.others}
-				{@const others = `${evalsView.others === 1 ? '1 run' : `${evalsView.others} runs`} scored on other settings`}
+				{@const others = t(evalsView.showOther ? 'runs.hideOthers' : 'runs.showOthers', {
+					n: evalsView.others
+				})}
 				<Button
 					variant="quiet"
 					size="bar"
-					aria-label="{evalsView.showOther ? 'Hide' : 'Show'} {others}"
+					aria-label={others}
 					onclick={() => (evalsView.showOther = !evalsView.showOther)}
 				>
 					<!-- Short on a phone, where the tabs need the room. -->
-					<span class="max-sm:hidden">{evalsView.showOther ? 'Hide' : 'Show'} {others}</span>
-					<span class="sm:hidden">{evalsView.showOther ? '−' : '+'}{evalsView.others} other</span>
+					<span class="max-sm:hidden">{others}</span>
+					<span class="sm:hidden"
+						>{evalsView.showOther ? '−' : '+'}{t('runs.othersShort', { n: evalsView.others })}</span
+					>
 				</Button>
 			{/if}
 			{#if ws.page.total > 0 || narrowed}
@@ -654,7 +734,7 @@
 					variant={more ? 'quiet-on' : 'quiet'}
 					size="icon-bar"
 					class="sm:hidden"
-					aria-label="More controls"
+					aria-label={t('runs.moreControls')}
 					aria-expanded={more}
 					onclick={() => (more = !more)}
 					icon="ellipsis"
@@ -674,8 +754,8 @@
 						<Button
 							variant="quiet"
 							size="icon-bar"
-							aria-label="Add panel"
-							{@attach hint('Add panel')}
+							aria-label={t('runs.addPanel')}
+							{@attach hint(t('runs.addPanel'))}
 							onclick={() => ws.newPanel()}
 							icon="plus"
 						/>
@@ -688,14 +768,14 @@
 							variant={evals ? 'quiet-on' : 'quiet'}
 							size="icon-bar"
 							aria-pressed={evals}
-							aria-label="Evals"
+							aria-label={t('common.evals')}
 							href={hrefWith(
 								evals
 									? { preset: evalsFirst ? 'off' : null, view: 'table' }
 									: { preset: evalsFirst ? null : 'evals' }
 							)}
 							data-sveltekit-replacestate
-							{@attach hint('Evals: runs by suite, ranked')}
+							{@attach hint(t('runs.evalsHint'))}
 							icon="clipboard-check"
 						/>
 					{/if}
@@ -725,11 +805,15 @@
 		     phone, where the search field folds away, the search too. -->
 		<div
 			class="flex min-h-9 flex-none flex-wrap items-center gap-1.5 border-b border-divider py-1 pr-4 pl-5"
-			aria-label="Filters"
+			aria-label={t('filters.filters')}
 			role="group"
 		>
 			{#if phone.current && ws.page.query.search}
-				<Chip label="Name contains {ws.page.query.search}" class="max-w-80" onremove={dropSearch} />
+				<Chip
+					label={t('runs.nameContains', { text: ws.page.query.search })}
+					class="max-w-80"
+					onremove={dropSearch}
+				/>
 			{/if}
 			{#each segments as segment, si (si)}
 				{#if si > 0}
@@ -767,11 +851,7 @@
 		</div>
 	{/if}
 
-	<main
-		class="relative min-h-0 flex-1"
-		bind:clientHeight={mainH}
-		style:--pager-bottom={below ? 'calc(100% - var(--table-h) + 0.875rem)' : null}
-	>
+	<main class="relative min-h-0 flex-1" bind:clientHeight={mainH}>
 		{#if evalsShown}
 			<EvalsTable bind:this={evalsTable} view={evalsView} />
 		{:else}
@@ -803,19 +883,33 @@
 		{#if ws.page.total === 0 && narrowed}
 			<EmptyState
 				class="empty absolute inset-0 z-4 overflow-y-auto bg-background"
-				title="No matching runs"
+				title={t('runs.noneMatch')}
 				description={noMatch}
 			>
 				{#snippet actions()}
 					<Button variant="outline" href={hrefWith({ q: null, filters: null, page: null })}>
-						Show every run
+						{t('runs.showEvery')}
 					</Button>
 				{/snippet}
 			</EmptyState>
 		{:else if ws.page.total === 0}
 			{@render empty()}
 		{:else}
-			<Pager />
+			<!-- The runs' pages float over the table's foot, its last rows scrolling clear (Harry,
+			     2026-12-22: overlap, never a band that crops the table). -->
+			{#if ws.page.total > ws.meta.pageSize}
+				<div class={['absolute bottom-3.5 left-5 z-5 w-fit', PAGER_PILL]}>
+					<Pager
+						page={ws.page.query.page}
+						size={ws.meta.pageSize}
+						total={ws.page.total}
+						label={t('common.runs')}
+						href={(p) => pageHref({ page: p })}
+						sizes={PAGE_SIZES}
+						onsize={resize}
+					/>
+				</div>
+			{/if}
 			<!-- On the name column's edge, above the table and the charts beside it. The Evals table
 			     sizes its own run column. -->
 			{#if !evalsShown && !phone.current}
@@ -828,7 +922,7 @@
 						class="pointer-events-auto"
 						value={nameW}
 						bounds={NAME_W}
-						label="Resize the runs column"
+						label={t('runs.resizeNames')}
 						onresize={(px) => (nameW = px)}
 						oncommit={(px) => saveWidth(NAME_W, px)}
 					/>
@@ -842,7 +936,7 @@
 						axis="y"
 						value={Math.min(tableH, tableHMax)}
 						bounds={{ ...TABLE_H, max: tableHMax }}
-						label="Resize the table above the charts"
+						label={t('runs.resizeTableAbove')}
 						onresize={(px) => (layout.tableH = px)}
 						oncommit={(px) => saveWidth(TABLE_H, px)}
 					/>
@@ -857,7 +951,7 @@
 						class="pointer-events-auto"
 						value={shownTableW}
 						bounds={{ ...TABLE_W, min: Math.max(TABLE_W.min, nameW + 160) }}
-						label="Resize the table beside the charts"
+						label={t('runs.resizeTableBeside')}
 						onresize={(px) => (tableW = px)}
 						oncommit={(px) => saveWidth(TABLE_W, clampWidth(TABLE_W, px))}
 					/>
@@ -892,10 +986,10 @@
 		variant="ghost"
 		size="xs"
 		class="h-5 px-1 font-normal text-muted-foreground hover:text-foreground"
-		aria-label={word === 'and' ? 'and: match either instead' : 'or: match both instead'}
-		{@attach hint(word === 'and' ? 'Match either instead' : 'Match both instead')}
+		aria-label={t(word === 'and' ? 'filters.andSwitch' : 'filters.orSwitch')}
+		{@attach hint(t(word === 'and' ? 'filters.matchEither' : 'filters.matchBoth'))}
 		onclick={() => flipAfter(k)}
 	>
-		{word}
+		{t(word === 'and' ? 'filters.and' : 'filters.or')}
 	</Button>
 {/snippet}

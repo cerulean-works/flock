@@ -10,6 +10,7 @@
 
 <script lang="ts">
 	import { Button, Popover, Sheet } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Snippet } from 'svelte';
 	import { fromAction } from 'svelte/attachments';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -138,7 +139,7 @@
 				size="sm"
 				class="text-muted-foreground"
 				disabled={pending}
-				onclick={() => setOpen(false)}>Cancel</Button
+				onclick={() => setOpen(false)}>{t('common.cancel')}</Button
 			>
 			<Button variant="primary" type="submit" size="sm" disabled={disabled || pending} {pending}
 				>{submit}</Button

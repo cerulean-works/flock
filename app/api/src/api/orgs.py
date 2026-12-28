@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from app.api.src import telemetry
 from app.api.src.api.deps import (
     AdminOrgDep,
     APIError,
@@ -23,6 +24,8 @@ from app.api.src.core.accounts import Invite, User
 from app.api.src.core.groups import Groups, Tier
 from app.api.src.core.store import Org, Store
 from app.api.src.core.wandb_source import WandbAuthError, WandbError, WandbNotFound, WandbSource
+
+log = telemetry.logger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["organizations"], dependencies=[Depends(rest_user)])
 # What outsiders may read of an org with public projects or datasets (D114).
@@ -162,6 +165,8 @@ async def wandb_source(store: Store, body: WandbImport) -> tuple[WandbSource, di
         if isinstance(exc, WandbNotFound):
             raise APIError(404, f"W&B entity {body.entity} not found") from exc
         if isinstance(exc, WandbError):
+            # Its cause, if any: the error's own text has the URL, which can hold a password.
+            log.warning("W&B can't be read", error=exc.__cause__ or exc)
             raise APIError(502, str(exc)) from exc
         raise
 

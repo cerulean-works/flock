@@ -6,17 +6,21 @@ from typing import Any, ClassVar, Literal
 
 import numpy as np
 
+from app.api.src import telemetry
 from app.api.src.core.history import History
 from app.api.src.core.models import display
 from app.api.src.core.store import Org, Run, Store
 from app.api.src.utils import loads_lenient
+from flock.eval.results import lower_is_better
 from flock.eval.results import scale as metric_scale
+
+log = telemetry.logger(__name__)
 
 # The settings an eval run was scored under that make it one instrument with others (D212).
 INSTRUMENT = ("dtype", "attention", "sdpa_backend", "batch_tokens")
-# The tiers of ``flock.eval`` (``decide``, ``report``): a part of one, ``report:zh:mathematics``,
-# is a default column only on a board of that tier (D281).
-TIERS = ("decide", "report")
+# The tiers of ``flock.eval`` (``decide``, ``report``, ``topics``, ``behaviour``): a part of one,
+# ``report:zh:mathematics``, is a default column only on a board of that tier (D281).
+TIERS = ("decide", "report", "topics", "behaviour")
 # Suites shown for reference and never compared (D281): off by default and out of every mean
 # rank, as held-out ones are.
 REFERENCE = ("ceval",)
@@ -251,7 +255,7 @@ class Column:
 
     @property
     def lower(self) -> bool:
-        return self.scale != "accuracy"
+        return self.scale is not None and lower_is_better(self.scale)
 
 
 def most_common(entries: Iterable[Scored], value_of: Callable[[Scored], Any]) -> Any:
@@ -280,8 +284,9 @@ class SuiteScales:
     its metric (a member suite's score when its scale is the same), up to float rounding; for
     accuracy, one ``acc_*`` metric for every member task. Exactly one exact fit decides. With
     none, the score reads as accuracy when it lies within what the means of the members'
-    accuracies allow, since a task's primary accuracy isn't logged. A suite that holds itself
-    has no scale."""
+    accuracies allow, since a task's primary accuracy isn't logged. With none still, a suite
+    of suites that share one lower-is-better scale is on it, as a flat suite is, whose score
+    is no mean of its members. A suite that holds itself has no scale."""
 
     ACCURACY: ClassVar[re.Pattern[str]] = re.compile(r"^(.+)/(acc[^/]*)$")
     # The scales other than accuracy a suite's mean can be on, lower is better.
@@ -356,6 +361,15 @@ class SuiteScales:
             high = sum(max(metrics.values()) for metrics in by_member) / len(members)
             if exact or (not fits and near(low, high)):
                 fits.append("accuracy")
+
+        # A flat suite (eval's ``Suite.flat``, ``paloma``) is the mean of every task under it,
+        # which is no mean of member suites of unequal size. A scored suite's members
+        # share one scale, so where nothing fits it is on the scale its member suites share.
+        if not fits and all(member in entry.members for member in members):
+            shared = {self.of(entry, member) for member in members}
+            only = next(iter(shared))
+            if len(shared) == 1 and only in self.LOWER:
+                fits.append(only)
 
         found = fits[0] if len(fits) == 1 else None
         self.known[memo] = found
@@ -530,8 +544,8 @@ def leaderboard(
         shown = list(headline) if headline else top
     else:
         # The board's suite when a run scored it, else what its runs list under it: a suite with
-        # no score of its own (``decide``, ``report``, ``paloma``) opens to its members in turn.
-        # The column it is ordered by comes first.
+        # no score of its own (``decide``, ``report``, ``paloma`` before eval scored it) opens
+        # to its members in turn. The column it is ordered by comes first.
         # Every row's lists count, each member once: a run of an older tier lists fewer.
         listed: dict[str, list[str]] = {}
         for row in rows:
@@ -738,9 +752,11 @@ class Leaderboard:
             key,
             user_pk,
         )
+        log.info("leaderboard board saved", org=org.name, board=name, suite=suite)
 
     async def delete_board(self, board: Board) -> None:
         await self.store.db.execute("DELETE FROM leaderboard_boards WHERE pk = $1", board.pk)
+        log.info("leaderboard board deleted", board=board.name)
 
     async def pin(
         self, org: Org, run: Run, step: int | None, user_pk: int, board: Board | None = None
@@ -765,17 +781,33 @@ class Leaderboard:
                 step,
                 user_pk,
             )
+        log.info(
+            "run added to the leaderboard",
+            org=org.name,
+            project=run.project.name,
+            run=run.name,
+            board=None if board is None else board.name,
+            step=step,
+        )
 
     async def unpin(self, org: Org, run: Run, board: Board | None = None) -> None:
         if board is None:
-            await self.store.db.execute(
+            deleted = await self.store.db.execute(
                 "DELETE FROM leaderboard_pins WHERE org_pk = $1 AND run_pk = $2", org.pk, run.pk
             )
         else:
-            await self.store.db.execute(
+            deleted = await self.store.db.execute(
                 "DELETE FROM leaderboard_board_runs WHERE board_pk = $1 AND run_pk = $2",
                 board.pk,
                 run.pk,
+            )
+        if deleted != "DELETE 0":
+            log.info(
+                "run removed from the leaderboard",
+                org=org.name,
+                project=run.project.name,
+                run=run.name,
+                board=None if board is None else board.name,
             )
 
     async def pins(self, org: Org, board: Board | None = None) -> list[dict[str, Any]]:
@@ -800,6 +832,7 @@ class Leaderboard:
         await self.store.db.execute(
             "UPDATE orgs SET leaderboard_columns = $2 WHERE pk = $1", org.pk, columns or None
         )
+        log.info("leaderboard columns changed", org=org.name, columns=columns)
 
     async def scored(self, org: Org, board: Board | None = None) -> list[Scored]:
         """The runs of ``org`` still there that its board holds, as the leaderboard reads them:

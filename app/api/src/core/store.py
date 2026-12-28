@@ -1,43 +1,70 @@
 import asyncio
 import contextlib
-import logging
-import os
 import secrets
 import string
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import AsyncGenerator, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Self
 
 import asyncpg
 import orjson
+from opentelemetry.metrics import Observation
 
+from app.api.src import metrics, telemetry
 from app.api.src.core import gpus, live, values
 from app.api.src.core.accounts import Accounts, User
 from app.api.src.core.avatars import Avatars
 from app.api.src.core.budgets import Budgets
 from app.api.src.core.bus import Bus
 from app.api.src.core.datasets import Datasets, Scope
-from app.api.src.core.errors import Conflict, Discarded, Forbidden, Invalid, NotFound
+from app.api.src.core.errors import BadGateway, Conflict, Discarded, Forbidden, Invalid, NotFound
 from app.api.src.core.feed import Feed
-from app.api.src.core.files import file_store
+from app.api.src.core.files import RunFiles
 from app.api.src.core.forks import Forks
 from app.api.src.core.hf_imports import HFImports
 from app.api.src.core.history import History, SampledCache, Series, write_chunks
 from app.api.src.core.imports import Imports
+from app.api.src.core.key_provider import KeyProvider
 from app.api.src.core.live import Hub
 from app.api.src.core.metric_defs import parse_metric_defs
 from app.api.src.core.models import Models
 from app.api.src.core.names import ADJECTIVES, NOUNS
+from app.api.src.core.proxy_keys import ProxyKeys
 from app.api.src.core.s3 import S3
 from app.api.src.db.database import Database
 from app.api.src.db.instances import Instance
 from app.api.src.db.migrate import Migrations, SchemaError
+from app.api.src.db.s3_database import ensure_s3_database
 from app.api.src.settings import Settings
 from app.api.src.utils import encode_id, loads_lenient, parse_rows
 
-log = logging.getLogger(__name__)
+log = telemetry.logger(__name__)
+
+
+def _count(status: str) -> int:
+    """How many rows a statement changed, from its status (``DELETE 3``)."""
+    return int(status.rsplit(" ", 1)[-1])
+
+
+def _runs(names: Sequence[str]) -> dict[str, Any]:
+    """Fields naming the runs of one change, which may be of thousands: the first 100."""
+    named = {"run": names[0]} if len(names) == 1 else {"runs": list(names[:100])}
+    return {"count": len(names), **named}
+
+
+def _log_state(old: str, state: str, **fields: Any) -> None:
+    """Log that a run ended, or goes on after it had."""
+    if state != old and state not in ACTIVE_STATES:
+        log.info("run finished", state=state, **fields)
+        if old in ACTIVE_STATES:  # else it was counted, as crashed for one
+            # Clients can name any state.
+            known = state if state in ("finished", "failed", "crashed", "killed") else "other"
+            metrics.RUNS_ENDED.add(1, {"state": known})
+    elif state in ACTIVE_STATES and old not in ACTIVE_STATES:
+        log.info("run resumed", previous_state=old, **fields)
+
 
 DEFAULT_PROJECT = "uncategorized"
 
@@ -363,10 +390,15 @@ class Store:
     # How often each API process applies the contract migrations that are due (D147).
     CONTRACT_INTERVAL: ClassVar[float] = 60.0
 
-    def __init__(self, settings: Settings, migrations: Migrations | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        migrations: Migrations | None = None,
+        key_provider: KeyProvider | None = None,
+    ) -> None:
+        """``key_provider``: who issues S3 keys, when it isn't Flock's own S3 proxy (D309)."""
         self.settings = settings
-        self.files_dir = settings.files_dir
-        self.files = file_store(settings)  # D82
+        self.files = RunFiles(self)  # D324
         self.migrations = migrations or Migrations()
         self.db = Database(
             settings.database_url,
@@ -386,9 +418,13 @@ class Store:
         # Wakes this replica's background work early: a run finished, or runs were deleted.
         self._work_wanted = asyncio.Event()
         self._worker: asyncio.Task | None = None
-        self._files_swept = -float("inf")  # when orphaned run files were last looked for
+        self._meter: asyncio.Task | None = None
         # Runs whose compaction failed, and until when they are left out (D292).
         self._compaction_failed: dict[int, float] = {}
+        # What has been logged as failing, so that it isn't again each time it's tried.
+        self._unparseable: set[str] = set()  # paths of runs
+        self._unpurged_projects: set[int] = set()
+        self._unpurged_files = False
         self.draining = False
         self.live = Hub()
         self.sampled = SampledCache(settings.sampled_cache_mb << 20)  # D245
@@ -403,7 +439,7 @@ class Store:
         self.avatars = Avatars(self)
         self.feed = Feed(self)
         self.imports = Imports(self)
-        self.s3 = S3(self)
+        self.s3 = S3(self, key_provider or ProxyKeys(settings))
         self.datasets = Datasets(self)
         self.forks = Forks(self)
         self.models = Models(self)
@@ -431,9 +467,15 @@ class Store:
     async def open(self) -> None:
         """Connect, check the schema is migrated and start listening (D83: nothing is loaded,
         so this takes the same time whatever the data)."""
-        await self.files.open()
+        if missing := self.settings.missing():
+            raise RuntimeError(f"Flock needs S3 storage (D311): set {', '.join(missing)}")
         await self.db.open(migrate=self.settings.migrate_on_startup)
         try:
+            if self.settings.s3_db_password:
+                await ensure_s3_database(
+                    self.settings.listen_database_url or self.settings.database_url,
+                    self.settings.s3_db_password,
+                )
             self.instance = Instance(self.db.pool, "api", self.migrations)
             await self.instance.start()
             if await self.db.fetchval(
@@ -463,16 +505,18 @@ class Store:
             await self.forks.load()
             self._background(self._detect_missing_gpus())
             self._worker = asyncio.get_running_loop().create_task(self._work_loop())
+            if metrics.exporting:
+                self._meter = asyncio.get_running_loop().create_task(self._measure_loop())
             # With migrations on startup off, the migration Job applies contracts too.
             if self.settings.migrate_on_startup:
                 loop = asyncio.get_running_loop()
                 self._contracts = loop.create_task(self._contract_loop())
+            log.info("replica ready", listening=self.bus.listening)
         except BaseException:
             await self._stop_instance()
             await self.bus.close()
             await self.relay.close()
             await self.db.close()
-            await self.files.close()
             raise
 
     async def close(self) -> None:
@@ -482,10 +526,11 @@ class Store:
         await self.datasets.close()
         await self.s3.close()
         await self.imports.close()
-        if self._worker is not None:
-            self._worker.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._worker
+        for task in (self._worker, self._meter):
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
         await self.avatars.flush()
         await self.accounts.flush()
         while self._tasks:
@@ -496,7 +541,7 @@ class Store:
         await self.bus.close()
         await self.relay.close()
         await self.db.close()
-        await self.files.close()
+        log.info("replica stopped")
 
     async def _stop_instance(self) -> None:
         if self._contracts is not None:
@@ -511,12 +556,14 @@ class Store:
     async def _contract_loop(self) -> None:
         """Apply the contract migrations that are due every ``CONTRACT_INTERVAL`` (D147). The
         advisory lock lets one process apply each, and the others skip that round."""
+        rounds = metrics.Loop("apply contract migrations", self.CONTRACT_INTERVAL)
         while True:
             await asyncio.sleep(self.CONTRACT_INTERVAL)
             try:
                 await self.migrations.apply_contracts(
                     self.settings.database_url, self.settings.contract_delay, wait=False
                 )
+                rounds.done()
             except Exception:
                 log.exception("applying contract migrations failed")
 
@@ -529,6 +576,8 @@ class Store:
     def drain(self) -> None:
         """Start shutting down (on SIGTERM): fail readiness, and end dashboard streams, which
         never finish on their own (clients reconnect to another replica and replay)."""
+        if not self.draining:
+            log.info("replica draining")
         self.draining = True
         self.live.close()
 
@@ -665,17 +714,25 @@ class Store:
         """Pin the project to the top of the user's sidebar, or unpin it. Pinning again keeps
         the first pin's time, so the order stays put."""
         if pinned:
-            await self.db.execute(
+            status = await self.db.execute(
                 "INSERT INTO project_pins (user_pk, project_pk) VALUES ($1, $2) "
                 "ON CONFLICT DO NOTHING",
                 user.pk,
                 project.pk,
             )
         else:
-            await self.db.execute(
+            status = await self.db.execute(
                 "DELETE FROM project_pins WHERE user_pk = $1 AND project_pk = $2",
                 user.pk,
                 project.pk,
+            )
+        if _count(status):
+            log.info(
+                "project pin changed",
+                org=project.entity,
+                project=project.name,
+                user=user.pk,
+                pinned=pinned,
             )
 
     async def get_run(self, entity: str, project: str, name: str) -> Run | None:
@@ -793,43 +850,21 @@ class Store:
             return None
         return parts
 
-    def file_path(self, run: Run, name: str) -> Path | None:
-        """Where a run's file is with the local backend; None for invalid names."""
-        parts = self.file_parts(name)
-        return None if parts is None else self.files_dir / str(run.pk) / Path(*parts)
-
     async def read_file(self, run: Run, name: str, max_bytes: int | None = None) -> bytes | None:
         """A run file's bytes (for small files the server reads itself). A file over
         ``max_bytes`` is ``Invalid``, refused before any of it is read."""
         if self.file_parts(name) is None:
             return None
-        found = await self.files.get(run.pk, name)
+        found = await self.files.get(run.project.org, run.pk, name)
         if found is None:
             return None
         limit = -1 if max_bytes is None else max_bytes
         too_big = Invalid(f"{name} is more than the {max_bytes} bytes read here")
-        if isinstance(found, Path):
-            # One handle for the size and a bounded read: an upload renamed in meanwhile, or a
-            # file still growing, can't slip past.
-            def read() -> bytes | None:
-                with found.open("rb") as file:
-                    if limit >= 0 and os.fstat(file.fileno()).st_size > limit:
-                        return None
-                    data = file.read(limit + 1 if limit >= 0 else -1)
-                    return None if limit >= 0 and len(data) > limit else data
-
-            data = await asyncio.to_thread(read)
-            if data is None:
-                raise too_big
-            return data
         chunks, size = found
         # Counted as it arrives too: a response may not say its length.
         received, parts = 0, []
         try:
             if limit >= 0 and size > limit:
-                # Only a started generator runs the `finally` that releases its S3 response, so
-                # one refused unread is started (one chunk) before it is closed.
-                await anext(chunks, None)
                 raise too_big
             async for chunk in chunks:
                 received += len(chunk)
@@ -901,6 +936,7 @@ class Store:
                     await self._lock_projects(conn, [project])
                     pk = await self._create_run(conn, project, name, fields, owner)
                     created = pk is not None
+                    states = None
                     if pk is None:
                         pk = await conn.fetchval(
                             "SELECT pk FROM runs WHERE project_pk = $1 AND name = $2 "
@@ -908,12 +944,18 @@ class Store:
                             project.pk,
                             name,
                         )
-                        await self._update_run(conn, project, pk, name, fields, owner, admin)
+                        states = await self._update_run(
+                            conn, project, pk, name, fields, owner, admin
+                        )
                     if fields.get("config") is not None:
                         # An eval of a version in the registry links to it (014, D106; 025, D182).
                         await self.models.link_eval(conn, project.org, pk, fields["config"])
             except NotFound:
                 continue  # deleted or renamed meanwhile: resolve the name again
+            if states is None:
+                log.info("run created", org=entity, project=project_name, run=name)
+            else:
+                _log_state(*states, org=entity, project=project_name, run=name)
             run = await self.project_run(project, name)
             if run is None:  # deleted right after
                 raise NotFound(f"run {entity}/{project_name}/{name} not found")
@@ -1015,7 +1057,8 @@ class Store:
         fields: dict[str, Any],
         owner: int | None,
         admin: bool,
-    ) -> None:
+    ) -> tuple[str, str]:
+        """Update the run ``pk``; returns its state before and after."""
         now = time.time()
         sets: dict[str, Any] = {}
         for key, col in self.FIELD_COLUMNS.items():
@@ -1081,6 +1124,15 @@ class Store:
         await live.publish(conn, [live.event_message(project.pk, name, "run", data)])
         if old[9] in ACTIVE_STATES and state not in ACTIVE_STATES:
             self._work_wanted.set()  # compact its chunks
+        return old[9], state
+
+    @contextlib.asynccontextmanager
+    async def _write_slot(self) -> AsyncGenerator[None]:
+        """One of the connections run logging may use at once."""
+        started = time.perf_counter()
+        async with self._writers:
+            metrics.WRITE_WAIT.record(time.perf_counter() - started)
+            yield
 
     async def file_stream(
         self,
@@ -1092,6 +1144,7 @@ class Store:
         admin: bool = True,
     ) -> None:
         """Apply one wandb ``file_stream`` request (from ``owner``, see ``upsert_run``)."""
+        path = f"{entity}/{project_name}/{name}"
         files = payload.get("files") or {}
         history = files.get("wandb-history.jsonl")
         summary = files.get("wandb-summary.json")
@@ -1125,26 +1178,34 @@ class Store:
             except ValueError:
                 summary_data = None
             if not isinstance(summary_data, dict):
-                log.warning(
-                    "run %s/%s/%s: dropping unparseable summary", entity, project_name, name
-                )
+                if path not in self._unparseable:
+                    self._unparseable.add(path)
+                    log.warning(
+                        "dropping a run's unparseable summaries",
+                        org=entity,
+                        project=project_name,
+                        run=name,
+                    )
                 summary_raw = summary_data = None
             elif isinstance(summary_raw, bytes):
                 summary_raw = summary_raw.decode()
         now = time.time()
 
-        async with self._writers, self.db.pool.acquire() as conn, conn.transaction():
+        async with self._write_slot(), self.db.pool.acquire() as conn, conn.transaction():
             # Only UpsertBucket creates runs: a client still logging to a deleted run must not
             # bring back a partial copy of it.
             locked = await conn.fetchrow(self.LOCK_NAMED_RUN, entity, project_name, name)
             if locked is None:
                 if await self.discarding(entity, project_name, name):
+                    log.debug(
+                        "deleted run's lines dropped", org=entity, project=project_name, run=name
+                    )
                     return
-                raise NotFound(f"run {entity}/{project_name}/{name} not found")
+                raise NotFound(f"run {path} not found")
             old_state, old_exitcode, old_updated, old_heartbeat, *counts = locked[:7]
             gpu_type, gpu_count, runtime, run_owner, pk, project_pk, org_pk = locked[7:14]
             events_base, log_base = locked[14:]
-            self._check_owner(f"{entity}/{project_name}/{name}", run_owner, owner, admin)
+            self._check_owner(path, run_owner, owner, admin)
             old_history, old_events, old_logs = counts
             # A client that rewound the run numbers these from 0 again (see rewind_run).
             e_off += events_base
@@ -1162,14 +1223,15 @@ class Store:
             ):
                 new_from = max(offset, stored)
                 if new_from < offset + len(lines):
-                    hist = History()
-                    hist.append_rows(new_from, parse_rows(lines[new_from - offset :]))
-                    if hist.series:
-                        fresh[stream] = new_from
-                        chunk_rows.extend(
-                            (stream, key, new_from, s.n, s.encode(new_from))
-                            for key, s in hist.series.items()
-                        )
+                    with telemetry.span("parse logged lines", stream=stream, count=len(lines)):
+                        hist = History()
+                        hist.append_rows(new_from, parse_rows(lines[new_from - offset :]))
+                        if hist.series:
+                            fresh[stream] = new_from
+                            chunk_rows.extend(
+                                (stream, key, new_from, s.n, s.encode(new_from))
+                                for key, s in hist.series.items()
+                            )
             accrued = self.budgets.accrual(old_heartbeat, now)
             previous = (
                 await self._prefixed(conn, pk, "summary.") if summary_data is not None else {}
@@ -1283,8 +1345,18 @@ class Store:
                     data["summary"] = summary_changed
                 messages.append(live.event_message(project_pk, name, "run", data))
             await live.publish(conn, messages)
-        if state not in ACTIVE_STATES and old_state in ACTIVE_STATES:
-            self._work_wanted.set()  # compact its chunks
+        for stream, new in (
+            ("history", history_count - old_history),
+            ("system", events_count - old_events),
+            ("console", log_count - old_logs),
+        ):
+            if new:
+                metrics.INGESTED_LINES.add(new, {"stream": stream})
+        if state not in ACTIVE_STATES:
+            self._unparseable.discard(path)
+            if old_state in ACTIVE_STATES:
+                self._work_wanted.set()  # compact its chunks
+        _log_state(old_state, state, org=entity, project=project_name, run=name, exit_code=exitcode)
 
     async def rewind_run(
         self,
@@ -1304,7 +1376,7 @@ class Store:
         client numbers its system metric and console lines from 0 again; they go after those
         stored, until a client resumes the run from its line counts.
         """
-        async with self._writers, self.db.pool.acquire() as conn, conn.transaction():
+        async with self._write_slot(), self.db.pool.acquire() as conn, conn.transaction():
             locked = await conn.fetchrow(self.LOCK_NAMED_RUN, entity, project_name, name)
             if locked is None:
                 return None
@@ -1327,6 +1399,7 @@ class Store:
             if cut is not None:
                 data["rewound"] = True
             await live.publish(conn, [live.event_message(project_pk, name, "run", data)])
+        log.info("run rewound", org=entity, project=project_name, run=name, step=step)
         return await self.get_run(entity, project_name, name)
 
     async def _rewind_line(self, conn: asyncpg.Connection, pk: int, step: float) -> int | None:
@@ -1404,7 +1477,7 @@ class Store:
             "SELECT true FROM runs WHERE pk = $1 AND deleted_at IS NULL", run.pk
         ):
             raise NotFound(f"run {run.path} not found")
-        await self.files.put(run.pk, name, data)
+        await self.files.put(run.project.org, run.pk, name, data)
         purged = False
         async with self.db.pool.acquire() as conn, conn.transaction():
             locked = await conn.fetchrow(self.LOCK_RUN, run.pk)
@@ -1427,8 +1500,9 @@ class Store:
                     await self._set_detected_gpus(conn, run, locked, *self._read_gpus(data))
         if locked is None:
             if purged:
-                await self._remove_files([run.pk])
+                await self._discard_files(run.project.org, run.pk)
             raise NotFound(f"run {run.path} not found")
+        log.debug("run file saved", run_pk=run.pk, path=name, bytes=len(data))
 
     # The file the wandb SDK describes the machine in, GPUs included.
     METADATA_FILE: ClassVar[str] = "wandb-metadata.json"
@@ -1518,20 +1592,18 @@ class Store:
             if not runs:
                 return
 
-            found = []
-            for run in runs:
-                try:
+            with telemetry.job("read GPUs of older runs", count=len(runs)):
+                found = []
+                for run in runs:
                     data = await self.read_file(run, self.METADATA_FILE) or b""
-                except OSError:
-                    data = b""
-                found.append(self._read_gpus(data))
+                    found.append(self._read_gpus(data))
 
-            for run, (gpu_type, count) in zip(runs, found, strict=True):
-                async with self.db.pool.acquire() as conn, conn.transaction():
-                    locked = await conn.fetchrow(self.LOCK_RUN, run.pk)
-                    if locked is not None:
-                        await self._set_detected_gpus(conn, run, locked, gpu_type, count)
-            log.info("read the GPUs of %d runs from their metadata", len(runs))
+                for run, (gpu_type, count) in zip(runs, found, strict=True):
+                    async with self.db.pool.acquire() as conn, conn.transaction():
+                        locked = await conn.fetchrow(self.LOCK_RUN, run.pk)
+                        if locked is not None:
+                            await self._set_detected_gpus(conn, run, locked, gpu_type, count)
+                log.info("read the GPUs of older runs")
         except Exception:
             log.exception("could not read the GPUs of older runs")
 
@@ -1557,19 +1629,29 @@ class Store:
                 list(ACTIVE_STATES),
                 cutoff,
             )
-            by_project: dict[int, list[tuple[int, values.Changes]]] = {}
-            messages = []
-            for pk, project_pk, name, lines, updated_at, *_ in records:
-                changes = values.Changes()
-                changes.set("state", "running", "crashed")
-                by_project.setdefault(project_pk, []).append((pk, changes))
-                data = {"run": name, "state": "crashed", "lines": lines, "updated_at": updated_at}
-                messages.append(live.event_message(project_pk, name, "run", data))
-            for project_pk, runs in sorted(by_project.items()):
-                await values.write(conn, project_pk, runs)
-            await live.publish(conn, messages)
-        if records:
-            self._work_wanted.set()
+            if not records:
+                return []
+            with telemetry.job("mark crashed runs", count=len(records)):
+                by_project: dict[int, list[tuple[int, values.Changes]]] = {}
+                messages = []
+                for pk, project_pk, name, lines, updated_at, *_ in records:
+                    changes = values.Changes()
+                    changes.set("state", "running", "crashed")
+                    by_project.setdefault(project_pk, []).append((pk, changes))
+                    data = {
+                        "run": name,
+                        "state": "crashed",
+                        "lines": lines,
+                        "updated_at": updated_at,
+                    }
+                    messages.append(live.event_message(project_pk, name, "run", data))
+                for project_pk, runs in sorted(by_project.items()):
+                    await values.write(conn, project_pk, runs)
+                await live.publish(conn, messages)
+        self._work_wanted.set()
+        for _, _, name, _, _, entity, project in records:
+            log.info("run crashed", org=entity, project=project, run=name)
+            metrics.RUNS_ENDED.add(1, {"state": "crashed"})
         return [f"{entity}/{project}/{name}" for _, _, name, _, _, entity, project in records]
 
     # ------------------------------------------------------------------ projects and edits
@@ -1633,6 +1715,10 @@ class Store:
             project = await self._insert_project(conn, org, name, description, creator=creator)
         if project is None:
             raise Conflict(f"project {entity}/{name} already exists")
+        log.info("project created", org=entity, project=name)
+        # So that writing to its datasets works at once. One made by a run's first write isn't
+        # waited for: the outbox takes milliseconds.
+        await self.s3.sync.prompt(org.pk)
         return project
 
     async def ensure_project(
@@ -1660,6 +1746,7 @@ class Store:
                     conn, org, name, description, created_at, creator=creator
                 )
             if project is not None:
+                log.info("project created", org=entity, project=name)
                 return project
             # Another request created it meanwhile: read that one.
 
@@ -1722,6 +1809,13 @@ class Store:
                         live.close_message(project.pk),
                     ],
                 )
+        names = {"org": project.entity, "project": row["name"]}
+        if renamed:
+            log.info("project renamed", **names, to=name)
+        if description != row["description"]:
+            log.info("project description changed", **names)
+        if old != visibility:
+            log.info("project visibility changed", **names, previous=old, visibility=visibility)
         return Project(
             project.pk,
             project.org,
@@ -1742,7 +1836,8 @@ class Store:
             await self._lock_org(conn, project.org)
             await self._lock_projects(conn, [project], update=True)
             await self.forks.refuse_project(conn, project.org, Scope(project.pk).root)
-            await self._delete_projects(conn, [project], force, now)
+            runs = await self._delete_projects(conn, [project], force, now)
+        log.info("project deleted", org=project.entity, project=project.name, runs=runs)
         self._work_wanted.set()
 
     async def _delete_projects(
@@ -1752,10 +1847,11 @@ class Store:
         force: bool,
         now: float,
         org: bool = False,
-    ) -> None:
-        """Mark ``projects`` (locked) and their runs deleted, telling their dashboards."""
+    ) -> int:
+        """Mark ``projects`` (locked) and their runs deleted, telling their dashboards; returns
+        how many runs."""
         if not projects:
-            return
+            return 0
         by_pk = {project.pk: project for project in projects}
         # Waits for writes to their runs in flight, so the states are the latest.
         runs = await conn.fetch(
@@ -1796,6 +1892,7 @@ class Store:
             now,
         )
         await live.publish(conn, [m for project in projects for m in self._closing(project)])
+        return len(runs)
 
     @staticmethod
     def _closing(project: Project) -> list[str]:
@@ -1849,36 +1946,32 @@ class Store:
         ):
             return None
         # The files go up first, under a pk reserved for the run, with no transaction open
-        # (D298). The reservation keeps the sweep for runs that don't exist (``_sweep_files``)
-        # off them meanwhile. If the run isn't inserted they belong to no run: removed below,
-        # or by the sweep once the reservation expires, after a crash.
+        # (D298). If the run isn't inserted they belong to no run: removed below, or once the
+        # reservation expires, after a crash.
         reserved = await self.db.fetchval(
-            "INSERT INTO run_pk_reservations (pk) "
-            "VALUES (nextval(pg_get_serial_sequence('runs', 'pk'))) RETURNING pk"
+            "INSERT INTO run_pk_reservations (pk, org_pk) "
+            "VALUES (nextval(pg_get_serial_sequence('runs', 'pk')), $1) RETURNING pk",
+            project.org.pk,
         )
         try:
             for name, content in data.files.items():
-                await self.files.put(reserved, name, content)
+                await self.files.put(project.org, reserved, name, content)
             pk = await self._insert_imported(
                 project, data, reserved, history, events, logs, series, ledger, gpu_type, gpu_count
             )
         except BaseException:
             # Unless the run was inserted after all (cancelled as it committed, say).
-            with contextlib.suppress(Exception):
+            try:
                 if not await self.db.fetchval("SELECT true FROM runs WHERE pk = $1", reserved):
-                    if data.files:
-                        await self._remove_files([reserved])
-                    await self._unreserve(reserved)
+                    await self._discard_files(project.org, reserved)
+            except Exception as e:  # noqa: BLE001 - the import's own error is raised
+                log.warning("a failed import's files are removed later", run_pk=reserved, error=e)
             raise
         if pk is None:
-            if data.files:
-                await self._remove_files([reserved])
-            await self._unreserve(reserved)
+            await self._discard_files(project.org, reserved)
             return None
+        log.debug("run copied in", org=project.entity, project=project.name, run=data.name)
         return await self.project_run(project, data.name)
-
-    async def _unreserve(self, pk: int) -> None:
-        await self.db.execute("DELETE FROM run_pk_reservations WHERE pk = $1", pk)
 
     async def _insert_imported(
         self,
@@ -2030,7 +2123,8 @@ class Store:
             if record[0] > self.MAX_ORG_PK:
                 raise Conflict("this server can't hold more organizations")
         org = Org(*record, display_name=display_name)
-        # Its flock-datasets and flock-models buckets (D85, D97).
+        log.info("organization created", org=name)
+        # Its flock-datasets, flock-models and flock-runs buckets (D85, D97, D324).
         await self.s3.ensure_every_managed(org)
         return org
 
@@ -2047,12 +2141,14 @@ class Store:
         )
         if found is None:
             raise NotFound(f"organization {org.name} not found")
+        log.info("organization display name changed", org=org.name)
         org.display_name = display_name
 
     async def set_model_retention(self, org: Org, keep: int | None) -> None:
         """Keep the newest ``keep`` untagged versions of each of the org's models (D109); None
         keeps them all. The sweep applies it."""
         await self.db.execute("UPDATE orgs SET model_retention = $2 WHERE pk = $1", org.pk, keep)
+        log.info("model retention changed", org=org.name, keep=keep)
         org.model_retention = keep
 
     async def delete_org(self, org: Org, force: bool = False) -> None:
@@ -2066,7 +2162,7 @@ class Store:
             await self._lock_org(conn, org, update=True)
             projects = await self.projects([org])
             await self._lock_projects(conn, projects, update=True)
-            await self._delete_projects(conn, projects, force, now, org=True)
+            runs = await self._delete_projects(conn, projects, force, now, org=True)
             # Its S3 buckets outlive it until the background purge removes them upstream, no
             # longer anyone's (as the org's row will be gone).
             await self.s3.delete_org_buckets(conn, org)
@@ -2079,6 +2175,7 @@ class Store:
                 org.pk,
                 now,
             )
+        log.info("organization deleted", org=org.name, projects=len(projects), runs=runs)
         self.s3.purge_later()
         self.datasets.purge_org(org.pk)
         await self.avatars.release(org.avatar)
@@ -2207,6 +2304,14 @@ class Store:
                     event = {**status, "attributes": changed}
                     messages.append(live.event_message(project.pk, run.name, "run", event))
             await live.publish(conn, messages)
+        changed = {*edits, "tags"} if add_tags or remove_tags else edits
+        log.info(
+            "runs edited",
+            org=project.entity,
+            project=project.name,
+            changed=sorted(changed),
+            **_runs([run.name for run in runs]),
+        )
         return runs
 
     # Deletes of at most this many runs are purged before they return, so their columns'
@@ -2247,6 +2352,7 @@ class Store:
             names = [run.name for run in runs if run.pk in alive]
             message = live.event_message(project.pk, None, "deleted", {"runs": names})
             await live.publish(conn, [message])
+        log.info("runs deleted", org=project.entity, project=project.name, **_runs(names))
         if len(pks) <= self.PURGE_INLINE:
             await self.purge(pks)
         else:
@@ -2303,6 +2409,9 @@ class Store:
                 event = {"run": name, "display_name": display_name, "state": state}
                 messages.append(live.event_message(target.pk, None, "created", event))
             await live.publish(conn, messages)
+        log.info(
+            "runs moved", org=source.entity, project=source.name, to=target.name, **_runs(names)
+        )
         return names
 
     # ------------------------------------------------------------------ deleted while logging
@@ -2354,39 +2463,55 @@ class Store:
         kept: list[int] = []  # deleted projects whose storage couldn't be removed yet
         if pks is None:
             kept = await self._purge_project_storage()
-        async with self.db.pool.acquire() as conn, conn.transaction():
-            await conn.execute(self.NO_STATEMENT_TIMEOUT)  # background work
-            rows = await conn.fetch(
-                "SELECT r.pk, r.project_pk, p.deleted_at IS NULL FROM runs r "
-                "JOIN projects p ON p.pk = r.project_pk "
-                "WHERE r.deleted_at IS NOT NULL AND ($1::bigint[] IS NULL OR r.pk = ANY($1)) "
-                "ORDER BY r.pk LIMIT $2 FOR UPDATE OF r SKIP LOCKED",
-                None if pks is None else list(pks),
-                self.PURGE_BATCH if pks is None else len(pks),
-            )
-            by_project: dict[int, list[int]] = {}
-            for pk, project_pk, project_alive in rows:
-                if project_alive:  # a deleted project's counts go with it
-                    by_project.setdefault(project_pk, []).append(pk)
-            for project_pk, project_pks in sorted(by_project.items()):
-                await values.shift(conn, project_pks, project_pk, None)
-            purged = [row[0] for row in rows]
+        with contextlib.ExitStack() as job:
+            async with self.db.pool.acquire() as conn, conn.transaction():
+                await conn.execute(self.NO_STATEMENT_TIMEOUT)  # background work
+                rows = await conn.fetch(
+                    "SELECT r.pk, r.project_pk, p.deleted_at IS NULL, p.org_pk FROM runs r "
+                    "JOIN projects p ON p.pk = r.project_pk "
+                    "WHERE r.deleted_at IS NOT NULL AND ($1::bigint[] IS NULL OR r.pk = ANY($1)) "
+                    "ORDER BY r.pk LIMIT $2 FOR UPDATE OF r SKIP LOCKED",
+                    None if pks is None else list(pks),
+                    self.PURGE_BATCH if pks is None else len(pks),
+                )
+                if rows and pks is None:
+                    job.enter_context(telemetry.job("purge deleted runs", count=len(rows)))
+                by_project: dict[int, list[int]] = {}
+                for pk, project_pk, project_alive, _ in rows:
+                    if project_alive:  # a deleted project's counts go with it
+                        by_project.setdefault(project_pk, []).append(pk)
+                for project_pk, project_pks in sorted(by_project.items()):
+                    await values.shift(conn, project_pks, project_pk, None)
+                purged = [row[0] for row in rows]
+                if purged:
+                    await conn.execute("DELETE FROM runs WHERE pk = ANY($1)", purged)
+                    await conn.execute(
+                        "INSERT INTO run_file_purges (run_pk, org_pk) "
+                        "SELECT * FROM unnest($1::bigint[], $2::bigint[])",
+                        purged,
+                        [row[3] for row in rows],
+                    )
+                if pks is None:
+                    projects = await conn.execute(
+                        "DELETE FROM projects p WHERE p.deleted_at IS NOT NULL "
+                        "AND NOT EXISTS (SELECT FROM runs r WHERE r.project_pk = p.pk) "
+                        "AND p.pk <> ALL($1)",
+                        kept,
+                    )
+                    orgs = await conn.execute(
+                        "DELETE FROM orgs o WHERE o.deleted_at IS NOT NULL "
+                        "AND NOT EXISTS (SELECT FROM projects p WHERE p.org_pk = o.pk)"
+                    )
+            if pks is None and (purged or _count(projects) or _count(orgs)):
+                log.info(
+                    "deleted rows purged",
+                    runs=len(purged),
+                    projects=_count(projects),
+                    orgs=_count(orgs),
+                )
             if purged:
-                await conn.execute("DELETE FROM runs WHERE pk = ANY($1)", purged)
-            if pks is None:
-                await conn.execute(
-                    "DELETE FROM projects p WHERE p.deleted_at IS NOT NULL "
-                    "AND NOT EXISTS (SELECT FROM runs r WHERE r.project_pk = p.pk) "
-                    "AND p.pk <> ALL($1)",
-                    kept,
-                )
-                await conn.execute(
-                    "DELETE FROM orgs o WHERE o.deleted_at IS NOT NULL "
-                    "AND NOT EXISTS (SELECT FROM projects p WHERE p.org_pk = o.pk)"
-                )
-        if purged:
-            await self._remove_files(purged)
-        return len(purged)
+                await self._purge_files(purged)
+            return len(purged)
 
     async def _purge_project_storage(self) -> list[int]:
         """Remove the datasets and models of deleted projects whose runs are gone, before their
@@ -2397,49 +2522,100 @@ class Store:
         )
         failed = []
         for pk, org_pk in projects:
-            try:
-                await self.models.purge_project(org_pk, pk)
-                await self.datasets.purge_project(org_pk, pk)
-            except Exception:
-                log.exception("could not remove the datasets and models of project %d", pk)
-                failed.append(pk)
+            with telemetry.job("purge project storage", project_pk=pk, org_pk=org_pk) as span:
+                try:
+                    await self.models.purge_project(org_pk, pk)
+                    await self.datasets.purge_project(org_pk, pk)
+                except Exception as e:
+                    telemetry.failed(span, e)
+                    failed.append(pk)
+                    if pk in self._unpurged_projects:
+                        continue
+                    if isinstance(e, BadGateway):
+                        log.warning("a deleted project's storage is removed later", error=e)
+                    else:
+                        log.exception("could not remove a deleted project's storage")
+        self._unpurged_projects = set(failed)
         return failed
 
-    async def _remove_files(self, pks: Iterable[int]) -> None:
-        await self.files.delete_runs(pks)
-
-    # How often each replica looks for run files without a run (a crash between a purge's
-    # commit and its file removal): listing every run's directory isn't free.
-    FILE_SWEEP_INTERVAL: ClassVar[float] = 3600.0
-
-    # How long a pk reserved for an import (D298) keeps the sweep off its files: far longer
-    # than any import's upload. Past it, the import died, and its files go.
-    RESERVATION_TTL: ClassVar[float] = 86400.0
-
-    async def _sweep_files(self) -> int:
-        """Remove the files of runs that don't exist and aren't being imported; returns of how
-        many."""
-        await self.db.execute(
-            "DELETE FROM run_pk_reservations WHERE reserved_at < now() - make_interval(secs => $1)",
-            self.RESERVATION_TTL,
-        )
-        dirs = await self.files.runs()
-        if not dirs:
-            return 0
-        existing = {
-            pk
-            for (pk,) in await self.db.fetch(
-                "SELECT pk FROM runs WHERE pk = ANY($1) "
-                "UNION ALL SELECT pk FROM run_pk_reservations WHERE pk = ANY($1)",
-                dirs,
+    async def _discard_files(self, org: Org, pk: int) -> None:
+        """Remove what was written for ``pk``, which isn't a run's (any more)."""
+        async with self.db.pool.acquire() as conn, conn.transaction():
+            await conn.execute("DELETE FROM run_pk_reservations WHERE pk = $1", pk)
+            await conn.execute(
+                # Queued already: again, or a purge that has just emptied the folder would take
+                # this off the queue as done (its delete compares `queued_at`).
+                "INSERT INTO run_file_purges (run_pk, org_pk, queued_at) "
+                "VALUES ($1, $2, clock_timestamp()) "
+                "ON CONFLICT (run_pk) DO UPDATE SET queued_at = EXCLUDED.queued_at",
+                pk,
+                org.pk,
             )
-        }
-        orphans = [pk for pk in dirs if pk not in existing]
-        await self._remove_files(orphans)
-        return len(orphans)
+        await self._purge_files([pk])
+
+    async def _purge_files(self, pks: Sequence[int] | None = None) -> None:
+        """Remove the files of the runs queued for it (D325; ``pks``: only of these). Replicas
+        may do one run at once, which is harmless. A run that fails goes to the back of the
+        queue and ends the round, so it neither blocks the others nor waits out an S3 server
+        that is down once per run."""
+        removed = 0
+        while True:
+            rows = await self.db.fetch(
+                "SELECT run_pk, org_pk, queued_at FROM run_file_purges "
+                "WHERE $1::bigint[] IS NULL OR run_pk = ANY($1) ORDER BY queued_at LIMIT $2",
+                None if pks is None else list(pks),
+                self.PURGE_BATCH,
+            )
+            for run_pk, org_pk, queued_at in rows:
+                job = telemetry.job("purge run files", run_pk=run_pk, org_pk=org_pk)
+                failure: BadGateway | None = None
+                with job if pks is None else contextlib.nullcontext() as span:
+                    try:
+                        await self.files.delete(org_pk, run_pk)
+                    except BadGateway as e:
+                        failure = e
+                        if span is not None:
+                            telemetry.failed(span, e)
+                        if not self._unpurged_files:
+                            log.warning(
+                                "deleted runs' files are removed later", run_pk=run_pk, error=e
+                            )
+                if failure is not None:
+                    self._unpurged_files = True
+                    await self.db.execute(
+                        "UPDATE run_file_purges SET queued_at = clock_timestamp() "
+                        "WHERE run_pk = $1",
+                        run_pk,
+                    )
+                    return
+                await self.db.execute(
+                    "DELETE FROM run_file_purges WHERE run_pk = $1 AND queued_at = $2",
+                    run_pk,
+                    queued_at,
+                )
+                self._unpurged_files = False
+                removed += 1
+            if len(rows) < self.PURGE_BATCH:
+                if removed and pks is None:
+                    log.info("deleted runs' files removed", count=removed)
+                return
+
+    # How long a pk stays reserved for an import (D298): far longer than any import's upload.
+    # Past it, the import died, and its files go.
+    RESERVATION_TTL: ClassVar[float] = 86400.0
 
     async def _cleanup(self) -> None:
         """Expired rows nothing reads any more (D81: idempotent, so every replica runs it)."""
+        # Imports that died: what files they wrote belong to no run.
+        dead = await self.db.execute(
+            "WITH dead AS (DELETE FROM run_pk_reservations "
+            "WHERE reserved_at < now() - make_interval(secs => $1) RETURNING pk, org_pk) "
+            "INSERT INTO run_file_purges (run_pk, org_pk) "
+            "SELECT pk, org_pk FROM dead WHERE org_pk IS NOT NULL ON CONFLICT DO NOTHING",
+            self.RESERVATION_TTL,
+        )
+        if _count(dead):
+            log.info("imports that died are cleaned up", count=_count(dead))
         await self.db.execute(
             "DELETE FROM discarded_runs WHERE last_seen < now() - make_interval(secs => $1)",
             self.settings.crash_timeout,
@@ -2556,7 +2732,7 @@ class Store:
         try:
             await self.keep_samples(rows)
         except Exception:
-            log.exception("keeping %d sampled series failed", len(rows))
+            log.exception("could not keep sampled series", count=len(rows))
 
     async def histories(
         self,
@@ -2699,13 +2875,17 @@ class Store:
                 if claimed is None:
                     return False
                 pk, seal = claimed
-                await self._compact_run(conn, pk, seal)
+                with telemetry.job("compact run", run_pk=pk):
+                    await self._compact_run(conn, pk, seal)
+            log.debug("run compacted", run_pk=pk, sealed=seal)
         except Exception:
             if pk is None:
                 raise
             self._compaction_failed[pk] = time.monotonic() + self.COMPACT_RETRY
             log.exception(
-                "compacting run %d failed: it is left out for %.0f s", pk, self.COMPACT_RETRY
+                "compacting a run failed, leaving it out for a while",
+                run_pk=pk,
+                retry_seconds=self.COMPACT_RETRY,
             )
         return True
 
@@ -2752,7 +2932,8 @@ class Store:
             )
             # Decoding, merging and encoding is NumPy work on up to COMPACT_BYTES: off the
             # event loop.
-            rows = await asyncio.to_thread(self._merged, deleted, plans)
+            with telemetry.span("merge chunks", count=len(deleted)):
+                rows = await asyncio.to_thread(self._merged, deleted, plans)
             await conn.execute(
                 """
                 INSERT INTO series_chunks (run_pk, stream, key, first_line, n, data)
@@ -2788,6 +2969,8 @@ class Store:
 
     # Column count changes that make a round's writes a bulk load (thousands of new runs).
     BULK_CHANGES: ClassVar[int] = 100_000
+    # Runs compacted in one round that are worth a log line.
+    BULK_COMPACTIONS: ClassVar[int] = 100
 
     async def _after_bulk_load(self) -> None:
         """Clean up after a bulk load without waiting for autovacuum: the folded changes leave
@@ -2802,36 +2985,100 @@ class Store:
                 "VACUUM (ANALYZE) project_key_changes, project_keys, runs, run_values, gpu_usage"
             )
 
-    async def work(self, sweep_files: bool = False) -> None:
+    async def work(self) -> None:
         """One round of background work (D81), until there is none left: fold column count
-        changes, compact chunks, purge deletes and remove expired rows (and, now and then or
-        with ``sweep_files``, orphaned run files)."""
+        changes, compact chunks, purge deletes and remove expired rows and queued run files."""
         folded = 0
         while count := await values.fold(self.db.pool):
             folded += count
         if folded >= self.BULK_CHANGES:
-            await self._after_bulk_load()
+            with telemetry.job("vacuum after a bulk load", count=folded):
+                started = time.perf_counter()
+                await self._after_bulk_load()
+                log.info("vacuumed after a bulk load", duration_ms=telemetry.since(started))
+        compacted, started = 0, time.perf_counter()
         while await self.compact():
-            pass
+            compacted += 1
+        if compacted >= self.BULK_COMPACTIONS:
+            log.info("many runs compacted", count=compacted, duration_ms=telemetry.since(started))
         while await self.purge():
             pass
         await self._cleanup()
-        if sweep_files or time.monotonic() - self._files_swept > self.FILE_SWEEP_INTERVAL:
-            self._files_swept = time.monotonic()
-            if removed := await self._sweep_files():
-                log.info("removed files of %d deleted runs", removed)
+        await self._purge_files()
 
     async def _work_loop(self) -> None:
         """Every replica does background work every ``WORK_INTERVAL``, or sooner when one of
         its requests leaves some."""
+        failing: type[Exception] | None = None
+        rounds = metrics.Loop("background work", self.WORK_INTERVAL)
         while True:
             self._work_wanted.clear()
             try:
                 await self.work()
-            except Exception:
-                log.exception("background work failed")
+            except Exception as e:
+                if type(e) is not failing:
+                    log.exception("background work failed")
+                failing = type(e)
+            else:
+                rounds.done()
+                if failing is not None:
+                    log.info("background work succeeds again")
+                failing = None
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._work_wanted.wait(), self.WORK_INTERVAL)
+
+    # Seconds between readings of the gauges that are read here.
+    MEASURE_INTERVAL: ClassVar[float] = 15.0
+
+    async def measure(self) -> None:
+        """Read the gauges (053). Those from the database are the same on every replica."""
+        pool = self.db.pool
+        idle = pool.get_idle_size()
+        for state, count in (("idle", idle), ("used", pool.get_size() - idle)):
+            metrics.CONNECTIONS.set(count, {"db.client.connection.state": state})
+        metrics.CONNECTIONS_MAX.set(pool.get_max_size())
+        metrics.DASHBOARDS.set(self.live.open)
+        metrics.LIVE_QUEUE.set(self.relay.waiting)
+        active, compaction, files, changes, oldest = await pool.fetchrow(
+            """
+            SELECT
+                (SELECT count(*) FROM runs
+                    WHERE state IN ('running', 'preempting') AND deleted_at IS NULL),
+                (SELECT count(*) FROM runs WHERE uncompacted > 0 AND deleted_at IS NULL
+                    AND (state NOT IN ('running', 'preempting') OR uncompacted >= $1)),
+                (SELECT count(*) FROM run_file_purges),
+                (SELECT count(*) FROM s3_outbox),
+                (SELECT coalesce(extract(epoch FROM now() - min(created_at)), 0)::float8
+                    FROM s3_outbox)
+            """,
+            self.COMPACT_AFTER,
+        )
+        metrics.Database.read(
+            {
+                "flock.runs.active": [Observation(active)],
+                "flock.backlog.size": [
+                    Observation(compaction, {"queue": "compaction"}),
+                    Observation(files, {"queue": "run files to delete"}),
+                    Observation(changes, {"queue": "S3 changes"}),
+                ],
+                "flock.backlog.age": [Observation(oldest, {"queue": "S3 changes"})],
+            }
+        )
+
+    async def _measure_loop(self) -> None:
+        failing = False
+        rounds = metrics.Loop("read gauges", self.MEASURE_INTERVAL)
+        while True:
+            try:
+                await self.measure()
+            except Exception:
+                if not failing:
+                    log.exception("could not read the gauges")
+                failing = True
+            else:
+                rounds.done()
+                failing = False
+            await asyncio.sleep(self.MEASURE_INTERVAL)
 
     async def flush(self) -> None:
         """Wait for background tasks, and do all background work there is (tests)."""
@@ -2840,4 +3087,4 @@ class Store:
             await asyncio.gather(*tasks, return_exceptions=True)
             self._tasks.difference_update(tasks)
         await self.accounts.flush()
-        await self.work(sweep_files=True)
+        await self.work()

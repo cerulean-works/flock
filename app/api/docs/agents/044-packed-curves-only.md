@@ -184,6 +184,8 @@ Afterwards no hypertable, chunk, continuous aggregate or invalidation log row is
 
 ### D295. The `timescaledb` extension stays installed
 
+> Superseded by [048](048-stock-postgres.md): the extension goes with Flock running, and PostgreSQL runs a stock image.
+
 On the TimescaleDB 2.32.1 image with `timescaledb` in `shared_preload_libraries`, `DROP EXTENSION timescaledb` broke every open session that had run a statement since the extension was installed. It made no difference whether a session had created the extension, read a hypertable or only queried ordinary tables. After the drop:
 - **Bare asyncpg connections** failed every later statement, `SELECT count(*)` on an ordinary table included, with `could not open relation with OID …`, until they reconnected.
 - **Through an asyncpg pool**, as the API and the S3 proxies use, each such connection failed its next statement, here with `schema "_timescaledb_functions" does not exist`. The pool then replaced the connection, and later statements worked.

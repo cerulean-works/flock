@@ -34,9 +34,10 @@ class StreamTrainer(Trainer):
         balance_ranks (`bool`, *optional*, defaults to `False`): Trade documents between ranks before
             each update so that all ranks do about the same work. An update keeps its
             documents, so this may change between a save and its resume. Needs `pack_sequences`.
+        joined_ranks (`int`, *optional*, defaults to `1`): Read rows as a run on `joined_ranks` times the ranks would: each rank's batch joins the batches of that many of its ranks, `batch_size / joined_ranks` rows each (`MixStream.batches`), so a run on fewer GPUs draws a wider run's rows in the same updates.
 
     Raises:
-        `ValueError`: If `balance_ranks` is set without `pack_sequences`, or as `Trainer` does.
+        `ValueError`: If `balance_ranks` is set without `pack_sequences`, `joined_ranks` does not divide `batch_size`, or as `Trainer` does.
     """
 
     def __init__(
@@ -48,13 +49,21 @@ class StreamTrainer(Trainer):
         mix: MixStream,
         runtime: DistributedRuntime | None = None,
         balance_ranks: bool = False,
+        joined_ranks: int = 1,
     ) -> None:
         if balance_ranks and not config.pack_sequences:
             raise ValueError("balance_ranks trades packed documents; set pack_sequences=True")
+        if joined_ranks < 1 or config.batch_size % joined_ranks:
+            raise ValueError(f"joined_ranks must divide batch_size, got {joined_ranks}")
         self.balance_ranks = balance_ranks
+        self.joined_ranks = joined_ranks
         runtime = runtime if runtime is not None else DistributedRuntime.from_env()
         self.mix = mix
-        steps = mix.steps(config.batch_size, runtime.world_size, config.dataloader_num_workers)
+        steps = mix.steps(
+            config.batch_size // joined_ranks,
+            runtime.world_size * joined_ranks,
+            config.dataloader_num_workers,
+        )
         # The Trainer reads only the dataset's length (as `steps` updates of every rank) and
         # hands the dataset to the loader, which this class builds itself.
         planned = range(steps * config.batch_size * runtime.world_size)
@@ -81,13 +90,17 @@ class StreamTrainer(Trainer):
             [source.uri, source.version, source.column, source.passes]
             for source in self.mix.sources
         ]
-        return {
+        contract: dict[str, int | str | None] = {
             "dataloader_num_workers": self.dataloader_num_workers,
             "stream_block_rows": self.mix.config.block_rows,
             "stream_fragment_lanes": self.mix.config.fragment_lanes,
             "stream_recipe": hashlib.sha256(json.dumps(recipe).encode()).hexdigest(),
             "stream_manifest": self.mix.manifest,
         }
+        # Recorded only when set, so saves of runs that never joined ranks still resume.
+        if self.joined_ranks > 1:
+            contract["stream_joined_ranks"] = self.joined_ranks
+        return contract
 
     def _init_wandb_tracker(self) -> None:
         """Start or rewind the tracker as `Trainer` does, and record the mix's manifest digest in its config."""
@@ -113,13 +126,14 @@ class StreamTrainer(Trainer):
             self.tokenizer, self.ds_input_column, pack_sequences=self.pack_sequences
         )
         batches = self.mix.batches(
-            batch_size=self.batch_size,
+            batch_size=self.batch_size // self.joined_ranks,
             seed=self.seed,
             rank=self.runtime.rank,
             world_size=self.runtime.world_size,
             workers=self.dataloader_num_workers,
             skip=skip_batches,
             max_batches=self.total_steps,
+            joined_ranks=self.joined_ranks,
         )
         # As the Trainer's loader, except that `batch_size=None` passes each ready batch
         # through the collator unbatched.

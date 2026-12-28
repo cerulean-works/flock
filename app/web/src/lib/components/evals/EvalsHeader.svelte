@@ -2,6 +2,7 @@
 	import { PageHeader, Tabs } from '@cerulean-works/ui';
 	import type { Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { t } from '#lib/i18n/index.ts';
 	import { evalsCompareHref, evalsHref } from '#lib/leaderboard.ts';
 
 	/**
@@ -20,14 +21,14 @@
 	let { org, tab, title, controls }: Props = $props();
 
 	const TABS = [
-		{ value: 'leaderboard', label: 'Leaderboard' },
-		{ value: 'compare', label: 'Compare' }
+		{ value: 'leaderboard', label: t('evals.leaderboard') },
+		{ value: 'compare', label: t('evals.compare') }
 	] as const;
 </script>
 
 <PageHeader
-	title={title ?? 'Evals'}
-	breadcrumbs={title ? [{ label: 'Evals', href: evalsHref(org) }] : []}
+	title={title ?? t('common.evals')}
+	breadcrumbs={title ? [{ label: t('common.evals'), href: evalsHref(org) }] : []}
 >
 	{#snippet toolbar()}
 		<div class="flex min-w-0 flex-1 items-center gap-1">
@@ -36,9 +37,9 @@
 				onValueChange={(v) => void goto(v === 'compare' ? evalsCompareHref(org) : evalsHref(org))}
 				class="min-w-0"
 			>
-				<Tabs.List aria-label="Evals">
-					{#each TABS as t (t.value)}
-						<Tabs.Trigger value={t.value}>{t.label}</Tabs.Trigger>
+				<Tabs.List aria-label={t('common.evals')}>
+					{#each TABS as { value, label } (value)}
+						<Tabs.Trigger {value}>{label}</Tabs.Trigger>
 					{/each}
 				</Tabs.List>
 			</Tabs.Root>

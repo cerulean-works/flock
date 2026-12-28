@@ -307,7 +307,7 @@ def check_map(sources: Sequence[SourceInfo], columns: Sequence[Mapping[str, Any]
             if spec is None:
                 problems.append(f"{name}: say where {source.path} gets it from.")
                 continue
-            if spec.get("null"):
+            if spec.get("null") or spec.get("value", ...) is None:
                 if not nullable:
                     problems.append(
                         f"{name} can't be null, but {source.path} gives it null. Make it "

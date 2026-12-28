@@ -4,8 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const env = vi.hoisted(() => ({
 	FLOCK_CANOPY_URL: undefined as string | undefined,
 	FLOCK_CANOPY_PUBLIC_URL: undefined as string | undefined,
-	FLOCK_CANOPY_ACCESS_ID: undefined as string | undefined,
-	FLOCK_CANOPY_ACCESS_SECRET: undefined as string | undefined,
 	FLOCK_CANOPY_BURN_PROJECT: undefined as string | undefined,
 	FLOCK_CANOPY_BURN_TOKEN: undefined as string | undefined
 }));
@@ -15,12 +13,6 @@ vi.mock('$app/env/private', () => ({
 	},
 	get FLOCK_CANOPY_PUBLIC_URL() {
 		return env.FLOCK_CANOPY_PUBLIC_URL;
-	},
-	get FLOCK_CANOPY_ACCESS_ID() {
-		return env.FLOCK_CANOPY_ACCESS_ID;
-	},
-	get FLOCK_CANOPY_ACCESS_SECRET() {
-		return env.FLOCK_CANOPY_ACCESS_SECRET;
 	},
 	get FLOCK_CANOPY_BURN_PROJECT() {
 		return env.FLOCK_CANOPY_BURN_PROJECT;
@@ -130,24 +122,7 @@ describe('the cluster glance', () => {
 		expect((await clusterGlance())?.href).toBe('https://canopy.example/slurm');
 	});
 
-	it('sends the Access service token only when both halves are set', async () => {
-		env.FLOCK_CANOPY_URL = 'https://canopy.example';
-		env.FLOCK_CANOPY_ACCESS_ID = 'id';
-		let fetch = serve();
-		let { clusterGlance } = await import('./slurm.ts');
-		await clusterGlance();
-		expect(headersOf(fetch, 0).has('cf-access-client-id')).toBe(false);
-
-		env.FLOCK_CANOPY_ACCESS_SECRET = 'secret';
-		vi.resetModules();
-		fetch = serve();
-		({ clusterGlance } = await import('./slurm.ts'));
-		await clusterGlance();
-		expect(headersOf(fetch, 0).get('cf-access-client-id')).toBe('id');
-		expect(headersOf(fetch, 0).get('cf-access-client-secret')).toBe('secret');
-	});
-
-	it('follows no redirect, so the Access token stays on Canopy', async () => {
+	it('follows no redirect, so credentials stay on Canopy', async () => {
 		env.FLOCK_CANOPY_URL = 'https://canopy.example';
 		const fetch = serve();
 		const { clusterGlance } = await import('./slurm.ts');
@@ -164,13 +139,36 @@ describe('the cluster glance', () => {
 		const { clusterGlance } = await import('./slurm.ts');
 		expect(await clusterGlance()).toBeNull();
 	});
+
+	it("serves a minute-old glance as is, so Home's poll doesn't ask Canopy again", async () => {
+		env.FLOCK_CANOPY_URL = 'https://canopy.example';
+		const fetch = serve();
+		const { clusterGlance } = await import('./slurm.ts');
+		const [a, b] = await Promise.all([clusterGlance(), clusterGlance()]);
+		expect(b).toBe(a);
+		expect(await clusterGlance()).toBe(a);
+		expect(fetch).toHaveBeenCalledTimes(2);
+
+		vi.useFakeTimers({ now: Date.now() + 61_000, toFake: ['Date'] });
+		await clusterGlance();
+		vi.useRealTimers();
+		expect(fetch).toHaveBeenCalledTimes(4);
+	});
+
+	it('asks again after a failed read', async () => {
+		env.FLOCK_CANOPY_URL = 'https://canopy.example';
+		const fetch = vi.fn(async () => new Response(null, { status: 503 }));
+		vi.stubGlobal('fetch', fetch);
+		const { clusterGlance } = await import('./slurm.ts');
+		await clusterGlance();
+		await clusterGlance();
+		expect(fetch).toHaveBeenCalledTimes(4);
+	});
 });
 
 describe('the credits summary', () => {
-	it("reads Canopy's Burn summary with its project, token and Access token", async () => {
+	it("reads Canopy's Burn summary with its project and token", async () => {
 		env.FLOCK_CANOPY_URL = 'http://canopy:3000';
-		env.FLOCK_CANOPY_ACCESS_ID = 'id';
-		env.FLOCK_CANOPY_ACCESS_SECRET = 'secret';
 		env.FLOCK_CANOPY_BURN_PROJECT = 'ws-1';
 		env.FLOCK_CANOPY_BURN_TOKEN = 'burn';
 		const fetch = serve();
@@ -181,7 +179,6 @@ describe('the credits summary', () => {
 		);
 		const headers = headersOf(fetch, 0);
 		expect(headers.get('authorization')).toBe('Bearer burn');
-		expect(headers.get('cf-access-client-id')).toBe('id');
 		expect(credits?.balance).toBe(900);
 	});
 

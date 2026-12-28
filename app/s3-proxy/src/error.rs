@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-/// A request refused with an S3 error (`SigV4Error` and `S3Error` in the Python proxy).
+/// A request refused with an S3 error.
 #[derive(Debug, Clone)]
 pub struct S3Error {
     pub code: Cow<'static, str>,
@@ -15,7 +15,7 @@ impl S3Error {
         Self { code: code.into(), message: message.into(), status }
     }
 
-    /// A 403, SigV4Error's default status.
+    /// A 403, which most refusals are.
     pub fn forbidden(code: impl Into<Cow<'static, str>>, message: impl Into<Cow<'static, str>>) -> Self {
         Self::new(code, message, 403)
     }
@@ -34,6 +34,10 @@ pub enum Failure {
     Chunked(String),
     /// The upstream server couldn't be reached, or failed mid-request.
     Upstream(reqwest::Error),
+    /// The database can't be reached, and it's needed: the client should try again.
+    Unavailable(String),
+    /// Too many lookups in the database are in flight.
+    Busy,
     /// The database (or something else of ours) failed.
     Internal(String),
 }
@@ -41,17 +45,5 @@ pub enum Failure {
 impl From<S3Error> for Failure {
     fn from(e: S3Error) -> Self {
         Failure::S3(e)
-    }
-}
-
-impl From<tokio_postgres::Error> for Failure {
-    fn from(e: tokio_postgres::Error) -> Self {
-        Failure::Internal(format!("database: {e}"))
-    }
-}
-
-impl From<deadpool_postgres::PoolError> for Failure {
-    fn from(e: deadpool_postgres::PoolError) -> Self {
-        Failure::Internal(format!("database pool: {e}"))
     }
 }

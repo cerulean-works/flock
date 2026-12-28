@@ -39,6 +39,7 @@ export function resetApp(url = 'http://flock.test/', data: Record<string, unknow
 	app.result = { type: 'success', status: 200, data: {} };
 	app.sent = [];
 	goto.mockClear();
+	preloadData.mockClear();
 	replaceState.mockClear();
 }
 
@@ -51,6 +52,7 @@ export const replaceState = vi.fn((to: string | URL) => {
 export const invalidate = vi.fn(async () => {});
 export const invalidateAll = vi.fn(async () => {});
 export const refreshAll = vi.fn(async () => {});
+export const preloadData = vi.fn(async () => ({ type: 'loaded' as const, status: 200, data: {} }));
 
 export function enhance(form: HTMLFormElement, submit: SubmitFunction = () => {}) {
 	async function onsubmit(event: SubmitEvent) {

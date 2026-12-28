@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { AlertDialog, Button, FormError, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { invalidateAll } from '$app/navigation';
 	import { DatasetError, datasetCall, datasetRef, datasetsApi } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
@@ -38,8 +39,9 @@
 				await new Promise((r) => setTimeout(r, 1000));
 				job = await datasetCall<DatasetJob>(datasetsApi(scope.org, `jobs/${job.id}`));
 			}
-			if (job.state !== 'finished') throw new Error(job.error ?? `It ${job.state}.`);
-			toast.success(`${path} is now independent`);
+			if (job.state !== 'finished')
+				throw new Error(job.error ?? t('datasets.independentEnded', { state: job.state }));
+			toast.success(t('datasets.independentNow', { path }));
 			open = false;
 			await invalidateAll();
 		} catch (e) {
@@ -63,11 +65,9 @@
 >
 	<AlertDialog.Content class="sm:max-w-md">
 		<AlertDialog.Header>
-			<AlertDialog.Title>Make {path} independent?</AlertDialog.Title>
+			<AlertDialog.Title>{t('datasets.independentAsk', { path })}</AlertDialog.Title>
 			<AlertDialog.Description>
-				Its rows are copied into its own files{size !== null ? ` (about ${bytes(size)})` : ''}, so
-				it stops reading its sources and they can be moved or deleted again. Its earlier versions
-				and their tags are removed.
+				{t('datasets.independentHint', { size: size === null ? null : bytes(size) })}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<form
@@ -80,15 +80,15 @@
 			<ConfirmField id="independent-path" text={path} bind:value={typed} disabled={pending} />
 			{#if pending && job}
 				<p class="text-body text-muted-foreground tabular-nums">
-					Copying… {Math.round(job.progress * 100)}%
+					{t('datasets.copying', { pct: Math.round(job.progress * 100) })}
 				</p>
 			{/if}
 			<FormError {error} />
 			{#if command}<CodeSample code={command} lang="bash" />{/if}
 			<AlertDialog.Footer>
-				<AlertDialog.Cancel disabled={pending}>Cancel</AlertDialog.Cancel>
+				<AlertDialog.Cancel disabled={pending}>{t('common.cancel')}</AlertDialog.Cancel>
 				<Button variant="primary" type="submit" disabled={typed !== path || pending} {pending}>
-					Make independent
+					{t('datasets.makeIndependent')}
 				</Button>
 			</AlertDialog.Footer>
 		</form>

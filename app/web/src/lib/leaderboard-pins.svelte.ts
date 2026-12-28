@@ -1,6 +1,7 @@
 import { toast } from '@cerulean-works/ui';
 import { SvelteMap } from 'svelte/reactivity';
 import { invalidateAll } from '$app/navigation';
+import { t } from '#lib/i18n/index.ts';
 import type { Pin } from '#lib/leaderboard.ts';
 
 /**
@@ -48,6 +49,7 @@ class Pins {
 		board: string | null = null
 	) {
 		const failed: string[] = [];
+		const done: string[] = [];
 		await Promise.all(
 			runs.map(async ({ project, run, name }) => {
 				const res = await fetch(
@@ -57,10 +59,13 @@ class Pins {
 				if (!res?.ok) {
 					const body = (await res?.json().catch(() => null)) as { error?: string } | null;
 					failed.push(
-						res?.status === 409 ? `${name} has no eval scores` : (body?.error ?? `${name}: failed`)
+						res?.status === 409
+							? t('leaderboard.noEvalScores', { name })
+							: (body?.error ?? t('leaderboard.pinFailed', { name }))
 					);
 					return;
 				}
+				done.push(name);
 				// A run's menu reads the org's own pins only.
 				if (board) return;
 				const pins = this.#byOrg.get(org) ?? new Set<string>();
@@ -72,11 +77,10 @@ class Pins {
 			})
 		);
 		if (failed.length) toast.error(failed.join('\n'));
-		const done = runs.length - failed.length;
-		if (done)
-			toast.success(
-				`${done === 1 ? runs.find((r) => !failed.some((f) => f.startsWith(r.name)))?.name : `${done} runs`} ${pinned ? 'added to' : 'removed from'} ${board ?? 'the leaderboard'}`
-			);
+		if (done.length) {
+			const told = { n: done.length, name: done[0], board };
+			toast.success(pinned ? t('leaderboard.added', told) : t('leaderboard.removed', told));
+		}
 		await invalidateAll();
 	}
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { DropdownMenu } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { getWorkspace } from '#lib/workspace/workspace.svelte.ts';
 	import RunMenuItems from './RunMenuItems.svelte';
 
@@ -15,7 +16,7 @@
 		variant="quiet"
 		size="icon-sm"
 		class="run-menu -mr-1.5 size-6 flex-none opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
-		aria-label="Actions for {ws.nameOf(row)}"
+		aria-label={t('common.actionsFor', { name: ws.nameOf(row) })}
 		icon="ellipsis"
 	/>
 	<DropdownMenu.Content align="start" class="w-48">

@@ -40,12 +40,14 @@
 		Chip,
 		DropdownMenu,
 		Icon,
+		LIST_SHORTCUTS,
 		StateMark,
 		cellHints,
 		hint,
 		layerOpen,
 		typing
 	} from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { STATE_DOT } from '#lib/data/run-values.svelte.ts';
@@ -60,7 +62,8 @@
 		formatValue,
 		numberFormat,
 		range,
-		relativeTime
+		relativeTime,
+		stateLabel
 	} from '#lib/utils.ts';
 	import {
 		columnLabel,
@@ -136,6 +139,8 @@
 	const ws = getWorkspace();
 	const palette = pagePalette();
 	const keymap = pageKeymap();
+	// Its J, K, X and the rest answer here; the ? sheet lists them while the table shows.
+	$effect(() => keymap.register({ shortcuts: LIST_SHORTCUTS }));
 	const runs = $derived(ws.page.runs);
 	/** Outside the org nothing can be changed: no selecting, no run menus (D116). */
 	const readonly = $derived(appPage.data.shell?.access === 'public');
@@ -214,7 +219,7 @@
 			start: g.start + primaryCount,
 			end: g.end + primaryCount
 		}));
-		return [{ key: 'suggested', label: 'Suggested', start: 0, end: primaryCount }, ...rest];
+		return [{ key: 'suggested', label: t('runs.suggested'), start: 0, end: primaryCount }, ...rest];
 	});
 
 	// Widths are user-resizable. Overrides are kept by column key because the column list can
@@ -665,7 +670,7 @@
 
 	// Static class strings, shared by every row (hundreds of cells re-render while scrolling).
 	const NAME_CELL =
-		'name-cell sticky left-0 z-2 flex w-(--name-w) flex-none items-center gap-2.5 pr-3 pl-4 shadow-[inset_-1px_0_0_var(--divider)]';
+		'name-cell sticky left-0 z-2 flex w-(--name-w) flex-none items-center gap-2.5 pr-3 pl-5 shadow-[inset_-1px_0_0_var(--divider)]';
 	const CELL = 'cell flex flex-none items-center overflow-hidden px-3 whitespace-nowrap';
 	const PINNED_BG = 'bg-[color-mix(in_srgb,var(--selection)_55%,var(--background))]';
 
@@ -771,7 +776,7 @@
 	{/if}
 	{#if !sorting || (filter && !filter.active)}
 		<span
-			class="absolute inset-y-0 left-0 z-1 flex items-center bg-background pr-1 pl-1.5 transition-colors duration-500 group-hover/h:bg-muted after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-3 after:bg-linear-to-r after:from-background after:to-transparent after:opacity-0 group-focus-within/h:after:opacity-100 group-hover/h:after:from-muted group-hover/h:after:opacity-100 pointer-coarse:after:opacity-100"
+			class="absolute inset-y-0 left-0 z-1 flex items-center bg-background pr-1 pl-1.5 transition-colors group-hover/h:bg-muted after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-3 after:bg-linear-to-r after:from-background after:to-transparent after:opacity-0 group-focus-within/h:after:opacity-100 group-hover/h:after:from-muted group-hover/h:after:opacity-100 pointer-coarse:after:opacity-100"
 		>
 			{#if !sorting}{@render sortMenu(col.key, labels[c], col)}{/if}
 			{#if filter && !filter.active}<ColumnFilter {...filter} />{/if}
@@ -816,17 +821,15 @@
 						checked={allSelected}
 						indeterminate={ws.selectedRows.length > 0 && !allSelected}
 						onCheckedChange={() => ws.toggleSelectAll()}
-						aria-label={allSelected ? 'Deselect all runs' : 'Select all runs on this page'}
+						aria-label={t(allSelected ? 'runs.deselectAll' : 'runs.selectAll')}
 					/>
-				{:else}
-					<!-- The checkbox's place stays, so names don't shift between the table and charts
-					     (or between members and outsiders). -->
-					<span class="size-4 flex-none"></span>
 				{/if}
+				<!-- Without checkboxes the eye starts the row, on the page's 20px edge (Harry,
+				     2026-12-22): one edge beats names holding still between views. -->
 				<RunEye
 					shown={allShown}
 					partial={someShown && !allShown}
-					label={allShown ? 'Hide all runs in charts' : 'Show all runs in charts'}
+					label={t(allShown ? 'runs.hideAllInCharts' : 'runs.showAllInCharts')}
 					onclick={() => ws.toggleAll()}
 				/>
 				<span class="group/h flex h-full items-center gap-1">
@@ -837,14 +840,14 @@
 						onpointerenter={() => hoverSort('name')}
 						onpointerleave={leaveSort}
 					>
-						Name
+						{t('common.name')}
 					</a>
-					{@render sortMenu('name', 'Name', null)}
+					{@render sortMenu('name', t('common.name'), null)}
 				</span>
 				<!-- How many runs the charts show; the pager alone counts the table's rows. -->
 				{#if !wide && charting}
 					<span class="ml-auto font-normal whitespace-nowrap text-faint">
-						{ws.visible.length} of {runs.length} plotted
+						{t('runs.plotted', { shown: ws.visible.length, total: runs.length })}
 					</span>
 				{/if}
 			</div>
@@ -856,7 +859,7 @@
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<div
 					class={[
-						'hcell group/h relative flex flex-none items-center px-3 transition-colors duration-500 select-none',
+						'hcell group/h relative flex flex-none items-center px-3 transition-colors select-none',
 						wide && c > 0 && groupOf[c]?.first && 'shadow-[inset_1px_0_0_var(--divider)]',
 						drag?.c === c ? 'opacity-40' : !drag && 'hover:bg-muted',
 						jumped === col.key && 'bg-selection/60'
@@ -880,7 +883,7 @@
 						class={['flex h-full min-w-0 items-center gap-1.5', isNumeric(col) && 'pl-1']}
 						href={sortHref(col.key)}
 						{@attach hint(
-							`${groupOf[c] ? `${groupOf[c].label} · ` : ''}${col.key}${grabbable ? ' (click to sort, drag to move)' : ''}`
+							`${groupOf[c] ? `${groupOf[c].label} · ` : ''}${grabbable ? t('runs.sortOrMove', { column: col.key }) : col.key}`
 						)}
 						draggable="false"
 						data-sveltekit-preload-data="tap"
@@ -929,7 +932,7 @@
 				style:left="{nameW + offsets[drag.c] + drag.dx}px"
 				style:width="{widths[drag.c]}px"
 			>
-				<span class="truncate">{col.label}</span>
+				<span class="truncate">{labels[drag.c]}</span>
 			</div>
 		{/if}
 	</div>
@@ -994,15 +997,13 @@
 						<Checkbox
 							bind:checked={() => selected, () => {}}
 							onclick={(e: MouseEvent) => ws.clickSelected(r, e.shiftKey)}
-							aria-label="Select {ws.nameOf(r)}"
+							aria-label={t('lists.select', { name: ws.nameOf(r) })}
 						/>
-					{:else}
-						<span class="size-4 flex-none"></span>
 					{/if}
 					<RunEye
 						color={ws.colors[r]}
 						{shown}
-						label={shown ? `Hide ${ws.nameOf(r)} in charts` : `Show ${ws.nameOf(r)} in charts`}
+						label={t(shown ? 'runs.hideInCharts' : 'runs.showInCharts', { name: ws.nameOf(r) })}
 						onclick={() => ws.toggleRun(r)}
 					/>
 					<!-- Loads on tap: hovering rows (charts follow them) shouldn't fetch run pages. -->
@@ -1022,7 +1023,7 @@
 							<span class="flex items-center gap-1.5 text-small text-muted-foreground">
 								<span class={['size-1.5 flex-none rounded-full', STATE_DOT[state] ?? 'bg-faint']}
 								></span>
-								<span class="capitalize">{state}</span>
+								<span>{stateLabel(state)}</span>
 								{#if typeof at === 'number'}<span aria-hidden="true">·</span>
 									{relativeTime(at, ws.meta.now)}{/if}
 							</span>
@@ -1030,17 +1031,16 @@
 					{:else}
 						<a
 							class={[
-								'run-name min-w-0 flex-1 truncate underline-offset-3 hover:text-link hover:underline',
+								'run-name min-w-0 flex-1 truncate',
 								charting && !shown ? 'text-faint' : 'text-foreground'
 							]}
 							href={runHref(ws.meta.entity, ws.meta.project, run.id)}
 							data-sveltekit-preload-data="tap"
-							{@attach hint(ws.nameOf(r))}
 						>
 							{ws.nameOf(r)}
 						</a>
 					{/if}
-					{#if pinned}<Chip label="Pinned" />{/if}
+					{#if pinned}<Chip label={t('runs.pinned')} />{/if}
 					{#if !readonly}<RunMenu row={r} />{/if}
 				</div>
 				<div class="flex-none" style:width="{offsets[colStart]}px"></div>
@@ -1056,8 +1056,17 @@
 					>
 						{#if col.kind === 'state'}
 							<!-- Just the dot on phones; it carries the word as its hint. -->
-							<StateMark state={ws.stateOf(r)} dot class="sm:hidden" />
-							<StateMark state={ws.stateOf(r)} class="max-sm:hidden" />
+							<StateMark
+								state={ws.stateOf(r)}
+								label={stateLabel(ws.stateOf(r))}
+								dot
+								class="sm:hidden"
+							/>
+							<StateMark
+								state={ws.stateOf(r)}
+								label={stateLabel(ws.stateOf(r))}
+								class="max-sm:hidden"
+							/>
 						{:else if col.kind === 'user'}
 							{@const id = userAt(c, r)}
 							{@const person = id == null ? undefined : ws.people.get(id)}
@@ -1076,7 +1085,7 @@
 								<span class="text-faint">–</span>
 							{:else}
 								<!-- Someone who has left the organization since. -->
-								<span class="truncate text-muted-foreground">user {id}</span>
+								<span class="truncate text-muted-foreground">{t('filters.userId', { id })}</span>
 							{/if}
 						{:else}
 							{@const text = cellText(c, r)}
@@ -1109,7 +1118,7 @@
 			class="pointer-events-none fixed size-px opacity-0"
 			style="left: {menuAt.x}px; top: {menuAt.y}px"
 			tabindex={-1}
-			aria-label="Actions for {ws.nameOf(menuAt.row)}"
+			aria-label={t('common.actionsFor', { name: ws.nameOf(menuAt.row) })}
 		/>
 		<DropdownMenu.Content align="start" sideOffset={2} class="w-48">
 			<RunMenuItems row={menuAt.row} />

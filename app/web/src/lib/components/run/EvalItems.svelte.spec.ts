@@ -351,7 +351,7 @@ describe('eval items', () => {
 		await vi.waitFor(() => expect(lists(fetch)).toHaveLength(2));
 		await screen.getByRole('button', { name: 'Task' }).click();
 		// The search box has the focus; its keys aren't the list's j and k.
-		await expect.element(screen.getByRole('combobox', { name: 'Search tasks' })).toHaveFocus();
+		await expect.element(screen.getByRole('combobox', { name: 'Task', exact: true })).toHaveFocus();
 		await userEvent.keyboard('piq');
 		await expect.element(screen.getByRole('option')).toHaveTextContent('piqa');
 		await userEvent.keyboard('{Enter}');

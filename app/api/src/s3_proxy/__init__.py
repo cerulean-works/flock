@@ -1,1 +1,1 @@
-"""Flock's S3 proxy: per-user keys in front of one upstream S3 server (D61)."""
+"""Flock's own requests to the S3 server, and the URLs it presigns. The proxy is ``app/s3-proxy``."""

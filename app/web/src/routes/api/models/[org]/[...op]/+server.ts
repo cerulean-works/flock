@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { t } from '#lib/i18n/index.ts';
 import { evalRuns, relayModels } from '#lib/server/models.ts';
 import type { RequestHandler } from './$types';
 
@@ -27,7 +28,7 @@ const relay: RequestHandler = async ({ params, request, url }) => {
 		const scope = { org: params.org, project: url.searchParams.get('project') };
 		return evalRuns(scope, evals[1], Number(evals[3]));
 	}
-	if (!ROUTES.test(params.op)) error(404, 'Not found');
+	if (!ROUTES.test(params.op)) error(404, t('models.notFound'));
 	const op = params.op.split('/').map(encodeURIComponent).join('/');
 	return relayModels(params.org, op, request);
 };

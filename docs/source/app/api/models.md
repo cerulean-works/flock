@@ -1,6 +1,6 @@
 # Models
 
-Endpoints for the model registry in an organization's `flock-models` bucket, which `flock.hub.models`, the `flock models` command and the dashboard's Models tab use. Paths are relative to `/api/v1/orgs/{org}/models`. Every endpoint checks that you belong to the organization, and answers 404 otherwise, as it does when the server has no S3. For saving and loading models, see [Store and load models](../../hub/store-models).
+Endpoints for the model registry in an organization's `flock-models` bucket, which `flock.hub.models`, the `flock models` command and the dashboard's Models tab use. Paths are relative to `/api/v1/orgs/{org}/models`. Every endpoint checks that you belong to the organization, and answers 404 otherwise. For saving and loading models, see [Store and load models](../../hub/store-models).
 
 A model's `name` is its path: parts of up to 100 lowercase letters, digits, `.`, `-` and `_`, each starting with a letter or digit, joined by `/`, at most 255 characters in all, such as `eval/olmo2-1b`. A path is a model or a folder, never both. Users in answers (`created_by`, `deleted_by`, `primary_set_by`, `moved_by`, `user`) are briefs, `{"id", "name", "email", "avatar_url"}`, or `null` once the account is deleted.
 

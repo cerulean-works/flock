@@ -1,16 +1,8 @@
+import { sidebarCookie } from '@cerulean-works/ui';
 import { redirect } from '@sveltejs/kit';
-import { authConfig } from '#lib/server/auth.ts';
 import { flock, flockAnswer } from '#lib/server/flock.ts';
 import type { Access, OrgEntry, OrgInfo, ProjectInfo, UserInfo } from '#lib/types.ts';
-import {
-	ASSISTANT_W,
-	NAME_W,
-	readWidth,
-	SIDEBAR_W,
-	STACKED_COOKIE,
-	TABLE_H,
-	TABLE_W
-} from '#lib/widths.ts';
+import { ASSISTANT_W, NAME_W, readWidth, STACKED_COOKIE, TABLE_H, TABLE_W } from '#lib/widths.ts';
 import { workspacePreferences } from '#lib/server/snapshot.ts';
 import type { LayoutServerLoad } from './$types';
 
@@ -45,7 +37,7 @@ export const load: LayoutServerLoad = async ({ params, cookies, locals }) => {
 	const known = params.entity ?? params.org;
 	const signedIn = !!locals.token;
 	// `/orgs` for the organizations' pictures (`/me` names them only).
-	const [me, listed, listedOrgs, config, seen] = await Promise.all([
+	const [me, listed, listedOrgs, seen] = await Promise.all([
 		signedIn ? flock('/api/v1/me').then((res) => res.json() as Promise<UserInfo>) : null,
 		known ? listProjects(known) : null,
 		signedIn
@@ -53,7 +45,6 @@ export const load: LayoutServerLoad = async ({ params, cookies, locals }) => {
 					.then((res) => res.json() as Promise<{ orgs: OrgInfo[] }>)
 					.then(({ orgs }) => new Map(orgs.map((o) => [o.name, o])))
 			: new Map<string, OrgInfo>(),
-		authConfig(),
 		// Signed out, any org is someone else's.
 		known && !signedIn ? outsideView(known) : null
 	]);
@@ -110,17 +101,19 @@ export const load: LayoutServerLoad = async ({ params, cookies, locals }) => {
 			 * `public` from outside it, signed in or not, where only public things can be read.
 			 */
 			access,
-			/** Whether the server has S3 storage, for the sidebar's Storage item. */
-			s3: !!config.s3,
 			orgs: orgs.toSorted(
 				(a, b) => a.display_name.localeCompare(b.display_name) || a.name.localeCompare(b.name)
 			),
 			projects,
-			/** Kept in a cookie, so the first paint already has the sidebar open or closed. */
-			collapsed: cookies.get('flock_sidebar') === 'collapsed',
-			/** Dragged widths, in cookies for the same reason: the sidebar's, the name column's and
-			 * the group editor's assistant's. */
-			sidebarW: readWidth(SIDEBAR_W, cookies.get(SIDEBAR_W.cookie)),
+			/** ui's sidebar cookie (shown and width), so the first paint already has it as left. */
+			// Before ui kept it, Flock's own two cookies did: read once, until ui writes its own.
+			sidebar:
+				cookies.get(sidebarCookie('flock')) ??
+				(cookies.get('flock_sidebar') || cookies.get('flock_sidebar_w')
+					? `${cookies.get('flock_sidebar') === 'collapsed' ? 0 : 1}.${Number(cookies.get('flock_sidebar_w')) || ''}`
+					: null),
+			/** Dragged widths, in cookies for the same reason: the name column's and the group
+			 * editor's assistant's. */
 			nameW: readWidth(NAME_W, cookies.get(NAME_W.cookie)),
 			tableW: readWidth(TABLE_W, cookies.get(TABLE_W.cookie)),
 			/** Visualize stacked, the table above the charts, and that table's height. */

@@ -1,10 +1,10 @@
-"""Benchmark the Python and Rust S3 proxies against the same upstream (after ``setup.py up``).
+"""Benchmark the S3 proxy against its upstream (after ``setup.py up``).
 
-Each proxy runs pinned to the same cores (``--proxy-cpus``, 4 by default as in production), the
-load generator (``flock-s3-bench``) on the others. For every scenario it records the client's
+The proxy runs pinned to some cores (``--proxy-cpus``, 4 by default as in production), the load
+generator (``flock-s3-bench``) on the others. For every scenario it records the client's
 throughput and latencies, and the proxy's CPU time (all its processes and threads) and peak RSS.
 
-    uv run --no-sync python app/s3-proxy/bench/run.py --out results.json [--targets python,rust]
+    uv run --no-sync python app/s3-proxy/bench/run.py --out results.json [--targets direct,rust]
 """
 
 import argparse
@@ -87,16 +87,12 @@ def rss_mib(pids: list[int]) -> float:
 def start(target: str, state: dict, cpus: str, threads: int, log: Path) -> subprocess.Popen:
     env = {k: v for k, v in os.environ.items() if not k.startswith("FLOCK_S3_W")}
     env.update(
-        FLOCK_DATABASE_URL=state["database_url"],
+        FLOCK_S3_DATABASE_URL=state["database_url"],
         FLOCK_S3_PORT=str(PORT),
         FLOCK_S3_HOST="127.0.0.1",
         FLOCK_S3_WORKERS=str(threads),
     )
-    if target == "python":
-        command = ["uvicorn", "app.api.src.s3_proxy.app:app", "--host", "127.0.0.1",
-                   "--port", str(PORT), "--workers", str(threads)]  # fmt: skip
-    else:
-        command = [str(TARGET / "flock-s3-proxy")]
+    command = [str(TARGET / "flock-s3-proxy")]
     process = subprocess.Popen(
         ["taskset", "-c", cpus, *command],
         env=env,
@@ -109,8 +105,6 @@ def start(target: str, state: dict, cpus: str, threads: int, log: Path) -> subpr
     while True:
         try:
             if httpx.get(f"http://127.0.0.1:{PORT}/healthz", timeout=1).status_code == 200:
-                # Every worker up: uvicorn answers once the first one is.
-                time.sleep(3)
                 return process
         except httpx.HTTPError:
             pass
@@ -152,7 +146,7 @@ def bench(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--targets", default="direct,python,rust")
+    parser.add_argument("--targets", default="direct,rust")
     parser.add_argument("--proxy-cpus", default="0-3")
     parser.add_argument("--client-cpus", default="4-15")
     parser.add_argument("--threads", type=int, default=4)

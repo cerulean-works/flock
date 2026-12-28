@@ -1,8 +1,43 @@
 import { json } from '@sveltejs/kit';
-import type { Handle } from '@sveltejs/kit/hooks';
+import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
+import { FLOCK_API_URL, FLOCK_LOG_FORMAT, FLOCK_LOG_LEVEL } from '$app/env/private';
+import { getRequestEvent } from '$app/server';
 import { immutable } from '$app/manifest';
+import { canopyConfigured } from '#lib/server/canopy.ts';
 import { loginHref, resolveSession } from '#lib/server/session.ts';
-import { parseTheme, THEME_COOKIE } from '#lib/theme.ts';
+import {
+	configureLogging,
+	exportsTraces,
+	handling,
+	logger,
+	unexpected
+} from '#lib/server/telemetry.ts';
+import { parseTheme, setWords, WORDS } from '@cerulean-works/ui';
+import { THEME_COOKIE } from '#lib/appearance.svelte.ts';
+import en from '#lib/i18n/en/index.ts';
+import { locale, t, useMessages, type Table } from '#lib/i18n/index.ts';
+import { LOCALE_COOKIE, pickLocale, type Locale } from '#lib/i18n/locale.ts';
+import zhTW from '#lib/i18n/zh-TW/index.ts';
+import zhTWWords from '#lib/i18n/zh-TW/ui.ts';
+
+const TABLES: Record<Locale, Table> = {
+	en: { locale: 'en', messages: en },
+	'zh-TW': { locale: 'zh-TW', messages: zhTW }
+};
+useMessages(() => TABLES[getRequestEvent().locals.locale]);
+setWords(() => (locale() === 'zh-TW' ? zhTWWords : WORDS));
+
+const log = logger('flock-ui.server');
+
+export const init: ServerInit = () => {
+	configureLogging(FLOCK_LOG_LEVEL, FLOCK_LOG_FORMAT);
+	log.info('server started', {
+		api: FLOCK_API_URL,
+		canopy: canopyConfigured(),
+		traces: exportsTraces()
+	});
+	process.once('sveltekit:shutdown', () => log.info('server stopped'));
+};
 
 // SvelteKit's client start awaits the root error component (node 1) alongside the root layout,
 // but only modulepreloads the nodes of the rendered route. Without this, that chunk is fetched
@@ -56,11 +91,16 @@ function isReadable(path: string, method: string) {
 	return !!first && !SIGNED_IN_PAGES.has(first);
 }
 
-export const handle: Handle = async ({ event, resolve }) => {
+const respond: Handle = async ({ event, resolve }) => {
 	// Browsers probe for it whatever the page links (ours is an SVG); without this it would
 	// match `/[entity]` and look up an organization called "favicon.ico".
 	if (event.url.pathname === '/favicon.ico') return new Response(null, { status: 404 });
 
+	// First: the session's own errors are messages too.
+	event.locals.locale = pickLocale(
+		event.cookies.get(LOCALE_COOKIE),
+		event.request.headers.get('accept-language')
+	);
 	const session = await resolveSession(event.cookies);
 	event.locals.token = session.token;
 	event.locals.user = session.user;
@@ -78,7 +118,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 		!isReadable(path, event.request.method) &&
 		!event.isDataRequest
 	) {
-		if (path.startsWith('/api/')) return json({ message: 'Sign in to continue' }, { status: 401 });
+		if (path.startsWith('/api/'))
+			return json({ message: t('shell.signInToContinue') }, { status: 401 });
 		const location = loginHref(event.url);
 		// A form action sent with `use:enhance` expects an action result, not an HTML redirect.
 		if (event.request.headers.get('x-sveltekit-action') === 'true')
@@ -88,13 +129,14 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	// Preload JS and CSS so they download in parallel with the document. The font comes from
 	// Google Fonts, linked with a preconnect in app.html. The appearance goes on <html> here, so
-	// a chosen light or dark page never flashes the other (see #lib/theme.ts).
+	// a chosen light or dark page never flashes the other (see #lib/appearance.svelte.ts).
 	const theme = event.locals.theme;
 	const response = await resolve(event, {
 		filterSerializedResponseHeaders: (name) => name === 'etag',
 		preload: ({ type }) => type === 'js' || type === 'css',
 		transformPageChunk: ({ html }) =>
 			html
+				.replace('%flock.locale%', event.locals.locale)
 				.replace('%flock.theme%', theme)
 				.replace('%flock.dark%', theme === 'dark' ? 'dark' : '')
 				.replace('</head>', `${errorPreload}</head>`)
@@ -114,4 +156,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (!path.startsWith('/api/v1/avatars/'))
 		response.headers.set('cache-control', 'private, no-store');
 	return response;
+};
+
+export const handle: Handle = (input) => handling(input.event, async () => respond(input));
+
+/** Every other kind is an answer the app chose, which the request's own line has. */
+export const handleError: HandleServerError = ({ kind, error, event }) => {
+	if (kind === 'unknown') unexpected(event, error);
 };

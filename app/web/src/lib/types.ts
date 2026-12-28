@@ -93,7 +93,7 @@ export interface WandbKeyCreated extends WandbKey {
 /** Which of the account page's key tabs is shown (`?keys=`). */
 export type KeysTab = 'wandb' | 's3';
 
-/** The S3 proxy, from `auth/config`; null when the server has no S3. */
+/** The S3 proxy, from `auth/config`. */
 export interface S3Config {
 	endpoint: string;
 	region: string;
@@ -125,8 +125,8 @@ export interface S3KeyCreated extends S3Key {
 	region: string;
 }
 
-/** The buckets Flock creates and owns in each org (D85, D97). */
-export type ManagedKind = 'datasets' | 'models';
+/** The buckets Flock creates and owns in each org (D85, D97, D324). */
+export type ManagedKind = 'datasets' | 'models' | 'runs';
 
 /** An organization's S3 bucket. */
 export interface Bucket {
@@ -139,7 +139,7 @@ export interface Bucket {
 	deleted_at?: number;
 	/**
 	 * The kind of a bucket Flock creates and owns: `datasets` for the org's flock-datasets,
-	 * `models` for its flock-models. Null otherwise.
+	 * `models` for its flock-models, `runs` for its flock-runs. Null otherwise.
 	 */
 	managed?: ManagedKind | null;
 }
@@ -430,6 +430,15 @@ export interface RowsPage {
 	total: number;
 	columns: { name: string; type: string; feature?: string }[];
 	rows: Cell[][];
+}
+
+/** The rows an indexed column's value has, cells in full (`GET …/datasets/find`). */
+export interface FoundRows {
+	version: number;
+	columns: RowsPage['columns'];
+	rows: Cell[][];
+	/** There are more rows than the answer holds. */
+	more: boolean;
 }
 
 /** One cell in full, for an opened row (`GET …/datasets/cell`). */

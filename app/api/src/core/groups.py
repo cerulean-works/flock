@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 import asyncpg
 import orjson
 
+from app.api.src import telemetry
 from app.api.src.core import group_analysis as analysis
 from app.api.src.core import query, values
 from app.api.src.core.errors import Conflict
@@ -23,6 +24,8 @@ from app.api.src.core.group_analysis import Kind, RunRow
 
 if TYPE_CHECKING:
     from app.api.src.core.store import Org, Project, Store
+
+log = telemetry.logger(__name__)
 
 Order = Literal["asc", "desc"]
 # OpenAI's service tiers for the assistant's proposals (D230): standard sends none.
@@ -189,6 +192,12 @@ class Groups:
             key,
             order if key else None,
         )
+        log.info(
+            "project best metric changed",
+            org=project.entity,
+            project=project.name,
+            best_key=key or "default",
+        )
 
     async def assistant_enabled(self, org: Org) -> bool:
         """Whether an org admin turned the assistant on for the org (D224)."""
@@ -200,6 +209,7 @@ class Groups:
         await self.pool.execute(
             "UPDATE orgs SET assistant_enabled = $2 WHERE pk = $1", org.pk, enabled
         )
+        log.info("assistant settings changed", org=org.name, enabled=enabled)
 
     async def assistant_model(self, org: Org) -> tuple[str | None, Tier]:
         """The org's proposal model (None: the server's default) and service tier (D230)."""
@@ -210,9 +220,11 @@ class Groups:
 
     async def set_assistant_model(self, org: Org, model: str | None) -> None:
         await self.pool.execute("UPDATE orgs SET assistant_model = $2 WHERE pk = $1", org.pk, model)
+        log.info("assistant settings changed", org=org.name, model=model or "default")
 
     async def set_assistant_tier(self, org: Org, tier: Tier) -> None:
         await self.pool.execute("UPDATE orgs SET assistant_tier = $2 WHERE pk = $1", org.pk, tier)
+        log.info("assistant settings changed", org=org.name, tier=tier)
 
     # ------------------------------------------------------------------ groups
 
@@ -306,6 +318,14 @@ class Groups:
             members = list(dict.fromkeys(runs))
             await self._add(conn, group.pk, members, matched)
             await self._drop(conn, group.pk, sorted(matched - set(members)))
+        log.info(
+            "run group created",
+            org=project.entity,
+            project=project.name,
+            group=name,
+            group_pk=group.pk,
+            count=len(members),
+        )
         return group
 
     @staticmethod
@@ -379,11 +399,21 @@ class Groups:
                     updated.pk,
                     list(restore),
                 )
+        log.info(
+            "run group changed",
+            group=updated.name,
+            group_pk=updated.pk,
+            fields=sorted(fields),
+            added=len(add),
+            dropped=len(drop),
+            restored=len(restore),
+        )
         return updated
 
     async def delete(self, group: Group) -> None:
         """Delete a group; its runs stay (D227)."""
         await self.pool.execute("DELETE FROM run_groups WHERE pk = $1", group.pk)
+        log.info("run group deleted", group=group.name, group_pk=group.pk)
 
     # ------------------------------------------------------------------ runs
 
@@ -519,6 +549,7 @@ class Groups:
             project.pk,
             signature,
         )
+        log.info("group suggestion dismissed", org=project.entity, project=project.name)
 
     async def suggestions(self, project: Project) -> list[analysis.Suggestion]:
         """Suggested groups (D219), from every run of the project that is in no group.
@@ -568,7 +599,8 @@ class Groups:
             if isinstance(name, str):
                 taken.add(name)
         dismissed = await self.dismissed(project)
-        found = analysis.suggest(list(rows.values()), ids, dismissed, taken)
+        with telemetry.span("cluster runs", count=len(rows)):
+            found = analysis.suggest(list(rows.values()), ids, dismissed, taken)
         _SUGGESTIONS.pop(project.pk, None)
         _SUGGESTIONS[project.pk] = (fingerprint, found)
         while len(_SUGGESTIONS) > _SUGGESTIONS_MAX:

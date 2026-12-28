@@ -21,11 +21,9 @@ writes (it is the database's only writer, D2): stop it, run this, start it.
 
     cd app/api
     uv run --package flock-app-api python -m app.api.scripts.seed_demo --reset \\
-        --database-url postgresql://flock:flock@127.0.0.1:5432/flock \\
-        --files-dir flock-files
+        --database-url postgresql://flock:flock@127.0.0.1:5432/flock
 
-``--files-dir`` (Flock's ``FLOCK_FILES_DIR``) also writes each run's
-``wandb-metadata.json``. ``--reset`` empties the database first; without it, the database
+``--reset`` empties the database first; without it, the database
 must hold no accounts, organizations or runs.
 """
 
@@ -37,7 +35,6 @@ import math
 import os
 import random
 import secrets
-import shutil
 import string
 import struct
 import sys
@@ -46,7 +43,6 @@ import zlib
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import asyncpg
@@ -825,12 +821,10 @@ class Writer:
         self,
         conn: asyncpg.Connection,
         plan: Planner,
-        files_dir: Path | None,
         log: Callable[[str], None],
     ) -> None:
         self.conn = conn
         self.plan = plan
-        self.files_dir = files_dir
         self.log = log
         self.stats: dict[str, Any] = defaultdict(int)
 
@@ -944,7 +938,7 @@ class Writer:
 
     async def _write_batch(self, batch: list[RunPlan], logged: list[Logged | None]) -> None:
         conn = self.conn
-        history, events, logs, columns, files, usage = [], [], [], [], [], []
+        history, events, logs, columns, usage = [], [], [], [], []
         inserted: list[int] = []
         async with conn.transaction():
             for plan, sent in zip(batch, logged, strict=True):
@@ -996,8 +990,6 @@ class Writer:
                     self.stats["system_samples"] += len(sent.events)
                     self.stats["points"] += sent.points
                     self.stats[f"state_{plan.state}"] += 1
-                    if self.files_dir is not None:
-                        files.append((plan.pk, self._metadata(plan)))
                 else:
                     self.stats["deleted_runs"] += 1
                 gpu_type = gpus.normalize(DEVICES[plan.gpu_type][0]) if plan.gpu_type else None
@@ -1035,44 +1027,6 @@ class Writer:
             ):  # fmt: skip
                 if records:
                     await conn.copy_records_to_table(table, records=records, columns=names)
-            if files:
-                written = await asyncio.to_thread(self._write_files, files)
-                await conn.executemany(
-                    "INSERT INTO run_files (run_pk, name, size, updated_at) "
-                    "VALUES ($1, 'wandb-metadata.json', $2, $3)",
-                    written,
-                )
-
-    def _metadata(self, plan: RunPlan) -> bytes:
-        metadata: dict[str, Any] = {
-            "os": "Linux-6.8.0-1015-nvidia-x86_64-with-glibc2.35",
-            "python": "CPython 3.12.7",
-            "startedAt": utc(plan.created_at).isoformat(),
-            "program": plan.project.kind.program,
-            "host": plan.host,
-            "cpu_count": 96,
-            "cpu_count_logical": 192,
-        }
-        if plan.gpu_type:
-            name, memory, architecture, _ = DEVICES[plan.gpu_type]
-            metadata |= {
-                "gpu": name,
-                "gpu_count": plan.gpu_count,
-                "cudaVersion": "12.6",
-                "gpu_nvidia": [{"name": name, "memoryTotal": memory, "architecture": architecture}]
-                * plan.gpu_count,
-            }
-        return orjson.dumps(metadata)
-
-    def _write_files(self, files: list[tuple[int, bytes]]) -> list[tuple[int, int, dt.datetime]]:
-        assert self.files_dir is not None
-        written = []
-        for pk, data in files:
-            path = self.files_dir / str(pk) / "wandb-metadata.json"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-            written.append((pk, len(data), utc(self.plan.now)))
-        return written
 
 
 async def simulate(
@@ -1081,7 +1035,6 @@ async def simulate(
     scale: float = 1.0,
     seed: int = 0,
     now: float | None = None,
-    files_dir: Path | None = None,
     keep_running: bool = False,
     reset: bool = False,
     log: Callable[[str], None] = print,
@@ -1099,20 +1052,16 @@ async def simulate(
     try:
         if reset:
             await conn.execute(f"TRUNCATE {', '.join(TABLES)} CASCADE")
-            if files_dir is not None and files_dir.is_dir():
-                for path in files_dir.iterdir():
-                    if path.is_dir() and path.name.isdigit():
-                        shutil.rmtree(path)
         elif await conn.fetchval(
             "SELECT EXISTS (SELECT 1 FROM users) OR EXISTS (SELECT 1 FROM orgs) "
             "OR EXISTS (SELECT 1 FROM runs)"
         ):
             raise SystemExit("the database isn't empty: pass --reset to replace what's in it")
         async with conn.transaction():
-            stats = await Writer(conn, plan, files_dir, log).write()
+            stats = await Writer(conn, plan, log).write()
     finally:
         await conn.close()
-    await backfill(database_url, report=log)
+    await backfill(database_url)
     stats["seconds"] = time.perf_counter() - started
     stats["orgs"] = len(plan.orgs)
     stats["users"] = len(plan.people)
@@ -1126,12 +1075,6 @@ def main(argv: list[str] | None = None) -> None:
         "--database-url",
         default=os.environ.get("FLOCK_DATABASE_URL", Settings.database_url),
         help="Flock's database (default: FLOCK_DATABASE_URL, else Flock's default)",
-    )
-    parser.add_argument(
-        "--files-dir",
-        type=Path,
-        default=Path(os.environ["FLOCK_FILES_DIR"]) if os.environ.get("FLOCK_FILES_DIR") else None,
-        help="Flock's files directory, to write each run's wandb-metadata.json",
     )
     parser.add_argument("--scale", type=float, default=1.0, help="multiplies the number of runs")
     parser.add_argument("--seed", type=int, default=0, help="random seed (same seed, same month)")
@@ -1148,7 +1091,6 @@ def main(argv: list[str] | None = None) -> None:
             args.database_url,
             scale=args.scale,
             seed=args.seed,
-            files_dir=args.files_dir,
             keep_running=args.keep_running,
             reset=args.reset,
         )

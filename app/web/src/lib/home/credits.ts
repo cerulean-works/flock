@@ -1,10 +1,10 @@
-/** Service lines Canopy's Burn splits spend into, as its balance card names them. */
+/** Service lines Canopy's Burn splits spend into, as its balance card names them (each label a message's key). */
 export const CREDIT_SERVICES = [
-	{ key: 'HPC', label: 'HPC tasks' },
-	{ key: 'Other', label: 'Other' },
-	{ key: 'HFS', label: 'HFS storage' },
-	{ key: 'VDS', label: 'Virtual disks' },
-	{ key: 'VCS', label: 'Virtual machines' }
+	{ key: 'HPC', label: 'home.serviceHpc' },
+	{ key: 'Other', label: 'home.serviceOther' },
+	{ key: 'HFS', label: 'home.serviceHfs' },
+	{ key: 'VDS', label: 'home.serviceVds' },
+	{ key: 'VCS', label: 'home.serviceVcs' }
 ] as const;
 
 export type CreditService = (typeof CREDIT_SERVICES)[number]['key'];

@@ -3,6 +3,7 @@ from collections.abc import Awaitable
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
+from app.api.src import telemetry
 from app.api.src.api.deps import (
     AdminOrgDep,
     APIError,
@@ -13,6 +14,8 @@ from app.api.src.api.deps import (
 )
 from app.api.src.api.orgs import org_info
 from app.api.src.core.avatars import Avatars, ImageError
+
+log = telemetry.logger(__name__)
 
 # Avatar images are public (their URL is the secret); changing one is the REST API.
 public = APIRouter(prefix="/api/v1", tags=["avatars"])
@@ -93,8 +96,10 @@ async def fetch_my_gravatar(user: UserDep, store: StoreDep) -> Response:
     try:
         found = await store.avatars.gravatar(user)
     except ImageError as e:
+        log.warning("could not fetch a Gravatar", error=e)
         raise APIError(502, f"Gravatar sent an unusable image: {e}") from None
     except OSError as e:
+        log.warning("could not fetch a Gravatar", error=e)
         raise APIError(502, f"could not reach Gravatar: {e}") from None
     if not found:
         raise APIError(404, f"{user.email} has no Gravatar")

@@ -13,8 +13,6 @@
 		/** By the dot, in the room the flattening curve leaves: above it, or under it when the
 		 * curve ends high. */
 		end?: Snippet;
-		/** The line draws itself in as it shows, then its wash, dot and reading fade in. */
-		draw?: boolean;
 		/** The run is live: the dot breathes. */
 		live?: boolean;
 		class?: string;
@@ -25,7 +23,6 @@
 		interactive = false,
 		dot = false,
 		end,
-		draw = false,
 		live = false,
 		class: className
 	}: Props = $props();
@@ -64,7 +61,6 @@
 		{values}
 		{dot}
 		{live}
-		draw={draw ? 'in' : undefined}
 		end={hovered == null ? end : undefined}
 		class="absolute inset-0 h-full"
 	/>

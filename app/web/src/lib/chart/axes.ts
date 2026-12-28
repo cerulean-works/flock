@@ -6,6 +6,7 @@
  * and a curve is put on another axis by interpolating them. So switching axes needs no request.
  */
 
+import { t } from '#lib/i18n/index.ts';
 import type { MetricDefinition, MetricStream } from '#lib/types.ts';
 import {
 	duration,
@@ -325,10 +326,30 @@ export type AxisKind = 'step' | 'number' | 'duration' | 'time';
  * Keys starting with `_` are wandb's, never a metric's.
  */
 export const X_AXES = [
-	{ value: '_step', label: 'Step' },
-	{ value: '_relative_time', label: 'Relative Time (Wall)' },
-	{ value: '_runtime', label: 'Relative Time (Process)' },
-	{ value: '_timestamp', label: 'Wall Time' }
+	{
+		value: '_step',
+		get label() {
+			return t('charts.axisStep');
+		}
+	},
+	{
+		value: '_relative_time',
+		get label() {
+			return t('charts.axisRelativeWall');
+		}
+	},
+	{
+		value: '_runtime',
+		get label() {
+			return t('charts.axisRelativeProcess');
+		}
+	},
+	{
+		value: '_timestamp',
+		get label() {
+			return t('charts.axisWallTime');
+		}
+	}
 ] as const;
 
 /** The default: each metric's step metric, else `_step`. */
@@ -357,15 +378,10 @@ export interface XAxis {
 	relative: boolean;
 }
 
-const TIME: Record<string, Omit<XAxis, 'map'>> = {
-	_relative_time: {
-		id: '_relative_time',
-		kind: 'duration',
-		label: 'Relative Time (Wall)',
-		relative: true
-	},
-	_runtime: { id: '_runtime', kind: 'duration', label: 'Relative Time (Process)', relative: false },
-	_timestamp: { id: '_timestamp', kind: 'time', label: 'Wall Time', relative: false }
+const TIME: Record<string, Omit<XAxis, 'map' | 'label'>> = {
+	_relative_time: { id: '_relative_time', kind: 'duration', relative: true },
+	_runtime: { id: '_runtime', kind: 'duration', relative: false },
+	_timestamp: { id: '_timestamp', kind: 'time', relative: false }
 };
 
 /**
@@ -374,13 +390,22 @@ const TIME: Record<string, Omit<XAxis, 'map'>> = {
  */
 export function resolveAxis(choice: string, stream: MetricStream, step: string | null): XAxis {
 	const time = TIME[choice];
+	const label = axisChoiceLabel(choice);
 	if (stream === 'system') {
-		if (choice === '_runtime' || !time) return { ...TIME._runtime, map: null };
-		return { ...time, map: '_timestamp' };
+		if (choice === '_runtime' || !time)
+			return { ...TIME._runtime, label: axisChoiceLabel('_runtime'), map: null };
+		return { ...time, label, map: '_timestamp' };
 	}
-	if (time) return { ...time, map: choice === '_runtime' ? '_runtime' : '_timestamp' };
+	if (time) return { ...time, label, map: choice === '_runtime' ? '_runtime' : '_timestamp' };
 	const key = choice === DEFAULT_X_AXIS ? step : choice;
-	if (!key) return { id: '_step', kind: 'step', label: 'Step', map: null, relative: false };
+	if (!key)
+		return {
+			id: '_step',
+			kind: 'step',
+			label: axisChoiceLabel('_step'),
+			map: null,
+			relative: false
+		};
 	return { id: key, kind: 'number', label: key, map: key, relative: false };
 }
 
@@ -402,9 +427,11 @@ export function formatXTick(axis: XAxis, t: number, step: number): string {
 export function formatX(axis: XAxis, v: number): string {
 	switch (axis.kind) {
 		case 'step':
-			return `Step ${formatXValue(axis, v)}`;
+			return t('charts.atStep', { value: formatXValue(axis, v) });
 		case 'duration':
-			return `${axis.relative ? 'Wall time' : 'Runtime'} ${formatXValue(axis, v)}`;
+			return t(axis.relative ? 'charts.atWallTime' : 'charts.atRuntime', {
+				value: formatXValue(axis, v)
+			});
 		case 'time':
 			return formatXValue(axis, v);
 		default:

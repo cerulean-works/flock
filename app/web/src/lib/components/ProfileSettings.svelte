@@ -1,20 +1,20 @@
 <script lang="ts">
-	import { Button, FormError, Input, Label } from '@cerulean-works/ui';
+	import { AutoSave, Button, FormError, Input, Label, SavedTick } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { SETTINGS_SUBHEADING } from '#lib/settings.ts';
 	import type { UserInfo } from '#lib/types.ts';
 	import { formText } from '#lib/utils.ts';
 	import AvatarField from './AvatarField.svelte';
 	import PasswordDialog from './PasswordDialog.svelte';
-	import SavedTick, { AutoSave } from './SavedTick.svelte';
 
 	let { profile }: { profile: UserInfo } = $props();
 
 	// The name saves on Enter or when the field is left (G4); the picture as soon as it's picked.
 	const nameSave = new AutoSave();
 	const naming = new Mutation({
-		validate: (form) => (formText(form, 'name') ? null : 'Enter your name'),
+		validate: (form) => (formText(form, 'name') ? null : t('settings.enterYourName')),
 		done: nameSave.saved
 	});
 	let name = $derived(profile.name);
@@ -33,9 +33,9 @@
 		action="?/profile"
 		class="mt-8 grid gap-2"
 		bind:this={form}
-		use:enhance={nameSave.only(() => renamed, naming.enhance)}
+		use:enhance={(input) => (renamed ? naming.enhance(input) : input.cancel())}
 	>
-		<Label for="profile-name">Name</Label>
+		<Label for="profile-name">{t('common.name')}</Label>
 		<div class="relative">
 			<Input
 				id="profile-name"
@@ -59,16 +59,16 @@
 		<FormError error={naming.error} />
 	</form>
 	<div class="mt-8 grid gap-2">
-		<Label for="profile-email">Email</Label>
+		<Label for="profile-email">{t('settings.email')}</Label>
 		<Input id="profile-email" value={profile.email} readonly />
 	</div>
 </section>
 
 <section class="mt-12">
-	<h3 class={SETTINGS_SUBHEADING}>Password</h3>
+	<h3 class={SETTINGS_SUBHEADING}>{t('settings.password')}</h3>
 	<div class="mt-4">
 		<Button variant="outline" onclick={() => (changingPassword = true)}>
-			{profile.has_password ? 'Change password' : 'Set password'}
+			{profile.has_password ? t('settings.changePassword') : t('settings.setPassword')}
 		</Button>
 	</div>
 </section>

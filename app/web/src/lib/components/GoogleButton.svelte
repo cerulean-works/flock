@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { Button } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 
 	/** `invite` accepts that invitation on the way. */
-	let { label = 'Continue with Google', invite }: { label?: string; invite?: string } = $props();
+	let { label = t('settings.continueGoogle'), invite }: { label?: string; invite?: string } =
+		$props();
 
 	const href = $derived(
 		`/api/v1/auth/google/start${invite ? `?${new URLSearchParams({ invite })}` : ''}`

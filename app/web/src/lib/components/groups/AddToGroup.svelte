@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Checkbox, Icon, Popover, toast } from '@cerulean-works/ui';
+	import { Button, Checkbox, Icon, Popover, Swatch, toast } from '@cerulean-works/ui';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
 	import { invalidate } from '$app/navigation';
 	import {
@@ -10,6 +10,7 @@
 		newGroupHref,
 		type Group
 	} from '#lib/groups.ts';
+	import { t } from '#lib/i18n/index.ts';
 
 	/**
 	 * **Add to group** for an ungrouped run (D220): every group, searchable, with checkboxes, and
@@ -57,7 +58,7 @@
 					method: 'PATCH',
 					body: { add: [run.id] }
 				}).catch((err: unknown) => {
-					failed.push(err instanceof GroupsError ? err.message : 'Something went wrong');
+					failed.push(err instanceof GroupsError ? err.message : t('common.somethingWrong'));
 				})
 			)
 		);
@@ -70,26 +71,31 @@
 		open = false;
 		toast.success(
 			names.length === 1
-				? `Added ${run.name} to ${names[0]}`
-				: `Added ${run.name} to ${names.length} groups`
+				? t('groups.addedToGroup', { run: run.name, group: names[0] })
+				: t('groups.addedToGroups', { run: run.name, n: names.length })
 		);
 	}
 </script>
 
 <Popover.Root bind:open {onOpenChange}>
 	<Popover.Trigger size="xs" class="flex-none">
-		Add to group <Icon name="chevron-down" size="xs" class="text-muted-foreground" />
+		{t('groups.addToGroup')}
+		<Icon name="chevron-down" size="xs" class="text-muted-foreground" />
 	</Popover.Trigger>
-	<Popover.Content align="start" class="w-72 gap-1 p-1.5" aria-label="Add {run.name} to groups">
+	<Popover.Content
+		align="start"
+		class="w-72 gap-1 p-1.5"
+		aria-label={t('groups.addRunToGroups', { run: run.name })}
+	>
 		<div class="grid gap-0.5 px-2 pt-1.5 pb-1">
-			<span class="truncate font-medium">Add {run.name} to</span>
-			<span class="text-small text-muted-foreground">Pick any number of groups.</span>
+			<span class="truncate font-medium">{t('groups.addRunTo', { run: run.name })}</span>
+			<span class="text-small text-muted-foreground">{t('groups.pickGroups')}</span>
 		</div>
 		{#if groups.length > 5}
 			<MenuSearch
 				class="-mx-1.5 border-t"
-				placeholder="Search groups…"
-				label="Search groups"
+				placeholder={t('groups.searchGroups')}
+				label={t('groups.searchGroupsLabel')}
 				bind:value={query}
 			/>
 		{/if}
@@ -103,13 +109,13 @@
 					]}
 				>
 					<Checkbox {checked} onCheckedChange={(on) => toggle(g.id, on)} />
-					<span class="size-2 flex-none rounded-[2px]" style:background={g.color}></span>
+					<Swatch color={g.color} class="flex-none" />
 					<span class="min-w-0 flex-1 truncate">{g.name}</span>
 					<span class="text-small text-muted-foreground tabular-nums">{g.run_count}</span>
 				</label>
 			{:else}
 				<p class="px-2 py-1.5 text-small text-muted-foreground">
-					{groups.length ? 'No matching groups' : 'No groups yet'}
+					{groups.length ? t('groups.noGroupsMatch') : t('groups.noGroupsYet')}
 				</p>
 			{/each}
 		</div>
@@ -119,14 +125,14 @@
 			class="justify-start gap-2.5 px-2 font-normal [&_svg]:text-muted-foreground"
 			href={newGroupHref(entity, project, { runs: [run.id] })}
 		>
-			New group with this run…
+			{t('groups.newGroupWithRun')}
 		</Button>
 		<div class="mt-0.5 flex items-center gap-2 border-t border-divider px-1 pt-2 pb-1">
 			<span class="flex-1 text-small leading-snug text-muted-foreground">
-				Added by hand, so it stays even if it doesn’t match a group’s filters.
+				{t('groups.addedByHandStays')}
 			</span>
 			<Button variant="primary" size="sm" disabled={!chosen.length || pending} onclick={add}>
-				Add to {chosen.length || ''}
+				{t('groups.addTo', { n: chosen.length })}
 			</Button>
 		</div>
 	</Popover.Content>

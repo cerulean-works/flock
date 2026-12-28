@@ -1,5 +1,8 @@
 import type { Cookies } from '@sveltejs/kit';
 import { FLOCK_API_URL } from '$app/env/private';
+import { call, logger } from './telemetry.ts';
+
+const log = logger('flock-ui.session');
 
 /**
  * Sign-in sessions, kept by this server.
@@ -87,15 +90,25 @@ const refreshing = new Map<string, Promise<Tokens | null | 'unreachable'>>();
 function refresh(token: string) {
 	let pending = refreshing.get(token);
 	if (!pending) {
-		pending = fetch(`${FLOCK_API_URL}/api/v1/auth/refresh`, {
+		pending = call('flock-api', `${FLOCK_API_URL}/api/v1/auth/refresh`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ refresh_token: token })
 		})
-			.then((res) => (res.ok ? (res.json() as Promise<Tokens>) : null))
-			.catch(() => 'unreachable' as const);
+			.then(
+				(res) => {
+					if (res.ok) return res.json() as Promise<Tokens>;
+					log.info('session refresh refused', { status: res.status });
+					return null;
+				},
+				() => 'unreachable' as const // which `call` logged
+			)
+			.catch((error: Error) => {
+				log.warning('could not refresh a session', { error });
+				return 'unreachable' as const;
+			});
 		refreshing.set(token, pending);
-		setTimeout(() => refreshing.delete(token), 60_000);
+		setTimeout(() => refreshing.delete(token), 60_000).unref();
 	}
 	return pending;
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { DropdownMenu, Icon, hint } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 
 	/**
 	 * A toolbar setting picked from a list, its choice in the button: `Group by batch_size`.
@@ -23,7 +24,9 @@
 
 	/** Radio items take strings: null travels as the empty string. */
 	const NONE = '';
-	const shown = $derived(options.find((o) => o.value === value)?.label ?? value ?? 'none');
+	const shown = $derived(
+		options.find((o) => o.value === value)?.label ?? value ?? t('groups.none')
+	);
 </script>
 
 <DropdownMenu.Root>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Dialog } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Cell } from '#lib/types.ts';
 	import { bytes } from '#lib/utils.ts';
 
@@ -26,13 +27,13 @@
 	<Dialog.Content class="sm:max-w-[min(1100px,calc(100%-2rem))]">
 		<Dialog.Header>
 			<Dialog.Title class="font-mono font-normal">{column}</Dialog.Title>
-			<Dialog.Description>Row {row.toLocaleString('en-US')}</Dialog.Description>
+			<Dialog.Description>{t('datasets.rowN', { n: row })}</Dialog.Description>
 		</Dialog.Header>
 		{#if cell}
 			<div class="relative h-[min(70vh,800px)] rounded-lg bg-muted">
 				<img
 					{src}
-					alt="{column}, row {row}"
+					alt={t('datasets.imageAlt', { column, row })}
 					class={[
 						'absolute inset-0 size-full object-contain p-2',
 						tiny && '[image-rendering:pixelated]'
@@ -43,19 +44,19 @@
 					}}
 				/>
 			</div>
-			<dl class="flex flex-wrap gap-x-6 gap-y-1 text-body" aria-label="Image">
+			<dl class="flex flex-wrap gap-x-6 gap-y-1 text-body" aria-label={t('datasets.image')}>
 				<div class="flex gap-1.5">
-					<dt class="text-muted-foreground">Dimensions</dt>
+					<dt class="text-muted-foreground">{t('datasets.dimensions')}</dt>
 					<dd class="tabular-nums">
-						{natural ? `${natural.w} × ${natural.h} pixels` : '…'}
+						{natural ? t('datasets.pixels', { w: natural.w, h: natural.h }) : '…'}
 					</dd>
 				</div>
 				<div class="flex gap-1.5">
-					<dt class="text-muted-foreground">Size</dt>
+					<dt class="text-muted-foreground">{t('common.size')}</dt>
 					<dd class="tabular-nums">{bytes(cell.size)}</dd>
 				</div>
 				<div class="flex gap-1.5">
-					<dt class="text-muted-foreground">Format</dt>
+					<dt class="text-muted-foreground">{t('datasets.format')}</dt>
 					<dd>{cell.mime.replace('image/', '').toUpperCase()}</dd>
 				</div>
 			</dl>

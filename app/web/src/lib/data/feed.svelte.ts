@@ -1,4 +1,5 @@
 import { invalidate } from '$app/navigation';
+import { t } from '#lib/i18n/index.ts';
 import type { FeedItem, FeedPage } from '#lib/types.ts';
 
 /** What feed pages depend on: polling invalidates it. */
@@ -9,8 +10,20 @@ export const FEED = 'flock:feed';
  * A run still going has no kind of its own, so there's no "Running" here.
  */
 export const RUN_STATES = [
-	{ value: 'finished', label: 'Finished', kinds: 'run_finished' },
-	{ value: 'failed', label: 'Failed or crashed', kinds: 'run_failed,run_crashed' }
+	{
+		value: 'finished',
+		get label() {
+			return t('runs.stateFinished');
+		},
+		kinds: 'run_finished'
+	},
+	{
+		value: 'failed',
+		get label() {
+			return t('runs.stateFailedOrCrashed');
+		},
+		kinds: 'run_failed,run_crashed'
+	}
 ] as const;
 
 /** The org runs list's column filters, each a comma list in the URL: `?owner=me,12&state=failed`. */

@@ -15,17 +15,18 @@
 	import RunLogs from '#lib/components/run/RunLogs.svelte';
 	import RunOverview from '#lib/components/run/RunOverview.svelte';
 	import RunResults from '#lib/components/run/RunResults.svelte';
-	import TagsEditor from '#lib/components/TagsEditor.svelte';
+	import RunMenuItems from '#lib/components/RunMenuItems.svelte';
+	import NewGroupForm from '#lib/components/groups/NewGroupForm.svelte';
 	import { projectUrl } from '#lib/data/cache.ts';
 	import { releasePageReads } from '#lib/data/page-reads.ts';
 	import { LiveConnection, type ProjectEvent } from '#lib/data/live.ts';
 	import { runWorkspace } from '#lib/data/run.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import { pagePalette } from '#lib/palette/context.svelte.ts';
 	import { compareSource } from '#lib/palette/runs.svelte.ts';
 	import { compareHref, itemsViewOf, withItemsView } from '#lib/evals.ts';
-	import { leaderboardAction } from '#lib/workspace/run-actions.ts';
-	import { duration } from '#lib/utils.ts';
-	import { pane } from '#lib/components/pane.svelte.ts';
+	import { duration, stateLabel } from '#lib/utils.ts';
+	import { detailPane as pane } from '@cerulean-works/ui';
 	import { LIVE_STATES } from '#lib/types.ts';
 	import { entityHref, projectHref, runHref, withParam } from '#lib/workspace/url.ts';
 	import { Workspace, setWorkspace } from '#lib/workspace/workspace.svelte.ts';
@@ -76,10 +77,10 @@
 	// with a results file (025 D184). A run with Results opens on it; any other on its charts.
 	const hasResults = $derived(data.run.job_type === 'eval' || data.results != null);
 	const TABS: { value: Tab; label: string }[] = $derived([
-		...(hasResults ? [{ value: 'results' as const, label: 'Results' }] : []),
-		{ value: 'charts', label: 'Charts' },
-		{ value: 'logs', label: 'Logs' },
-		{ value: 'files', label: 'Files' }
+		...(hasResults ? [{ value: 'results' as const, label: t('run.results') }] : []),
+		{ value: 'charts', label: t('common.charts') },
+		{ value: 'logs', label: t('run.logs') },
+		{ value: 'files', label: t('common.files') }
 	]);
 	const defaultTab = $derived<Tab>(hasResults ? 'results' : 'charts');
 	// In the URL, so a tab can be linked to; switching never re-runs the load.
@@ -110,10 +111,6 @@
 	});
 
 	// Against another run, any project's: the compare page, asking for the other run.
-	function compare() {
-		void goto(compareHref(data.run.entity, data.run.project, data.run.id));
-	}
-
 	// The palette's Compare lists this project's runs first.
 	const palette = pagePalette();
 	$effect(() =>
@@ -167,51 +164,26 @@
 			variant="ghost"
 			size="icon-sm"
 			icon="ellipsis"
-			aria-label="Run actions"
-			{@attach hint('Run actions')}
+			aria-label={t('run.actions')}
+			{@attach hint(t('run.actions'))}
 		/>
 		<DropdownMenu.Content align="start" class="w-48">
-			<DropdownMenu.Item onSelect={() => ws.openDialog('edit', 0)} icon="pencil">
-				Edit run…
-			</DropdownMenu.Item>
-			<DropdownMenu.Sub>
-				<DropdownMenu.SubTrigger icon="tag">Tags</DropdownMenu.SubTrigger>
-				<DropdownMenu.SubContent class="w-72 p-0" sideOffset={6}>
-					<TagsEditor ids={[ws.page.runs[0].id]} />
-				</DropdownMenu.SubContent>
-			</DropdownMenu.Sub>
-			<DropdownMenu.Item onSelect={() => ws.openDialog('move', 0)} icon="folder-input">
-				Move to project…
-			</DropdownMenu.Item>
-			<DropdownMenu.Item onSelect={() => compare()} icon="git-compare-arrows">
-				Compare with…
-			</DropdownMenu.Item>
-			{@const board = leaderboardAction(ws, [0])}
-			{#if board}
-				<DropdownMenu.Item onSelect={() => board.run?.()} icon={board.icon}>
-					{board.label}
-				</DropdownMenu.Item>
-			{/if}
-			<DropdownMenu.Separator />
-			<DropdownMenu.Item
-				variant="destructive"
-				onSelect={() => ws.openDialog('delete', 0)}
-				icon="trash"
-			>
-				Delete run…
-			</DropdownMenu.Item>
+			<!-- The same items, in the same order, as the run's row in a table. -->
+			<RunMenuItems row={0} />
 		</DropdownMenu.Content>
 	</DropdownMenu.Root>
 {/snippet}
 
-<DetailPage title={name} org tabs={TABS} {tab} ontab={setTab} tabsLabel="Run" fill>
+<DetailPage title={name} org tabs={TABS} {tab} ontab={setTab} tabsLabel={t('common.run')} fill>
 	{#snippet badges()}
 		{#if !readonly}{@render runMenu()}{/if}
 	{/snippet}
 	<!-- The run's state at the row's end, apart from its menu: two marks side by side read as
 	     one cluster. Phones show it in the Details row instead, so the name keeps the width. -->
 	{#snippet actions()}
-		<span class="hidden sm:contents"><StateMark state={runState} /></span>
+		<span class="hidden sm:contents"
+			><StateMark state={runState} label={stateLabel(runState)} /></span
+		>
 	{/snippet}
 	{#snippet controls()}
 		{#if tab === 'charts'}
@@ -224,7 +196,7 @@
 				href={compareHref(data.run.entity, data.run.project, data.run.id)}
 				icon="git-compare-arrows"
 			>
-				Compare with…
+				{t('run.compareWith')}
 			</Button>
 		{:else if tab === 'logs'}
 			<!-- The log's own controls land here. -->
@@ -243,7 +215,7 @@
 		/>
 	{/snippet}
 	{#snippet summary()}
-		<StateMark state={runState} />
+		<StateMark state={runState} label={stateLabel(runState)} />
 		{#if data.run.runtime}<span>· {duration(data.run.runtime)}</span>{/if}
 	{/snippet}
 
@@ -263,12 +235,9 @@
 		{:else}
 			<!-- A live run may still log some; an ended one never will. -->
 			{#if LIVE_STATES.has(runState)}
-				<EmptyState
-					title="No metrics yet"
-					description="Charts appear once the run logs a metric."
-				/>
+				<EmptyState title={t('run.noMetricsYet')} description={t('run.noMetricsYetHelp')} />
 			{:else}
-				<EmptyState title="No metrics logged" />
+				<EmptyState title={t('run.noMetrics')} />
 			{/if}
 		{/if}
 	{:else if tab === 'results'}
@@ -283,10 +252,7 @@
 				/>
 			{/key}
 		{:else}
-			<EmptyState
-				title="No results yet"
-				description="Runs logged with flock eval run --wandb-project upload their results and predictions."
-			/>
+			<EmptyState title={t('run.noResults')} description={t('run.noResultsHelp')} />
 		{/if}
 	{:else if tab === 'logs'}
 		{#key data.run.id}
@@ -323,4 +289,5 @@
 	/>
 	<MoveRunsDialog leave={(to) => runHref(data.run.entity, to, data.run.id)} />
 	<DeleteRunsDialog leave={() => projectHref(data.run.entity, data.run.project)} />
+	<NewGroupForm {ws} />
 {/if}

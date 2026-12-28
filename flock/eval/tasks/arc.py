@@ -40,6 +40,10 @@ ARC_EASY = MultipleChoiceTask(
             "Mercury_7013388",
         ),
     ),
+    about=(
+        "Science QA: the easier set of ARC's grade-school science questions, in English, as "
+        "multiple choice."
+    ),
 )
 
 ARC_CHALLENGE = MultipleChoiceTask(
@@ -64,5 +68,9 @@ ARC_CHALLENGE = MultipleChoiceTask(
             "Mercury_7041615",
             "MCAS_1998_4_3",
         ),
+    ),
+    about=(
+        "Science QA: ARC's Challenge set, the grade-school science questions that simple "
+        "retrieval gets wrong, in English, as multiple choice."
     ),
 )

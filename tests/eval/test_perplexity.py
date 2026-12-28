@@ -15,10 +15,19 @@ from flock.eval import run
 from flock.eval.model import ScoringModel
 from flock.eval.requests import Scores
 from flock.eval.results import Results, perplexity_prediction_rows
-from flock.eval.run import EvalConfig, evaluate, score_task
+from flock.eval.run import EvalConfig, evaluate, score_suites, score_task
 from flock.eval.tasks import SUITES, TASKS, Dataset, PerplexityTask, Suite, TextDoc
 from flock.eval.tasks.paloma import PALOMA
 from flock.eval.tasks.suite import source_suite
+from flock.eval.tasks.topics import (
+    EN_TOPICS,
+    EN_TOPICS_PASSING,
+    TOPICS,
+    TOPICS_BY_TOPIC,
+    TW_TOPICS,
+    TW_TOPICS_2026_12A,
+    TW_TOPICS_PASSING,
+)
 from flock.eval.tasks.tw_text import SOURCES_V1, TW_TEXT, TW_TEXT_V1
 
 from .toy import DOMAIN_ROWS, PROVENANCE, TASK, TEXT_ROWS, TEXT_TASK
@@ -283,6 +292,52 @@ def test_evaluate_scores_perplexity_tasks_and_their_source(
     assert toys["score"] is None
 
 
+def test_a_flat_suite_scores_the_mean_of_every_task_under_it(
+    monkeypatch: pytest.MonkeyPatch, scorer: ScoringModel, tmp_path: Path
+) -> None:
+    # Two sources of unequal size, as Paloma's are: one holds two domains, the other one.
+    whole = dataclasses.replace(TEXT_TASK, name="toy_text_whole")
+    sources = (
+        Suite("toy_text:domains", (NEWS, EXAM), metric="bits_per_byte"),
+        Suite("toy_text:whole", (whole,), metric="bits_per_byte"),
+    )
+    flat = Suite("toy_text:all", sources, metric="bits_per_byte", flat=True)
+    monkeypatch.setitem(run.SUITES, flat.name, flat)
+    monkeypatch.setattr(ScoringModel, "from_pretrained", lambda *args, **kwargs: scorer)
+    results = evaluate(EvalConfig(model="tiny@0", suites=(flat.name,), out=tmp_path))
+
+    # Each of the three tasks counts once, so the source of two counts twice the source of one.
+    by_task = {task.task: task.metrics["bits_per_byte"] for task in results.tasks}
+    domains = (by_task[NEWS.name] + by_task[EXAM.name]) / 2
+    one = by_task[whole.name]
+    assert [suite.score for suite in results.suites] == [
+        pytest.approx(domains),
+        pytest.approx(one),
+        pytest.approx((2 * domains + one) / 3),
+    ]
+    assert domains != pytest.approx(one)  # so the flat mean is not the mean of the two sources
+
+    # `flat` is in the suite hash only where it is set, and no member's hash moves with it.
+    mean = Suite("toy_text:all", sources, metric="bits_per_byte")
+    plain = score_suites(mean.suites, results.tasks)
+    assert [suite.suite_hash for suite in plain[:2]] == [s.suite_hash for s in results.suites[:2]]
+    assert plain[2].suite_hash != results.suites[2].suite_hash
+    assert plain[2].score == pytest.approx((domains + one) / 2)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        pytest.param({}, "sets a metric", id="no metric"),
+        pytest.param({"metric": "bits_per_byte", "micro": True}, "never micro", id="micro"),
+        pytest.param({"scored": False}, "sets a metric", id="unscored"),
+    ],
+)
+def test_a_flat_suite_sets_a_metric_and_is_never_micro(kwargs: dict[str, Any], match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        Suite("flat", (NEWS, EXAM), flat=True, **kwargs)
+
+
 def test_paloma_is_registered_as_sources_of_domain_tasks() -> None:
     assert SUITES["paloma"] == PALOMA
     sources = [
@@ -297,7 +352,9 @@ def test_paloma_is_registered_as_sources_of_domain_tasks() -> None:
         "dolma_100_programing_languages",
     ]
     assert [suite.name for suite in PALOMA.members] == [f"paloma:{source}" for source in sources]
-    assert [suite.metric for suite in PALOMA.suites] == ["bits_per_byte"] * 9 + [None]
+    assert [suite.metric for suite in PALOMA.suites] == ["bits_per_byte"] * 10
+    # The sources are means of their domains; `paloma` itself is the mean of all 309.
+    assert [suite.flat for suite in PALOMA.suites] == [False] * 9 + [True]
     assert len(PALOMA.tasks) == 309
     wikitext = TASKS["paloma_wikitext_103"]
     assert isinstance(wikitext, PerplexityTask)
@@ -421,6 +478,56 @@ def test_tw_text_v1_counts_each_domain_once_in_its_source_and_each_source_once()
     assert TW_TEXT_V1.score(metrics) == pytest.approx(sum(expected) / 11)
     judicial = SUITES["tw_text_v1:judicial"]
     assert judicial.score(metrics) == pytest.approx((1.0 + 2.0 * 8) / 9)
+
+
+def test_topic_suites_score_one_private_task_per_topic_and_share_no_name() -> None:
+    assert SUITES["tw_topics:2026-12a"] == TW_TOPICS
+    assert SUITES["en_topics:v1"] == EN_TOPICS
+    # English holds every topic; Traditional Chinese the ones that reach its target, in order.
+    domains = {}
+    for suite in (TW_TOPICS, EN_TOPICS):
+        assert suite.metric == "bits_per_byte"
+        assert suite.about
+        domains[suite.name] = []
+        for task in suite.tasks:
+            assert TASKS[task.name] is task
+            assert isinstance(task, PerplexityTask)
+            assert (task.window, task.dataset.split, task.dataset.private) == (2048, "test", True)
+            domains[suite.name].append(task.domain)
+    assert domains["en_topics:v1"] == list(TOPICS)
+    assert domains["tw_topics:2026-12a"] == list(TW_TOPICS_2026_12A)
+    assert [topic for topic in TOPICS if topic in TW_TOPICS_2026_12A] == list(TW_TOPICS_2026_12A)
+    assert len(TOPICS) == 23
+    assert TASKS["en_topics_v1__software"].dataset.repo == "cerulean-works/en-topics"
+    assert TASKS["tw_topics_2026-12a__health"].dataset.subset == "2026-12a"
+    # Only the topic suites and their extension hold them, so no headline moves with them.
+    topic_names = {task.name for task in (*TW_TOPICS.tasks, *EN_TOPICS.tasks)}
+    for name, suite in SUITES.items():
+        if name not in ("tw_topics:2026-12a", "en_topics:v1") and not name.startswith("topics"):
+            assert not {task.name for task in suite.tasks} & topic_names
+
+    # Every topic counts once in its language's mean.
+    metrics = {task.name: {"bits_per_byte": float(i)} for i, task in enumerate(EN_TOPICS.tasks)}
+    assert EN_TOPICS.score(metrics) == pytest.approx(sum(range(23)) / 23)
+
+
+def test_topics_reads_each_passing_topic_alone_and_has_no_score() -> None:
+    assert SUITES["topics"] == TOPICS_BY_TOPIC
+    assert not TOPICS_BY_TOPIC.scored
+    passing = [
+        *(f"en_topics_v1__{topic}" for topic in EN_TOPICS_PASSING),
+        *(f"tw_topics_2026-12a__{topic}" for topic in TW_TOPICS_PASSING),
+    ]
+    assert [task.name for task in TOPICS_BY_TOPIC.tasks] == passing
+    assert "en_topics_v1__industrial" not in passing
+    for member, name in zip(TOPICS_BY_TOPIC.members, passing, strict=True):
+        assert isinstance(member, Suite)
+        assert SUITES[f"topics:{name}"] is member
+        assert member.members == (TASKS[name],)
+        assert (member.metric, member.about) == ("bits_per_byte", TASKS[name].about)
+    # A topic read alone is its own number, never a mean with another.
+    metrics = {name: {"bits_per_byte": float(i)} for i, name in enumerate(passing)}
+    assert SUITES[f"topics:{passing[3]}"].score(metrics) == pytest.approx(3.0)
 
 
 def test_fineweb_edu_is_the_labs_task_in_no_suite() -> None:

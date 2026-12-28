@@ -2,6 +2,7 @@
 	import { Button, FormError, Input } from '@cerulean-works/ui';
 	import { enhance } from '$app/forms';
 	import { Mutation } from '#lib/data/mutation.svelte.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import AnchoredForm from './AnchoredForm.svelte';
 	import SecretField from './SecretField.svelte';
 
@@ -15,7 +16,7 @@
 	let key = $state<string | null>(null);
 	let open = $state(false);
 	const mutation = new Mutation<{ key: string; name: string }>({
-		success: ({ name }) => `Created wandb key “${name}”`,
+		success: ({ name }) => t('settings.wandbKeyCreated', { name }),
 		done: (data) => {
 			key = data.key;
 			open = false;
@@ -25,14 +26,14 @@
 
 {#if key}
 	<div class="grid gap-2">
-		<SecretField label="wandb key" value={key} copy labelled={false} />
-		<p class="text-body text-muted-foreground">Copy it now. It won’t be shown again.</p>
+		<SecretField label={t('settings.wandbKey')} value={key} copy labelled={false} />
+		<p class="text-body text-muted-foreground">{t('settings.copyNow')}</p>
 	</div>
 {:else if named}
 	<AnchoredForm
 		bind:open
-		title="New wandb key"
-		submit="Create key"
+		title={t('settings.newWandbKey')}
+		submit={t('settings.createKey')}
 		action="/account?/createKey"
 		enhance={mutation.enhance}
 		pending={mutation.pending}
@@ -41,13 +42,13 @@
 		onclosed={() => mutation.reset()}
 	>
 		{#snippet trigger(props)}
-			<Button {...props} variant="outline" icon="key-round">Create wandb key</Button>
+			<Button {...props} variant="outline" icon="key-round">{t('settings.createWandbKey')}</Button>
 		{/snippet}
 		<Input
 			name="name"
-			placeholder="Name, e.g., cluster"
+			placeholder={t('settings.keyNameExample')}
 			class="h-8"
-			aria-label="Key name"
+			aria-label={t('settings.keyName')}
 			autocomplete="off"
 			maxlength={128}
 		/>
@@ -60,7 +61,7 @@
 		use:enhance={mutation.enhance}
 	>
 		<Button type="submit" variant="outline" pending={mutation.pending} icon="key-round">
-			Create wandb key
+			{t('settings.createWandbKey')}
 		</Button>
 		<FormError error={mutation.error} />
 	</form>

@@ -30,4 +30,8 @@ CSQA = MultipleChoiceTask(
     ),
     # The ConceptNet concept the question was written about (785 over the validation rows).
     row_fields=RowFields(meta=("question_concept",)),
+    about=(
+        "Commonsense QA: CommonsenseQA's questions written about ConceptNet concepts, needing "
+        "everyday knowledge, in English, as multiple choice."
+    ),
 )

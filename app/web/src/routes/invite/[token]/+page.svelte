@@ -6,14 +6,18 @@
 	import AuthShell from '#lib/components/AuthShell.svelte';
 	import GoogleButton from '#lib/components/GoogleButton.svelte';
 	import LogoMark from '#lib/components/LogoMark.svelte';
+	import Message from '#lib/components/Message.svelte';
 	import OrgMark from '#lib/components/shell/OrgMark.svelte';
+	import { t } from '#lib/i18n/index.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form, params }: PageProps = $props();
 
 	const here = $derived(page.url.pathname);
 	const loginHref = $derived(`/login?${new URLSearchParams({ next: here })}`);
-	const as = $derived(data.invite?.role === 'admin' ? 'an admin' : 'a member');
+	const admin = $derived(data.invite?.role === 'admin');
+
+	const join = $derived(data.invite && t('settings.join', { org: data.invite.org_display_name }));
 
 	let pending = $state(false);
 	const submitting: SubmitFunction = () => {
@@ -26,15 +30,13 @@
 </script>
 
 <svelte:head>
-	<title>{data.invite ? `Join ${data.invite.org_display_name}` : 'Invitation'} · Flock</title>
+	<title>{t('settings.pageTitle', { title: join ?? t('settings.invitation') })}</title>
 </svelte:head>
 
-<AuthShell
-	title={data.invite ? `Join ${data.invite.org_display_name}` : 'This invitation has expired'}
->
+<AuthShell title={join ?? t('settings.inviteExpired')}>
 	{#snippet mark()}
 		{#if data.invite}
-			<span {@attach hint(`Joins as ${as} with ${data.invite.email}`)}>
+			<span {@attach hint(t('settings.joinsAs', { email: data.invite.email, admin }))}>
 				<OrgMark
 					name={data.invite.org_display_name}
 					src={data.invite.org_avatar_url}
@@ -47,7 +49,7 @@
 	{/snippet}
 
 	{#if !data.invite}
-		<Button variant="outline" class="mt-7 h-9 w-full" href="/">Go to Flock</Button>
+		<Button variant="outline" class="mt-7 h-9 w-full" href="/">{t('settings.goToFlock')}</Button>
 	{:else}
 		{@const invite = data.invite}
 		{#if data.user && data.user.email === invite.email}
@@ -55,28 +57,33 @@
 				<input type="hidden" name="org" value={invite.org} />
 				<FormError error={form?.error ?? null} />
 				<Button variant="primary" type="submit" class="h-9 w-full" {pending}>
-					{`Join as ${as}`}
+					{t('settings.joinAs', { admin })}
 				</Button>
 			</form>
 		{:else if data.user}
 			<p class="mt-7 rounded-lg bg-muted px-3 py-2 text-body leading-relaxed text-muted-foreground">
-				You’re signed in as <span class="text-foreground">{data.user.email}</span>. Sign out to
-				accept as {invite.email}.
+				<Message
+					text={t('settings.otherAccount', { email: data.user.email, invited: invite.email })}
+				>
+					{#snippet email(inner)}<span class="text-foreground">{inner}</span>{/snippet}
+				</Message>
 			</p>
 			<form method="POST" action="/logout?{new URLSearchParams({ next: here })}" class="mt-3">
-				<Button variant="primary" type="submit" class="h-9 w-full">Sign out and continue</Button>
+				<Button variant="primary" type="submit" class="h-9 w-full"
+					>{t('settings.signOutContinue')}</Button
+				>
 			</form>
 		{:else if invite.account_exists}
 			<div class="mt-7 grid gap-3">
 				<Button variant="primary" class="h-9 w-full" href={loginHref}
-					>Sign in as {invite.email}</Button
+					>{t('settings.signInAs', { email: invite.email })}</Button
 				>
 				{#if data.google}<GoogleButton invite={params.token} />{/if}
 			</div>
 		{:else}
 			{#if data.google}
-				<div class="mt-7" {@attach hint(`Use the Google account for ${invite.email}`)}>
-					<GoogleButton label="Join with Google" invite={params.token} />
+				<div class="mt-7" {@attach hint(t('settings.useGoogleFor', { email: invite.email }))}>
+					<GoogleButton label={t('settings.joinGoogle')} invite={params.token} />
 				</div>
 				<AuthDivider />
 			{/if}
@@ -89,11 +96,11 @@
 			>
 				<input type="hidden" name="org" value={invite.org} />
 				<div class="grid gap-1.5">
-					<Label for="email" class="text-body">Email</Label>
+					<Label for="email" class="text-body">{t('settings.email')}</Label>
 					<Input id="email" value={invite.email} class="h-9" readonly disabled />
 				</div>
 				<div class="grid gap-1.5">
-					<Label for="name" class="text-body">Name</Label>
+					<Label for="name" class="text-body">{t('common.name')}</Label>
 					<Input
 						id="name"
 						name="name"
@@ -104,7 +111,7 @@
 					/>
 				</div>
 				<div class="grid gap-1.5">
-					<Label for="password" class="text-body">Password</Label>
+					<Label for="password" class="text-body">{t('settings.password')}</Label>
 					<Input
 						id="password"
 						name="password"
@@ -117,7 +124,7 @@
 				</div>
 				<FormError error={form?.error ?? null} />
 				<Button variant="primary" type="submit" class="mt-2 h-9 w-full" {pending}
-					>Create account and join</Button
+					>{t('settings.createAndJoin')}</Button
 				>
 			</form>
 		{/if}

@@ -13,11 +13,32 @@ interface Utilization {
 const TIMEOUT_MS = 1500;
 
 /**
+ * A glance this fresh is served as is: Home's 30 s poll reloads its whole load, and every open
+ * Home would otherwise ask Canopy again each time.
+ */
+const FRESH_MS = 60_000;
+
+/** The last glance Canopy gave and the read in flight, shared by every request. */
+let last: { at: number; value: ClusterGlance } | null = null;
+let inflight: Promise<ClusterGlance | null> | null = null;
+
+/**
  * A glance at Canopy's Slurm caches (its read-only `/api/slurm`; nothing runs on the clusters for
- * this). Null when Canopy isn't configured, or doesn't answer in time.
+ * this), read at most once a minute. Null when Canopy isn't configured, or doesn't answer in time.
  */
 export async function clusterGlance(): Promise<ClusterGlance | null> {
 	if (!canopyConfigured()) return null;
+	if (last && Date.now() - last.at < FRESH_MS) return last.value;
+	inflight ??= readGlance().then((value) => {
+		// A failed read isn't kept: the next poll asks again.
+		if (value) last = { at: Date.now(), value };
+		inflight = null;
+		return value;
+	});
+	return inflight;
+}
+
+async function readGlance(): Promise<ClusterGlance | null> {
 	const get = async <T>(path: string) => {
 		const res = await canopyGet(path, TIMEOUT_MS);
 		if (!res.ok) throw new Error(`canopy answered ${res.status}`);

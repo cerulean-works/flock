@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 
-from flock.hub.models._common import PART_SIZE, ModelError, Ref, cache_root
+from flock.hub.models._common import PART_SIZE, ModelError, Ref, cache_root, sha256_file
 
 JOURNAL_NAME = "journal.json"
 JOURNAL_FORMAT = 1
@@ -183,14 +183,18 @@ class Journal:
             self._write()
 
     def changed_file(self) -> str | None:
-        """The first source file whose size or modification time changed, or is missing."""
+        """The first source file whose size or modification time changed, or is missing. A staged
+        file is ours alone and may be a checkpoint's only copy, so its time isn't enough: it
+        changed when its bytes did."""
         source = self.source
         for path, entry in self.files.items():
             try:
                 stat = (source / path).stat()
             except OSError:
                 return path
-            if stat.st_size != entry["size"] or stat.st_mtime != entry["mtime"]:
+            if stat.st_size == entry["size"] and stat.st_mtime == entry["mtime"]:
+                continue
+            if not self.staged or sha256_file(source / path) != entry["sha256"]:
                 return path
         return None
 

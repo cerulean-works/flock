@@ -1,6 +1,7 @@
-"""A task's dataset: a Hugging Face repo pinned to a commit."""
+"""A task's dataset: a Hugging Face repo pinned to a commit, or a table in the package pinned by its sha256."""
 
 import functools
+import hashlib
 import importlib
 import re
 from dataclasses import dataclass
@@ -10,11 +11,18 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from flock.eval import store
 
+# The repo a table written by hand for one of our tasks is named by. Such a table ships in the
+# package under `flock/eval/tasks/lists/`, with its file name as the split and its sha256 as the
+# revision, so a task pins it as it pins a Hugging Face dataset's commit.
+PACKAGE = "cerulean-works/flock"
+
 
 @dataclass(frozen=True, slots=True)
 class Dataset:
     """
     A Hugging Face dataset pinned to a revision. Rows come from the Hugging Face Hub, or from a copy staged from the Flock hub under `$FLOCK_EVAL_HUB` when that is set (stage file 034); either way the rows and the task hashes are the same.
+
+    A dataset whose `repo` is `PACKAGE` is a tab-separated table in `flock/eval/tasks/lists/` instead, its file name the `split` and its sha256 the `revision`. Its rows are dicts of strings, an empty string where a row leaves a field out, and it is never staged.
 
     Args:
         repo (`str`):
@@ -43,9 +51,15 @@ class Dataset:
         Returns the rows of `split`, defaulting to the scored split, and of each split it joins with `+`, in order.
 
         Raises:
-            `ValueError`: if `row_index` is set and the rows already have an `"index"` column.
+            `ValueError`: if `row_index` is set and the rows already have an `"index"` column, or a package table sets `row_index` or isn't the file its `revision` names.
             `FileNotFoundError`, `OSError`, `ValueError`, `KeyError`: if `$FLOCK_EVAL_HUB` is set and the pin isn't staged there, can't be read there, isn't a commit or doesn't hold the split (see `hub.staged_rows`).
         """
+        if self.repo == PACKAGE:
+            # A table written by hand gives each row its own id.
+            if self.row_index:
+                raise ValueError(f"package table {self.split}: no row_index")
+            return _package_table(split or self.split, self.revision)
+
         # Imported here so reading a results file, which names its datasets, needs neither: the
         # Flock app's image holds only the files that reads results.
         from flock.eval import hub, store
@@ -102,3 +116,31 @@ class Dataset:
             for path in files
         )
         return store.Rows(list(rows), storable=exact)
+
+
+def _package_table(name: str, revision: str) -> list[dict[str, str]]:
+    """
+    The rows of the table `name` in `flock/eval/tasks/lists/`, one dict a line after the header, each field by its header name and an empty string where a line ends early.
+
+    Raises:
+        `ValueError`: if `name` isn't a file name, or the file's sha256 isn't `revision`, as a dataset whose commit changed would fail to load.
+    """
+    if Path(name).name != name:
+        raise ValueError(f"{name}: a package table is named by its file name alone")
+    header, *lines = _package_text(name, revision).rstrip("\n").split("\n")
+    names = header.split("\t")
+    rows = []
+    for line in lines:
+        values = line.split("\t")
+        rows.append(dict(zip(names, values + [""] * (len(names) - len(values)), strict=True)))
+    return rows
+
+
+@functools.cache
+def _package_text(name: str, revision: str) -> str:
+    """A package table's text, read once a process: a task's docs each read their whole table."""
+    data = (Path(__file__).parent / "tasks" / "lists" / name).read_bytes()
+    found = hashlib.sha256(data).hexdigest()
+    if found != revision:
+        raise ValueError(f"package table {name} has sha256 {found}, not the pinned {revision}")
+    return data.decode()

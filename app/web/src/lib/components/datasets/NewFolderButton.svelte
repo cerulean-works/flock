@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, toast } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { invalidateAll } from '$app/navigation';
 	import { DATASETS_BUCKET, datasetCall, datasetsApi } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
@@ -57,7 +58,7 @@
 	onclick={show}
 	icon="folder-plus"
 >
-	<span class="max-sm:sr-only">New folder</span>
+	<span class="max-sm:sr-only">{t('datasets.newFolder')}</span>
 </Button>
 <CreateFolderDialog
 	bind:open

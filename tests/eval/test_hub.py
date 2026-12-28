@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
+import functools
 import json
 import os
 import shutil
 import stat
-import time
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Never
@@ -20,6 +22,7 @@ from click.testing import CliRunner
 from flock.cli import api, credentials
 from flock.eval import hub
 from flock.eval.cli import main
+from flock.eval.dataset import PACKAGE
 from flock.eval.model import ScoringModel
 from flock.eval.run import EvalConfig, evaluate
 from flock.eval.scripts import hub_mirror
@@ -72,8 +75,9 @@ def bucket(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, b
     return signed_in
 
 
+@functools.cache
 def toy_splits() -> dict[tuple[str | None, str], datasets.Dataset]:
-    """A named configuration and the unnamed one, with different columns and two splits each, as `datasets` gives them."""
+    """A named configuration and the unnamed one, with different columns and two splits each, as `datasets` gives them. Built once: no test changes them."""
     qa = {
         "test": [
             {
@@ -91,7 +95,7 @@ def toy_splits() -> dict[tuple[str | None, str], datasets.Dataset]:
     counts = {
         "test": [
             {"n": n, "note": None if n % 7 else "七", "split": "indomain", "score": str(n)}
-            for n in range(25_000)
+            for n in range(10_001)
         ],
         "validation": [{"n": -1, "note": "only", "split": "zeroshot", "score": "高"}],
     }
@@ -127,14 +131,26 @@ def read_staged(
     return switch
 
 
+@pytest.fixture(scope="module")
+def two_pins(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A stand-in for the hub that holds the toy repo at two pins, for `staged` to copy."""
+    folder = tmp_path_factory.mktemp("two-pins")
+    for revision in (FIRST, SECOND):
+        mirrored(folder, *toy_splits(), revision=revision)
+    return folder / "hub"
+
+
 @pytest.fixture
 def staged(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, real_load: Callable[..., list[dict[str, Any]]]
+    two_pins: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    real_load: Callable[..., list[dict[str, Any]]],
 ) -> tuple[str, Path, dict[tuple[str | None, str], datasets.Dataset]]:
-    """A toy repo written to a local stand-in for the hub at two pins and staged at the first, with `datasets.load_dataset` answering from the same tables."""
+    """The URI of a toy repo on a local stand-in for the hub at two pins, an empty staging root, and the repo's splits, from which `datasets.load_dataset` answers."""
     splits = toy_splits()
-    for revision in (FIRST, SECOND):
-        uri = mirrored(tmp_path, *splits, revision=revision)
+    shutil.copytree(two_pins, tmp_path / "hub")
+    uri = str(tmp_path / "hub" / "eval" / REPO)
 
     monkeypatch.setattr(
         datasets, "load_dataset", lambda repo, subset, revision, split: splits[(subset, split)]
@@ -411,19 +427,28 @@ def test_a_copy_opens_to_its_readers_only_once_its_files_are_protected(
 
 
 def test_a_pull_waits_for_another_and_keeps_the_copy_it_staged(
-    staged: tuple[str, Path, dict[tuple[str | None, str], datasets.Dataset]], tmp_path: Path
+    staged: tuple[str, Path, dict[tuple[str | None, str], datasets.Dataset]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     _, root, _ = staged
     elsewhere = hub.pull(tmp_path / "elsewhere", "acme", REPO, FIRST)
     folder = root / REPO / FIRST
     folder.parent.mkdir(parents=True)
+    asked, lock = threading.Event(), fcntl.flock
+
+    def ask(descriptor: int, operation: int) -> None:
+        asked.set()
+        lock(descriptor, operation)
 
     # Another pull holds the repo's lock, and stages its copy before letting go.
     with ThreadPoolExecutor(1) as pool:
         with hub._locked(folder.parent):
+            monkeypatch.setattr(fcntl, "flock", ask)
             waiting = pool.submit(hub.pull, root, "acme", REPO, FIRST)
-            time.sleep(0.5)
-            assert not waiting.done()
+            assert asked.wait(timeout=60)
+            with pytest.raises(TimeoutError):
+                waiting.result(timeout=0.2)
             shutil.copytree(elsewhere, folder)
             staged_inode = (folder / "_versions").stat().st_ino
         assert waiting.result(timeout=60) == folder
@@ -713,9 +738,11 @@ def test_every_registered_task_reads_exactly_the_pairs_it_reports(
     read = []
 
     def record(dataset: Dataset, split: str | None = None) -> list[dict[str, Any]]:
-        # `Dataset.load` reads each of the splits a `+` joins, and those are the pairs staged.
-        for part in (split or dataset.split).split("+"):
-            read.append((dataset.subset, part))
+        # `Dataset.load` reads each of the splits a `+` joins, and those are the pairs staged. A
+        # table in the package is read from the code, never staged.
+        if dataset.repo != PACKAGE:
+            for part in (split or dataset.split).split("+"):
+                read.append((dataset.subset, part))
         return []
 
     monkeypatch.setattr(Dataset, "load", record)

@@ -38,13 +38,6 @@ if TYPE_CHECKING:
     from flock.eval.model import Encoded, Scores
 
 
-@pytest.fixture
-def offline_model(monkeypatch: pytest.MonkeyPatch, scorer: ScoringModel) -> None:
-    monkeypatch.setitem(run.TASKS, TASK.name, TASK)
-    monkeypatch.setattr(ScoringModel, "from_pretrained", lambda *args, **kwargs: scorer)
-    monkeypatch.setenv("FLOCK_COMMIT", "abc123")
-
-
 def test_evaluate_writes_results_and_predictions(offline_model: None, tmp_path: Path) -> None:
     results = evaluate(EvalConfig(model="tiny@0", tasks=("toy",), out=tmp_path))
 
@@ -318,6 +311,25 @@ def test_a_suite_hash_moves_with_any_hash_below_it(
     rc_raw = Suite("toy:rc", (TASK, OTHER), metric="acc_raw")
     monkeypatch.setitem(run.SUITES, "toys", Suite("toys", (rc_raw, BPB), scored=False))
     assert suite_hashes()["toy:rc"] != before["toy:rc"]
+
+
+def test_about_moves_no_task_or_suite_hash(
+    toy_suites: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def hashes() -> dict[str, str]:
+        results = evaluate(EvalConfig(model="tiny@0", suites=("toys",)))
+        tasks = {task.task: task.task_hash for task in results.tasks}
+        return tasks | {suite.suite: suite.suite_hash for suite in results.suites}
+
+    before = hashes()
+    # Every task and suite reworded: the sentence only tells a reader what each one is.
+    task = dataclasses.replace(TASK, about="Reworded.")
+    other = dataclasses.replace(OTHER, about="Reworded too.")
+    rc = Suite("toy:rc", (task, other), about="A reworded suite.")
+    bpb = Suite("toy:bpb", (task, other), metric="bpb", about="Another.")
+    for suite in Suite("toys", (rc, bpb), scored=False, about="The group.").suites:
+        monkeypatch.setitem(run.SUITES, suite.name, suite)
+    assert hashes() == before
 
 
 def test_evaluate_rejects_two_tasks_under_one_name(
@@ -641,6 +653,17 @@ def test_run_passes_add_bos_to_the_model(
     CliRunner().invoke(cli.main, [*argv, "--add-bos"], catch_exceptions=False)
 
     assert asked == [False, True]  # no BOS unless asked
+
+
+def test_a_name_registered_after_the_choices_were_read_is_a_choice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    names = cli.LazyChoice(lambda: run.TASKS)
+    assert TASK.name not in names.choices
+
+    monkeypatch.setitem(run.TASKS, TASK.name, TASK)
+
+    assert TASK.name in names.choices
 
 
 def test_cli_needs_a_task_or_suite() -> None:

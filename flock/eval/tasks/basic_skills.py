@@ -57,11 +57,30 @@ BASIC_SKILLS_TASKS = tuple(
         # The skill, and its level or kind within it (`basic`, `advanced` or `complex` for
         # arithmetic).
         row_fields=RowFields(subject="domain", meta=("sub_domain",)),
+        about=(
+            f"Basic QA: OLMo 3's basic skills test of {skill.replace('_', ' ')} alone, in short "
+            "self-contained English text, as multiple choice."
+        ),
     )
     for skill, ids in SHOT_IDS.items()
 )
 
 # OLMES's `basic_skills:rc::olmes` and `basic_skills:rc:bpb::olmes`: one member of the Base Easy
 # suites, its skills averaged first.
-BASIC_SKILLS = Suite("basic_skills", BASIC_SKILLS_TASKS)
-BASIC_SKILLS_BPB = Suite("basic_skills:bpb", BASIC_SKILLS_TASKS, metric="bpb")
+BASIC_SKILLS = Suite(
+    "basic_skills",
+    BASIC_SKILLS_TASKS,
+    about=(
+        "Basic QA: whether core skills are being acquired in pretraining, by accuracy averaged "
+        "over skills, as one member of Base Easy's accuracy suite."
+    ),
+)
+BASIC_SKILLS_BPB = Suite(
+    "basic_skills:bpb",
+    BASIC_SKILLS_TASKS,
+    metric="bpb",
+    about=(
+        "Basic QA: whether core skills are being acquired in pretraining, by bits per byte of the "
+        "gold answer, as one member of Base Easy's suite for small models."
+    ),
+)

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { DatasetInfo } from '#lib/types.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import SchemaField from './SchemaField.svelte';
 
 	let { info }: { info: DatasetInfo } = $props();
@@ -12,13 +13,13 @@
 <!-- The columns as a tree, the dataset's details and its schema metadata (D91). -->
 <div class="grid gap-8">
 	<!-- The list tables' look (Gate 2): 12px muted labels, rows and rules to the page's edges. -->
-	<section aria-label="Columns">
+	<section aria-label={t('common.columns')}>
 		<div
 			class="sticky top-0 z-1 grid h-9 grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_5rem] items-center gap-5 border-b border-divider bg-background px-5 text-small font-medium text-muted-foreground"
 		>
-			<span>Column</span>
-			<span>Type</span>
-			<span>Nulls</span>
+			<span>{t('datasets.column')}</span>
+			<span>{t('common.type')}</span>
+			<span>{t('datasets.nulls')}</span>
 		</div>
 		<ul>
 			{#each info.schema as field (field.name)}
@@ -27,22 +28,22 @@
 		</ul>
 	</section>
 
-	<section class="px-5" aria-label="Details">
+	<section class="px-5" aria-label={t('datasets.details')}>
 		<dl class="grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-1 text-body">
-			<dt class="text-muted-foreground">Data storage version</dt>
+			<dt class="text-muted-foreground">{t('datasets.storageVersion')}</dt>
 			<dd class="font-mono text-small">{info.details.data_storage_version}</dd>
-			<dt class="text-muted-foreground">Stable row IDs</dt>
-			<dd>{info.details.stable_row_ids ? 'On' : 'Off'}</dd>
-			<dt class="text-muted-foreground">Fragments</dt>
+			<dt class="text-muted-foreground">{t('datasets.stableRowIds')}</dt>
+			<dd>{info.details.stable_row_ids ? t('datasets.on') : t('datasets.off')}</dd>
+			<dt class="text-muted-foreground">{t('datasets.fragments')}</dt>
 			<dd class="tabular-nums">{info.details.fragments.toLocaleString('en-US')}</dd>
 		</dl>
 		{#if info.details.indices.length}
-			<table class="mt-4 w-full border-collapse text-body" aria-label="Indices">
+			<table class="mt-4 w-full border-collapse text-body" aria-label={t('datasets.indices')}>
 				<thead>
 					<tr class="h-8 border-b text-left text-small text-muted-foreground">
-						<th class="px-2 font-medium">Name</th>
-						<th class="px-2 font-medium">Type</th>
-						<th class="px-2 font-medium">Columns</th>
+						<th class="px-2 font-medium">{t('common.name')}</th>
+						<th class="px-2 font-medium">{t('common.type')}</th>
+						<th class="px-2 font-medium">{t('common.columns')}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -56,11 +57,11 @@
 				</tbody>
 			</table>
 		{:else}
-			<p class="mt-4 text-body text-muted-foreground">This version has no indices.</p>
+			<p class="mt-4 text-body text-muted-foreground">{t('datasets.noIndices')}</p>
 		{/if}
 	</section>
 
-	<section class="px-5" aria-label="Schema metadata">
+	<section class="px-5" aria-label={t('datasets.schemaMetadata')}>
 		{#if metadata.length}
 			<dl class="grid gap-2 text-body">
 				{#each metadata as [key, value] (key)}
@@ -70,7 +71,7 @@
 							{#if value.length > CUT}
 								<details>
 									<summary class="cursor-pointer">
-										{value.slice(0, CUT)}… <span class="text-link">Show all</span>
+										{value.slice(0, CUT)}… <span class="text-link">{t('datasets.showAll')}</span>
 									</summary>
 									<pre class="mt-1 whitespace-pre-wrap">{value}</pre>
 								</details>
@@ -82,7 +83,7 @@
 				{/each}
 			</dl>
 		{:else}
-			<p class="text-body text-muted-foreground">This schema has no metadata.</p>
+			<p class="text-body text-muted-foreground">{t('datasets.noMetadata')}</p>
 		{/if}
 	</section>
 </div>

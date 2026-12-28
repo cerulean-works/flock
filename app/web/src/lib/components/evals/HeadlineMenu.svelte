@@ -3,6 +3,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import MenuSearch from '#lib/components/MenuSearch.svelte';
 	import { suiteLabel } from '#lib/eval-table.ts';
+	import { t } from '#lib/i18n/index.ts';
 	import type { Board } from '#lib/leaderboard.ts';
 
 	/**
@@ -44,10 +45,10 @@
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ suites: next })
 			});
-			if (!res.ok) throw new Error(`Flock responded ${res.status}`);
+			if (!res.ok) throw new Error(t('evals.flockResponded', { status: res.status }));
 			await invalidateAll();
 		} catch (e) {
-			toast.error(`Couldn’t change the columns: ${(e as Error).message}`);
+			toast.error(t('leaderboard.columnsFailed', { reason: (e as Error).message }));
 		} finally {
 			saving = false;
 		}
@@ -62,8 +63,8 @@
 		variant={board.headline ? 'quiet-on' : 'quiet'}
 		size="icon-bar"
 		icon="sliders-horizontal"
-		aria-label="Columns"
-		{@attach hint('Columns')}
+		aria-label={t('common.columns')}
+		{@attach hint(t('common.columns'))}
 	/>
 	<Popover.Content
 		align="end"
@@ -71,7 +72,11 @@
 		class="flex w-80 flex-col gap-0 p-0"
 		onOpenAutoFocus={(e) => e.preventDefault()}
 	>
-		<MenuSearch placeholder="Search columns…" label="Search columns" bind:value={query} />
+		<MenuSearch
+			placeholder={t('leaderboard.searchColumns')}
+			label={t('leaderboard.searchColumnsLabel')}
+			bind:value={query}
+		/>
 		<div class="max-h-80 overflow-y-auto p-1 text-body" aria-busy={saving}>
 			{#each listed as key (key)}
 				{@const scale = board.suites[key]?.scale ?? null}
@@ -95,17 +100,17 @@
 					</span>
 				</label>
 			{:else}
-				<p class="px-2 py-2 text-small text-muted-foreground">No columns match.</p>
+				<p class="px-2 py-2 text-small text-muted-foreground">{t('leaderboard.noColumnsMatch')}</p>
 			{/each}
 		</div>
 		<!-- Everyone in the org reads the same board. -->
 		<div class="flex items-center gap-2 border-t border-divider px-3 py-2">
 			<span class="min-w-0 flex-1 truncate text-small text-muted-foreground"
-				>Shared with everyone in {org}</span
+				>{t('leaderboard.sharedWith', { org })}</span
 			>
 			{#if board.headline}
 				<Button variant="quiet" size="bar" disabled={saving} onclick={() => void save(null)}
-					>Reset</Button
+					>{t('leaderboard.reset')}</Button
 				>
 			{/if}
 		</div>

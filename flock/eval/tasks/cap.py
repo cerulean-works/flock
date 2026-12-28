@@ -34,10 +34,21 @@ CAP_PAPER_TASKS = tuple(
                 "check",
             ),
         ),
+        about=(
+            "Real 會考 papers, Taiwan's junior-high exit exam: {subject} questions, in {language}, "
+            "as multiple choice, held out and reported only."
+        ),
     )
     for subject in SUBJECTS
     if subject.name in ("jh_chinese", "jh_english", "jh_math", "jh_science", "jh_social")
 )
 
 # The subjects' unweighted mean, as `tc_edu:cap`'s.
-CAP = Suite("heldout:cap", CAP_PAPER_TASKS)
+CAP = Suite(
+    "heldout:cap",
+    CAP_PAPER_TASKS,
+    about=(
+        "Real 會考 papers, Taiwan's junior-high exit exam, in tc_edu:cap's prompt: held out, "
+        "reported only and never used for a decision."
+    ),
+)

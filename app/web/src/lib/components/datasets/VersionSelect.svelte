@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Select } from '@cerulean-works/ui';
+	import { t } from '#lib/i18n/index.ts';
 	import { untrack } from 'svelte';
 	import { datasetCall, datasetsApi } from '#lib/datasets.ts';
 	import type { Scope } from '#lib/scope.ts';
@@ -76,7 +77,7 @@
 	/** The version the trigger names: the chosen one, or the latest. */
 	const shown = $derived(value ? chosen : (versions?.find((v) => v.version === latest) ?? null));
 	const other = $derived(/^\d+$/.test(value) ? `v${value}` : value);
-	const rowsOf = (v: DatasetVersion) => `${v.rows.toLocaleString('en-US')} rows`;
+	const rowsOf = (v: DatasetVersion) => t('datasets.nRows', { n: v.rows });
 	/** What follows the trigger's name: the version's number (for the latest), tags and rows. */
 	const detail = $derived(
 		[
@@ -96,13 +97,15 @@
 >
 	<Select.Trigger {id} class="h-8 w-full min-w-0 font-normal" aria-label={ariaLabel}>
 		<span class="flex min-w-0 gap-1.5 tabular-nums">
-			<span class="shrink-0">{value ? (chosen ? `v${chosen.version}` : other) : 'Latest'}</span>
+			<span class="shrink-0"
+				>{value ? (chosen ? `v${chosen.version}` : other) : t('datasets.latest')}</span
+			>
 			{#if detail}<span class="truncate text-muted-foreground">· {detail}</span>{/if}
 		</span>
 	</Select.Trigger>
 	<Select.Content class="max-h-80 min-w-72" align="end">
-		<Select.Item value={LATEST} label="Latest">
-			<span class="flex-1">Latest</span>
+		<Select.Item value={LATEST} label={t('datasets.latest')}>
+			<span class="flex-1">{t('datasets.latest')}</span>
 			{#if latest !== null}<span class="text-muted-foreground tabular-nums">v{latest}</span>{/if}
 		</Select.Item>
 		<Select.Separator />
@@ -129,7 +132,7 @@
 					variant="ghost"
 					size="sm"
 					class="w-full justify-start px-1.5 font-normal text-link"
-					onclick={older}>Show older versions</Button
+					onclick={older}>{t('datasets.olderVersions')}</Button
 				>
 			{/if}
 		{/if}
