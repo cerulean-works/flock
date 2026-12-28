@@ -768,6 +768,11 @@ class Store:
             found[run_pk].add(key)
         return [found[run.pk] for run in runs]
 
+    async def versions(self, run_pks: Iterable[int]) -> dict[int, str]:
+        """The version of each run's row (``xmin``) by pk. Every write to a run replaces it, those to its values and history included, so what was read of the run holds while it stays."""
+        sql = "SELECT pk, xmin::text FROM runs WHERE pk = ANY($1)"
+        return dict(await self.db.pool.fetch(sql, list(run_pks)))
+
     async def run_counts(self, project: Project) -> tuple[int, int]:
         """How many runs ``project`` has, and how many of them are active."""
         record = await self.db.fetchrow(

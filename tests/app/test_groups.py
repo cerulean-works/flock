@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from app.api.src.core import proposals
+from app.api.src.core import proposals, values
 from app.api.src.core.group_analysis import signature
+from app.api.src.core.groups import Groups
 
 if TYPE_CHECKING:
     from typing import Any
@@ -324,6 +325,50 @@ def test_seeds_and_nan_is_never_best(api: Client) -> None:
     # A group's own setting wins.
     patch(api, made["id"], best_key="summary.val/loss", best_order="asc")
     assert listed(api)["seeds"]["best"]["run"] == "r0"
+
+
+def test_the_list_reads_only_the_groups_with_a_run_written_since_the_last_visit(
+    api: Client, queries: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read: list[int] = []
+    rows = Groups.rows
+
+    async def spied(self: Groups, project: Any, run_pks: Any = None, *args: Any) -> Any:
+        found = await rows(self, project, run_pks, *args)
+        read.append(len(found))
+        return found
+
+    monkeypatch.setattr(Groups, "rows", spied)
+
+    def visit() -> dict[str, dict]:
+        queries.clear()
+        read.clear()
+        found = listed(api)
+        # A project can have tens of thousands of columns: never all of them.
+        assert not [q for q in queries if values.COLUMNS in q]
+        return found
+
+    three_runs(api)
+    for i, name in enumerate("abc"):
+        api.stream("p", name, summary={"val/loss": 1.0 + i})
+    create(api, name="ab", runs=["a", "b"])
+    made = create(api, name="c", runs=["c"])
+
+    # Answering a new group ranks it, so even the first list has nothing to read.
+    first = visit()
+    assert first["ab"]["best"]["run"] == "a" and first["c"]["best"]["value"] == 3.0
+    assert read == []
+
+    # A new summary, and a group's own setting, are seen at once.
+    api.stream("p", "b", summary={"val/loss": 0.5})
+    found = visit()
+    assert read == [2]
+    assert (found["ab"]["best"]["run"], found["ab"]["best"]["value"]) == ("b", 0.5)
+    patch(api, made["id"], best_key="summary.none")
+    assert visit()["c"]["best"] is None
+    assert group(api, made["id"])["repeat_key"] is None
+    patch(api, made["id"], repeat_key="config.lr")
+    assert group(api, made["id"])["repeat_key"] == "config.lr"
 
 
 def test_primary_columns_without_the_assistant_are_the_varying_keys_and_best(

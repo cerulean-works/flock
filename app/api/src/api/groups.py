@@ -191,26 +191,63 @@ def best_json(found: analysis.Best, rows: dict[str, RunRow]) -> dict[str, Any] |
     }
 
 
-async def group_infos(
-    store: Store, project: Project, groups: list[Group]
-) -> tuple[list[dict[str, Any]], dict[int, Membership], dict[int, RunRow]]:
-    """Each group as the API returns it (``Group`` in the docs), with the membership and run
-    rows read for them."""
-    api = Groups(store)
-    project_best = await api.project_best(project)
-    membership = await api.membership(project, groups)
-    keys = {key for group in groups if (key := best_by(group, project_best)[0])}
-    pks = {pk for found in membership.values() for pk in found.members}
-    rows = await api.rows(project, pks, keys) if pks else {}
-    out = []
-    for group in groups:
-        found = membership[group.pk]
-        members = [rows[pk] for pk in found.members if pk in rows]
+async def rankings(
+    store: Store,
+    project: Project,
+    groups: list[Group],
+    membership: dict[int, Membership],
+    project_best: tuple[str | None, Order | None],
+) -> dict[int, tuple[dict[str, Any] | None, str | None]]:
+    """Each group's best run as the API returns it, and its repeat key, by group pk.
+
+    A group's are kept under its settings and the versions of its members' rows, so only groups with a run written since the last visit are read."""
+    api, kept = Groups(store), store.sampled
+    versions = await store.versions({pk for found in membership.values() for pk in found.members})
+    keys = {
+        group.pk: (
+            "group ranking",
+            *best_by(group, project_best),
+            group.repeat_key,
+            tuple(sorted(group.columns.items())),
+            tuple((pk, versions[pk]) for pk in membership[group.pk].members if pk in versions),
+        )
+        for group in groups
+    }
+    out = {pk: kept.get(key) for pk, key in keys.items()}
+    missing = [group for group in groups if out[group.pk] is kept.MISSING]
+    if not missing:
+        return out
+    pks = {pk for group in missing for pk in membership[group.pk].members}
+    columns = {key for group in missing if (key := best_by(group, project_best)[0])}
+    rows = await api.rows(project, pks, columns)
+    for group in missing:
+        members = [rows[pk] for pk in membership[group.pk].members if pk in rows]
+        found = kinds(group, members)
         key, order = best_by(group, project_best)
         best = None
         if key and order and members:
             by_id = {row.id: row for row in members}
-            best = best_json(analysis.best(members, key, order, kinds(group, members)), by_id)
+            best = best_json(analysis.best(members, key, order, found), by_id)
+        out[group.pk] = best, repeat_key(group, found)
+        # About 100 bytes a member in the key, and the best run's few fields.
+        kept.put(keys[group.pk], out[group.pk], 1000 + 100 * len(members))
+    return out
+
+
+async def group_infos(
+    store: Store,
+    project: Project,
+    groups: list[Group],
+    project_best: tuple[str | None, Order | None],
+) -> tuple[list[dict[str, Any]], dict[int, Membership], dict[int, str | None]]:
+    """Each group as the API returns it (``Group`` in the docs), with the groups' membership and
+    repeat keys."""
+    api = Groups(store)
+    membership = await api.membership(project, groups)
+    ranked = await rankings(store, project, groups, membership, project_best)
+    out = []
+    for group in groups:
+        found = membership[group.pk]
         out.append(
             {
                 "id": group.pk,
@@ -222,22 +259,22 @@ async def group_infos(
                 # The group's own setting; null takes the project's (D217).
                 "best_key": group.best_key,
                 "best_order": group.best_order,
-                "best": best,
+                "best": ranked[group.pk][0],
                 "created_at": iso(group.created_at),
                 "loaded_at": iso(group.loaded_at),
             }
         )
-    return out, membership, rows
+    return out, membership, {pk: repeat for pk, (_, repeat) in ranked.items()}
 
 
 async def group_detail(store: Store, project: Project, group: Group) -> dict[str, Any]:
     """``GET .../groups/{group}``: the group, its runs, how each joined, its dropped runs and
     its settings."""
-    (info,), membership, rows = await group_infos(store, project, [group])
-    found = membership[group.pk]
     api = Groups(store)
+    best = await api.project_best(project)
+    (info,), membership, repeats = await group_infos(store, project, [group], best)
+    found = membership[group.pk]
     names = await api.names([*found.members, *found.dropped])
-    members = [rows[pk] for pk in found.members if pk in rows]
     added_by = await api.added_by(group)
     return {
         **info,
@@ -245,7 +282,7 @@ async def group_detail(store: Store, project: Project, group: Group) -> dict[str
         "dropped": [names[pk] for pk in found.dropped],
         # How each member joined, for the edit page's "+ by hand" (D223): filter or hand.
         "added_by": {names[pk]: added_by.get(pk) for pk in found.members},
-        "repeat_key": repeat_key(group, kinds(group, members)),
+        "repeat_key": repeats[group.pk],
         "columns": group.columns,
         "view": group.view,
     }
@@ -268,8 +305,8 @@ async def list_groups(project: ReadableProjectDep, store: StoreDep, viewer: View
     """The project's groups with their run counts, new matches and best run, the number of
     ungrouped runs, the project's best by setting, and whether the assistant is on for you."""
     api = Groups(store)
-    groups, _, _ = await group_infos(store, project, await api.of_project(project))
     key, order = await api.project_best(project)
+    groups, _, _ = await group_infos(store, project, await api.of_project(project), (key, order))
     return JSONResponse(
         {
             "groups": groups,
