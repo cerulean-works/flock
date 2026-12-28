@@ -52,7 +52,7 @@ Setup resolves your Flock sign-in and discovers the organization's endpoint and 
 
 The temporary settings pin the host and token resolved during setup. Changing `FLOCK_TOKEN`, `FLOCK_HOST` or the saved sign-in later does not change that provider's identity. Revoking the pinned sign-in or losing access to the Flock API can still make a later fetch fail.
 
-Omit access keys from `storage_options` when using this flow. Explicitly supplied keys select static authentication, so an existing client using `creds.storage_options()` does not receive credential-process renewal. Non-credential options, such as a request timeout, can still be supplied through `storage_options`.
+Omit access keys from `storage_options` when using this flow. Explicitly supplied keys select static authentication, so an existing client using `creds.storage_options()` does not receive credential-process renewal. Non-credential options, such as a request timeout, can still be supplied through `storage_options`, except the two retry settings below: Lance takes those from the environment first.
 
 ### Environment changes
 
@@ -71,6 +71,7 @@ The helper changes the current process and the children it starts. It does not c
 | `AWS_SKIP_SIGNATURE` | `false`, so requests are signed. |
 | `AWS_EC2_METADATA_DISABLED` | `true` |
 | `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS` | `false` |
+| `OBJECT_STORE_CLIENT_MAX_RETRIES`, `OBJECT_STORE_CLIENT_RETRY_TIMEOUT` | `10` and `900` seconds, so Lance outlasts a short failure of the storage. A value you set yourself is kept. |
 
 The following variables are removed if present. These removals are already applied to `os.environ`; they are not entries in the returned dictionary.
 

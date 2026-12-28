@@ -7,6 +7,7 @@ from .client import (
     endpoint,
     get_process,
     list_buckets,
+    read,
 )
 
 __all__ = [
@@ -18,4 +19,5 @@ __all__ = [
     "endpoint",
     "get_process",
     "list_buckets",
+    "read",
 ]
