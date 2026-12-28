@@ -28,13 +28,6 @@ if TYPE_CHECKING:
     from flock.eval.requests import TokenValues
 
 
-@pytest.fixture
-def offline_model(monkeypatch: pytest.MonkeyPatch, scorer: ScoringModel) -> None:
-    monkeypatch.setitem(run.TASKS, TASK.name, TASK)
-    monkeypatch.setattr(ScoringModel, "from_pretrained", lambda *args, **kwargs: scorer)
-    monkeypatch.setenv("FLOCK_COMMIT", "abc123")
-
-
 def reference(scorer: ScoringModel, window: list[int]) -> dict[str, torch.Tensor]:
     """Every per-token value of one window, from one unbatched forward pass: the values at each position for the token it predicts."""
     with torch.no_grad():

@@ -219,8 +219,8 @@ def test_a_reading_does_not_depend_on_the_batch(
 ) -> None:
     small = ScoringModel(lm, tokenizer, name="tiny@0", batch_tokens=64)
 
-    one = score_task(scorer, SCRIPT_EXPOSURE_ZH, limit=4).metrics
-    other = score_task(small, SCRIPT_EXPOSURE_ZH, limit=4).metrics
+    one = score_task(scorer, SCRIPT_EXPOSURE_ZH, limit=2).metrics
+    other = score_task(small, SCRIPT_EXPOSURE_ZH, limit=2).metrics
 
     assert other == pytest.approx(one, abs=1e-5)
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING
 
 import pytest
@@ -7,8 +8,9 @@ import torch
 from tokenizers import Tokenizer, decoders, models, pre_tokenizers, trainers
 from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
 
-from flock.eval import results
+from flock.eval import results, run
 from flock.eval.model import ScoringModel
+from flock.eval.run import EvalConfig, evaluate
 from flock.eval.tasks import Dataset
 from flock.eval.tasks.perplexity import _docs_by_domain
 
@@ -16,6 +18,7 @@ from . import toy
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+    from pathlib import Path
     from typing import Any
 
 
@@ -74,6 +77,54 @@ def lm(tokenizer: PreTrainedTokenizerFast) -> LlamaForCausalLM:
 @pytest.fixture
 def scorer(lm: LlamaForCausalLM, tokenizer: PreTrainedTokenizerFast) -> ScoringModel:
     return ScoringModel(lm, tokenizer, name="tiny@0")
+
+
+@pytest.fixture
+def offline_model(monkeypatch: pytest.MonkeyPatch, scorer: ScoringModel) -> None:
+    """A run of `toy.TASK` finds the task by name, scores the tiny model whatever its id, and reads a clean commit."""
+    monkeypatch.setitem(run.TASKS, toy.TASK.name, toy.TASK)
+    monkeypatch.setattr(ScoringModel, "from_pretrained", lambda *args, **kwargs: scorer)
+    monkeypatch.setenv("FLOCK_COMMIT", "abc123")
+
+
+@pytest.fixture(scope="session")
+def scored_once(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str, EvalConfig], Path]:
+    """Scores a config the first time a test asks for `name` and returns that run's folder every time, for tests that only read it."""
+    folders: dict[str, Path] = {}
+
+    def score(name: str, config: EvalConfig) -> Path:
+        if name not in folders:
+            out = tmp_path_factory.mktemp(name)
+            evaluate(dataclasses.replace(config, out=out))
+            folders[name] = out
+        return folders[name]
+
+    return score
+
+
+@pytest.fixture
+def two_runs(
+    monkeypatch: pytest.MonkeyPatch,
+    lm: LlamaForCausalLM,
+    tokenizer: PreTrainedTokenizerFast,
+    scored_once: Callable[[str, EvalConfig], Path],
+) -> list[Path]:
+    """The folders of two tiny models' runs of every prompt path, for tests that only read them."""
+    torch.manual_seed(1)
+    pair = {"tiny@0": lm, "tiny@1": LlamaForCausalLM(lm.config).eval()}
+    monkeypatch.setattr(
+        ScoringModel,
+        "from_pretrained",
+        lambda name, **kwargs: ScoringModel(pair[name], tokenizer, name=name),
+    )
+    for task in toy.PROMPT_PATHS:
+        monkeypatch.setitem(run.TASKS, task.name, task)
+    names = tuple(task.name for task in toy.PROMPT_PATHS)
+    # `toy:generative_code` runs the tiny models' text as programs, which fail harmlessly.
+    return [
+        scored_once(f"every-path-{name}", EvalConfig(model=name, tasks=names, run_code=True))
+        for name in pair
+    ]
 
 
 @pytest.fixture(autouse=True)
