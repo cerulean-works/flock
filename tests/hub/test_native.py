@@ -57,12 +57,17 @@ class FlockServer(ThreadingHTTPServer):
         pass
 
     def listen(self, delay: float = 0.0) -> None:
-        def serve() -> None:
+        if delay == 0:
+            self.socket.listen(self.request_queue_size)
+            threading.Thread(target=self.serve_forever, daemon=True).start()
+            return
+
+        def later() -> None:
             time.sleep(delay)
             self.socket.listen(self.request_queue_size)
             self.serve_forever()
 
-        threading.Thread(target=serve, daemon=True).start()
+        threading.Thread(target=later, daemon=True).start()
 
 
 class Flock:
@@ -430,6 +435,14 @@ def test_a_failed_key_request_is_asked_again(binary: str, flock: Flock, failure:
     assert [method for method, *_ in flock.requests] == ["POST", "POST"]
 
 
+def test_a_key_request_with_an_error_is_final(binary: str, flock: Flock) -> None:
+    flock.failures = [(502, {"error": "no"})]
+    key = {**KEY, "expires_at": 3.5e9}
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, key)]}
+    assert compare(binary, flock, ["s3", "credentials", "--format", "json"])
+    assert [method for method, *_ in flock.requests] == ["POST"]
+
+
 def test_a_lost_connection_is_asked_again(binary: str, flock: Flock) -> None:
     flock.failures = [DROPPED]
     flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
@@ -445,11 +458,37 @@ def test_a_refused_connection_is_asked_again(
     late.listen(delay=1.0)
     monkeypatch.setenv("FLOCK_HOST", late.host)
     monkeypatch.setenv("FLOCK_TOKEN", "secret")
+    started = time.monotonic()
     try:
         assert compare(binary, late, ["s3", "buckets", "list", "--org", "acme"])
+        assert time.monotonic() - started >= 1.0
     finally:
         late.server.shutdown()
         late.server.server_close()
+
+
+def test_a_read_gives_up_after_five_tries(binary: str, flock: Flock) -> None:
+    flock.requests, flock.failures = [], [(502, b"")] * 5
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    run = execute([binary, "s3", "buckets", "list", "--org", "acme"])
+    assert run.returncode == 1 and "502" in run.stderr
+    assert [method for method, *_ in flock.requests] == ["GET"] * 5
+
+
+@pytest.mark.parametrize("status", [502, 503, 504])
+def test_a_failed_whoami_is_handed_over(binary: str, flock: Flock, status: int) -> None:
+    flock.failures = [(status, b"")]
+    flock.answers = {"me": (200, PROFILE), "pages": []}
+    assert not compare(binary, flock, ["whoami"])
+    assert [method for method, *_ in flock.requests] == ["GET"]
+
+
+def test_a_lost_whoami_asks_once(binary: str, flock: Flock) -> None:
+    flock.requests, flock.failures = [], [DROPPED]
+    flock.answers = {"me": (200, PROFILE), "pages": []}
+    run = execute([binary, "whoami"])
+    assert run.returncode == 1
+    assert [method for method, *_ in flock.requests] == ["GET"]
 
 
 @pytest.mark.parametrize("answer", [(500, b""), (502, {"error": "no"})])
@@ -459,10 +498,29 @@ def test_a_refusal_is_final(binary: str, flock: Flock, answer: tuple[int, Any]) 
     assert [method for method, *_ in flock.requests] == ["GET"]
 
 
-def test_a_change_is_not_sent_again_after_a_502(binary: str, flock: Flock) -> None:
-    flock.failures = [(502, b"")]
+@pytest.mark.parametrize(
+    "failure",
+    [(502, b""), (503, b""), (504, b""), (502, {"error": "no"})],
+    ids=["502", "503", "504", "error"],
+)
+def test_a_change_is_not_sent_again_after_a_failure(
+    binary: str, flock: Flock, failure: tuple[int, Any]
+) -> None:
+    flock.failures = [failure]
     flock.answers = {"me": (200, PROFILE), "pages": [(201, {"name": "a"})]}
     assert compare(binary, flock, ["s3", "buckets", "create", "a", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["POST"]
+
+
+@pytest.mark.parametrize("answer", ["", "null", "{}", "[]", "<html>", '{"results": [{}]}'])
+def test_a_malformed_key_answer_is_not_sent_again(binary: str, flock: Flock, answer: str) -> None:
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, KEY)]}
+    flock.requests, flock.written = [], answer
+    try:
+        run = execute([binary, "s3", "credentials", "--format", "json"])
+    finally:
+        flock.written = None
+    assert run.returncode == 1 and "panicked" not in run.stderr
     assert [method for method, *_ in flock.requests] == ["POST"]
 
 

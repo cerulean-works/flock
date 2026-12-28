@@ -136,7 +136,8 @@ fn human(mut size: f64) -> String {
 // ---------------------------------------------------------------------- the account
 
 fn whoami(api: &mut Api, args: &Args) -> Ended {
-    let (status, me) = api.send("GET", "me", &[], None)?;
+    // Python's `flock whoami` asks once and lets Python word a failure.
+    let (status, me) = api.send_once("GET", "me", &[], None)?;
     let mut me = me.ok_or(Failure::Strange)?;
     let host = api.credentials.host.clone();
     if status != 200 {

@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::json::truthy;
 use crate::names::escape;
 
-/// How long to wait after `failures` failures in a row, or `None` once the time is up. Waits double from 1 to 8 seconds, each cut at random by up to half, so that readers stopped together don't return together.
+/// How long to wait after `failures` failures in a row, or `None` once the time is up. Waits double from 1 to 8 seconds, each cut at random by up to half, so that readers stopped together don't return together. This is Python's `pause` with `PATIENCE = 15`.
 fn wait(failures: u32) -> Option<f64> {
     const WAITS: [u64; 4] = [1, 2, 4, 8];
     let index = usize::try_from(failures.checked_sub(1)?).ok()?;
@@ -28,6 +28,20 @@ fn chance() -> f64 {
             now.map_or(0, |since| since.as_nanos() as u64) ^ u64::from(std::process::id())
         });
     (number >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// Whether Python's `_Api.call` sends the request again after it: a lost or refused connection, or a timeout.
+fn retryable(error: &ureq::Error) -> bool {
+    matches!(
+        error,
+        ureq::Error::ConnectionFailed
+            | ureq::Error::HostNotFound
+            | ureq::Error::Io(_)
+            | ureq::Error::Protocol(_)
+            | ureq::Error::Timeout(_)
+            | ureq::Error::Tls(_)
+            | ureq::Error::Rustls(_)
+    )
 }
 
 /// What changes how httpx connects, so Python makes those calls.
@@ -147,7 +161,7 @@ impl Api {
         Some(Api { credentials: resolve(host)?, agent: config.into(), wrote: false })
     }
 
-    /// Sends a request; returns the status and the answer, null when it's empty and `None` when it isn't JSON.
+    /// Sends a request; returns the status and the answer, null when it's empty and `None` when it isn't JSON. A GET and the key request are sent again when Flock or its proxy is briefly away.
     pub fn send(
         &mut self,
         method: &str,
@@ -155,13 +169,35 @@ impl Api {
         params: &[(&str, &str)],
         body: Option<&Value>,
     ) -> Result<(u16, Option<Value>), Failure> {
+        self.send_with(method, route, params, body, true)
+    }
+
+    /// Sends a request once, as Python's `flock whoami` does.
+    pub fn send_once(
+        &mut self,
+        method: &str,
+        route: &str,
+        params: &[(&str, &str)],
+        body: Option<&Value>,
+    ) -> Result<(u16, Option<Value>), Failure> {
+        self.send_with(method, route, params, body, false)
+    }
+
+    fn send_with(
+        &mut self,
+        method: &str,
+        route: &str,
+        params: &[(&str, &str)],
+        body: Option<&Value>,
+        again: bool,
+    ) -> Result<(u16, Option<Value>), Failure> {
         self.wrote |= method != "GET";
         let host = &self.credentials.host;
         let query: Vec<String> = params.iter().map(|(name, value)| format!("{name}={}", escape(value))).collect();
         let mark = if query.is_empty() { "" } else { "?" };
         let url = format!("{host}/api/v1/{route}{mark}{}", query.join("&"));
         // Python sends a GET and the key request again: neither changes anything.
-        let repeat = method == "GET" || route == "s3/credentials";
+        let repeat = again && (method == "GET" || (method == "POST" && route == "s3/credentials"));
         let unreachable = |error: ureq::Error| Failure::Refused(format!("Couldn't reach {host}: {error}"), Value::Null);
         let mut failures = 1u32;
         loop {
@@ -195,7 +231,7 @@ impl Api {
                     return Ok((status, read));
                 }
                 Err(error) => {
-                    if let Some(pause) = pause {
+                    if let Some(pause) = pause.filter(|_| retryable(&error)) {
                         std::thread::sleep(Duration::from_secs_f64(pause));
                         failures += 1;
                         continue;
@@ -245,5 +281,22 @@ impl Api {
             }
             _ => Err(Failure::Strange),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waits_double_from_one_to_eight_and_stop() {
+        for (failures, full) in [(1, 1.0), (2, 2.0), (3, 4.0), (4, 8.0)] {
+            for _ in 0..20 {
+                let waited = wait(failures).expect("a wait");
+                assert!((full * 0.5..=full).contains(&waited), "{failures}: {waited}");
+            }
+        }
+        assert_eq!(wait(0), None);
+        assert_eq!(wait(5), None);
     }
 }
