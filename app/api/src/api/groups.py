@@ -203,9 +203,8 @@ async def rankings(
     A group's are kept under its settings and the versions of its members' rows, so only groups with a run written since the last visit are read."""
     api, kept = Groups(store), store.sampled
     versions = await store.versions({pk for found in membership.values() for pk in found.members})
-    keys = {
+    kept_at = {
         group.pk: (
-            "group ranking",
             *best_by(group, project_best),
             group.repeat_key,
             tuple(sorted(group.columns.items())),
@@ -213,7 +212,7 @@ async def rankings(
         )
         for group in groups
     }
-    out = {pk: kept.get(key) for pk, key in keys.items()}
+    out = {pk: kept.get(("group ranking", pk), version) for pk, version in kept_at.items()}
     missing = [group for group in groups if out[group.pk] is kept.MISSING]
     if not missing:
         return out
@@ -229,8 +228,9 @@ async def rankings(
             by_id = {row.id: row for row in members}
             best = best_json(analysis.best(members, key, order, found), by_id)
         out[group.pk] = best, repeat_key(group, found)
-        # About 100 bytes a member in the key, and the best run's few fields.
-        kept.put(keys[group.pk], out[group.pk], 1000 + 100 * len(members))
+        # About 100 bytes a member in the version, and the best run's few fields.
+        size = 1000 + 100 * len(members)
+        kept.put(("group ranking", group.pk), out[group.pk], size, kept_at[group.pk])
     return out
 
 

@@ -328,7 +328,7 @@ def test_seeds_and_nan_is_never_best(api: Client) -> None:
 
 
 def test_the_list_reads_only_the_groups_with_a_run_written_since_the_last_visit(
-    api: Client, queries: list[str], monkeypatch: pytest.MonkeyPatch
+    flock: FlockServer, api: Client, queries: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     read: list[int] = []
     rows = Groups.rows
@@ -359,10 +359,11 @@ def test_the_list_reads_only_the_groups_with_a_run_written_since_the_last_visit(
     assert first["ab"]["best"]["run"] == "a" and first["c"]["best"]["value"] == 3.0
     assert read == []
 
-    # A new summary, and a group's own setting, are seen at once.
+    # A new summary, and a group's own setting, are seen at once, and replace what was kept.
+    kept = len(flock.store.sampled)
     api.stream("p", "b", summary={"val/loss": 0.5})
     found = visit()
-    assert read == [2]
+    assert read == [2] and len(flock.store.sampled) == kept
     assert (found["ab"]["best"]["run"], found["ab"]["best"]["value"]) == ("b", 0.5)
     patch(api, made["id"], best_key="summary.none")
     assert visit()["c"]["best"] is None

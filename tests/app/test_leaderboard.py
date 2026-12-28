@@ -887,7 +887,7 @@ def test_pin_an_eval_and_a_training_run_and_read_the_leaderboard_back(
 
 
 def test_the_leaderboard_reads_only_the_runs_written_since_the_last_visit(
-    api: Client, queries: list[str], monkeypatch: pytest.MonkeyPatch
+    flock: FlockServer, api: Client, queries: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     read: list[str] = []
     for name in ("eval_scored", "training_scored"):
@@ -927,12 +927,14 @@ def test_the_leaderboard_reads_only_the_runs_written_since_the_last_visit(
     rows, many, new = visit()
     assert len(rows) == 10 and new == ["e2", "e3", "e4", "t2", "t3", "t4"] and many < few + 6
 
-    # A later eval step and a new summary are each seen at once, and only those runs are read.
+    # A later eval step and a new summary are each seen at once, only those runs are read, and
+    # their scores replace the old ones.
+    kept = len(flock.store.sampled)
     later = {"_step": 3, "global_step": 300, "eval/suites/a": 0.9}
     api.stream("train", "t0", history=[later], offset=3)
     api.stream("bank", "e0", summary=suite_scores(0.8, 1.0))
     rows, _, new = visit()
-    assert new == ["e0", "t0"]
+    assert new == ["e0", "t0"] and len(flock.store.sampled) == kept
     assert rows["t0"]["step"] == 300 and rows["t0"]["values"] == {"suites/a": 0.9}
     assert rows["e0"]["values"]["suites/a"] == 0.8
 

@@ -312,36 +312,38 @@ class SampledCache:
     Keys name a run's stream at a line count, a series, its x axis and its point cap: series
     only grow (D78) and run pks aren't reused, so an entry never goes stale; a resumed run
     logs more lines and gets new ones. Least recently used entries go past ``max_bytes``.
-    What other pages read of runs is kept here too, under the version of each run's row
-    (``Store.versions``): table cells, the leaderboard's scores, groups' best runs.
+    What other pages read of runs is kept here too, at the version of each run's row
+    (``Store.versions``): table cells, the leaderboard's scores, groups' best runs. So are
+    comparisons of two eval runs. An entry put with a ``version`` is found at that one only, and
+    the next one replaces it, so a run being written leaves no entry behind at each write.
     """
 
     def __init__(self, max_bytes: int = 256 << 20) -> None:
         self.max_bytes = max_bytes
         self.bytes = 0
-        self._entries: OrderedDict[tuple, tuple[Any, int]] = OrderedDict()
+        self._entries: OrderedDict[tuple, tuple[Any, int, Any]] = OrderedDict()
 
     MISSING: ClassVar[object] = object()
 
-    def get(self, key: tuple) -> Any:
+    def get(self, key: tuple, version: Any = None) -> Any:
         """The value kept at ``key`` (None counts: a series with no plottable points), or
-        ``MISSING``."""
+        ``MISSING``, also when it was kept at another ``version``."""
         entry = self._entries.get(key)
-        if entry is None:
+        if entry is None or entry[2] != version:
             return self.MISSING
         self._entries.move_to_end(key)
         return entry[0]
 
-    def put(self, key: tuple, value: Any, size: int) -> None:
+    def put(self, key: tuple, value: Any, size: int, version: Any = None) -> None:
         if size > self.max_bytes:
             return
         old = self._entries.pop(key, None)
         if old is not None:
             self.bytes -= old[1]
-        self._entries[key] = (value, size)
+        self._entries[key] = (value, size, version)
         self.bytes += size
         while self.bytes > self.max_bytes:
-            _, (_, gone) = self._entries.popitem(last=False)
+            _, (_, gone, _) = self._entries.popitem(last=False)
             self.bytes -= gone
 
     def __len__(self) -> int:

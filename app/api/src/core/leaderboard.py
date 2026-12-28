@@ -3,6 +3,7 @@ import re
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from itertools import batched
 from typing import Any, ClassVar, Literal
 
 import numpy as np
@@ -742,13 +743,17 @@ class Leaderboard:
         return (await self.steps_of([run]))[run.pk]
 
     async def steps_of(self, runs: Sequence[Run]) -> dict[int, dict[int, EvalStep]]:
-        """``steps`` of each of ``runs`` by its pk, in two queries however many they are."""
+        """``steps`` of each of ``runs`` by its pk, read eight runs at a time: a long run's step columns are megabytes each, dropped once its evals are found."""
+        out = {run.pk: {} for run in runs}
         keys = await self.store.run_keys(runs)
         wanted = {key for of_run in keys for key in of_run if key.startswith("eval/")}
         if not wanted:
-            return {run.pk: {} for run in runs}
-        histories = await self.store.histories(runs, [*wanted, "global_step", "_step"])
-        return {run.pk: eval_steps(found) for run, found in zip(runs, histories, strict=True)}
+            return out
+        for batch in batched(runs, 8):
+            found = await self.store.histories(batch, [*wanted, "global_step", "_step"])
+            for run, history in zip(batch, found, strict=True):
+                out[run.pk] = eval_steps(history)
+        return out
 
     async def boards(self, org: Org) -> list[Board]:
         """The org's named boards, by name."""
@@ -860,8 +865,10 @@ class Leaderboard:
 
         A run's are kept under the version of its row (``xmin``), which every write to the run replaces, its history's included, so only runs written since the last visit are read."""
         kept = self.store.sampled
-        keys = {
-            pk: ("board scores", pk, version, org.name, project, steps[pk], pk in or_last)
+        keys = {pk: ("board scores", pk, steps[pk], pk in or_last) for pk in steps}
+        # An org or project can be renamed without a write to its runs.
+        kept_at = {
+            pk: (version, org.name, project)
             for pk, version, project in await self.store.db.fetch(
                 "SELECT r.pk, r.xmin::text, pr.name FROM runs r "
                 "JOIN projects pr ON pr.pk = r.project_pk "
@@ -869,7 +876,7 @@ class Leaderboard:
                 list(steps),
             )
         }
-        out = {pk: kept.get(key) for pk, key in keys.items()}
+        out = {pk: kept.get(keys[pk], version) for pk, version in kept_at.items()}
         missing = [pk for pk, scores in out.items() if scores is kept.MISSING]
         for pk in missing:
             del out[pk]
@@ -912,7 +919,8 @@ class Leaderboard:
             if pk in out:
                 scores = out[pk]
                 # About 200 bytes a score, with its name.
-                kept.put(keys[pk], scores, 200 * (1 + len(scores.scores if scores else ())))
+                size = 200 * (1 + len(scores.scores if scores else ()))
+                kept.put(keys[pk], scores, size, kept_at[pk])
         return out
 
     async def scored(self, org: Org, board: Board | None = None) -> list[Scored]:
