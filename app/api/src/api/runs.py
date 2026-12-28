@@ -799,8 +799,8 @@ async def eval_readers(run: Run, other: str | None, store: Store, viewer: User |
     return EvalRuns(found, PairFiles(store, asyncio.get_running_loop()))
 
 
-# A pair's comparison, kept for the pairs asked for last: a large suite's reads hundreds of files.
-DIFF_ANSWERS = KeptAnswers(DIFFS, 16)
+# A pair's comparison, kept because a large suite's reads hundreds of files.
+DIFF_ANSWERS = KeptAnswers("diff", DIFFS)
 
 
 @public.get("/projects/{entity}/{project}/runs/{run}/diff")
@@ -813,8 +813,8 @@ async def diff_runs(
     """The run compared doc by doc with another eval run, as ``flock eval diff --json`` prints
     it: eval's ``ItemDiff`` (025, D185). The other run must be readable too; either one unknown
     or unreadable is the same 404. 404 if either has no ``results.json``, and 409 with eval's
-    reason if the diff refuses the pair. The answer is kept for the last 16 pairs, until either
-    run's files change."""
+    reason if the diff refuses the pair. The answer is kept in
+    memory until either run's files change or newer entries need its room."""
     # The diff runs in a thread of its own pool, and the files it needs are read through this
     # loop, so two runs' hundreds of files never travel to the client.
     pair = await eval_readers(run, other, store, viewer)
@@ -822,17 +822,21 @@ async def diff_runs(
     def compare() -> bytes:
         with closing(pair):
             a, b = pair.read()
-            tasks_b = {t.task: t.task_hash for t in b.tasks}
-            alike = [t for t in a.tasks if tasks_b.get(t.task) == t.task_hash]
-            # The tasks the diff reads: those with an outcome per doc.
-            pair.read_ahead(
-                [a, b], [t.task for t in alike if scale(t.primary_metric) == "accuracy"]
-            )
+            # The tasks the diff reads: those with an outcome per doc, which files have from
+            # schema 9 on.
+            if min(a.schema_version, b.schema_version) >= 9:
+                tasks_b = {t.task: (t.task_hash, t.primary_metric) for t in b.tasks}
+                alike = [
+                    t for t in a.tasks if tasks_b.get(t.task) == (t.task_hash, t.primary_metric)
+                ]
+                pair.read_ahead(
+                    [a, b], [t.task for t in alike if scale(t.primary_metric) == "accuracy"]
+                )
             return orjson.dumps(diff(a, b).to_dict())
 
     try:
         with telemetry.span("compare eval runs"):
-            answer = await DIFF_ANSWERS.get(await pair.key(), compare)
+            answer = await DIFF_ANSWERS.get(store.sampled, await pair.key(), compare)
         return Response(answer, media_type="application/json")
     except FileNotFoundError as exc:
         raise APIError(404, str(exc)) from exc
@@ -1006,9 +1010,9 @@ def _accuracy_suites(a: WrittenResults, b: WrittenResults) -> dict[str, list[str
 
 # The suite squares of a pair (029): reading every accuracy task of two runs takes seconds, so it
 # runs on a worker of its own, never holding up the lists' and docs' reads in `DIFFS`, and its
-# answer is kept for the last few pairs.
+# answer is kept.
 SQUARES = ThreadPoolExecutor(max_workers=1, thread_name_prefix="squares")
-SQUARE_ANSWERS = KeptAnswers(SQUARES, 8)
+SQUARE_ANSWERS = KeptAnswers("squares", SQUARES)
 
 
 async def _suite_names(pair: EvalRuns) -> Response:
@@ -1049,7 +1053,7 @@ async def run_items_suites(
 ) -> Response:
     """The compare page's row of suite squares for two runs (029): each suite both runs recorded alike that holds a task of its own, with its tasks (every accuracy task under it both scored under one hash), the number of docs in each cell of their diff, and up to 800 of its docs as ``[A's margin, B's margin, cell, task, place, id]`` (the cell an index into eval's ``CELLS``, the task one into ``tasks``, the place the doc's in that task's cell in the list's default order), taken evenly through each cell in the list's default order, margins rounded to 3 decimals.
 
-    Each task is computed once for all its suites. A task a run has no predictions for, or whose predictions the viewer can't read (a private dataset's, outside the organization), is left out of its suites. The answer is kept for the last 8 pairs. 404 as ``.../items`` for a run unknown, unreadable or without results; 409 with eval's reason otherwise.
+    Each task is computed once for all its suites. A task a run has no predictions for, or whose predictions the viewer can't read (a private dataset's, outside the organization), is left out of its suites. The answer is kept as the diff's is. 404 as ``.../items`` for a run unknown, unreadable or without results; 409 with eval's reason otherwise.
 
     With ``names``, each suite's name and tasks only (the command menu's benchmarks), read from the two results files without their predictions: the time of a read, not of the squares (seconds for a pair not kept). A task still uploading is listed; an outsider's private one is not."""
     pair = await eval_readers(run, other, store, viewer)
@@ -1100,7 +1104,7 @@ async def run_items_suites(
 
     try:
         with telemetry.span("compute eval squares"):
-            answer = await SQUARE_ANSWERS.get(await pair.key(), read)
+            answer = await SQUARE_ANSWERS.get(store.sampled, await pair.key(), read)
     except FileNotFoundError as exc:
         raise APIError(404, str(exc)) from exc
     except ValueError as exc:

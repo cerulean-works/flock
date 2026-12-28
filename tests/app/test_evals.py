@@ -21,7 +21,8 @@ import pytest
 from app.api.src.api.runs import run_item, run_item_tokens, run_items
 from app.api.src.core import evals
 from app.api.src.core.errors import Invalid
-from app.api.src.core.evals import KeptAnswers, PairFiles
+from app.api.src.core.evals import EvalRun, EvalRuns, KeptAnswers, PairFiles
+from app.api.src.core.history import SampledCache
 from flock.eval.diff import diff
 from flock.eval.items import CELLS, ONE_RUN, items
 from flock.eval.results import READ_SCHEMAS, Results, WrittenResults, read_results
@@ -269,7 +270,7 @@ class HeldStore:
         self.cancelled: list[str] = []
         self.let_go = asyncio.Event()
 
-    async def read_file(self, run: Run, name: str, max_bytes: int) -> bytes:
+    async def read_file(self, run: Run, name: str, max_bytes: int) -> bytes | None:
         self.names.append(name)
         try:
             await self.let_go.wait()
@@ -317,6 +318,27 @@ def test_files_are_read_ahead_a_few_at_a_time_within_the_budget() -> None:
     asyncio.run(check())
 
 
+def test_a_run_without_results_stops_the_other_runs_read() -> None:
+    """Both runs' ``results.json`` are asked for at once; when the first run has none, the second's read is stopped."""
+
+    class OneMissing(HeldStore):
+        async def read_file(self, run: Run, name: str, max_bytes: int) -> bytes | None:
+            return None if run.pk == 1 else await super().read_file(run, name, max_bytes)
+
+    async def check() -> None:
+        store = OneMissing()
+        files = PairFiles(cast("Store", store), asyncio.get_running_loop())
+        runs = [cast("Run", SimpleNamespace(pk=pk)) for pk in (1, 2)]
+        pair = EvalRuns([EvalRun(run, f"o/p/{run.pk}", False) for run in runs], files)
+        with pytest.raises(FileNotFoundError):
+            await asyncio.get_running_loop().run_in_executor(None, pair.read)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert len(asyncio.all_tasks()) == 1  # this one: no read is left waiting
+
+    asyncio.run(check())
+
+
 def test_visitors_share_one_computation_and_an_error_isnt_kept() -> None:
     """Two visitors asking for one answer at once compute it once, also when the first leaves; the oldest answer goes first; and a refusal is computed again."""
     computed = []
@@ -330,10 +352,10 @@ def test_visitors_share_one_computation_and_an_error_isnt_kept() -> None:
         return name.encode()
 
     async def check(pool: ThreadPoolExecutor) -> None:
-        kept = KeptAnswers(pool, 2)
-        first = asyncio.create_task(kept.get("a", partial(answer, "a")))
+        kept, cache = KeptAnswers("test", pool), SampledCache(max_bytes=2)
+        first = asyncio.create_task(kept.get(cache, "a", partial(answer, "a")))
         await asyncio.get_running_loop().run_in_executor(None, started.wait, 10)
-        second = asyncio.create_task(kept.get("a", partial(answer, "a")))
+        second = asyncio.create_task(kept.get(cache, "a", partial(answer, "a")))
         await asyncio.sleep(0)
         first.cancel()
         go_on.set()
@@ -342,12 +364,12 @@ def test_visitors_share_one_computation_and_an_error_isnt_kept() -> None:
 
         for _ in range(2):
             with pytest.raises(ValueError, match="refused"):
-                await kept.get("bad", partial(answer, "bad"))
+                await kept.get(cache, "bad", partial(answer, "bad"))
         assert computed == ["a", "bad", "bad"]
 
-        # `a` is used again before a third answer, so `b` is the one let go.
+        # The cache holds two answers of a byte. `a` is used again before a third, so `b` goes.
         for name in ("b", "a", "c", "a", "b"):
-            assert await kept.get(name, partial(answer, name)) == name.encode()
+            assert await kept.get(cache, name, partial(answer, name)) == name.encode()
         assert computed[3:] == ["b", "c", "b"]
 
     started, go_on = threading.Event(), threading.Event()

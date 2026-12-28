@@ -854,10 +854,15 @@ def test_a_page_shown_again_reads_only_the_runs_written_since(
     # A finished run written again is read again, alone but for the running one.
     api.stream("p", "e1", summary={"suites/a": 0.9})
     assert column("summary.suites/a") == [0.5, 0.5, 0.9] and read == [2]
-    # A text in a column of whole numbers changes how all its cells are sent.
-    api.create_run("p", "e3", config={"model": "m"})
-    api.stream("p", "e3", complete=0)
-    assert column("config.model") == ["m", 1, 1, 1]
+    # A fraction in a column of whole numbers changes how its other numbers are sent, once a
+    # text keeps them from being sent as one array.
+    for name, model, kinds in (
+        ("e3", "m", [str, int, int, int]),
+        ("e4", 1.5, [float, str] + [float] * 3),
+    ):
+        api.create_run("p", name, config={"model": model})
+        api.stream("p", name, complete=0)
+        assert [type(value) for value in column("config.model")] == kinds
 
 
 def test_table_stream_keeps_run_events_without_metric_replay(

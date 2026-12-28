@@ -119,8 +119,7 @@ def items(
     if limit is not None and limit < 1:
         raise ValueError(f"limit must be at least 1, not {limit}")
 
-    found = read_items(runs, task)
-    kept = [item for cell, item in found if keep in ("all", cell)]
+    kept = [item for _, item in read_items(runs, task, keep)]
     if seed is not None:
         size = len(kept) if limit is None else min(limit, len(kept))
         # Places are sampled, then sorted, so the sample keeps the doc order.
@@ -150,8 +149,10 @@ def items_by_cell(runs: Sequence[WrittenResults], task: str) -> dict[str, list[I
     return cells
 
 
-def read_items(runs: Sequence[WrittenResults], task: str) -> list[tuple[str, Item]]:
-    """Returns every doc of a task in doc order, each with its outcome: `right` or `wrong` for one run, its cell of the diff for two. Every doc is checked, so a mixed-up file is refused whichever docs a caller keeps. Raises as [`items`] does."""
+def read_items(
+    runs: Sequence[WrittenResults], task: str, keep: str = "all"
+) -> list[tuple[str, Item]]:
+    """Returns a task's docs in doc order, those with the outcome `keep` or all of them, each with its outcome: `right` or `wrong` for one run, its cell of the diff for two. Every doc is checked, kept or not, so a mixed-up file is refused whichever docs a caller keeps. Takes one run or two, as its callers check. Raises as [`items`] does."""
     if len(runs) == 2:
         check_instrument(*runs)
 
@@ -306,6 +307,8 @@ def read_items(runs: Sequence[WrittenResults], task: str) -> list[tuple[str, Ite
                     share=share,
                 )
             )
+        if keep not in ("all", cell):
+            continue
         row = rows_of[0][i]
         item = Item(
             task=task,

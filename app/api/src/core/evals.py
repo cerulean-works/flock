@@ -16,6 +16,7 @@ from huggingface_hub.utils import build_hf_headers
 from tokenizers import Tokenizer
 
 from app.api.src import telemetry
+from app.api.src.core.history import SampledCache
 from app.api.src.core.store import Run, Store
 from flock.eval.results import WrittenResults
 
@@ -145,7 +146,18 @@ class EvalRuns:
 
     def read(self) -> list[WrittenResults]:
         """Each run's ``results.json``, read side by side. Called from a comparison's thread, as all below."""
-        self.files.read_ahead((of.run, "results.json", 0) for of in self.runs)
+        # A route that keeps no answer never asked for the ``key``, so no size is known.
+        self.files.read_ahead(
+            (of.run, "results.json", self.sizes.get((of.run.pk, "results.json"), 0))
+            for of in self.runs
+        )
+        try:
+            return self._written()
+        except BaseException:
+            self.close()  # one run's file is missing or damaged: the other's isn't needed
+            raise
+
+    def _written(self) -> list[WrittenResults]:
         written = []
         for of in self.runs:
 
@@ -179,36 +191,33 @@ class EvalRuns:
 
 
 class KeptAnswers:
-    """The last ``size`` answers of a comparison that reads many files, each under a key naming all it was computed from (``EvalRuns.key``). Computed on ``pool``; two visitors asking for one at once share the computation, and one leaving doesn't stop it. Used from the event loop only."""
+    """The answers of a comparison that reads many files, kept in ``cache`` under its ``name`` and a key naming all an answer was computed from (``EvalRuns.key``). Computed on ``pool``; two visitors asking for one at once share the computation, and one leaving doesn't stop it. Used from the event loop only."""
 
-    def __init__(self, pool: ThreadPoolExecutor, size: int) -> None:
+    def __init__(self, name: str, pool: ThreadPoolExecutor) -> None:
+        self.name = name
         self.pool = pool
-        self.size = size
-        self.answers: OrderedDict[str, bytes] = OrderedDict()
         self.running: dict[str, asyncio.Future[bytes]] = {}
 
-    async def get(self, key: str, compute: Callable[[], bytes]) -> bytes:
+    async def get(self, cache: SampledCache, key: str, compute: Callable[[], bytes]) -> bytes:
         """The answer kept under ``key``, or ``compute``'s, with the request's context, which the file reads it sends back to the event loop then have too."""
-        if key in self.answers:
-            self.answers.move_to_end(key)
-            return self.answers[key]
+        kept = cache.get((self.name, key))
+        if kept is not cache.MISSING:
+            return kept
         running = self.running.get(key)
         if running is None:
             context = contextvars.copy_context()
             loop = asyncio.get_running_loop()
             running = loop.run_in_executor(self.pool, context.run, compute)
             self.running[key] = running
-            running.add_done_callback(functools.partial(self._keep, key))
+            running.add_done_callback(functools.partial(self._keep, cache, key))
         return await asyncio.shield(running)
 
-    def _keep(self, key: str, done: asyncio.Future[bytes]) -> None:
+    def _keep(self, cache: SampledCache, key: str, done: asyncio.Future[bytes]) -> None:
         # Kept even when every visitor has left, so the next one finds it. An error never is.
         self.running.pop(key, None)
         if done.cancelled() or done.exception() is not None:
             return
-        self.answers[key] = done.result()
-        while len(self.answers) > self.size:
-            self.answers.popitem(last=False)
+        cache.put((self.name, key), done.result(), len(done.result()))
 
 
 @functools.lru_cache(maxsize=8)
