@@ -64,9 +64,8 @@ jobs:
       - name: Run ty
         run: uv run --no-sync ty check
 
-  # The S3 proxy the tests run against (047, D310): the binary of the image production runs. Its
-  # layers stay in the GitHub Actions BuildKit cache, so a push that leaves the proxy alone builds
-  # nothing.
+  # The S3 proxy the tests run against (047, D310): the binary of the image production runs. Reading
+  # main's registry build cache avoids rebuilding unchanged layers without consuming GHA cache.
   Proxy:
     name: Build the S3 proxy
     runs-on: evergreen-ci-8vcpu-16gbram
@@ -85,8 +84,7 @@ jobs:
           file: app/s3-proxy/Dockerfile
           push: false
           outputs: type=local,dest=${{ runner.temp }}/image
-          cache-from: type=gha,scope=flock-s3-proxy
-          cache-to: type=gha,mode=max,scope=flock-s3-proxy
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/flock-s3:buildcache
 
       - name: Keep the binary for the tests
         uses: actions/upload-artifact@v7.0.2
@@ -161,10 +159,15 @@ jobs:
       - name: Run the tests that depend on what changed
         timeout-minutes: 15
         run: |
+          # Kubernetes fsGroup sets g+s on /home/runner/_work, which would propagate 0o2000 into
+          # subdirectories and break tests asserting exact 0o700 permissions on private temp dirs.
+          tmp="$RUNNER_TEMP/pytest-tmp"
+          mkdir -p "$tmp" && chmod 0700 "$tmp" && chmod g-s "$tmp"
+          export TMPDIR="$tmp"
           tests=$(uv run --no-sync python -m tests.affected HEAD^1)
           echo "${tests:-No test depends on this change.}"
           # pytest exits with 5 if it deselects everything, such as GPU tests alone.
-          [ -z "$tests" ] || uv run --no-sync python -m pytest -q $tests -n 5 || [ $? = 5 ]
+          [ -z "$tests" ] || uv run --no-sync python -m pytest -q $tests -n 10 || [ $? = 5 ]
 
   Rust:
     name: Rust Linting and Testing
