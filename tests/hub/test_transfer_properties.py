@@ -213,7 +213,7 @@ def test_a_download_another_writer_added_to_is_not_kept(
 
     monkeypatch.setattr(store, "get_object", shared)
     with pytest.raises(cache.ModelError, match="sha256"):
-        cache.fetch(version, version.files)
+        cache.fetch(version, version.files or ())
     assert not partial.exists() and not (cache.version_folder(version) / "a").exists()
 
 
