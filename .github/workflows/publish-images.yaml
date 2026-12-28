@@ -22,7 +22,7 @@ concurrency:
 jobs:
   inputs:
     name: Check and collect the build arguments
-    runs-on: ubuntu-latest
+    runs-on: evergreen-ci-2vcpu-4gbram
     timeout-minutes: 5
     permissions:
       contents: read
@@ -58,7 +58,7 @@ jobs:
       packages: write
     with:
       app: flock
-      runner: blacksmith-4vcpu-ubuntu-2604
+      runner: evergreen-ci-8vcpu-16gbram
       # Evergreen's manifests use these names: flock-api is FLOCK_API_IMAGE there.
       images: |
         - name: flock-api
