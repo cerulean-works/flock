@@ -34,7 +34,7 @@ class Server(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server: Server
+    server: Server  # ty: ignore[invalid-mutable-override]
 
     def answer(self, status: int, body: bytes = b"", length: int | None = None) -> None:
         self.send_response(status)
