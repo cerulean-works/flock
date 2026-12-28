@@ -217,18 +217,21 @@ def test_rows_older_than_schema_11_are_read_whatever_file_the_run_has(tmp_path: 
     assert read_outcomes(read_as_run(str(folder))) == {}
 
 
+def test_a_whole_file_of_another_version_is_not_read(tmp_path: Path) -> None:
+    folder = Path(pair(tmp_path)[0])
+    outcomes = json.loads((folder / "outcomes.json").read_text())
+    assert set(read_outcomes(read_as_run(str(folder)))) == {"t", "u"}
+
+    (folder / "outcomes.json").write_text(json.dumps(outcomes | {"schema_version": 2}))
+
+    assert read_outcomes(read_as_run(str(folder))) == {}
+
+
 @pytest.mark.parametrize(
     "text",
-    [
-        "",
-        "{",
-        "[]",
-        '{"schema_version": 2, "tasks": []}',
-        '{"a": 1}',
-        pytest.param("[" * 200_000, id="nested"),
-    ],
+    ["", "{", "[]", '{"a": 1}', pytest.param("[" * 200_000, id="nested")],
 )
-def test_a_damaged_file_or_another_version_is_no_outcomes(tmp_path: Path, text: str) -> None:
+def test_a_damaged_file_is_no_outcomes(tmp_path: Path, text: str) -> None:
     folder = pair(tmp_path)[0]
     (Path(folder) / "outcomes.json").write_text(text)
 
