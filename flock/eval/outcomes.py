@@ -59,12 +59,14 @@ def read_outcomes(run: WrittenResults) -> dict[str, TaskOutcomes]:
     """
     Returns the tasks of a tracker run whose outcomes can stand in for their predictions, by name.
 
-    A task is left out, so that its predictions are read instead, when the run has no outcomes file for it, the file is damaged or of another version, or it doesn't fit the task's results and the size of its predictions file. No task is returned for a run without `sizes`.
+    A task is left out, so that its predictions are read instead, when the run has no outcomes file for it, the file is damaged or of another version, or it doesn't fit the task's results and the size of its predictions file. No task is returned for a run without `sizes`, or before schema 11, whose predictions hold no text to have made the file from.
     """
-    if run.sizes is None:
+    if run.sizes is None or run.schema_version < 11:
+        return {}
+    results = {result.task: result for result in run.tasks}
+    if len(results) != len(run.tasks):  # an entry can't say which result it is for
         return {}
     sizes = run.sizes()
-    results = {result.task: result for result in run.tasks}
 
     found = {}
     for name in (OUTCOMES, PRIVATE_OUTCOMES):
@@ -83,9 +85,14 @@ def read_outcomes(run: WrittenResults) -> dict[str, TaskOutcomes]:
                 result = results.get(task.task)
                 if result is None or not _fits(task, result):
                     continue
+                # Only from the file its dataset's privacy puts it in: a private task in the public
+                # file would reach every reader of a public project.
+                if name != (PRIVATE_OUTCOMES if result.dataset.private else OUTCOMES):
+                    continue
                 if sizes.get(run.predictions_file(task.task)) == task.predictions_bytes:
                     found[task.task] = task
-        except ValueError, KeyError, TypeError:
+        # The last two are for JSON nested too deep and a number too large for a float.
+        except ValueError, KeyError, TypeError, RecursionError, OverflowError:
             continue
     return found
 
@@ -94,6 +101,9 @@ def _fits(task: TaskOutcomes, result: TaskResult) -> bool:
     """Whether `task` holds one well-formed entry per doc of `result`, scored the same way and as often right."""
     return (
         (task.task_hash, task.metric) == (result.task_hash, result.primary_metric)
+        and type(task.predictions_bytes) is int
+        and type(task.text_hash) is str
+        and all(type(docs) is list for docs in (task.ids, task.correct, task.margins))
         and len(task.ids) == len(task.correct) == len(task.margins) == result.num_docs > 0
         and all(type(doc) is str for doc in task.ids)
         and len(set(task.ids)) == len(task.ids)

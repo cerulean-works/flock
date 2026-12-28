@@ -26,7 +26,7 @@ Comparing two runs in the dashboard read and parsed every accuracy task's predic
 
 ### 074.D2. Private tasks have a file of their own
 
-A doc's id and outcome can say what a private dataset holds, so tasks on private datasets go in `private/outcomes.json`, which the tracker shows to the organization's members only, as it does their predictions.
+A doc's id and outcome can say what a private dataset holds, so tasks on private datasets go in `private/outcomes.json`, which the tracker shows to the organization's members only, as it does their predictions. A reader takes a task's entry only from the file its dataset's privacy puts it in, so a private task's entry uploaded in the public file reaches nobody.
 
 ### 074.D3. The file has a schema version of its own
 

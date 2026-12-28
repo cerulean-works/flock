@@ -94,18 +94,6 @@ def log_to_tracker(
         # The run goes where the visibility was read.
         entity, host = _private_destination(private, project, entity, host)
 
-    # Made from the predictions as they are uploaded, whichever command scored them.
-    outcomes = {}
-    if len(files) > 1:
-
-        def read_file(name: str) -> str | None:
-            return files[name].read_bytes().decode() if name in files else None
-
-        def sizes() -> dict[str, int]:
-            return {name: path.stat().st_size for name, path in files.items()}
-
-        outcomes = outcome_files(WrittenResults.read(f"run:{results_file}", read_file, sizes=sizes))
-
     # Leaving the block finishes the run, with exit code 1 if the update raised, so a failed log
     # isn't left running on the tracker.
     # A backfill is online even where `WANDB_MODE` says offline, so it never reports a run it
@@ -162,7 +150,18 @@ def log_to_tracker(
             shutil.copyfile(path, copy)
             # Literally, not as a glob: a task name may hold `[`.
             run.save(str(copy), base_path=run.dir, policy="now", glob=False)
-        for name, text in outcomes.items():
+        if len(files) == 1 or results_file is None:  # no predictions to make outcomes from
+            return
+
+        # Read under their names on the run, which `run:` stands for.
+        def read_file(name: str) -> str | None:
+            return files[name].read_bytes().decode() if name in files else None
+
+        def sizes() -> dict[str, int]:
+            return {name: path.stat().st_size for name, path in files.items()}
+
+        logged = WrittenResults.read(f"run:{results_file}", read_file, sizes=sizes)
+        for name, text in outcome_files(logged).items():
             written = Path(run.dir) / name
             written.parent.mkdir(parents=True, exist_ok=True)
             written.touch(mode=0o600)
@@ -190,7 +189,8 @@ def outcome_files(run: WrittenResults) -> dict[str, str]:
         scoped = dataclasses.replace(run, read_file=cache(run.read_file))
         try:
             docs = items([scoped], result.task, "all")
-        except ValueError:
+        # The last two are for JSON nested too deep and a number too large for a float.
+        except ValueError, RecursionError, OverflowError:
             continue
         rows = scoped.predictions(result.task) or []
         text = json.dumps([[row.get(key) for key in SHARED] for row in rows])
@@ -204,7 +204,7 @@ def outcome_files(run: WrittenResults) -> dict[str, str]:
             correct=[doc.runs[0].correct for doc in docs],
             margins=[margin(doc.runs[0], doc.gold) for doc in docs],
         )
-        tasks[PRIVATE_OUTCOMES if name.startswith("private/") else OUTCOMES].append(entry)
+        tasks[PRIVATE_OUTCOMES if result.dataset.private else OUTCOMES].append(entry)
 
     files = {}
     for name, entries in tasks.items():

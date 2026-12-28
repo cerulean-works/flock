@@ -141,6 +141,18 @@ def _replace_predictions(folder: Path) -> None:
     rows.write_text(rows.read_text().replace("-2.0]", "-5.25]"))
 
 
+def _missing_predictions(folder: Path) -> None:
+    """No predictions file, and an entry that says so."""
+    (folder / "predictions" / "t.jsonl").unlink()
+    _edit(lambda task: task.update(predictions_bytes=None))(folder)
+
+
+def _move_to_private(folder: Path) -> None:
+    """A public task's entry in the private file, which only some readers can read."""
+    (folder / "private").mkdir()
+    (folder / "outcomes.json").rename(folder / "private" / "outcomes.json")
+
+
 @pytest.mark.parametrize(
     "damage",
     [
@@ -153,8 +165,10 @@ def _replace_predictions(folder: Path) -> None:
         _edit(lambda task: task["margins"].pop()),
         _edit(lambda task: task.update(margins=[float("nan")] * 4)),
         _edit(lambda task: task.pop("text_hash")),
+        _edit(lambda task: task.update(ids="abcd")),
         _replace_predictions,
-        lambda folder: (folder / "predictions" / "t.jsonl").unlink(),
+        _missing_predictions,
+        _move_to_private,
     ],
 )
 def test_outcomes_that_dont_fit_the_run_are_left_out(
@@ -168,7 +182,42 @@ def test_outcomes_that_dont_fit_the_run_are_left_out(
     assert "t" not in read_outcomes(read_as_run(folder))
 
 
-@pytest.mark.parametrize("text", ["", "{", "[]", '{"schema_version": 2, "tasks": []}', '{"a": 1}'])
+def test_a_private_tasks_entry_in_the_public_file_is_never_read(tmp_path: Path) -> None:
+    folder = Path(write_run(tmp_path / "a", A))
+    results = json.loads((folder / "results.json").read_text())
+    results["tasks"][0]["dataset"]["private"] = True
+    (folder / "results.json").write_text(json.dumps(results))
+    (folder / "private" / "predictions").mkdir(parents=True)
+    rows = folder / "predictions" / "t.jsonl"
+    rows.rename(folder / "private" / "predictions" / "t.jsonl")
+    write_outcomes(str(folder))
+    assert set(read_outcomes(read_as_run(str(folder)))) == {"t", "u"}
+
+    # As anyone who can write to the run may upload it: an outsider reads the public file.
+    (folder / "private" / "outcomes.json").rename(folder / "outcomes.json")
+
+    assert read_outcomes(read_as_run(str(folder))) == {}
+
+
+def test_rows_older_than_schema_11_are_read_whatever_file_the_run_has(tmp_path: Path) -> None:
+    folder = Path(pair(tmp_path)[0])
+    results = json.loads((folder / "results.json").read_text())
+    (folder / "results.json").write_text(json.dumps(results | {"schema_version": 10}))
+
+    assert read_outcomes(read_as_run(str(folder))) == {}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "{",
+        "[]",
+        '{"schema_version": 2, "tasks": []}',
+        '{"a": 1}',
+        pytest.param("[" * 200_000, id="nested"),
+    ],
+)
 def test_a_damaged_file_or_another_version_is_no_outcomes(tmp_path: Path, text: str) -> None:
     folder = pair(tmp_path)[0]
     (Path(folder) / "outcomes.json").write_text(text)
