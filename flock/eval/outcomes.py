@@ -4,7 +4,7 @@ import json
 import math
 from dataclasses import dataclass
 
-from flock.eval.results import TaskResult, WrittenResults
+from flock.eval.results import TaskResult, WrittenResults, predictions_name
 
 # On a tracker run, beside `results.json`. The tasks on private datasets have one of their own under
 # `private/`, as their predictions do: a doc's id can say what a private dataset holds.
@@ -89,7 +89,12 @@ def read_outcomes(run: WrittenResults) -> dict[str, TaskOutcomes]:
                 # file would reach every reader of a public project.
                 if name != (PRIVATE_OUTCOMES if result.dataset.private else OUTCOMES):
                     continue
-                if sizes.get(run.predictions_file(task.task)) == task.predictions_bytes:
+                # Not `run.predictions_file`, which looks through every task: an uploaded file may
+                # hold a great many.
+                rows = predictions_name(task.task)
+                if result.dataset.private:
+                    rows = f"private/{rows}"
+                if sizes.get(rows) == task.predictions_bytes:
                     found[task.task] = task
         # The last two are for JSON nested too deep and a number too large for a float.
         except ValueError, KeyError, TypeError, RecursionError, OverflowError:
