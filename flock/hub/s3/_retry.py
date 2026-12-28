@@ -21,14 +21,14 @@ def retry(client: Any, credentials: RefreshableCredentials, patience: float) -> 
     renewing = threading.Lock()
     renewed_at = float("-inf")
 
-    def renew() -> None:
+    def renew(unknown: bool) -> None:
         nonlocal renewed_at
         with renewing:  # requests in flight together are refused together: one new key serves all
             if time.monotonic() - renewed_at > 10:
                 with credentials._refresh_lock:
-                    # Expired, so that the new key is one the client can't do without.
                     expiry = credentials._expiry_time
-                    credentials._expiry_time = credentials._time_fetcher()
+                    if unknown:  # expired, so other requests wait for the new key with this one
+                        credentials._expiry_time = credentials._time_fetcher()
                     try:
                         credentials._protected_refresh(is_mandatory=True)
                     except S3Error:
@@ -48,13 +48,15 @@ def retry(client: Any, credentials: RefreshableCredentials, patience: float) -> 
             lost = isinstance(caught_exception, (ConnectError, HTTPClientError))
             return pause(attempts, patience) if lost else None
         code = response[1].get("Error", {}).get("Code")
-        # A HEAD's refusal has no body, so it says 403 whatever the reason.
-        refused = code in UNKNOWN_KEY or code == "403"
+        unknown = code in UNKNOWN_KEY
+        # A HEAD's refusal has no body to say why: the key may be unknown (403), expired (400) or
+        # fine.
+        refused = unknown or code in ("400", "403")
         # botocore keeps a request's context over its tries.
         if refused and not request_dict["context"].get("flock_key_renewed"):
             request_dict["context"]["flock_key_renewed"] = True
             try:
-                renew()
+                renew(unknown)
             except S3Error:
                 return None
             return 0

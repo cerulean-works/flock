@@ -133,16 +133,16 @@ class _Api:
                 if wait is None or not isinstance(error, httpx.TransportError):
                     raise self.Error(f"Couldn't reach {self.host}: {error}") from None
             else:
-                # A 500 is Flock's own error, which the same request meets again.
-                if wait is None or response.status_code not in (502, 503, 504):
+                try:
+                    answer = response.json()
+                except ValueError:
+                    answer = None
+                reason = answer.get("error") if isinstance(answer, dict) else None
+                # With a reason it's Flock's own answer, which the same request meets again.
+                if wait is None or reason or response.status_code not in (502, 503, 504):
                     break
             time.sleep(wait)
         if response.status_code not in ((ok,) if isinstance(ok, int) else ok):
-            try:
-                answer = response.json()
-            except ValueError:
-                answer = None
-            reason = answer.get("error") if isinstance(answer, dict) else None
             if response.status_code == 401:
                 reason = f"{self.host} refused your credential ({reason}): run flock login"
             raise self.Error(
@@ -203,13 +203,12 @@ class S3Credentials:
         self._lock = threading.Lock()
         self._current: dict[str, Any] | None = None
         self._issued_at = 0.0
-        self._failure: S3Error | None = None
-        self._failed_at = 0.0
+        self._failures: dict[bool, tuple[float, S3Error]] = {}
 
     def __getstate__(self) -> dict[str, Any]:
         state = self.__dict__.copy()
         del state["_lock"]
-        state["_current"] = state["_failure"] = None
+        state["_current"], state["_failures"] = None, {}
         return state
 
     def __setstate__(self, state: dict[str, Any]) -> None:
@@ -245,15 +244,15 @@ class S3Credentials:
         return current
 
     def _replace(self, needed: bool) -> dict[str, Any]:
-        """A new key, for a caller that holds the lock. One that isn't `needed` yet gets a single try. Callers that waited on a needed one share its failure, or each would wait as long in turn."""
-        if not needed:
-            return self._fetch(0)
-        if self._failure is not None and time.monotonic() - self._failed_at < 10:
-            raise self._failure
+        """A new key, for a caller that holds the lock. One that isn't `needed` yet gets a single try, and none for 10 seconds after that fails. Callers that waited on a needed one share its failure, or each would wait as long in turn."""
+        until, failure = self._failures.get(needed, (0.0, None))
+        if failure is not None and time.monotonic() < until:
+            raise failure
         try:
-            return self._fetch(self.patience)
+            return self._fetch(self.patience if needed else 0)
         except S3Error as error:
-            self._failure, self._failed_at = error, time.monotonic()
+            # A second is enough for those that waited, and not for a caller that tries again.
+            self._failures[needed] = time.monotonic() + (1 if needed else 10), error
             raise
 
     def current(self) -> dict[str, Any]:
@@ -429,6 +428,8 @@ def read(
     from botocore.exceptions import BotoCoreError
     from urllib3.exceptions import HTTPError  # botocore lets a TLS failure through as it is
 
+    if span is not None and span[0] >= span[1]:
+        return b""  # no Range says this, and S3 answers a wrong one with the whole object
     ranged = {} if span is None else {"Range": f"bytes={span[0]}-{span[1] - 1}"}
     for failures in itertools.count(1):
         body = client.get_object(Bucket=bucket, Key=key, **ranged)["Body"]

@@ -68,6 +68,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 return
             body = f"<Error><Code>{code}</Code><Message>no</Message></Error>".encode()
+            if code == "json":
+                body = b'{"error": "Lance could not read it"}'
             self.answer(status, body)
         elif self.path.startswith("/api/"):
             host, port = self.server.server_address[:2]
@@ -190,10 +192,29 @@ def test_current_keeps_a_key_with_time_left(server: Server) -> None:
     held["expires_at"] = time.time() + 200
     server.asked.clear()
     assert credentials.current() is held
+    assert credentials.current() is held
     assert len(server.asked) == 1
     held["expires_at"] = time.time() + 10
     with pytest.raises(s3.S3Error, match="502"):
         credentials.current()
+
+
+def test_a_head_refused_for_an_expired_key_gets_a_new_one(server: Server) -> None:
+    client = s3.credentials().boto3_client()
+    server.failures = [(400, "ExpiredToken")]
+    client.head_object(Bucket="data", Key="x")
+    assert server.issued == 2
+
+
+def test_a_forbidden_head_costs_one_try_for_a_key(server: Server) -> None:
+    client = s3.credentials().boto3_client()
+    server.issues = False
+    server.asked.clear()
+    server.failures = [(403, "AccessDenied")]
+    with pytest.raises(ClientError, match="403"):
+        client.head_object(Bucket="data", Key="x")
+    assert server.asked == ["HEAD /data/x", "POST /api/v1/s3/credentials"]
+    client.get_object(Bucket="data", Key="x")  # the key it had still serves
 
 
 def test_a_refusal_is_final(server: Server) -> None:
@@ -215,6 +236,9 @@ def test_a_body_cut_short_is_read_again(server: Server) -> None:
     server.failures = [(CUT, "")]
     with pytest.raises(BotoCoreError):
         s3.read(client, "data", "x", patience=0)
+    server.asked.clear()
+    assert s3.read(client, "data", "x", (5, 5)) == b""
+    assert server.asked == []
 
 
 def test_lance_outlasts_more_failures_than_its_own_three_tries(server: Server) -> None:
@@ -241,6 +265,9 @@ def test_the_api_is_asked_again_only_when_that_does_no_harm(server: Server) -> N
     server.failures = [(502, "")]
     with pytest.raises(s3.S3Error, match="502"):
         api.call("POST", "orgs/acme/buckets", {"name": "more"})
+    server.failures = [(502, "json")]
+    with pytest.raises(s3.S3Error, match="Lance could not read it"):
+        api.call("GET", "me")
     server.failures = [(502, "")]  # a key nobody received is one nobody uses
     s3.credentials()
 
