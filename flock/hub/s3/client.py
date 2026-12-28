@@ -35,6 +35,9 @@ keys shorter than 10 minutes)."""
 PATIENCE = 15.0
 """Seconds of waiting between tries before a failure stands: five tries. A batch job that should outlast a restart of the hub asks for more."""
 
+BUSY = (408, 429, 500, 502, 503, 504)
+"""The statuses that say to try again."""
+
 CONNECTIONS = 32
 """Connections a boto3 client keeps. botocore's 10 make more threads than that open a new one for most requests."""
 
@@ -133,7 +136,7 @@ class _Api:
                 if wait is None or not isinstance(error, httpx.TransportError):
                     raise self.Error(f"Couldn't reach {self.host}: {error}") from None
             else:
-                if wait is None or response.status_code not in (502, 503, 504):
+                if wait is None or response.status_code not in BUSY:
                     break
             time.sleep(wait)
         if response.status_code not in ((ok,) if isinstance(ok, int) else ok):
@@ -392,8 +395,14 @@ def _send_empty_bodies_at_once(params: dict[str, Any], **_: Any) -> None:
         del params["headers"]["Expect"]
 
 
-def read(client: Any, bucket: str, key: str, span: tuple[int, int] | None = None) -> bytes:
-    """An object's bytes, or those from `span`'s first offset up to its second. A connection that drops while they arrive costs a new request, which a client's own retries don't make."""
+def read(
+    client: Any,
+    bucket: str,
+    key: str,
+    span: tuple[int, int] | None = None,
+    patience: float = PATIENCE,
+) -> bytes:
+    """An object's bytes, or those from `span`'s first offset up to its second. A connection that drops while they arrive costs a new request, for up to `patience` seconds of waiting, which a client's own retries don't make."""
     from botocore.exceptions import BotoCoreError
 
     ranged = {} if span is None else {"Range": f"bytes={span[0]}-{span[1] - 1}"}
@@ -402,7 +411,7 @@ def read(client: Any, bucket: str, key: str, span: tuple[int, int] | None = None
         try:
             return body.read()
         except BotoCoreError:
-            wait = pause(failures, PATIENCE)
+            wait = pause(failures, patience)
             if wait is None:
                 raise
         time.sleep(wait)

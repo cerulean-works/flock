@@ -85,8 +85,10 @@ def configure_process(
         "AWS_SKIP_SIGNATURE": "false",
         "ALLOW_HTTP": str(current["endpoint"].startswith("http://")).lower(),
         "AWS_ALLOW_HTTP": str(current["endpoint"].startswith("http://")).lower(),
-        **{f"OBJECT_STORE_{name.upper()}": value for name, value in LANCE_RETRIES.items()},
     }
+    for option, value in LANCE_RETRIES.items():
+        name = f"OBJECT_STORE_{option.upper()}"
+        environment[name] = os.environ.get(name, value)
     for name in (
         "AWS_ACCESS_KEY_ID",
         "AWS_SECRET_ACCESS_KEY",

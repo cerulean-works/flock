@@ -71,7 +71,7 @@ The helper changes the current process and the children it starts. It does not c
 | `AWS_SKIP_SIGNATURE` | `false`, so requests are signed. |
 | `AWS_EC2_METADATA_DISABLED` | `true` |
 | `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS` | `false` |
-| `OBJECT_STORE_CLIENT_MAX_RETRIES`, `OBJECT_STORE_CLIENT_RETRY_TIMEOUT` | `10` and `900` seconds, so Lance outlasts a short failure of the storage. |
+| `OBJECT_STORE_CLIENT_MAX_RETRIES`, `OBJECT_STORE_CLIENT_RETRY_TIMEOUT` | `10` and `900` seconds, so Lance outlasts a short failure of the storage. A value you set yourself is kept. |
 
 The following variables are removed if present. These removals are already applied to `os.environ`; they are not entries in the returned dictionary.
 

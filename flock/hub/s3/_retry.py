@@ -11,7 +11,7 @@ from botocore.credentials import RefreshableCredentials
 from botocore.exceptions import ConnectionError as ConnectError
 from botocore.exceptions import HTTPClientError
 
-from flock.hub.s3.client import pause
+from flock.hub.s3.client import BUSY, pause
 
 UNKNOWN_KEY = ("InvalidAccessKeyId", "SignatureDoesNotMatch", "ExpiredToken", "InvalidToken")
 
@@ -25,9 +25,11 @@ def retry(client: Any, credentials: RefreshableCredentials, patience: float) -> 
         nonlocal renewed_at
         with renewing:  # requests in flight together are refused together: one new key serves all
             if time.monotonic() - renewed_at > 10:
-                with credentials._refresh_lock:
-                    credentials._protected_refresh(is_mandatory=True)
-                renewed_at = time.monotonic()
+                try:
+                    with credentials._refresh_lock:
+                        credentials._protected_refresh(is_mandatory=True)
+                finally:  # one that failed serves them all too, or each would wait as long in turn
+                    renewed_at = time.monotonic()
 
     def wait(
         response: tuple[Any, dict[str, Any]] | None,
@@ -49,7 +51,7 @@ def retry(client: Any, credentials: RefreshableCredentials, patience: float) -> 
             renew()
             return 0
         status = response[1].get("ResponseMetadata", {}).get("HTTPStatusCode", 200)
-        busy = status in (408, 429, 500, 502, 503, 504) or code in ("SlowDown", "RequestTimeout")
+        busy = status in BUSY or code in ("SlowDown", "RequestTimeout")
         return pause(attempts, patience) if busy else None
 
     client.meta.events.register("needs-retry.s3", wait)

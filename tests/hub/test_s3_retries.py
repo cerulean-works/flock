@@ -5,12 +5,13 @@ import os
 import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from flock.hub import s3
 from flock.hub.s3 import client as s3_client
@@ -28,6 +29,7 @@ class Server(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.failures: list[tuple[int, str]] = []
         self.known = ""  # the only key the store knows
+        self.issues = True  # whether the API hands out keys
         self.issued = 0
         self.asked: list[str] = []
         self.lock = threading.Lock()
@@ -53,8 +55,11 @@ class Handler(BaseHTTPRequestHandler):
             if size == 0 and "Expect" in self.headers:  # as the hub's gateway does
                 failure = (502, "BadGateway")
             if failure is None and self.path == "/api/v1/s3/credentials":
-                self.server.issued += 1
-                self.server.known = f"KEY{self.server.issued}"
+                if self.server.issues:
+                    self.server.issued += 1
+                    self.server.known = f"KEY{self.server.issued}"
+                else:
+                    failure = (502, "")
         if failure is not None:
             status, code = failure
             if status == CUT:
@@ -145,6 +150,16 @@ def test_a_store_that_forgot_its_keys_gets_one_new_key(server: Server, operation
     getattr(client, operation)(Bucket="data", Key="x")
 
 
+def test_requests_refused_together_share_a_renewal_that_fails(server: Server) -> None:
+    client = s3.credentials().boto3_client()
+    server.known, server.issues = "none", False
+    server.asked.clear()
+    with ThreadPoolExecutor(8) as pool:
+        reads = [pool.submit(client.get_object, Bucket="data", Key="x") for _ in range(8)]
+    assert all(isinstance(read.exception(), (ClientError, s3.S3Error)) for read in reads)
+    assert server.asked.count("POST /api/v1/s3/credentials") == 5  # one patience, not eight
+
+
 def test_a_refusal_is_final(server: Server) -> None:
     client = s3.credentials().boto3_client()
     server.asked.clear()
@@ -161,6 +176,9 @@ def test_a_body_cut_short_is_read_again(server: Server) -> None:
     client = s3.credentials().boto3_client()
     server.failures = [(CUT, "")] * 2
     assert s3.read(client, "data", "x") == b"bytes"
+    server.failures = [(CUT, "")]
+    with pytest.raises(BotoCoreError):
+        s3.read(client, "data", "x", patience=0)
 
 
 def test_lance_outlasts_more_failures_than_its_own_three_tries(server: Server) -> None:
@@ -176,6 +194,8 @@ def test_lance_outlasts_more_failures_than_its_own_three_tries(server: Server) -
             s3.get_process("acme")["OBJECT_STORE_CLIENT_MAX_RETRIES"]
             == options["client_max_retries"]
         )
+        os.environ["OBJECT_STORE_CLIENT_MAX_RETRIES"] = "2"  # the caller's own choice stands
+        assert s3.get_process("acme")["OBJECT_STORE_CLIENT_MAX_RETRIES"] == "2"
 
 
 def test_the_api_is_asked_again_only_when_that_does_no_harm(server: Server) -> None:
