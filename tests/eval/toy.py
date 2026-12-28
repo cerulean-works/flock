@@ -319,6 +319,15 @@ PROVENANCE = Provenance(
 )
 
 
+def comparable(folder: Path) -> dict[str, Any]:
+    """A run's results without what differs between two runs of one instrument: when and how it was started, and its clock."""
+    data = json.loads((folder / "results.json").read_text())
+    del data["provenance"]["created_at"], data["provenance"]["command"]
+    for task in data["tasks"]:
+        del task["seconds"], task["stages"], task["docs_per_second"]
+    return data
+
+
 def task_result(name: str, metrics: dict[str, float], seconds: float = 1.0) -> TaskResult:
     return TaskResult(
         task=name,

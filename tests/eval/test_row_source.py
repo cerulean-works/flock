@@ -31,13 +31,6 @@ def lm_eval_doc_hash(row: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(row, indent=2, ensure_ascii=False).encode()).hexdigest()
 
 
-@pytest.fixture
-def offline_model(monkeypatch: pytest.MonkeyPatch, scorer: ScoringModel) -> None:
-    monkeypatch.setitem(run.TASKS, TASK.name, TASK)
-    monkeypatch.setattr(ScoringModel, "from_pretrained", lambda *args, **kwargs: scorer)
-    monkeypatch.setenv("FLOCK_COMMIT", "abc123")
-
-
 def test_load_records_each_docs_split_position_before_keep_and_lm_eval_doc_hash() -> None:
     [doc], _ = dataclasses.replace(TASK, keep=not_about_bees).load()
 

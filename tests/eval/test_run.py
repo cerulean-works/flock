@@ -38,13 +38,6 @@ if TYPE_CHECKING:
     from flock.eval.model import Encoded, Scores
 
 
-@pytest.fixture
-def offline_model(monkeypatch: pytest.MonkeyPatch, scorer: ScoringModel) -> None:
-    monkeypatch.setitem(run.TASKS, TASK.name, TASK)
-    monkeypatch.setattr(ScoringModel, "from_pretrained", lambda *args, **kwargs: scorer)
-    monkeypatch.setenv("FLOCK_COMMIT", "abc123")
-
-
 def test_evaluate_writes_results_and_predictions(offline_model: None, tmp_path: Path) -> None:
     results = evaluate(EvalConfig(model="tiny@0", tasks=("toy",), out=tmp_path))
 
