@@ -10,7 +10,7 @@ from pathlib import Path
 
 from flock.cli import credentials as flock_credentials
 
-from .client import S3Error, credentials, endpoint
+from .client import LANCE_RETRIES, S3Error, credentials, endpoint
 
 # Keep the profile and its sign-in alive while native clients or spawned workers use it.
 _directories: list[tempfile.TemporaryDirectory[str]] = []
@@ -85,6 +85,7 @@ def configure_process(
         "AWS_SKIP_SIGNATURE": "false",
         "ALLOW_HTTP": str(current["endpoint"].startswith("http://")).lower(),
         "AWS_ALLOW_HTTP": str(current["endpoint"].startswith("http://")).lower(),
+        **{f"OBJECT_STORE_{name.upper()}": value for name, value in LANCE_RETRIES.items()},
     }
     for name in (
         "AWS_ACCESS_KEY_ID",

@@ -38,6 +38,9 @@ PATIENCE = 15.0
 CONNECTIONS = 32
 """Connections a boto3 client keeps. botocore's 10 make more threads than that open a new one for most requests."""
 
+LANCE_RETRIES = {"client_max_retries": "10", "client_retry_timeout": "900"}
+"""How long Lance tries a request again, for about a minute. Its own 3 retries end within seconds, and a build that reads for hours then fails on a short run of 502s."""
+
 
 def pause(failures: int, patience: float) -> float | None:
     """Seconds to wait after `failures` failures in a row, or None once `patience` is spent. Waits double from 1 to 30 seconds; each is cut at random by up to half, so that readers stopped together don't return together."""
@@ -294,6 +297,7 @@ class S3Credentials:
             "aws_secret_access_key": current["secret_access_key"],
             "aws_region": current["region"],
             "aws_virtual_hosted_style_request": "false",
+            **LANCE_RETRIES,
         }
         if current["endpoint"].startswith("http://"):
             options["allow_http"] = "true"

@@ -1,10 +1,12 @@
 """What `flock.hub`'s clients do when Flock or its S3 proxy fails for a while, against a small server that fails as they have."""
 
 import json
+import os
 import threading
 import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 import pytest
 from botocore.exceptions import ClientError
@@ -59,9 +61,10 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(status, body)
         elif self.path.startswith("/api/"):
             host, port = self.server.server_address[:2]
+            place = {"endpoint": f"http://{host}:{port}", "region": "auto"}
             key = {
-                "endpoint": f"http://{host}:{port}",
-                "region": "auto",
+                **place,
+                "s3": place,
                 "org": "acme",
                 "access_key_id": self.server.known,
                 "secret_access_key": "secret",
@@ -144,6 +147,21 @@ def test_a_body_cut_short_is_read_again(server: Server) -> None:
     client = s3.credentials().boto3_client()
     server.failures = [(CUT, "")] * 2
     assert s3.read(client, "data", "x") == b"bytes"
+
+
+def test_lance_outlasts_more_failures_than_its_own_three_tries(server: Server) -> None:
+    lance = pytest.importorskip("lance")
+    options = s3.credentials().storage_options()
+    server.asked.clear()
+    server.failures = [(502, "BadGateway")] * 5
+    with pytest.raises((OSError, ValueError)):  # the server holds no dataset
+        lance.dataset("s3://data/x", version=1, storage_options=options)
+    assert len(set(server.asked[:6])) == 1
+    with mock.patch.dict(os.environ):
+        assert (
+            s3.get_process("acme")["OBJECT_STORE_CLIENT_MAX_RETRIES"]
+            == options["client_max_retries"]
+        )
 
 
 def test_the_api_is_asked_again_only_when_that_does_no_harm(server: Server) -> None:
