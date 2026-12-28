@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from app.api.src.api.dashboard import Snapshot
+from app.api.src.core import query
 from app.api.src.core.history import SampledCache
 from app.api.src.core.live import Subscriber, points_message
 from app.api.src.core.metric_defs import parse_metric_defs
@@ -824,6 +825,39 @@ def test_projected_workspace_keeps_schema_and_reads_selected_curves(api: Client)
     assert system["system_metrics"] == ["system.cpu"] and system["metrics"] == []
     full_system = api.workspace(system=True, max_points=32)
     assert system["curves"]["r", "system.cpu"] == full_system["curves"]["r", "system.cpu"]
+
+
+def test_a_page_shown_again_reads_only_the_runs_written_since(
+    api: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read: list[int] = []
+    cells = query.cells
+
+    async def spied(conn: Any, project_pk: int, run_pks: Sequence[int], keys: Sequence[str]) -> Any:
+        read.append(len(run_pks))
+        return await cells(conn, project_pk, run_pks, keys)
+
+    monkeypatch.setattr(query, "cells", spied)
+
+    def column(key: str) -> list[Any]:
+        read.clear()
+        return api.workspace(layout="evals", max_points=32)["cells"][key]
+
+    # Newest first: "live" is still running, so it is read every time.
+    config = {"suite_members": {"a": ["t1", "t2"]}, "model": 1}
+    for name in ("e1", "e2", "live"):
+        api.create_run("p", name, config=config)
+        api.stream("p", name, summary={"suites/a": 0.5}, complete=None if name == "live" else 0)
+    assert column("config.suite_members.a") == [["t1", "t2"]] * 3 and read == [3]
+    assert column("summary.suites/a") == [0.5] * 3 and read == [1]
+
+    # A finished run written again is read again, alone but for the running one.
+    api.stream("p", "e1", summary={"suites/a": 0.9})
+    assert column("summary.suites/a") == [0.5, 0.5, 0.9] and read == [2]
+    # A text in a column of whole numbers changes how all its cells are sent.
+    api.create_run("p", "e3", config={"model": "m"})
+    api.stream("p", "e3", complete=0)
+    assert column("config.model") == ["m", 1, 1, 1]
 
 
 def test_table_stream_keeps_run_events_without_metric_replay(

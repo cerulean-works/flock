@@ -1,0 +1,51 @@
+# 054: Kept reads
+
+| | |
+| --- | --- |
+| Status | implemented, pending review |
+| Date | 2026-12-28 |
+| Builds on | [053](053-metrics.md), the sampled curves cache (D245), the compare page's items routes, the leaderboard (035) |
+
+## 1. What was slow
+
+Five answers were rebuilt from nothing on every visit, though little of what they read had changed.
+
+| Answer | What each visit did |
+| --- | --- |
+| Pair diff (`runs/{run}/diff`) | read every predictions file of both runs, one after another |
+| Suite squares (`runs/{run}/items/suites`) | the same on a first visit |
+| Leaderboard | two or more queries per pinned run, and sent every score of every run to a page that draws a few |
+| Groups list | read every member's config, and all of the project's columns twice |
+| Workspace, Evals layout | read every suite and task score of the page's runs |
+
+## 2. Design decisions
+
+### D338. What was read of a run is kept under the version of its row
+
+Every write to a run, those to its values and history included, replaces its row in `runs` in the same transaction. PostgreSQL's `xmin` names that version, so `Store.versions` is one indexed query, and whatever was read of a run holds while its version stays. There is no expiry and nothing to invalidate. **A new write to `run_values` or a run's history must also write its `runs` row**, or pages show old values.
+
+The version is read before the values. A write in between is then kept under the old version, which nobody asks for again.
+
+It all shares `SampledCache` and its one memory limit (`FLOCK_SAMPLED_CACHE_MB`). An active run's table cells aren't kept, since each of its writes would leave a dead entry.
+
+### D339. A pair's answer is kept under its files' listing
+
+A comparison is computed from files, so its key is the hash of both runs' listings: names, sizes and times. An upload stores the file before it lists it, so a listed file can be read. Visitors who ask for one answer at once share the computation.
+
+### D340. A pair's files are read ahead
+
+A pair of a large suite is over a thousand small files, and waiting for each in turn took longer than everything else. Up to 16 reads or 64 MB are under way at a time, in the order the comparison asks for them.
+
+### D341. The leaderboard can leave its scores out
+
+`?values=false` drops each row's `values`, most of the answer. The top-level `metrics` lists what a column can be, which the page took from the values before. The default answer still has both.
+
+## 3. Tests
+
+They count what is read (files, runs, queries), not seconds. Each fails if the repeated work comes back.
+
+## 4. Known gaps
+
+- A first visit to a pair still parses every predictions file, which is most of its time now. A small file of outcomes, written when the eval is logged, would avoid that.
+- What is kept is per replica, and gone at a restart.
+- `GET .../storage` of a large project reads its whole listing for each visit. Only the delete dialog asks for it.

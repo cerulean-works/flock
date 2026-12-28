@@ -65,4 +65,4 @@ A zoom on a step metric or on time is mapped back to each run's own steps first,
 
 Sampling a finished run's curve means reading all of its points, which is slow when PostgreSQL has to read them from disk. So Flock keeps what it samples for finished runs: in each API replica's memory, and in PostgreSQL, where every replica and every restart finds it. A page then reads a few kilobytes per curve instead of the whole series. A run that resumes and logs more lines gets new samples. A zoomed range's samples are kept in memory only.
 
-`FLOCK_SAMPLED_CACHE_MB` (default `256`) sets the memory each API replica keeps sampled curves in. `0` turns it off. See [Settings](configuration) for every setting.
+`FLOCK_SAMPLED_CACHE_MB` (default `256`) sets the memory each API replica keeps sampled curves in, along with what other pages read of runs. `0` turns it off. See [Settings](configuration) for every setting.

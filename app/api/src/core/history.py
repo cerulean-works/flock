@@ -312,6 +312,8 @@ class SampledCache:
     Keys name a run's stream at a line count, a series, its x axis and its point cap: series
     only grow (D78) and run pks aren't reused, so an entry never goes stale; a resumed run
     logs more lines and gets new ones. Least recently used entries go past ``max_bytes``.
+    What other pages read of runs is kept here too, under the version of each run's row
+    (``Store.versions``): table cells, the leaderboard's scores, groups' best runs.
     """
 
     def __init__(self, max_bytes: int = 256 << 20) -> None:
