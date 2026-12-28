@@ -43,8 +43,9 @@ def test_a_program_passes_only_by_running_its_tests_to_the_end() -> None:
     # Catching the alarm doesn't buy more time.
     caught = "import time\ntry:\n    time.sleep(5)\nexcept Exception:\n    pass"
     assert not passes(caught, timeout=0.05)
-    # A program may print in a loop, and what it writes needn't be text.
-    assert passes("for _ in range(10**4):\n    print('x' * 1000)", timeout=30)
+    # Nothing printed is kept, so printing in a loop holds no memory, and what a program writes
+    # needn't be text.
+    assert passes("import sys\nprint('x')\nassert sys.stdout.getvalue() == ''")
     assert passes("import os\nos.write(1, b'\\xff')\nos.write(2, b'\\xfe')")
 
 

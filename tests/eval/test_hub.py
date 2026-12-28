@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import functools
 import json
 import os
 import shutil
 import stat
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Never
@@ -425,19 +427,28 @@ def test_a_copy_opens_to_its_readers_only_once_its_files_are_protected(
 
 
 def test_a_pull_waits_for_another_and_keeps_the_copy_it_staged(
-    staged: tuple[str, Path, dict[tuple[str | None, str], datasets.Dataset]], tmp_path: Path
+    staged: tuple[str, Path, dict[tuple[str | None, str], datasets.Dataset]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     _, root, _ = staged
     elsewhere = hub.pull(tmp_path / "elsewhere", "acme", REPO, FIRST)
     folder = root / REPO / FIRST
     folder.parent.mkdir(parents=True)
+    asked, lock = threading.Event(), fcntl.flock
+
+    def ask(descriptor: int, operation: int) -> None:
+        asked.set()
+        lock(descriptor, operation)
 
     # Another pull holds the repo's lock, and stages its copy before letting go.
     with ThreadPoolExecutor(1) as pool:
         with hub._locked(folder.parent):
+            monkeypatch.setattr(fcntl, "flock", ask)
             waiting = pool.submit(hub.pull, root, "acme", REPO, FIRST)
+            assert asked.wait(timeout=60)
             with pytest.raises(TimeoutError):
-                waiting.result(timeout=0.2)  # ten times what a pull takes
+                waiting.result(timeout=0.2)
             shutil.copytree(elsewhere, folder)
             staged_inode = (folder / "_versions").stat().st_ino
         assert waiting.result(timeout=60) == folder
