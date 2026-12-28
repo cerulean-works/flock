@@ -380,7 +380,16 @@ class S3Credentials:
         )
         if ours:
             retry(client, refreshable, self.patience)
+        client.meta.events.register_last("before-call.s3", _send_empty_bodies_at_once)
         return spread(client)
+
+
+def _send_empty_bodies_at_once(params: dict[str, Any], **_: Any) -> None:
+    """Asks for no `100 Continue` when no body follows: the hub's gateway answers most such puts with a 502."""
+    from botocore.utils import determine_content_length
+
+    if "Expect" in params["headers"] and determine_content_length(params["body"]) == 0:
+        del params["headers"]["Expect"]
 
 
 def read(client: Any, bucket: str, key: str, span: tuple[int, int] | None = None) -> bytes:

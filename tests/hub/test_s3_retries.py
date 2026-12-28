@@ -6,6 +6,7 @@ import threading
 import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -44,10 +45,13 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def handle_any(self) -> None:
-        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        size = int(self.headers.get("Content-Length", 0))
+        self.rfile.read(size)
         with self.server.lock:
             self.server.asked.append(f"{self.command} {self.path.split('?')[0]}")
             failure = self.server.failures.pop(0) if self.server.failures else None
+            if size == 0 and "Expect" in self.headers:  # as the hub's gateway does
+                failure = (502, "BadGateway")
             if failure is None and self.path == "/api/v1/s3/credentials":
                 self.server.issued += 1
                 self.server.known = f"KEY{self.server.issued}"
@@ -102,6 +106,16 @@ def test_a_client_outlasts_a_proxy_that_restarts(server: Server) -> None:
     server.failures = [(503, "SlowDown")] * 4
     client.put_object(Bucket="data", Key="x", Body=b"")
     assert server.failures == []
+
+
+def test_an_empty_object_is_put_at_the_first_try(server: Server, tmp_path: Path) -> None:
+    client = s3.credentials(patience=0).boto3_client()
+    server.asked.clear()
+    (tmp_path / "empty").touch()
+    client.upload_file(str(tmp_path / "empty"), "data", "x")
+    client.put_object(Bucket="data", Key="x", Body=b"")
+    client.put_object(Bucket="data", Key="x", Body=b"bytes")
+    assert server.asked == ["PUT /data/x"] * 3
 
 
 def test_a_batch_job_can_ask_for_more_patience(server: Server) -> None:
