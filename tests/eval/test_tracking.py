@@ -752,6 +752,28 @@ def test_a_private_tasks_text_is_in_no_file_outside_private(
     )
 
 
+def test_a_logged_run_gets_outcomes_files_with_the_private_tasks_apart(
+    logged: dict[str, Any], hub: FakeHub, tmp_path: Path
+) -> None:
+    folder = Path(write_run(tmp_path / "run", {"toy": ("h", [True, False]), "exam": ("e", [True])}))
+    path = folder / "results.json"
+    results = json.loads(path.read_text())
+    results["tasks"][1]["dataset"]["private"] = True
+    path.write_text(json.dumps(results))
+
+    log_to_tracker(results, "model-evals", results_file=path)
+
+    names = {}
+    for name in ("outcomes.json", "private/outcomes.json"):
+        body, policy = logged["files"][name]
+        names[name] = [task["task"] for task in json.loads(body)["tasks"]]
+        assert policy == "now"
+        assert (tmp_path / "wandb-files" / name).stat().st_mode & 0o777 == 0o600
+    assert names == {"outcomes.json": ["toy"], "private/outcomes.json": ["exam"]}
+    # Only the run has them: the folder keeps what the scoring wrote.
+    assert not (folder / "outcomes.json").exists()
+
+
 def test_items_read_from_a_run_print_what_its_folder_prints(hub: FakeHub, tmp_path: Path) -> None:
     folder = tmp_path / "run"
     write_run(folder, {"toy": ("h", [True, False, False])})

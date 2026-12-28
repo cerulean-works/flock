@@ -47,7 +47,8 @@ from app.api.src.core.evals import PairFiles, token_texts
 from app.api.src.core.history import History
 from app.api.src.core.store import RUN_COLUMNS, ImportedRun, Project, Run, Store
 from flock.eval.diff import check_instrument, diff
-from flock.eval.items import CELLS, RANKED, Item, items
+from flock.eval.items import CELLS, RANKED, Item, items, margin
+from flock.eval.outcomes import margins_by_cell, read_outcomes
 from flock.eval.results import WrittenResults, tokens_name
 
 log = telemetry.logger(__name__)
@@ -786,10 +787,19 @@ async def in_diffs[T](name: str, work: Callable[[], T]) -> T:
         return await asyncio.get_running_loop().run_in_executor(DIFFS, context.run, work)
 
 
+# The arguments of eval's `WrittenResults.read`.
+type EvalReader = tuple[
+    str,
+    Callable[[str], str | None],
+    Callable[[str], bytes | None],
+    Callable[[], dict[str, int]],
+]
+
+
 async def eval_readers(
     run: Run, other: str | None, store: Store, viewer: User | None
-) -> list[tuple[str, Callable[[str], str | None], Callable[[str], bytes | None]]]:
-    """The run, and ``other`` (``entity/project/id``) if given, as eval reads tracker runs: each one's ``run:`` source and readers of its files as text and as bytes, all sharing one ``PairFiles`` budget, the arguments of ``WrittenResults.read``. The other run must be readable too; either one unknown or unreadable is the same 404."""
+) -> list[EvalReader]:
+    """The run, and ``other`` (``entity/project/id``) if given, as eval reads tracker runs: each one's ``run:`` source, readers of its files as text and as bytes, and their sizes, all sharing one ``PairFiles`` budget, the arguments of ``WrittenResults.read``. The other run must be readable too; either one unknown or unreadable is the same 404."""
     # The readers are called from a thread of `DIFFS` and read each file through this loop.
     files = PairFiles(store, asyncio.get_running_loop())
     runs = [(run, f"{run.entity}/{run.project.name}/{run.name}")]
@@ -813,9 +823,8 @@ async def eval_readers(
     readers = []
     for of, source in runs:
         public = store.accounts.access(viewer, of.project) == "public"
-        readers.append(
-            (f"run:{source}", partial(read, of, public), partial(read_bytes, of, public))
-        )
+        text, data = partial(read, of, public), partial(read_bytes, of, public)
+        readers.append((f"run:{source}", text, data, partial(files.sizes, of)))
     return readers
 
 
@@ -849,35 +858,27 @@ async def diff_runs(
 def _with_margins(
     found: list[Item], sort: Literal["margin", "doc"]
 ) -> list[tuple[Item, list[float | None]]]:
-    """Each item with each run's margin, its gold choice's score minus its best wrong choice's in the primary metric's units, in doc order or with ``sort="margin"`` the most telling first (D198): for two runs the largest gap between their margins, for one run the largest margin either way."""
-    # `share` is a softmax of the metric's scores, so the log of a ratio of shares is a gap
-    # between scores. `acc_greedy` ranks no choices, and a doc with one choice has no wrong one:
-    # no margin. A share that underflowed is floored.
-    ranked = []
-    for item in found:
-        margins: list[float | None] = []
-        for answer in item.runs:
-            wrong = [s for k, s in enumerate(answer.share or []) if k != item.gold]
-            if answer.share is None or not wrong:
-                margins.append(None)
-                continue
-            gold = max(answer.share[item.gold], 1e-300)
-            margins.append(math.log(gold) - math.log(max(max(wrong), 1e-300)))
-        ranked.append((item, margins))
-    if sort == "margin":
+    """Each item with each run's margin, in doc order or with ``sort="margin"`` the most telling first."""
+    docs = [(item, [margin(answer, item.gold) for answer in item.runs]) for item in found]
+    return _most_telling(docs) if sort == "margin" else docs
 
-        def rank(entry: tuple[Item, list[float | None]]) -> tuple[int, float]:
-            # One run: the surest first, right or wrong. Two: the biggest gap first. Items
-            # without a margin go last, in doc order (the sort is stable).
-            _, margins = entry
-            known = [m for m in margins if m is not None]
-            if len(known) < len(margins):
-                return (1, 0.0)
-            gap = known[0] if len(known) == 1 else known[0] - known[1]
-            return (0, -abs(gap))
 
-        ranked.sort(key=rank)
-    return ranked
+def _most_telling[T](
+    docs: list[tuple[T, list[float | None]]],
+) -> list[tuple[T, list[float | None]]]:
+    """Docs with each run's margin, the most telling first (D198): for two runs the largest gap between their margins, for one run the largest margin either way."""
+
+    def rank(entry: tuple[T, list[float | None]]) -> tuple[int, float]:
+        # One run: the surest first, right or wrong. Two: the biggest gap first. Docs without a
+        # margin go last, in doc order (the sort is stable).
+        _, margins = entry
+        known = [m for m in margins if m is not None]
+        if len(known) < len(margins):
+            return (1, 0.0)
+        gap = known[0] if len(known) == 1 else known[0] - known[1]
+        return (0, -abs(gap))
+
+    return sorted(docs, key=rank)
 
 
 # What an items list keeps: eval's own values (`ONE_RUN` and `CELLS`), one run's or a cell of two.
@@ -947,14 +948,14 @@ async def run_items(
             else:
                 text = item.question[len(head) : len(item.question) - len(tail)].strip()
             answers = []
-            for answer, margin in zip(item.runs, margins, strict=True):
+            for answer, lead in zip(item.runs, margins, strict=True):
                 pick = None if answer.pick is None else clip(named[answer.pick])
                 answers.append(
                     {
                         "correct": answer.correct,
                         "pick": answer.pick,
                         "pick_text": pick,
-                        "margin": margin,
+                        "margin": lead,
                         "gold_prob": answer.prob[item.gold],
                     }
                 )
@@ -1021,15 +1022,12 @@ SQUARE_ANSWERS: OrderedDict[tuple[str, ...], bytes] = OrderedDict()
 SQUARES_RUNNING: dict[tuple[str, ...], asyncio.Future[tuple[bytes, bool]]] = {}
 
 
-async def _suite_names(
-    readers: list[tuple[str, Callable[[str], str | None], Callable[[str], bytes | None]]],
-    public: list[bool],
-) -> Response:
+async def _suite_names(readers: list[EvalReader], public: list[bool]) -> Response:
     """The suites ``run_items_suites`` draws, by name with their tasks, from the results files
     alone. On the diffs' pool, not the squares' one worker, so it never waits behind a pair."""
 
     def read() -> bytes:
-        runs = [WrittenResults.read(source, text) for source, text, _ in readers]
+        runs = [WrittenResults.read(*reader) for reader in readers]
         private = set()
         for written, outsider in zip(runs, public, strict=True):
             if outsider:
@@ -1089,8 +1087,9 @@ async def run_items_suites(
         return Response(SQUARE_ANSWERS[key], media_type="application/json")
 
     def read() -> tuple[bytes, bool]:
-        runs = [WrittenResults.read(source, text) for source, text, _ in readers]
+        runs = [WrittenResults.read(*reader) for reader in readers]
         suites = _accuracy_suites(*runs)
+        kept_a, kept_b = (read_outcomes(r) for r in runs)
         # The tasks an outsider can't read; any other task without predictions is a run still
         # uploading, and an answer missing it isn't kept.
         private = set()
@@ -1101,6 +1100,13 @@ async def run_items_suites(
         # Each task's docs by cell, in the list's default order: id and both margins.
         cells_of: dict[str, list[list[tuple[str, list[float | None]]]]] = {}
         for task in dict.fromkeys(t for tasks in suites.values() for t in tasks):
+            # From both runs' outcomes files where they hold the same docs; the predictions
+            # otherwise, which also say what is wrong with a pair that can't be compared.
+            if task in kept_a and task in kept_b:
+                by_cell = margins_by_cell(kept_a[task], kept_b[task])
+                if by_cell is not None:
+                    cells_of[task] = [_most_telling(by_cell[keep]) for keep in CELLS]
+                    continue
             # A task's files read once for its four cells, so they come from the same rows, and
             # let go before the next task.
             scoped = [dataclasses.replace(r, read_file=cache(r.read_file)) for r in runs]

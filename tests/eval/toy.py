@@ -8,7 +8,7 @@ from typing import Any
 
 from flock.eval.provenance import Provenance
 from flock.eval.requests import Sampling
-from flock.eval.results import Results, TaskResult, Truncation
+from flock.eval.results import Results, TaskResult, Truncation, WrittenResults
 from flock.eval.tasks import (
     CHINESE_ANSWER_PREFIX,
     CHINESE_QUESTION_PREFIX,
@@ -29,6 +29,7 @@ from flock.eval.tasks.arc import arc_doc
 from flock.eval.tasks.behaviour import grid_doc, paraphrase_agreement
 from flock.eval.tasks.genqa import squad_f1
 from flock.eval.tasks.lbpp import lbpp_grade
+from flock.eval.tracking import outcome_files
 
 # Paloma's row format, as the split "text" of a source with one domain and the split "domains"
 # of a source with two. Longer than one window of `TEXT_TASK`, with multi-byte UTF-8.
@@ -385,3 +386,23 @@ def write_run(
         text = "".join(json.dumps(row) + "\n" for row in rows)
         (folder / "predictions" / f"{name}.jsonl").write_text(text)
     return str(folder)
+
+
+def read_as_run(folder: str) -> WrittenResults:
+    """Reads a folder laid out as a tracker run's files are, `private/` included, with their sizes, as the app reads a run."""
+    root = Path(folder)
+
+    def read_file(name: str) -> str | None:
+        return (root / name).read_text() if (root / name).is_file() else None
+
+    def sizes() -> dict[str, int]:
+        files = [path for path in root.rglob("*") if path.is_file()]
+        return {path.relative_to(root).as_posix(): path.stat().st_size for path in files}
+
+    return WrittenResults.read(f"run:{root.name}", read_file, sizes=sizes)
+
+
+def write_outcomes(folder: str) -> None:
+    """Writes the outcomes files a tracker run would have beside a written run's other files."""
+    for name, text in outcome_files(read_as_run(folder)).items():
+        (Path(folder) / name).write_text(text)

@@ -21,7 +21,7 @@ from app.api.src.core.evals import PairFiles
 from flock.eval.diff import diff
 from flock.eval.items import CELLS, ONE_RUN, items
 from flock.eval.results import READ_SCHEMAS, Results, WrittenResults, read_results
-from tests.eval.toy import PROVENANCE, write_run
+from tests.eval.toy import PROVENANCE, write_outcomes, write_run
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -446,6 +446,48 @@ def test_the_row_has_a_square_per_accuracy_suite_with_its_counts_and_dots(
     assert counts["s"] == {"only_a": 1, "only_b": 1, "both_wrong": 1, "both_right": 3}
     named = flock.anonymous().get(route, names="true", **{"with": "flock/p/b"})
     assert {row["suite"]: row["tasks"] for row in named.json()["suites"]}["s"] == ["t", "u"]
+
+
+def test_runs_with_outcomes_files_compare_byte_for_byte_as_without(
+    flock: FlockServer, api: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both comparisons answer the same bytes from the outcomes files as from the predictions, for members and outsiders, and read no predictions for it."""
+    a_tasks: dict[str, tuple[str, list[bool] | None]] = {
+        "t": ("h", [True, False, False, True, True]),
+        "exam": ("e", [True, False]),
+    }
+    b_tasks: dict[str, tuple[str, list[bool] | None]] = {
+        "t": ("h", [True, True, False, False, True]),
+        "exam": ("e", [False, True]),
+    }
+    for name, tasks in (("a", a_tasks), ("b", b_tasks)):
+        folder = with_suites(write_run(tmp_path / name, tasks), {"s": ["t", "exam"]})
+        keep_private(folder, "exam")
+        log_run(api, "p", name, folder)
+        write_outcomes(folder)
+        log_run(api, "p", f"{name}-kept", folder)
+    assert api.patch(f"{P}/p", {"visibility": "public"}).status == 200
+    read = []
+    read_bytes = PairFiles.read_bytes
+
+    def recorded(self: PairFiles, run: Any, name: str, readable: bool = True) -> bytes | None:
+        read.append(name)
+        return read_bytes(self, run, name, readable)
+
+    monkeypatch.setattr(PairFiles, "read_bytes", recorded)
+
+    for client, exam_reads in ((api, False), (flock.anonymous(), True)):
+        for route in ("diff", "items/suites"):
+            plain = client.get(f"{P}/p/runs/a/{route}", **{"with": "flock/p/b"})
+            read.clear()
+            kept = client.get(f"{P}/p/runs/a-kept/{route}", **{"with": "flock/p/b-kept"})
+            assert plain.status == kept.status == 200, kept.body
+            # The diff names the two runs it read.
+            assert kept.body.replace(b"-kept", b"") == plain.body
+            assert "outcomes.json" in read
+            assert "predictions/t.jsonl" not in read
+            # An outsider may read neither private file, and is answered as without them.
+            assert ("private/predictions/exam.jsonl" in read) is exam_reads
 
 
 def test_the_row_is_refused_as_the_list_is(api: Client, tmp_path: Path) -> None:

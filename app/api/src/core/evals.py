@@ -53,6 +53,12 @@ class PairFiles:
         self.left -= len(data)
         return data
 
+    def sizes(self, run: Run) -> dict[str, int]:
+        """The size of each of the run's files by name, but for those too big to read here."""
+        listed = self.store.list_files(run)
+        files = asyncio.run_coroutine_threadsafe(listed, self.loop).result()
+        return {name: size for name, size, _ in files if size <= FILE_BYTES}
+
 
 @functools.lru_cache(maxsize=8)
 def _tokenizer(name: str, revision: str | None) -> Tokenizer:

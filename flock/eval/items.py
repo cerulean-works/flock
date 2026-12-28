@@ -15,6 +15,8 @@ ONE_RUN = ("wrong", "right", "all")
 CELLS = ("only_a", "only_b", "both_wrong", "both_right")
 # The accuracies that rank choices, each by its score in `metrics.ranking_scores`.
 RANKED = ("acc_raw", "acc_per_token", "acc_per_char", "acc_per_byte", "acc_uncond")
+# The fields of a row two runs of one task hash must agree on.
+SHARED = ("question", "contexts", "choices", "gold", "shots")
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +45,16 @@ class Answer:
     logprob: list[float]
     prob: list[float]
     share: list[float] | None
+
+
+def margin(answer: Answer, gold: int) -> float | None:
+    """Returns how surely a run answered right: its `gold` choice's score minus its best wrong choice's, in the units of the score the primary metric ranks choices by. `None` for `acc_greedy`, which ranks none, and for a doc with one choice."""
+    wrong = [share for k, share in enumerate(answer.share or []) if k != gold]
+    if answer.share is None or not wrong:
+        return None
+    # `share` is a softmax of the scores, so the log of a ratio of shares is a gap between scores.
+    # A share that underflowed is floored.
+    return math.log(max(answer.share[gold], 1e-300)) - math.log(max(max(wrong), 1e-300))
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,10 +195,7 @@ def items(
     for i in range(len(rows_of[0])):
         # Equal hashes mean equal text, gold and examples shown, so a difference means a
         # mixed-up file.
-        shared = [
-            [rows[i].get(key) for key in ("question", "contexts", "choices", "gold", "shots")]
-            for rows in rows_of
-        ]
+        shared = [[rows[i].get(key) for key in SHARED] for rows in rows_of]
         question, contexts, choices, gold, _ = shared[0]
         doc = f"{task}: doc {rows_of[0][i]['id']}"
         if shared[0] != shared[-1]:

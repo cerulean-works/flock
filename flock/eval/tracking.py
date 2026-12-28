@@ -1,8 +1,11 @@
 """Logging results and their files to the flock tracker through the `wandb` SDK, and reading the files back."""
 
+import dataclasses
+import hashlib
 import json
 import shutil
 from collections.abc import Sequence
+from functools import cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -11,7 +14,15 @@ import wandb
 
 from flock.cli import credentials
 from flock.cli.api import Api, error_of
-from flock.eval.results import predictions_name, stays_inside, tokens_name
+from flock.eval.items import SHARED, items, margin
+from flock.eval.outcomes import OUTCOMES, PRIVATE_OUTCOMES, TaskOutcomes
+from flock.eval.results import (
+    WrittenResults,
+    predictions_name,
+    scale,
+    stays_inside,
+    tokens_name,
+)
 
 
 def log_to_tracker(
@@ -28,7 +39,7 @@ def log_to_tracker(
     step: int | None = None,
 ) -> None:
     """
-    Logs one `eval` run to `project`: the provenance, each task's hash (`task_hashes`) and each suite's members and hash (`suite_members`, `suite_hashes`) as its config, and each task's metrics and `docs_per_second` as its summary, named `<task>/<metric>`, with each scored suite's score as `suites/<suite>`. With `results_file`, the run also gets that file as `results.json` and, from schema 9 on, each task's `predictions/<task>.jsonl` found beside it, under `private/predictions/<task>.jsonl` for a task on a private dataset.
+    Logs one `eval` run to `project`: the provenance, each task's hash (`task_hashes`) and each suite's members and hash (`suite_members`, `suite_hashes`) as its config, and each task's metrics and `docs_per_second` as its summary, named `<task>/<metric>`, with each scored suite's score as `suites/<suite>`. With `results_file`, the run also gets that file as `results.json` and, from schema 9 on, each task's `predictions/<task>.jsonl` found beside it, under `private/predictions/<task>.jsonl` for a task on a private dataset, and the [`outcome_files`] made from them.
 
     The SDK's own settings decide where it goes (`wandb login --host` for the flock tracker), unless `entity` or `host` name it. A run that uploads predictions of a task on a private dataset goes to the signed-in Flock API and, without `entity`, its user's default organization, where the project's visibility can be read.
 
@@ -82,6 +93,18 @@ def log_to_tracker(
     if private:
         # The run goes where the visibility was read.
         entity, host = _private_destination(private, project, entity, host)
+
+    # Made from the predictions as they are uploaded, whichever command scored them.
+    outcomes = {}
+    if len(files) > 1:
+
+        def read_file(name: str) -> str | None:
+            return files[name].read_bytes().decode() if name in files else None
+
+        def sizes() -> dict[str, int]:
+            return {name: path.stat().st_size for name, path in files.items()}
+
+        outcomes = outcome_files(WrittenResults.read(f"run:{results_file}", read_file, sizes=sizes))
 
     # Leaving the block finishes the run, with exit code 1 if the update raised, so a failed log
     # isn't left running on the tracker.
@@ -139,6 +162,56 @@ def log_to_tracker(
             shutil.copyfile(path, copy)
             # Literally, not as a glob: a task name may hold `[`.
             run.save(str(copy), base_path=run.dir, policy="now", glob=False)
+        for name, text in outcomes.items():
+            written = Path(run.dir) / name
+            written.parent.mkdir(parents=True, exist_ok=True)
+            written.touch(mode=0o600)
+            written.write_text(text, encoding="utf-8")
+            run.save(str(written), base_path=run.dir, policy="now", glob=False)
+
+
+def outcome_files(run: WrittenResults) -> dict[str, str]:
+    """
+    Returns the outcomes files of a tracker run as JSON text by their names on it: `outcomes.json` for the tasks on public datasets and `private/outcomes.json` for those on private ones, each only if it holds a task.
+
+    A file holds `schema_version`, 1, and `tasks`, a [`~eval.outcomes.TaskOutcomes`] for each accuracy task. A task whose predictions [`~eval.items.items`] refuses, such as any before schema 11, is left out, so a comparison reads the predictions and gives the reason.
+
+    Args:
+        run (`WrittenResults`):
+            The run, read with `sizes`. Its predictions are read one task at a time.
+    """
+    sizes = run.sizes() if run.sizes is not None else {}
+    tasks: dict[str, list[TaskOutcomes]] = {OUTCOMES: [], PRIVATE_OUTCOMES: []}
+    for result in run.tasks:
+        name = run.predictions_file(result.task)
+        if scale(result.primary_metric) != "accuracy" or name not in sizes:
+            continue
+        # Read once, so the docs and the hash of their text come from the same rows.
+        scoped = dataclasses.replace(run, read_file=cache(run.read_file))
+        try:
+            docs = items([scoped], result.task, "all")
+        except ValueError:
+            continue
+        rows = scoped.predictions(result.task) or []
+        text = json.dumps([[row.get(key) for key in SHARED] for row in rows])
+        entry = TaskOutcomes(
+            task=result.task,
+            task_hash=result.task_hash,
+            metric=result.primary_metric,
+            predictions_bytes=sizes[name],
+            text_hash=hashlib.sha256(text.encode()).hexdigest(),
+            ids=[doc.id for doc in docs],
+            correct=[doc.runs[0].correct for doc in docs],
+            margins=[margin(doc.runs[0], doc.gold) for doc in docs],
+        )
+        tasks[PRIVATE_OUTCOMES if name.startswith("private/") else OUTCOMES].append(entry)
+
+    files = {}
+    for name, entries in tasks.items():
+        if entries:
+            data = {"schema_version": 1, "tasks": [dataclasses.asdict(entry) for entry in entries]}
+            files[name] = json.dumps(data, separators=(",", ":")) + "\n"
+    return files
 
 
 def run_notes(results: dict[str, Any], *, gpus: int | None = None, step: int | None = None) -> str:
