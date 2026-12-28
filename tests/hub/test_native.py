@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -56,6 +57,10 @@ class FlockServer(ThreadingHTTPServer):
 
     def server_activate(self) -> None:
         pass
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
 
     def listen(self, delay: float = 0.0) -> None:
         if delay == 0:
@@ -474,8 +479,15 @@ def test_a_refusal_with_a_byte_order_mark_is_final(binary: str, flock: Flock) ->
     assert [method for method, *_ in flock.requests] == ["GET"]
 
 
+def test_a_large_response_header_is_read(binary: str, flock: Flock) -> None:
+    flock.failures = [{"status": 200, "body": {"buckets": []}, "headers": {"X-Large": "a" * 70000}}]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["GET"]
+
+
 def test_a_huge_response_header_is_asked_again(binary: str, flock: Flock) -> None:
-    flock.failures = [{"status": 502, "body": {}, "headers": {"X-Large": "a" * 70000}}]
+    flock.failures = [{"status": 502, "body": {}, "headers": {"X-Large": "a" * 150000}}]
     flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
     assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
     assert [method for method, *_ in flock.requests] == ["GET", "GET"]

@@ -202,6 +202,7 @@ impl Api {
             .max_redirects(0)
             .max_redirects_will_error(false)
             .proxy(None)
+            .max_response_header_size(100 * 1024)
             .accept_encoding("gzip")
             .max_idle_age(Duration::from_secs(2))
             .timeout_resolve(limit)
