@@ -103,9 +103,11 @@ class Flock:
                     return
                 headers: dict[str, str] = {}
                 close = False
+                trickle = 0.0
                 if isinstance(failure, dict):
                     status, body = failure["status"], failure["body"]
                     headers, close = failure.get("headers", {}), failure.get("close", False)
+                    trickle = failure.get("trickle", 0.0)
                 elif failure is not None:
                     status, body = failure
                 elif route == "me":
@@ -123,7 +125,15 @@ class Flock:
                 for name, value in headers.items():
                     self.send_header(name, value)
                 self.end_headers()
-                self.wfile.write(data)
+                if trickle:
+                    third = len(data) // 3
+                    for start, end in [(0, third), (third, 2 * third), (2 * third, len(data))]:
+                        if start:
+                            time.sleep(trickle)
+                        self.wfile.write(data[start:end])
+                        self.wfile.flush()
+                else:
+                    self.wfile.write(data)
                 if close:
                     self.close_connection = True
 
@@ -493,6 +503,22 @@ def test_a_lost_key_gzip_answer_is_asked_again(binary: str, flock: Flock) -> Non
     assert [method for method, *_ in flock.requests] == ["POST", "POST"]
 
 
+def test_a_gzip_answer_missing_its_trailer_still_reads(binary: str, flock: Flock) -> None:
+    full = gzip.compress(json.dumps({"buckets": []}).encode())
+    flock.failures = [{"status": 200, "body": full[:-2], "headers": {"Content-Encoding": "gzip"}}]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["GET"]
+
+
+def test_a_slow_answer_is_not_cut_at_thirty_seconds(binary: str, flock: Flock) -> None:
+    flock.failures = [{"status": 200, "body": {"buckets": []}, "trickle": 16.0}]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    started = time.monotonic()
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert time.monotonic() - started >= 32.0
+
+
 @pytest.mark.parametrize(
     "failure",
     [
@@ -501,9 +527,10 @@ def test_a_lost_key_gzip_answer_is_asked_again(binary: str, flock: Flock) -> Non
             "body": b"not gzip, just some text",
             "headers": {"Content-Encoding": "gzip"},
         },
+        {"status": 502, "body": b"not gzip", "headers": {"Content-Encoding": "gzip"}},
         {"status": 500, "body": b"not gzip", "headers": {"Content-Encoding": "gzip"}},
     ],
-    ids=["corrupt", "short"],
+    ids=["corrupt", "502-short", "500-short"],
 )
 def test_a_corrupt_gzip_answer_is_final(binary: str, flock: Flock, failure: dict[str, Any]) -> None:
     flock.requests = []

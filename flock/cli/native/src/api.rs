@@ -30,51 +30,53 @@ fn chance() -> f64 {
     (number >> 11) as f64 / (1u64 << 53) as f64
 }
 
-/// Whether Python's `_Api.call` sends the request again after it: a lost or refused connection, or a timeout. A corrupt answer is final.
+/// Whether Python's `_Api.call` sends the request again after it: a lost or refused connection, or a timeout.
 fn retryable(error: &ureq::Error) -> bool {
-    match error {
+    matches!(
+        error,
         ureq::Error::ConnectionFailed
-        | ureq::Error::HostNotFound
-        | ureq::Error::Io(_)
-        | ureq::Error::Protocol(_)
-        | ureq::Error::Timeout(_)
-        | ureq::Error::Tls(_)
-        | ureq::Error::Rustls(_) => true,
-        ureq::Error::Decompress(..) => cut_stream(error),
-        _ => false,
-    }
+            | ureq::Error::HostNotFound
+            | ureq::Error::Io(_)
+            | ureq::Error::Protocol(_)
+            | ureq::Error::Timeout(_)
+            | ureq::Error::Tls(_)
+            | ureq::Error::Rustls(_)
+    )
 }
 
-/// Whether the peer closed the connection before the body ended. ureq marks this with its own message under `UnexpectedEof`.
-fn peer_closed(error: &std::io::Error) -> bool {
-    error.kind() == std::io::ErrorKind::UnexpectedEof && error.to_string() == "Peer disconnected"
-}
-
-/// Whether a failed read was the connection being cut while the body arrived. ureq wraps a gzip reader's errors in `Decompress`.
-fn cut_stream(error: &ureq::Error) -> bool {
-    match error {
-        ureq::Error::Decompress(_, inner) => {
-            match inner.get_ref().and_then(|inner| inner.downcast_ref::<ureq::Error>()) {
-                Some(inner) => retryable(inner),
-                None => {
-                    matches!(
-                        inner.kind(),
-                        std::io::ErrorKind::ConnectionReset
-                            | std::io::ErrorKind::ConnectionAborted
-                            | std::io::ErrorKind::BrokenPipe
-                            | std::io::ErrorKind::NotConnected
-                            | std::io::ErrorKind::TimedOut
-                    ) || peer_closed(inner)
-                }
-            }
+/// Reads a body to the end, trying again when a signal interrupts a read.
+fn read_all(mut reader: impl Read) -> Result<Vec<u8>, ureq::Error> {
+    let mut bytes = Vec::new();
+    let mut buffer = [0u8; 8192];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => return Ok(bytes),
+            Ok(read) => bytes.extend_from_slice(&buffer[..read]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(ureq::Error::from(error)),
         }
-        _ => false,
     }
 }
 
-/// Whether a gzip answer arrived whole but its stream ends early. Python reads the bytes decoded so far, finds no JSON in them, and judges the status.
-fn truncated_gzip(error: &ureq::Error) -> bool {
-    matches!(error, ureq::Error::Decompress(_, inner) if inner.kind() == std::io::ErrorKind::UnexpectedEof && !peer_closed(inner))
+/// A gzip answer decoded, or what it decoded to before its stream ended early. A body that doesn't start as gzip is an error, as Python's decoder refuses it.
+fn gunzip(raw: &[u8]) -> Result<Vec<u8>, std::io::Error> {
+    if raw.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !raw.starts_with(&[0x1f, 0x8b]) {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid gzip header"));
+    }
+    let mut reader = flate2::read::MultiGzDecoder::new(raw);
+    let mut bytes = Vec::new();
+    let mut buffer = [0u8; 8192];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => return Ok(bytes),
+            Ok(read) => bytes.extend_from_slice(&buffer[..read]),
+            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(bytes),
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// What changes how httpx connects, so Python makes those calls.
@@ -166,6 +168,14 @@ pub enum Failure {
     Strange,
 }
 
+/// Why one try failed.
+enum TryError {
+    /// The connection or the HTTP exchange failed.
+    Http(ureq::Error),
+    /// The gzip answer couldn't be read.
+    Gzip(std::io::Error),
+}
+
 pub struct Api {
     pub credentials: Credentials,
     agent: ureq::Agent,
@@ -184,12 +194,13 @@ impl Api {
             .max_redirects(0)
             .max_redirects_will_error(false)
             .proxy(None)
+            .accept_encoding("gzip")
+            .max_idle_age(Duration::from_secs(2))
             .timeout_resolve(limit)
             .timeout_connect(limit)
             .timeout_send_request(limit)
             .timeout_send_body(limit)
-            .timeout_recv_response(limit)
-            .timeout_recv_body(limit)
+            .timeout_per_read(limit)
             .build();
         Some(Api { credentials: resolve(host)?, agent: config.into(), wrote: false })
     }
@@ -235,7 +246,7 @@ impl Api {
         let mut failures = 1u32;
         loop {
             let pause = repeat.then(|| wait(failures)).flatten();
-            let attempt = || -> Result<(u16, Option<Value>), ureq::Error> {
+            let attempt = || -> Result<(u16, Option<Value>), TryError> {
                 let request = ureq::http::Request::builder()
                     .method(method)
                     .uri(&url)
@@ -248,25 +259,11 @@ impl Api {
                         .and_then(|request| self.agent.run(request)),
                     None => request.body(()).map_err(ureq::Error::from).and_then(|request| self.agent.run(request)),
                 };
-                let mut answer = answered?;
+                let mut answer = answered.map_err(TryError::Http)?;
                 let status = answer.status().as_u16();
-                let mut bytes = Vec::new();
-                let mut buffer = [0u8; 8192];
-                let mut reader = answer.body_mut().with_config().limit(u64::MAX).reader();
-                loop {
-                    match reader.read(&mut buffer) {
-                        Ok(0) => break,
-                        Ok(read) => bytes.extend_from_slice(&buffer[..read]),
-                        // A gzip stream that ends early: keep what arrived, as Python does.
-                        Err(error) => {
-                            let error = ureq::Error::from(error);
-                            if truncated_gzip(&error) {
-                                break;
-                            }
-                            return Err(error);
-                        }
-                    }
-                }
+                let gzip = answer.headers().get("content-encoding").is_some_and(|value| value.as_bytes() == b"gzip");
+                let raw = read_all(answer.body_mut().with_config().limit(u64::MAX).reader()).map_err(TryError::Http)?;
+                let bytes = if gzip { gunzip(&raw).map_err(TryError::Gzip)? } else { raw };
                 let read = if bytes.is_empty() { Some(Value::Null) } else { serde_json::from_slice(&bytes).ok() };
                 Ok((status, read))
             };
@@ -280,13 +277,19 @@ impl Api {
                     }
                     return Ok((status, read));
                 }
-                Err(error) => {
+                Err(TryError::Http(error)) => {
                     if let Some(pause) = pause.filter(|_| retryable(&error)) {
                         std::thread::sleep(Duration::from_secs_f64(pause));
                         failures += 1;
                         continue;
                     }
                     return Err(unreachable(error));
+                }
+                Err(TryError::Gzip(error)) => {
+                    return Err(Failure::Refused(
+                        format!("Couldn't reach {host}: gzip decompression failed: {error}"),
+                        Value::Null,
+                    ));
                 }
             }
         }
@@ -348,5 +351,39 @@ mod tests {
         }
         assert_eq!(wait(0), None);
         assert_eq!(wait(5), None);
+    }
+
+    #[test]
+    fn a_read_interrupted_is_tried_again() {
+        struct Interrupted(u8);
+        impl Read for Interrupted {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                self.0 += 1;
+                match self.0 {
+                    1 => Err(std::io::ErrorKind::Interrupted.into()),
+                    2 => {
+                        buf[0] = b'x';
+                        Ok(1)
+                    }
+                    _ => Ok(0),
+                }
+            }
+        }
+        assert_eq!(read_all(Interrupted(0)).unwrap(), b"x");
+    }
+
+    #[test]
+    fn gzip_is_read_or_refused_as_in_python() {
+        use std::io::Write;
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(b"{\"buckets\": []}").unwrap();
+        let compressed = encoder.finish().unwrap();
+        assert_eq!(gunzip(&compressed).unwrap(), b"{\"buckets\": []}");
+        assert!(gunzip(&compressed[..compressed.len() / 2]).is_ok());
+        assert_eq!(gunzip(&compressed[..compressed.len() - 2]).unwrap(), b"{\"buckets\": []}");
+        assert_eq!(gunzip(b"").unwrap(), b"");
+        assert_eq!(gunzip(b"not gzip").unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
+        let corrupt = [&compressed[..12], &[0xff; 20]].concat();
+        assert!(serde_json::from_slice::<Value>(&gunzip(&corrupt).unwrap()).is_err());
     }
 }
