@@ -216,7 +216,8 @@ impl Api {
                     None => request.body(()).map_err(ureq::Error::from).and_then(|request| self.agent.run(request)),
                 };
                 let mut answer = answered?;
-                let text = answer.body_mut().with_config().limit(u64::MAX).read_to_string()?;
+                let bytes = answer.body_mut().with_config().limit(u64::MAX).read_to_vec()?;
+                let text = String::from_utf8_lossy(&bytes);
                 let read = if text.is_empty() { Some(Value::Null) } else { serde_json::from_str(&text).ok() };
                 Ok((answer.status().as_u16(), read))
             };

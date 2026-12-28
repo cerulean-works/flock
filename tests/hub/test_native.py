@@ -491,7 +491,11 @@ def test_a_lost_whoami_asks_once(binary: str, flock: Flock) -> None:
     assert [method for method, *_ in flock.requests] == ["GET"]
 
 
-@pytest.mark.parametrize("answer", [(500, b""), (502, {"error": "no"})])
+@pytest.mark.parametrize(
+    "answer",
+    [(500, b""), (500, b"\xff"), (502, {"error": "no"})],
+    ids=["500", "not-utf8", "error"],
+)
 def test_a_refusal_is_final(binary: str, flock: Flock, answer: tuple[int, Any]) -> None:
     flock.answers = {"me": (200, PROFILE), "pages": [answer]}
     assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
