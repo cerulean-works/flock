@@ -36,6 +36,7 @@ def config_values() -> dict[str, Any]:
     "field",
     [
         "batch_size",
+        "micro_batches",
         "ddp_bucket_cap_mb",
         "max_steps",
         "logging_steps",
@@ -101,6 +102,18 @@ def test_config_accepts_boundaries_and_disabled_intervals(config_values: dict[st
     assert config.validation_batch_tokens == 32768
     assert config.save_steps is None
     assert config.save_total_limit is None
+
+
+def test_micro_batches_fit_the_batch_and_refuse_cuda_graphs(config_values: dict[str, Any]) -> None:
+    assert TrainerConfig.model_validate(config_values | {"micro_batches": 2}).micro_batches == 2
+    with pytest.raises(ValidationError, match="must not exceed batch_size"):
+        TrainerConfig.model_validate(config_values | {"micro_batches": 3})
+    graphs = config_values | {"micro_batches": 2, "torch_compile_mode": "reduce-overhead"}
+    # The mode is read only when compiling.
+    assert TrainerConfig.model_validate(graphs).micro_batches == 2
+    with pytest.raises(ValidationError, match="without CUDA graphs"):
+        TrainerConfig.model_validate(graphs | {"torch_compile": True})
+    TrainerConfig.model_validate(graphs | {"torch_compile": True, "micro_batches": 1})
 
 
 def test_zero_workers_reject_default_prefetch(config_values: dict[str, Any]) -> None:
