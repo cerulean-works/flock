@@ -44,29 +44,36 @@ fn retryable(error: &ureq::Error) -> bool {
     )
 }
 
-/// Reads a body to the end, trying again when a signal interrupts a read.
-fn read_all(mut reader: impl Read) -> Result<Vec<u8>, ureq::Error> {
+/// Reads a body to the end, trying again when a signal interrupts a read, and keeps what arrived before a failed read.
+fn read_body(mut reader: impl Read) -> (Vec<u8>, Option<ureq::Error>) {
     let mut bytes = Vec::new();
     let mut buffer = [0u8; 8192];
     loop {
         match reader.read(&mut buffer) {
-            Ok(0) => return Ok(bytes),
+            Ok(0) => return (bytes, None),
             Ok(read) => bytes.extend_from_slice(&buffer[..read]),
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(ureq::Error::from(error)),
+            Err(error) => return (bytes, Some(ureq::Error::from(error))),
         }
     }
 }
 
-/// A gzip answer decoded, or what it decoded to before its stream ended early. A body that doesn't start as gzip is an error, as Python's decoder refuses it.
+/// Whether the answer says its body is gzip, as Python's decoder reads the header.
+fn gzipped(headers: &ureq::http::HeaderMap) -> bool {
+    headers.get_all("content-encoding").iter().any(|value| {
+        value.to_str().is_ok_and(|text| text.split(',').any(|encoding| encoding.trim().eq_ignore_ascii_case("gzip")))
+    })
+}
+
+/// A gzip answer decoded, or what it decoded to before its stream ended early. Python's decoder stops after the first member and refuses a body whose first bytes aren't gzip.
 fn gunzip(raw: &[u8]) -> Result<Vec<u8>, std::io::Error> {
     if raw.is_empty() {
         return Ok(Vec::new());
     }
-    if !raw.starts_with(&[0x1f, 0x8b]) {
+    if !raw.starts_with(&[0x1f, 0x8b][..raw.len().min(2)]) {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid gzip header"));
     }
-    let mut reader = flate2::read::MultiGzDecoder::new(raw);
+    let mut reader = flate2::read::GzDecoder::new(raw);
     let mut bytes = Vec::new();
     let mut buffer = [0u8; 8192];
     loop {
@@ -261,9 +268,24 @@ impl Api {
                 };
                 let mut answer = answered.map_err(TryError::Http)?;
                 let status = answer.status().as_u16();
-                let gzip = answer.headers().get("content-encoding").is_some_and(|value| value.as_bytes() == b"gzip");
-                let raw = read_all(answer.body_mut().with_config().limit(u64::MAX).reader()).map_err(TryError::Http)?;
-                let bytes = if gzip { gunzip(&raw).map_err(TryError::Gzip)? } else { raw };
+                let gzip = gzipped(answer.headers());
+                let (raw, lost) = read_body(answer.body_mut().with_config().limit(u64::MAX).reader());
+                let bytes = if gzip {
+                    match gunzip(&raw) {
+                        Ok(bytes) => {
+                            if let Some(error) = lost {
+                                return Err(TryError::Http(error));
+                            }
+                            bytes
+                        }
+                        Err(error) => return Err(TryError::Gzip(error)),
+                    }
+                } else {
+                    if let Some(error) = lost {
+                        return Err(TryError::Http(error));
+                    }
+                    raw
+                };
                 let read = if bytes.is_empty() { Some(Value::Null) } else { serde_json::from_slice(&bytes).ok() };
                 Ok((status, read))
             };
@@ -369,7 +391,9 @@ mod tests {
                 }
             }
         }
-        assert_eq!(read_all(Interrupted(0)).unwrap(), b"x");
+        let (bytes, error) = read_body(Interrupted(0));
+        assert_eq!(bytes, b"x");
+        assert!(error.is_none());
     }
 
     #[test]
@@ -381,6 +405,10 @@ mod tests {
         assert_eq!(gunzip(&compressed).unwrap(), b"{\"buckets\": []}");
         assert!(gunzip(&compressed[..compressed.len() / 2]).is_ok());
         assert_eq!(gunzip(&compressed[..compressed.len() - 2]).unwrap(), b"{\"buckets\": []}");
+        assert_eq!(gunzip(&[&compressed[..], b"junk"].concat()).unwrap(), b"{\"buckets\": []}");
+        assert_eq!(gunzip(&[&compressed[..], &compressed[..]].concat()).unwrap(), b"{\"buckets\": []}");
+        assert_eq!(gunzip(b"\x1f").unwrap(), b"");
+        assert_eq!(gunzip(b"\x1f\x8b").unwrap(), b"");
         assert_eq!(gunzip(b"").unwrap(), b"");
         assert_eq!(gunzip(b"not gzip").unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
         let corrupt = [&compressed[..12], &[0xff; 20]].concat();

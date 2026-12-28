@@ -105,6 +105,10 @@ class Flock:
                 close = False
                 trickle = 0.0
                 if isinstance(failure, dict):
+                    if failure.get("silent"):
+                        time.sleep(failure["silent"])
+                        self.close_connection = True
+                        return
                     status, body = failure["status"], failure["body"]
                     headers, close = failure.get("headers", {}), failure.get("close", False)
                     trickle = failure.get("trickle", 0.0)
@@ -519,6 +523,56 @@ def test_a_slow_answer_is_not_cut_at_thirty_seconds(binary: str, flock: Flock) -
     assert time.monotonic() - started >= 32.0
 
 
+def test_a_silent_server_times_out_and_is_asked_again(binary: str, flock: Flock) -> None:
+    flock.requests = []
+    flock.failures = [{"status": 200, "body": {}, "silent": 31.0}]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    started = time.monotonic()
+    run = execute([binary, "s3", "buckets", "list", "--org", "acme"], timeout=45)
+    elapsed = time.monotonic() - started
+    assert run.returncode == 0
+    assert 29.0 <= elapsed < 40.0
+    assert [method for method, *_ in flock.requests] == ["GET", "GET"]
+
+
+@pytest.mark.parametrize("body", [b"\x1f", b"\x1f\x8b"], ids=["one-byte", "magic-only"])
+def test_a_gzip_answer_cut_to_its_magic_is_asked_again(
+    binary: str, flock: Flock, body: bytes
+) -> None:
+    flock.failures = [{"status": 502, "body": body, "headers": {"Content-Encoding": "gzip"}}]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["GET", "GET"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"suffix": b"junk"}, {"suffix": gzip.compress(b"{}")}],
+    ids=["trailing", "two-members"],
+)
+def test_only_the_first_gzip_member_is_read(
+    binary: str, flock: Flock, extra: dict[str, Any]
+) -> None:
+    full = gzip.compress(json.dumps({"buckets": []}).encode())
+    flock.failures = [
+        {"status": 200, "body": full + extra["suffix"], "headers": {"Content-Encoding": "gzip"}}
+    ]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["GET"]
+
+
+@pytest.mark.parametrize("encoding", ["GZIP", "identity, gzip"])
+def test_a_gzip_answer_is_read_whatever_its_header_says(
+    binary: str, flock: Flock, encoding: str
+) -> None:
+    full = gzip.compress(json.dumps({"buckets": []}).encode())
+    flock.failures = [{"status": 200, "body": full, "headers": {"Content-Encoding": encoding}}]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["GET"]
+
+
 @pytest.mark.parametrize(
     "failure",
     [
@@ -535,6 +589,22 @@ def test_a_slow_answer_is_not_cut_at_thirty_seconds(binary: str, flock: Flock) -
 def test_a_corrupt_gzip_answer_is_final(binary: str, flock: Flock, failure: dict[str, Any]) -> None:
     flock.requests = []
     flock.failures = [failure]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    run = execute([binary, "s3", "buckets", "list", "--org", "acme"])
+    assert run.returncode == 1
+    assert [method for method, *_ in flock.requests] == ["GET"]
+
+
+def test_a_corrupt_gzip_answer_that_is_cut_is_final(binary: str, flock: Flock) -> None:
+    flock.requests = []
+    flock.failures = [
+        {
+            "status": 502,
+            "body": b"not gzip, just some text",
+            "headers": {"Content-Encoding": "gzip", "Content-Length": "100"},
+            "close": True,
+        }
+    ]
     flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
     run = execute([binary, "s3", "buckets", "list", "--org", "acme"])
     assert run.returncode == 1
