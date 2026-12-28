@@ -525,7 +525,7 @@ def test_a_slow_answer_is_not_cut_at_thirty_seconds(binary: str, flock: Flock) -
 
 def test_a_silent_server_times_out_and_is_asked_again(binary: str, flock: Flock) -> None:
     flock.requests = []
-    flock.failures = [{"status": 200, "body": {}, "silent": 31.0}]
+    flock.failures = [{"status": 200, "body": {}, "silent": 60.0}]
     flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
     started = time.monotonic()
     run = execute([binary, "s3", "buckets", "list", "--org", "acme"], timeout=45)
