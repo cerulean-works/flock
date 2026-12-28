@@ -166,7 +166,7 @@ uv run flock eval hub pull acme/allenai/ai2_arc@210d026faf9955653af8916fad021475
 |---|---|
 | config | The [provenance](results#provenance), plus `task_hashes` (each task's hash by name), `suite_members` (each suite's members by name) and `suite_hashes` (each suite's hash by name). |
 | summary | `<task>/<metric>` for each metric, `<task>/docs_per_second` unless the clock measured no time, and `suites/<suite>` for each scored suite's score. |
-| files | `results.json`, and `predictions/<task>.jsonl` for each task that has one, or `private/predictions/<task>.jsonl` for a task on a private dataset. A file older than schema version 9 sends only `results.json`: its predictions have no `correct`. |
+| files | `results.json`, and `predictions/<task>.jsonl` for each task that has one, or `private/predictions/<task>.jsonl` for a task on a private dataset. Also `outcomes.json` and `private/outcomes.json`, made from the predictions so that [comparing two runs is fast](results#outcomes-files). A file older than schema version 9 sends only `results.json`: its predictions have no `correct`. |
 
 `flock eval run` writes `results.json` whether or not it logs. It uploads files only when `--out` is set.
 
