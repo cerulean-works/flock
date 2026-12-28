@@ -211,7 +211,7 @@ jobs:
           SAMPLER_PID=$!
           rc=0
           # pytest exits with 5 if it deselects everything, such as GPU tests alone.
-          [ -z "$tests" ] || uv run --no-sync python -m pytest -q $tests -n 10 || rc=$?
+          [ -z "$tests" ] || uv run --no-sync python -m pytest -q $tests -n 14 || rc=$?
           kill -TERM "$SAMPLER_PID" 2>/dev/null || true
           wait "$SAMPLER_PID" 2>/dev/null || true
           cat "$RUNNER_TEMP/mem.log" || true
