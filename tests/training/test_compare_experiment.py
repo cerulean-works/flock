@@ -607,6 +607,16 @@ def test_a_job_packs_the_runs_one_node_holds(tmp_path: Path) -> None:
         make_config(tmp_path, node_gpus=4, sizes={"tiny": wide})
 
 
+def test_runs_on_fewer_gpus_pack_onto_one_node(tmp_path: Path) -> None:
+    tiny = make_config(tmp_path).sizes["tiny"].model_copy(update={"gpus": 2})
+    config = make_config(tmp_path, node_gpus=4, budget_h200h=99.0, sizes={"tiny": tiny})
+    plan(config)
+    build(config)
+    submit(config, shapes={"tiny": 1})
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert [(len(job["runs"]), job["gpus_per_run"]) for job in ledger] == [(4, 1), (4, 1), (1, 1)]
+
+
 def test_submit_puts_a_sizes_runs_on_fewer_gpus_with_the_same_plan(tmp_path: Path) -> None:
     # A size's name may hold a hyphen, as the anneal sizes' do.
     tiny = make_config(tmp_path).sizes["tiny"].model_copy(update={"gpus": 2})
