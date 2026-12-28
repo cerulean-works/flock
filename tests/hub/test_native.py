@@ -50,12 +50,28 @@ def binary(tmp_path_factory: pytest.TempPathFactory) -> str:
     return f"{target}/debug/flock"
 
 
+class FlockServer(ThreadingHTTPServer):
+    """An API server that binds its port at once and listens when asked, so a test can be refused first."""
+
+    def server_activate(self) -> None:
+        pass
+
+    def listen(self, delay: float = 0.0) -> None:
+        def serve() -> None:
+            time.sleep(delay)
+            self.socket.listen(self.request_queue_size)
+            self.serve_forever()
+
+        threading.Thread(target=serve, daemon=True).start()
+
+
 class Flock:
     """An API that answers each route as `answers` says, `(status, body)`, and keeps the requests."""
 
     def __init__(self) -> None:
         self.answers: dict[str, Any] = {}
         self.written: Any = None  # what a change is answered instead, as text, or DROPPED
+        self.failures: list[Any] = []  # the next answers, `(status, body)` or DROPPED
         self.requests: list[Any] = []
         flock = self
 
@@ -75,7 +91,13 @@ class Flock:
                 if self.command != "GET" and flock.written == DROPPED:
                     self.close_connection = True
                     return
-                if route == "me":
+                failure = flock.failures.pop(0) if flock.failures else None
+                if failure == DROPPED:
+                    self.close_connection = True
+                    return
+                if failure is not None:
+                    status, body = failure
+                elif route == "me":
                     status, body = flock.answers["me"]
                 else:
                     page = int(query.get("cursor") or query.get("before") or 0)
@@ -94,9 +116,11 @@ class Flock:
             def log_message(self, format: str, *args: Any) -> None:
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = FlockServer(("127.0.0.1", 0), Handler)
         self.host = f"http://127.0.0.1:{self.server.server_port}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def listen(self, delay: float = 0.0) -> None:
+        self.server.listen(delay)
 
 
 @pytest.fixture(scope="module")
@@ -106,6 +130,7 @@ def flock(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Flock]:
     python.write_text(f"#!/bin/sh\n# flock.cli.main\nexit {HANDED_OVER}\n")
     python.chmod(0o755)
     flock = Flock()
+    flock.listen()
     with pytest.MonkeyPatch.context() as patch:
         for name in list(os.environ):
             if name.startswith(("FLOCK_", "SSL_CERT_")) or name.lower().endswith("_proxy"):
@@ -124,13 +149,16 @@ def flock(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Flock]:
 def compare(binary: str, flock: Flock, command: list[str]) -> bool:
     """Runs `command` both ways. False when the front handed it over."""
     flock.requests = []
+    failures = list(flock.failures)
     front = execute([binary, *command])
     asked = flock.requests
     if front.returncode == HANDED_OVER:
         assert front.stdout == front.stderr == ""
         assert all(method == "GET" for method, *_ in asked)
+        flock.failures = failures
         return False
     flock.requests = []
+    flock.failures = list(failures)
     python = CliRunner().invoke(main, command)
     assert (front.returncode, front.stdout) == (python.exit_code, python.stdout)
     assert front.stderr == python.stderr
@@ -344,7 +372,6 @@ def test_the_front_does_what_python_does(binary: str, flock: Flock, name: str) -
 @pytest.mark.parametrize(
     "command",
     [
-        ["s3", "credentials"],
         ["s3", "buckets", "create", "a"],
         ["s3", "buckets", "delete", "--yes", "a"],
         ["datasets", "fork", "a", "b"],
@@ -381,6 +408,62 @@ def test_an_unexpected_status_is_a_failure(binary: str, flock: Flock, status: in
             words = ["s3", "buckets", command, "a", *(["--yes"] if command == "delete" else [])]
             assert compare(binary, flock, words)
             assert execute([binary, *words]).returncode
+
+
+PROFILE = {"default_org": "acme", "name": "A", "email": "a@b", "orgs": []}
+
+
+@pytest.mark.parametrize("status", [502, 503, 504])
+def test_a_failed_read_is_asked_again(binary: str, flock: Flock, status: int) -> None:
+    flock.failures = [(status, b"")]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["GET", "GET"]
+
+
+@pytest.mark.parametrize("failure", [(502, b""), DROPPED], ids=["502", "lost"])
+def test_a_failed_key_request_is_asked_again(binary: str, flock: Flock, failure: Any) -> None:
+    flock.failures = [failure]
+    key = {**KEY, "expires_at": 3.5e9}
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, key)]}
+    assert compare(binary, flock, ["s3", "credentials", "--format", "json"])
+    assert [method for method, *_ in flock.requests] == ["POST", "POST"]
+
+
+def test_a_lost_connection_is_asked_again(binary: str, flock: Flock) -> None:
+    flock.failures = [DROPPED]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["GET", "GET"]
+
+
+def test_a_refused_connection_is_asked_again(
+    binary: str, flock: Flock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    late = Flock()
+    late.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    late.listen(delay=1.0)
+    monkeypatch.setenv("FLOCK_HOST", late.host)
+    monkeypatch.setenv("FLOCK_TOKEN", "secret")
+    try:
+        assert compare(binary, late, ["s3", "buckets", "list", "--org", "acme"])
+    finally:
+        late.server.shutdown()
+        late.server.server_close()
+
+
+@pytest.mark.parametrize("answer", [(500, b""), (502, {"error": "no"})])
+def test_a_refusal_is_final(binary: str, flock: Flock, answer: tuple[int, Any]) -> None:
+    flock.answers = {"me": (200, PROFILE), "pages": [answer]}
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["GET"]
+
+
+def test_a_change_is_not_sent_again_after_a_502(binary: str, flock: Flock) -> None:
+    flock.failures = [(502, b"")]
+    flock.answers = {"me": (200, PROFILE), "pages": [(201, {"name": "a"})]}
+    assert compare(binary, flock, ["s3", "buckets", "create", "a", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["POST"]
 
 
 @pytest.mark.parametrize("answer", [b"<html>", []])

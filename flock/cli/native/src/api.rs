@@ -1,11 +1,34 @@
 //! The saved sign-in, as `flock.cli.credentials` finds it, and calls to Flock's API with it.
 
+use std::io::Read;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::json::truthy;
 use crate::names::escape;
+
+/// How long to wait after `failures` failures in a row, or `None` once the time is up. Waits double from 1 to 8 seconds, each cut at random by up to half, so that readers stopped together don't return together.
+fn wait(failures: u32) -> Option<f64> {
+    const WAITS: [u64; 4] = [1, 2, 4, 8];
+    let index = usize::try_from(failures.checked_sub(1)?).ok()?;
+    let full = *WAITS.get(index)? as f64;
+    Some(full * (0.5 + chance() * 0.5))
+}
+
+/// A number from 0 to 1.
+fn chance() -> f64 {
+    let mut bytes = [0u8; 8];
+    let number = std::fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .map(|()| u64::from_le_bytes(bytes))
+        .unwrap_or_else(|_| {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+            now.map_or(0, |since| since.as_nanos() as u64) ^ u64::from(std::process::id())
+        });
+    (number >> 11) as f64 / (1u64 << 53) as f64
+}
 
 /// What changes how httpx connects, so Python makes those calls.
 const HTTPX_SETTINGS: &[&str] = &[
@@ -136,23 +159,51 @@ impl Api {
         let host = &self.credentials.host;
         let query: Vec<String> = params.iter().map(|(name, value)| format!("{name}={}", escape(value))).collect();
         let mark = if query.is_empty() { "" } else { "?" };
-        let request = ureq::http::Request::builder()
-            .method(method)
-            .uri(format!("{host}/api/v1/{route}{mark}{}", query.join("&")))
-            .header("Authorization", format!("Bearer {}", self.credentials.token));
-        let answered = match body {
-            Some(body) => request
-                .header("Content-Type", "application/json")
-                .body(body.to_string())
-                .map_err(ureq::Error::from)
-                .and_then(|request| self.agent.run(request)),
-            None => request.body(()).map_err(ureq::Error::from).and_then(|request| self.agent.run(request)),
-        };
+        let url = format!("{host}/api/v1/{route}{mark}{}", query.join("&"));
+        // Python sends a GET and the key request again: neither changes anything.
+        let repeat = method == "GET" || route == "s3/credentials";
         let unreachable = |error: ureq::Error| Failure::Refused(format!("Couldn't reach {host}: {error}"), Value::Null);
-        let mut answer = answered.map_err(unreachable)?;
-        let text = answer.body_mut().with_config().limit(u64::MAX).read_to_string().map_err(unreachable)?;
-        let read = if text.is_empty() { Some(Value::Null) } else { serde_json::from_str(&text).ok() };
-        Ok((answer.status().as_u16(), read))
+        let mut failures = 1u32;
+        loop {
+            let pause = repeat.then(|| wait(failures)).flatten();
+            let attempt = || -> Result<(u16, Option<Value>), ureq::Error> {
+                let request = ureq::http::Request::builder()
+                    .method(method)
+                    .uri(&url)
+                    .header("Authorization", format!("Bearer {}", self.credentials.token));
+                let answered = match body {
+                    Some(body) => request
+                        .header("Content-Type", "application/json")
+                        .body(body.to_string())
+                        .map_err(ureq::Error::from)
+                        .and_then(|request| self.agent.run(request)),
+                    None => request.body(()).map_err(ureq::Error::from).and_then(|request| self.agent.run(request)),
+                };
+                let mut answer = answered?;
+                let text = answer.body_mut().with_config().limit(u64::MAX).read_to_string()?;
+                let read = if text.is_empty() { Some(Value::Null) } else { serde_json::from_str(&text).ok() };
+                Ok((answer.status().as_u16(), read))
+            };
+            match attempt() {
+                Ok((status, read)) => {
+                    let reason = read.as_ref().is_some_and(|answer| answer.get("error").is_some_and(truthy));
+                    if let Some(pause) = pause.filter(|_| !reason && (502..=504).contains(&status)) {
+                        std::thread::sleep(Duration::from_secs_f64(pause));
+                        failures += 1;
+                        continue;
+                    }
+                    return Ok((status, read));
+                }
+                Err(error) => {
+                    if let Some(pause) = pause {
+                        std::thread::sleep(Duration::from_secs_f64(pause));
+                        failures += 1;
+                        continue;
+                    }
+                    return Err(unreachable(error));
+                }
+            }
+        }
     }
 
     /// Sends a request that Flock should answer with one of the statuses `ok`, and returns the answer.

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::api::{Api, Failure, resolve};
 use crate::args::Args;
-use crate::json::{dumps, text};
+use crate::json::{dumps, text, truthy};
 use crate::names::{self, Kind, Ref, segment, split_project};
 
 /// Prints a line. When nobody reads it any more, as in `flock ... | head -1`, the command stops with
@@ -103,18 +103,6 @@ fn number(value: &Value, name: &str) -> Result<f64, Failure> {
 
 fn items<'a>(value: &'a Value, name: &str) -> Result<&'a Vec<Value>, Failure> {
     field(value, name)?.as_array().ok_or(Failure::Strange)
-}
-
-/// Whether Python takes a field as true.
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(value) => *value,
-        Value::Number(number) => number.as_f64() != Some(0.0),
-        Value::String(text) => !text.is_empty(),
-        Value::Array(items) => !items.is_empty(),
-        Value::Object(items) => !items.is_empty(),
-    }
 }
 
 /// A time on this machine's clock, or in UTC, by C's `strftime`, which Python's `time` calls too.
