@@ -14,7 +14,7 @@ from flock.eval.run import EvalConfig, evaluate, merge_shards
 from flock.eval.tasks import Dataset, Suite
 
 from . import toy
-from .toy import PROMPT_PATHS, TASK, TEXT_TASK
+from .toy import PROMPT_PATHS, TASK, TEXT_TASK, comparable
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -35,17 +35,21 @@ NAMES = tuple(task.name for task in TASKS)
 
 
 @pytest.fixture(autouse=True)
-def offline_run(monkeypatch: pytest.MonkeyPatch, scorer: ScoringModel) -> None:
+def offline_run(offline_model: None, monkeypatch: pytest.MonkeyPatch) -> None:
     for task in TASKS:
         monkeypatch.setitem(run.TASKS, task.name, task)
     monkeypatch.setitem(run.SUITES, SUITE.name, SUITE)
-    monkeypatch.setattr(ScoringModel, "from_pretrained", lambda *args, **kwargs: scorer)
-    monkeypatch.setenv("FLOCK_COMMIT", "abc123")
 
 
 def config(out: Path, **kwargs: Any) -> EvalConfig:
     whole = EvalConfig(model="tiny@0", tasks=NAMES, suites=("toys",), out=out)
     return dataclasses.replace(whole, **kwargs)
+
+
+@pytest.fixture
+def whole(offline_run: None, scored_once: Callable[[str, EvalConfig], Path]) -> Path:
+    """The folder of the uninterrupted run."""
+    return scored_once("resume-whole", EvalConfig(model="tiny@0", tasks=NAMES, suites=("toys",)))
 
 
 @pytest.fixture
@@ -73,15 +77,6 @@ def kill(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
     return killed
 
 
-def comparable(folder: Path) -> dict[str, Any]:
-    """A run's results without its clock and what `resume` documents as its own."""
-    data = json.loads((folder / "results.json").read_text())
-    del data["provenance"]["created_at"], data["provenance"]["command"]
-    for task in data["tasks"]:
-        del task["seconds"], task["stages"], task["docs_per_second"]
-    return data
-
-
 def files(folder: Path) -> dict[str, bytes]:
     """The bytes of every file of a run but its results."""
     return {
@@ -93,12 +88,12 @@ def files(folder: Path) -> dict[str, bytes]:
 
 @pytest.mark.parametrize("finished", range(len(TASKS)))
 def test_a_run_killed_at_any_task_and_resumed_is_the_uninterrupted_run(
+    whole: Path,
     kill: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     finished: int,
 ) -> None:
-    evaluate(config(tmp_path / "whole"))
     kill(config(tmp_path / "killed", command="first"), finished)
     # Unfinished runs never look finished.
     assert not (tmp_path / "killed" / "results.json").exists()
@@ -116,16 +111,17 @@ def test_a_run_killed_at_any_task_and_resumed_is_the_uninterrupted_run(
     evaluate(config(tmp_path / "killed", command="second", resume=True))
 
     assert scored == list(NAMES[finished:])
-    assert comparable(tmp_path / "killed") == comparable(tmp_path / "whole")
-    assert files(tmp_path / "killed") == files(tmp_path / "whole")
+    assert comparable(tmp_path / "killed") == comparable(whole)
+    assert files(tmp_path / "killed") == files(whole)
     provenance = json.loads((tmp_path / "killed" / "results.json").read_text())["provenance"]
     assert provenance["command"] == "second"
     if finished:
         assert provenance["created_at"] == partial["provenance"]["created_at"]
 
 
-def test_a_run_can_be_killed_and_resumed_twice(kill: Callable[..., None], tmp_path: Path) -> None:
-    evaluate(config(tmp_path / "whole"))
+def test_a_run_can_be_killed_and_resumed_twice(
+    whole: Path, kill: Callable[..., None], tmp_path: Path
+) -> None:
     kill(config(tmp_path / "killed"), 1)
     kill(config(tmp_path / "killed", resume=True), 1)  # one more task, so two are done
     partial = json.loads((tmp_path / "killed" / "partial.json").read_text())
@@ -133,18 +129,17 @@ def test_a_run_can_be_killed_and_resumed_twice(kill: Callable[..., None], tmp_pa
 
     evaluate(config(tmp_path / "killed", resume=True))
 
-    assert comparable(tmp_path / "killed") == comparable(tmp_path / "whole")
-    assert files(tmp_path / "killed") == files(tmp_path / "whole")
+    assert comparable(tmp_path / "killed") == comparable(whole)
+    assert files(tmp_path / "killed") == files(whole)
 
 
 def test_a_run_killed_between_its_results_and_partial_json_is_finished(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    whole: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    evaluate(config(tmp_path / "whole"))
     write = Results.write
 
-    def write_and_die(whole: Results, out: Path) -> Path:
-        write(whole, out)
+    def write_and_die(written: Results, out: Path) -> Path:
+        write(written, out)
         raise KeyboardInterrupt
 
     with monkeypatch.context() as patch:
@@ -154,8 +149,8 @@ def test_a_run_killed_between_its_results_and_partial_json_is_finished(
     with pytest.raises(FileExistsError, match="holds a finished run"):
         evaluate(config(tmp_path / "killed", resume=True))
 
-    assert comparable(tmp_path / "killed") == comparable(tmp_path / "whole")
-    assert files(tmp_path / "killed") == files(tmp_path / "whole")  # no partial.json
+    assert comparable(tmp_path / "killed") == comparable(whole)
+    assert files(tmp_path / "killed") == files(whole)  # no partial.json
 
 
 def test_a_plain_rerun_never_touches_a_run_that_started_while_its_model_loaded(
@@ -209,12 +204,11 @@ def test_a_run_that_finished_nothing_starts_over_whatever_changed(
     assert files(tmp_path / "killed") == files(tmp_path / "whole")
 
 
-def test_resume_starts_a_run_in_a_new_or_empty_folder(tmp_path: Path) -> None:
+def test_resume_starts_a_run_in_a_new_or_empty_folder(whole: Path, tmp_path: Path) -> None:
     (tmp_path / "empty").mkdir()
-    evaluate(config(tmp_path / "whole"))
     for name in ("new", "empty"):
         evaluate(config(tmp_path / name, resume=True))
-        assert comparable(tmp_path / name) == comparable(tmp_path / "whole")
+        assert comparable(tmp_path / name) == comparable(whole)
 
 
 def test_a_non_finite_metric_stays_null_when_resumed(
@@ -232,15 +226,16 @@ def test_a_non_finite_metric_stays_null_when_resumed(
     assert data["tasks"][0]["metrics"]["bpb"] is None
 
 
-def test_a_run_killed_while_first_writing_partial_json_starts_again(tmp_path: Path) -> None:
-    evaluate(config(tmp_path / "whole"))
+def test_a_run_killed_while_first_writing_partial_json_starts_again(
+    whole: Path, tmp_path: Path
+) -> None:
     (tmp_path / "killed").mkdir()
     (tmp_path / "killed" / "partial.json.tmp").write_text('{"prov')
 
     evaluate(config(tmp_path / "killed", resume=True))
 
-    assert comparable(tmp_path / "killed") == comparable(tmp_path / "whole")
-    assert files(tmp_path / "killed") == files(tmp_path / "whole")
+    assert comparable(tmp_path / "killed") == comparable(whole)
+    assert files(tmp_path / "killed") == files(whole)
 
 
 def test_a_task_left_out_when_resuming_leaves_no_files_and_merges_from_its_own_run(
@@ -261,8 +256,9 @@ def test_a_task_left_out_when_resuming_leaves_no_files_and_merges_from_its_own_r
     assert files(tmp_path / "merged") == files(tmp_path / "whole")
 
 
-def test_shards_are_resumed_alone_and_merge(kill: Callable[..., None], tmp_path: Path) -> None:
-    evaluate(config(tmp_path / "whole"))
+def test_shards_are_resumed_alone_and_merge(
+    whole: Path, kill: Callable[..., None], tmp_path: Path
+) -> None:
     evaluate(config(tmp_path / "1", shard=(1, 2)))
     kill(config(tmp_path / "2", shard=(2, 2)), 1)
     with pytest.raises(FileNotFoundError):
@@ -271,7 +267,7 @@ def test_shards_are_resumed_alone_and_merge(kill: Callable[..., None], tmp_path:
     evaluate(config(tmp_path / "2", shard=(2, 2), resume=True))
     merge_shards([tmp_path / "1", tmp_path / "2"], tmp_path / "merged", NAMES, ("toys",))
 
-    assert comparable(tmp_path / "merged") == comparable(tmp_path / "whole")
+    assert comparable(tmp_path / "merged") == comparable(whole)
 
 
 @pytest.mark.parametrize(

@@ -26,7 +26,7 @@ concurrency:
 jobs:
   docs:
     name: Build and publish docs
-    runs-on: ubuntu-24.04
+    runs-on: evergreen-ci-4vcpu-8gbram
     timeout-minutes: 60
     permissions:
       contents: read
@@ -40,8 +40,9 @@ jobs:
           path_to_docs: flock/docs/source
           python_version: "3.14"
           # Pydantic generates configuration signatures and installs typing-extensions.
+          no_deps: true
           pre_command: uv pip install 'pydantic>=2.14.1'
-          mock_deps: torch,transformers,huggingface_hub,datasets,tokenizers,wandb,httpx,safetensors,sentencepiece,lance,numpy,pyarrow
+          mock_deps: torch,transformers,huggingface_hub,datasets,tokenizers,wandb,httpx,safetensors,sentencepiece,lance,numpy,pyarrow,accelerate
 
       # Pull requests from forks get no secrets, so they build without a preview.
       - if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository

@@ -27,18 +27,18 @@ class Grade:
 
 
 @contextlib.contextmanager
-def time_limit(seconds: int) -> Generator[None]:
-    """Raise `TimeoutError` inside the block once `seconds` have passed, then restore the caller's alarm handler. Main thread only, as `signal.alarm` is."""
+def time_limit(seconds: float) -> Generator[None]:
+    """Raise `TimeoutError` inside the block once `seconds` have passed, then restore the caller's alarm handler. Main thread only, as `signal.signal` is."""
 
     def give_up(signum: int, frame: object) -> None:
         raise TimeoutError
 
     previous = signal.signal(signal.SIGALRM, give_up)
-    signal.alarm(seconds)
     try:
+        signal.setitimer(signal.ITIMER_REAL, seconds)
         yield
     finally:
-        signal.alarm(0)
+        signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
 
 

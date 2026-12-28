@@ -148,7 +148,7 @@ def patched(patch: pytest.MonkeyPatch, store: Store, home: Path) -> None:
     patch.setattr(upload, "Registry", lambda: store)
     patch.setattr(upload, "s3_client", lambda *_, **__: store)
     patch.setattr(cache, "s3_client", lambda *_, **__: store)
-    patch.setattr(cache, "PART_SIZE", PART)
+    patch.setattr(cache, "RANGE_SIZE", PART)
 
 
 def until_done(run: Callable[[], Any]) -> Any:
@@ -192,6 +192,29 @@ def test_a_transfer_stopped_anywhere_ends_with_the_same_bytes(
         store.crashes, store.count = receiving, 0
         folder = until_done(lambda: cache.fetch(version, version.files))
         assert {path: (folder / path).read_bytes() for path in files} == files
+
+
+def test_a_download_another_writer_added_to_is_not_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "source").mkdir()
+    (tmp_path / "source" / "a").write_bytes(b"12345678")
+    store = Store({})
+    patched(monkeypatch, store, tmp_path / "cache")
+    options = {"metadata": {}, "tags": [], "primary": False}
+    version = upload.push(tmp_path / "source", REF, options)
+    partial = cache.version_folder(version) / cache.PARTIAL / "a"
+    get = store.get_object
+
+    def shared(**request: Any) -> Any:
+        with partial.open("ab") as file:
+            file.write(b"x")
+        return get(**request)
+
+    monkeypatch.setattr(store, "get_object", shared)
+    with pytest.raises(cache.ModelError, match="sha256"):
+        cache.fetch(version, version.files or ())
+    assert not partial.exists() and not (cache.version_folder(version) / "a").exists()
 
 
 @given(st.binary(min_size=1, max_size=3 * PART), st.integers(1, 8))

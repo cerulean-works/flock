@@ -10,14 +10,11 @@ from typing import TYPE_CHECKING
 
 import click
 import pytest
-import torch
 from click.testing import CliRunner
-from transformers import LlamaForCausalLM
 
-from flock.eval import run, tracking
+from flock.eval import tracking
 from flock.eval.cli import main
 from flock.eval.diff import diff
-from flock.eval.model import ScoringModel
 from flock.eval.results import (
     Results,
     WrittenResults,
@@ -26,44 +23,23 @@ from flock.eval.results import (
     scale,
     stays_inside,
 )
-from flock.eval.run import EvalConfig, evaluate
 
 from .toy import PROMPT_PATHS, PROVENANCE, task_result, write_run
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from transformers import PreTrainedTokenizerFast
 
-
-def test_two_models_split_each_tasks_docs_into_four_cells(
-    monkeypatch: pytest.MonkeyPatch,
-    lm: LlamaForCausalLM,
-    tokenizer: PreTrainedTokenizerFast,
-    tmp_path: Path,
-) -> None:
-    torch.manual_seed(1)
-    other = LlamaForCausalLM(lm.config).eval()
-    scorers = {
-        "tiny@0": ScoringModel(lm, tokenizer, name="tiny@0"),
-        "tiny@1": ScoringModel(other, tokenizer, name="tiny@1"),
-    }
-    monkeypatch.setattr(ScoringModel, "from_pretrained", lambda name, **kwargs: scorers[name])
-    for task in PROMPT_PATHS:
-        monkeypatch.setitem(run.TASKS, task.name, task)
-    names = tuple(task.name for task in PROMPT_PATHS)
-    # `toy:generative_code` runs the tiny models' text as programs, which fail harmlessly.
-    for name in scorers:
-        evaluate(EvalConfig(model=name, tasks=names, out=tmp_path / name, run_code=True))
-
-    a, b = read_results(str(tmp_path / "tiny@0")), read_results(str(tmp_path / "tiny@1"))
+def test_two_models_split_each_tasks_docs_into_four_cells(two_runs: list[Path]) -> None:
+    a, b = (read_results(str(folder)) for folder in two_runs)
     found = diff(a, b)
 
     assert (found.a, found.b) == ("tiny@0", "tiny@1")
     # Every accuracy task is compared. The perplexity tasks have no per-doc outcome, and a
     # generative task's `pass_at_1` is a share of samples, not a right or wrong doc.
     uncompared = [task.name for task in PROMPT_PATHS if scale(task.primary_metric) != "accuracy"]
-    assert [task.task for task in found.tasks] == [n for n in names if n not in uncompared]
+    names = [task.name for task in PROMPT_PATHS if task.name not in uncompared]
+    assert [task.task for task in found.tasks] == names
     assert found.not_compared == [(name, "not_accuracy") for name in uncompared]
     results_a = {result.task: result for result in a.tasks}
     results_b = {result.task: result for result in b.tasks}
