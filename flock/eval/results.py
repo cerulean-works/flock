@@ -633,12 +633,12 @@ class WrittenResults:
         chosen = [("id", "in", sorted(ids))] if ids is not None else None
         return pq.read_table(pa.BufferReader(data), filters=chosen).to_pylist()
 
-    def predictions(self, task: str) -> list[dict[str, Any]] | None:
+    def predictions_file(self, task: str) -> str:
         """
-        Returns `task`'s prediction rows, one per doc, or `None` if the run has no predictions file for it. The header line a file has from schema 11 on is left out. On a tracker run, a task on a private dataset is read from `private/predictions/<task>.jsonl`.
+        Returns the name [`predictions`] reads `task`'s rows from.
 
         Raises:
-            `ValueError`: if `task` isn't a single file name, so a name read from a file can't reach outside `predictions/`.
+            `ValueError`: if `task` isn't a single file name.
         """
         name = predictions_name(task)
         # A tracker run holds a private dataset's rows under `private/`, which only the
@@ -646,7 +646,16 @@ class WrittenResults:
         on_run = self.source.startswith("run:")
         if on_run and any(t.task == task and t.dataset.private for t in self.tasks):
             name = f"private/{name}"
-        text = self.read_file(name)
+        return name
+
+    def predictions(self, task: str) -> list[dict[str, Any]] | None:
+        """
+        Returns `task`'s prediction rows, one per doc, or `None` if the run has no predictions file for it. The header line a file has from schema 11 on is left out. On a tracker run, a task on a private dataset is read from `private/predictions/<task>.jsonl`.
+
+        Raises:
+            `ValueError`: if `task` isn't a single file name, so a name read from a file can't reach outside `predictions/`.
+        """
+        text = self.read_file(self.predictions_file(task))
         if text is None:
             return None
         # Split at newlines only: `splitlines` also splits at U+2028 and the like, which text

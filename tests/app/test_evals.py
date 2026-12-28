@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import inspect
 import json
 import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, get_args
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, ClassVar, cast, get_args
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -17,7 +21,7 @@ import pytest
 from app.api.src.api.runs import run_item, run_item_tokens, run_items
 from app.api.src.core import evals
 from app.api.src.core.errors import Invalid
-from app.api.src.core.evals import PairFiles
+from app.api.src.core.evals import KeptAnswers, PairFiles
 from flock.eval.diff import diff
 from flock.eval.items import CELLS, ONE_RUN, items
 from flock.eval.results import READ_SCHEMAS, Results, WrittenResults, read_results
@@ -26,6 +30,7 @@ from tests.eval.toy import PROVENANCE, write_run
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from app.api.src.core.store import Run, Store
     from tests.app.conftest import Client, FlockServer
 
 P = "/api/v1/projects/flock"
@@ -215,6 +220,139 @@ def test_a_file_the_caller_may_not_read_still_counts_against_the_budget(
     assert files.read(run, "private/predictions/t.jsonl", readable=False) is None
     with pytest.raises(ValueError, match="more files than one comparison reads"):
         files.read(run, "predictions/t.jsonl")
+
+
+def count_reads(flock: FlockServer, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The names of the run files the server reads from here on, in the order it starts them."""
+    names, read_file = [], flock.store.read_file
+
+    async def counted(run: Run, name: str, **kwargs: Any) -> bytes | None:
+        names.append(name)
+        return await read_file(run, name, **kwargs)
+
+    monkeypatch.setattr(flock.store, "read_file", counted)
+    return names
+
+
+def test_a_pair_is_read_once_until_a_file_of_it_changes(
+    flock: FlockServer, api: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The diff and the squares each read a pair's files once, however many docs, cells and suites a file is in, and no predictions again until an upload to either run."""
+    outcomes = [True, False, True, False]
+    suites = {"s": ["t", "sub"], "sub": ["u"]}
+    for run, right in (("a", outcomes), ("b", outcomes[::-1])):
+        tasks: dict[str, tuple[str, list[bool] | None]] = {"t": ("h", right), "u": ("h", outcomes)}
+        log_run(api, "p", run, with_suites(write_run(tmp_path / run, tasks), suites))
+    names = count_reads(flock, monkeypatch)
+    once = sorted(["results.json", "predictions/t.jsonl", "predictions/u.jsonl"] * 2)
+
+    for route in (f"{P}/p/runs/a/diff", f"{P}/p/runs/a/items/suites"):
+        names.clear()
+        first = api.get(route, **{"with": "flock/p/b"})
+        assert first.status == 200, first.body
+        assert sorted(names) == once, route
+        names.clear()
+        assert api.get(route, **{"with": "flock/p/b"}).body == first.body
+        assert names == [], route
+        # The other run's file, uploaded again as it was: its time alone makes a new answer.
+        results = (tmp_path / "b" / "results.json").read_bytes()
+        api.upload("p", "b", "results.json", results)
+        assert api.get(route, **{"with": "flock/p/b"}).body == first.body
+        assert sorted(names) == once, route
+
+
+class HeldStore:
+    """A store whose reads finish only once ``let_go`` is set, for a comparison's reads ahead."""
+
+    def __init__(self) -> None:
+        self.names: list[str] = []
+        self.cancelled: list[str] = []
+        self.let_go = asyncio.Event()
+
+    async def read_file(self, run: Run, name: str, max_bytes: int) -> bytes:
+        self.names.append(name)
+        try:
+            await self.let_go.wait()
+        except asyncio.CancelledError:
+            self.cancelled.append(name)
+            raise
+        return b"12345"
+
+
+def test_files_are_read_ahead_a_few_at_a_time_within_the_budget() -> None:
+    """Reads start before they are asked for, never more than ``READS_AHEAD`` files or ``BYTES_AHEAD`` bytes of them; the budget holds for files read side by side; and ``close`` stops what nothing asked for."""
+
+    async def settle() -> None:
+        for _ in range(5):
+            await asyncio.sleep(0)
+
+    async def check() -> None:
+        loop = asyncio.get_running_loop()
+        run = cast("Run", SimpleNamespace(pk=1))
+        store = HeldStore()
+        files = PairFiles(cast("Store", store), loop, left=8)
+        many = [f"f{i}" for i in range(evals.READS_AHEAD + 4)]
+        files.read_ahead((run, name, 5) for name in many)
+        await settle()
+        assert store.names == many[: evals.READS_AHEAD]
+
+        store.let_go.set()
+        assert await loop.run_in_executor(None, files.read, run, "f0") == "12345"
+        await settle()
+        assert store.names == many[: evals.READS_AHEAD + 1]  # one asked for, one more started
+        # Each fits in 8 bytes, the two don't.
+        with pytest.raises(ValueError, match="more than one comparison reads"):
+            await loop.run_in_executor(None, files.read, run, "f1")
+
+        store = HeldStore()
+        files = PairFiles(cast("Store", store), loop)
+        half = evals.BYTES_AHEAD // 2
+        files.read_ahead((run, name, half) for name in many[:3])
+        await settle()
+        assert store.names == ["f0", "f1"]
+        files.close()
+        await settle()
+        assert store.cancelled == ["f0", "f1"] and store.names == ["f0", "f1"]
+
+    asyncio.run(check())
+
+
+def test_visitors_share_one_computation_and_an_error_isnt_kept() -> None:
+    """Two visitors asking for one answer at once compute it once, also when the first leaves; the oldest answer goes first; and a refusal is computed again."""
+    computed = []
+
+    def answer(name: str) -> bytes:
+        computed.append(name)
+        if name == "bad":
+            raise ValueError("refused")
+        started.set()
+        assert go_on.wait(10)
+        return name.encode()
+
+    async def check(pool: ThreadPoolExecutor) -> None:
+        kept = KeptAnswers(pool, 2)
+        first = asyncio.create_task(kept.get("a", partial(answer, "a")))
+        await asyncio.get_running_loop().run_in_executor(None, started.wait, 10)
+        second = asyncio.create_task(kept.get("a", partial(answer, "a")))
+        await asyncio.sleep(0)
+        first.cancel()
+        go_on.set()
+        assert await second == b"a"
+        assert computed == ["a"]
+
+        for _ in range(2):
+            with pytest.raises(ValueError, match="refused"):
+                await kept.get("bad", partial(answer, "bad"))
+        assert computed == ["a", "bad", "bad"]
+
+        # `a` is used again before a third answer, so `b` is the one let go.
+        for name in ("b", "a", "c", "a", "b"):
+            assert await kept.get(name, partial(answer, name)) == name.encode()
+        assert computed[3:] == ["b", "c", "b"]
+
+    started, go_on = threading.Event(), threading.Event()
+    with ThreadPoolExecutor(1) as pool:
+        asyncio.run(check(pool))
 
 
 def test_items_list_summaries_and_open_to_eval_items(api: Client, tmp_path: Path) -> None:

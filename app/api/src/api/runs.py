@@ -1,17 +1,16 @@
 import asyncio
 import contextvars
 import dataclasses
-import hashlib
 import itertools
 import json
 import math
 import mimetypes
 import os
 import time
-from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from functools import cache, partial
+from contextlib import closing
+from functools import cache
 from typing import Annotated, Any, Literal
 
 import orjson
@@ -43,12 +42,19 @@ from app.api.src.api.models import with_users
 from app.api.src.core import query
 from app.api.src.core.accounts import User
 from app.api.src.core.errors import NotFound
-from app.api.src.core.evals import PairFiles, token_texts
+from app.api.src.core.evals import (
+    EvalRun,
+    EvalRuns,
+    KeptAnswers,
+    PairFiles,
+    members_only,
+    token_texts,
+)
 from app.api.src.core.history import History
 from app.api.src.core.store import RUN_COLUMNS, ImportedRun, Project, Run, Store
 from flock.eval.diff import check_instrument, diff
-from flock.eval.items import CELLS, RANKED, Item, items
-from flock.eval.results import WrittenResults, tokens_name
+from flock.eval.items import CELLS, RANKED, Item, items, items_by_cell
+from flock.eval.results import WrittenResults, scale, tokens_name
 
 log = telemetry.logger(__name__)
 
@@ -718,20 +724,6 @@ async def get_run_models(run: MemberRunDep, store: StoreDep) -> Response:
     return JSONResponse({key: await with_users(store, items) for key, items in found.items()})
 
 
-# A run file in this folder is listed and served to the org's members only, whatever the
-# project's visibility (D181): an eval's rows from a private dataset, for example.
-PRIVATE_FOLDER = "private"
-
-
-def members_only(name: str) -> bool:
-    """Whether the run file ``name`` is under ``private/``, which outsiders reading a public project never see (D181)."""
-    # Checked on the validated parts, as D152 does for the metadata file, so `./private/x` and
-    # `private//x` count too. In any case: a local volume may be case-insensitive and serve
-    # `Private/x` from the same folder.
-    parts = Store.file_parts(name)
-    return parts is not None and parts[0].casefold() == PRIVATE_FOLDER
-
-
 @public.get("/projects/{entity}/{project}/runs/{run}/files")
 async def list_run_files(run: ReadableRunDep, store: StoreDep, viewer: ViewerDep) -> Response:
     """Files uploaded by the run (config.yaml, wandb-metadata.json, requirements.txt, ...). Outsiders reading a public project don't see those under ``private/``."""
@@ -786,12 +778,8 @@ async def in_diffs[T](name: str, work: Callable[[], T]) -> T:
         return await asyncio.get_running_loop().run_in_executor(DIFFS, context.run, work)
 
 
-async def eval_readers(
-    run: Run, other: str | None, store: Store, viewer: User | None
-) -> list[tuple[str, Callable[[str], str | None], Callable[[str], bytes | None]]]:
-    """The run, and ``other`` (``entity/project/id``) if given, as eval reads tracker runs: each one's ``run:`` source and readers of its files as text and as bytes, all sharing one ``PairFiles`` budget, the arguments of ``WrittenResults.read``. The other run must be readable too; either one unknown or unreadable is the same 404."""
-    # The readers are called from a thread of `DIFFS` and read each file through this loop.
-    files = PairFiles(store, asyncio.get_running_loop())
+async def eval_readers(run: Run, other: str | None, store: Store, viewer: User | None) -> EvalRuns:
+    """The run, and ``other`` (``entity/project/id``) if given, for eval to read. The other run must be readable too; either one unknown or unreadable is the same 404."""
     runs = [(run, f"{run.entity}/{run.project.name}/{run.name}")]
     if other is not None:
         parts = other.split("/")
@@ -801,22 +789,18 @@ async def eval_readers(
         readable = await get_readable_project(entity, project, store, viewer)
         runs.append((await find_run(store, readable, name), other))
 
-    def read(of: Run, public: bool, name: str) -> str | None:
-        # A private dataset's rows, under `private/` (D181), are read for the run's org members
-        # only. To anyone else its task has no predictions, so no count, id or text of it leaves.
-        return files.read(of, name, readable=not (public and members_only(name)))
-
-    def read_bytes(of: Run, public: bool, name: str) -> bytes | None:
-        return files.read_bytes(of, name, readable=not (public and members_only(name)))
-
-    # As tracker runs (`run:`), so a private dataset's task is read from `private/`.
-    readers = []
+    # A private dataset's rows, under `private/` (D181), are read for the run's org members only.
+    # To anyone else its task has no predictions, so no count, id or text of it leaves.
+    found = []
     for of, source in runs:
-        public = store.accounts.access(viewer, of.project) == "public"
-        readers.append(
-            (f"run:{source}", partial(read, of, public), partial(read_bytes, of, public))
-        )
-    return readers
+        outsider = store.accounts.access(viewer, of.project) == "public"
+        found.append(EvalRun(of, source, outsider))
+    # The files are read from a thread of `DIFFS` or `SQUARES`, each through this loop.
+    return EvalRuns(found, PairFiles(store, asyncio.get_running_loop()))
+
+
+# A pair's comparison, kept for the pairs asked for last: a large suite's reads hundreds of files.
+DIFF_ANSWERS = KeptAnswers(DIFFS, 16)
 
 
 @public.get("/projects/{entity}/{project}/runs/{run}/diff")
@@ -829,17 +813,27 @@ async def diff_runs(
     """The run compared doc by doc with another eval run, as ``flock eval diff --json`` prints
     it: eval's ``ItemDiff`` (025, D185). The other run must be readable too; either one unknown
     or unreadable is the same 404. 404 if either has no ``results.json``, and 409 with eval's
-    reason if the diff refuses the pair."""
-    # The diff runs in a thread of its own pool and reads a file only when a task needs it, each
-    # through this loop, so two runs' hundreds of files never travel to the client.
+    reason if the diff refuses the pair. The answer is kept for the last 16 pairs, until either
+    run's files change."""
+    # The diff runs in a thread of its own pool, and the files it needs are read through this
+    # loop, so two runs' hundreds of files never travel to the client.
     pair = await eval_readers(run, other, store, viewer)
 
-    def compare() -> dict[str, Any]:
-        a, b = (WrittenResults.read(*reader) for reader in pair)
-        return diff(a, b).to_dict()
+    def compare() -> bytes:
+        with closing(pair):
+            a, b = pair.read()
+            tasks_b = {t.task: t.task_hash for t in b.tasks}
+            alike = [t for t in a.tasks if tasks_b.get(t.task) == t.task_hash]
+            # The tasks the diff reads: those with an outcome per doc.
+            pair.read_ahead(
+                [a, b], [t.task for t in alike if scale(t.primary_metric) == "accuracy"]
+            )
+            return orjson.dumps(diff(a, b).to_dict())
 
     try:
-        return JSONResponse(await in_diffs("compare eval runs", compare))
+        with telemetry.span("compare eval runs"):
+            answer = await DIFF_ANSWERS.get(await pair.key(), compare)
+        return Response(answer, media_type="application/json")
     except FileNotFoundError as exc:
         raise APIError(404, str(exc)) from exc
     except ValueError as exc:  # another instrument, or files that don't match their results
@@ -911,8 +905,7 @@ async def run_items(
     readers = await eval_readers(run, other, store, viewer)
 
     def read() -> bytes:
-        runs = [WrittenResults.read(*reader) for reader in readers]
-        ranked = _with_margins(items(runs, task, keep), sort)
+        ranked = _with_margins(items(readers.read(), task, keep), sort)
 
         # The whole lines every question shares at both ends (a wrapper such as `Question:` and
         # `Answer:`) are left out of the rows, which show what varies; a doc opens whole.
@@ -1011,28 +1004,22 @@ def _accuracy_suites(a: WrittenResults, b: WrittenResults) -> dict[str, list[str
     return found
 
 
-# The suite squares of a pair (029): reading every accuracy task of two runs takes tens of seconds,
-# so it runs on a worker of its own, never holding up the lists' and docs' reads in `DIFFS`, and
-# its answer is kept for the last few pairs, keyed by both runs' files (names, sizes and times)
-# and whether the viewer reads each as an outsider: any upload is a new key, and an answer
-# missing a task a run is still uploading isn't kept.
+# The suite squares of a pair (029): reading every accuracy task of two runs takes seconds, so it
+# runs on a worker of its own, never holding up the lists' and docs' reads in `DIFFS`, and its
+# answer is kept for the last few pairs.
 SQUARES = ThreadPoolExecutor(max_workers=1, thread_name_prefix="squares")
-SQUARE_ANSWERS: OrderedDict[tuple[str, ...], bytes] = OrderedDict()
-SQUARES_RUNNING: dict[tuple[str, ...], asyncio.Future[tuple[bytes, bool]]] = {}
+SQUARE_ANSWERS = KeptAnswers(SQUARES, 8)
 
 
-async def _suite_names(
-    readers: list[tuple[str, Callable[[str], str | None], Callable[[str], bytes | None]]],
-    public: list[bool],
-) -> Response:
+async def _suite_names(pair: EvalRuns) -> Response:
     """The suites ``run_items_suites`` draws, by name with their tasks, from the results files
     alone. On the diffs' pool, not the squares' one worker, so it never waits behind a pair."""
 
     def read() -> bytes:
-        runs = [WrittenResults.read(source, text) for source, text, _ in readers]
+        runs = pair.read()
         private = set()
-        for written, outsider in zip(runs, public, strict=True):
-            if outsider:
+        for written, of in zip(runs, pair.runs, strict=True):
+            if of.outsider:
                 private |= {t.task for t in written.tasks if t.dataset.private}
         rows = []
         for suite, tasks in _accuracy_suites(*runs).items():
@@ -1065,55 +1052,27 @@ async def run_items_suites(
     Each task is computed once for all its suites. A task a run has no predictions for, or whose predictions the viewer can't read (a private dataset's, outside the organization), is left out of its suites. The answer is kept for the last 8 pairs. 404 as ``.../items`` for a run unknown, unreadable or without results; 409 with eval's reason otherwise.
 
     With ``names``, each suite's name and tasks only (the command menu's benchmarks), read from the two results files without their predictions: the time of a read, not of the squares (seconds for a pair not kept). A task still uploading is listed; an outsider's private one is not."""
-    loop = asyncio.get_running_loop()
-    readers = await eval_readers(run, other, store, viewer)
-    # Whether the viewer reads each run as an outsider, who gets no private dataset's predictions,
-    # as `eval_readers` decides it; it is in the key, so a change of membership is a new key.
-    entity, project, name = other.split("/")
-    other_project = await get_readable_project(entity, project, store, viewer)
-    pair = [run, await find_run(store, other_project, name)]
-    public = [store.accounts.access(viewer, r.project) == "public" for r in pair]
+    pair = await eval_readers(run, other, store, viewer)
     if names:
-        return await _suite_names(readers, public)
-    # Every file of both runs, by name, size and time: any upload, a predictions file replaced
-    # under the same results file too, is a new key. Read here, so a kept answer is served
-    # without waiting behind another pair's computation on `SQUARES`.
-    listing = hashlib.sha256()
-    for of in pair:
-        listing.update(f"{of.pk}\n".encode())
-        for file in await store.list_files(of):
-            listing.update(f"{file}\n".encode())
-    key = (listing.hexdigest(), *(str(p) for p in public))
-    if key in SQUARE_ANSWERS:
-        SQUARE_ANSWERS.move_to_end(key)
-        return Response(SQUARE_ANSWERS[key], media_type="application/json")
+        return await _suite_names(pair)
 
-    def read() -> tuple[bytes, bool]:
-        runs = [WrittenResults.read(source, text) for source, text, _ in readers]
-        suites = _accuracy_suites(*runs)
-        # The tasks an outsider can't read; any other task without predictions is a run still
-        # uploading, and an answer missing it isn't kept.
-        private = set()
-        for written, outsider in zip(runs, public, strict=True):
-            if outsider:
-                private |= {t.task for t in written.tasks if t.dataset.private}
-        whole = True
-        # Each task's docs by cell, in the list's default order: id and both margins.
-        cells_of: dict[str, list[list[tuple[str, list[float | None]]]]] = {}
-        for task in dict.fromkeys(t for tasks in suites.values() for t in tasks):
-            # A task's files read once for its four cells, so they come from the same rows, and
-            # let go before the next task.
-            scoped = [dataclasses.replace(r, read_file=cache(r.read_file)) for r in runs]
-            if any(r.predictions(task) is None for r in scoped):
-                whole = whole and task in private
-                continue
-            cells_of[task] = [
-                [
-                    (item.id, pair)
-                    for item, pair in _with_margins(items(scoped, task, keep), "margin")
+    def read() -> bytes:
+        with closing(pair):
+            runs = pair.read()
+            suites = _accuracy_suites(*runs)
+            tasks_read = list(dict.fromkeys(t for tasks in suites.values() for t in tasks))
+            pair.read_ahead(runs, tasks_read)
+            # Each task's docs by cell, in the list's default order: id and both margins.
+            cells_of: dict[str, list[list[tuple[str, list[float | None]]]]] = {}
+            for task in tasks_read:
+                # A task's files are held while it is read, and let go before the next task.
+                scoped = [dataclasses.replace(r, read_file=cache(r.read_file)) for r in runs]
+                if any(r.read_file(r.predictions_file(task)) is None for r in scoped):
+                    continue
+                cells_of[task] = [
+                    [(item.id, margins) for item, margins in _with_margins(found, "margin")]
+                    for found in items_by_cell(scoped, task).values()
                 ]
-                for keep in CELLS
-            ]
         rows = []
         for suite, tasks in suites.items():
             shown = [task for task in tasks if task in cells_of]
@@ -1122,8 +1081,8 @@ async def run_items_suites(
             cells: list[list[tuple[int, int, str, list[float | None]]]] = [[], [], [], []]
             for t, task in enumerate(shown):
                 for k, docs_in_cell in enumerate(cells_of[task]):
-                    for i, (doc_id, pair) in enumerate(docs_in_cell):
-                        cells[k].append((t, i, doc_id, pair))
+                    for i, (doc_id, margins) in enumerate(docs_in_cell):
+                        cells[k].append((t, i, doc_id, margins))
             docs = sum(len(pairs) for pairs in cells)
             if not docs:
                 continue
@@ -1137,28 +1096,15 @@ async def run_items_suites(
                         dots.append([round(a, 3), round(b, 3), k, t, i, doc_id])
             counts = {keep: len(pairs) for keep, pairs in zip(CELLS, cells, strict=True)}
             rows.append({"suite": suite, "tasks": shown, "counts": counts, "dots": dots})
-        return orjson.dumps({"suites": rows}), whole
+        return orjson.dumps({"suites": rows})
 
-    # Two first visits to one pair share one computation, rather than both queueing for the
-    # worker; shielded, so one visitor leaving doesn't stop the other's.
     try:
         with telemetry.span("compute eval squares"):
-            running = SQUARES_RUNNING.get(key)
-            if running is None:
-                context = contextvars.copy_context()
-                running = loop.run_in_executor(SQUARES, context.run, read)
-                SQUARES_RUNNING[key] = running
-                running.add_done_callback(lambda _: SQUARES_RUNNING.pop(key, None))
-            answer, whole = await asyncio.shield(running)
+            answer = await SQUARE_ANSWERS.get(await pair.key(), read)
     except FileNotFoundError as exc:
         raise APIError(404, str(exc)) from exc
     except ValueError as exc:
         raise APIError(409, str(exc)) from exc
-    # Kept from the event loop only, so one thread ever touches the kept answers.
-    if whole:
-        SQUARE_ANSWERS[key] = answer
-        while len(SQUARE_ANSWERS) > 8:
-            SQUARE_ANSWERS.popitem(last=False)
     return Response(answer, media_type="application/json")
 
 
@@ -1182,8 +1128,8 @@ async def run_item(
     readers = await eval_readers(run, other, store, viewer)
 
     def read() -> bytes | None:
-        runs = [WrittenResults.read(*reader) for reader in readers]
-        found = next((item for item in items(runs, task, keep) if item.id == doc), None)
+        docs = items(readers.read(), task, keep)
+        found = next((item for item in docs if item.id == doc), None)
         return None if found is None else orjson.dumps(found.to_dict())
 
     try:
@@ -1217,7 +1163,7 @@ async def run_item_tokens(
     readers = await eval_readers(run, other, store, viewer)
 
     def read() -> bytes | None:
-        runs = [WrittenResults.read(*reader) for reader in readers]
+        runs = readers.read()
         found = next((item for item in items(runs, task, keep) if item.id == doc), None)
         if found is None:
             return None
