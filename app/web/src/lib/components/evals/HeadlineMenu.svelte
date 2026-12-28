@@ -22,14 +22,10 @@
 	let saving = $state(false);
 
 	// Every column one could show: each scored suite, then each task's metric a row holds.
-	const choices = $derived.by(() => {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- built here, never kept
-		const tasks = new Set<string>();
-		for (const row of [...board.rows, ...board.other_settings])
-			for (const key of Object.keys(row.values))
-				if (!key.startsWith('suites/') && !key.endsWith('/docs_per_second')) tasks.add(key);
-		return [...Object.keys(board.suites).sort(), ...[...tasks].sort()];
-	});
+	const choices = $derived([
+		...Object.keys(board.suites).sort(),
+		...board.metrics.filter((key) => !key.endsWith('/docs_per_second'))
+	]);
 	const shown = $derived(board.headline ?? board.columns.map((c) => c.key));
 	const listed = $derived.by(() => {
 		const q = query.trim().toLowerCase();

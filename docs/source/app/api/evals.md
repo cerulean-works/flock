@@ -19,6 +19,7 @@ Ranks follow the project page's [Evals preset](../explore-runs#evals-preset): co
 | `boards` | The organization's named boards, by name. |
 | `columns` | The headline columns in order, or the top suites when none are set, held-out suites left out. C-Eval (`ceval`) is left out too, and so is a part of a tier, such as `report:zh:mathematics`: the headline can still name them. On a named board, its suite's columns, the key column first when it has a score. Each has `key`, `scale` (`accuracy`, `bpb`, `bits_per_byte`, ...; `null` when unknown), `hash` (the hash its ranks are under), `children` (the member suites it opens to) and `heldout` (whether it is a held-out suite or a held-out task's metric). |
 | `suites` | Every scored suite by name, with `scale`, `hash`, `children` and `heldout`, so a column can open. |
+| `metrics` | Every task's metric a row holds, as `<task>/<metric>`, by name: what a column can be beside the suites. |
 | `headline` | The headline columns as set, or `null`; always `null` on a named board, whose columns are its suite's. |
 | `mean_over` | The columns the mean rank counts: the shown columns that eval runs are ranked in, or with no eval run pinned, those the training runs are ranked in. A held-out column never counts, and neither does C-Eval, which is shown for reference only. |
 | `settings` | The instrument the eval rows are ranked under: `dtype`, `attention`, `sdpa_backend` and `batch_tokens`. |
@@ -37,7 +38,7 @@ A row is one model at its newest run on the usual settings. Its other pinned run
 | `verified` | Whether every task and suite behind its values has a hash. A training run logged before the Trainer wrote its `validation` config has none, and neither have scores logged before the history row its `validation` holds from. |
 | `settings` | An eval run's `dtype`, `attention`, `sdpa_backend`, `batch_tokens`, `device`, `add_bos`, `max_length` and `model`. A training run's `limit` (documents per task), `dtype` and `batch_tokens`. |
 | `differs` | The instrument settings an eval run doesn't share with the leaderboard's. |
-| `values` | Every score it holds, by `<task>/<metric>` and `suites/<suite>`. |
+| `values` | Every score it holds, by `<task>/<metric>` and `suites/<suite>`. These are most of the answer's size: `?values=false` leaves them out. |
 | `cells` | Per column and per scored suite: `value`, `rank` (1 is best, `null` when not ranked), `heat` (0 worst to 1 best) and `other_hash` (the hash it was scored under, when it isn't the column's). |
 | `mean_rank` | The mean of its ranks over `mean_over`, or `null` without a rank in each. |
 | `pinned_by`, `pinned_at` | Who pinned it, as a user brief, and when. |

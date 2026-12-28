@@ -68,7 +68,12 @@ async def find_board(boards: Leaderboard, org: Org, name: str | None) -> Board |
 
 
 @router.get("/orgs/{org}/leaderboard")
-async def get_leaderboard(org: OrgDep, store: StoreDep, board: str | None = None) -> Response:
+async def get_leaderboard(
+    org: OrgDep,
+    store: StoreDep,
+    board: str | None = None,
+    values: Annotated[bool, Query(description="also send every score of every row")] = True,
+) -> Response:
     """The org's leaderboard of pinned runs, built here so one request draws the page (E12).
 
     ``columns`` are the headline columns in order, or with none set the top suites (D211),
@@ -87,10 +92,12 @@ async def get_leaderboard(org: OrgDep, store: StoreDep, board: str | None = None
     name it and those added to it, on its suite's columns, best in its key column first.
     ``boards`` lists the org's boards, ``board`` the one answered (null for the org's own);
     each row says which boards it names (``declared``) and whether a member added it
-    (``added``)."""
+    (``added``). ``metrics`` names every task's metric a row holds, so a page can offer them as
+    columns without ``values``, which are most of the answer and left out with ``values=false``."""
     boards = Leaderboard(store)
     found = await find_board(boards, org, board)
-    answer = leaderboard(await boards.scored(org, found), await boards.headline(org), found)
+    entries = await boards.scored(org, found)
+    answer = leaderboard(entries, await boards.headline(org), found, values)
     answer["boards"] = [
         {"name": each.name, "suite": each.suite, "key": each.key}
         for each in await boards.boards(org)

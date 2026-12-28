@@ -1,7 +1,8 @@
 import math
 import re
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Literal
 
 import numpy as np
@@ -9,7 +10,7 @@ import numpy as np
 from app.api.src import telemetry
 from app.api.src.core.history import History
 from app.api.src.core.models import display
-from app.api.src.core.store import Org, Run, Store
+from app.api.src.core.store import RUN_COLUMNS, Org, Run, Store
 from app.api.src.utils import loads_lenient
 from flock.eval.results import lower_is_better
 from flock.eval.results import scale as metric_scale
@@ -58,6 +59,8 @@ class Scored:
     # An eval run of a registry checkpoint: the project, run and step of the training run that
     # saved the version its config names now (D283).
     saved: tuple[str, str, int] | None = None
+    # Each suite's scale once ``SuiteScales`` has read it: the scores and members decide it alone.
+    scales: dict[str, str | None] = field(default_factory=dict)
 
     @property
     def verified(self) -> bool:
@@ -216,16 +219,20 @@ def eval_steps(history: History) -> dict[int, EvalStep]:
     and ``suites/<suite>`` (E4). A step is the row's ``global_step``, as the Trainer logs it
     beside its evals, else its ``_step``; a step logged twice keeps its last values."""
     steps: dict[int, EvalStep] = {}
+    # A run logs its evals together, so most metrics share their rows: each set is placed once.
+    placed: dict[bytes, tuple[list[float], list[float]]] = {}
     keys = history.keys()
     for key in keys:
         series = history.get(key) if key.startswith("eval/") else None
         if series is None or series.n == 0:
             continue
-        rows = history.x_at("_step", series.rows)
-        xs = history.x_at("global_step", series.rows)
-        # History keeps infinities too: a step that isn't finite is no step.
-        xs = np.where(np.isfinite(xs), xs, rows)
-        for x, row, value in zip(xs.tolist(), rows.tolist(), series.vals.tolist(), strict=True):
+        same_rows = series.rows.tobytes()
+        if same_rows not in placed:
+            rows = history.x_at("_step", series.rows)
+            xs = history.x_at("global_step", series.rows)
+            # History keeps infinities too: a step that isn't finite is no step.
+            placed[same_rows] = np.where(np.isfinite(xs), xs, rows).tolist(), rows.tolist()
+        for x, row, value in zip(*placed[same_rows], series.vals.tolist(), strict=True):
             if not math.isfinite(x) or not math.isfinite(value):
                 continue
             found = steps.setdefault(int(x), EvalStep())
@@ -293,16 +300,14 @@ class SuiteScales:
     LOWER: ClassVar[tuple[str, ...]] = ("bpb", "loss_per_token", "perplexity")
 
     def __init__(self) -> None:
-        self.known: dict[tuple[int, str], str | None] = {}
         # Each entry's accuracies by task (`acc_raw`, `acc_per_char`, ...), read once.
         self.accuracies: dict[int, dict[str, dict[str, float]]] = {}
 
     def of(self, entry: Scored, suite: str) -> str | None:
-        memo = (id(entry), suite)
         # A suite met again while its own scale is being read lists itself: no scale.
-        if memo in self.known:
-            return self.known[memo]
-        self.known[memo] = None
+        if suite in entry.scales:
+            return entry.scales[suite]
+        entry.scales[suite] = None
         members = entry.members.get(suite)
         score = entry.scores.get(f"suites/{suite}")
         if not isinstance(members, list) or not members or score is None:
@@ -372,19 +377,23 @@ class SuiteScales:
                 fits.append(only)
 
         found = fits[0] if len(fits) == 1 else None
-        self.known[memo] = found
+        entry.scales[suite] = found
         return found
 
 
 def leaderboard(
-    entries: list[Scored], headline: list[str] | None, board: Board | None = None
+    entries: list[Scored],
+    headline: list[str] | None,
+    board: Board | None = None,
+    values: bool = True,
 ) -> dict[str, Any]:
     """The org leaderboard over its pinned runs (D252 to D256), ready to send: one row per
     model at its newest comparable run, its older runs nested; columns, ranks and mean ranks as
     the Evals preset makes them (D211 to D213); in-loop rows always ranked (E11); eval runs on
     other settings hidden and unranked (D212); held-out columns shown only when the headline
     names them and never in a mean rank (040). With ``board``, its runs on its suite's columns
-    in place of the headline, best in its key column first (D280)."""
+    in place of the headline, best in its key column first (D280). ``values`` off leaves out
+    every row's full scores, most of the answer's size."""
     # One instrument: the settings most eval runs share, taken whole. In-loop rows are exempt
     # and carry their own settings instead.
     evals = [entry for entry in entries if entry.source == "eval"]
@@ -590,16 +599,17 @@ def leaderboard(
                     not differs[id(row)] and column.hash is not None and scored_as == column.hash
                 ):
                     ranked.append(cell)
-        values = [cell["value"] for cell in ranked]
-        if not values:
+        if not ranked:
             continue
-        best, worst = (min(values), max(values)) if column.lower else (max(values), min(values))
+        ordered = sorted(cell["value"] for cell in ranked)
+        best, worst = (ordered[0], ordered[-1]) if column.lower else (ordered[-1], ordered[0])
         for cell in ranked:
             # Competition ranks: equal scores share the better rank (D213).
-            better = [
-                v for v in values if (v < cell["value"] if column.lower else v > cell["value"])
-            ]
-            cell["rank"] = 1 + len(better)
+            if column.lower:
+                better = bisect_left(ordered, cell["value"])
+            else:
+                better = len(ordered) - bisect_right(ordered, cell["value"])
+            cell["rank"] = 1 + better
             cell["heat"] = None if best == worst else (cell["value"] - worst) / (best - worst)
 
     # One mean rank, a reading order no claim cites (D213), over the shown columns the eval
@@ -619,6 +629,7 @@ def leaderboard(
     ]
 
     def described(entry: Scored) -> dict[str, Any]:
+        scores = {"values": entry.scores} if values else {}
         return {
             "project": entry.project,
             "run": entry.run,
@@ -630,7 +641,7 @@ def leaderboard(
             "verified": entry.verified,
             "settings": entry.settings,
             "differs": differs[id(entry)],
-            "values": entry.scores,
+            **scores,
             "cells": cells[id(entry)],
             "pinned_by": entry.pinned_by,
             "pinned_at": entry.pinned_at,
@@ -689,6 +700,10 @@ def leaderboard(
             for key, column in columns.items()
             if "/" not in key
         },
+        # Every task's metric a row holds, by name: what a column can be beside the suites.
+        "metrics": sorted(
+            {key for row in rows for key in row.scores if not key.startswith("suites/")}
+        ),
         "headline": headline if board is None else None,
         "mean_over": mean_over,
         # The column the rows are in the order of; None for mean-rank order.
@@ -724,12 +739,16 @@ class Leaderboard:
 
     async def steps(self, run: Run) -> dict[int, EvalStep]:
         """A training run's in-loop evals by step, as ``eval_steps`` reads them."""
-        (keys,) = await self.store.run_keys([run])
-        wanted = [key for key in keys if key.startswith("eval/")]
+        return (await self.steps_of([run]))[run.pk]
+
+    async def steps_of(self, runs: Sequence[Run]) -> dict[int, dict[int, EvalStep]]:
+        """``steps`` of each of ``runs`` by its pk, in two queries however many they are."""
+        keys = await self.store.run_keys(runs)
+        wanted = {key for of_run in keys for key in of_run if key.startswith("eval/")}
         if not wanted:
-            return {}
-        (history,) = await self.store.histories([run], [*wanted, "global_step", "_step"])
-        return eval_steps(history)
+            return {run.pk: {} for run in runs}
+        histories = await self.store.histories(runs, [*wanted, "global_step", "_step"])
+        return {run.pk: eval_steps(found) for run, found in zip(runs, histories, strict=True)}
 
     async def boards(self, org: Org) -> list[Board]:
         """The org's named boards, by name."""
@@ -834,6 +853,68 @@ class Leaderboard:
         )
         log.info("leaderboard columns changed", org=org.name, columns=columns)
 
+    async def read(
+        self, org: Org, steps: Mapping[int, int | None], or_last: set[int]
+    ) -> dict[int, Scored | None]:
+        """The scores of each live run of ``org`` in ``steps``, by pk: a training run's at its step there, or at its last for a null step, and for a run in ``or_last`` when it has no such step. None for a training run with no step to read.
+
+        A run's are kept under the version of its row (``xmin``), which every write to the run replaces, its history's included, so only runs written since the last visit are read."""
+        kept = self.store.sampled
+        keys = {
+            pk: ("board scores", pk, version, org.name, project, steps[pk], pk in or_last)
+            for pk, version, project in await self.store.db.fetch(
+                "SELECT r.pk, r.xmin::text, pr.name FROM runs r "
+                "JOIN projects pr ON pr.pk = r.project_pk "
+                "WHERE r.pk = ANY($1) AND r.deleted_at IS NULL AND pr.deleted_at IS NULL",
+                list(steps),
+            )
+        }
+        out = {pk: kept.get(key) for pk, key in keys.items()}
+        missing = [pk for pk, scores in out.items() if scores is kept.MISSING]
+        for pk in missing:
+            del out[pk]
+        if not missing:
+            return out
+        projects = {project.pk: project for project in await self.store.projects([org])}
+        evals: list[tuple[Run, dict[str, Any], str | None]] = []
+        trainings: list[tuple[Run, dict[str, Any]]] = []
+        for record in await self.store.db.fetch(
+            f"SELECT {RUN_COLUMNS}, r.config, r.summary FROM runs r "
+            "WHERE r.pk = ANY($1) AND r.deleted_at IS NULL",
+            missing,
+        ):
+            project = projects.get(record["project_pk"])
+            if project is None:
+                continue
+            run, config = Run.load(record, project), record["config"]
+            # wandb keeps each config entry as {"value": ...}.
+            settings = {
+                key: item["value"] if isinstance(item, dict) and "value" in item else item
+                for key, item in (loads_lenient(config) if config else {}).items()
+            }
+            if "task_hashes" in settings:
+                evals.append((run, settings, record["summary"]))
+            else:
+                trainings.append((run, settings))
+        for run, settings, summary in evals:
+            out[run.pk] = eval_scored(run, settings, loads_lenient(summary) if summary else {})
+        found = await self.steps_of([run for run, _ in trainings])
+        for run, settings in trainings:
+            logged, at = found[run.pk], steps[run.pk]
+            if at is None or (at not in logged and run.pk in or_last):
+                at = max(logged, default=None)
+            out[run.pk] = (
+                training_scored(run, settings, at, logged[at])
+                if at is not None and at in logged
+                else None
+            )
+        for pk in missing:
+            if pk in out:
+                scores = out[pk]
+                # About 200 bytes a score, with its name.
+                kept.put(keys[pk], scores, 200 * (1 + len(scores.scores if scores else ())))
+        return out
+
     async def scored(self, org: Org, board: Board | None = None) -> list[Scored]:
         """The runs of ``org`` still there that its board holds, as the leaderboard reads them:
         every pinned run and every run whose config names one of its boards (D279), or with
@@ -871,51 +952,25 @@ class Leaderboard:
             declared[pk] = names
             if made.intersection(names) if board is None else board.name in names:
                 joined.append(pk)
-        records = await store.db.fetch(
-            "SELECT r.pk, pr.name, r.name, r.config, r.summary FROM runs r "
-            "JOIN projects pr ON pr.pk = r.project_pk "
-            "WHERE r.pk = ANY($1) AND r.deleted_at IS NULL AND pr.deleted_at IS NULL",
-            [*by_hand, *joined],
-        )
-        found_runs = {record[0]: record[1:] for record in records}
+        pks = [*by_hand, *(pk for pk in joined if pk not in by_hand)]
+        steps = {pk: by_hand[pk][0] if pk in by_hand else None for pk in pks}
+        read = await self.read(org, steps, or_last=set(joined))
         users = await store.accounts.briefs(added_by for _, added_by, _ in by_hand.values())
-        projects = {}
         out: dict[int, Scored] = {}
-        for pk in [*by_hand, *(pk for pk in joined if pk not in by_hand)]:
-            if pk not in found_runs:
+        for pk in pks:
+            scores = read.get(pk)
+            # The pin route refuses a run with no score; one that only names a board is left out,
+            # since no one could remove its empty row.
+            if scores is None or (not scores.scores and pk not in by_hand):
                 continue
-            project_name, run_name, config, summary = found_runs[pk]
-            step, added_by, added_at = by_hand.get(pk, (None, None, None))
-            if project_name not in projects:
-                projects[project_name] = await store.project(org.name, project_name)
-            project = projects[project_name]
-            run = await store.project_run(project, run_name) if project is not None else None
-            if run is None:
-                continue
-            # wandb keeps each config entry as {"value": ...}.
-            settings = {
-                key: item["value"] if isinstance(item, dict) and "value" in item else item
-                for key, item in (loads_lenient(config) if config else {}).items()
-            }
-            if "task_hashes" in settings:
-                entry = eval_scored(run, settings, loads_lenient(summary) if summary else {})
-                # The pin route refuses a run with no score; one that only names a board is
-                # left out, since no one could remove its empty row.
-                if not entry.scores and pk not in by_hand:
-                    continue
-            else:
-                steps = await self.steps(run)
-                at = step if step is not None and step in steps else None
-                if step is None or (at is None and pk in joined):
-                    at = max(steps, default=None)
-                if at is None:
-                    continue
-                entry = training_scored(run, settings, at, steps[at])
-            entry.pinned_by = users.get(added_by)
-            entry.pinned_at = added_at or 0.0
-            entry.declared = declared.get(pk, [])
-            entry.added = pk in by_hand
-            out[pk] = entry
+            _, added_by, added_at = by_hand.get(pk, (None, None, None))
+            out[pk] = replace(
+                scores,
+                pinned_by=users.get(added_by),
+                pinned_at=added_at or 0.0,
+                declared=declared.get(pk, []),
+                added=pk in by_hand,
+            )
         # Which training run saved the checkpoint each eval run scored. A run keeps the link
         # to every version it ever named, and the same bytes can be two versions, so only the
         # version its config names now counts: by name, number and digest.

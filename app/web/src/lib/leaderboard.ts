@@ -41,7 +41,6 @@ export interface BoardEntry {
 	verified: boolean;
 	settings: Record<string, unknown>;
 	differs: string[];
-	values: Record<string, number>;
 	cells: Record<string, BoardCell>;
 	pinned_by: { name: string; email?: string } | null;
 	pinned_at: number;
@@ -75,6 +74,8 @@ export interface Board {
 	boards: NamedBoard[];
 	columns: BoardColumn[];
 	suites: Record<string, Omit<BoardColumn, 'key'>>;
+	/** Every task's metric a row holds, by name: a column can be one, as it can be a suite. */
+	metrics: string[];
 	headline: string[] | null;
 	mean_over: string[];
 	/** The column the rows come in the order of: a named board's key column, or null for mean
