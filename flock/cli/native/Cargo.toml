@@ -10,9 +10,10 @@ name = "flock"
 path = "src/main.rs"
 
 [dependencies]
+flate2 = "1"
 libc = "0.2"
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
-ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [profile.release]
 lto = "fat"
