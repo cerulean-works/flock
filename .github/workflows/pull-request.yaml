@@ -166,8 +166,57 @@ jobs:
           export TMPDIR="$tmp"
           tests=$(uv run --no-sync python -m tests.affected HEAD^1)
           echo "${tests:-No test depends on this change.}"
+          python3 -u -c '
+          import os, signal, subprocess, sys, time
+          stop = False
+          def _stop(*_):
+              global stop
+              stop = True
+          signal.signal(signal.SIGTERM, _stop)
+          def meminfo():
+              d = {}
+              for line in open("/proc/meminfo"):
+                  k, v = line.split(":", 1)
+                  d[k] = int(v.split()[0]) / 1048576.0  # GiB
+              return d
+          samples = []
+          while not stop:
+              m = meminfo()
+              used = m["MemTotal"] - m["MemAvailable"]
+              hard = m.get("AnonPages", 0.0) + m.get("Shmem", 0.0)
+              samples.append((m["MemTotal"], m["MemAvailable"], used, hard, m.get("Shmem", 0.0), os.getloadavg()[0]))
+              time.sleep(0.5)
+          if samples:
+              tot = samples[0][0]
+              min_avail = min(s[1] for s in samples)
+              max_used = max(s[2] for s in samples)
+              max_hard = max(s[3] for s in samples)
+              max_shmem = max(s[4] for s in samples)
+              max_load = max(s[5] for s in samples)
+              p95_used = sorted(s[2] for s in samples)[int(0.95 * (len(samples) - 1))]
+              p99_used = sorted(s[2] for s in samples)[int(0.99 * (len(samples) - 1))]
+              p95_hard = sorted(s[3] for s in samples)[int(0.95 * (len(samples) - 1))]
+              print(f"\n=== MEMORY PROFILE ({len(samples)} samples @ 0.5s) ===")
+              print(f"VM MemTotal:             {tot:.2f} GiB")
+              print(f"Min MemAvailable (free): {min_avail:.2f} GiB ({100*min_avail/tot:.1f}% spare)")
+              print(f"Peak Used (Tot-Avail):   {max_used:.2f} GiB (p95={p95_used:.2f}, p99={p99_used:.2f})")
+              print(f"Peak Anon+Shmem (hard):  {max_hard:.2f} GiB (p95={p95_hard:.2f})")
+              print(f"Peak Shmem (tmpfs/shm):  {max_shmem:.2f} GiB")
+              print(f"Peak 1m LoadAvg:         {max_load:.2f}")
+              for p in ("/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/memory.max"):
+                  if os.path.exists(p):
+                      val = open(p).read().strip()
+                      print(f"{p}: {int(val)/1073741824:.2f} GiB" if val.isdigit() else f"{p}: {val}")
+          ' > "$RUNNER_TEMP/mem.log" 2>&1 &
+          SAMPLER_PID=$!
+          rc=0
           # pytest exits with 5 if it deselects everything, such as GPU tests alone.
-          [ -z "$tests" ] || uv run --no-sync python -m pytest -q $tests -n 10 || [ $? = 5 ]
+          [ -z "$tests" ] || uv run --no-sync python -m pytest -q $tests -n 10 || rc=$?
+          kill -TERM "$SAMPLER_PID" 2>/dev/null || true
+          wait "$SAMPLER_PID" 2>/dev/null || true
+          cat "$RUNNER_TEMP/mem.log" || true
+          docker exec flock-test-postgres df -h /var/lib/postgresql || true
+          [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || exit "$rc"
 
   Rust:
     name: Rust Linting and Testing
