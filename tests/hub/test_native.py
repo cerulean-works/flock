@@ -467,6 +467,20 @@ def test_a_failed_read_with_bad_bytes_is_asked_again(binary: str, flock: Flock) 
     assert [method for method, *_ in flock.requests] == ["GET", "GET"]
 
 
+def test_a_refusal_with_a_byte_order_mark_is_final(binary: str, flock: Flock) -> None:
+    flock.failures = [(502, b'\xef\xbb\xbf{"error": "no"}')]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["GET"]
+
+
+def test_a_huge_response_header_is_asked_again(binary: str, flock: Flock) -> None:
+    flock.failures = [{"status": 502, "body": {}, "headers": {"X-Large": "a" * 70000}}]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["GET", "GET"]
+
+
 @pytest.mark.parametrize("drop", [False, True], ids=["complete", "dropped"])
 def test_a_gzip_answer_cut_short_is_asked_again(binary: str, flock: Flock, drop: bool) -> None:
     flock.failures = [cut_gzip(502, {"buckets": []}, drop=drop)]

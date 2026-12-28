@@ -41,6 +41,7 @@ fn retryable(error: &ureq::Error) -> bool {
             | ureq::Error::Timeout(_)
             | ureq::Error::Tls(_)
             | ureq::Error::Rustls(_)
+            | ureq::Error::LargeResponseHeader(_, _)
     )
 }
 
@@ -286,7 +287,8 @@ impl Api {
                     }
                     raw
                 };
-                let read = if bytes.is_empty() { Some(Value::Null) } else { serde_json::from_slice(&bytes).ok() };
+                let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf][..]).unwrap_or(&bytes);
+                let read = if bytes.is_empty() { Some(Value::Null) } else { serde_json::from_slice(bytes).ok() };
                 Ok((status, read))
             };
             match attempt() {
