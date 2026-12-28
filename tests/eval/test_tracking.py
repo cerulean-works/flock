@@ -774,6 +774,21 @@ def test_a_logged_run_gets_outcomes_files_with_the_private_tasks_apart(
     assert not (folder / "outcomes.json").exists()
 
 
+def test_a_run_whose_outcomes_cant_be_made_is_logged_without_them(
+    logged: dict[str, Any], hub: FakeHub, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = Path(write_run(tmp_path / "run", {"toy": ("h", [True])})) / "results.json"
+    results = json.loads(path.read_text())
+    # Nothing a log reads, but no results file `read_results` takes either.
+    results["tasks"][0]["num_docs"] = "many"
+    path.write_text(json.dumps(results))
+
+    log_to_tracker(results, "model-evals", results_file=path)
+
+    assert set(logged["files"]) == {"results.json", "predictions/toy.jsonl"}
+    assert "no outcomes files" in caplog.text
+
+
 def test_items_read_from_a_run_print_what_its_folder_prints(hub: FakeHub, tmp_path: Path) -> None:
     folder = tmp_path / "run"
     write_run(folder, {"toy": ("h", [True, False, False])})

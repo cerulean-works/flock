@@ -97,6 +97,16 @@ def test_one_run_without_outcomes_reads_both_runs_predictions(tmp_path: Path) ->
     assert found == diff(*(without_sizes(folder) for folder in folders))
 
 
+def test_outcomes_of_other_docs_leave_the_answer_to_the_predictions(tmp_path: Path) -> None:
+    a, b = pair(tmp_path)
+    _edit(lambda task: task["ids"].reverse())(Path(a))
+    assert "t" in read_outcomes(read_as_run(a))
+
+    kept = diff(read_as_run(a), read_as_run(b))
+
+    assert kept == diff(without_sizes(a), without_sizes(b))
+
+
 def test_the_margins_by_cell_are_those_of_the_items_in_each_cell(tmp_path: Path) -> None:
     runs = [read_as_run(folder) for folder in pair(tmp_path)]
     a, b = (read_outcomes(run)["t"] for run in runs)

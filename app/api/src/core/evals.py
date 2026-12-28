@@ -3,7 +3,9 @@ their per-token values (030)."""
 
 import asyncio
 import functools
+from collections import Counter
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 import httpx
 from huggingface_hub import HfApi, constants, hf_hub_url
@@ -12,6 +14,7 @@ from tokenizers import Tokenizer
 
 from app.api.src import telemetry
 from app.api.src.core.store import Run, Store
+from flock.eval.outcomes import OUTCOMES, PRIVATE_OUTCOMES
 
 log = telemetry.logger(__name__)
 
@@ -41,6 +44,13 @@ class PairFiles:
 
     def read_bytes(self, run: Run, name: str, readable: bool = True) -> bytes | None:
         """The run's file ``name`` as bytes (a per-token sidecar is Parquet), as ``read`` reads it."""
+        # Outside the budget, so having one never refuses a pair its predictions would answer. A
+        # comparison reads each run's two at most once.
+        if name in (OUTCOMES, PRIVATE_OUTCOMES):
+            if not readable:
+                return None
+            read = self.store.read_file(run, name, max_bytes=FILE_BYTES)
+            return asyncio.run_coroutine_threadsafe(read, self.loop).result()
         self.lookups -= 1
         if self.lookups < 0:
             raise ValueError("the runs have more files than one comparison reads")
@@ -54,10 +64,17 @@ class PairFiles:
         return data
 
     def sizes(self, run: Run) -> dict[str, int]:
-        """The size of each of the run's files by name, but for those too big to read here."""
+        """The size of each of the run's files by name, but for those too big to read here and those
+        uploaded under two spellings of one path."""
         listed = self.store.list_files(run)
         files = asyncio.run_coroutine_threadsafe(listed, self.loop).result()
-        return {name: size for name, size, _ in files if size <= FILE_BYTES}
+        # `a//b` and `a/b` are one stored file with a row each, so neither row's size is sure.
+        spellings = Counter(PurePosixPath(name) for name, _, _ in files)
+        return {
+            name: size
+            for name, size, _ in files
+            if size <= FILE_BYTES and spellings[PurePosixPath(name)] == 1
+        }
 
 
 @functools.lru_cache(maxsize=8)

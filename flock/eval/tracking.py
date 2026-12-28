@@ -3,6 +3,7 @@
 import dataclasses
 import hashlib
 import json
+import logging
 import shutil
 from collections.abc import Sequence
 from functools import cache
@@ -23,6 +24,8 @@ from flock.eval.results import (
     stays_inside,
     tokens_name,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def log_to_tracker(
@@ -150,23 +153,30 @@ def log_to_tracker(
             shutil.copyfile(path, copy)
             # Literally, not as a glob: a task name may hold `[`.
             run.save(str(copy), base_path=run.dir, policy="now", glob=False)
-        if len(files) == 1 or results_file is None:  # no predictions to make outcomes from
-            return
+        if len(files) > 1:  # predictions beside `results.json`
+            _log_outcomes(run, files)
 
-        # Read under their names on the run, which `run:` stands for.
-        def read_file(name: str) -> str | None:
-            return files[name].read_bytes().decode() if name in files else None
 
-        def sizes() -> dict[str, int]:
-            return {name: path.stat().st_size for name, path in files.items()}
+def _log_outcomes(run: wandb.Run, files: dict[str, Path]) -> None:
+    """Uploads the [`outcome_files`] made from `files`, the run's files by their names on it, or warns: a comparison does without them, so they never fail a log."""
 
-        logged = WrittenResults.read(f"run:{results_file}", read_file, sizes=sizes)
+    def read_file(name: str) -> str | None:
+        return files[name].read_bytes().decode() if name in files else None
+
+    def sizes() -> dict[str, int]:
+        return {name: path.stat().st_size for name, path in files.items()}
+
+    try:
+        # `run:` for the names of a tracker run's files.
+        logged = WrittenResults.read(f"run:{files['results.json']}", read_file, sizes=sizes)
         for name, text in outcome_files(logged).items():
             written = Path(run.dir) / name
             written.parent.mkdir(parents=True, exist_ok=True)
             written.touch(mode=0o600)
             written.write_text(text, encoding="utf-8")
             run.save(str(written), base_path=run.dir, policy="now", glob=False)
+    except Exception as error:  # noqa: BLE001 - whatever it is, the run itself is logged
+        logger.warning("no outcomes files, so comparing this run will be slower: %s", error)
 
 
 def outcome_files(run: WrittenResults) -> dict[str, str]:

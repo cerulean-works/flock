@@ -228,7 +228,7 @@ A comparison needs each doc's id, whether the run got it right, and by how much,
 
 `ids`, `correct` and `margins` hold one entry per doc, in the order of the prediction rows. A margin is the gold choice's score minus the best wrong choice's, in the units of the score the task's primary metric ranks choices by, or `null` if the metric ranks none. The file has a `schema_version` of its own, apart from that of `results.json`.
 
-The answers are the same with and without the file. The predictions are read instead for a task that either run has no entry for: a run logged before the file existed, predictions older than schema version 11, or an entry that doesn't fit the run's results or the size of its predictions file. Log a run again rather than uploading other predictions over its own: a replacement of exactly the same size isn't noticed.
+The answers are the same with and without the file. The predictions are read instead for a task that either run has no entry for: a run logged before the file existed, predictions older than schema version 11, or an entry that doesn't fit the run's results or the size of its predictions file. Log a run again rather than uploading other predictions over its own: a replacement of exactly the same size isn't noticed, nor is an edited outcomes file whose totals still fit.
 
 ## Reading a run back
 

@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,22 @@ def test_settings_read_canonical_urls_and_explicit_overrides() -> None:
     assert settings.pool_size == 8
     assert settings.gravatar is False
     assert settings.cors_origins == ["https://one.example.com", "https://two.example.com"]
+
+
+def test_the_api_image_has_every_eval_module_the_api_imports() -> None:
+    """The image copies them by name, and one left out stops the API from starting."""
+    # In a process of its own: this one has loaded other tests' modules.
+    script = (
+        "import sys, app.api.app; print(*(m for m in sys.modules if m.startswith('flock.eval.')))"
+    )
+    loaded = subprocess.run([sys.executable, "-c", script], capture_output=True, check=True)
+    imported = {f"{name.replace('.', '/')}.py" for name in loaded.stdout.decode().split()}
+    assert "flock/eval/diff.py" in imported
+
+    dockerfile = Path("app/api/Dockerfile").read_text().split()
+    sent = Path("app/api/Dockerfile.dockerignore").read_text().split()
+    assert imported <= set(dockerfile)
+    assert {f"!{path}" for path in imported} <= set(sent)
 
 
 REQUIRED = {

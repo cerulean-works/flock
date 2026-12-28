@@ -34,9 +34,11 @@ No field of `results.json` or of a prediction row changes, so the results schema
 
 ### 074.D4. Any doubt means the predictions
 
-An entry is used only if it fits the run: the task's hash, metric, number of docs and accuracy, one well-formed entry per doc with no id repeated, and the size of the predictions file it was made from. The squares also need both runs to have the same docs with the same text, which each entry states as a hash of the text. Otherwise that task is read from the predictions, which also say what is wrong. So the file can't cause a refusal, and every existing refusal reads as before. A task whose predictions `items` refuses gets no entry.
+An entry is used only if it fits the run: the task's hash, metric, number of docs and accuracy, one well-formed entry per doc with no id repeated, and the size of the predictions file it was made from. Both runs' entries must also list the same docs, and for the squares the same text, which each entry states as a hash of the text. Otherwise that task is read from the predictions, which also say what is wrong. So the file can't cause a refusal, and every existing refusal reads as before. A task whose predictions `items` refuses gets no entry.
 
-The size catches predictions uploaded over a run's own, but not a replacement of exactly the same size. Hashing them would mean reading them, which is what the file avoids.
+The size catches predictions uploaded over a run's own, but not a replacement of exactly the same size. Hashing them would mean reading them, which is what the file avoids. For the same reason a made-up entry with the right totals is believed. Only someone who can write to the run can upload one, and they can upload made-up predictions too.
+
+The app reads the files outside a comparison's budget of bytes and lookups, so having them never refuses a pair. Making them never fails a log either: it warns, and the run has none.
 
 ### 074.D5. Only a reader that lists the run's files uses it
 

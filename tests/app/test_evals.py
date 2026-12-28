@@ -217,6 +217,35 @@ def test_a_file_the_caller_may_not_read_still_counts_against_the_budget(
         files.read(run, "predictions/t.jsonl")
 
 
+def test_outcomes_files_are_read_outside_the_budget(flock: FlockServer, api: Client) -> None:
+    """So a pair its predictions would answer isn't refused for having them."""
+    api.create_run("p", "r")
+    project = flock.call(flock.store.project("flock", "p"))
+    run = flock.call(flock.store.project_run(project, "r"))
+    flock.call(flock.store.save_file(run, "outcomes.json", b"{}"))
+    files = PairFiles(flock.store, flock.loop, left=0, lookups=0)
+
+    assert files.read(run, "outcomes.json") == "{}"
+    assert files.read(run, "private/outcomes.json", readable=False) is None
+
+
+def test_a_file_stored_under_two_spellings_has_no_sure_size(
+    flock: FlockServer, api: Client
+) -> None:
+    """The second upload replaces the first one's bytes but not its row."""
+    api.create_run("p", "r")
+    project = flock.call(flock.store.project("flock", "p"))
+    run = flock.call(flock.store.project_run(project, "r"))
+    for name, data in (
+        ("predictions/t.jsonl", b"old"),
+        ("predictions//t.jsonl", b"newer"),
+        ("predictions/u.jsonl", b"u"),
+    ):
+        flock.call(flock.store.save_file(run, name, data))
+
+    assert PairFiles(flock.store, flock.loop).sizes(run) == {"predictions/u.jsonl": 1}
+
+
 def test_items_list_summaries_and_open_to_eval_items(api: Client, tmp_path: Path) -> None:
     """One run's docs by outcome, or two runs' by cell, are `items()`'s, a page of summaries at a time with `total` counting them all; a doc's own route answers its whole `Item` (028)."""
     a = write_run(tmp_path / "a", {"t": ("h", [True, False, False, True, False])})

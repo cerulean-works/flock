@@ -152,10 +152,11 @@ def diff(a: WrittenResults, b: WrittenResults) -> ItemDiff:
         if a.schema_version < 9 or b.schema_version < 9:
             not_compared.append((task.task, "no_outcome"))
             continue
-        # Each run's outcome by doc id: from both runs' outcomes files, or else their predictions.
-        if task.task in kept_a and task.task in kept_b:
-            kept = kept_a[task.task], kept_b[task.task]
-            found = [dict(zip(run.ids, run.correct, strict=True)) for run in kept]
+        # Each run's outcome by doc id: from both runs' outcomes files if they agree on the docs, or
+        # else their predictions, which say whether the docs really differ.
+        in_a, in_b = kept_a.get(task.task), kept_b.get(task.task)
+        if in_a is not None and in_b is not None and in_a.ids == in_b.ids:
+            found = [dict(zip(run.ids, run.correct, strict=True)) for run in (in_a, in_b)]
         else:
             # B's file is read only when A has one: a run's files may be downloads.
             rows_a = a.predictions(task.task)
