@@ -30,18 +30,19 @@ fn chance() -> f64 {
     (number >> 11) as f64 / (1u64 << 53) as f64
 }
 
-/// Whether Python's `_Api.call` sends the request again after it: a lost or refused connection, or a timeout.
+/// Whether Python's `_Api.call` sends the request again after it: a lost or refused connection, a timeout, or a gzip answer cut short. A corrupt answer is final.
 fn retryable(error: &ureq::Error) -> bool {
-    matches!(
-        error,
+    match error {
         ureq::Error::ConnectionFailed
-            | ureq::Error::HostNotFound
-            | ureq::Error::Io(_)
-            | ureq::Error::Protocol(_)
-            | ureq::Error::Timeout(_)
-            | ureq::Error::Tls(_)
-            | ureq::Error::Rustls(_)
-    )
+        | ureq::Error::HostNotFound
+        | ureq::Error::Io(_)
+        | ureq::Error::Protocol(_)
+        | ureq::Error::Timeout(_)
+        | ureq::Error::Tls(_)
+        | ureq::Error::Rustls(_) => true,
+        ureq::Error::Decompress(_, error) => error.kind() == std::io::ErrorKind::UnexpectedEof,
+        _ => false,
+    }
 }
 
 /// What changes how httpx connects, so Python makes those calls.
@@ -217,8 +218,7 @@ impl Api {
                 };
                 let mut answer = answered?;
                 let bytes = answer.body_mut().with_config().limit(u64::MAX).read_to_vec()?;
-                let text = String::from_utf8_lossy(&bytes);
-                let read = if text.is_empty() { Some(Value::Null) } else { serde_json::from_str(&text).ok() };
+                let read = if bytes.is_empty() { Some(Value::Null) } else { serde_json::from_slice(&bytes).ok() };
                 Ok((answer.status().as_u16(), read))
             };
             match attempt() {

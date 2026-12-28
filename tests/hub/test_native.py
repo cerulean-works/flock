@@ -2,6 +2,7 @@
 arguments and the same answers from Flock, both ask the same things and print the same text, or the
 front hands the command over before it changes anything."""
 
+import gzip
 import json
 import os
 import shutil
@@ -76,7 +77,7 @@ class Flock:
     def __init__(self) -> None:
         self.answers: dict[str, Any] = {}
         self.written: Any = None  # what a change is answered instead, as text, or DROPPED
-        self.failures: list[Any] = []  # the next answers, `(status, body)` or DROPPED
+        self.failures: list[Any] = []  # the next answers: (status, body) or a dict, or DROPPED
         self.requests: list[Any] = []
         flock = self
 
@@ -100,7 +101,12 @@ class Flock:
                 if failure == DROPPED:
                     self.close_connection = True
                     return
-                if failure is not None:
+                headers: dict[str, str] = {}
+                close = False
+                if isinstance(failure, dict):
+                    status, body = failure["status"], failure["body"]
+                    headers, close = failure.get("headers", {}), failure.get("close", False)
+                elif failure is not None:
                     status, body = failure
                 elif route == "me":
                     status, body = flock.answers["me"]
@@ -111,10 +117,15 @@ class Flock:
                 data = b"" if status == 204 else data
                 if self.command != "GET" and flock.written is not None:
                     status, data = 200 if status == 204 else status, flock.written.encode()
+                headers = dict(headers)
+                headers.setdefault("Content-Length", str(len(data)))
                 self.send_response(status)
-                self.send_header("Content-Length", str(len(data)))
+                for name, value in headers.items():
+                    self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(data)
+                if close:
+                    self.close_connection = True
 
             do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = answer
 
@@ -418,12 +429,51 @@ def test_an_unexpected_status_is_a_failure(binary: str, flock: Flock, status: in
 PROFILE = {"default_org": "acme", "name": "A", "email": "a@b", "orgs": []}
 
 
+def cut_gzip(status: int, answer: Any, *, drop: bool = False) -> dict[str, Any]:
+    """An answer gzipped and cut short partway, as when a connection drops while it arrives."""
+    full = gzip.compress(json.dumps(answer).encode())
+    headers = {"Content-Encoding": "gzip"}
+    if drop:
+        headers["Content-Length"] = str(len(full))
+    return {"status": status, "body": full[: len(full) // 2], "headers": headers, "close": drop}
+
+
 @pytest.mark.parametrize("status", [502, 503, 504])
 def test_a_failed_read_is_asked_again(binary: str, flock: Flock, status: int) -> None:
     flock.failures = [(status, b"")]
     flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
     assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
     assert [method for method, *_ in flock.requests] == ["GET", "GET"]
+
+
+def test_a_failed_read_with_bad_bytes_is_asked_again(binary: str, flock: Flock) -> None:
+    flock.failures = [(502, b'{"error": "\xff"}')]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["GET", "GET"]
+
+
+@pytest.mark.parametrize("drop", [False, True], ids=["complete", "dropped"])
+def test_a_gzip_answer_cut_short_is_asked_again(binary: str, flock: Flock, drop: bool) -> None:
+    flock.failures = [cut_gzip(502, {"buckets": []}, drop=drop)]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["GET", "GET"]
+
+
+def test_a_corrupt_gzip_answer_is_final(binary: str, flock: Flock) -> None:
+    flock.requests = []
+    flock.failures = [
+        {
+            "status": 200,
+            "body": b"not gzip, just some text",
+            "headers": {"Content-Encoding": "gzip"},
+        }
+    ]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    run = execute([binary, "s3", "buckets", "list", "--org", "acme"])
+    assert run.returncode == 1
+    assert [method for method, *_ in flock.requests] == ["GET"]
 
 
 @pytest.mark.parametrize("failure", [(502, b""), DROPPED], ids=["502", "lost"])
@@ -493,8 +543,8 @@ def test_a_lost_whoami_asks_once(binary: str, flock: Flock) -> None:
 
 @pytest.mark.parametrize(
     "answer",
-    [(500, b""), (500, b"\xff"), (502, {"error": "no"})],
-    ids=["500", "not-utf8", "error"],
+    [(500, b""), (500, b"\xff"), (500, b'{"error": "\xff"}'), (502, {"error": "no"})],
+    ids=["500", "not-utf8", "bad-utf8", "error"],
 )
 def test_a_refusal_is_final(binary: str, flock: Flock, answer: tuple[int, Any]) -> None:
     flock.answers = {"me": (200, PROFILE), "pages": [answer]}
