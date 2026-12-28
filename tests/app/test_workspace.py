@@ -828,7 +828,7 @@ def test_projected_workspace_keeps_schema_and_reads_selected_curves(api: Client)
 
 
 def test_a_page_shown_again_reads_only_the_runs_written_since(
-    api: Client, monkeypatch: pytest.MonkeyPatch
+    flock: FlockServer, api: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     read: list[int] = []
     cells = query.cells
@@ -851,9 +851,14 @@ def test_a_page_shown_again_reads_only_the_runs_written_since(
     assert column("config.suite_members.a") == [["t1", "t2"]] * 3 and read == [3]
     assert column("summary.suites/a") == [0.5] * 3 and read == [1]
 
-    # A finished run written again is read again, alone but for the running one.
+    # A finished run written again is read again, alone but for the running one. So is every run
+    # when the project gets a new column. Both replace what was kept.
+    kept = len(flock.store.sampled)
     api.stream("p", "e1", summary={"suites/a": 0.9})
     assert column("summary.suites/a") == [0.5, 0.5, 0.9] and read == [2]
+    api.stream("p", "live", summary={"suites/a": 0.5, "suites/b": 0.1})
+    assert column("summary.suites/a") == [0.5, 0.5, 0.9] and read == [3]
+    assert len(flock.store.sampled) == kept
     # A fraction in a column of whole numbers changes how its other numbers are sent, once a
     # text keeps them from being sent as one array.
     for name, model, kinds in (

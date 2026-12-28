@@ -26,7 +26,7 @@ Every write to a run, those to its values and history included, replaces its row
 
 The version is read before the values. A write in between is then kept under the old version, which nobody asks for again.
 
-It all shares `SampledCache` and its one memory limit (`FLOCK_SAMPLED_CACHE_MB`). A run being written must not fill it with dead entries: a leaderboard row's scores and a group's best run have one entry each, which the next version replaces, and an active run's table cells aren't kept.
+It all shares `SampledCache` and its one memory limit (`FLOCK_SAMPLED_CACHE_MB`). A run being written must not fill it with dead entries: a leaderboard row's scores, a group's best run and a run's table cells in one layout have one entry each, which the next version replaces. An active run's table cells aren't kept, since they change too often to be asked for twice.
 
 ### D339. A pair's answer is kept under its files' listing
 

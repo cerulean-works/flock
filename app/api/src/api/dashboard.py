@@ -197,7 +197,8 @@ class Snapshot:
             if layout in ("evals", "group"):
                 wanted.update(key for key in columns if EVAL_COLUMN.match(key))
             projected = [key for key in columns if key in wanted]
-        values = await cls._cells(store, project, runs, [found[key] for key in projected])
+        sent = [found[key] for key in projected]
+        values = await cls._cells(store, project, runs, sent, use=layout or "all")
         # Held-out suites start hidden on the page (040): their scores, hashes and members, and
         # the metrics and hashes of every task the page's runs list under them. Suites are named
         # from the project's columns, so one no run of the page logged is marked too. Each run's
@@ -212,7 +213,8 @@ class Snapshot:
         held_out = heldout(named, {})
         member_keys = [key for key in columns if key.startswith("config.suite_members.")]
         unsent = [key for key in member_keys if key not in values] if held_out else []
-        read = await cls._cells(store, project, runs, [found[key] for key in unsent])
+        others = [found[key] for key in unsent]
+        read = await cls._cells(store, project, runs, others, use="suite members")
         for r in range(len(runs) if held_out else 0):
             members = {}
             for key in member_keys:
@@ -642,18 +644,23 @@ class Snapshot:
 
     @staticmethod
     async def _cells(
-        store: Store, project: Project, runs: Sequence[Run], columns: Sequence[query.Column]
+        store: Store,
+        project: Project,
+        runs: Sequence[Run],
+        columns: Sequence[query.Column],
+        use: str,
     ) -> dict[str, Sequence[Any]]:
-        """The page's values of ``columns``, one per run, by column name. A finished run's are kept with the curves under the version of its row, so a page shown again reads only the runs written since."""
+        """The page's values of ``columns``, one per run, by column name. A finished run's are kept with the curves at the version of its row, so a page shown again reads only the runs written since. It keeps one set for each ``use``, the last ``columns`` it was asked for there."""
         if not columns or not runs:
             return {column.name: () for column in columns}
         cache = store.sampled
         names = [column.name for column in columns]
-        # A column's numbers read as ints while all of them are, so that is part of the name.
+        # A column's numbers read as ints while all of them are, so that is part of what is asked.
         asked = hashlib.sha256(orjson.dumps([(c.name, c.int_only) for c in columns])).digest()
         versions = await store.versions(run.pk for run in runs)
-        keys = {run.pk: ("cells", run.pk, versions.get(run.pk), asked) for run in runs}
-        rows = {pk: cache.get(key) for pk, key in keys.items()}
+        rows = {
+            run.pk: cache.get(("cells", run.pk, use), (versions.get(run.pk), asked)) for run in runs
+        }
         missing = [run for run in runs if rows[run.pk] is cache.MISSING]
         if missing:
             read = await query.cells(store.db.pool, project.pk, [run.pk for run in missing], names)
@@ -664,7 +671,8 @@ class Snapshot:
                     items = sum(len(v) for v in row if isinstance(v, (list, dict)))
                     texts = sum(len(v) for v in row if isinstance(v, str))
                     size = 8 * len(row) + 60 * (len(row) - row.count(None) + items) + texts
-                    cache.put(keys[run.pk], row, size)
+                    version = versions.get(run.pk), asked
+                    cache.put(("cells", run.pk, use), row, size, version)
         return dict(zip(names, zip(*(rows[run.pk] for run in runs), strict=True), strict=True))
 
     @staticmethod
