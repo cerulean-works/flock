@@ -19,7 +19,7 @@ jobs:
     name: Delete docs preview
     # Fork PRs never get a preview.
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
+    runs-on: evergreen-ci-2vcpu-4gbram
     timeout-minutes: 15
     permissions:
       pull-requests: write # the preview comment

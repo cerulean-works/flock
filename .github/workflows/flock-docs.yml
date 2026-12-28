@@ -26,7 +26,7 @@ concurrency:
 jobs:
   docs:
     name: Build and publish docs
-    runs-on: ubuntu-24.04
+    runs-on: evergreen-ci-4vcpu-8gbram
     timeout-minutes: 60
     permissions:
       contents: read
