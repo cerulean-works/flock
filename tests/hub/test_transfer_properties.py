@@ -194,6 +194,29 @@ def test_a_transfer_stopped_anywhere_ends_with_the_same_bytes(
         assert {path: (folder / path).read_bytes() for path in files} == files
 
 
+def test_a_download_another_writer_added_to_is_not_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "source").mkdir()
+    (tmp_path / "source" / "a").write_bytes(b"12345678")
+    store = Store({})
+    patched(monkeypatch, store, tmp_path / "cache")
+    options = {"metadata": {}, "tags": [], "primary": False}
+    version = upload.push(tmp_path / "source", REF, options)
+    partial = cache.version_folder(version) / cache.PARTIAL / "a"
+    get = store.get_object
+
+    def shared(**request: Any) -> Any:
+        with partial.open("ab") as file:
+            file.write(b"x")
+        return get(**request)
+
+    monkeypatch.setattr(store, "get_object", shared)
+    with pytest.raises(cache.ModelError, match="sha256"):
+        cache.fetch(version, version.files)
+    assert not partial.exists() and not (cache.version_folder(version) / "a").exists()
+
+
 @given(st.binary(min_size=1, max_size=3 * PART), st.integers(1, 8))
 def test_a_file_changed_during_an_upload_makes_no_version(
     tmp_path_factory: pytest.TempPathFactory, data: bytes, when: int

@@ -1,5 +1,6 @@
 """What `flock.hub`'s clients do when Flock or its S3 proxy fails for a while, against a small server that fails as they have."""
 
+import datetime as dt
 import json
 import os
 import threading
@@ -156,8 +157,43 @@ def test_requests_refused_together_share_a_renewal_that_fails(server: Server) ->
     server.asked.clear()
     with ThreadPoolExecutor(8) as pool:
         reads = [pool.submit(client.get_object, Bucket="data", Key="x") for _ in range(8)]
-    assert all(isinstance(read.exception(), (ClientError, s3.S3Error)) for read in reads)
+    assert all(isinstance(read.exception(), ClientError) for read in reads)  # the store's refusal
     assert server.asked.count("POST /api/v1/s3/credentials") == 5  # one patience, not eight
+
+
+@pytest.mark.parametrize(("left", "tries"), [(200, 1), (10, 5)])
+def test_a_key_that_still_works_outlasts_an_api_that_does_not(
+    server: Server, left: int, tries: int
+) -> None:
+    credentials = s3.credentials()
+    client = credentials.boto3_client()
+    server.issues = False
+    client._request_signer._credentials._expiry_time = dt.datetime.now(dt.UTC) + dt.timedelta(
+        seconds=left
+    )
+    server.asked.clear()
+    with ThreadPoolExecutor(8) as pool:
+        reads = [pool.submit(client.get_object, Bucket="data", Key="x") for _ in range(8)]
+    failures = [read.exception() for read in reads]
+    if tries == 1:
+        assert failures == [None] * 8
+        return
+    assert all(isinstance(failure, s3.S3Error) for failure in failures)
+    assert server.asked == ["POST /api/v1/s3/credentials"] * tries
+
+
+def test_current_keeps_a_key_with_time_left(server: Server) -> None:
+    credentials = s3.credentials()
+    held = credentials.current()
+    server.issues = False
+    credentials._issued_at -= 3600
+    held["expires_at"] = time.time() + 200
+    server.asked.clear()
+    assert credentials.current() is held
+    assert len(server.asked) == 1
+    held["expires_at"] = time.time() + 10
+    with pytest.raises(s3.S3Error, match="502"):
+        credentials.current()
 
 
 def test_a_refusal_is_final(server: Server) -> None:

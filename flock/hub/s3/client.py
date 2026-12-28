@@ -35,9 +35,6 @@ keys shorter than 10 minutes)."""
 PATIENCE = 15.0
 """Seconds of waiting between tries before a failure stands: five tries. A batch job that should outlast a restart of the hub asks for more."""
 
-BUSY = (408, 429, 500, 502, 503, 504)
-"""The statuses that say to try again."""
-
 CONNECTIONS = 32
 """Connections a boto3 client keeps. botocore's 10 make more threads than that open a new one for most requests."""
 
@@ -136,7 +133,8 @@ class _Api:
                 if wait is None or not isinstance(error, httpx.TransportError):
                     raise self.Error(f"Couldn't reach {self.host}: {error}") from None
             else:
-                if wait is None or response.status_code not in BUSY:
+                # A 500 is Flock's own error, which the same request meets again.
+                if wait is None or response.status_code not in (502, 503, 504):
                     break
             time.sleep(wait)
         if response.status_code not in ((ok,) if isinstance(ok, int) else ok):
@@ -205,11 +203,13 @@ class S3Credentials:
         self._lock = threading.Lock()
         self._current: dict[str, Any] | None = None
         self._issued_at = 0.0
+        self._failure: S3Error | None = None
+        self._failed_at = 0.0
 
     def __getstate__(self) -> dict[str, Any]:
         state = self.__dict__.copy()
         del state["_lock"]
-        state["_current"] = None
+        state["_current"] = state["_failure"] = None
         return state
 
     def __setstate__(self, state: dict[str, Any]) -> None:
@@ -230,24 +230,45 @@ class S3Credentials:
     def renew(self) -> dict[str, Any]:
         """Fetch a new key now, whatever is left of the current one. Returns it as
         `POST /api/v1/s3/credentials` answers."""
+        return self._fetch(self.patience)
+
+    def _fetch(self, patience: float) -> dict[str, Any]:
         body: dict[str, Any] = {"read_only": self.read_only}
         if self.org is not None:
             body["org"] = self.org
         if self.ttl is not None:
             body["ttl"] = self.ttl
-        api = _Api(self.host, self.token, self.patience)
-        issued_at = time.time()
+        api = _Api(self.host, self.token, patience)
         current = api.call("POST", "s3/credentials", body, repeat=True)
         self.org = current["org"]
-        self._current, self._issued_at = current, issued_at
+        self._current, self._issued_at = current, time.time()
         return current
+
+    def _replace(self, needed: bool) -> dict[str, Any]:
+        """A new key, for a caller that holds the lock. One that isn't `needed` yet gets a single try. Callers that waited on a needed one share its failure, or each would wait as long in turn."""
+        if not needed:
+            return self._fetch(0)
+        if self._failure is not None and time.monotonic() - self._failed_at < 10:
+            raise self._failure
+        try:
+            return self._fetch(self.patience)
+        except S3Error as error:
+            self._failure, self._failed_at = error, time.monotonic()
+            raise
 
     def current(self) -> dict[str, Any]:
         """The key in use, renewed first if it's due: `endpoint`, `region`, `org`,
-        `access_key_id`, `secret_access_key` and `expires_at` (seconds since the epoch)."""
+        `access_key_id`, `secret_access_key` and `expires_at` (seconds since the epoch). A key
+        with more than a minute left stays in use when Flock can't be reached."""
         with self._lock:
-            if self._due(time.time()):
-                return self.renew()
+            now = time.time()
+            if self._due(now):
+                needed = self._current is None or self._current["expires_at"] - now < 60
+                try:
+                    return self._replace(needed)
+                except S3Error:
+                    if needed:
+                        raise
             assert self._current is not None
             return self._current
 
@@ -351,7 +372,9 @@ class S3Credentials:
         def refresh() -> dict[str, Any]:
             nonlocal current
             with self._lock:  # botocore asks only when it's due: always a new key
-                current = self.renew()
+                # Until this margin botocore goes on with the old key if a new one can't be had.
+                margin = refreshable._mandatory_refresh_timeout
+                current = self._replace(needed=refreshable.refresh_needed(margin))
             return metadata()
 
         current = self.current()
@@ -402,15 +425,16 @@ def read(
     span: tuple[int, int] | None = None,
     patience: float = PATIENCE,
 ) -> bytes:
-    """An object's bytes, or those from `span`'s first offset up to its second. A connection that drops while they arrive costs a new request, for up to `patience` seconds of waiting, which a client's own retries don't make."""
+    """An object's bytes, or those from `span`'s first offset up to its second. A connection that drops while they arrive costs a new request, for up to `patience` seconds of waiting, which a client's own retries don't make. Each request also has the client's own patience."""
     from botocore.exceptions import BotoCoreError
+    from urllib3.exceptions import HTTPError  # botocore lets a TLS failure through as it is
 
     ranged = {} if span is None else {"Range": f"bytes={span[0]}-{span[1] - 1}"}
     for failures in itertools.count(1):
         body = client.get_object(Bucket=bucket, Key=key, **ranged)["Body"]
         try:
             return body.read()
-        except BotoCoreError:
+        except BotoCoreError, HTTPError:
             wait = pause(failures, patience)
             if wait is None:
                 raise

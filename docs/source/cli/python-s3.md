@@ -52,7 +52,7 @@ Setup resolves your Flock sign-in and discovers the organization's endpoint and 
 
 The temporary settings pin the host and token resolved during setup. Changing `FLOCK_TOKEN`, `FLOCK_HOST` or the saved sign-in later does not change that provider's identity. Revoking the pinned sign-in or losing access to the Flock API can still make a later fetch fail.
 
-Omit access keys from `storage_options` when using this flow. Explicitly supplied keys select static authentication, so an existing client using `creds.storage_options()` does not receive credential-process renewal. Non-credential options, such as a request timeout, can still be supplied through `storage_options`.
+Omit access keys from `storage_options` when using this flow. Explicitly supplied keys select static authentication, so an existing client using `creds.storage_options()` does not receive credential-process renewal. Non-credential options, such as a request timeout, can still be supplied through `storage_options`, except the two retry settings below: Lance takes those from the environment first.
 
 ### Environment changes
 

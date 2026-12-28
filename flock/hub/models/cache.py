@@ -180,7 +180,9 @@ class _DownloadTransfer:
             self._verify_and_install(download)
 
     def _verify_and_install(self, download: _DownloadFile) -> None:
-        if download.digest.hexdigest() != download.file.sha256:
+        # The digest is of the bytes received; the size tells if another writer added to the file.
+        size = download.partial.stat().st_size
+        if size != download.file.size or download.digest.hexdigest() != download.file.sha256:
             download.partial.unlink(missing_ok=True)
             raise ModelError(
                 f"{download.file.path} of {self.version} didn't match its sha256, so it was deleted. "
