@@ -461,15 +461,53 @@ def test_a_gzip_answer_cut_short_is_asked_again(binary: str, flock: Flock, drop:
     assert [method for method, *_ in flock.requests] == ["GET", "GET"]
 
 
-def test_a_corrupt_gzip_answer_is_final(binary: str, flock: Flock) -> None:
+def test_a_cut_gzip_refusal_is_final(binary: str, flock: Flock) -> None:
+    flock.failures = [cut_gzip(500, {"buckets": []})]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["GET"]
+
+
+def test_a_truncated_key_answer_is_not_sent_again(binary: str, flock: Flock) -> None:
+    key = {**KEY, "expires_at": 3.5e9}
     flock.requests = []
-    flock.failures = [
+    flock.failures = [cut_gzip(200, key)]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, key)]}
+    run = execute([binary, "s3", "credentials", "--format", "json"])
+    assert run.returncode == 1
+    assert [method for method, *_ in flock.requests] == ["POST"]
+
+
+def test_a_lost_gzip_answer_is_asked_again(binary: str, flock: Flock) -> None:
+    flock.failures = [cut_gzip(200, {"buckets": []}, drop=True)]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
+    assert compare(binary, flock, ["s3", "buckets", "list", "--org", "acme"])
+    assert [method for method, *_ in flock.requests] == ["GET", "GET"]
+
+
+def test_a_lost_key_gzip_answer_is_asked_again(binary: str, flock: Flock) -> None:
+    key = {**KEY, "expires_at": 3.5e9}
+    flock.failures = [cut_gzip(200, key, drop=True)]
+    flock.answers = {"me": (200, PROFILE), "pages": [(200, key)]}
+    assert compare(binary, flock, ["s3", "credentials", "--format", "json"])
+    assert [method for method, *_ in flock.requests] == ["POST", "POST"]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
         {
             "status": 200,
             "body": b"not gzip, just some text",
             "headers": {"Content-Encoding": "gzip"},
-        }
-    ]
+        },
+        {"status": 500, "body": b"not gzip", "headers": {"Content-Encoding": "gzip"}},
+    ],
+    ids=["corrupt", "short"],
+)
+def test_a_corrupt_gzip_answer_is_final(binary: str, flock: Flock, failure: dict[str, Any]) -> None:
+    flock.requests = []
+    flock.failures = [failure]
     flock.answers = {"me": (200, PROFILE), "pages": [(200, {"buckets": []})]}
     run = execute([binary, "s3", "buckets", "list", "--org", "acme"])
     assert run.returncode == 1

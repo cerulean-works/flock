@@ -30,7 +30,7 @@ fn chance() -> f64 {
     (number >> 11) as f64 / (1u64 << 53) as f64
 }
 
-/// Whether Python's `_Api.call` sends the request again after it: a lost or refused connection, a timeout, or a gzip answer cut short. A corrupt answer is final.
+/// Whether Python's `_Api.call` sends the request again after it: a lost or refused connection, or a timeout. A corrupt answer is final.
 fn retryable(error: &ureq::Error) -> bool {
     match error {
         ureq::Error::ConnectionFailed
@@ -40,9 +40,41 @@ fn retryable(error: &ureq::Error) -> bool {
         | ureq::Error::Timeout(_)
         | ureq::Error::Tls(_)
         | ureq::Error::Rustls(_) => true,
-        ureq::Error::Decompress(_, error) => error.kind() == std::io::ErrorKind::UnexpectedEof,
+        ureq::Error::Decompress(..) => cut_stream(error),
         _ => false,
     }
+}
+
+/// Whether the peer closed the connection before the body ended. ureq marks this with its own message under `UnexpectedEof`.
+fn peer_closed(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::UnexpectedEof && error.to_string() == "Peer disconnected"
+}
+
+/// Whether a failed read was the connection being cut while the body arrived. ureq wraps a gzip reader's errors in `Decompress`.
+fn cut_stream(error: &ureq::Error) -> bool {
+    match error {
+        ureq::Error::Decompress(_, inner) => {
+            match inner.get_ref().and_then(|inner| inner.downcast_ref::<ureq::Error>()) {
+                Some(inner) => retryable(inner),
+                None => {
+                    matches!(
+                        inner.kind(),
+                        std::io::ErrorKind::ConnectionReset
+                            | std::io::ErrorKind::ConnectionAborted
+                            | std::io::ErrorKind::BrokenPipe
+                            | std::io::ErrorKind::NotConnected
+                            | std::io::ErrorKind::TimedOut
+                    ) || peer_closed(inner)
+                }
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Whether a gzip answer arrived whole but its stream ends early. Python reads the bytes decoded so far, finds no JSON in them, and judges the status.
+fn truncated_gzip(error: &ureq::Error) -> bool {
+    matches!(error, ureq::Error::Decompress(_, inner) if inner.kind() == std::io::ErrorKind::UnexpectedEof && !peer_closed(inner))
 }
 
 /// What changes how httpx connects, so Python makes those calls.
@@ -217,9 +249,26 @@ impl Api {
                     None => request.body(()).map_err(ureq::Error::from).and_then(|request| self.agent.run(request)),
                 };
                 let mut answer = answered?;
-                let bytes = answer.body_mut().with_config().limit(u64::MAX).read_to_vec()?;
+                let status = answer.status().as_u16();
+                let mut bytes = Vec::new();
+                let mut buffer = [0u8; 8192];
+                let mut reader = answer.body_mut().with_config().limit(u64::MAX).reader();
+                loop {
+                    match reader.read(&mut buffer) {
+                        Ok(0) => break,
+                        Ok(read) => bytes.extend_from_slice(&buffer[..read]),
+                        // A gzip stream that ends early: keep what arrived, as Python does.
+                        Err(error) => {
+                            let error = ureq::Error::from(error);
+                            if truncated_gzip(&error) {
+                                break;
+                            }
+                            return Err(error);
+                        }
+                    }
+                }
                 let read = if bytes.is_empty() { Some(Value::Null) } else { serde_json::from_slice(&bytes).ok() };
-                Ok((answer.status().as_u16(), read))
+                Ok((status, read))
             };
             match attempt() {
                 Ok((status, read)) => {
