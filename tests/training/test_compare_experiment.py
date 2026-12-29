@@ -145,7 +145,7 @@ def test_config_refuses_runs_it_could_not_launch_or_tell_apart(tmp_path: Path) -
             sizes={"c": size, "b-c": size},
             base=None,
         )
-    with pytest.raises(ValidationError, match="less than or equal to 8"):
+    with pytest.raises(ValidationError, match="so whole nodes"):
         make_config(tmp_path, sizes={"tiny": size.model_dump() | {"gpus": 9}})
     with pytest.raises(ValidationError, match="schedule phase empty"):
         make_config(tmp_path, bench={"warmup": 0.01})
@@ -612,7 +612,9 @@ def test_a_job_packs_the_runs_one_node_holds(tmp_path: Path) -> None:
 def test_a_run_past_one_node_spans_whole_nodes_in_a_job_of_its_own(tmp_path: Path) -> None:
     tiny = make_config(tmp_path).sizes["tiny"].model_copy(update={"gpus": 4})
     spans = "echo submitted {name} {gpus} {nodes} {hours} {command}"
-    config = make_config(tmp_path, node_gpus=2, budget_h200h=99.0, submit=spans, sizes={"tiny": tiny})
+    config = make_config(
+        tmp_path, node_gpus=2, budget_h200h=99.0, submit=spans, sizes={"tiny": tiny}
+    )
     plan(config)
     build(config)
     with pytest.raises(ValueError, match="on 3 GPUs"):

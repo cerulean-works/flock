@@ -34,7 +34,9 @@ def launch(index: int, gpus: int, nodes: int, module: list[str]) -> str:
     srun += ' --cpus-per-task="$SLURM_CPUS_PER_TASK" --kill-on-bad-exit=1'
     # The rendezvous expands in the job: the first node, a port by job id.
     torchrun = f"torchrun --nnodes={nodes} --nproc-per-node={per_node} --rdzv-backend=c10d"
-    torchrun += ' --rdzv-id="$SLURM_JOB_ID" --rdzv-endpoint="$head:$((29500 + SLURM_JOB_ID % 1000))"'
+    torchrun += (
+        ' --rdzv-id="$SLURM_JOB_ID" --rdzv-endpoint="$head:$((29500 + SLURM_JOB_ID % 1000))"'
+    )
     return f"{srun} {torchrun} -m {shlex.join(module)}"
 
 
