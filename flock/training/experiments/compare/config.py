@@ -312,17 +312,19 @@ class CompareConfig(_Frozen):
                 raise ValueError(f"arm {name} names unknown sources {sorted(unknown)}")
             if unlabelled := [s for s in arm.keep if self.sources[s].labels is None]:
                 raise ValueError(f"arm {name} keeps rows of {unlabelled} by a label they lack")
+        fields = {field for _, field, _, _ in string.Formatter().parse(self.submit)}
         for name, size in self.sizes.items():
-            if size.gpus > self.node_gpus and size.gpus % self.node_gpus:
+            if size.gpus <= self.node_gpus:
+                continue
+            if size.gpus % self.node_gpus:
                 raise ValueError(
                     f"size {name} runs on {size.gpus} GPUs: past a node's {self.node_gpus}, "
                     "so whole nodes"
                 )
-            fields = {field for _, field, _, _ in string.Formatter().parse(self.submit)}
-            if size.gpus > self.node_gpus and "nodes" not in fields:
+            if "nodes" not in fields:
                 raise ValueError(f"size {name} spans nodes, and the submit line has no {{nodes}}")
             # `{gpus}` is a node's: as a job's total, Slurm would spread it over the nodes.
-            if size.gpus > self.node_gpus and re.search(r"--gpus[ =]\{gpus\}", self.submit):
+            if re.search(r"--gpus[ =]\{gpus\}", self.submit):
                 raise ValueError(f"size {name} spans nodes: ask for --gpus-per-node {{gpus}}")
         if self.sample is not None and abs(sum(self.sample.center.values()) - 1) > 1e-6:
             raise ValueError("the sample's center must sum to 1")
