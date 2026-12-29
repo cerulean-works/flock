@@ -130,6 +130,41 @@ def items(
         raise ValueError(f"{len(runs)} run(s) keep one of {', '.join(allowed)}, not {keep!r}")
     if limit is not None and limit < 1:
         raise ValueError(f"limit must be at least 1, not {limit}")
+
+    kept = [item for _, item in read_items(runs, task, keep)]
+    if seed is not None:
+        size = len(kept) if limit is None else min(limit, len(kept))
+        # Places are sampled, then sorted, so the sample keeps the doc order.
+        places = sorted(random.Random(seed).sample(range(len(kept)), size))
+        return [kept[i] for i in places]
+    return kept if limit is None else kept[:limit]
+
+
+def items_by_cell(runs: Sequence[WrittenResults], task: str) -> dict[str, list[Item]]:
+    """
+    Returns every doc of a task two runs scored, by its cell of their diff (`CELLS`), each cell in doc order: what [`items`] returns for the four cells, with each run's predictions read once.
+
+    Args:
+        runs (`Sequence[WrittenResults]`):
+            Two runs, as [`items`] takes them.
+        task (`str`):
+            The task's name. Its primary metric must be an accuracy.
+
+    Raises:
+        `ValueError`: if there aren't two runs, or as [`items`] does.
+    """
+    if len(runs) != 2:
+        raise ValueError(f"cells compare two runs, not {len(runs)}")
+    cells: dict[str, list[Item]] = {cell: [] for cell in CELLS}
+    for cell, item in read_items(runs, task):
+        cells[cell].append(item)
+    return cells
+
+
+def read_items(
+    runs: Sequence[WrittenResults], task: str, keep: str = "all"
+) -> list[tuple[str, Item]]:
+    """Returns a task's docs in doc order, those with the outcome `keep` or all of them, each with its outcome: `right` or `wrong` for one run, its cell of the diff for two. Every doc is checked, kept or not, so a mixed-up file is refused whichever docs a caller keeps. Takes one run or two, as its callers check. Raises as [`items`] does."""
     if len(runs) == 2:
         check_instrument(*runs)
 
@@ -170,29 +205,16 @@ def items(
                 "doc ids, or another order"
             )
 
-    # Each doc's outcome per run picks it: one run by its own, two by the diff's cell.
-    kept = []
-    for i, right in enumerate(zip(*(found.values() for found in outcomes_of), strict=True)):
+    metric = results[0].primary_metric
+    found = []
+    for i, right in enumerate(zip(*(seen.values() for seen in outcomes_of), strict=True)):
+        # One run's doc goes by its own outcome, two runs' by the diff's cell.
         if len(runs) == 1:
-            cell = "all" if keep == "all" else "right" if right[0] else "wrong"
+            cell = "right" if right[0] else "wrong"
         elif right[0] == right[1]:
             cell = "both_right" if right[0] else "both_wrong"
         else:
             cell = "only_a" if right[0] else "only_b"
-        if cell == keep:
-            kept.append(i)
-    if seed is not None:
-        size = len(kept) if limit is None else min(limit, len(kept))
-        kept = sorted(random.Random(seed).sample(kept, size))
-    elif limit is not None:
-        kept = kept[:limit]
-
-    # Every doc is checked, whichever are kept, so a mixed-up file is refused in any view; only
-    # the kept ones are returned.
-    metric = results[0].primary_metric
-    kept_set = set(kept)
-    found = []
-    for i in range(len(rows_of[0])):
         # Equal hashes mean equal text, gold and examples shown, so a difference means a
         # mixed-up file.
         shared = [[rows[i].get(key) for key in SHARED] for rows in rows_of]
@@ -294,33 +316,33 @@ def items(
                     share=share,
                 )
             )
-        if i in kept_set:
-            row = rows_of[0][i]
-            found.append(
-                Item(
-                    task=task,
-                    metric=metric,
-                    id=row["id"],
-                    question=question,
-                    contexts=contexts,
-                    choices=choices,
-                    gold=gold,
-                    runs=answers,
-                    # The fields a row has from schema 12 on that say where its doc comes from.
-                    source={
-                        key: row[key]
-                        for key in (
-                            "split",
-                            "source_index",
-                            "native_id",
-                            "subject",
-                            "meta",
-                            "doc_hash",
-                            "prompt_hash",
-                        )
-                        if key in row
-                    },
+        if keep not in ("all", cell):
+            continue
+        row = rows_of[0][i]
+        item = Item(
+            task=task,
+            metric=metric,
+            id=row["id"],
+            question=question,
+            contexts=contexts,
+            choices=choices,
+            gold=gold,
+            runs=answers,
+            # The fields a row has from schema 12 on that say where its doc comes from.
+            source={
+                key: row[key]
+                for key in (
+                    "split",
+                    "source_index",
+                    "native_id",
+                    "subject",
+                    "meta",
+                    "doc_hash",
+                    "prompt_hash",
                 )
-            )
+                if key in row
+            },
+        )
+        found.append((cell, item))
 
     return found

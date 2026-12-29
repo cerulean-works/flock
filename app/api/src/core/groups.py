@@ -181,8 +181,8 @@ class Groups:
         )
         if record is not None and record[0]:
             return record[0], record[1] or "asc"
-        summary = [c.name for c in await query.columns(self.pool, project.pk)]
-        found = analysis.default_best_key(k for k in summary if k.startswith("summary."))
+        columns = await query.columns(self.pool, project.pk, analysis.BEST_KEYS)
+        found = analysis.default_best_key(c.name for c in columns)
         return (found, "asc") if found else (None, None)
 
     async def set_project_best(self, project: Project, key: str | None, order: Order) -> None:
@@ -497,25 +497,20 @@ class Groups:
             return {}
         found = [record[0] for record in records]
         wanted = None if summary_keys is None else list(summary_keys)
-        int_only: dict[str, bool] = dict(
-            await self.pool.fetch(
-                f"SELECT key, int_only FROM ({values.COLUMNS}) c "
-                "WHERE key LIKE 'config.%' OR ($2::text[] IS NULL AND key LIKE 'summary.%') "
-                "OR key = ANY($2)",
-                project.pk,
-                wanted,
-            )
-        )
-        configs: dict[int, dict[str, Any]] = {pk: {} for pk in found}
-        summaries: dict[int, dict[str, Any]] = {pk: {} for pk in found}
-        for run_pk, key, num, txt, obj in await self.pool.fetch(
+        logged = await self.pool.fetch(
             "SELECT run_pk, key, num, txt, obj::text FROM run_values "
             "WHERE project_pk = $1 AND run_pk = ANY($2) AND (key LIKE 'config.%' "
             "OR ($3::text[] IS NULL AND key LIKE 'summary.%') OR key = ANY($3))",
             project.pk,
             found,
             wanted,
-        ):
+        )
+        int_only = await query.int_columns(
+            self.pool, project.pk, {key for _, key, num, _, _ in logged if num is not None}
+        )
+        configs: dict[int, dict[str, Any]] = {pk: {} for pk in found}
+        summaries: dict[int, dict[str, Any]] = {pk: {} for pk in found}
+        for run_pk, key, num, txt, obj in logged:
             value = values.decode(num, txt, obj, int_only.get(key, False))
             (configs if key.startswith("config.") else summaries)[run_pk][key] = value
         return {

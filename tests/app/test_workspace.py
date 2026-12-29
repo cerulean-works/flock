@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from app.api.src.api.dashboard import Snapshot
+from app.api.src.core import query
 from app.api.src.core.history import SampledCache
 from app.api.src.core.live import Subscriber, points_message
 from app.api.src.core.metric_defs import parse_metric_defs
@@ -229,6 +230,14 @@ def test_snapshot_reads_only_the_series_of_runs_it_sends(
     assert snap["pending"] == ["b", "a"]
     assert read == ["c"]  # b and a are counted from their chunks' row counts (D244)
     assert snap["metric_runs"] == [3]
+
+
+def test_kept_table_cells_count_the_text_inside_lists(api: Client, flock: FlockServer) -> None:
+    api.create_run("p", "done", config={"prompts": ["x" * 10_000] * 5})
+    api.stream("p", "done", history_rows(5, loss=float), complete=0)
+    before = flock.store.sampled.bytes
+    api.workspace(inline=1)
+    assert flock.store.sampled.bytes - before > 50_000
 
 
 def test_finished_runs_curves_are_kept_once_sampled(
@@ -824,6 +833,49 @@ def test_projected_workspace_keeps_schema_and_reads_selected_curves(api: Client)
     assert system["system_metrics"] == ["system.cpu"] and system["metrics"] == []
     full_system = api.workspace(system=True, max_points=32)
     assert system["curves"]["r", "system.cpu"] == full_system["curves"]["r", "system.cpu"]
+
+
+def test_a_page_shown_again_reads_only_the_runs_written_since(
+    flock: FlockServer, api: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read: list[int] = []
+    cells = query.cells
+
+    async def spied(conn: Any, project_pk: int, run_pks: Sequence[int], keys: Sequence[str]) -> Any:
+        read.append(len(run_pks))
+        return await cells(conn, project_pk, run_pks, keys)
+
+    monkeypatch.setattr(query, "cells", spied)
+
+    def column(key: str) -> list[Any]:
+        read.clear()
+        return api.workspace(layout="evals", max_points=32)["cells"][key]
+
+    # Newest first: "live" is still running, so it is read every time.
+    config = {"suite_members": {"a": ["t1", "t2"]}, "model": 1}
+    for name in ("e1", "e2", "live"):
+        api.create_run("p", name, config=config)
+        api.stream("p", name, summary={"suites/a": 0.5}, complete=None if name == "live" else 0)
+    assert column("config.suite_members.a") == [["t1", "t2"]] * 3 and read == [3]
+    assert column("summary.suites/a") == [0.5] * 3 and read == [1]
+
+    # A finished run written again is read again, alone but for the running one. So is every run
+    # when the project gets a new column. Both replace what was kept.
+    kept = len(flock.store.sampled)
+    api.stream("p", "e1", summary={"suites/a": 0.9})
+    assert column("summary.suites/a") == [0.5, 0.5, 0.9] and read == [2]
+    api.stream("p", "live", summary={"suites/a": 0.5, "suites/b": 0.1})
+    assert column("summary.suites/a") == [0.5, 0.5, 0.9] and read == [3]
+    assert len(flock.store.sampled) == kept
+    # A fraction in a column of whole numbers changes how its other numbers are sent, once a
+    # text keeps them from being sent as one array.
+    for name, model, kinds in (
+        ("e3", "m", [str, int, int, int]),
+        ("e4", 1.5, [float, str] + [float] * 3),
+    ):
+        api.create_run("p", name, config={"model": model})
+        api.stream("p", name, complete=0)
+        assert [type(value) for value in column("config.model")] == kinds
 
 
 def test_table_stream_keeps_run_events_without_metric_replay(

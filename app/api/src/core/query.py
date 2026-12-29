@@ -11,7 +11,7 @@ their elements.
 import fnmatch
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeGuard
 
@@ -530,10 +530,14 @@ class Column:
         return found[0] if len(found) == 1 else "mixed"
 
 
-async def columns(conn: asyncpg.Pool | asyncpg.Connection, project_pk: int) -> list[Column]:
-    """A project's columns, sorted by name (code point order, as Python sorts)."""
+async def columns(
+    conn: asyncpg.Pool | asyncpg.Connection, project_pk: int, keys: Sequence[str] | None = None
+) -> list[Column]:
+    """A project's columns, or those of ``keys`` it has, sorted by name (code point order, as
+    Python sorts)."""
+    source, args = (values.COLUMNS, ()) if keys is None else (_KEY_COLUMNS, (list(keys),))
     records = await conn.fetch(
-        f"SELECT * FROM ({values.COLUMNS}) c WHERE runs > 0 ORDER BY key", project_pk
+        f"SELECT * FROM ({source}) c WHERE runs > 0 ORDER BY key", project_pk, *args
     )
     return [Column(*record) for record in records]
 
@@ -562,6 +566,16 @@ _KEY_COLUMNS = values.COLUMNS.replace(
 )
 
 
+async def int_columns(
+    conn: asyncpg.Pool | asyncpg.Connection, project_pk: int, keys: Collection[str]
+) -> dict[str, bool]:
+    """Whether every number of each of the columns ``keys`` is integral."""
+    if not keys:
+        return {}
+    sql = f"SELECT key, int_only FROM ({_KEY_COLUMNS}) c"
+    return dict(await conn.fetch(sql, project_pk, list(keys)))
+
+
 async def cells(
     conn: asyncpg.Pool | asyncpg.Connection,
     project_pk: int,
@@ -581,12 +595,9 @@ async def cells(
         list(run_pks),
         list(keys),
     )
-    numeric = list({key for _, key, num, _, _ in records if num is not None})
-    int_only: dict[str, bool] = {}
-    if numeric:
-        int_only = dict(
-            await conn.fetch(f"SELECT key, int_only FROM ({_KEY_COLUMNS}) c", project_pk, numeric)
-        )
+    int_only = await int_columns(
+        conn, project_pk, {key for _, key, num, _, _ in records if num is not None}
+    )
     index = {pk: i for i, pk in enumerate(run_pks)}
     for run_pk, key, num, txt, obj in records:
         out[key][index[run_pk]] = values.decode(num, txt, obj, int_only.get(key, False))

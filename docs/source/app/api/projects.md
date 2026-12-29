@@ -208,7 +208,7 @@ Texts longer than 240 characters end with `…`. The answers are those of the [d
 {"suites": [{"suite": "mmlu", "tasks": ["mmlu_abstract_algebra", ...], "counts": {"only_a": ..., "only_b": ..., "both_wrong": ..., "both_right": ...}, "dots": [[0.112, -0.05, 0, 3, 17, "Mercury_7017010"], ...]}]}
 ```
 
-A task whose predictions a run lacks, or that you can't read (a private dataset's, outside the organization), is left out. The first answer for a pair computes every suite and can take a minute on large runs; Flock keeps it for the last few pairs. It answers as [Eval items](#run-items) does.
+A task whose predictions a run lacks, or that you can't read (a private dataset's, outside the organization), is left out. The first answer for a pair computes every suite and can take a minute on large runs; Flock then keeps it in memory (`FLOCK_SAMPLED_CACHE_MB`, see [Settings](../configuration)). It answers as [Eval items](#run-items) does.
 
 ## One eval item[[run-item]]
 

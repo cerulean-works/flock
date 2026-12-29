@@ -9,6 +9,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from app.api.src.core import leaderboard as boards
 from app.api.src.core.history import History
 from app.api.src.core.leaderboard import (
     Board,
@@ -24,6 +25,8 @@ from flock.eval.metrics import MULTIPLE_CHOICE_METRICS
 from flock.eval.tasks import TASKS
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from tests.app.conftest import Client, FlockServer
 
 BF16 = {"dtype": "bfloat16", "attention": "sdpa", "sdpa_backend": "flash", "batch_tokens": 16384}
@@ -883,6 +886,93 @@ def test_pin_an_eval_and_a_training_run_and_read_the_leaderboard_back(
     at = member.get("/api/v1/projects/flock/train/runs/t1run/eval-steps", step=200).json()
     assert at["values"]["suites/a"] == 0.55
     assert member.get("/api/v1/projects/flock/train/runs/t1run/eval-steps", step=7).status == 404
+
+
+def test_the_leaderboard_reads_only_the_runs_written_since_the_last_visit(
+    flock: FlockServer, api: Client, queries: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read: list[str] = []
+    for name in ("eval_scored", "training_scored"):
+        score = getattr(boards, name)
+
+        def spied(run: Run, *args: Any, _score: Any = score) -> Scored:
+            read.append(run.name)
+            return _score(run, *args)
+
+        monkeypatch.setattr(boards, name, spied)
+
+    def visit() -> tuple[dict[str, dict[str, Any]], int, list[str]]:
+        """The rows, with how many queries they took and the runs whose scores were read."""
+        queries.clear()
+        read.clear()
+        rows = rows_by_run(api.get(f"{ORG}/leaderboard").json())
+        return rows, len(queries), sorted(read)
+
+    def pin(run: str) -> None:
+        assert api.request("PUT", f"{ORG}/leaderboard/runs/{run}").status == 200
+
+    for i in range(2):
+        log_eval_run(api, "bank", f"e{i}", 0.5)
+        log_training_run(api, "train", f"t{i}", {})
+        pin(f"bank/e{i}")
+        pin(f"train/t{i}")
+    _, few, first = visit()
+    assert first == ["e0", "e1", "t0", "t1"]
+    assert visit()[2] == []
+
+    # Six more runs don't take a query each (Flock's own background work may add one or two).
+    for i in range(2, 5):
+        log_eval_run(api, f"bank{i}", f"e{i}", 0.5)
+        log_training_run(api, f"train{i}", f"t{i}", {})
+        pin(f"bank{i}/e{i}")
+        pin(f"train{i}/t{i}")
+    rows, many, new = visit()
+    assert len(rows) == 10 and new == ["e2", "e3", "e4", "t2", "t3", "t4"] and many < few + 6
+
+    # A later eval step and a new summary are each seen at once, only those runs are read, and
+    # their scores replace the old ones.
+    kept = len(flock.store.sampled)
+    later = {"_step": 3, "global_step": 300, "eval/suites/a": 0.9}
+    api.stream("train", "t0", history=[later], offset=3)
+    api.stream("bank", "e0", summary=suite_scores(0.8, 1.0))
+    rows, _, new = visit()
+    assert new == ["e0", "t0"] and len(flock.store.sampled) == kept
+    assert rows["t0"]["step"] == 300 and rows["t0"]["values"] == {"suites/a": 0.9}
+    assert rows["e0"]["values"]["suites/a"] == 0.8
+
+
+def test_the_leaderboard_reads_no_history_of_a_run_without_evals(
+    flock: FlockServer, api: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = api.request("PUT", f"{ORG}/leaderboard/boards/proxy", body={"suite": "b", "key": "b"})
+    assert made.status == 200
+    log_training_run(api, "train", "scored", {"leaderboards": ["proxy"]})
+    api.create_run("train", "early", config={"leaderboards": ["proxy"]})
+    api.stream("train", "early", history=[{"_step": 0, "global_step": 100, "train/loss": 3.0}])
+    read: list[str] = []
+    histories = flock.store.histories
+
+    async def recorded(runs: Sequence[Run], *args: Any, **options: Any) -> list[Any]:
+        read.extend(run.name for run in runs)
+        return await histories(runs, *args, **options)
+
+    monkeypatch.setattr(flock.store, "histories", recorded)
+
+    rows = rows_by_run(api.get(f"{ORG}/leaderboard", board="proxy").json())
+
+    assert set(rows) == {"scored"} and read == ["scored"]
+
+
+def test_the_leaderboard_without_values_still_names_every_metric(api: Client) -> None:
+    log_eval_run(api, "bank", "e1", 0.5)
+    assert api.request("PUT", f"{ORG}/leaderboard/runs/bank/e1").status == 200
+
+    whole = api.get(f"{ORG}/leaderboard").json()
+    lean = api.get(f"{ORG}/leaderboard", values="false").json()
+
+    assert whole["metrics"] == ["t1/acc_raw", "t2/acc_raw", "u1/bpb"]
+    assert whole["rows"][0].pop("values") == suite_scores(0.5, 1.5)
+    assert lean == whole
 
 
 def test_a_named_board_holds_the_runs_that_name_it_and_those_added_to_it(

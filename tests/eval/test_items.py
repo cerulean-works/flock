@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import math
 from typing import TYPE_CHECKING
@@ -10,13 +11,14 @@ from click.testing import CliRunner
 
 from flock.eval.cli import main
 from flock.eval.diff import diff
-from flock.eval.items import CELLS, items
+from flock.eval.items import CELLS, items, items_by_cell
 from flock.eval.results import read_results
 from flock.eval.tasks import MultipleChoiceTask
 
 from .toy import PROMPT_PATHS, PROVENANCE, write_run
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -110,6 +112,27 @@ def test_one_runs_docs_are_kept_by_outcome_cut_and_sampled(tmp_path: Path) -> No
         ],
         "source": {},  # a schema 11 row says nothing of its source
     }
+
+
+def test_every_cell_at_once_is_items_cell_by_cell_from_one_read(tmp_path: Path) -> None:
+    names = []
+
+    def counted(name: str, read: Callable[[str], str | None]) -> str | None:
+        names.append(name)
+        return read(name)
+
+    runs = []
+    for run_name, outcomes in (("a", [True, True, False, False]), ("b", [True, False, True, True])):
+        written = read_results(write_run(tmp_path / run_name, {"t": ("h", outcomes)}))
+        read_file = functools.partial(counted, read=written.read_file)
+        runs.append(dataclasses.replace(written, read_file=read_file))
+
+    cells = items_by_cell(runs, "t")
+    assert names == ["predictions/t.jsonl"] * 2
+    assert cells == {cell: items(runs, "t", cell) for cell in CELLS}
+    assert [len(found) for found in cells.values()] == [1, 2, 0, 1]
+    with pytest.raises(ValueError, match="cells compare two runs, not 1"):
+        items_by_cell(runs[:1], "t")
 
 
 def test_runs_without_text_or_outside_the_diffs_rules_are_refused(tmp_path: Path) -> None:

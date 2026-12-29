@@ -1048,6 +1048,21 @@ def api(flock: FlockServer) -> Iterator[Client]:
 
 
 @pytest.fixture
+def queries(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every query Flock makes from here on, for a test to count, search and clear."""
+    made: list[str] = []
+    for name in ("fetch", "fetchrow", "fetchval"):
+        method = getattr(asyncpg.Connection, name)
+
+        def noted(conn: Any, query: str, *args: Any, _method: Any = method, **kw: Any) -> Any:
+            made.append(query)
+            return _method(conn, query, *args, **kw)
+
+        monkeypatch.setattr(asyncpg.Connection, name, noted)
+    return made
+
+
+@pytest.fixture
 def wandb_client(flock: FlockServer, tmp_path: Path) -> WandbClient:
     pytest.importorskip("wandb")
     return WandbClient(flock, tmp_path / "wandb-client")

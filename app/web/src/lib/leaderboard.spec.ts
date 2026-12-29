@@ -22,7 +22,6 @@ const entry = (over: Partial<BoardEntry>): BoardEntry => ({
 	verified: true,
 	settings: {},
 	differs: [],
-	values: {},
 	cells: {},
 	pinned_by: null,
 	pinned_at: 0,

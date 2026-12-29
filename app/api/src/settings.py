@@ -154,8 +154,8 @@ class Settings:
     )
     sampled_cache_mb: int = field(
         default=256,
-        doc="memory each API replica keeps finished runs' sampled curves in, in MB, so the "
-        "Runs page shown again needn't read their series (0: off)",
+        doc="memory each API replica keeps what pages read of runs in, in MB: sampled curves, "
+        "table cells, scores (0: off)",
     )
     contract_delay: float = field(
         default=1800.0,
