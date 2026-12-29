@@ -746,10 +746,11 @@ class Leaderboard:
         """``steps`` of each of ``runs`` by its pk, read eight runs at a time: a long run's step columns are megabytes each, dropped once its evals are found."""
         out = {run.pk: {} for run in runs}
         keys = await self.store.run_keys(runs)
-        wanted = {key for of_run in keys for key in of_run if key.startswith("eval/")}
-        if not wanted:
-            return out
-        for batch in batched(runs, 8):
+        evals = [[key for key in of_run if key.startswith("eval/")] for of_run in keys]
+        # A run with no evals yet has no steps, however long its history is.
+        scored = [run for run, own in zip(runs, evals, strict=True) if own]
+        wanted = {key for own in evals for key in own}
+        for batch in batched(scored, 8):
             found = await self.store.histories(batch, [*wanted, "global_step", "_step"])
             for run, history in zip(batch, found, strict=True):
                 out[run.pk] = eval_steps(history)
@@ -918,8 +919,11 @@ class Leaderboard:
         for pk in missing:
             if pk in out:
                 scores = out[pk]
-                # About 200 bytes a score, with its name.
-                size = 200 * (1 + len(scores.scores if scores else ()))
+                # About 200 bytes a score or hash, with its name, and the rest as long as its text.
+                size = 200
+                if scores:
+                    size += 200 * (len(scores.scores) + len(scores.task_hashes))
+                    size += len(str((scores.members, scores.suite_hashes, scores.settings)))
                 kept.put(keys[pk], scores, size, kept_at[pk])
         return out
 

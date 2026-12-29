@@ -232,6 +232,14 @@ def test_snapshot_reads_only_the_series_of_runs_it_sends(
     assert snap["metric_runs"] == [3]
 
 
+def test_kept_table_cells_count_the_text_inside_lists(api: Client, flock: FlockServer) -> None:
+    api.create_run("p", "done", config={"prompts": ["x" * 10_000] * 5})
+    api.stream("p", "done", history_rows(5, loss=float), complete=0)
+    before = flock.store.sampled.bytes
+    api.workspace(inline=1)
+    assert flock.store.sampled.bytes - before > 50_000
+
+
 def test_finished_runs_curves_are_kept_once_sampled(
     api: Client, flock: FlockServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:

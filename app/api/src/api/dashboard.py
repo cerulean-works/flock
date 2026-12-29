@@ -667,9 +667,12 @@ class Snapshot:
             for run, row in zip(missing, zip(*read.values(), strict=True), strict=True):
                 rows[run.pk] = row
                 if not run.active:
-                    # About 60 bytes a value, and as much for each item of a list.
-                    items = sum(len(v) for v in row if isinstance(v, (list, dict)))
+                    # About 60 bytes a value, and as much for each item of a list, plus all text,
+                    # however deep in a list it is.
+                    nested = [v for v in row if isinstance(v, (list, dict))]
+                    items = sum(len(v) for v in nested)
                     texts = sum(len(v) for v in row if isinstance(v, str))
+                    texts += sum(len(str(v)) for v in nested)
                     size = 8 * len(row) + 60 * (len(row) - row.count(None) + items) + texts
                     version = versions.get(run.pk), asked
                     cache.put(("cells", run.pk, use), row, size, version)

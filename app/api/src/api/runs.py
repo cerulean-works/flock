@@ -60,9 +60,9 @@ from flock.eval.results import WrittenResults, scale, tokens_name
 log = telemetry.logger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["flock"], dependencies=[Depends(rest_user)])
-# Item comparisons (025, D185) run here, never in the default executor: each waits on file reads
-# that need the default executor's threads, so sharing it could deadlock. Four at a time also
-# bound the files held in memory.
+# The lists and docs of item comparisons (025, D185) are read here, never in the default executor:
+# each waits on file reads that need the default executor's threads, so sharing it could deadlock.
+# Four at a time also bound the files held in memory.
 DIFFS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="diff")
 # Reads that answer outsiders too, on public projects (D112): they need no credential.
 public = APIRouter(prefix="/api/v1", tags=["flock"])
@@ -796,12 +796,15 @@ async def eval_readers(run: Run, other: str | None, store: Store, viewer: User |
     for of, source in runs:
         outsider = store.accounts.access(viewer, of.project) == "public"
         found.append(EvalRun(of, source, outsider))
-    # The files are read from a thread of `DIFFS` or `SQUARES`, each through this loop.
+    # The files are read from a thread of `DIFFS`, `PAIRS` or `SQUARES`, each through this loop.
     return EvalRuns(found, PairFiles(store, asyncio.get_running_loop()))
 
 
-# A pair's comparison, kept because a large suite's reads hundreds of files.
-DIFF_ANSWERS = KeptAnswers("diff", DIFFS)
+# A pair's comparison, kept because a large suite's reads hundreds of files. On workers of its own,
+# since one goes on after its visitor leaves and would hold up the lists and docs in `DIFFS`. Two,
+# because each reads up to `READS_AHEAD` files at once over the connections all requests share.
+PAIRS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pairs")
+DIFF_ANSWERS = KeptAnswers("diff", PAIRS)
 
 
 @public.get("/projects/{entity}/{project}/runs/{run}/diff")

@@ -25,6 +25,8 @@ from flock.eval.metrics import MULTIPLE_CHOICE_METRICS
 from flock.eval.tasks import TASKS
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from tests.app.conftest import Client, FlockServer
 
 BF16 = {"dtype": "bfloat16", "attention": "sdpa", "sdpa_backend": "flash", "batch_tokens": 16384}
@@ -937,6 +939,28 @@ def test_the_leaderboard_reads_only_the_runs_written_since_the_last_visit(
     assert new == ["e0", "t0"] and len(flock.store.sampled) == kept
     assert rows["t0"]["step"] == 300 and rows["t0"]["values"] == {"suites/a": 0.9}
     assert rows["e0"]["values"]["suites/a"] == 0.8
+
+
+def test_the_leaderboard_reads_no_history_of_a_run_without_evals(
+    flock: FlockServer, api: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = api.request("PUT", f"{ORG}/leaderboard/boards/proxy", body={"suite": "b", "key": "b"})
+    assert made.status == 200
+    log_training_run(api, "train", "scored", {"leaderboards": ["proxy"]})
+    api.create_run("train", "early", config={"leaderboards": ["proxy"]})
+    api.stream("train", "early", history=[{"_step": 0, "global_step": 100, "train/loss": 3.0}])
+    read: list[str] = []
+    histories = flock.store.histories
+
+    async def recorded(runs: Sequence[Run], *args: Any, **options: Any) -> list[Any]:
+        read.extend(run.name for run in runs)
+        return await histories(runs, *args, **options)
+
+    monkeypatch.setattr(flock.store, "histories", recorded)
+
+    rows = rows_by_run(api.get(f"{ORG}/leaderboard", board="proxy").json())
+
+    assert set(rows) == {"scored"} and read == ["scored"]
 
 
 def test_the_leaderboard_without_values_still_names_every_metric(api: Client) -> None:
