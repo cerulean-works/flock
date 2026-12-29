@@ -823,6 +823,7 @@ async def diff_runs(
     def compare() -> bytes:
         with closing(pair):
             a, b = pair.read()
+            check_instrument(a, b)  # as the diff does, but before anything is read ahead
             # The tasks whose predictions the diff reads: those with an outcome per doc, which files
             # have from schema 9 on. From two runs with outcomes files it reads few or none, one
             # at a time.
