@@ -31,11 +31,11 @@ def launch(index: int, gpus: int, nodes: int, module: list[str]) -> str:
     per_node = gpus // nodes
     # As trainer.md's multi-node launcher: a step takes one CPU unless told to take the job's on
     # its node, and ends everywhere when one node fails. Of the job's limits it takes the core dump
-    # limit (a job holding tokens sets 0) and the open-file and locked-memory ones, not the
-    # process limit, and the whole environment even under `sbatch --export=NONE`; it waits for rank
+    # limit (a job holding tokens sets 0) and the open-file one, not the process or locked-memory
+    # ones (NCCL wants the node's own), and the whole environment even under `sbatch --export=NONE`; it waits for rank
     # 0's export however early the other nodes finish.
     srun = f"srun --nodes={nodes} --ntasks={nodes} --ntasks-per-node=1 --gpus-per-node={per_node}"
-    srun += ' --cpus-per-task="$SLURM_CPUS_ON_NODE" --propagate=CORE,NOFILE,MEMLOCK'
+    srun += ' --cpus-per-task="$SLURM_CPUS_ON_NODE" --propagate=CORE,NOFILE'
     srun += " --export=ALL --cpu-bind=none --kill-on-bad-exit=1 --wait=0"
     # Each node's rank is its task's; rank 0 listens on the script's node, at a port by job id.
     torchrun = f"exec torchrun --nnodes={nodes} --nproc-per-node={per_node}"

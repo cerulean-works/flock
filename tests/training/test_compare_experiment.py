@@ -604,9 +604,10 @@ def test_a_job_packs_the_runs_one_node_holds(tmp_path: Path) -> None:
 
     # Past one node a run spans whole nodes, and the submit line must say how many, per node.
     total = "sbatch --nodes {nodes} --gpus {gpus} {command}"
+    typed = "sbatch --nodes {nodes} -G  'h200:{gpus}' {command}"
     for gpus, line, match in (
         (6, config.submit, "so whole nodes"), (8, config.submit, "no {nodes}"),
-        (8, total, "--gpus-per-node"),
+        (8, total, "--gpus-per-node"), (8, typed, "--gpus-per-node"),
     ):  # fmt: skip
         wide = config.sizes["tiny"].model_dump() | {"gpus": gpus}
         with pytest.raises(ValueError, match=match):
@@ -630,7 +631,7 @@ def test_a_run_past_one_node_spans_whole_nodes_in_a_job_of_its_own(tmp_path: Pat
     assert ledger[0]["answer"].startswith("submitted toy-tiny-000 2 2 ")
     script = (Path(config.workdir) / "jobs" / "toy-tiny-000.sh").read_text()
     assert "srun --nodes=2 --ntasks=2 --ntasks-per-node=1 --gpus-per-node=2 " in script
-    assert '--cpus-per-task="$SLURM_CPUS_ON_NODE" --propagate=CORE,NOFILE,MEMLOCK' in script
+    assert '--cpus-per-task="$SLURM_CPUS_ON_NODE" --propagate=CORE,NOFILE --export' in script
     assert " --export=ALL --cpu-bind=none --kill-on-bad-exit=1 --wait=0 bash -c " in script
     assert 'head="$SLURMD_NODENAME"' in script
     assert '\'exec torchrun --nnodes=2 --nproc-per-node=2 --node-rank="$SLURM_PROCID"' in script
