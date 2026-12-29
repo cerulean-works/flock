@@ -22,6 +22,7 @@
 !flock/eval/dataset.py
 !flock/eval/diff.py
 !flock/eval/items.py
+!flock/eval/outcomes.py
 !flock/eval/provenance.py
 !flock/eval/results.py
 

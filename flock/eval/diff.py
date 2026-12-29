@@ -5,6 +5,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from flock.eval.outcomes import read_outcomes, shows_accuracy
 from flock.eval.results import TaskResult, WrittenResults, scale
 
 
@@ -111,11 +112,8 @@ def outcomes(run: WrittenResults, result: TaskResult, rows: list[Any]) -> dict[s
     if len(by_id) != len(rows):
         raise ValueError(f"{run.source}: {result.task}'s predictions repeat a doc id")
     right = sum(by_id.values())
-    accuracy = result.metrics.get(result.primary_metric, math.nan)
-    # The accuracy is an FP32 mean of 0s and 1s: the sum is exact below 2**24 docs, and the
-    # division rounds once, so it lies within about 1e-7 of the rows' share. A missing or
-    # non-finite accuracy can't vouch for the rows.
-    if not math.isfinite(accuracy) or abs(right / len(rows) - accuracy) > 1e-6:
+    if not shows_accuracy(result, right):
+        accuracy = result.metrics.get(result.primary_metric, math.nan)
         raise ValueError(
             f"{run.source}: {result.task}'s predictions have {right} of {len(rows)} right, "
             f"but its {result.primary_metric} is {accuracy} over {result.num_docs} docs"
@@ -125,13 +123,14 @@ def outcomes(run: WrittenResults, result: TaskResult, rows: list[Any]) -> dict[s
 
 def diff(a: WrittenResults, b: WrittenResults) -> ItemDiff:
     """
-    Compares two runs doc by doc on every task both scored under the same `task_hash` with an accuracy as its primary metric, from each doc's `correct` in the predictions. The runs may score different models; that is the point.
+    Compares two runs doc by doc on every task both scored under the same `task_hash` with an accuracy as its primary metric, from each doc's `correct` in the predictions, or in the outcomes files ([`~eval.outcomes.read_outcomes`]) where both runs have the task there, which gives the same answer. The runs may score different models; that is the point.
 
     Raises:
         `ValueError`: if the runs are different instruments (another `dtype`, `batch_tokens` or `attention`, or another `sdpa_backend`), or a compared task's predictions don't match its results: another row count than its `num_docs`, a row without a string `id` or a boolean `correct`, another sequence of doc ids, a repeated id, or a count of right docs that isn't its finite accuracy over its docs.
     """
     check_instrument(a, b)
 
+    kept_a, kept_b = read_outcomes(a), read_outcomes(b)
     b_tasks = {task.task: task for task in b.tasks}
     a_names = {task.task for task in a.tasks}
     tasks, not_compared = [], []
@@ -153,16 +152,21 @@ def diff(a: WrittenResults, b: WrittenResults) -> ItemDiff:
         if a.schema_version < 9 or b.schema_version < 9:
             not_compared.append((task.task, "no_outcome"))
             continue
-        # B's file is read only when A has one: a run's files may be downloads.
-        rows_a = a.predictions(task.task)
-        rows_b = b.predictions(task.task) if rows_a is not None else None
-        if rows_a is None or rows_b is None:
-            not_compared.append((task.task, "no_predictions"))
-            continue
-
-        # Each run's outcome by doc id. Equal hashes mean the same docs, so other ids, or rows that
-        # disagree with the task's own accuracy, mean a damaged or mixed-up file.
-        found = [outcomes(a, task, rows_a), outcomes(b, other, rows_b)]
+        # Each run's outcome by doc id: from both runs' outcomes files if they agree on the docs, or
+        # else their predictions, which say whether the docs really differ.
+        in_a, in_b = kept_a.get(task.task), kept_b.get(task.task)
+        if in_a is not None and in_b is not None and in_a.ids == in_b.ids:
+            found = [dict(zip(run.ids, run.correct, strict=True)) for run in (in_a, in_b)]
+        else:
+            # B's file is read only when A has one: a run's files may be downloads.
+            rows_a = a.predictions(task.task)
+            rows_b = b.predictions(task.task) if rows_a is not None else None
+            if rows_a is None or rows_b is None:
+                not_compared.append((task.task, "no_predictions"))
+                continue
+            # Equal hashes mean the same docs, so other ids, or rows that disagree with the task's
+            # own accuracy, mean a damaged or mixed-up file.
+            found = [outcomes(a, task, rows_a), outcomes(b, other, rows_b)]
         # In order: rows follow the scored requests, which the hash covers, so the same ids in
         # another order would join different questions.
         if list(found[0]) != list(found[1]):

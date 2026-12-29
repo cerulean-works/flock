@@ -9,7 +9,7 @@ Everything that varies between comparisons is in one JSON config, so a new compa
 You need:
 
 - **Each source as a local Lance dataset with a counts table**: the tokens of each row, in the layout of [Counts tables](mixes-and-streams#counts-tables). The plan draws rows by their token counts, so the counts must be of the version the config names. `plan` reads no receipt and checks only the row count. Arms read zero-copy clones of the sources, so the datasets must stay in place while the comparison runs.
-- **A Slurm cluster of 8-GPU Hopper nodes.** Runs train with FlashAttention 3 and `torch.compile`, and every job runs on one node.
+- **A Slurm cluster of 8-GPU Hopper nodes.** Runs train with FlashAttention 3 and `torch.compile`, and a job runs on one node unless its run needs more GPUs than a node has.
 - **Access** to the Llama 3.2 tokenizer on Hugging Face (`meta-llama/Llama-3.2-1B`), and a [sign-in](../cli/sign-in) for the tracker, on the nodes.
 - **A scoring command** that evaluates a run's export with `flock eval run`. See [Score the runs](#score-the-runs).
 
@@ -55,7 +55,7 @@ Save this as `edu-share.json`. It compares two mixes of web, educational and cod
     }
   },
   "budget_h200h": 60,
-  "submit": "sbatch --job-name {name} --nodes 1 --gpus {gpus} --time {hours}:00:00 --wrap \"source $HOME/flock/.venv/bin/activate && {command}\"",
+  "submit": "sbatch --job-name {name} --nodes {nodes} --gpus-per-node {gpus} --time {hours}:00:00 --wrap \"source $HOME/flock/.venv/bin/activate && {command}\"",
   "score": "sbatch --wait --gpus 1 --time 12:00:00 --wrap \"bash /shared/compare/score.sh {workdir} {runs}\"",
   "results": "/shared/compare/results.jsonl"
 }

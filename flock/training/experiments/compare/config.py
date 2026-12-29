@@ -1,5 +1,7 @@
 import hashlib
 import json
+import re
+import string
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
@@ -7,6 +9,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from flock.training.experiments.mix import LabelRule
+from flock.training.experiments.precision import PrecisionConfig
 
 type Share = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 # Names become path components and run names: one safe component, no `-` run-name ambiguity
@@ -45,7 +48,7 @@ class SizeConfig(_Frozen):
         model (`dict[str, int]`): The shape: `hidden_size`, `intermediate_size`, `num_hidden_layers`, `num_attention_heads` and `num_key_value_heads`, replaced in Meta's Llama 3.2 1B config; RoPE and the vocabulary stay Meta's, as the scoring export assumes.
         updates (`int`): Optimizer updates of every run at this size.
         tokens_per_update (`int`): Mean trained targets per update; a run trains `updates * tokens_per_update` targets.
-        gpus (`int`): GPUs per run, on one 8-GPU node.
+        gpus (`int`): GPUs per run: up to one node's, or whole nodes, which the job spans.
         seeds (`tuple[int, ...]`): Model initialization seeds; every seed reads the same rows.
         floors (`str`, *optional*): JSON file whose `floors` map each metric to its `pooled_sd`; `None` means no floor measured, and verdicts read so.
         h200_hours_per_run (`float`): Planned H200-h of one run, training and scoring, for the budget.
@@ -57,7 +60,7 @@ class SizeConfig(_Frozen):
     model: dict[str, int]
     updates: int = Field(gt=0)
     tokens_per_update: int = Field(gt=0)
-    gpus: int = Field(gt=0, le=8)
+    gpus: int = Field(gt=0)
     seeds: tuple[int, ...] = Field(min_length=1)
     floors: str | None = None
     h200_hours_per_run: float = Field(gt=0)
@@ -155,12 +158,14 @@ class ArmConfig(_Frozen):
         passes (`dict[str, int]`, *optional*): Reads of each drawn row, by source (default one): a share of `s` at `p` passes draws `s / p` of the targets as unique rows.
         base (`str`, *optional*): Arm this one is judged against, in place of the comparison's `base`.
         keep (`dict[str, LabelRule]`, *optional*): By source, a rule on its label table: the arm draws only rows that pass it, so the source's share is filled from those rows alone.
+        precision (`PrecisionConfig`, *optional*): Low-precision GEMMs for the arm's decoder linears, emulated; `None` trains in BF16 as every other run. Arms with the same shares draw the same rows, so two arms that differ only here compare precisions.
     """
 
     shares: dict[str, Share]
     passes: dict[str, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)
     base: str | None = None
     keep: dict[str, LabelRule] = Field(default_factory=dict)
+    precision: PrecisionConfig | None = None
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -262,7 +267,8 @@ class CompareConfig(_Frozen):
         base (`str`, *optional*): Arm the verdicts are against, unless an arm names its own.
         metrics (`tuple[str, ...]`, *optional*): Metrics of the verdict, named before any run.
         budget_h200h (`float`): The submit stage refuses a job that would pass it.
-        submit (`str`): Command that submits one job, formatted with `name`, `gpus`, `hours` and `command`.
+        submit (`str`): Command that submits one job, formatted with `name`, `gpus` (GPUs on each node), `nodes`, `hours` and `command`; it must use `nodes` once a size spans nodes.
+        node_gpus (`int`, *optional*, defaults to `8`): GPUs on one node of the cluster `submit` sends to (8 H200, 4 GB200); a job packs as many runs of a size as fit, and a run on more GPUs spans whole nodes.
         score (`str`): Command that scores the listed runs' exports, formatted with `workdir` and `runs`.
         results (`str`): The results table (JSON lines) the read-out appends to.
         wandb_project (`str`, *optional*, defaults to `"proxy-recipe"`): Tracker project of the runs.
@@ -287,6 +293,7 @@ class CompareConfig(_Frozen):
     )
     budget_h200h: float = Field(gt=0)
     submit: str
+    node_gpus: int = Field(default=8, gt=0, le=8)
     score: str
     results: str
     wandb_project: str = "proxy-recipe"
@@ -305,6 +312,20 @@ class CompareConfig(_Frozen):
                 raise ValueError(f"arm {name} names unknown sources {sorted(unknown)}")
             if unlabelled := [s for s in arm.keep if self.sources[s].labels is None]:
                 raise ValueError(f"arm {name} keeps rows of {unlabelled} by a label they lack")
+        fields = {field for _, field, _, _ in string.Formatter().parse(self.submit)}
+        for name, size in self.sizes.items():
+            if size.gpus <= self.node_gpus:
+                continue
+            if size.gpus % self.node_gpus:
+                raise ValueError(
+                    f"size {name} runs on {size.gpus} GPUs: past a node's {self.node_gpus}, "
+                    "so whole nodes"
+                )
+            if "nodes" not in fields:
+                raise ValueError(f"size {name} spans nodes, and the submit line has no {{nodes}}")
+            # `{gpus}` is a node's: as a job's total, Slurm would spread it over the nodes.
+            if re.search(r"(--gpus|-G)[ =]+[\"']?(\w+:)?\{gpus\}", self.submit):
+                raise ValueError(f"size {name} spans nodes: ask for --gpus-per-node {{gpus}}")
         if self.sample is not None and abs(sum(self.sample.center.values()) - 1) > 1e-6:
             raise ValueError("the sample's center must sum to 1")
         for name in arms:
@@ -358,9 +379,9 @@ class CompareConfig(_Frozen):
     def digest(self) -> str:
         """SHA-256 of what decides the rows, runs and verdicts, whatever the file's layout.
 
-        The budget and the commands that submit, score and record are left out: raising a budget or moving the results table does not void a plan.
+        The budget, the node size and the commands that submit, score and record are left out: raising a budget or moving the results table does not void a plan.
         """
-        operational = {"budget_h200h", "submit", "score", "results"}
+        operational = {"budget_h200h", "submit", "node_gpus", "score", "results"}
         decided = self.model_dump(mode="json", exclude=operational)
         # Fields left unset hash as before they existed, so earlier plans still hold.
         for field in ("leave_one_out", "start"):
@@ -377,6 +398,10 @@ class CompareConfig(_Frozen):
         for arm in decided["arms"].values():
             if not arm["keep"]:
                 del arm["keep"]
+            if arm["precision"] is None:
+                del arm["precision"]
+            elif not arm["precision"]["native"]:
+                del arm["precision"]["native"]
         return hashlib.sha256(json.dumps(decided, sort_keys=True).encode()).hexdigest()
 
     @property

@@ -203,6 +203,33 @@ run = read_results("results/olmo2-1b")
 rows = run.tokens("arc_easy", ids=["Mercury_7017010"])  # None if the run has no file for it
 ```
 
+## Outcomes files
+
+A comparison needs each doc's id, whether the run got it right, and by how much, not its text. When a run is logged to a tracker, Flock writes those from the predictions into one more file on the run, `outcomes.json`, and the dashboard compares two runs from their outcomes files without reading the predictions. Tasks on a private dataset go in a file of their own, `private/outcomes.json`. The run's folder has neither.
+
+```text
+{
+  "schema_version": 1,
+  "tasks": [
+    {
+      "task": "arc_easy",
+      "task_hash": "<sha256>",
+      "metric": "acc_per_char",
+      "predictions_bytes": ...,
+      "text_hash": "<sha256>",
+      "ids": ["Mercury_7017010", ...],
+      "correct": [true, ...],
+      "margins": [0.112, ...]
+    },
+    ...
+  ]
+}
+```
+
+`ids`, `correct` and `margins` hold one entry per doc, in the order of the prediction rows. A margin is the gold choice's score minus the best wrong choice's, in the units of the score the task's primary metric ranks choices by, or `null` if the metric ranks none. The file has a `schema_version` of its own, apart from that of `results.json`.
+
+The answers are the same with and without the file. The predictions are read instead for a task that either run has no entry for: a run logged before the file existed, predictions older than schema version 11, or an entry that doesn't fit the run's results or the size of its predictions file. Log a run again rather than uploading other predictions over its own: a replacement of exactly the same size isn't noticed, nor is an edited outcomes file whose totals still fit.
+
 ## Reading a run back
 
 [`~eval.results.read_results`] reads a written run from its folder, or from a tracker run that uploaded its files (see [Tracker runs](commands#tracker-runs)) as `run:<entity>/<project>/<id>`. It reads schema versions 8 to 13, and reads a task's predictions only when you ask for them, without the header line:

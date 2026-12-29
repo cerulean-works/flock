@@ -64,8 +64,9 @@ jobs:
       - name: Run ty
         run: uv run --no-sync ty check
 
-  # The S3 proxy the tests run against (047, D310): the binary of the image production runs. Reading
-  # main's registry build cache avoids rebuilding unchanged layers without consuming GHA cache.
+  # The S3 proxy the tests run against (047, D310): the binary of the image production runs. Unchanged
+  # layers come from main's registry build cache, or from this pull request's earlier runs in
+  # Evergreen's own cache server.
   Proxy:
     name: Build the S3 proxy
     runs-on: evergreen-ci-8vcpu-16gbram
@@ -84,7 +85,10 @@ jobs:
           file: app/s3-proxy/Dockerfile
           push: false
           outputs: type=local,dest=${{ runner.temp }}/image
-          cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/flock-s3:buildcache
+          cache-from: |
+            type=registry,ref=ghcr.io/${{ github.repository_owner }}/flock-s3:buildcache
+            type=gha,scope=s3-proxy
+          cache-to: type=gha,scope=s3-proxy,mode=max,ignore-error=true
 
       - name: Keep the binary for the tests
         uses: actions/upload-artifact@v7.0.2

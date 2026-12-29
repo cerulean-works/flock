@@ -165,7 +165,7 @@ Files in a top-level `private/` folder, such as `private/predictions/exam.jsonl`
 
 ## Comparing eval runs[[run-diff]]
 
-`GET .../runs/{run}/diff?with={entity}/{project}/{run}` compares two eval runs doc by doc, as [`flock eval diff --json`](../../evals/comparison#doc-by-doc-diff) does for the same runs. Flock runs that same diff on the two runs' `results.json` and `predictions/` files, so the dashboard and the CLI never disagree. The run in the path is A and `with` is B, which may be in another project.
+`GET .../runs/{run}/diff?with={entity}/{project}/{run}` compares two eval runs doc by doc, as [`flock eval diff --json`](../../evals/comparison#doc-by-doc-diff) does for the same runs. Flock runs that same diff on the two runs' `results.json` and `predictions/` files, so the dashboard and the CLI never disagree. Where both runs have [outcomes files](../../evals/results#outcomes-files), it reads those instead of the predictions and gives the same answer. The run in the path is A and `with` is B, which may be in another project.
 
 | Answer | When |
 |---|---|

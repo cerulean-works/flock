@@ -53,7 +53,7 @@ from app.api.src.core.evals import (
 from app.api.src.core.history import History
 from app.api.src.core.store import RUN_COLUMNS, ImportedRun, Project, Run, Store
 from flock.eval.diff import check_instrument, diff
-from flock.eval.items import CELLS, RANKED, Item, items, items_by_cell
+from flock.eval.items import CELLS, RANKED, Item, items, items_by_cell, margin
 from flock.eval.results import WrittenResults, scale, tokens_name
 
 log = telemetry.logger(__name__)
@@ -847,35 +847,27 @@ async def diff_runs(
 def _with_margins(
     found: list[Item], sort: Literal["margin", "doc"]
 ) -> list[tuple[Item, list[float | None]]]:
-    """Each item with each run's margin, its gold choice's score minus its best wrong choice's in the primary metric's units, in doc order or with ``sort="margin"`` the most telling first (D198): for two runs the largest gap between their margins, for one run the largest margin either way."""
-    # `share` is a softmax of the metric's scores, so the log of a ratio of shares is a gap
-    # between scores. `acc_greedy` ranks no choices, and a doc with one choice has no wrong one:
-    # no margin. A share that underflowed is floored.
-    ranked = []
-    for item in found:
-        margins: list[float | None] = []
-        for answer in item.runs:
-            wrong = [s for k, s in enumerate(answer.share or []) if k != item.gold]
-            if answer.share is None or not wrong:
-                margins.append(None)
-                continue
-            gold = max(answer.share[item.gold], 1e-300)
-            margins.append(math.log(gold) - math.log(max(max(wrong), 1e-300)))
-        ranked.append((item, margins))
-    if sort == "margin":
+    """Each item with each run's margin, in doc order or with ``sort="margin"`` the most telling first."""
+    docs = [(item, [margin(answer, item.gold) for answer in item.runs]) for item in found]
+    return _most_telling(docs) if sort == "margin" else docs
 
-        def rank(entry: tuple[Item, list[float | None]]) -> tuple[int, float]:
-            # One run: the surest first, right or wrong. Two: the biggest gap first. Items
-            # without a margin go last, in doc order (the sort is stable).
-            _, margins = entry
-            known = [m for m in margins if m is not None]
-            if len(known) < len(margins):
-                return (1, 0.0)
-            gap = known[0] if len(known) == 1 else known[0] - known[1]
-            return (0, -abs(gap))
 
-        ranked.sort(key=rank)
-    return ranked
+def _most_telling[T](
+    docs: list[tuple[T, list[float | None]]],
+) -> list[tuple[T, list[float | None]]]:
+    """Docs with each run's margin, the most telling first (D198): for two runs the largest gap between their margins, for one run the largest margin either way."""
+
+    def rank(entry: tuple[T, list[float | None]]) -> tuple[int, float]:
+        # One run: the surest first, right or wrong. Two: the biggest gap first. Docs without a
+        # margin go last, in doc order (the sort is stable).
+        _, margins = entry
+        known = [m for m in margins if m is not None]
+        if len(known) < len(margins):
+            return (1, 0.0)
+        gap = known[0] if len(known) == 1 else known[0] - known[1]
+        return (0, -abs(gap))
+
+    return sorted(docs, key=rank)
 
 
 # What an items list keeps: eval's own values (`ONE_RUN` and `CELLS`), one run's or a cell of two.
@@ -944,14 +936,14 @@ async def run_items(
             else:
                 text = item.question[len(head) : len(item.question) - len(tail)].strip()
             answers = []
-            for answer, margin in zip(item.runs, margins, strict=True):
+            for answer, lead in zip(item.runs, margins, strict=True):
                 pick = None if answer.pick is None else clip(named[answer.pick])
                 answers.append(
                     {
                         "correct": answer.correct,
                         "pick": answer.pick,
                         "pick_text": pick,
-                        "margin": margin,
+                        "margin": lead,
                         "gold_prob": answer.prob[item.gold],
                     }
                 )

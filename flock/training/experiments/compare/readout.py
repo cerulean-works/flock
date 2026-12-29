@@ -215,6 +215,9 @@ def readout(config: CompareConfig) -> list[dict]:
         # A continued arm's data is its start's and its own: the row names the saves it began at.
         if config.start is not None:
             row["start"] = [s.model_dump() for s in plan.saves if s.size == size_name]
+        # Arms that differ only in precision differ here, so a row names its format.
+        if (precision := config.all_arms[arm_name].precision) is not None:
+            row["precision"] = precision.model_dump()
         rows.append(row)
     table.parent.mkdir(parents=True, exist_ok=True)
     with open(table, "a+") as handle:

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::api::{Api, Failure, resolve};
 use crate::args::Args;
-use crate::json::{dumps, text};
+use crate::json::{dumps, text, truthy};
 use crate::names::{self, Kind, Ref, segment, split_project};
 
 /// Prints a line. When nobody reads it any more, as in `flock ... | head -1`, the command stops with
@@ -105,18 +105,6 @@ fn items<'a>(value: &'a Value, name: &str) -> Result<&'a Vec<Value>, Failure> {
     field(value, name)?.as_array().ok_or(Failure::Strange)
 }
 
-/// Whether Python takes a field as true.
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(value) => *value,
-        Value::Number(number) => number.as_f64() != Some(0.0),
-        Value::String(text) => !text.is_empty(),
-        Value::Array(items) => !items.is_empty(),
-        Value::Object(items) => !items.is_empty(),
-    }
-}
-
 /// A time on this machine's clock, or in UTC, by C's `strftime`, which Python's `time` calls too.
 fn date(seconds: f64, format: &str, utc: bool) -> String {
     let format = CString::new(format).expect("a format has no null byte");
@@ -148,7 +136,8 @@ fn human(mut size: f64) -> String {
 // ---------------------------------------------------------------------- the account
 
 fn whoami(api: &mut Api, args: &Args) -> Ended {
-    let (status, me) = api.send("GET", "me", &[], None)?;
+    // Python's `flock whoami` asks once and lets Python word a failure.
+    let (status, me) = api.send_once("GET", "me", &[], None)?;
     let mut me = me.ok_or(Failure::Strange)?;
     let host = api.credentials.host.clone();
     if status != 200 {
