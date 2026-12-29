@@ -555,7 +555,8 @@ def test_a_changed_file_refuses_to_resume(
 ) -> None:
     source, push, _calls = crashed
     journal = push("before-send.s3.UploadPart", 2)
-    (source / "README.md").write_text("# changed\n")
+    # Of another length: where file times are coarse, the same length would look unchanged.
+    (source / "README.md").write_text("# a changed model\n")
     with pytest.raises(models.ModelError, match="README.md"):
         models.resume_uploads("flock/m")
     refused = flock_cli("models", "uploads", "resume", journal["ulid"])

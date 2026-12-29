@@ -594,6 +594,8 @@ class WrittenResults:
             Reads one of the run's files by its name in the folder or on the run, such as `predictions/arc_easy.jsonl`, or returns `None` if there is no such file.
         read_bytes (`Callable[[str], bytes | None]`, *optional*):
             Reads a file as `read_file` does, as bytes, for the per-token values. Without it, [`tokens`] reads none.
+        sizes (`Callable[[], dict[str, int]]`, *optional*):
+            Returns the size of each of the run's files by name. Without it, [`~eval.outcomes.read_outcomes`] reads none, and a comparison reads the predictions.
     """
 
     source: str
@@ -603,6 +605,7 @@ class WrittenResults:
     suites: list[SuiteResult]
     read_file: Callable[[str], str | None]
     read_bytes: Callable[[str], bytes | None] | None = None
+    sizes: Callable[[], dict[str, int]] | None = None
 
     def tokens(self, task: str, ids: Collection[str] | None = None) -> list[dict[str, Any]] | None:
         """
@@ -633,12 +636,12 @@ class WrittenResults:
         chosen = [("id", "in", sorted(ids))] if ids is not None else None
         return pq.read_table(pa.BufferReader(data), filters=chosen).to_pylist()
 
-    def predictions(self, task: str) -> list[dict[str, Any]] | None:
+    def predictions_file(self, task: str) -> str:
         """
-        Returns `task`'s prediction rows, one per doc, or `None` if the run has no predictions file for it. The header line a file has from schema 11 on is left out. On a tracker run, a task on a private dataset is read from `private/predictions/<task>.jsonl`.
+        Returns the name [`predictions`] reads `task`'s rows from.
 
         Raises:
-            `ValueError`: if `task` isn't a single file name, so a name read from a file can't reach outside `predictions/`.
+            `ValueError`: if `task` isn't a single file name.
         """
         name = predictions_name(task)
         # A tracker run holds a private dataset's rows under `private/`, which only the
@@ -646,7 +649,16 @@ class WrittenResults:
         on_run = self.source.startswith("run:")
         if on_run and any(t.task == task and t.dataset.private for t in self.tasks):
             name = f"private/{name}"
-        text = self.read_file(name)
+        return name
+
+    def predictions(self, task: str) -> list[dict[str, Any]] | None:
+        """
+        Returns `task`'s prediction rows, one per doc, or `None` if the run has no predictions file for it. The header line a file has from schema 11 on is left out. On a tracker run, a task on a private dataset is read from `private/predictions/<task>.jsonl`.
+
+        Raises:
+            `ValueError`: if `task` isn't a single file name, so a name read from a file can't reach outside `predictions/`.
+        """
+        text = self.read_file(self.predictions_file(task))
         if text is None:
             return None
         # Split at newlines only: `splitlines` also splits at U+2028 and the like, which text
@@ -665,9 +677,10 @@ class WrittenResults:
         source: str,
         read_file: Callable[[str], str | None],
         read_bytes: Callable[[str], bytes | None] | None = None,
+        sizes: Callable[[], dict[str, int]] | None = None,
     ) -> WrittenResults:
         """
-        Reads a written run's `results.json` with `read_file`, which reads one of the run's files by name, keeping `read_bytes` to read its per-token values. [`read_results`] calls it for a folder or a tracker run; the Flock app calls it with its own store of run files.
+        Reads a written run's `results.json` with `read_file`, which reads one of the run's files by name, keeping `read_bytes` to read its per-token values and `sizes` to read its outcomes. [`read_results`] calls it for a folder or a tracker run; the Flock app calls it with its own store of run files.
 
         Raises:
             `FileNotFoundError`: if `read_file` finds no `results.json`.
@@ -714,6 +727,7 @@ class WrittenResults:
                 suites=[SuiteResult(**entry) for entry in data["suites"]],
                 read_file=read_file,
                 read_bytes=read_bytes,
+                sizes=sizes,
             )
         # Not JSON, a missing key, a field these types don't have, or a value of the wrong type.
         except (json.JSONDecodeError, KeyError, TypeError, AttributeError) as error:
