@@ -662,8 +662,8 @@ class ScoringModel:
         logprob, is_greedy, continuation_tokens = self._logprobs(encoded, tokens)
         return Scores(
             logprob,
-            num_tokens.to(self.device, non_blocking=True),
-            torch.tensor(tokens_cut, dtype=torch.int64).to(self.device, non_blocking=True),
+            _host_to_device(num_tokens, self.device),
+            _host_to_device(torch.tensor(tokens_cut, dtype=torch.int64), self.device),
             is_greedy,
             continuation_tokens,
         )
@@ -725,8 +725,8 @@ class ScoringModel:
         rows, columns = filled.nonzero(as_tuple=True)
         by_window = torch.zeros(len(per_text), width, dtype=torch.float64, device=self.device)
         cells = (
-            rows.to(self.device, non_blocking=True),
-            columns.to(self.device, non_blocking=True),
+            _host_to_device(rows, self.device),
+            _host_to_device(columns, self.device),
         )
         window_logprob, window_is_greedy, _ = self._logprobs(windows)
         by_window[cells] = window_logprob.double()
@@ -738,7 +738,7 @@ class ScoringModel:
         num_tokens = torch.tensor([len(ids) for ids in token_ids], dtype=torch.int64)
         return Scores(
             logprob,
-            num_tokens.to(self.device, non_blocking=True),
+            _host_to_device(num_tokens, self.device),
             torch.zeros(len(token_ids), dtype=torch.int64, device=self.device),
             greedy_by_window.all(-1),
         )
@@ -771,9 +771,9 @@ class ScoringModel:
         pin = sdpa_kernel(getattr(SDPBackend, backend)) if backend else nullcontext()
         with _eval_mode(self.model), pin:
             for batch in self._batches(order, input_lengths):
-                # `non_blocking` on these small CPU tensors: the copy is staged at once and the
-                # host never waits for GPU work already queued.
-                index = torch.tensor(batch).to(self.device, non_blocking=True)
+                # Pinned on CUDA, so every copy is queued without waiting for the GPU and the
+                # host pads the next batch while this one's forward pass runs.
+                index = _host_to_device(torch.tensor(batch), self.device)
                 scored = self._score([encoded[i] for i in batch], tokens)
                 logprob[index], is_greedy[index] = scored.logprob, scored.is_greedy
                 if values is not None and scored.values is not None:
@@ -1137,9 +1137,9 @@ class ScoringModel:
         # different kernel changes BF16 scores slightly. Packing also changes which
         # positions `logits_to_keep` must keep.
         logits = self.model(
-            input_ids=batch.input_ids.to(device, non_blocking=True),
-            attention_mask=batch.attention_mask.to(device, non_blocking=True),
-            position_ids=batch.position_ids.to(device, non_blocking=True),
+            input_ids=_host_to_device(batch.input_ids, device),
+            attention_mask=_host_to_device(batch.attention_mask, device),
+            position_ids=_host_to_device(batch.position_ids, device),
             use_cache=False,
             # Full-vocabulary logits for the few-shot context would dominate memory.
             logits_to_keep=batch.keep,
@@ -1148,8 +1148,8 @@ class ScoringModel:
             raise ValueError(f"{self.name} ignored logits_to_keep: got {logits.shape[1]} positions")
 
         # With weights on several devices, the logits come out on the last one.
-        targets = batch.targets.to(logits.device, non_blocking=True)
-        scored = batch.scored.to(logits.device, non_blocking=True)
+        targets = _host_to_device(batch.targets, logits.device)
+        scored = _host_to_device(batch.scored, logits.device)
         token_logprob, token_is_argmax, stats = _target_logprobs(logits, targets, values)
 
         # `where`, not a product: logits at padding positions may not be finite.
@@ -1211,7 +1211,7 @@ class _TokenBuffer:
             # Right-aligned like the kept logits: a continuation fills its last columns.
             columns[width - self.lengths[i] :] = range(self.starts[i], self.starts[i + 1])
             index.append(columns)
-        index = torch.tensor(index).to(values["logprob"].device, non_blocking=True)
+        index = _host_to_device(torch.tensor(index), values["logprob"].device)
         for name, array in self.arrays.items():
             array[index] = values[name]
 
@@ -1327,6 +1327,13 @@ def _target_logprobs(
             stats["rank"][rows, cut] = above.sum(-1) + 1
 
     return token_logprob, token_is_argmax, stats
+
+
+def _host_to_device(tensor: torch.Tensor, device: torch.device) -> torch.Tensor:
+    """Copies a host tensor to `device` without waiting for queued GPU work: CUDA copies overlap host work only from pinned memory, so it is pinned first."""
+    if device.type == "cuda":
+        tensor = tensor.pin_memory()
+    return tensor.to(device, non_blocking=True)
 
 
 @contextmanager

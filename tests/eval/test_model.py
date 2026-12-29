@@ -696,6 +696,34 @@ def test_on_cuda_scoring_runs_pinned_and_repeats_in_bf16(
     assert first.isfinite().all() and rolling[0].isfinite().all()
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="pinning applies on CUDA only")
+def test_pinned_copies_score_bit_identically_to_pageable_copies(
+    lm: LlamaForCausalLM,
+    tokenizer: PreTrainedTokenizerFast,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cuda_model = copy.deepcopy(lm)
+    cast(torch.nn.Module, cuda_model).to(device="cuda", dtype=torch.bfloat16)
+    scorer = ScoringModel(cuda_model, tokenizer, name="tiny@0")
+    pinned = scorer.loglikelihood(REQUESTS, tokens=True)
+    pinned_rolling = scorer.rolling_loglikelihood(TEXTS, 8)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            model, "_host_to_device", lambda tensor, device: tensor.to(device, non_blocking=True)
+        )
+        pageable = scorer.loglikelihood(REQUESTS, tokens=True)
+        pageable_rolling = scorer.rolling_loglikelihood(TEXTS, 8)
+
+    assert torch.equal(pinned.logprob, pageable.logprob)
+    assert torch.equal(pinned.is_greedy, pageable.is_greedy)
+    assert torch.equal(pinned_rolling.logprob, pageable_rolling.logprob)
+    assert pinned.continuation_tokens is not None and pageable.continuation_tokens is not None
+    for name in ("token_ids", "logprob", "rank", "entropy", "top1_logprob", "logprob_std"):
+        assert torch.equal(
+            getattr(pinned.continuation_tokens, name), getattr(pageable.continuation_tokens, name)
+        )
+
+
 def test_score_rejects_a_model_that_ignores_logits_to_keep(
     scorer: ScoringModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
