@@ -30,9 +30,10 @@ def launch(index: int, gpus: int, nodes: int, module: list[str]) -> str:
         return f"CUDA_VISIBLE_DEVICES={devices} {shlex.join(torchrun)}"
     per_node = gpus // nodes
     # As trainer.md's multi-node launcher: a step takes one CPU unless told to take the node's,
-    # gets none of the submitter's limits, and ends everywhere when one node fails.
+    # gets of the job's limits only its core dump limit (a job holding tokens sets it to 0), and
+    # ends everywhere when one node fails.
     srun = f"srun --nodes={nodes} --ntasks={nodes} --ntasks-per-node=1 --gpus-per-node={per_node}"
-    srun += ' --cpus-per-task="$SLURM_CPUS_ON_NODE" --propagate=NONE --cpu-bind=none'
+    srun += ' --cpus-per-task="$SLURM_CPUS_ON_NODE" --propagate=CORE --cpu-bind=none'
     srun += " --kill-on-bad-exit=1"
     # Each node's rank is its task's; rank 0 listens on the first node, at a port by job id.
     torchrun = f"exec torchrun --nnodes={nodes} --nproc-per-node={per_node}"
