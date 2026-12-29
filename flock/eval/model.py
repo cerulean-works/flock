@@ -1330,7 +1330,7 @@ def _target_logprobs(
 
 
 def _host_to_device(tensor: torch.Tensor, device: torch.device) -> torch.Tensor:
-    """Copies a host tensor to `device` without waiting for queued GPU work: CUDA copies overlap host work only from pinned memory, so it is pinned first."""
+    """Copies a host tensor to `device` without waiting on queued GPU work; pinned on CUDA."""
     if device.type == "cuda":
         tensor = tensor.pin_memory()
     return tensor.to(device, non_blocking=True)
