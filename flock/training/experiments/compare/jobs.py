@@ -29,15 +29,16 @@ def launch(index: int, gpus: int, nodes: int, module: list[str]) -> str:
         torchrun = ["torchrun", f"--nproc-per-node={gpus}", "--standalone", "-m", *module]
         return f"CUDA_VISIBLE_DEVICES={devices} {shlex.join(torchrun)}"
     per_node = gpus // nodes
-    # srun's steps take no CPUs from sbatch's --cpus-per-task unless told; one bad node ends all.
+    # As trainer.md's multi-node launcher: a step takes one CPU unless told to take the node's,
+    # gets none of the submitter's limits, and ends everywhere when one node fails.
     srun = f"srun --nodes={nodes} --ntasks={nodes} --ntasks-per-node=1 --gpus-per-node={per_node}"
-    srun += ' --cpus-per-task="$SLURM_CPUS_PER_TASK" --kill-on-bad-exit=1'
-    # The rendezvous expands in the job: the first node, a port by job id.
-    torchrun = f"torchrun --nnodes={nodes} --nproc-per-node={per_node} --rdzv-backend=c10d"
-    torchrun += (
-        ' --rdzv-id="$SLURM_JOB_ID" --rdzv-endpoint="$head:$((29500 + SLURM_JOB_ID % 1000))"'
-    )
-    return f"{srun} {torchrun} -m {shlex.join(module)}"
+    srun += ' --cpus-per-task="$SLURM_CPUS_ON_NODE" --propagate=NONE --cpu-bind=none'
+    srun += " --kill-on-bad-exit=1"
+    # Each node's rank is its task's; rank 0 listens on the first node, at a port by job id.
+    torchrun = f"exec torchrun --nnodes={nodes} --nproc-per-node={per_node}"
+    torchrun += ' --node-rank="$SLURM_PROCID" --master-addr="$0" --master-port="$1" -m "${@:2}"'
+    where = '"$head" "$((29500 + SLURM_JOB_ID % 1000))"'
+    return f"{srun} bash -c {shlex.quote(torchrun)} {where} {shlex.join(module)}"
 
 
 def submit(
@@ -49,7 +50,7 @@ def submit(
 ) -> None:
     """Submit every planned run that has no export and was never submitted, plus `retry`, packed onto nodes; with `arms`, only those arms' runs; with `shapes`, a size's runs on that many GPUs each instead of its `gpus`.
 
-    A job holds as many runs of one size as fit on one node (`node_gpus`). A run on fewer GPUs than its size plans trains the same updates on the same rows, the rest of its ranks as micro-batches (`train`), and gets its planned hours spread over the GPUs it has. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure. The job script holds only those runs: the cluster's settings (thread caps, network, compile caches, a check that the GPUs are free) belong to the `submit` command, which wraps the script.
+    A job holds as many runs of one size as fit on one node (`node_gpus`), or one run past a node on whole nodes, one `torchrun` a node through `srun`. A run on fewer GPUs than its size plans trains the same updates on the same rows, the rest of its ranks as micro-batches (`train`), and gets its planned hours spread over the GPUs it has. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure. The job script holds only those runs: the cluster's settings (thread caps, network, compile caches, a check that the GPUs are free) belong to the `submit` command, which wraps the script.
 
     Raises:
         `ValueError`: If a run to retry is not planned or would move with its saves to another number of GPUs than its last job's, a shape names no size or does not divide its size's `gpus`, an arm is not built, another submit holds the workdir, or the budget would be passed.
