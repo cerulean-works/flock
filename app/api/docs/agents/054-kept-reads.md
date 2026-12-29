@@ -30,7 +30,7 @@ It all shares `SampledCache` and its one memory limit (`FLOCK_SAMPLED_CACHE_MB`)
 
 ### D339. A pair's answer is kept under its files' listing
 
-A comparison is computed from files, so its key is the hash of both runs' listings: names, sizes and times. An upload stores the file before it lists it, so a listed file can be read. It is kept in the same cache as the rest, so one limit holds for all (the squares had a count of 8 pairs before). Visitors who ask for one answer at once share the computation. It goes on after they leave, so diffs and squares have workers of their own and never hold up the lists and docs of a pair.
+A comparison is computed from files, so its key is the hash of both runs' listings: names, sizes and times. An upload stores the file before it lists it, so a listed file can be read. Should the S3 server lack one all the same, the answer made without it isn't kept. It is kept in the same cache as the rest, so one limit holds for all (the squares had a count of 8 pairs before). Visitors who ask for one answer at once share the computation. It goes on after they leave, so diffs and squares have workers of their own and never hold up the lists and docs of a pair.
 
 ### D340. A pair's files are read ahead
 

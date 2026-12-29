@@ -9,6 +9,7 @@ from collections import Counter, OrderedDict
 from collections.abc import Callable, Iterable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
+from itertools import islice
 from pathlib import PurePosixPath
 
 import httpx
@@ -61,6 +62,8 @@ class PairFiles:
     # The files to be read next with their sizes, in order, and those whose read has started.
     planned: OrderedDict[tuple[int, str], tuple[Run, int]] = field(default_factory=OrderedDict)
     started: dict[tuple[int, str], tuple[Future[bytes | None], int]] = field(default_factory=dict)
+    # The files asked for that weren't there.
+    absent: set[tuple[int, str]] = field(default_factory=set)
 
     def read_ahead(self, files: Iterable[tuple[Run, str, int]]) -> None:
         """Start reading ``files`` (run, name, size) before they are asked for, in this order and a few at a time. The budget counts a file once ``read`` returns it."""
@@ -107,6 +110,7 @@ class PairFiles:
         data = (ahead[0] if ahead else self._fetch(run, name)).result()
         self._start_reads()
         if data is None:
+            self.absent.add((run.pk, name))
             return None
         # Files read side by side each fit what was left when they started, not together.
         if len(data) > self.left:
@@ -207,7 +211,8 @@ class EvalRuns:
     def read_ahead(self, written: list[WrittenResults], tasks: Iterable[str]) -> None:
         """Start reading the predictions of ``tasks``, which the comparison then asks for in this order. A task whose predictions a run doesn't list, or the viewer can't read, isn't read ahead: the comparison leaves it out."""
         planned = []
-        for task in tasks:
+        # The comparison looks up a file or more for each task, so it is refused before any later one.
+        for task in islice(tasks, PAIR_FILES):
             names = [results.predictions_file(task) for results in written]
             found = [
                 (of.run, name, self.sizes[of.run.pk, name])
@@ -217,6 +222,10 @@ class EvalRuns:
             if len(found) == len(self.runs):
                 planned += found
         self.files.read_ahead(planned)
+
+    def whole(self) -> bool:
+        """Whether every listed file read so far was there. One the S3 server lacks may come back without a new listing, so an answer made without it isn't kept."""
+        return self.files.absent.isdisjoint(self.sizes)
 
     def close(self) -> None:
         """Stop the reads nothing asked for."""
@@ -231,8 +240,14 @@ class KeptAnswers:
         self.pool = pool
         self.running: dict[str, asyncio.Future[bytes]] = {}
 
-    async def get(self, cache: SampledCache, key: str, compute: Callable[[], bytes]) -> bytes:
-        """The answer kept under ``key``, or ``compute``'s, with the request's context, which the file reads it sends back to the event loop then have too."""
+    async def get(
+        self,
+        cache: SampledCache,
+        key: str,
+        compute: Callable[[], bytes],
+        whole: Callable[[], bool] = lambda: True,
+    ) -> bytes:
+        """The answer kept under ``key``, or ``compute``'s, with the request's context, which the file reads it sends back to the event loop then have too. It is kept if ``whole`` says so once computed."""
         kept = cache.get((self.name, key))
         if kept is not cache.MISSING:
             return kept
@@ -242,13 +257,19 @@ class KeptAnswers:
             loop = asyncio.get_running_loop()
             running = loop.run_in_executor(self.pool, context.run, compute)
             self.running[key] = running
-            running.add_done_callback(functools.partial(self._keep, cache, key))
+            running.add_done_callback(functools.partial(self._keep, cache, key, whole))
         return await asyncio.shield(running)
 
-    def _keep(self, cache: SampledCache, key: str, done: asyncio.Future[bytes]) -> None:
+    def _keep(
+        self,
+        cache: SampledCache,
+        key: str,
+        whole: Callable[[], bool],
+        done: asyncio.Future[bytes],
+    ) -> None:
         # Kept even when every visitor has left, so the next one finds it. An error never is.
         self.running.pop(key, None)
-        if done.cancelled() or done.exception() is not None:
+        if done.cancelled() or done.exception() is not None or not whole():
             return
         cache.put((self.name, key), done.result(), len(done.result()))
 

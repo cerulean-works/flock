@@ -705,6 +705,31 @@ def test_only_predictions_no_outcomes_file_replaces_are_read(
         assert names == [], route
 
 
+def test_an_answer_made_without_a_listed_file_is_not_kept(
+    flock: FlockServer, api: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The S3 server can lack a listed file for a while; once it is back, the listing is the same and the next visit has the whole answer."""
+    for run, right in (("a", [True, False]), ("b", [False, True])):
+        folder = write_run(tmp_path / run, {"t": ("h", right), "u": ("h", right)})
+        log_run(api, "p", run, with_suites(folder, {"s": ["t", "u"]}))
+    read_file, lost = flock.store.read_file, ["predictions/u.jsonl"]
+
+    async def lossy(run: Run, name: str, **kwargs: Any) -> bytes | None:
+        return None if name in lost else await read_file(run, name, **kwargs)
+
+    monkeypatch.setattr(flock.store, "read_file", lossy)
+    routes = [f"{P}/p/runs/a/{route}" for route in ("diff", "items/suites")]
+    short = [api.get(route, **{"with": "flock/p/b"}) for route in routes]
+    lost.clear()
+    full = [api.get(route, **{"with": "flock/p/b"}) for route in routes]
+
+    assert [answer.status for answer in short + full] == [200] * 4
+    assert short[0].json()["not_compared"] == [["u", "no_predictions"]]
+    assert full[0].json()["not_compared"] == []
+    assert short[1].json()["suites"][0]["tasks"] == ["t"]
+    assert full[1].json()["suites"][0]["tasks"] == ["t", "u"]
+
+
 def test_the_row_is_refused_as_the_list_is(api: Client, tmp_path: Path) -> None:
     """A run before schema 11 has no items to draw: eval's refusal, as the list gives it (029)."""
     new = with_suites(write_run(tmp_path / "new", {"t": ("h", [True])}), {"s": ["t"]})

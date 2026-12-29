@@ -842,7 +842,7 @@ async def diff_runs(
 
     try:
         with telemetry.span("compare eval runs"):
-            answer = await DIFF_ANSWERS.get(store.sampled, await pair.key(), compare)
+            answer = await DIFF_ANSWERS.get(store.sampled, await pair.key(), compare, pair.whole)
         return Response(answer, media_type="application/json")
     except FileNotFoundError as exc:
         raise APIError(404, str(exc)) from exc
@@ -1113,7 +1113,7 @@ async def run_items_suites(
 
     try:
         with telemetry.span("compute eval squares"):
-            answer = await SQUARE_ANSWERS.get(store.sampled, await pair.key(), read)
+            answer = await SQUARE_ANSWERS.get(store.sampled, await pair.key(), read, pair.whole)
     except FileNotFoundError as exc:
         raise APIError(404, str(exc)) from exc
     except ValueError as exc:
