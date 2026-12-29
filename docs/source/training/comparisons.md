@@ -18,7 +18,7 @@ A config is a `CompareConfig`, read from JSON with `CompareConfig.load`. Unknown
 | `base` | none | The arm the verdicts are against, unless an arm names its own. |
 | `metrics` | `["base_easy:qa_bpb", "fineweb_en", "tw_text", "fineweb_zh_hant", "zh_tw:bpb"]` | Suites or tasks of the verdicts, each scored in bits per byte. |
 | `budget_h200h` | required | Planned H200 hours past which `submit` refuses a job. |
-| `submit` | required | Shell command that submits one job, formatted with `name`, `gpus`, `hours` and `command`. |
+| `submit` | required | Shell command that submits one job, formatted with `name`, `gpus` (on each node), `nodes`, `hours` and `command`. A size past one node needs `{nodes}`. |
 | `score` | required | Shell command that scores runs' exports, formatted with `workdir` and `runs` (space-separated run names). |
 | `results` | required | The results table, a JSON-lines file that `readout` appends to. |
 | `wandb_project` | `"proxy-recipe"` | Tracker project of the runs. |
@@ -40,7 +40,7 @@ A config is a `CompareConfig`, read from JSON with `CompareConfig.load`. Unknown
 | `model` | required | Exactly `hidden_size`, `intermediate_size`, `num_hidden_layers`, `num_attention_heads` and `num_key_value_heads`, replaced in Meta's Llama 3.2 1B config. RoPE and the vocabulary stay Meta's. Heads divide `hidden_size`, KV heads divide heads, and the head width is even. |
 | `updates` | required | Optimizer updates of every run at this size. Each phase of the schedule needs at least one. |
 | `tokens_per_update` | required | Mean trained targets per update. A run trains `updates * tokens_per_update` targets. |
-| `gpus` | required | GPUs per run, 1 to 8, on one node. |
+| `gpus` | required | GPUs per run: up to one node's, or a multiple of them, which the run spans as whole nodes. |
 | `seeds` | required | Distinct model initialization seeds, at least one. |
 | `floors` | none | JSON file whose `floors` map each metric to an object with its `pooled_sd`. `plan` reads it once and keeps the values. Without it the verdicts read `no floor measured`. |
 | `h200_hours_per_run` | required | Planned H200 hours of one run, training and scoring, for the budget. |
@@ -119,6 +119,8 @@ Each arm's rows per rank per update is `rows // ((updates + workers) * gpus)`, c
 ### submit
 
 A job holds as many runs of one size as fit on 8 GPUs, side by side. It runs each run with `torchrun` on its share of the GPUs, and exits non-zero if any run failed. The `submit` command wraps the job script, so your cluster's settings go there. A job's planned cost is its runs times `h200_hours_per_run`, and its wall time is `ceil(1.5 * h200_hours_per_run / gpus)` hours.
+
+A run on more GPUs than a node holds gets a job of its own on whole nodes. The job script starts one `torchrun` per node through `srun`, with every CPU the job holds on that node, and rank 0 listens on the node that runs the job script. So the `submit` command asks for `{nodes}` whole nodes with `{gpus}` GPUs on each (`sbatch --nodes {nodes} --gpus-per-node {gpus} --exclusive --mem=0`, or a node's CPUs and memory by name), and must not pin NCCL to the loopback device. Only the first node runs the `submit` command's own settings: the other nodes get its environment variables and its core dump and open-file limits, but not its other commands, such as a check that the GPUs are free.
 
 - **Skipped runs.** A run already exported or in the ledger isn't submitted again, unless `--retry` names it.
 - **`--dry-run`** writes the job scripts and prints the commands, but submits nothing and leaves the ledger alone.

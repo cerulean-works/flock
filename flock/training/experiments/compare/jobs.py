@@ -22,6 +22,28 @@ def exported(config: CompareConfig, run: str, updates: int) -> bool:
     ).exists()
 
 
+def launch(index: int, gpus: int, nodes: int, module: list[str]) -> str:
+    """The job script's line that starts one run's ranks of `python -m <module>`: the `index`-th run's slice of the node's GPUs, or one `torchrun` per node across `nodes` whole nodes, meeting at the node that runs the job script (`$head`)."""
+    if nodes == 1:
+        devices = ",".join(f"${{gpus[{index * gpus + g}]}}" for g in range(gpus))
+        torchrun = ["torchrun", f"--nproc-per-node={gpus}", "--standalone", "-m", *module]
+        return f"CUDA_VISIBLE_DEVICES={devices} {shlex.join(torchrun)}"
+    per_node = gpus // nodes
+    # As trainer.md's multi-node launcher: a step takes one CPU unless told to take the job's on
+    # its node, and ends everywhere when one node fails. Of the job's limits it takes the core dump
+    # limit (a job holding tokens sets 0) and the open-file one, not the process or locked-memory
+    # ones (NCCL wants the node's own), and the whole environment even under `sbatch --export=NONE`; it waits for rank
+    # 0's export however early the other nodes finish.
+    srun = f"srun --nodes={nodes} --ntasks={nodes} --ntasks-per-node=1 --gpus-per-node={per_node}"
+    srun += ' --cpus-per-task="$SLURM_CPUS_ON_NODE" --propagate=CORE,NOFILE'
+    srun += " --export=ALL --cpu-bind=none --kill-on-bad-exit=1 --wait=0"
+    # Each node's rank is its task's; rank 0 listens on the script's node, at a port by job id.
+    torchrun = f"exec torchrun --nnodes={nodes} --nproc-per-node={per_node}"
+    torchrun += ' --node-rank="$SLURM_PROCID" --master-addr="$0" --master-port="$1" -m "${@:2}"'
+    where = '"$head" "$((29500 + SLURM_JOB_ID % 1000))"'
+    return f"{srun} bash -c {shlex.quote(torchrun)} {where} {shlex.join(module)}"
+
+
 def submit(
     config: CompareConfig,
     retry: tuple[str, ...] = (),
@@ -31,7 +53,7 @@ def submit(
 ) -> None:
     """Submit every planned run that has no export and was never submitted, plus `retry`, packed onto nodes; with `arms`, only those arms' runs; with `shapes`, a size's runs on that many GPUs each instead of its `gpus`.
 
-    A job holds as many runs of one size as fit on one node (`node_gpus`). A run on fewer GPUs than its size plans trains the same updates on the same rows, the rest of its ranks as micro-batches (`train`), and gets its planned hours spread over the GPUs it has. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure. The job script holds only those runs: the cluster's settings (thread caps, network, compile caches, a check that the GPUs are free) belong to the `submit` command, which wraps the script.
+    A job holds as many runs of one size as fit on one node (`node_gpus`), or one run past a node on whole nodes, one `torchrun` a node through `srun`. A run on fewer GPUs than its size plans trains the same updates on the same rows, the rest of its ranks as micro-batches (`train`), and gets its planned hours spread over the GPUs it has. Its planned cost is its runs times the size's `h200_hours_per_run`; the stage refuses a job that would take the ledger (`ledger.jsonl`, one line per submitted job) past `budget_h200h`. Each job runs `train` once per run, side by side, on a copy of the config named by its digest (`jobs/config-<digest>.json`), then exits with the first failure. The job script holds only those runs: the cluster's settings (thread caps, network, compile caches, a check that the GPUs are free) belong to the `submit` command, which wraps the script.
 
     Raises:
         `ValueError`: If a run to retry is not planned or would move with its saves to another number of GPUs than its last job's, a shape names no size or does not divide its size's `gpus`, an arm is not built, another submit holds the workdir, or the budget would be passed.
@@ -41,7 +63,12 @@ def submit(
     workdir = Path(config.workdir)
     shapes = dict(shapes or {})
     for size_name, gpus in shapes.items():
-        if size_name not in config.sizes or gpus < 1 or config.sizes[size_name].gpus % gpus:
+        if (
+            size_name not in config.sizes
+            or gpus < 1
+            or config.sizes[size_name].gpus % gpus
+            or (gpus > config.node_gpus and gpus % config.node_gpus)
+        ):
             raise ValueError(f"no run of {size_name} trains on {gpus} GPUs")
     # One submitter at a time: two reading the same ledger would both pass the budget.
     with open(workdir / "submit.lock", "a") as lock:
@@ -95,7 +122,9 @@ def submit(
         for size_name, runs in pending.items():
             size = config.sizes[size_name]
             run_gpus = shapes.get(size_name, size.gpus)
-            per_job = config.node_gpus // run_gpus
+            # A run past one node spans whole nodes, alone in its job.
+            nodes = max(1, run_gpus // config.node_gpus)
+            per_job = max(1, config.node_gpus // run_gpus)
             for first in range(0, len(runs), per_job):
                 group = runs[first : first + per_job]
                 names = [config.run_name(*run) for run in group]
@@ -105,28 +134,18 @@ def submit(
                         f"{names} would take the ledger to {spent + cost:.1f} H200-h, "
                         f"past the budget of {config.budget_h200h}"
                     )
-                lines = [
-                    "set -u",
+                lines = ["set -u"]
+                if nodes == 1:
                     # Runs split the GPUs the scheduler gave the job, in its order.
-                    'IFS=, read -ra gpus <<< "$CUDA_VISIBLE_DEVICES"',
-                    "pids=()",
-                ]
+                    lines.append('IFS=, read -ra gpus <<< "$CUDA_VISIBLE_DEVICES"')
+                else:
+                    # The batch host, where srun places task 0: the node list sorts by name.
+                    lines.append('head="$SLURMD_NODENAME"')
+                lines.append("pids=()")
                 for index, (arm, size_label, seed) in enumerate(group):
-                    first = index * run_gpus
-                    devices = ",".join(f"${{gpus[{first + g}]}}" for g in range(run_gpus))
-                    train = [
-                        "torchrun",
-                        f"--nproc-per-node={run_gpus}",
-                        "--standalone",
-                        "-m",
-                        "flock.training.experiments.compare",
-                        "train",
-                        str(snapshot),
-                        arm,
-                        size_label,
-                        str(seed),
-                    ]
-                    lines.append(f"CUDA_VISIBLE_DEVICES={devices} {shlex.join(train)} &")
+                    train = ["flock.training.experiments.compare", "train", str(snapshot)]
+                    train += [arm, size_label, str(seed)]
+                    lines.append(launch(index, run_gpus, nodes, train) + " &")
                     lines.append("pids+=($!)")
                 lines += [
                     "code=0",
@@ -140,7 +159,8 @@ def submit(
                 hours = math.ceil(1.5 * size.h200_hours_per_run / run_gpus)
                 command = config.submit.format(
                     name=job,
-                    gpus=len(group) * run_gpus,
+                    gpus=len(group) * run_gpus // nodes,
+                    nodes=nodes,
                     hours=hours,
                     command=shlex.join(["bash", str(script)]),
                 )

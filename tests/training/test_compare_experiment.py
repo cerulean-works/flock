@@ -145,7 +145,7 @@ def test_config_refuses_runs_it_could_not_launch_or_tell_apart(tmp_path: Path) -
             sizes={"c": size, "b-c": size},
             base=None,
         )
-    with pytest.raises(ValidationError, match="less than or equal to 8"):
+    with pytest.raises(ValidationError, match="so whole nodes"):
         make_config(tmp_path, sizes={"tiny": size.model_dump() | {"gpus": 9}})
     with pytest.raises(ValidationError, match="schedule phase empty"):
         make_config(tmp_path, bench={"warmup": 0.01})
@@ -602,9 +602,47 @@ def test_a_job_packs_the_runs_one_node_holds(tmp_path: Path) -> None:
     ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
     assert [len(job["runs"]) for job in ledger] == [4, 4, 1]
 
-    wide = config.sizes["tiny"].model_dump() | {"gpus": 8}
-    with pytest.raises(ValueError, match="past a node's 4"):
-        make_config(tmp_path, node_gpus=4, sizes={"tiny": wide})
+    # Past one node a run spans whole nodes, and the submit line must say how many, per node.
+    total = "sbatch --nodes {nodes} --gpus {gpus} {command}"
+    typed = "sbatch --nodes {nodes} -G  'h200:{gpus}' {command}"
+    for gpus, line, match in (
+        (6, config.submit, "so whole nodes"), (8, config.submit, "no {nodes}"),
+        (8, total, "--gpus-per-node"), (8, typed, "--gpus-per-node"),
+    ):  # fmt: skip
+        wide = config.sizes["tiny"].model_dump() | {"gpus": gpus}
+        with pytest.raises(ValueError, match=match):
+            make_config(tmp_path, node_gpus=4, submit=line, sizes={"tiny": wide})
+
+
+def test_a_run_past_one_node_spans_whole_nodes_in_a_job_of_its_own(tmp_path: Path) -> None:
+    tiny = make_config(tmp_path).sizes["tiny"].model_copy(update={"gpus": 4})
+    spans = "echo submitted {name} {gpus} {nodes} {hours} {command}"
+    config = make_config(
+        tmp_path, node_gpus=2, budget_h200h=99.0, submit=spans, sizes={"tiny": tiny}
+    )
+    plan(config)
+    build(config)
+    with pytest.raises(ValueError, match="on 3 GPUs"):
+        submit(config, shapes={"tiny": 3})
+    submit(config, arms=("base",))
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    # One run a job, two GPUs on each of two nodes.
+    assert [(len(job["runs"]), job["gpus_per_run"]) for job in ledger] == [(1, 4)] * 3
+    assert ledger[0]["answer"].startswith("submitted toy-tiny-000 2 2 ")
+    script = (Path(config.workdir) / "jobs" / "toy-tiny-000.sh").read_text()
+    assert "srun --nodes=2 --ntasks=2 --ntasks-per-node=1 --gpus-per-node=2 " in script
+    assert '--cpus-per-task="$SLURM_CPUS_ON_NODE" --propagate=CORE,NOFILE --export' in script
+    assert " --export=ALL --cpu-bind=none --kill-on-bad-exit=1 --wait=0 bash -c " in script
+    assert 'head="$SLURMD_NODENAME"' in script
+    assert '\'exec torchrun --nnodes=2 --nproc-per-node=2 --node-rank="$SLURM_PROCID"' in script
+    assert "--standalone" not in script and "CUDA_VISIBLE_DEVICES" not in script
+    assert subprocess.run(["bash", "-n", "-c", script], check=False).returncode == 0
+
+    # On one node's GPUs it packs as before, the other ranks as micro-batches.
+    submit(config, arms=("more",), shapes={"tiny": 2})
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert [(len(job["runs"]), job["gpus_per_run"]) for job in ledger[3:]] == [(1, 2)] * 3
+    assert ledger[3]["answer"].startswith("submitted toy-tiny-003 2 1 ")
 
 
 def test_runs_on_fewer_gpus_pack_onto_one_node(tmp_path: Path) -> None:
