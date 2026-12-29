@@ -679,6 +679,32 @@ def test_runs_with_outcomes_files_compare_byte_for_byte_as_without(
             assert ("private/predictions/exam.jsonl" in read) is exam_reads
 
 
+def test_only_predictions_no_outcomes_file_replaces_are_read(
+    flock: FlockServer, api: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Neither comparison starts a read, ahead or not, of predictions that both runs' outcomes files stand in for, reads the rest once, and answers a second visit without any."""
+    for run, right in (("a", [True, False]), ("b", [False, True])):
+        folder = write_run(tmp_path / run, {"t": ("h", right), "u": ("h", right)})
+        write_outcomes(with_suites(folder, {"s": ["t", "u"]}))
+        if run == "b":
+            path = Path(folder) / "outcomes.json"
+            data = json.loads(path.read_text())
+            data["tasks"] = [entry for entry in data["tasks"] if entry["task"] == "t"]
+            path.write_text(json.dumps(data))
+        log_run(api, "p", run, folder)
+    names = count_reads(flock, monkeypatch)
+    once = sorted(["results.json", "outcomes.json", "predictions/u.jsonl"] * 2)
+
+    for route in ("diff", "items/suites"):
+        names.clear()
+        first = api.get(f"{P}/p/runs/a/{route}", **{"with": "flock/p/b"})
+        assert first.status == 200, first.body
+        assert sorted(names) == once, route
+        names.clear()
+        assert api.get(f"{P}/p/runs/a/{route}", **{"with": "flock/p/b"}).body == first.body
+        assert names == [], route
+
+
 def test_the_row_is_refused_as_the_list_is(api: Client, tmp_path: Path) -> None:
     """A run before schema 11 has no items to draw: eval's refusal, as the list gives it (029)."""
     new = with_suites(write_run(tmp_path / "new", {"t": ("h", [True])}), {"s": ["t"]})

@@ -36,6 +36,8 @@ A comparison is computed from files, so its key is the hash of both runs' listin
 
 A pair of a large suite is over a thousand small files, and waiting for each in turn took longer than everything else. Up to 16 reads or 64 MB are under way at a time, in the order the comparison asks for them.
 
+Predictions that the runs' outcomes files replace aren't read ahead. The squares know which tasks those are. The diff reads the outcomes files itself, so when both runs have one, nothing is read ahead for it, and a task they don't cover is read when the diff comes to it.
+
 ### D341. The leaderboard can leave its scores out
 
 `?values=false` drops each row's `values`, most of the answer. The top-level `metrics` lists what a column can be, which the page took from the values before. The default answer still has both.
@@ -46,6 +48,6 @@ They count what is read (files, runs, queries), not seconds. Each fails if the r
 
 ## 4. Known gaps
 
-- A first visit to a pair still reads and parses every predictions file, hundreds of megabytes for a large suite. A small file of outcomes, written when the eval is logged, would avoid that.
+- A first visit to a pair without outcomes files on both runs, such as runs logged before those existed, still reads and parses every predictions file, hundreds of megabytes for a large suite.
 - What is kept is per replica, and gone at a restart.
 - `GET .../storage` of a large project reads its whole listing for each visit. Only the delete dialog asks for it.

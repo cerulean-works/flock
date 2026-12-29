@@ -190,8 +190,19 @@ class EvalRuns:
                 return self.files.read_bytes(of.run, name, of.readable(name))
 
             # As a tracker run (`run:`), so a private dataset's task is read from `private/`.
-            written.append(WrittenResults.read(f"run:{of.source}", text, data))
+            sizes = functools.partial(self.files.sizes, of.run)
+            written.append(WrittenResults.read(f"run:{of.source}", text, data, sizes))
         return written
+
+    def have_outcomes(self) -> bool:
+        """Whether every run lists an outcomes file the viewer may read, from which a comparison takes a task instead of from its predictions. Known once ``key`` has listed the files."""
+        return all(
+            any(
+                (of.run.pk, name) in self.sizes and of.readable(name)
+                for name in (OUTCOMES, PRIVATE_OUTCOMES)
+            )
+            for of in self.runs
+        )
 
     def read_ahead(self, written: list[WrittenResults], tasks: Iterable[str]) -> None:
         """Start reading the predictions of ``tasks``, which the comparison then asks for in this order. A task whose predictions a run doesn't list, or the viewer can't read, isn't read ahead: the comparison leaves it out."""

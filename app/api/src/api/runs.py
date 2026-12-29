@@ -54,6 +54,7 @@ from app.api.src.core.history import History
 from app.api.src.core.store import RUN_COLUMNS, ImportedRun, Project, Run, Store
 from flock.eval.diff import check_instrument, diff
 from flock.eval.items import CELLS, RANKED, Item, items, items_by_cell, margin
+from flock.eval.outcomes import margins_by_cell, read_outcomes
 from flock.eval.results import WrittenResults, scale, tokens_name
 
 log = telemetry.logger(__name__)
@@ -822,9 +823,10 @@ async def diff_runs(
     def compare() -> bytes:
         with closing(pair):
             a, b = pair.read()
-            # The tasks the diff reads: those with an outcome per doc, which files have from
-            # schema 9 on.
-            if min(a.schema_version, b.schema_version) >= 9:
+            # The tasks whose predictions the diff reads: those with an outcome per doc, which files
+            # have from schema 9 on. From two runs with outcomes files it reads few or none, one
+            # at a time.
+            if min(a.schema_version, b.schema_version) >= 9 and not pair.have_outcomes():
                 tasks_b = {t.task: (t.task_hash, t.primary_metric) for t in b.tasks}
                 alike = [
                     t for t in a.tasks if tasks_b.get(t.task) == (t.task_hash, t.primary_metric)
@@ -1056,10 +1058,21 @@ async def run_items_suites(
         with closing(pair):
             runs = pair.read()
             suites = _accuracy_suites(*runs)
-            tasks_read = list(dict.fromkeys(t for tasks in suites.values() for t in tasks))
-            pair.read_ahead(runs, tasks_read)
+            kept_a, kept_b = (read_outcomes(r) for r in runs)
             # Each task's docs by cell, in the list's default order: id and both margins.
             cells_of: dict[str, list[list[tuple[str, list[float | None]]]]] = {}
+            # From both runs' outcomes files where they hold the same docs; the predictions
+            # otherwise, which also say what is wrong with a pair that can't be compared.
+            tasks_read = []
+            for task in dict.fromkeys(t for tasks in suites.values() for t in tasks):
+                by_cell = None
+                if task in kept_a and task in kept_b:
+                    by_cell = margins_by_cell(kept_a[task], kept_b[task])
+                if by_cell is None:
+                    tasks_read.append(task)
+                else:
+                    cells_of[task] = [_most_telling(by_cell[keep]) for keep in CELLS]
+            pair.read_ahead(runs, tasks_read)
             for task in tasks_read:
                 # A task's files are held while it is read, and let go before the next task.
                 scoped = [dataclasses.replace(r, read_file=cache(r.read_file)) for r in runs]
