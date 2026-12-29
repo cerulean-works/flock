@@ -602,9 +602,37 @@ def test_a_job_packs_the_runs_one_node_holds(tmp_path: Path) -> None:
     ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
     assert [len(job["runs"]) for job in ledger] == [4, 4, 1]
 
-    wide = config.sizes["tiny"].model_dump() | {"gpus": 8}
-    with pytest.raises(ValueError, match="past a node's 4"):
-        make_config(tmp_path, node_gpus=4, sizes={"tiny": wide})
+    # Past one node a run spans whole nodes, and the submit line must say how many.
+    for gpus, match in ((6, "so whole nodes"), (8, "no {nodes}")):
+        wide = config.sizes["tiny"].model_dump() | {"gpus": gpus}
+        with pytest.raises(ValueError, match=match):
+            make_config(tmp_path, node_gpus=4, sizes={"tiny": wide})
+
+
+def test_a_run_past_one_node_spans_whole_nodes_in_a_job_of_its_own(tmp_path: Path) -> None:
+    tiny = make_config(tmp_path).sizes["tiny"].model_copy(update={"gpus": 4})
+    spans = "echo submitted {name} {gpus} {nodes} {hours} {command}"
+    config = make_config(tmp_path, node_gpus=2, budget_h200h=99.0, submit=spans, sizes={"tiny": tiny})
+    plan(config)
+    build(config)
+    with pytest.raises(ValueError, match="on 3 GPUs"):
+        submit(config, shapes={"tiny": 3})
+    submit(config, arms=("base",))
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    # One run a job, two GPUs on each of two nodes.
+    assert [(len(job["runs"]), job["gpus_per_run"]) for job in ledger] == [(1, 4)] * 3
+    assert ledger[0]["answer"].startswith("submitted toy-tiny-000 2 2 ")
+    script = (Path(config.workdir) / "jobs" / "toy-tiny-000.sh").read_text()
+    assert "srun --nodes=2 --ntasks=2 --ntasks-per-node=1 --gpus-per-node=2 " in script
+    assert "torchrun --nnodes=2 --nproc-per-node=2 --rdzv-backend=c10d " in script
+    assert "--standalone" not in script and "CUDA_VISIBLE_DEVICES" not in script
+    assert subprocess.run(["bash", "-n", "-c", script], check=False).returncode == 0
+
+    # On one node's GPUs it packs as before, the other ranks as micro-batches.
+    submit(config, arms=("more",), shapes={"tiny": 2})
+    ledger = [json.loads(line) for line in (Path(config.workdir) / "ledger.jsonl").open()]
+    assert [(len(job["runs"]), job["gpus_per_run"]) for job in ledger[3:]] == [(1, 2)] * 3
+    assert ledger[3]["answer"].startswith("submitted toy-tiny-003 2 1 ")
 
 
 def test_runs_on_fewer_gpus_pack_onto_one_node(tmp_path: Path) -> None:

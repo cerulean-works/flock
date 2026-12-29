@@ -46,7 +46,7 @@ class SizeConfig(_Frozen):
         model (`dict[str, int]`): The shape: `hidden_size`, `intermediate_size`, `num_hidden_layers`, `num_attention_heads` and `num_key_value_heads`, replaced in Meta's Llama 3.2 1B config; RoPE and the vocabulary stay Meta's, as the scoring export assumes.
         updates (`int`): Optimizer updates of every run at this size.
         tokens_per_update (`int`): Mean trained targets per update; a run trains `updates * tokens_per_update` targets.
-        gpus (`int`): GPUs per run, on one 8-GPU node.
+        gpus (`int`): GPUs per run: up to one node's, or whole nodes, which the job spans.
         seeds (`tuple[int, ...]`): Model initialization seeds; every seed reads the same rows.
         floors (`str`, *optional*): JSON file whose `floors` map each metric to its `pooled_sd`; `None` means no floor measured, and verdicts read so.
         h200_hours_per_run (`float`): Planned H200-h of one run, training and scoring, for the budget.
@@ -58,7 +58,7 @@ class SizeConfig(_Frozen):
     model: dict[str, int]
     updates: int = Field(gt=0)
     tokens_per_update: int = Field(gt=0)
-    gpus: int = Field(gt=0, le=8)
+    gpus: int = Field(gt=0)
     seeds: tuple[int, ...] = Field(min_length=1)
     floors: str | None = None
     h200_hours_per_run: float = Field(gt=0)
@@ -265,8 +265,8 @@ class CompareConfig(_Frozen):
         base (`str`, *optional*): Arm the verdicts are against, unless an arm names its own.
         metrics (`tuple[str, ...]`, *optional*): Metrics of the verdict, named before any run.
         budget_h200h (`float`): The submit stage refuses a job that would pass it.
-        submit (`str`): Command that submits one job, formatted with `name`, `gpus`, `hours` and `command`.
-        node_gpus (`int`, *optional*, defaults to `8`): GPUs on one node of the cluster `submit` sends to (8 H200, 4 GB200); a job packs as many runs of a size as fit.
+        submit (`str`): Command that submits one job, formatted with `name`, `gpus` (GPUs on each node), `nodes`, `hours` and `command`; it must use `nodes` once a size spans nodes.
+        node_gpus (`int`, *optional*, defaults to `8`): GPUs on one node of the cluster `submit` sends to (8 H200, 4 GB200); a job packs as many runs of a size as fit, and a run on more GPUs spans whole nodes.
         score (`str`): Command that scores the listed runs' exports, formatted with `workdir` and `runs`.
         results (`str`): The results table (JSON lines) the read-out appends to.
         wandb_project (`str`, *optional*, defaults to `"proxy-recipe"`): Tracker project of the runs.
@@ -311,10 +311,13 @@ class CompareConfig(_Frozen):
             if unlabelled := [s for s in arm.keep if self.sources[s].labels is None]:
                 raise ValueError(f"arm {name} keeps rows of {unlabelled} by a label they lack")
         for name, size in self.sizes.items():
-            if size.gpus > self.node_gpus:
+            if size.gpus > self.node_gpus and size.gpus % self.node_gpus:
                 raise ValueError(
-                    f"size {name} runs on {size.gpus} GPUs, past a node's {self.node_gpus}"
+                    f"size {name} runs on {size.gpus} GPUs: past a node's {self.node_gpus}, "
+                    "so whole nodes"
                 )
+            if size.gpus > self.node_gpus and "{nodes}" not in self.submit:
+                raise ValueError(f"size {name} spans nodes, and the submit line has no {{nodes}}")
         if self.sample is not None and abs(sum(self.sample.center.values()) - 1) > 1e-6:
             raise ValueError("the sample's center must sum to 1")
         for name in arms:
