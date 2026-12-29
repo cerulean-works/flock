@@ -23,7 +23,7 @@ def exported(config: CompareConfig, run: str, updates: int) -> bool:
 
 
 def launch(index: int, gpus: int, nodes: int, module: list[str]) -> str:
-    """The job script's line that starts one run's ranks of `python -m <module>`: the `index`-th run's slice of the node's GPUs, or one `torchrun` per node across `nodes` whole nodes, meeting at the job's first node (`$head`)."""
+    """The job script's line that starts one run's ranks of `python -m <module>`: the `index`-th run's slice of the node's GPUs, or one `torchrun` per node across `nodes` whole nodes, meeting at the node that runs the job script (`$head`)."""
     if nodes == 1:
         devices = ",".join(f"${{gpus[{index * gpus + g}]}}" for g in range(gpus))
         torchrun = ["torchrun", f"--nproc-per-node={gpus}", "--standalone", "-m", *module]
@@ -32,11 +32,12 @@ def launch(index: int, gpus: int, nodes: int, module: list[str]) -> str:
     # As trainer.md's multi-node launcher: a step takes one CPU unless told to take the job's on
     # its node, and ends everywhere when one node fails. Of the job's limits it takes the core dump
     # limit (a job holding tokens sets 0) and the open-file and locked-memory ones, not the
-    # process limit; it waits for rank 0's export however early the other nodes finish.
+    # process limit, and the whole environment even under `sbatch --export=NONE`; it waits for rank
+    # 0's export however early the other nodes finish.
     srun = f"srun --nodes={nodes} --ntasks={nodes} --ntasks-per-node=1 --gpus-per-node={per_node}"
     srun += ' --cpus-per-task="$SLURM_CPUS_ON_NODE" --propagate=CORE,NOFILE,MEMLOCK'
-    srun += " --cpu-bind=none --kill-on-bad-exit=1 --wait=0"
-    # Each node's rank is its task's; rank 0 listens on the first node, at a port by job id.
+    srun += " --export=ALL --cpu-bind=none --kill-on-bad-exit=1 --wait=0"
+    # Each node's rank is its task's; rank 0 listens on the script's node, at a port by job id.
     torchrun = f"exec torchrun --nnodes={nodes} --nproc-per-node={per_node}"
     torchrun += ' --node-rank="$SLURM_PROCID" --master-addr="$0" --master-port="$1" -m "${@:2}"'
     where = '"$head" "$((29500 + SLURM_JOB_ID % 1000))"'
@@ -138,9 +139,8 @@ def submit(
                     # Runs split the GPUs the scheduler gave the job, in its order.
                     lines.append('IFS=, read -ra gpus <<< "$CUDA_VISIBLE_DEVICES"')
                 else:
-                    lines.append(
-                        'head=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n 1)'
-                    )
+                    # The batch host, where srun places task 0: the node list sorts by name.
+                    lines.append('head="$SLURMD_NODENAME"')
                 lines.append("pids=()")
                 for index, (arm, size_label, seed) in enumerate(group):
                     train = ["flock.training.experiments.compare", "train", str(snapshot)]

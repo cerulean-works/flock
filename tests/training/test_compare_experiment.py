@@ -631,7 +631,8 @@ def test_a_run_past_one_node_spans_whole_nodes_in_a_job_of_its_own(tmp_path: Pat
     script = (Path(config.workdir) / "jobs" / "toy-tiny-000.sh").read_text()
     assert "srun --nodes=2 --ntasks=2 --ntasks-per-node=1 --gpus-per-node=2 " in script
     assert '--cpus-per-task="$SLURM_CPUS_ON_NODE" --propagate=CORE,NOFILE,MEMLOCK' in script
-    assert " --cpu-bind=none --kill-on-bad-exit=1 --wait=0 bash -c " in script
+    assert " --export=ALL --cpu-bind=none --kill-on-bad-exit=1 --wait=0 bash -c " in script
+    assert 'head="$SLURMD_NODENAME"' in script
     assert '\'exec torchrun --nnodes=2 --nproc-per-node=2 --node-rank="$SLURM_PROCID"' in script
     assert "--standalone" not in script and "CUDA_VISIBLE_DEVICES" not in script
     assert subprocess.run(["bash", "-n", "-c", script], check=False).returncode == 0
