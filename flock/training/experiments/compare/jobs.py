@@ -29,12 +29,13 @@ def launch(index: int, gpus: int, nodes: int, module: list[str]) -> str:
         torchrun = ["torchrun", f"--nproc-per-node={gpus}", "--standalone", "-m", *module]
         return f"CUDA_VISIBLE_DEVICES={devices} {shlex.join(torchrun)}"
     per_node = gpus // nodes
-    # As trainer.md's multi-node launcher: a step takes one CPU unless told to take the node's,
-    # gets of the job's limits only its core dump limit (a job holding tokens sets it to 0), and
-    # ends everywhere when one node fails.
+    # As trainer.md's multi-node launcher: a step takes one CPU unless told to take the job's on
+    # its node, and ends everywhere when one node fails. Of the job's limits it takes the core dump
+    # limit (a job holding tokens sets 0) and the open-file and locked-memory ones, not the
+    # process limit; it waits for rank 0's export however early the other nodes finish.
     srun = f"srun --nodes={nodes} --ntasks={nodes} --ntasks-per-node=1 --gpus-per-node={per_node}"
-    srun += ' --cpus-per-task="$SLURM_CPUS_ON_NODE" --propagate=CORE --cpu-bind=none'
-    srun += " --kill-on-bad-exit=1"
+    srun += ' --cpus-per-task="$SLURM_CPUS_ON_NODE" --propagate=CORE,NOFILE,MEMLOCK'
+    srun += " --cpu-bind=none --kill-on-bad-exit=1 --wait=0"
     # Each node's rank is its task's; rank 0 listens on the first node, at a port by job id.
     torchrun = f"exec torchrun --nnodes={nodes} --nproc-per-node={per_node}"
     torchrun += ' --node-rank="$SLURM_PROCID" --master-addr="$0" --master-port="$1" -m "${@:2}"'

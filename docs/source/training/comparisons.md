@@ -120,7 +120,7 @@ Each arm's rows per rank per update is `rows // ((updates + workers) * gpus)`, c
 
 A job holds as many runs of one size as fit on 8 GPUs, side by side. It runs each run with `torchrun` on its share of the GPUs, and exits non-zero if any run failed. The `submit` command wraps the job script, so your cluster's settings go there. A job's planned cost is its runs times `h200_hours_per_run`, and its wall time is `ceil(1.5 * h200_hours_per_run / gpus)` hours.
 
-A run on more GPUs than a node holds gets a job of its own on whole nodes. The job script starts one `torchrun` per node through `srun`, with every CPU of the node, and rank 0 listens on the job's first node. So the `submit` command asks for `{nodes}` nodes with `{gpus}` GPUs on each (`sbatch --nodes {nodes} --gpus-per-node {gpus}`), and must not pin NCCL to the loopback device.
+A run on more GPUs than a node holds gets a job of its own on whole nodes. The job script starts one `torchrun` per node through `srun`, with every CPU the job holds on that node, and rank 0 listens on the job's first node. So the `submit` command asks for `{nodes}` whole nodes with `{gpus}` GPUs on each (`sbatch --nodes {nodes} --gpus-per-node {gpus} --exclusive --mem=0`), and must not pin NCCL to the loopback device. Only the first node runs the `submit` command's own settings: the other nodes get its environment variables and its core dump, open-file and locked-memory limits, but not its other commands, such as a check that the GPUs are free.
 
 - **Skipped runs.** A run already exported or in the ledger isn't submitted again, unless `--retry` names it.
 - **`--dry-run`** writes the job scripts and prints the commands, but submits nothing and leaves the ledger alone.

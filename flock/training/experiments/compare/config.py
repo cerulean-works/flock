@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import string
 from pathlib import Path
 from typing import Annotated, Literal, Self
@@ -320,6 +321,9 @@ class CompareConfig(_Frozen):
             fields = {field for _, field, _, _ in string.Formatter().parse(self.submit)}
             if size.gpus > self.node_gpus and "nodes" not in fields:
                 raise ValueError(f"size {name} spans nodes, and the submit line has no {{nodes}}")
+            # `{gpus}` is a node's: as a job's total, Slurm would spread it over the nodes.
+            if size.gpus > self.node_gpus and re.search(r"--gpus[ =]\{gpus\}", self.submit):
+                raise ValueError(f"size {name} spans nodes: ask for --gpus-per-node {{gpus}}")
         if self.sample is not None and abs(sum(self.sample.center.values()) - 1) > 1e-6:
             raise ValueError("the sample's center must sum to 1")
         for name in arms:
