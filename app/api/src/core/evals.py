@@ -11,6 +11,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from itertools import islice
 from pathlib import PurePosixPath
+from typing import ClassVar, NamedTuple
 
 import httpx
 from huggingface_hub import HfApi, constants, hf_hub_url
@@ -18,6 +19,7 @@ from huggingface_hub.utils import build_hf_headers
 from tokenizers import Tokenizer
 
 from app.api.src import telemetry
+from app.api.src.core.errors import TooManyAttempts
 from app.api.src.core.history import SampledCache
 from app.api.src.core.store import Run, Store
 from flock.eval.outcomes import OUTCOMES, PRIVATE_OUTCOMES
@@ -159,7 +161,12 @@ class EvalRuns:
     files: PairFiles
     sizes: dict[tuple[int, str], int] = field(default_factory=dict)
 
-    async def key(self) -> str:
+    @property
+    def pair(self) -> tuple:
+        """Which runs these are, and whether the viewer reads each as an outsider."""
+        return tuple((of.run.pk, of.outsider) for of in self.runs)
+
+    async def version(self) -> str:
         """A name for everything a comparison of these runs is computed from: each run's files (names, sizes and times), so that any upload changes it, and whether the viewer reads it as an outsider. It also lists the files for ``read_ahead``."""
         listing = hashlib.sha256()
         for of in self.runs:
@@ -172,7 +179,7 @@ class EvalRuns:
 
     def read(self) -> list[WrittenResults]:
         """Each run's ``results.json``, read side by side. Called from a comparison's thread, as all below."""
-        # A route that keeps no answer never asked for the ``key``, so no size is known.
+        # A route that keeps no answer never asked for the ``version``, so no size is known.
         self.files.read_ahead(
             (of.run, "results.json", self.sizes.get((of.run.pk, "results.json"), 0))
             for of in self.runs
@@ -199,7 +206,7 @@ class EvalRuns:
         return written
 
     def have_outcomes(self) -> bool:
-        """Whether every run lists an outcomes file the viewer may read, from which a comparison takes a task instead of from its predictions. Known once ``key`` has listed the files."""
+        """Whether every run lists an outcomes file the viewer may read, from which a comparison takes a task instead of from its predictions. Known once ``version`` has listed the files."""
         return all(
             any(
                 (of.run.pk, name) in self.sizes and of.readable(name)
@@ -232,46 +239,109 @@ class EvalRuns:
         self.files.close()
 
 
-class KeptAnswers:
-    """The answers of a comparison that reads many files, kept in ``cache`` under its ``name`` and a key naming all an answer was computed from (``EvalRuns.key``). Computed on ``pool``; two visitors asking for one at once share the computation, and one leaving doesn't stop it. Used from the event loop only."""
+class Line(NamedTuple):
+    """Whose comparisons wait together: a member's (``of`` is their pk), or those of all ``outsiders`` reading a project (its pk)."""
 
-    def __init__(self, name: str, pool: ThreadPoolExecutor) -> None:
+    outsiders: bool
+    of: int
+
+
+@dataclass(eq=False)
+class _Asked:
+    """An answer waited for or being computed. ``lines`` holds the line of each visitor waiting for it."""
+
+    compute: Callable[[], bytes]
+    keep: Callable[[bytes], None]
+    answer: asyncio.Future[bytes]
+    lines: list[Line] = field(default_factory=list)
+
+
+class KeptAnswers:
+    """The answers of a comparison that reads many files, computed on ``workers`` threads of its own and kept in the cache under its ``name``. Visitors asking for one at once share the computation. One that has started goes on after they leave, and one still waiting is dropped with its last visitor. Used from the event loop only.
+
+    When a worker comes free, members go before outsiders, and each line has its turn. So a member's comparison waits for those running and one of each other member's, and as many again for each their own ahead of it."""
+
+    # Anyone can ask for comparisons of a public project, so its outsiders have only this many
+    # waiting: at the 5 to 10 seconds a large pair takes, the last starts in a minute or so.
+    OUTSIDERS_WAITING: ClassVar[int] = 8
+
+    def __init__(self, name: str, workers: int) -> None:
         self.name = name
-        self.pool = pool
-        self.running: dict[str, asyncio.Future[bytes]] = {}
+        self.workers = workers
+        self.pool = ThreadPoolExecutor(workers, thread_name_prefix=name)
+        self.waiting: dict[tuple, _Asked] = {}
+        self.running: dict[tuple, _Asked] = {}
+        self.turns: list[Line] = []  # the lines with someone waiting, the next one first
 
     async def get(
         self,
         cache: SampledCache,
-        key: str,
+        line: Line,
+        key: tuple,
+        version: str,
         compute: Callable[[], bytes],
         whole: Callable[[], bool] = lambda: True,
     ) -> bytes:
-        """The answer kept under ``key``, or ``compute``'s, with the request's context, which the file reads it sends back to the event loop then have too. It is kept if ``whole`` says so once computed."""
-        kept = cache.get((self.name, key))
+        """The answer kept at ``key`` and ``version``, or ``compute``'s, with the request's context, which the file reads it sends back to the event loop then have too. It is kept if ``whole`` says so once computed, in place of another version's.
+
+        Raises:
+            TooManyAttempts: if ``line`` is outsiders' and has ``OUTSIDERS_WAITING`` waiting."""
+        kept = cache.get((self.name, key), version)
         if kept is not cache.MISSING:
             return kept
-        running = self.running.get(key)
-        if running is None:
-            context = contextvars.copy_context()
-            loop = asyncio.get_running_loop()
-            running = loop.run_in_executor(self.pool, context.run, compute)
-            self.running[key] = running
-            running.add_done_callback(functools.partial(self._keep, cache, key, whole))
-        return await asyncio.shield(running)
 
-    def _keep(
-        self,
-        cache: SampledCache,
-        key: str,
-        whole: Callable[[], bool],
-        done: asyncio.Future[bytes],
-    ) -> None:
+        this = (key, version)
+        asked = self.running.get(this) or self.waiting.get(this)
+        if line.outsiders and this not in self.running:
+            theirs = [other for other in self.waiting.values() if line in other.lines]
+            if asked not in theirs and len(theirs) >= self.OUTSIDERS_WAITING:
+                raise TooManyAttempts("too many comparisons are waiting: try again in a minute")
+        if asked is None:
+
+            def keep(answer: bytes) -> None:
+                if whole():
+                    cache.put((self.name, key), answer, len(answer), version)
+
+            work = functools.partial(contextvars.copy_context().run, compute)
+            asked = _Asked(work, keep, asyncio.get_running_loop().create_future())
+            self.waiting[this] = asked
+        asked.lines.append(line)
+        self._start()
+        try:
+            return await asyncio.shield(asked.answer)
+        finally:
+            asked.lines.remove(line)
+            # Once this one is answered, the same may have been asked for anew.
+            if not asked.lines and self.waiting.get(this) is asked:
+                del self.waiting[this]
+
+    def _start(self) -> None:
+        """Give each free worker the next answer."""
+        while self.waiting and len(self.running) < self.workers:
+            lines = dict.fromkeys(line for asked in self.waiting.values() for line in asked.lines)
+            self.turns = [line for line in self.turns if line in lines]
+            self.turns += [line for line in lines if line not in self.turns]
+            line = min(self.turns, key=lambda line: line.outsiders)  # the first of the members'
+            self.turns.remove(line)
+            self.turns.append(line)
+
+            this = next(this for this, asked in self.waiting.items() if line in asked.lines)
+            asked = self.running[this] = self.waiting.pop(this)
+            loop = asyncio.get_running_loop()
+            done = loop.run_in_executor(self.pool, asked.compute)
+            done.add_done_callback(functools.partial(self._finish, this))
+
+    def _finish(self, this: tuple, done: asyncio.Future[bytes]) -> None:
+        asked = self.running.pop(this)
         # Kept even when every visitor has left, so the next one finds it. An error never is.
-        self.running.pop(key, None)
-        if done.cancelled() or done.exception() is not None or not whole():
-            return
-        cache.put((self.name, key), done.result(), len(done.result()))
+        error = done.exception()
+        if error is None:
+            asked.keep(done.result())
+            asked.answer.set_result(done.result())
+        else:
+            asked.answer.set_exception(error)
+            asked.answer.exception()  # read here: asyncio logs one that nobody is left to read
+        self._start()
 
 
 @functools.lru_cache(maxsize=8)
