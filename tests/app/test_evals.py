@@ -8,8 +8,9 @@ import inspect
 import json
 import re
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
+from http.client import HTTPConnection
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, cast, get_args
@@ -17,11 +18,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast, get_args
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from app.api.src.api.runs import run_item, run_item_tokens, run_items
 from app.api.src.core import evals
-from app.api.src.core.errors import Invalid
-from app.api.src.core.evals import EvalRun, EvalRuns, KeptAnswers, PairFiles
+from app.api.src.core.errors import Invalid, TooManyAttempts
+from app.api.src.core.evals import EvalRun, EvalRuns, KeptAnswers, Line, PairFiles
 from app.api.src.core.history import SampledCache
 from flock.eval.diff import diff
 from flock.eval.items import CELLS, ONE_RUN, items
@@ -29,7 +32,7 @@ from flock.eval.results import READ_SCHEMAS, Results, WrittenResults, read_resul
 from tests.eval.toy import PROVENANCE, write_outcomes, write_run
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Coroutine
 
     from app.api.src.core.store import Run, Store
     from tests.app.conftest import Client, FlockServer
@@ -351,11 +354,15 @@ def test_visitors_share_one_computation_and_an_error_isnt_kept() -> None:
         assert go_on.wait(10)
         return name.encode()
 
-    async def check(pool: ThreadPoolExecutor) -> None:
-        kept, cache = KeptAnswers("test", pool), SampledCache(max_bytes=2)
-        first = asyncio.create_task(kept.get(cache, "a", partial(answer, "a")))
+    async def check() -> None:
+        kept, cache = KeptAnswers("test", workers=1), SampledCache(max_bytes=2)
+
+        def ask(name: str) -> Coroutine[Any, Any, bytes]:
+            return kept.get(cache, Line(False, 1), (name,), "v", partial(answer, name))
+
+        first = asyncio.create_task(ask("a"))
         await asyncio.get_running_loop().run_in_executor(None, started.wait, 10)
-        second = asyncio.create_task(kept.get(cache, "a", partial(answer, "a")))
+        second = asyncio.create_task(ask("a"))
         await asyncio.sleep(0)
         first.cancel()
         go_on.set()
@@ -364,17 +371,221 @@ def test_visitors_share_one_computation_and_an_error_isnt_kept() -> None:
 
         for _ in range(2):
             with pytest.raises(ValueError, match="refused"):
-                await kept.get(cache, "bad", partial(answer, "bad"))
+                await ask("bad")
         assert computed == ["a", "bad", "bad"]
 
         # The cache holds two answers of a byte. `a` is used again before a third, so `b` goes.
         for name in ("b", "a", "c", "a", "b"):
-            assert await kept.get(cache, name, partial(answer, name)) == name.encode()
+            assert await ask(name) == name.encode()
         assert computed[3:] == ["b", "c", "b"]
+        kept.pool.shutdown()
 
     started, go_on = threading.Event(), threading.Event()
-    with ThreadPoolExecutor(1) as pool:
-        asyncio.run(check(pool))
+    asyncio.run(check())
+
+
+class ByHand(ThreadPoolExecutor):
+    """Workers that compute nothing until ``finish`` is called, in the order they were given."""
+
+    def __init__(self) -> None:
+        super().__init__(1)
+        self.given: list[tuple[Future, Callable[[], bytes]]] = []
+        self.started = 0
+
+    def submit(self, fn: Callable, /, *args: Any, **kwargs: Any) -> Future:
+        future: Future = Future()
+        self.given.append((future, partial(fn, *args, **kwargs)))
+        self.started += 1
+        return future
+
+    def finish(self) -> None:
+        future, compute = self.given.pop(0)
+        future.set_result(compute())
+
+
+async def settle() -> None:
+    """Lets every callback and task that can run do so."""
+    for _ in range(10):
+        await asyncio.sleep(0)
+
+
+def test_a_member_never_waits_behind_the_diffs_outsiders_asked_for() -> None:
+    """A hundred abandoned ones leave nothing waiting; and while eight are waited for, a ninth is refused and a member's goes first."""
+
+    async def check() -> None:
+        kept, cache = KeptAnswers("test", workers=2), SampledCache()
+        kept.pool = pool = ByHand()
+        computed = []
+
+        def ask(line: Line, name: str) -> asyncio.Task[bytes]:
+            def compute() -> bytes:
+                computed.append(name)
+                return b""
+
+            return asyncio.create_task(kept.get(cache, line, (name,), "v", compute))
+
+        outsiders, member = Line(True, 1), Line(False, 1)
+        for n in range(100):
+            left = ask(outsiders, f"left-{n}")
+            await settle()
+            left.cancel()
+            await settle()
+        assert len(kept.waiting) == 0
+        assert pool.started == 2  # those that found a worker free go on
+
+        stay = [ask(outsiders, f"stay-{n}") for n in range(8)]
+        await settle()
+        with pytest.raises(TooManyAttempts):
+            await ask(outsiders, "ninth")
+        same = ask(outsiders, "stay-0")  # one that already waits takes no more room
+        elsewhere = ask(Line(True, 2), "elsewhere")  # another project's outsiders have their own
+        mine = ask(member, "mine")
+        await settle()
+        pool.finish()
+        await settle()
+        assert pool.started == 3
+        while pool.given:
+            pool.finish()
+            await settle()
+        await asyncio.gather(mine, same, elsewhere, *stay)
+        assert computed[:3] == ["left-0", "left-1", "mine"]
+        assert computed.index("elsewhere") == 4  # the projects take turns
+        assert len(computed) == 12
+
+    asyncio.run(check())
+
+
+def test_an_old_version_done_last_does_not_replace_the_new_one() -> None:
+    async def check() -> None:
+        kept, cache = KeptAnswers("test", workers=2), SampledCache()
+        kept.pool = pool = ByHand()
+
+        def ask(version: str) -> asyncio.Task[bytes]:
+            return asyncio.create_task(
+                kept.get(cache, Line(False, 1), ("pair",), version, version.encode)
+            )
+
+        old, new = ask("old"), ask("new")
+        await settle()
+        pool.given.reverse()
+        pool.finish()
+        pool.finish()
+        assert [await old, await new] == [b"old", b"new"]
+        assert await ask("new") == b"new"
+        assert pool.started == 2
+
+    asyncio.run(check())
+
+
+def test_a_thread_that_cannot_start_fails_its_visitors_and_frees_the_worker() -> None:
+    class NoThread(ThreadPoolExecutor):
+        def submit(self, fn: Callable, /, *args: Any, **kwargs: Any) -> Future:
+            raise RuntimeError("can't start new thread")
+
+    async def check() -> None:
+        kept, cache = KeptAnswers("test", workers=1), SampledCache()
+
+        def ask(name: str) -> asyncio.Task[bytes]:
+            return asyncio.create_task(kept.get(cache, Line(False, 1), (name,), "v", lambda: b"-"))
+
+        works, kept.pool = kept.pool, NoThread(1)
+        for asked in (ask("a"), ask("a"), ask("b")):
+            with pytest.raises(RuntimeError, match="new thread"):
+                await asyncio.wait_for(asked, 10)
+        kept.pool = works
+        assert await asyncio.wait_for(ask("a"), 10) == b"-"
+        kept.pool.shutdown()
+
+    asyncio.run(check())
+
+
+visitors = st.sampled_from([Line(False, 1), Line(False, 2), Line(False, 3), Line(True, 1)])
+steps = st.one_of(
+    st.tuples(st.just("ask"), visitors, st.integers(0, 14)),
+    st.tuples(st.just("leave"), st.integers(0, 99)),
+    st.tuples(st.just("finish")),
+)
+
+
+@given(st.lists(steps, max_size=60), st.integers(1, 2))
+def test_whatever_is_asked_and_left_only_what_is_waited_for_waits(
+    taken: list[tuple], workers: int
+) -> None:
+    """At every step, no answer waits that nobody waits for, no worker is idle while one waits, and outsiders hold at most 8. A member's starts after at most one of each other member's for each turn of their own, and after none only outsiders wait for."""
+
+    @dataclasses.dataclass(eq=False)
+    class Visitor:
+        line: Line
+        key: int
+        task: asyncio.Task[bytes]
+        own: int = 0  # answers started while this one waits, of those its line waits for
+        others: int = 0  # and the rest
+
+    async def check() -> None:
+        kept = KeptAnswers("test", workers)
+        kept.pool = pool = ByHand()
+        nothing = SampledCache(max_bytes=0)
+        here: list[Visitor] = []  # those whose answer hasn't started
+        tasks = []
+        for kind, *of in taken:
+            before = set(kept.running)
+            if kind == "ask":
+                line, key = of
+                task = asyncio.create_task(kept.get(nothing, line, (key,), "v", lambda: b"-"))
+                here.append(Visitor(line, key, task))
+                tasks.append(task)
+            elif kind == "leave" and here:
+                here.pop(of[0] % len(here)).task.cancel()
+            elif kind == "finish" and pool.given:
+                pool.finish()
+            await settle()
+
+            here = [v for v in here if not v.task.done()]  # one may have been refused
+            for this in [this for this in kept.running if this not in before]:
+                (key,), _ = this
+                served = {v.line for v in here if v.key == key}
+                here = [v for v in here if v.key != key]
+                for v in [v for v in here if not v.line.outsiders]:
+                    assert not all(line.outsiders for line in served)
+                    v.own += v.line in served
+                    v.others += v.line not in served
+                    assert v.others <= 2 * (v.own + 1)  # there are two other members
+            here = [v for v in here if ((v.key,), "v") not in kept.running]  # joined a running one
+
+            waited = {v.key for v in here}
+            assert {key for (key,), _ in kept.waiting} == waited
+            assert not waited or len(kept.running) == workers
+            assert len({v.key for v in here if v.line.outsiders}) <= 8
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    asyncio.run(check())
+
+
+def test_an_outsider_who_leaves_or_asks_too_much_leaves_no_diff_waiting(
+    flock: FlockServer,
+    api: Client,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    wait_for: Callable[..., Any],
+) -> None:
+    """Over HTTP, with every worker busy: closing the connection drops the diff, and one past the bound is a 429."""
+    for run in ("a", "b"):
+        log_run(api, "p", run, write_run(tmp_path / run, {"t": ("h", [True])}))
+    assert api.patch(f"{P}/p", {"visibility": "public"}).status == 200
+    kept = KeptAnswers("test", workers=1)
+    kept.workers = 0
+    monkeypatch.setattr(KeptAnswers, "OUTSIDERS_WAITING", 1)
+    monkeypatch.setattr("app.api.src.api.runs.DIFF_ANSWERS", kept)
+
+    visitor = HTTPConnection("127.0.0.1", flock.port)
+    visitor.request("GET", f"{P}/p/runs/a/diff?with=flock/p/b")
+    wait_for(lambda: len(kept.waiting) == 1)
+    refused = flock.anonymous().get(f"{P}/p/runs/b/diff", **{"with": "flock/p/a"})
+    assert refused.status == 429 and "too many comparisons" in refused.json()["error"]
+    visitor.close()
+    wait_for(lambda: not kept.waiting)
 
 
 def test_outcomes_files_are_read_outside_the_budget(flock: FlockServer, api: Client) -> None:
@@ -728,6 +939,50 @@ def test_an_answer_made_without_a_listed_file_is_not_kept(
     assert full[0].json()["not_compared"] == []
     assert short[1].json()["suites"][0]["tasks"] == ["t"]
     assert full[1].json()["suites"][0]["tasks"] == ["t", "u"]
+
+
+@pytest.mark.parametrize("first", ["stored", "listed"])
+def test_an_upload_seen_halfway_is_whole_once_done(
+    flock: FlockServer, api: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    """Whichever of a predictions file and its row is there first, no visit after the upload gets an answer from before it, nor does one from before it stay in memory."""
+    for run, right in (("a", [True, False]), ("b", [False, True])):
+        folder = with_suites(
+            write_run(tmp_path / run, {"t": ("h", right), "u": ("h", right)}), {"s": ["t", "u"]}
+        )
+        predictions = Path(folder) / "predictions" / "u.jsonl"
+        data = predictions.read_bytes()
+        if run == "b":
+            predictions.unlink()
+        log_run(api, "p", run, folder)
+    project = flock.call(flock.store.project("flock", "p"))
+    b = flock.call(flock.store.project_run(project, "b"))
+    name, put = "predictions/u.jsonl", flock.store.files.put
+
+    async def unstored(*_: Any) -> None:
+        pass
+
+    def visit() -> list[Any]:
+        return [
+            api.get(f"{P}/p/runs/a/{route}", **{"with": "flock/p/b"}).json()
+            for route in ("diff", "items/suites")
+        ]
+
+    assert visit()[0]["not_compared"] == [["u", "no_predictions"]]  # nothing of it is there
+    if first == "stored":
+        flock.call(put(project.org, b.pk, name, data))
+        visit()
+        flock.call(flock.store.save_file(b, name, data))
+    else:
+        monkeypatch.setattr(flock.store.files, "put", unstored)
+        flock.call(flock.store.save_file(b, name, data))
+        visit()
+        flock.call(put(project.org, b.pk, name, data))
+
+    compared, squares = visit()
+    assert compared["not_compared"] == []
+    assert squares["suites"][0]["tasks"] == ["t", "u"]
+    assert len(flock.store.sampled) == 2  # the diff and the squares, once each
 
 
 def test_the_row_is_refused_as_the_list_is(api: Client, tmp_path: Path) -> None:

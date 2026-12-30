@@ -30,7 +30,18 @@ It all shares `SampledCache` and its one memory limit (`FLOCK_SAMPLED_CACHE_MB`)
 
 ### D339. A pair's answer is kept under its files' listing
 
-A comparison is computed from files, so its key is the hash of both runs' listings: names, sizes and times. An upload stores the file before it lists it, so a listed file can be read. Should the S3 server lack one all the same, the answer made without it isn't kept. It is kept in the same cache as the rest, so one limit holds for all (the squares had a count of 8 pairs before). Visitors who ask for one answer at once share the computation. It goes on after they leave, so diffs and squares have workers of their own and never hold up the lists and docs of a pair.
+A comparison is computed from files, so its version is the hash of both runs' listings: names, sizes and times. A pair has one entry, which the answer for the next listing replaces. An upload stores the file before it lists it, so a listed file can be read. Should the S3 server lack one all the same, the answer made without it isn't kept. An answer made in between, with a file stored but not yet listed, is found only until the file is listed. It is kept in the same cache as the rest, so one limit holds for all (the squares had a count of 8 pairs before).
+
+### D342. A comparison waits only while someone waits for it
+
+Visitors who ask for one answer at once share the computation. Once started it goes on after they leave, so diffs and squares have workers of their own (two and one) and never hold up the lists and docs of a pair. Until then it is dropped when the last of them leaves. The server doesn't cancel a request whose client is gone, so the routes watch for that themselves, and the dashboard's web server ends its own request when the browser's ends.
+
+Anyone may compare the runs of a public project, so who asks decides whose turn it is:
+
+- **Members go before outsiders**, and each member has a turn in order. A member's comparison waits for those running and one of each other member's, and as many again for each of their own ahead of it. It never waits for one that only outsiders asked for, unless that is running already.
+- **A project's outsiders have at most 8 waiting** for diffs and 8 for squares. A ninth is refused with 429. A large pair's diff takes about 5 seconds and its squares about 10, so with no member asking the last of 8 starts within half a minute or a minute and a half. They share the 8 because an anonymous visitor has no name to count by. Projects take turns.
+
+Outsiders wait for as long as members keep asking.
 
 ### D340. A pair's files are read ahead
 
@@ -44,7 +55,7 @@ Predictions that the runs' outcomes files replace aren't read ahead. The squares
 
 ## 3. Tests
 
-They count what is read (files, runs, queries), not seconds. Each fails if the repeated work comes back.
+They count what is read (files, runs, queries), not seconds. Each fails if the repeated work comes back. The turns of D342 are tested with workers finished by hand, over any order of asking, leaving and finishing.
 
 ## 4. Known gaps
 

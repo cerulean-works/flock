@@ -34,7 +34,8 @@ class Forbidden(Exception):
 
 
 class TooManyAttempts(Exception):
-    """Too many wrong guesses, such as sign-in codes, in a short time (HTTP 429)."""
+    """Too many wrong guesses, such as sign-in codes, in a short time, or too many comparisons
+    waiting (HTTP 429)."""
 
 
 class Invalid(ValueError):

@@ -16,9 +16,10 @@ from typing import Annotated, Any, Literal
 import orjson
 import pyarrow as pa
 import pyarrow.parquet as pq
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from starlette.requests import ClientDisconnect
 
 from app.api.src import telemetry
 from app.api.src.api.deps import (
@@ -46,6 +47,7 @@ from app.api.src.core.evals import (
     EvalRun,
     EvalRuns,
     KeptAnswers,
+    Line,
     PairFiles,
     members_only,
     token_texts,
@@ -796,19 +798,54 @@ async def eval_readers(run: Run, other: str | None, store: Store, viewer: User |
     for of, source in runs:
         outsider = store.accounts.access(viewer, of.project) == "public"
         found.append(EvalRun(of, source, outsider))
-    # The files are read from a thread of `DIFFS`, `PAIRS` or `SQUARES`, each through this loop.
+    # The files are read from a thread of `DIFFS` or of the answers kept, each through this loop.
     return EvalRuns(found, PairFiles(store, asyncio.get_running_loop()))
+
+
+async def kept_answer(
+    answers: KeptAnswers,
+    compute: Callable[[], bytes],
+    pair: EvalRuns,
+    request: Request,
+    store: Store,
+    viewer: User | None,
+) -> bytes:
+    """The pair's answer from ``answers``, no longer waited for once the visitor leaves (``ClientDisconnect``)."""
+    if viewer is None or all(of.outsider for of in pair.runs):
+        line = Line(outsiders=True, of=pair.runs[0].run.project.pk)
+    else:
+        line = Line(outsiders=False, of=viewer.pk)
+    version = await pair.version()
+    waiting = asyncio.create_task(
+        answers.get(store.sampled, line, pair.pair, version, compute, pair.whole)
+    )
+
+    async def leave() -> None:
+        # The server doesn't cancel a request whose client is gone: it only says so here.
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+        waiting.cancel()
+
+    leaving = asyncio.create_task(leave())
+    try:
+        return await waiting
+    except asyncio.CancelledError:
+        if leaving.done():
+            raise ClientDisconnect from None
+        raise  # the server is stopping
+    finally:
+        leaving.cancel()
 
 
 # A pair's comparison, kept because a large suite's reads hundreds of files. On workers of its own,
 # since one goes on after its visitor leaves and would hold up the lists and docs in `DIFFS`. Two,
 # because each reads up to `READS_AHEAD` files at once over the connections all requests share.
-PAIRS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pairs")
-DIFF_ANSWERS = KeptAnswers("diff", PAIRS)
+DIFF_ANSWERS = KeptAnswers("diff", workers=2)
 
 
 @public.get("/projects/{entity}/{project}/runs/{run}/diff")
 async def diff_runs(
+    request: Request,
     run: ReadableRunDep,
     store: StoreDep,
     viewer: ViewerDep,
@@ -818,7 +855,8 @@ async def diff_runs(
     it: eval's ``ItemDiff`` (025, D185). The other run must be readable too; either one unknown
     or unreadable is the same 404. 404 if either has no ``results.json``, and 409 with eval's
     reason if the diff refuses the pair. The answer is kept in
-    memory until either run's files change or newer entries need its room."""
+    memory until either run's files change or newer entries need its room. 429 to a viewer from
+    outside the organization while too many comparisons of the project wait."""
     # The diff runs in a thread of its own pool, and the files it needs are read through this
     # loop, so two runs' hundreds of files never travel to the client.
     pair = await eval_readers(run, other, store, viewer)
@@ -842,7 +880,7 @@ async def diff_runs(
 
     try:
         with telemetry.span("compare eval runs"):
-            answer = await DIFF_ANSWERS.get(store.sampled, await pair.key(), compare, pair.whole)
+            answer = await kept_answer(DIFF_ANSWERS, compare, pair, request, store, viewer)
         return Response(answer, media_type="application/json")
     except FileNotFoundError as exc:
         raise APIError(404, str(exc)) from exc
@@ -1009,8 +1047,7 @@ def _accuracy_suites(a: WrittenResults, b: WrittenResults) -> dict[str, list[str
 # The suite squares of a pair (029): reading every accuracy task of two runs takes seconds, so it
 # runs on a worker of its own, never holding up the lists' and docs' reads in `DIFFS`, and its
 # answer is kept.
-SQUARES = ThreadPoolExecutor(max_workers=1, thread_name_prefix="squares")
-SQUARE_ANSWERS = KeptAnswers("squares", SQUARES)
+SQUARE_ANSWERS = KeptAnswers("squares", workers=1)
 
 
 async def _suite_names(pair: EvalRuns) -> Response:
@@ -1041,6 +1078,7 @@ async def _suite_names(pair: EvalRuns) -> Response:
 
 @public.get("/projects/{entity}/{project}/runs/{run}/items/suites")
 async def run_items_suites(
+    request: Request,
     run: ReadableRunDep,
     store: StoreDep,
     viewer: ViewerDep,
@@ -1051,7 +1089,7 @@ async def run_items_suites(
 ) -> Response:
     """The compare page's row of suite squares for two runs (029): each suite both runs recorded alike that holds a task of its own, with its tasks (every accuracy task under it both scored under one hash), the number of docs in each cell of their diff, and up to 800 of its docs as ``[A's margin, B's margin, cell, task, place, id]`` (the cell an index into eval's ``CELLS``, the task one into ``tasks``, the place the doc's in that task's cell in the list's default order), taken evenly through each cell in the list's default order, margins rounded to 3 decimals.
 
-    Each task is computed once for all its suites. A task a run has no predictions for, or whose predictions the viewer can't read (a private dataset's, outside the organization), is left out of its suites. The answer is kept as the diff's is. 404 as ``.../items`` for a run unknown, unreadable or without results; 409 with eval's reason otherwise.
+    Each task is computed once for all its suites. A task a run has no predictions for, or whose predictions the viewer can't read (a private dataset's, outside the organization), is left out of its suites. The answer is kept, and refused with 429, as the diff's is. 404 as ``.../items`` for a run unknown, unreadable or without results; 409 with eval's reason otherwise.
 
     With ``names``, each suite's name and tasks only (the command menu's benchmarks), read from the two results files without their predictions: the time of a read, not of the squares (seconds for a pair not kept). A task still uploading is listed; an outsider's private one is not."""
     pair = await eval_readers(run, other, store, viewer)
@@ -1113,7 +1151,7 @@ async def run_items_suites(
 
     try:
         with telemetry.span("compute eval squares"):
-            answer = await SQUARE_ANSWERS.get(store.sampled, await pair.key(), read, pair.whole)
+            answer = await kept_answer(SQUARE_ANSWERS, read, pair, request, store, viewer)
     except FileNotFoundError as exc:
         raise APIError(404, str(exc)) from exc
     except ValueError as exc:
