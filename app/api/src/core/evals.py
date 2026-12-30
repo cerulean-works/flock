@@ -248,12 +248,13 @@ class Line(NamedTuple):
 
 @dataclass(eq=False)
 class _Asked:
-    """An answer waited for or being computed. ``lines`` holds the line of each visitor waiting for it."""
+    """An answer waited for or being computed. ``lines`` holds the line of each visitor waiting for it, and ``newest`` is whether no later version of it has been asked for."""
 
     compute: Callable[[], bytes]
     keep: Callable[[bytes], None]
     answer: asyncio.Future[bytes]
     lines: list[Line] = field(default_factory=list)
+    newest: bool = True
 
 
 class KeptAnswers:
@@ -304,6 +305,9 @@ class KeptAnswers:
 
             work = functools.partial(contextvars.copy_context().run, compute)
             asked = _Asked(work, keep, asyncio.get_running_loop().create_future())
+            for (other, _), older in (self.running | self.waiting).items():
+                if other == key:
+                    older.newest = False
             self.waiting[this] = asked
         asked.lines.append(line)
         self._start()
@@ -333,10 +337,12 @@ class KeptAnswers:
 
     def _finish(self, this: tuple, done: asyncio.Future[bytes]) -> None:
         asked = self.running.pop(this)
-        # Kept even when every visitor has left, so the next one finds it. An error never is.
+        # Kept even when every visitor has left, so the next one finds it. An error never is, nor an
+        # old version, which would take the newer one's place.
         error = done.exception()
         if error is None:
-            asked.keep(done.result())
+            if asked.newest:
+                asked.keep(done.result())
             asked.answer.set_result(done.result())
         else:
             asked.answer.set_exception(error)

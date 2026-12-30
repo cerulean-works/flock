@@ -455,6 +455,28 @@ def test_a_member_never_waits_behind_the_diffs_outsiders_asked_for() -> None:
     asyncio.run(check())
 
 
+def test_an_old_version_done_last_does_not_replace_the_new_one() -> None:
+    async def check() -> None:
+        kept, cache = KeptAnswers("test", workers=2), SampledCache()
+        kept.pool = pool = ByHand()
+
+        def ask(version: str) -> asyncio.Task[bytes]:
+            return asyncio.create_task(
+                kept.get(cache, Line(False, 1), ("pair",), version, version.encode)
+            )
+
+        old, new = ask("old"), ask("new")
+        await settle()
+        pool.given.reverse()
+        pool.finish()
+        pool.finish()
+        assert [await old, await new] == [b"old", b"new"]
+        assert await ask("new") == b"new"
+        assert pool.started == 2
+
+    asyncio.run(check())
+
+
 visitors = st.sampled_from([Line(False, 1), Line(False, 2), Line(False, 3), Line(True, 1)])
 steps = st.one_of(
     st.tuples(st.just("ask"), visitors, st.integers(0, 14)),
