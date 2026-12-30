@@ -332,7 +332,11 @@ class KeptAnswers:
             this = next(this for this, asked in self.waiting.items() if line in asked.lines)
             asked = self.running[this] = self.waiting.pop(this)
             loop = asyncio.get_running_loop()
-            done = loop.run_in_executor(self.pool, asked.compute)
+            try:
+                done = loop.run_in_executor(self.pool, asked.compute)
+            except RuntimeError as error:  # no thread could be started: this answer's error
+                done = loop.create_future()
+                done.set_exception(error)
             done.add_done_callback(functools.partial(self._finish, this))
 
     def _finish(self, this: tuple, done: asyncio.Future[bytes]) -> None:

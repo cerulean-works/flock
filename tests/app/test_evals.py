@@ -477,6 +477,28 @@ def test_an_old_version_done_last_does_not_replace_the_new_one() -> None:
     asyncio.run(check())
 
 
+def test_a_thread_that_cannot_start_fails_its_visitors_and_frees_the_worker() -> None:
+    class NoThread(ThreadPoolExecutor):
+        def submit(self, fn: Callable, /, *args: Any, **kwargs: Any) -> Future:
+            raise RuntimeError("can't start new thread")
+
+    async def check() -> None:
+        kept, cache = KeptAnswers("test", workers=1), SampledCache()
+
+        def ask(name: str) -> asyncio.Task[bytes]:
+            return asyncio.create_task(kept.get(cache, Line(False, 1), (name,), "v", lambda: b"-"))
+
+        works, kept.pool = kept.pool, NoThread(1)
+        for asked in (ask("a"), ask("a"), ask("b")):
+            with pytest.raises(RuntimeError, match="new thread"):
+                await asyncio.wait_for(asked, 10)
+        kept.pool = works
+        assert await asyncio.wait_for(ask("a"), 10) == b"-"
+        kept.pool.shutdown()
+
+    asyncio.run(check())
+
+
 visitors = st.sampled_from([Line(False, 1), Line(False, 2), Line(False, 3), Line(True, 1)])
 steps = st.one_of(
     st.tuples(st.just("ask"), visitors, st.integers(0, 14)),
