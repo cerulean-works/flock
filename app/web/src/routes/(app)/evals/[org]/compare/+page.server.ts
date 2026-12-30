@@ -62,7 +62,7 @@ async function scoresOf(path: string, side: Side, run: RunDetail): Promise<SideS
  * stream in after the page (031 D209). Without B the page asks for it; without A it lists the
  * viewer's recent pairs (E21).
  */
-export const load: PageServerLoad = async ({ params, url, isDataRequest }) => {
+export const load: PageServerLoad = async ({ params, url, isDataRequest, request }) => {
 	const org = params.org;
 	const sideA = parseSide(url.searchParams.get('a'));
 	const sideB = parseSide(url.searchParams.get('b'));
@@ -113,19 +113,20 @@ export const load: PageServerLoad = async ({ params, url, isDataRequest }) => {
 	// The diff comes after the page, streamed: on two whole-bank runs it reads hundreds of MB of
 	// predictions for seconds, and a linked task's items need only the task's name to start.
 	const other = `${org}/${sideB.project}/${sideB.run}`;
-	const compared = flockAnswer(`${pathA}/diff?with=${encodeURIComponent(other)}`).then(
-		async (res) => {
-			if (res.ok) return { diff: (await res.json()) as ItemDiff, refusal: null };
-			const body = (await res.json().catch(() => null)) as { error?: string } | null;
-			// With both runs readable, a 404 means a run has no results file.
-			if (res.status !== 404 && res.status !== 409)
-				error(res.status as 500, body?.error ?? t('evals.flockResponded', { status: res.status }));
-			return {
-				diff: null,
-				refusal: body?.error ?? t('evals.flockResponded', { status: res.status })
-			};
-		}
-	);
+	// Flock drops one still waiting for its turn once the browser has left.
+	const compared = flockAnswer(`${pathA}/diff?with=${encodeURIComponent(other)}`, {
+		signal: request.signal
+	}).then(async (res) => {
+		if (res.ok) return { diff: (await res.json()) as ItemDiff, refusal: null };
+		const body = (await res.json().catch(() => null)) as { error?: string } | null;
+		// With both runs readable, a 404 means a run has no results file.
+		if (res.status !== 404 && res.status !== 409)
+			error(res.status as 500, body?.error ?? t('evals.flockResponded', { status: res.status }));
+		return {
+			diff: null,
+			refusal: body?.error ?? t('evals.flockResponded', { status: res.status })
+		};
+	});
 	// SvelteKit catches a streamed promise only once it renders. A diff failing before then would
 	// be an unhandled rejection, which ends the server; the page still reads the failure.
 	compared.catch(() => {});
