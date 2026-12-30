@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <style>
+    .s0 { stop-color: #5caef3; }
+    .s1 { stop-color: #097ade; }
+    .s2 { stop-color: #025bc1; }
+    .s3 { stop-color: #05337f; }
+    .s4 { stop-color: #01153b; }
+    @media (prefers-color-scheme: dark) {
+      .s0 { stop-color: #dae8fb; }
+      .s1 { stop-color: #93c4f8; }
+      .s2 { stop-color: #2f92eb; }
+      .s3 { stop-color: #066bd1; }
+      .s4 { stop-color: #0345a3; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="cerulean-flock" x1="28" y1="28" x2="228" y2="228" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" class="s0" />
+      <stop offset="28%" class="s1" />
+      <stop offset="52%" class="s2" />
+      <stop offset="76%" class="s3" />
+      <stop offset="100%" class="s4" />
+    </linearGradient>
+  </defs>
+  <g>
+    <path d="M 32 88 H 116 A 22 22 0 1 0 94 66" fill="none" stroke="url(#cerulean-flock)" stroke-width="16" stroke-linecap="butt" />
+    <path d="M 24 128 H 196 A 26 26 0 1 0 170 102" fill="none" stroke="url(#cerulean-flock)" stroke-width="16" stroke-linecap="butt" />
+    <path d="M 48 168 H 148 A 22 22 0 1 1 126 190" fill="none" stroke="url(#cerulean-flock)" stroke-width="16" stroke-linecap="butt" />
+  </g>
+</svg>

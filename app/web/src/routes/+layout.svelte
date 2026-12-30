@@ -44,6 +44,7 @@
 
 <svelte:head>
 	<!-- /favicon.ico (static) is for browsers and tools that skip the link tags. -->
+	<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 	<link rel="icon" href="/favicon.ico" sizes="32x32" />
 	<link rel="icon" href={favicon} type="image/png" sizes="64x64" />
 	<link rel="apple-touch-icon" href={touchIcon} />
