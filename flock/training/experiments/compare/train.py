@@ -9,14 +9,15 @@ from typing import Any
 import torch
 from huggingface_hub import snapshot_download
 from safetensors.torch import load_file
-from transformers import LlamaConfig, LlamaForCausalLM
+from transformers import LlamaConfig, LlamaForCausalLM, Olmo2ForCausalLM
+from transformers import Olmo2Config as HFOlmo2Config
 
 from flock.training import TrainerConfig
 from flock.training.core.distributed import distributed_run
 from flock.training.core.lr_scheduler import LRSchedulerConfig, LRScheduleSegment
-from flock.training.core.models import LLAMA32_1B_CONFIG, Llama32
+from flock.training.core.models import LLAMA32_1B_CONFIG, Llama32, Olmo2, Olmo2Config
 from flock.training.core.optimizers import AdamWConfig, MuonConfig
-from flock.training.experiments.compare.config import CompareConfig
+from flock.training.experiments.compare.config import CompareConfig, SizeConfig
 from flock.training.experiments.compare.plan import Plan
 from flock.training.experiments.mix import MixManifest, MixStreamConfig, StreamTrainer, open_stream
 
@@ -51,7 +52,7 @@ class CompareTrainer(StreamTrainer):
 def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
     """Train one run of the comparison from its arm's manifest, then export its final save for scoring.
 
-    Saves at the size's `keep` updates are hard-linked to `runs/<run>/early/` as they are made and exported there after training. The model is Meta's Llama 3.2 1B shape with the size's fields replaced, initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. The export lands at `runs/<run>/export-<update>`: a Hugging Face `LlamaForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
+    Saves at the size's `keep` updates are hard-linked to `runs/<run>/early/` as they are made and exported there after training. The model is the size's architecture at its shape (`build_model`), initialized by `seed`; the reader's seed is the bench's `data_seed`, so every seed reads the same rows. A run with saves in its directory resumes from the latest. The export lands at `runs/<run>/export-<update>`: a Hugging Face `LlamaForCausalLM` or `Olmo2ForCausalLM` in FP32, Meta's tokenizer files and `experiment.json`, whose `contract` is the weights' SHA-256.
     """
     plan = Plan.load(config)
     planned, shape, bench = plan.arm(arm, size), config.sizes[size], config.bench
@@ -68,16 +69,8 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
         manifest=manifest,
     )
     repo, revision = bench.tokenizer.split("@")
-    model = Llama32(
-        replace(
-            LLAMA32_1B_CONFIG,
-            **shape.model,
-            max_position_embeddings=bench.context,
-            init_seed=seed,
-            hf_repo=snapshot_download(repo, revision=revision, allow_patterns=["*.json"]),
-            attn_implementation="flash_attention_3",
-        )
-    )
+    meta = snapshot_download(repo, revision=revision, allow_patterns=["*.json"])
+    model = build_model(shape, bench.context, seed, meta, attn_implementation="flash_attention_3")
     tokenizer = model.get_hf_tokenizer()
     if tokenizer is None:
         raise ValueError(f"{bench.tokenizer} gave no tokenizer")
@@ -137,12 +130,43 @@ def train(config: CompareConfig, arm: str, size: str, seed: int) -> None:
                     keep_save(checkpoint, early)
         trainer.train(resume_from_checkpoint=any((output / "checkpoints").glob("checkpoint-*")))
         if runtime.is_master:
-            export(output / "checkpoints" / f"checkpoint-{shape.updates}", output, bench.tokenizer)
+            final = output / "checkpoints" / f"checkpoint-{shape.updates}"
+            export(final, output, bench.tokenizer, shape.architecture)
             for step in shape.keep:
                 kept = early / f"checkpoint-{step}"
                 if not kept.exists():
                     raise RuntimeError(f"{run} kept no save of update {step}")
-                export(kept, early, bench.tokenizer)
+                export(kept, early, bench.tokenizer, shape.architecture)
+
+
+def build_model(
+    shape: SizeConfig, context: int, seed: int, meta: str, attn_implementation: str = "sdpa"
+) -> Llama32 | Olmo2:
+    """A fresh model of the size's architecture and shape, over Meta's Llama 3.2 vocabulary.
+
+    Llama 3.2 is Meta's 1B config with the shape replaced. OLMo 2 is flock's `Olmo2` with OLMo 2's own defaults for RoPE and normalization at the same shape and vocabulary. `meta` is the tokenizer's snapshot directory.
+    """
+    if shape.architecture == "olmo2":
+        return Olmo2(
+            Olmo2Config(
+                vocab_size=LLAMA32_1B_CONFIG.vocab_size,
+                **shape.model,
+                max_position_embeddings=context,
+                init_seed=seed,
+                hf_repo=meta,
+                attn_implementation=attn_implementation,
+            )
+        )
+    return Llama32(
+        replace(
+            LLAMA32_1B_CONFIG,
+            **shape.model,
+            max_position_embeddings=context,
+            init_seed=seed,
+            hf_repo=meta,
+            attn_implementation=attn_implementation,
+        )
+    )
 
 
 def keep_save(checkpoint: Path, early: Path) -> Path:
@@ -157,10 +181,10 @@ def keep_save(checkpoint: Path, early: Path) -> Path:
     return kept
 
 
-def export(checkpoint: Path, run_dir: Path, tokenizer: str) -> Path:
-    """Write a Llama checkpoint as `run_dir/export-<update>` for scoring, unless it exists.
+def export(checkpoint: Path, run_dir: Path, tokenizer: str, architecture: str = "llama3.2") -> Path:
+    """Write a checkpoint as `run_dir/export-<update>` for scoring, unless it exists.
 
-    flock's `Llama32` saves Hugging Face's parameter names, so the weights are copied after an exact key and shape check. The config is Meta's for the tokenizer's revision with the checkpoint's shape and trained context.
+    flock's `Llama32` and `Olmo2` save Hugging Face's parameter names, so the weights are copied after an exact key and shape check. The config is the architecture's Hugging Face config with the checkpoint's shape and trained context (`llama_config`, `olmo2_config`).
     """
     step = int(checkpoint.name.removeprefix("checkpoint-"))
     destination = run_dir / f"export-{step:06d}"
@@ -170,30 +194,10 @@ def export(checkpoint: Path, run_dir: Path, tokenizer: str) -> Path:
     repo, revision = tokenizer.split("@")
     meta = Path(snapshot_download(repo, revision=revision, allow_patterns=["*.json"]))
     fields = json.loads((meta / "config.json").read_text())
-    for key in (
-        "hidden_size",
-        "intermediate_size",
-        "num_hidden_layers",
-        "num_attention_heads",
-        "num_key_value_heads",
-        "max_position_embeddings",
-        "rope_theta",
-        "rms_norm_eps",
-        "tie_word_embeddings",
-    ):
-        fields[key] = trained[key]
-    # RoPE as trained, not as the tokenizer's repository has it: the scaling changes the logits.
-    fields["rope_scaling"] = {
-        "rope_type": "llama3",
-        "factor": trained["rope_scaling_factor"],
-        "low_freq_factor": trained["rope_low_freq_factor"],
-        "high_freq_factor": trained["rope_high_freq_factor"],
-        "original_max_position_embeddings": trained["rope_original_max_position_embeddings"],
-    }
-    fields.pop("rope_parameters", None)
-    fields["head_dim"] = trained["hidden_size"] // trained["num_attention_heads"]
-    fields["torch_dtype"] = "float32"
-    hf_config = LlamaConfig(**{k: v for k, v in fields.items() if k != "architectures"})
+    if architecture == "olmo2":
+        hf_config, model_class = olmo2_config(trained, fields), Olmo2ForCausalLM
+    else:
+        hf_config, model_class = llama_config(trained, fields), LlamaForCausalLM
 
     state = {}
     for shard in sorted(checkpoint.glob("*.safetensors")):
@@ -202,7 +206,7 @@ def export(checkpoint: Path, run_dir: Path, tokenizer: str) -> Path:
     head = state.pop("lm_head.weight", None) if hf_config.tie_word_embeddings else None
     if head is not None and not torch.equal(head, state["model.embed_tokens.weight"]):
         raise ValueError(f"{checkpoint} is tied but its head differs from its embedding")
-    model = LlamaForCausalLM(hf_config)
+    model = model_class(hf_config)
     expected = {
         key: value.shape
         for key, value in model.state_dict().items()
@@ -235,3 +239,46 @@ def export(checkpoint: Path, run_dir: Path, tokenizer: str) -> Path:
     (staging / "experiment.json").write_text(json.dumps(card, indent=2) + "\n")
     staging.rename(destination)
     return destination
+
+
+def llama_config(trained: dict, fields: dict) -> LlamaConfig:
+    """Meta's config for the tokenizer's revision (`fields`) with a `Llama32` save's shape, context and RoPE."""
+    for key in (
+        "hidden_size",
+        "intermediate_size",
+        "num_hidden_layers",
+        "num_attention_heads",
+        "num_key_value_heads",
+        "max_position_embeddings",
+        "rope_theta",
+        "rms_norm_eps",
+        "tie_word_embeddings",
+    ):
+        fields[key] = trained[key]
+    # RoPE as trained, not as the tokenizer's repository has it: the scaling changes the logits.
+    fields["rope_scaling"] = {
+        "rope_type": "llama3",
+        "factor": trained["rope_scaling_factor"],
+        "low_freq_factor": trained["rope_low_freq_factor"],
+        "high_freq_factor": trained["rope_high_freq_factor"],
+        "original_max_position_embeddings": trained["rope_original_max_position_embeddings"],
+    }
+    fields.pop("rope_parameters", None)
+    fields["head_dim"] = trained["hidden_size"] // trained["num_attention_heads"]
+    fields["torch_dtype"] = "float32"
+    return LlamaConfig(**{k: v for k, v in fields.items() if k != "architectures"})
+
+
+def olmo2_config(trained: dict, fields: dict) -> HFOlmo2Config:
+    """Hugging Face's OLMo 2 config for an `Olmo2` save, with Meta's vocabulary and special tokens."""
+    keys = ("hidden_size", "intermediate_size", "num_hidden_layers", "num_attention_heads")
+    keys += ("num_key_value_heads", "max_position_embeddings", "rope_theta", "rms_norm_eps")
+    return HFOlmo2Config(
+        **{key: trained[key] for key in keys},
+        vocab_size=trained["vocab_size"],
+        bos_token_id=fields["bos_token_id"],
+        eos_token_id=fields["eos_token_id"],
+        pad_token_id=None,
+        tie_word_embeddings=False,
+        dtype="float32",
+    )

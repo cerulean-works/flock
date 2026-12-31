@@ -2,7 +2,7 @@ import hashlib
 import json
 from itertools import pairwise
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
@@ -40,10 +40,11 @@ class SourceConfig(_Frozen):
 
 
 class SizeConfig(_Frozen):
-    """One proxy size: its Llama 3.2 shape, length, GPUs and the floors its verdicts use.
+    """One proxy size: its shape, length, GPUs and the floors its verdicts use.
 
     Args:
         model (`dict[str, int]`): The shape: `hidden_size`, `intermediate_size`, `num_hidden_layers`, `num_attention_heads` and `num_key_value_heads`, replaced in Meta's Llama 3.2 1B config; RoPE and the vocabulary stay Meta's, as the scoring export assumes.
+        architecture (`str`, *optional*, defaults to `"llama3.2"`): The model class at that shape: `"llama3.2"` (Meta's Llama 3.2, tied head) or `"olmo2"` (flock's `Olmo2`: post-norm, QK-norm, untied head, plain RoPE), both over Meta's vocabulary and tokenizer.
         updates (`int`): Optimizer updates of every run at this size.
         tokens_per_update (`int`): Mean trained targets per update; a run trains `updates * tokens_per_update` targets.
         gpus (`int`): GPUs per run, on one 8-GPU node.
@@ -56,6 +57,7 @@ class SizeConfig(_Frozen):
     """
 
     model: dict[str, int]
+    architecture: Literal["llama3.2", "olmo2"] = "llama3.2"
     updates: int = Field(gt=0)
     tokens_per_update: int = Field(gt=0)
     gpus: int = Field(gt=0, le=8)
@@ -322,6 +324,8 @@ class CompareConfig(_Frozen):
         for size in decided["sizes"].values():
             if not size["keep"]:
                 del size["keep"]
+            if size["architecture"] == "llama3.2":
+                del size["architecture"]
         for arm in decided["arms"].values():
             if not arm["keep"]:
                 del arm["keep"]

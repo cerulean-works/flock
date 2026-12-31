@@ -4,7 +4,6 @@ import json
 import math
 import shutil
 import statistics
-from dataclasses import replace
 from pathlib import Path
 
 import lance
@@ -14,11 +13,10 @@ import pyarrow.parquet as pq
 import pytest
 import torch
 from pydantic import ValidationError
-from transformers import LlamaForCausalLM
+from transformers import LlamaForCausalLM, Olmo2ForCausalLM
 
 from flock.eval.model import folder_digest
 from flock.hub.models.files import write_model
-from flock.training.core.models import LLAMA32_1B_CONFIG, Llama32
 from flock.training.experiments.compare import CompareConfig, plan, train
 from flock.training.experiments.compare.build import build
 from flock.training.experiments.compare.jobs import submit, watch
@@ -197,6 +195,11 @@ def test_digest_ignores_key_order_and_operational_fields(tmp_path: Path) -> None
         make_config(tmp_path, bench=bench, sizes=sizes).digest
         != make_config(tmp_path, bench=bench).digest
     )
+    # So is the architecture; the default one hashes as before, as the kept saves do.
+    olmo2 = {"tiny": config.sizes["tiny"].model_dump() | {"architecture": "olmo2"}}
+    assert make_config(tmp_path, sizes=olmo2).digest != config.digest
+    with pytest.raises(ValidationError):
+        make_config(tmp_path, sizes={"tiny": olmo2["tiny"] | {"architecture": "gpt2"}})
 
 
 def test_plan_draws_nested_rows_holding_each_share_and_skips_excluded_rows(tmp_path: Path) -> None:
@@ -830,8 +833,9 @@ def test_a_kept_save_outlives_retention_and_is_linked_once(tmp_path: Path) -> No
     assert (kept / "model.safetensors").read_bytes() == b"weights"
 
 
-def test_export_gives_hugging_face_llama_the_trained_logits(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("architecture", ["llama3.2", "olmo2"])
+def test_export_gives_hugging_face_the_trained_logits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, architecture: str
 ) -> None:
     # Meta's config and tokenizer files stand in for the pinned snapshot: no download in tests.
     meta = tmp_path / "meta"
@@ -867,18 +871,23 @@ def test_export_gives_hugging_face_llama_the_trained_logits(
     monkeypatch.setattr(train, "snapshot_download", lambda *args, **kwargs: str(meta))
 
     shape = {"hidden_size": 16, "intermediate_size": 32, "num_hidden_layers": 2}
-    shape |= {"num_attention_heads": 4, "num_key_value_heads": 2, "max_position_embeddings": 64}
-    model = Llama32(replace(LLAMA32_1B_CONFIG, **shape, init_seed=5)).eval()
+    shape |= {"num_attention_heads": 4, "num_key_value_heads": 2}
+    size = make_config(tmp_path).sizes["tiny"]
+    size = size.model_copy(update={"model": shape, "architecture": architecture})
+    model = train.build_model(size, 64, 5, str(meta)).eval()
     checkpoint = tmp_path / "run" / "checkpoint-7"
     write_model(model, checkpoint, shard_size=2**30, run=None, step=7, training_state=None)
 
-    export = train.export(checkpoint, tmp_path / "run", "meta-llama/Llama-3.2-1B@rev")
+    tokenizer = "meta-llama/Llama-3.2-1B@rev"
+    export = train.export(checkpoint, tmp_path / "run", tokenizer, architecture)
     assert export.name == "export-000007"
     card = json.loads((export / "experiment.json").read_text())
     weights = hashlib.sha256((export / "model.safetensors").read_bytes()).hexdigest()
     assert card["contract"] == weights
 
-    exported = LlamaForCausalLM.from_pretrained(export, torch_dtype=torch.float32).eval()
+    hf_class = Olmo2ForCausalLM if architecture == "olmo2" else LlamaForCausalLM
+    exported = hf_class.from_pretrained(export, torch_dtype=torch.float32).eval()
+    assert exported.config.bos_token_id == 128000
     ids = torch.tensor([[1, 50, 9000, 128000, 7]])
     positions = torch.arange(ids.shape[1])[None]
     with torch.no_grad():
