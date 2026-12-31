@@ -78,10 +78,10 @@ class SizeConfig(_Frozen):
 
     @model_serializer(mode="wrap")
     def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        # The default architecture is left out of every dump: the digest hashes as before it existed, and a job snapshot still loads at a flock without the field.
+        # The default architecture is left out of every dump: the digest hashes as before it existed, and a job snapshot still loads at a flock without the field. A caller's include or exclude may have dropped it already.
         dumped = handler(self)
         if self.architecture == "llama3.2":
-            del dumped["architecture"]
+            dumped.pop("architecture", None)
         return dumped
 
     @model_validator(mode="after")

@@ -200,6 +200,7 @@ def test_digest_ignores_key_order_and_operational_fields(tmp_path: Path) -> None
     assert make_config(tmp_path, sizes=olmo2).digest != config.digest
     # A job's snapshot leaves the default out, so a flock without the field still loads it.
     assert "architecture" not in json.loads(config.model_dump_json())["sizes"]["tiny"]
+    assert config.sizes["tiny"].model_dump(include={"lr"}) == {"lr": config.sizes["tiny"].lr}
     dumped = make_config(tmp_path, sizes=olmo2).model_dump_json()
     assert CompareConfig.model_validate_json(dumped).sizes["tiny"].architecture == "olmo2"
     with pytest.raises(ValidationError):
