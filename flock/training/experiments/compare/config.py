@@ -2,10 +2,18 @@ import hashlib
 import json
 from itertools import pairwise
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    TypeAdapter,
+    model_serializer,
+    model_validator,
+)
 
 from flock.training.experiments.mix import LabelRule
 
@@ -67,6 +75,14 @@ class SizeConfig(_Frozen):
     lr: float | None = Field(default=None, gt=0)
     muon_lr: float | None = Field(default=None, gt=0)
     keep: tuple[int, ...] = ()
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # The default architecture is left out of every dump: the digest hashes as before it existed, and a job snapshot still loads at a flock without the field.
+        dumped = handler(self)
+        if self.architecture == "llama3.2":
+            del dumped["architecture"]
+        return dumped
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -324,8 +340,6 @@ class CompareConfig(_Frozen):
         for size in decided["sizes"].values():
             if not size["keep"]:
                 del size["keep"]
-            if size["architecture"] == "llama3.2":
-                del size["architecture"]
         for arm in decided["arms"].values():
             if not arm["keep"]:
                 del arm["keep"]

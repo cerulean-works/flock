@@ -198,6 +198,10 @@ def test_digest_ignores_key_order_and_operational_fields(tmp_path: Path) -> None
     # So is the architecture; the default one hashes as before, as the kept saves do.
     olmo2 = {"tiny": config.sizes["tiny"].model_dump() | {"architecture": "olmo2"}}
     assert make_config(tmp_path, sizes=olmo2).digest != config.digest
+    # A job's snapshot leaves the default out, so a flock without the field still loads it.
+    assert "architecture" not in json.loads(config.model_dump_json())["sizes"]["tiny"]
+    dumped = make_config(tmp_path, sizes=olmo2).model_dump_json()
+    assert CompareConfig.model_validate_json(dumped).sizes["tiny"].architecture == "olmo2"
     with pytest.raises(ValidationError):
         make_config(tmp_path, sizes={"tiny": olmo2["tiny"] | {"architecture": "gpt2"}})
 
@@ -373,7 +377,6 @@ def test_leave_one_out_arms_drop_one_writer_refill_pro_rata_and_nest_with_the_ba
         del arm["keep"]
     for size in dump["sizes"].values():
         del size["keep"]
-        del size["architecture"]
     assert plain.digest == hashlib.sha256(json.dumps(dump, sort_keys=True).encode()).hexdigest()
 
     # The same block leaves one format out with no other change.
