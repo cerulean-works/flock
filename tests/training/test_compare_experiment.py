@@ -373,6 +373,7 @@ def test_leave_one_out_arms_drop_one_writer_refill_pro_rata_and_nest_with_the_ba
         del arm["keep"]
     for size in dump["sizes"].values():
         del size["keep"]
+        del size["architecture"]
     assert plain.digest == hashlib.sha256(json.dumps(dump, sort_keys=True).encode()).hexdigest()
 
     # The same block leaves one format out with no other change.
